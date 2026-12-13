@@ -110,6 +110,7 @@ impl Host {
             ClientRequest::Invite {
                 secret: Secret(SECRET.to_vec()),
                 reusable,
+                introduce: true,
             },
         );
     }
@@ -153,7 +154,7 @@ impl Host {
 
     /// The ask its clients show.
     fn waiting(&self) -> Option<WaitingAsk> {
-        self.daemon.pairing().status().ask
+        self.daemon.pairing().status().ask.clone()
     }
 
     fn news(&self, call: u64) -> Vec<PairNews> {
@@ -291,18 +292,18 @@ fn two_devices_pair_once_both_people_say_the_numbers_match() {
         let (here, there) = asking(&mut laptop, &mut studio, &mut wire);
 
         if asker_first {
-            laptop.press(2, &here, Press::Pair);
+            laptop.press(2, &here, Press::Pair { introduce: false });
         } else {
-            studio.press(2, &there, Press::Pair);
+            studio.press(2, &there, Press::Pair { introduce: false });
         }
         wire.converse(&mut laptop, &mut studio);
         assert!(!laptop.trusts(STUDIO) && !studio.trusts(LAPTOP));
         assert_eq!(studio.waiting().unwrap().answered, !asker_first);
 
         if asker_first {
-            studio.press(2, &there, Press::Pair);
+            studio.press(2, &there, Press::Pair { introduce: false });
         } else {
-            laptop.press(2, &here, Press::Pair);
+            laptop.press(2, &here, Press::Pair { introduce: false });
         }
         wire.converse(&mut laptop, &mut studio);
         assert!(laptop.trusts(STUDIO) && studio.trusts(LAPTOP));
@@ -311,6 +312,67 @@ fn two_devices_pair_once_both_people_say_the_numbers_match() {
         let stored = studio.daemon.trust().entry(Uuid::from_bytes([LAPTOP; 16]));
         assert_eq!(stored.unwrap().platform, wire::Platform::Macos);
     }
+}
+
+/// Each side's yes may bring that side's own others along, and only those
+/// it was offered as it compared. Neither introduces anybody without a yes
+/// that says so.
+#[test]
+fn a_yes_brings_the_others_offered_along() {
+    for introduce in [true, false] {
+        let (mut phone, mut studio) = (Host::new(PHONE), Host::new(STUDIO));
+        trusting(&mut studio, LAPTOP, "host 1");
+        let mut wire = Wire::new();
+        let (here, there) = asking(&mut phone, &mut studio, &mut wire);
+        let offered = studio.waiting().unwrap().others;
+        assert_eq!((offered.names, offered.on), (vec!["host 1".into()], true));
+        studio.press(2, &there, Press::Pair { introduce });
+        phone.press(2, &here, Press::Pair { introduce });
+        wire.converse(&mut phone, &mut studio);
+        assert!(studio.trusts(PHONE));
+        let told: Vec<u8> = studio
+            .daemon
+            .store
+            .introductions()
+            .unwrap()
+            .iter()
+            .map(|row| row.told[0])
+            .collect();
+        assert_eq!(
+            told,
+            if introduce {
+                vec![LAPTOP, PHONE]
+            } else {
+                vec![]
+            }
+        );
+        assert!(phone.daemon.store.introductions().unwrap().is_empty());
+    }
+}
+
+/// Whoever pairs by a code is introduced to what the code offered, which is
+/// never a phone, since a phone may pair by it.
+#[test]
+fn a_code_brings_the_others_along() {
+    let (mut phone, mut mac) = (Host::new(PHONE), Host::new(STUDIO));
+    trusting(&mut mac, LAPTOP, "host 1");
+    mac.invite(1, false);
+    let [PairNews::Showing(others)] = &mac.news(1)[..] else {
+        panic!("the code is on show: {:?}", mac.out);
+    };
+    assert_eq!(others.names, ["host 1"]);
+    assert!(others.on);
+    scan(&mut phone, &mut mac, FIRST, &SECRET, true);
+    finish_scan(&mut phone, &mut mac);
+    let told: Vec<u8> = mac
+        .daemon
+        .store
+        .introductions()
+        .unwrap()
+        .iter()
+        .map(|row| row.told[0])
+        .collect();
+    assert_eq!(told, [LAPTOP, PHONE]);
 }
 
 /// The asked side stores first, so its no, or the asker's, leaves neither
@@ -323,10 +385,10 @@ fn a_no_on_either_side_ends_it_for_both() {
         let (here, there) = asking(&mut laptop, &mut studio, &mut wire);
         let no = Press::No { ignore: false };
         if asker_says_it {
-            studio.press(2, &there, Press::Pair);
+            studio.press(2, &there, Press::Pair { introduce: false });
             laptop.press(2, &here, no);
         } else {
-            laptop.press(2, &here, Press::Pair);
+            laptop.press(2, &here, Press::Pair { introduce: false });
             studio.press(2, &there, no);
         }
         wire.converse(&mut laptop, &mut studio);
@@ -350,9 +412,9 @@ fn an_answer_after_the_ask_is_over_is_refused() {
     let mut wire = Wire::new();
     let (_, there) = asking(&mut laptop, &mut studio, &mut wire);
     studio.press(2, &there, Press::No { ignore: false });
-    studio.press(3, &there, Press::Pair);
+    studio.press(3, &there, Press::Pair { introduce: false });
     assert_eq!(studio.failed(3), Some(Reason::Withdrawn));
-    studio.press(4, &[], Press::Pair);
+    studio.press(4, &[], Press::Pair { introduce: false });
     assert_eq!(studio.failed(4), Some(Reason::Withdrawn));
 }
 
@@ -362,7 +424,7 @@ fn closing_the_call_withdraws_the_ask() {
     let (mut laptop, mut studio) = (Host::new(LAPTOP), Host::new(STUDIO));
     let mut wire = Wire::new();
     let (_, there) = asking(&mut laptop, &mut studio, &mut wire);
-    studio.press(2, &there, Press::Pair);
+    studio.press(2, &there, Press::Pair { introduce: false });
     laptop.step(Input::CallCancelled { call: CallId(1) });
     wire.converse(&mut laptop, &mut studio);
     assert_eq!(studio.waiting(), None);
@@ -376,7 +438,7 @@ fn an_ask_nobody_answers_ends_on_both_sides() {
     let (mut laptop, mut studio) = (Host::new(LAPTOP), Host::new(STUDIO));
     let mut wire = Wire::new();
     let (here, _) = asking(&mut laptop, &mut studio, &mut wire);
-    laptop.press(2, &here, Press::Pair);
+    laptop.press(2, &here, Press::Pair { introduce: false });
     studio.runs_out(FIRST, COMPARING_MS);
     wire.converse(&mut laptop, &mut studio);
     assert_eq!(laptop.failed(1), Some(Reason::Timeout));
@@ -419,10 +481,10 @@ fn a_connection_lost_after_both_yeses_still_stores_the_key() {
         let (mut laptop, mut studio) = (Host::new(LAPTOP), Host::new(STUDIO));
         let mut wire = Wire::new();
         let (here, there) = asking(&mut laptop, &mut studio, &mut wire);
-        studio.press(2, &there, Press::Pair);
+        studio.press(2, &there, Press::Pair { introduce: false });
         wire.converse(&mut laptop, &mut studio);
         wire.cut = true;
-        laptop.press(2, &here, Press::Pair);
+        laptop.press(2, &here, Press::Pair { introduce: false });
         assert!(!laptop.trusts(STUDIO));
         if silent {
             laptop.runs_out(FIRST, STEP_MS);
@@ -442,9 +504,9 @@ fn a_refusal_after_both_yeses_stores_nothing() {
     let (mut laptop, mut studio) = (Host::new(LAPTOP), Host::new(STUDIO));
     let mut wire = Wire::new();
     let (here, there) = asking(&mut laptop, &mut studio, &mut wire);
-    studio.press(2, &there, Press::Pair);
+    studio.press(2, &there, Press::Pair { introduce: false });
     wire.converse(&mut laptop, &mut studio);
-    laptop.press(2, &here, Press::Pair);
+    laptop.press(2, &here, Press::Pair { introduce: false });
     laptop.step(Input::PairingClosed {
         session: FIRST,
         status: Some(PairFailure::already_paired("laptop")),
@@ -469,8 +531,8 @@ fn two_asks_that_cross_become_one() {
 
     let ((here, laptop_shows), (there, studio_shows)) = (laptop.shown(1), studio.shown(1));
     assert_eq!(laptop_shows, studio_shows);
-    laptop.press(2, &here, Press::Pair);
-    studio.press(2, &there, Press::Pair);
+    laptop.press(2, &here, Press::Pair { introduce: false });
+    studio.press(2, &there, Press::Pair { introduce: false });
     wire.converse(&mut laptop, &mut studio);
     assert!(laptop.trusts(STUDIO) && studio.trusts(LAPTOP));
     assert!(laptop.paired(1) && studio.paired(1));
@@ -633,7 +695,7 @@ fn finish_scan(phone: &mut Host, mac: &mut Host) {
         carried: [phone.out.len(), mac.out.len()],
         cut: false,
     };
-    phone.press(2, &token, Press::Pair);
+    phone.press(2, &token, Press::Pair { introduce: false });
     wire.converse(phone, mac);
 }
 
@@ -645,7 +707,10 @@ fn a_code_pairs_with_one_press_and_then_no_more() {
     mac.invite(1, false);
     assert!(mac.daemon.pairing().status().inviting);
     scan(&mut phone, &mut mac, FIRST, &SECRET, false);
-    assert!(matches!(&mac.news(1)[..], [PairNews::Joining(peer)] if peer.name == "host 3"));
+    assert!(matches!(
+        &mac.news(1)[..],
+        [PairNews::Showing(_), PairNews::Joining(peer)] if peer.name == "host 3"
+    ));
     assert_eq!(mac.waiting(), None, "there is nothing to answer here");
     assert!(!mac.trusts(PHONE), "until the phone's person says yes");
 
@@ -837,6 +902,7 @@ fn trusting(host: &mut Host, peer: u8, name: &str) -> Vec<u8> {
         name: name.into(),
         platform: wire::Platform::Macos,
         reachability: None,
+        introduced_by: None,
     }));
     host.out.clear();
     held

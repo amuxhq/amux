@@ -15,6 +15,8 @@ public final class PairingStore {
     /// Nil when nothing is being paired.
     public private(set) var phase: PairingPhase?
     public private(set) var target: PairTarget?
+    /// The person's other devices they said to pair it with too, by name.
+    public private(set) var introducing: [String] = []
     /// The device as this app knew it when it asked, until the device says
     /// its own name.
     @ObservationIgnored private var asked: String?
@@ -25,7 +27,7 @@ public final class PairingStore {
     /// What to call the device.
     public var name: String? {
         switch phase {
-        case .comparing(let device, _), .waiting(let device, _), .paired(let device): device.name
+        case .comparing(let device, _, _), .waiting(let device, _), .paired(let device): device.name
         default: asked
         }
     }
@@ -39,6 +41,7 @@ public final class PairingStore {
         self.target = target
         asked = name.flatMap { $0.isEmpty ? nil : $0 }
         token = []
+        introducing = []
         phase = .connecting
     }
 
@@ -49,10 +52,10 @@ public final class PairingStore {
         case .connecting:
             // Where every ask starts already.
             break
-        case .compare(let token, let device, let digits):
+        case .compare(let token, let device, let digits, let others):
             self.token = token
             asked = device.name
-            phase = .comparing(device, digits: digits)
+            phase = .comparing(device, digits: digits, others: others)
         case .paired(let device):
             phase = .paired(device)
         case .ended(let end):
@@ -60,9 +63,11 @@ public final class PairingStore {
         }
     }
 
-    /// The person said yes: the token that answers the ask, once.
-    public func agree() -> [UInt8]? {
-        guard case .comparing(let device, let digits) = phase else { return nil }
+    /// The person said yes, with `introduce` to pairing it with their other
+    /// devices too: the token that answers the ask, once.
+    public func agree(introduce: Bool) -> [UInt8]? {
+        guard case .comparing(let device, let digits, let others) = phase else { return nil }
+        introducing = introduce ? others.names : []
         phase = .waiting(device, digits: digits)
         return token
     }
@@ -72,5 +77,6 @@ public final class PairingStore {
         target = nil
         asked = nil
         token = []
+        introducing = []
     }
 }

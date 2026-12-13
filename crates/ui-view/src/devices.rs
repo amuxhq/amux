@@ -133,6 +133,23 @@ pub fn devices<'a>(
     devices
 }
 
+/// The other paired devices that can be told to forget `host` as it is
+/// unpaired here, by name: a phone is never paired with another phone.
+pub fn unpair_others(devices: &[Device], host: &HostEntry) -> Vec<String> {
+    let mut names: Vec<String> = devices
+        .iter()
+        .filter(|device| device.place == DevicePlace::Paired)
+        .map(|device| device.entry)
+        .filter(|other| {
+            other.host_id() != host.host_id()
+                && !(host.platform().is_phone() && other.platform().is_phone())
+        })
+        .map(|other| other.name().to_owned())
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
 /// One device as the list draws it.
 fn device<'a>(
     fleet: &FleetState,

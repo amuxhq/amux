@@ -8,6 +8,9 @@ import XCTest
 final class PairingTests: XCTestCase {
     private let studio = PairingDevice(hostId: Cards.desk.bytes, name: "studio", platform: .macos)
 
+    private let none = PairOthers(names: [], on: true)
+    private let others = PairOthers(names: ["winvm"], on: true)
+
     private func asking() -> PairingStore {
         let pairing = PairingStore()
         pairing.ask(.device(Cards.desk.bytes), named: "desk")
@@ -19,18 +22,19 @@ final class PairingTests: XCTestCase {
         let pairing = asking()
         XCTAssertEqual(pairing.phase, .connecting)
         XCTAssertEqual(pairing.name, "desk")
-        XCTAssertNil(pairing.agree(), "there is nothing to say yes to yet")
+        XCTAssertNil(pairing.agree(introduce: true), "there is nothing to say yes to yet")
 
-        pairing.moved(.compare(token: [1, 2], device: studio, digits: "482 913"))
-        XCTAssertEqual(pairing.phase, .comparing(studio, digits: "482 913"))
+        pairing.moved(.compare(token: [1, 2], device: studio, digits: "482 913", others: others))
+        XCTAssertEqual(pairing.phase, .comparing(studio, digits: "482 913", others: others))
         XCTAssertEqual(pairing.name, "studio")
 
-        XCTAssertEqual(pairing.agree(), [1, 2])
+        XCTAssertEqual(pairing.agree(introduce: true), [1, 2])
         XCTAssertEqual(pairing.phase, .waiting(studio, digits: "482 913"))
-        XCTAssertNil(pairing.agree(), "one yes is sent once")
+        XCTAssertNil(pairing.agree(introduce: true), "one yes is sent once")
 
         pairing.moved(.paired(studio))
         XCTAssertEqual(pairing.phase, .paired(studio))
+        XCTAssertEqual(pairing.introducing, ["winvm"])
     }
 
     func testAnAskThatEndsKeepsTheNameItAsked() {
@@ -43,9 +47,17 @@ final class PairingTests: XCTestCase {
     func testNewsOfAPairingSomebodyLeftIsDropped() {
         let pairing = asking()
         pairing.leave()
-        pairing.moved(.compare(token: [1], device: studio, digits: "482 913"))
+        pairing.moved(.compare(token: [1], device: studio, digits: "482 913", others: none))
         XCTAssertNil(pairing.phase)
-        XCTAssertNil(pairing.agree())
+        XCTAssertNil(pairing.agree(introduce: true))
+    }
+
+    func testOthersLeftOutAreNotSaidToFollow() {
+        let pairing = asking()
+        pairing.moved(.compare(token: [1], device: studio, digits: "482 913", others: others))
+        XCTAssertNotNil(pairing.agree(introduce: false))
+        pairing.moved(.paired(studio))
+        XCTAssertEqual(pairing.introducing, [])
     }
 
     /// A link's device proved itself, so there is no number to compare.
@@ -54,8 +66,8 @@ final class PairingTests: XCTestCase {
         pairing.ask(.link("https://amux.sh/p#x"), named: nil)
         XCTAssertTrue(pairing.scanned)
         XCTAssertNil(pairing.name)
-        pairing.moved(.compare(token: [3], device: studio, digits: nil))
-        XCTAssertEqual(pairing.phase, .comparing(studio, digits: nil))
-        XCTAssertEqual(pairing.agree(), [3])
+        pairing.moved(.compare(token: [3], device: studio, digits: nil, others: none))
+        XCTAssertEqual(pairing.phase, .comparing(studio, digits: nil, others: none))
+        XCTAssertEqual(pairing.agree(introduce: true), [3])
     }
 }

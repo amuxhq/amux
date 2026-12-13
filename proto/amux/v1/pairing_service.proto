@@ -76,6 +76,16 @@ message PairPeer {
   Platform platform = 3;
 }
 
+// This device's other paired devices, which can be paired with the new one
+// as well: a yes may say to. Each is told when it is next connected, and
+// they pair without asking anybody again.
+message PairOthers {
+  // By name, never a phone for a phone. Empty when there is none to offer.
+  repeated string names = 1;
+  // Whether the offer starts switched on.
+  bool on = 2;
+}
+
 // Why a pairing ended unpaired: in the details of the status that ends the
 // exchange's stream, or a client's AskToPair, Invite or AnswerAsk.
 message PairingError {

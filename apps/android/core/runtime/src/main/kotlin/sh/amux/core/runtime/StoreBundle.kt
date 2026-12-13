@@ -482,11 +482,14 @@ class StoreBundle(
         return true
     }
 
-    /** The person said yes to the device. What it comes to arrives with the ask. */
-    fun agreeToPair() {
+    /**
+     * The person said yes to the device, and with [introduce] to pairing it
+     * with their other devices too. What it comes to arrives with the ask.
+     */
+    fun agreeToPair(introduce: Boolean) {
         val activeProfile = profile ?: return
-        val token = pairing.agree() ?: return
-        scope.launch { activeProfile.runtime.answerAsk(activeProfile.id, token, AskAnswer.PAIR) }
+        val token = pairing.agree(introduce) ?: return
+        scope.launch { activeProfile.runtime.answerAsk(activeProfile.id, token, AskAnswer.Pair(introduce = introduce)) }
     }
 
     /** Leaves the pairing, withdrawing an ask still waiting. */
@@ -527,13 +530,14 @@ class StoreBundle(
     // --- The device list -----------------------------------------------------
 
     /**
-     * Stops trusting a device. Its row leaves the list when the profile says
-     * so; what went wrong comes back to be said, since a person who unpairs a
-     * lost phone has to know whether it worked.
+     * Stops trusting a device, and with [othersToo] has the person's other
+     * devices forget it as each is next connected. Its row leaves the list
+     * when the profile says so; what went wrong comes back to be said, since a
+     * person who unpairs a lost phone has to know whether it worked.
      */
-    suspend fun unpair(host: HostId): Result<Unit> {
+    suspend fun unpair(host: HostId, othersToo: Boolean): Result<Unit> {
         val activeProfile = profile ?: return Result.failure(RuntimeFailure("nothing is running"))
-        val outcome = activeProfile.unpair(hostId = host.bytes)
+        val outcome = activeProfile.unpair(hostId = host.bytes, othersToo = othersToo)
         refreshRoster()
         return outcome
     }

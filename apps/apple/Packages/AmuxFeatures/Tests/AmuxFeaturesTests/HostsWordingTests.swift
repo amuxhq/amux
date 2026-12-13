@@ -25,6 +25,21 @@ final class HostsWordingTests: XCTestCase {
         Int64((now.timeIntervalSince1970 - days * 86_400) * 1000)
     }
 
+    /// One device and several each read as a sentence, without the `.local`
+    /// a Mac adds to its own name.
+    func testTheOthersAreNamedInOneSentence() {
+        let (one, two) = (["studio.local"], ["iPhone", "winvm"])
+        XCTAssertEqual(OthersWords.pair.offer(one), "Also pair it with studio")
+        XCTAssertEqual(OthersWords.pair.offer(two), "Also pair it with iPhone and winvm")
+        XCTAssertEqual(OthersWords.unpair.offer(one), "Unpair it from studio too")
+        XCTAssertEqual(OthersWords.when(one), "When studio is next on")
+        XCTAssertEqual(OthersWords.when(two), "Each when it’s next on")
+        XCTAssertEqual(OthersWords.unpair.will(two), "iPhone and winvm will unpair it too when they’re next on.")
+        XCTAssertEqual(PairingWords.paired("nova", will: []), "Paired with nova")
+        XCTAssertEqual(
+            PairingWords.paired("nova", will: one), "Paired with nova. studio will pair with it when it’s next on.")
+    }
+
     /// A paired device's row says what it is and how this phone reaches it,
     /// or since when it has been gone.
     func testARowSaysWhatItIsAndHowItStands() {

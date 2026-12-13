@@ -9,8 +9,8 @@
 
 use std::time::Duration;
 
-use net_harness::pairing::{IGNORE, NO, Pairer, YES};
-use net_harness::{Net, PATIENCE, Topology};
+use net_harness::pairing::{IGNORE, NO, Pairer, YES, YES_OTHERS_TOO};
+use net_harness::{Net, NetOptions, PATIENCE, Topology};
 use node::harness::LiveRoute;
 use support::*;
 use wire::pairing_error::Reason;
@@ -332,5 +332,169 @@ async fn a_device_does_not_pair_with_itself() {
         assert_eq!(why_unpaired(&refused), Reason::SelfPairing, "{of:?}");
     }
     assert!(edge(&net, "desk").trusted().is_empty());
+    net.shutdown().await.unwrap();
+}
+
+/// Waits until `host` trusts `other`, or no longer does.
+async fn until_trusts(net: &Net, host: &str, other: &str, wanted: bool) {
+    net_harness::until(
+        &format!("whether {host} trusts {other} to be {wanted}"),
+        || async {
+            let now = trusts(net, host, other);
+            (now == wanted).then_some(()).ok_or(format!("{now} so far"))
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// The person pairing the laptop with the studio has it paired with their
+/// other two devices as well. Both are off then, and each pairs with the
+/// studio when it comes back, with nobody at it: whether the new device or
+/// the old one is told first, the two end up linked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_device_is_paired_with_the_others_as_each_comes_back() {
+    let mut net = nearby(&["laptop", "tower", "tablet", "studio"]).await;
+    pair_by_number(&net, "laptop", "tower").await.unwrap();
+    pair_by_number(&net, "laptop", "tablet").await.unwrap();
+    for other in ["tower", "tablet"] {
+        until_via(&net, "laptop", other, LiveRoute::Direct).await;
+        net.stop_daemon(other).await.unwrap();
+    }
+
+    pair_answering(&net, "laptop", "studio", YES_OTHERS_TOO)
+        .await
+        .unwrap();
+    // The studio, which is on, is told of both before either is back.
+    for other in ["tower", "tablet"] {
+        until_trusts(&net, "studio", other, true).await;
+    }
+    net.restart_daemon("tower").await.unwrap();
+    until_via(&net, "tower", "studio", LiveRoute::Direct).await;
+
+    // The tablet hears of the studio while the studio is off and not yet
+    // there to dial.
+    net.stop_daemon("studio").await.unwrap();
+    net.restart_daemon("tablet").await.unwrap();
+    until_trusts(&net, "tablet", "studio", true).await;
+    net.restart_daemon("studio").await.unwrap();
+    until_via(&net, "tablet", "studio", LiveRoute::Direct).await;
+    assert!(
+        !trusts(&net, "tower", "tablet"),
+        "only the new device is introduced"
+    );
+    println!("the tower and the tablet each paired with the studio as it came back");
+    net.shutdown().await.unwrap();
+}
+
+/// A phone takes no calls, so the two meet only if it does the dialling.
+/// Told before the studio knows it, its first tries are refused, and it gets
+/// through once the studio has been told too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_told_first_gets_through_once_the_new_device_is_told() {
+    let mut net = Net::start_with(
+        ["laptop", "phone", "studio"]
+            .iter()
+            .fold(Topology::new(), |topology, name| {
+                topology.host_decl(lan_host(name, "home"))
+            }),
+        NetOptions {
+            edge: Some(std::sync::Arc::new(|host, edge| {
+                if host == "phone" {
+                    edge.lan = None;
+                    edge.dial = true;
+                }
+            })),
+            ..NetOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    pair_by_number(&net, "phone", "laptop").await.unwrap();
+    until_via(&net, "phone", "laptop", LiveRoute::Direct).await;
+    net.stop_daemon("phone").await.unwrap();
+    pair_answering(&net, "laptop", "studio", YES_OTHERS_TOO)
+        .await
+        .unwrap();
+    // The studio is on and hears first; having it forget puts it back to
+    // where a studio not yet told would be.
+    until_trusts(&net, "studio", "phone", true).await;
+    net.untrust("studio", "phone").await.unwrap();
+
+    net.restart_daemon("phone").await.unwrap();
+    until_trusts(&net, "phone", "studio", true).await;
+    let studio = host_id(&net, "studio");
+    net_harness::until("the studio to turn the phone away", || async {
+        let error = edge(&net, "phone").last_dial_error(studio).await;
+        error
+            .as_deref()
+            .is_some_and(|error| error.contains("does not trust this machine yet"))
+            .then_some(())
+            .ok_or(format!("{error:?}"))
+    })
+    .await
+    .unwrap();
+    net.trust("studio", "phone").await.unwrap();
+    until_via(&net, "phone", "studio", LiveRoute::Direct).await;
+    println!("refused before the studio knew it, the phone got through after");
+    net.shutdown().await.unwrap();
+}
+
+/// A device that ignored the new one will not have it, and the new one is
+/// left without the key it was given.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_ignored_the_new_one_leaves_neither_with_a_key() {
+    let mut net = nearby(&["laptop", "tower", "studio"]).await;
+    let (mut studio, mut tower) = (pairer(&net, "studio").await, pairer(&net, "tower").await);
+    let mut asking = studio.ask(row_of(&net, "tower")).await.unwrap();
+    asking.compare().await.unwrap();
+    let waiting = tower.asked().await.unwrap();
+    tower.answer(&waiting.token, IGNORE).await.unwrap();
+    asking.paired().await.unwrap_err();
+    net.advance(Duration::from_millis(daemon_core::pairing::REST_MS))
+        .unwrap();
+    pair_by_number(&net, "laptop", "tower").await.unwrap();
+    until_via(&net, "laptop", "tower", LiveRoute::Direct).await;
+    net.stop_daemon("tower").await.unwrap();
+
+    pair_answering(&net, "laptop", "studio", YES_OTHERS_TOO)
+        .await
+        .unwrap();
+    until_trusts(&net, "studio", "tower", true).await;
+    net.restart_daemon("tower").await.unwrap();
+    until_trusts(&net, "studio", "tower", false).await;
+    assert!(!trusts(&net, "tower", "studio"));
+    assert!(trusts(&net, "laptop", "studio") && trusts(&net, "laptop", "tower"));
+    println!("the tower refused the studio it had ignored, and the studio dropped its key");
+    net.shutdown().await.unwrap();
+}
+
+/// Unpairing the studio from the laptop, the person has their other device
+/// forget it too, which it does once it is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn unpairing_a_device_has_the_others_forget_it_too() {
+    let mut net = nearby(&["laptop", "tower", "studio"]).await;
+    for (asker, asked) in [
+        ("laptop", "tower"),
+        ("laptop", "studio"),
+        ("studio", "tower"),
+    ] {
+        pair_by_number(&net, asker, asked).await.unwrap();
+        until_via(&net, asker, asked, LiveRoute::Direct).await;
+    }
+    net.stop_daemon("tower").await.unwrap();
+    admin(&net, "laptop")
+        .await
+        .unpair(wire::UnpairRequest {
+            host_id: host_id(&net, "studio").as_bytes().to_vec(),
+            others_too: true,
+        })
+        .await
+        .unwrap();
+    assert!(!trusts(&net, "laptop", "studio"));
+    net.restart_daemon("tower").await.unwrap();
+    until_trusts(&net, "tower", "studio", false).await;
+    assert!(trusts(&net, "laptop", "tower") && trusts(&net, "tower", "laptop"));
+    println!("the tower forgot the studio when it came back");
     net.shutdown().await.unwrap();
 }

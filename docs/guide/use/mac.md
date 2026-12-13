@@ -84,6 +84,8 @@ looked. If one isn't yours, click it and then **Ignore**; it moves to
 
 To pair one, click **Pair**. Both devices show the same six-digit number; check
 that it matches, click **They Match**, and confirm it on the other device too.
+Leave **Also pair it with…** ticked and your other devices pair with it too,
+as each is next on.
 When another device asks to pair with this Mac, its number shows at the top of
 the list. To pair a phone, click **+**, then **Show QR Code**, and scan it with the phone. See
 [Connect your phone](../get-started/connect-your-phone.md) and
@@ -91,3 +93,5 @@ the list. To pair a phone, click **+**, then **Show QR Code**, and scan it with 
 
 To unpair a device, click **Unpair** at the end of its page. It can no longer
 reach this Mac, and this Mac can no longer reach it, until you pair them again.
+For a lost phone, leave **Unpair it from … too** ticked so your other devices
+forget it as well.

@@ -99,9 +99,13 @@ impl Admin {
         Ok(self.stub().list_peers(request).await?.into_inner().peers)
     }
 
-    /// Stops trusting the paired host `host_id`, returning it as it was.
-    pub async fn unpair(&self, host_id: Vec<u8>) -> Result<wire::Peer, RpcError> {
-        let request = wire::UnpairRequest { host_id };
+    /// Stops trusting the paired host `host_id`, returning it as it was, and
+    /// with `others_too` has the other paired hosts forget it as well.
+    pub async fn unpair(&self, host_id: Vec<u8>, others_too: bool) -> Result<wire::Peer, RpcError> {
+        let request = wire::UnpairRequest {
+            host_id,
+            others_too,
+        };
         held(self.stub().unpair(request).await?.into_inner().peer)
     }
 

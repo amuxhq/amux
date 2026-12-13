@@ -333,6 +333,7 @@ async fn paired_hosts_link_both_ways_refuse_strangers_and_unpair() {
         .await
         .unpair(UnpairRequest {
             host_id: laptop_id.as_bytes().to_vec(),
+            others_too: false,
         })
         .await
         .unwrap()

@@ -213,6 +213,8 @@ pub enum ClientRequest {
     Invite {
         secret: crate::codec::Secret,
         reusable: bool,
+        /// Whoever pairs by it is paired with this host's others too.
+        introduce: bool,
     },
     /// Answers the ask `token` names, on either side of it: a yes is
     /// answered with the peer once the two are paired, a no with nothing.
@@ -276,9 +278,15 @@ pub enum PeerRequest {
     /// PeerService.FetchEntries: a page of one of this host's agents' older
     /// outline entries, whose request is this one field for field.
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
+    /// PeerService.Introduce: pair with this device too.
+    Introduce(#[serde(with = "codec::message")] wire::PairingIdentity),
+    /// PeerService.UnpairPeer: forget this device.
+    UnpairPeer(HostId),
 }
 
-/// A paired host's call as it reaches this host's core: only its reads.
+/// A paired host's call as it reaches this host's core: its reads, and
+/// what it introduces. A device it has this host forget is unpaired as a
+/// person's own unpairing is, links and all, which is the shell's.
 /// A report it delivers reaches the core as a message from the child
 /// ([`report_envelope`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -291,18 +299,31 @@ pub enum PeerRead {
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
     /// PeerService.FetchEntries.
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
+    /// PeerService.Introduce.
+    Introduce(#[serde(with = "codec::message")] wire::PairingIdentity),
+}
+
+/// What a paired host's call is to this host's core when it is none of
+/// [`PeerRead`]'s.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PeerWrite {
+    /// A child's report, handed on as a message.
+    Report(Box<wire::DeliverReportRequest>),
+    /// A device to unpair.
+    Unpair(HostId),
 }
 
 impl PeerRequest {
-    /// The request as the called host's core reads it, or the report it
-    /// hands on as a message instead.
-    pub fn read(self) -> Result<PeerRead, Box<wire::DeliverReportRequest>> {
+    /// The request as the called host's core takes it.
+    pub fn read(self) -> Result<PeerRead, PeerWrite> {
         match self {
             PeerRequest::FollowAgents => Ok(PeerRead::FollowAgents),
             PeerRequest::FollowSession(request) => Ok(PeerRead::FollowSession(request)),
             PeerRequest::ListItems(request) => Ok(PeerRead::ListItems(request)),
             PeerRequest::ListEntries(request) => Ok(PeerRead::ListEntries(request)),
-            PeerRequest::DeliverReport(report) => Err(Box::new(report)),
+            PeerRequest::Introduce(device) => Ok(PeerRead::Introduce(device)),
+            PeerRequest::DeliverReport(report) => Err(PeerWrite::Report(Box::new(report))),
+            PeerRequest::UnpairPeer(host) => Err(PeerWrite::Unpair(host)),
         }
     }
 }
@@ -343,7 +364,9 @@ pub enum PeerReply {
     Fetched(#[serde(with = "codec::message")] wire::ListItemsResponse),
     /// A page of entries, for ListEntries.
     Entries(#[serde(with = "codec::message")] wire::ListEntriesResponse),
-    /// DeliverReport answers with nothing.
+    /// What the host made of an introduction.
+    Introduced(#[serde(with = "codec::numbered")] wire::introduce_response::Outcome),
+    /// DeliverReport and UnpairPeer answer with nothing.
     Done,
 }
 
@@ -405,6 +428,8 @@ pub enum Response {
     Trust(crate::trust::TrustChanged),
     /// What an ask to pair or an invitation did next.
     Pairing(crate::pairing::PairNews),
+    /// What became of a device a paired host introduced.
+    Introduced(wire::IntroduceResponse),
     /// What a write to a review left.
     Review(Box<crate::reviews::Written>),
 }

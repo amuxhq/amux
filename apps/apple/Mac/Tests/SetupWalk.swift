@@ -53,7 +53,7 @@ final class SetupWalk: XCTestCase {
         XCTAssertEqual(qr(in: pair), setup.content?.code?.link, "the code on screen is the daemon's link")
 
         let phone = PairingDevice(hostId: Array(repeating: 7, count: 16), name: "Jordan’s iPhone", platform: .ios)
-        setup.phonePaired(phone)
+        setup.phonePaired(phone, introducing: [])
         XCTAssertEqual(setup.step, .pairPhone, "the screen says who paired until the person goes on")
         XCTAssertNil(setup.content?.code, "and its code is put away")
         setup.actions.confirmPaired()
@@ -118,7 +118,7 @@ final class SetupWalk: XCTestCase {
         setup.stepsMoved(settled)
         setup.finishSettingUp()
         XCTAssertEqual(setup.step, .pairPhone)
-        setup.phonePaired(phone)
+        setup.phonePaired(phone, introducing: [])
         setup.actions.confirmPaired()
         XCTAssertEqual(setup.step, .signIn, "keeping it connected is not asked again")
         XCTAssertNotNil(setup.content?.offering, "the phone is offered this Mac's account")

@@ -113,6 +113,17 @@ pub struct WaitingAsk {
     /// This host's person said yes; the other has not yet.
     pub answered: bool,
     pub until_ms: u64,
+    pub others: PairOthers,
+}
+
+/// This host's other paired hosts, which a person pairing a device is
+/// offered to pair it with too.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PairOthers {
+    /// By name; empty when there is none to offer.
+    pub names: Vec<String>,
+    /// Whether the offer starts switched on.
+    pub on: bool,
 }
 
 /// Where this host's pairing stands, for what decides who may ask and for

@@ -464,6 +464,7 @@ The runtime's interface is `store::Sqlite`, in
 | `rewind_cursor`, `record_host_generation`, `host_generation` | Power-loss recovery on this host; the generation a peer last reported |
 | `trusted_hosts`, `put_trusted_host`, `set_last_seen`, `remove_trusted_host` | Paired hosts, and when each last had a link; a removal forgets the host's generation too |
 | `known_devices`, `put_known_device`, `remove_known_device` | The unpaired hosts a person has looked at or ignores |
+| `introductions`, `put_introduction`, `remove_introduction` | What paired hosts are still to be told of each other |
 | `draft`, `put_draft`, `delete_draft` | The unsent draft for an agent, as the client encoded it |
 | `record_recent_directory`, `remove_recent_directory`, `recent_directories` | The folders agents were started in, newest first, the 200 most recent kept, and those their person took off the list |
 | `put_delivery`, `deliveries`, `remove_delivery` | Completion reports a child owes its parent on another host |
@@ -578,6 +579,7 @@ The rest:
 | `hosts` | One row per peer host: the generation its inventory last reported, for the host entry this machine publishes. |
 | `trusted_hosts` | One row per paired host: its pinned key, name, when it was paired, whether it is on the account, what it last said of itself (signed in, platform), its SSH target, the addresses it last answered at and the addresses it listed with their sources (both JSON), when a link of its own was last up (`last_seen_ms`, null until the first since it was paired, 0 when nobody kept the time), the paired host that introduced it, and whether a person has looked at the device list since. Pairing, unpairing and a rollback commit synced; the rest are ordinary commits. |
 | `known_devices` | One row per host this profile is not paired with that its person has looked at on the device list or ignores: the name and platform it last gave, and `ignored`. A host with no row is new to the list. |
+| `introductions` | One row per paired host to be told of another: who is told, who it is about, whether to pair with it or forget it, and what it answered while the other half waits ([introductions](PROTOCOL.md#introductions)). Gone once both halves are told, or undone. |
 | `drafts` | This machine's clients' unsent draft per agent, an encoded `amux.v1.Draft`. Deleted when it is emptied and when the agent goes. |
 | `recent_directories` | The directories agents were started in, with when each was last used: the 200 newest are kept, and a directory stays after the agents that ran there are deleted. One its person took off the list is kept, marked `removed`, until an agent starts there again, so the same folder found in Claude Code's and Codex's own sessions stays off too. |
 | `accounts` | The provider accounts this host knows: who each is and its limits as last stated, window by window, with `current` on the one the provider is signed in to here. |

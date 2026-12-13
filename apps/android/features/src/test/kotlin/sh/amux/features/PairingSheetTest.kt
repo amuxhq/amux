@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -17,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import sh.amux.appvalues.PairOthers
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.fixtures.deviceFixture
@@ -36,6 +39,8 @@ class PairingSheetTest {
         addrs = listOf("192.168.1.4:4433"),
     )
 
+    private val others = PairOthers(names = listOf("winvm"), on = true)
+
     private fun show(state: PairingSheetState, onAction: (PairingAction) -> Unit = {}) {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -47,18 +52,29 @@ class PairingSheetTest {
     @Test
     fun comparingShowsTheNumberAndAsksWhetherItMatches() {
         val actions = mutableListOf<PairingAction>()
-        show(PairingSheetState(phase = PairingPhaseUi.Comparing("482 913"), name = "laptop", machine = laptop)) { actions += it }
+        show(PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", others), name = "laptop", machine = laptop)) { actions += it }
 
         composeRule.onNodeWithText("482 913").assertIsDisplayed()
         composeRule.onNodeWithText("Does laptop show the same number? Confirm on both.").assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.PAIR_MATCH).performClick()
         composeRule.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
-        assertEquals(listOf(PairingAction.Agree, PairingAction.Close), actions)
+        assertEquals(listOf(PairingAction.Agree(introduce = true), PairingAction.Close), actions)
+    }
+
+    @Test
+    fun theOthersCanBeLeftOut() {
+        val actions = mutableListOf<PairingAction>()
+        show(PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", others), name = "laptop")) { actions += it }
+
+        composeRule.onNodeWithText("Also pair it with winvm").assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.PAIR_OTHERS).assertIsOn().performClick().assertIsOff()
+        composeRule.onNodeWithTag(TestTags.PAIR_MATCH).performClick()
+        assertEquals(listOf(PairingAction.Agree(introduce = false)), actions)
     }
 
     @Test
     fun aScannedCodeAsksWithoutANumber() {
-        show(PairingSheetState(phase = PairingPhaseUi.Comparing(null), name = "laptop", scanned = true))
+        show(PairingSheetState(phase = PairingPhaseUi.Comparing(null, others), name = "laptop", scanned = true))
 
         composeRule.onNodeWithText("Pair with laptop?").assertIsDisplayed()
         composeRule.onNodeWithText("Pair").assertIsDisplayed()

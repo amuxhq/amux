@@ -286,8 +286,12 @@ impl Daemon {
                 self.ask_to_pair(call, host, &addrs, out);
                 Ok(())
             }
-            ClientRequest::Invite { secret, reusable } => {
-                self.invite(call, secret, reusable);
+            ClientRequest::Invite {
+                secret,
+                reusable,
+                introduce,
+            } => {
+                self.invite(call, secret, reusable, introduce, out);
                 self.publish_pairing(out);
                 Ok(())
             }

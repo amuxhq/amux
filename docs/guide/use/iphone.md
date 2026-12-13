@@ -224,12 +224,14 @@ one, as in **macOS · Local**:
 paired yet: ones on your network, ones signed in to your account, and ones a
 device you've paired can see. A dot on the Devices tab says a new one has
 turned up, and goes once you've looked. Tap **Pair** to pair one and compare
-the number both devices show, or swipe it left to ignore it if it isn't yours. Ignored devices stay at the bottom of the
+the number both devices show; leave **Also pair it with…** on and your other
+computers pair with it too. Or swipe it left to ignore it if it isn't yours. Ignored devices stay at the bottom of the
 list under **Ignored**, where **Restore** brings one back.
 
 Tap a device to see its details, including when you paired it, when your phone
 last reached it and the fingerprint of its key. **Unpair This Device** stops it reaching
-your phone, and your phone reaching it, until you pair again. If a device
+your phone, and your phone reaching it, until you pair again;
+**Unpair Everywhere** has your other devices forget it too. If a device
 unpairs your phone, its page offers **Pair Again**.
 
 The first time the app looks for devices, iOS asks for permission to use

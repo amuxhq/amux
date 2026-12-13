@@ -2,8 +2,9 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// Stops trusting a device, answering why not when that failed.
-public typealias Unpair = @MainActor ([UInt8]) async -> String?
+/// Stops trusting a device, with true on the person's others too, answering
+/// why not when that failed.
+public typealias Unpair = @MainActor ([UInt8], Bool) async -> String?
 
 /// The confirmation before a device is unpaired, as a sheet on the window.
 ///
@@ -16,6 +17,7 @@ public struct UnpairSheet: View {
     let now: Date
     let unpair: Unpair
     let done: @MainActor () -> Void
+    @State private var othersToo = true
     @State private var working = false
     @State private var failure: String?
 
@@ -47,6 +49,8 @@ public struct UnpairSheet: View {
                         .font(.ui(.body))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    OthersTick(what: .unpair, names: host.unpairOthers, on: $othersToo)
+                        .padding(.top, 8)
                     if let failure {
                         Text("It’s still paired: \(failure)")
                             .font(.ui(.body))
@@ -78,7 +82,7 @@ public struct UnpairSheet: View {
         working = true
         failure = nil
         Task {
-            failure = await unpair(host.hostId)
+            failure = await unpair(host.hostId, othersToo && !host.unpairOthers.isEmpty)
             working = false
             if failure == nil { done() }
         }

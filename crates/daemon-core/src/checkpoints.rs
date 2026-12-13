@@ -237,8 +237,10 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
         | Input::Wanted { .. }
         | Input::Entropy(_)
         | Input::Configure(_)
-        // A paired daemon asks this host only to read: its follows and its
-        // pages. A report it hands over reaches the core as a message.
+        // A paired daemon asks this host to read: its follows and its
+        // pages. A device it introduces is stored as a trust change, which
+        // waits by itself, and a report it hands over reaches the core as a
+        // message.
         | Input::PeerCall { .. }
         | Input::Checkpointed => false,
         _ => true,

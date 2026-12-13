@@ -13,7 +13,7 @@
 
 pub(crate) mod account;
 mod admin;
-mod asking;
+pub(crate) mod asking;
 mod binding;
 mod cloud;
 pub(crate) mod first_flight;

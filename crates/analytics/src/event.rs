@@ -131,6 +131,8 @@ tokens! {
         /// A QR code or a link.
         Invitation => "invitation",
         Ssh => "ssh",
+        /// A paired device said to, as its person asked.
+        Introduction => "introduction",
     }
 }
 

@@ -29,7 +29,7 @@ use serde::Deserialize;
 use tui::Theme;
 use tui::chat::ChatView;
 use tui::chat::review::Page as ReviewPage;
-use tui::pair::PairNews;
+use tui::pair::{Offer, PairNews};
 use tui::report::Report;
 use tui::sessions::{agent, caught_up, host_entry, offered, offered_providers};
 use tui::setup_scenes::{SettingsScene, SetupScene};
@@ -277,6 +277,7 @@ pub fn all() -> Vec<Story> {
                 token: b"ask".to_vec(),
                 name: "den-mini".to_owned(),
                 number: Some(482_913),
+                offer: Offer::pair(Some(setup::others(&["winvm"]))),
             });
             Scene::Home(Box::new(home))
         }),
@@ -293,7 +294,7 @@ pub fn all() -> Vec<Story> {
         }),
         story("pair.asked-open", || {
             let mut home = tui::vocabulary::authored_home();
-            home.home.asks_changed(vec![setup::ask()]);
+            home.home.asks_changed(vec![setup::ask_others()]);
             home.key(KeyCode::Char('g'));
             home.key(KeyCode::Enter);
             Scene::Home(Box::new(home))
@@ -301,7 +302,10 @@ pub fn all() -> Vec<Story> {
         whole("pair.add", || {
             let mut home = devices_home();
             home.key(KeyCode::Char('a'));
-            home.home.pair_news(PairNews::Code(setup::LINK.to_owned()));
+            home.home.pair_news(PairNews::Code(
+                setup::LINK.to_owned(),
+                Offer::pair(Some(setup::others(&["winvm"]))),
+            ));
             Scene::Home(Box::new(home))
         }),
         // A new agent.

@@ -12,7 +12,9 @@ use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::{ask_to_pair_request, ask_to_pair_response, invite_response};
 
-pub const YES: Answer = Answer::Pair(wire::PairYes {});
+pub const YES: Answer = Answer::Pair(wire::PairYes { introduce: false });
+/// Yes, and pair it with this person's other devices too.
+pub const YES_OTHERS_TOO: Answer = Answer::Pair(wire::PairYes { introduce: true });
 pub const NO: Answer = Answer::No(wire::PairNo { ignore: false });
 pub const IGNORE: Answer = Answer::No(wire::PairNo { ignore: true });
 

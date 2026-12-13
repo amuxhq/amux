@@ -2291,9 +2291,13 @@ extension ComponentCatalog {
         pair("compare") { $0.moved(compare) },
         pair("waiting") { store in
             store.moved(compare)
-            _ = store.agree()
+            _ = store.agree(introduce: true)
         },
-        pair("paired") { $0.moved(.paired(CatalogFixtures.laptop)) },
+        pair("paired") { store in
+            store.moved(compare)
+            _ = store.agree(introduce: true)
+            store.moved(.paired(CatalogFixtures.laptop))
+        },
         pair("nobody") { $0.moved(.ended(.unanswered)) },
         pair("unreachable") { $0.moved(.ended(.unreachable)) },
         pair("already-paired") {
@@ -2301,7 +2305,7 @@ extension ComponentCatalog {
         },
         pair("needs-pro", device: CatalogFixtures.relayLaptop) { $0.moved(.ended(.needsPro)) },
         pair("scanned", target: .link("https://amux.sh/p#")) {
-            $0.moved(.compare(token: [1], device: CatalogFixtures.laptop, digits: nil))
+            $0.moved(.compare(token: [1], device: CatalogFixtures.laptop, digits: nil, others: others))
         },
         pair("scanned-unreachable", target: .link("https://amux.sh/p#"), device: nil, invited: "studio") {
             $0.moved(.ended(.unreachable))
@@ -2334,7 +2338,8 @@ extension ComponentCatalog {
     }
 
     private static let compare = PairProgress.compare(
-        token: [1], device: CatalogFixtures.laptop, digits: "482 913")
+        token: [1], device: CatalogFixtures.laptop, digits: "482 913", others: others)
+    private static let others = PairOthers(names: ["winvm"], on: true)
 
     /// The pairing sheet, at one point of a pairing.
     private static func pair(

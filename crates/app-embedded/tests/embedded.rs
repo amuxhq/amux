@@ -350,7 +350,7 @@ async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
 
     app.client()
         .admin()
-        .unpair(desk.host_id.as_bytes().to_vec())
+        .unpair(desk.host_id.as_bytes().to_vec(), false)
         .await
         .unwrap();
     eventually(&app, "the desk to leave the trusted hosts", || {

@@ -34,6 +34,8 @@ final class Setup {
     private let pairing = CodeOnShow()
     /// The phone this run paired, for the screens after.
     private(set) var paired: PairingDevice?
+    /// The person's other devices that will pair with it too, by name.
+    private var introducing: [String] = []
 
     /// What the screens have chosen so far.
     var choices = SetupChoices()
@@ -89,7 +91,7 @@ final class Setup {
             canStartAtLogin: app.settings?.startAtLogin != nil, error: error, busy: busy,
             signingIn: signingIn, signInCode: app.signInCode?.userCode, accepting: accepting,
             code: pairing.code, ask: app.asks.first { $0.profile == app.selected },
-            paired: paired, also: also, offering: offering ? account : nil, offer: offers.first,
+            paired: paired, introducing: introducing, also: also, offering: offering ? account : nil, offer: offers.first,
             account: app.current?.account == nil ? nil : account,
             repositoriesLoaded: repositoriesLoaded, recentChats: recentChats)
     }
@@ -313,7 +315,7 @@ final class Setup {
 
     /// The pairing screen is on screen.
     func pairingShown() {
-        if step == .pairPhone, pairing.code == nil, paired == nil { showCode() }
+        if step == .pairPhone, pairing.code == nil, paired == nil { showCode(introduce: true) }
     }
 
     /// The pairing screen left the screen without the step changing (the
@@ -322,16 +324,17 @@ final class Setup {
         if step == .pairPhone { pairing.hide() }
     }
 
-    func showCode() {
-        pairing.show(profile) { [weak self] in self?.phonePaired($0) }
+    func showCode(introduce: Bool) {
+        pairing.show(profile, introduce: introduce) { [weak self] in self?.phonePaired($0, introducing: $1) }
     }
 
     /// A phone paired, with the code or by asking: the screen says so until
     /// the person goes on.
-    func phonePaired(_ phone: PairingDevice) {
+    func phonePaired(_ phone: PairingDevice, introducing: [String]) {
         guard step == .pairPhone else { return }
         pairing.hide()
         paired = phone
+        self.introducing = introducing
     }
 
     /// Renames this Mac, as every paired device will see it.

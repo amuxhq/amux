@@ -13,6 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +37,7 @@ import sh.amux.design.thumbTarget
 import sh.amux.uiview.PairEnd
 import sh.amux.uiview.RowState
 import sh.amux.wire.Platform
+import sh.amux.words.OthersWords
 
 /**
  * Pairing with one device, from pressing Pair or scanning its code until the
@@ -106,7 +111,7 @@ private val PairingPhaseUi.reading: String
         PairingPhaseUi.Connecting -> "connecting"
         is PairingPhaseUi.Comparing -> "comparing"
         is PairingPhaseUi.Waiting -> "waiting"
-        PairingPhaseUi.Paired -> "paired"
+        is PairingPhaseUi.Paired -> "paired"
         is PairingPhaseUi.Ended -> "ended"
         is PairingPhaseUi.NeedsAccount -> ""
     }
@@ -117,7 +122,7 @@ private fun PairContent(state: PairingSheetState, onAction: (PairingAction) -> U
     val typography = AmuxTheme.typography
     val phase = state.phase
     val name = state.name ?: stringResource(R.string.pairing_device_fallback)
-    val paired = phase == PairingPhaseUi.Paired
+    val paired = phase is PairingPhaseUi.Paired
     val digits = (phase as? PairingPhaseUi.Comparing)?.digits ?: (phase as? PairingPhaseUi.Waiting)?.digits
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -180,7 +185,7 @@ private fun deviceIcon(platform: Platform?): AmuxIcon = when (platform) {
 @Composable
 private fun pairingTitle(phase: PairingPhaseUi, name: String): String = stringResource(
     when (phase) {
-        PairingPhaseUi.Paired -> R.string.pairing_title_paired
+        is PairingPhaseUi.Paired -> R.string.pairing_title_paired
         is PairingPhaseUi.Comparing ->
             if (phase.digits == null) R.string.pairing_title_scanned else R.string.pairing_title_pairing
         is PairingPhaseUi.Ended -> R.string.pairing_title_ended
@@ -198,7 +203,10 @@ private fun pairingDetail(state: PairingSheetState, name: String): String? = whe
             stringResource(R.string.pairing_compare, name)
         }
     is PairingPhaseUi.Waiting -> phase.digits?.let { stringResource(R.string.pairing_compare, name) }
-    PairingPhaseUi.Paired -> stringResource(R.string.pairing_paired_detail)
+    is PairingPhaseUi.Paired -> listOfNotNull(
+        stringResource(R.string.pairing_paired_detail),
+        phase.introducing.takeIf { it.isNotEmpty() }?.let(OthersWords.Pair::will),
+    ).joinToString(" ")
     is PairingPhaseUi.Ended ->
         // The likely causes in one breath, and the way round them.
         if (phase.end == PairEnd.Unreachable && state.scanned) {
@@ -282,14 +290,22 @@ private fun PairFoot(state: PairingSheetState, name: String, onAction: (PairingA
         }
         is PairingPhaseUi.Comparing -> {
             val words = if (phase.digits == null) R.string.pairing_button_pair else R.string.pairing_button_match
-            PairButton(words, TestTags.PAIR_MATCH) { onAction(PairingAction.Agree) }
+            var introduce by remember(phase.others) { mutableStateOf(phase.others.on) }
+            OthersTick(
+                what = OthersWords.Pair,
+                names = phase.others.names,
+                on = introduce,
+                onChange = { introduce = it },
+                modifier = Modifier.testTag(TestTags.PAIR_OTHERS),
+            )
+            PairButton(words, TestTags.PAIR_MATCH) { onAction(PairingAction.Agree(introduce)) }
             if (phase.digits != null) NothingThere(name)
         }
         is PairingPhaseUi.Waiting -> {
             WaitingLine(stringResource(R.string.pairing_waiting, name), TestTags.PAIR_WAITING)
             NothingThere(name)
         }
-        PairingPhaseUi.Paired ->
+        is PairingPhaseUi.Paired ->
             PairButton(R.string.action_done, TestTags.PAIR_DONE) { onAction(PairingAction.Close) }
         is PairingPhaseUi.Ended -> when {
             phase.end == PairEnd.NeedsPro -> {

@@ -34,7 +34,7 @@ async fn an_answer_names_an_ask_that_still_waits() {
                 .expect_err("nothing is asking")
         }
     };
-    let yes = || Some(Answer::Pair(wire::PairYes {}));
+    let yes = || Some(Answer::Pair(wire::PairYes { introduce: false }));
     let own = install.profile.as_bytes().to_vec();
     for token in [Vec::new(), vec![7; 16]] {
         let over = answer(own.clone(), token, yes()).await;

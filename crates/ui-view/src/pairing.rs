@@ -10,6 +10,60 @@ pub fn pairing_digits(number: u32) -> String {
     format!("{:03} {:03}", number / 1000 % 1000, number % 1000)
 }
 
+/// Devices by name as a sentence lists them: "iPhone", "iPhone and winvm",
+/// "iPhone, nova and winvm".
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// What a person can have done for their other devices as they pair or
+/// unpair one: the offer, and the line once they took it up. None of the
+/// words is for no names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Others {
+    /// Pair it with them too.
+    Pair,
+    /// Have them forget it too.
+    Unpair,
+}
+
+impl Others {
+    /// "Also pair it with iPhone and winvm".
+    pub fn offer(self, names: &[String]) -> String {
+        let names = listed(names);
+        match self {
+            Others::Pair => format!("Also pair it with {names}"),
+            Others::Unpair => format!("Unpair it from {names} too"),
+        }
+    }
+
+    /// When it happens: each is told once it is connected, which may be
+    /// now or days away.
+    pub fn when(names: &[String]) -> String {
+        match names {
+            [only] => format!("When {only} is next on"),
+            _ => "Each when it’s next on".to_owned(),
+        }
+    }
+
+    /// "iPhone and winvm will pair with it when they’re next on."
+    pub fn will(self, names: &[String]) -> String {
+        let when = match names {
+            [_] => "it’s",
+            _ => "they’re",
+        };
+        let names = listed(names);
+        match self {
+            Others::Pair => format!("{names} will pair with it when {when} next on."),
+            Others::Unpair => format!("{names} will unpair it too when {when} next on."),
+        }
+    }
+}
+
 /// Why a pairing came to nothing, told apart where a person does something
 /// different about it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
@@ -102,6 +156,39 @@ mod tests {
         ] {
             assert_eq!(pairing_digits(number), shown);
         }
+    }
+
+    /// Both lines read right for one device and for several.
+    #[test]
+    fn the_others_are_named_in_one_sentence() {
+        let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        let (one, two): (Vec<String>, Vec<String>) =
+            (names(&["winvm"]), names(&["iPhone", "winvm"]));
+        for (others, names, offer, will) in [
+            (
+                Others::Pair,
+                &one,
+                "Also pair it with winvm",
+                "winvm will pair with it when it’s next on.",
+            ),
+            (
+                Others::Pair,
+                &two,
+                "Also pair it with iPhone and winvm",
+                "iPhone and winvm will pair with it when they’re next on.",
+            ),
+            (
+                Others::Unpair,
+                &one,
+                "Unpair it from winvm too",
+                "winvm will unpair it too when it’s next on.",
+            ),
+        ] {
+            assert_eq!(others.offer(names), offer);
+            assert_eq!(others.will(names), will);
+        }
+        assert_eq!(Others::when(&one), "When winvm is next on");
+        assert_eq!(Others::when(&two), "Each when it’s next on");
     }
 
     /// The other side never tells an ignored device that it is ignored, and

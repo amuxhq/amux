@@ -276,7 +276,7 @@ final class DoorHost {
         guard case .ack = await until(30, "the device's answer", {
             if case .comparing = pairing.phase { true } else { false }
         }) else { return .error("the device did not answer: \(String(describing: pairing.phase))") }
-        stores.agreeToPair()
+        stores.agreeToPair(introduce: false)
         _ = await until(30, "the two pairing", {
             if case .paired = pairing.phase { true } else { false }
         })

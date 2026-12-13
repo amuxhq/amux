@@ -29,6 +29,7 @@ import sh.amux.testsupport.DoorReading
 import sh.amux.fixtures.deviceFixture
 import sh.amux.uiview.DevicePlace
 import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PairOthers
 import sh.amux.wire.Platform
 import sh.amux.uiview.Reach
 
@@ -294,7 +295,7 @@ class JourneyTagsTest {
             addrs = listOf("192.168.1.4:4433"),
         )
         var state by mutableStateOf(
-            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913"), name = "desk", machine = desk),
+            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", PairOthers(names = emptyList(), on = true)), name = "desk", machine = desk),
         )
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
@@ -307,7 +308,7 @@ class JourneyTagsTest {
         assertEquals("482913", value(TestTags.PAIR_NUMBER))
         assertEquals("They Match", label(TestTags.PAIR_MATCH))
 
-        state = state.copy(phase = PairingPhaseUi.Paired)
+        state = state.copy(phase = PairingPhaseUi.Paired())
         composeRule.waitForIdle()
         assertEquals("paired", value(TestTags.PAIR_SHEET))
         assertEquals("desk", value(TestTags.PAIR_NAME))

@@ -147,8 +147,9 @@ but each has its own ML-DSA-65 keypair, random 128-bit `host_id`, trust store,
 routing state and optional cloud link. A profile and its identity survive
 restart. Binding or unbinding an account does not change them.
 
-Trust is a public-key pin in a local, never-shared store. Pairing adds pins;
-local revocation removes one. Revocation closes the peer's links and their
+Trust is a public-key pin in a local store. Pairing adds pins, and so does an
+[introduction](#introductions), which a person at a paired host asked for;
+revocation, here or asked for at a paired host, removes one. Revocation closes the peer's links and their
 streams immediately. Deleting a profile destroys its whole trust store.
 Profiles never inherit another profile's pins, routes, asks or account.
 
@@ -284,6 +285,50 @@ answers one by its token, on either side: the first answer counts, and the ask
 then leaves every client. A yes returns once the two are paired, or fails with
 the `PairingError` saying why they are not.
 
+### Introductions
+
+A person pairing one device usually wants their others paired with it too, and
+would otherwise walk to each. So the question that pairs two hosts also offers
+the person's paired hosts by name (`PairOthers`), and a yes with `introduce`
+pairs the new host with them as well. Trust is passed along only then: a host
+tells another of a third because a person at it said so for that device, never
+by itself.
+
+The offer leaves out phones where the new device is a phone, since a phone
+takes no calls and two of them could never meet. It is ticked unless the new
+device is a computer that is not on the profile's account while the profile is
+signed in, which may be somebody else's or from work. An invitation is shown
+before anyone knows who scans it, so it offers computers only; a reusable one
+introduces nobody.
+
+A yes writes two rows for each of the others (`introductions`): tell the other
+of the new host, and tell the new host of the other. Each is sent on the peer
+service (`Introduce`, carrying the third host's identity and key) once a link to
+whom it tells is up, now or after a restart days later. A host told stores the
+key with who introduced it, and answers `STORED`, or `ALREADY_PAIRED`, or
+`REFUSED` when its person ignores that host, when it holds another key for it,
+when the host is another profile of its own machine, or when both are phones.
+It is not asked again by its person: a paired host can already run anything
+there, so the word adds nothing it could not have taken.
+
+The two end up paired both ways or not at all. A row that was stored stays
+until its other half is stored too; if that half is refused, or one of the two
+is unpaired here first, the host that stored a key is told to forget it
+(`UnpairPeer`), and one that held the key already keeps it. The one case left is
+a host that stored a key and was then unpaired here: nothing is left to tell it
+over.
+
+Either half may arrive first. A host that knows the new one dials it and is
+refused until the new one has been told, which reads as "not yet" and is
+retried, because the two have never had a link
+([chapter 3](#chapter-3-presence)).
+
+Unpairing can be passed on the same way: `Unpair` with `others_too` has every
+other paired host that could be paired with the device forget it
+(`UnpairPeer`), each once it is linked. Rows are known by who is told and who
+it is about, and a newer one replaces an older one, so unpairing a lost phone
+everywhere and pairing it again ends with it paired.
+
 ### Over SSH
 
 SSH pairing exchanges identities over the already-authenticated SSH stream
@@ -338,7 +383,9 @@ place, the daemon core's presence state (`crates/daemon-core/src/presence.rs`):
   therefore offer the subscription the moment a host reads away and withdraw
   it the moment it stops; no client needs to wait out a refusal of its own.
 - **Offline:** everything else. A host that said it no longer trusts this one
-  is offline, with `revoked` set on its entry.
+  is offline, with `revoked` set on its entry, if the two have linked since
+  they were paired. Before that its refusal means it has not been told of this
+  one yet, and it is dialled again on the usual schedule.
 
 A host with no link of its own that a relay or a paired daemon claims to reach
 is dialled through it: when the claim comes up, when the host's own last link
@@ -996,7 +1043,7 @@ calls in full):
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
 | Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets), `ReviewService` (changes), `FileService` (files read off the host's disk) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
-| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchBlob`, `DeliverReport`) | A host, to a paired daemon asking for itself | Link streams only |
+| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from

@@ -241,11 +241,11 @@ struct AppWindow: View {
             reveal: { agent in model.local(agent).map { model.reveal($0) } },
             folderApp: { model.folderApps.chosen.name },
             openFolder: { model.openFolder($0) },
-            unpair: { await model.unpair($0) }, ignore: { model.ignore($0, $1) },
+            unpair: { await model.unpair($0, othersToo: $1) }, ignore: { model.ignore($0, $1) },
             lookAtDevices: { model.lookAtDevices($0) },
             pairing: PairingActions(
-                pair: { model.pair($0) }, agree: { model.stores?.agreeToPair() }, leave: { model.leavePairing() },
-                answer: { model.answer($0, $1) }, showCode: { model.showCode() }, hideCode: { model.hideCode() },
+                pair: { model.pair($0) }, agree: { model.stores?.agreeToPair(introduce: $0) }, leave: { model.leavePairing() },
+                answer: { model.answer($0, $1) }, showCode: { model.showCode(introduce: $0) }, hideCode: { model.hideCode() },
                 getPro: { model.openTrial() }))
     }
 }

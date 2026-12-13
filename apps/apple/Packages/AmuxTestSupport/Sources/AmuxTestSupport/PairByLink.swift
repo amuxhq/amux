@@ -8,8 +8,8 @@ extension Profile {
     public func pairByLink(with desk: Profile) async -> HostId? {
         let (links, shown) = AsyncStream<String>.makeStream()
         let showing = Task {
-            for await progress in desk.showCode() {
-                if case .open(let link) = progress { shown.yield(link) }
+            for await progress in desk.showCode(introduce: false) {
+                if case .open(let link, _) = progress { shown.yield(link) }
             }
             shown.finish()
         }
@@ -18,8 +18,8 @@ extension Profile {
         for await progress in pair(.link(link)) {
             switch progress {
             case .connecting: continue
-            case .compare(let token, _, _):
-                Task { _ = await runtime.answerAsk(profile: id, token: token, .pair) }
+            case .compare(let token, _, _, _):
+                Task { _ = await runtime.answerAsk(profile: id, token: token, .pair(introduce: false)) }
             case .paired(let device): return HostId(bytes: device.hostId)
             case .ended: return nil
             }

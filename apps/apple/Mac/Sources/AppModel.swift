@@ -668,11 +668,14 @@ final class AppModel {
     func dismissNote() { note = nil }
 
     /// Stops trusting a paired device and leaves its page, or answers why it
-    /// is still paired.
-    func unpair(_ host: [UInt8]) async -> String? {
+    /// is still paired; with `othersToo` the person's others forget it as
+    /// well.
+    func unpair(_ host: [UInt8], othersToo: Bool) async -> String? {
         guard let id = HostId(bytes: host), let stores else { return "amux isn’t running" }
-        if let why = await stores.unpair(id) { return why.description }
+        let others = othersToo ? stores.hosts.known(id)?.unpairOthers ?? [] : []
+        if let why = await stores.unpair(id, othersToo: othersToo) { return why.description }
         if place.host == host { place.host = nil }
+        if !others.isEmpty { say(OthersWords.unpair.will(others)) }
         return nil
     }
 
@@ -705,8 +708,8 @@ final class AppModel {
             Task { @MainActor in
                 guard let self, self.asked != nil, self.stores?.pairing === pairing else { return }
                 if case .paired(let device) = pairing.phase {
+                    self.say(PairingWords.paired(PlaceNames.host(device.name), will: pairing.introducing))
                     self.leavePairing()
-                    self.say("Paired with \(PlaceNames.host(device.name))")
                 } else {
                     self.watchPairing()
                 }
@@ -724,31 +727,33 @@ final class AppModel {
         guard let runtime else { return }
         Task {
             let ended = await runtime.answerAsk(profile: ask.profile, token: ask.token, answer)
-            guard answer == .pair else { return }
+            guard case .pair(let introduce) = answer else { return }
             if let ended {
                 problem = PairingWords.ended(ended, with: PlaceNames.host(ask.device.name))
             } else {
-                paired(ask.device, in: ask.profile)
+                paired(ask.device, in: ask.profile, introducing: introduce ? ask.others.names : [])
             }
         }
     }
 
     /// Shows a code on "Add a device".
-    func showCode() {
+    func showCode(introduce: Bool) {
         guard let profile, let id = selected else { return }
-        code.show(profile) { [weak self] device in self?.paired(device, in: id) }
+        code.show(profile, introduce: introduce) { [weak self] device, others in
+            self?.paired(device, in: id, introducing: others)
+        }
     }
 
     func hideCode() { code.hide() }
 
     /// A device paired here by asking or scanning.
-    private func paired(_ device: PairingDevice, in profile: String) {
+    private func paired(_ device: PairingDevice, in profile: String, introducing: [String]) {
         if profile == selected, setup?.step == .pairPhone {
-            setup?.phonePaired(device)
+            setup?.phonePaired(device, introducing: introducing)
             return
         }
         if profile == selected, place.surface == .hosts { place.host = device.hostId }
-        say("Paired with \(PlaceNames.host(device.name))")
+        say(PairingWords.paired(PlaceNames.host(device.name), will: introducing))
     }
 
     func ignore(_ host: [UInt8], _ ignored: Bool) {

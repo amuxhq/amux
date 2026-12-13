@@ -168,8 +168,8 @@ link to keep atomic create-without-overwrite semantics, falling back to an
 OS-managed `flock(LOCK_EX)` lockfile check-and-rename on kernels or filesystems
 that return `ENOSYS`, `EINVAL` or `EOPNOTSUPP`.
 
-Pairing (`begin_pair`, `confirm_pair`, `abandon_pair`, `unpair`), the roster
-of trusted machines and account state are per-profile calls too; creating,
+Pairing, unpairing and the list of devices go through the profile's
+administration, as an attached app's do. Account state is a per-profile call; creating,
 renaming, stopping and deleting agents on a paired machine go through the
 profile's `AppRuntime`. `refresh_entitlement` asks the account
 service what the account buys now, so a purchase lifts the relay's tier
@@ -193,11 +193,9 @@ injection point:
   dials, local-network discovery, where direct links listen) and a clock.
   `start`, which the phone uses, passes the defaults and the system clock.
 - `app-bridge`'s `debug-tools` feature (never a default) is what a driving
-  build links. It lets `StartConfig.lan_bind` keep direct links on loopback,
-  lets `StartConfig.relay_tcp` dial a served test relay's plaintext carrier,
-  and enables `offer_pairing`, which puts a profile into pairing mode so tests
-  can pair two profiles. A shipping build ignores the two fields and refuses
-  the call; `version()` reports `+debug-tools` when the feature is on, and the
+  build links. It lets `StartConfig.lan_bind` keep direct links on loopback
+  and `StartConfig.relay_tcp` dial a served test relay's plaintext carrier. A
+  shipping build ignores the two fields; `version()` reports `+debug-tools` when the feature is on, and the
   apps' scope audits and measured runs check it.
 
 The machines on the other side of every test are the `net-harness` crate: real

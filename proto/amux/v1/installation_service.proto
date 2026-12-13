@@ -81,6 +81,8 @@ message WaitingAsk {
   bool answered = 5;
   // When it ends by itself, in Unix time.
   uint64 until_ms = 6;
+  // What PairYes.introduce would do.
+  PairOthers others = 7;
 }
 
 message AnswerAskRequest {
@@ -93,7 +95,10 @@ message AnswerAskRequest {
   }
 }
 
-message PairYes {}
+message PairYes {
+  // Pairs the device with the others that were offered too.
+  bool introduce = 1;
+}
 
 message PairNo {
   // Ask no more: the device is ignored, as SetIgnored would.

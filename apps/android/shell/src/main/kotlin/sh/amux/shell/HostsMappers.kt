@@ -75,9 +75,9 @@ object HostsMappers {
                 } else {
                     PairingPhaseUi.Connecting
                 }
-            is PairingStore.Phase.Comparing -> PairingPhaseUi.Comparing(at.digits)
+            is PairingStore.Phase.Comparing -> PairingPhaseUi.Comparing(at.digits, at.others)
             is PairingStore.Phase.Waiting -> PairingPhaseUi.Waiting(at.digits)
-            PairingStore.Phase.Paired -> PairingPhaseUi.Paired
+            PairingStore.Phase.Paired -> PairingPhaseUi.Paired(pairing.introducing)
             is PairingStore.Phase.Ended -> PairingPhaseUi.Ended(at.end)
         }
         return PairingSheetState(

@@ -156,8 +156,12 @@ impl Installation {
         loop {
             match held(news.next().await)?? {
                 News::Compare(compare) => {
-                    self.answer_ask(profile, compare.token, Answer::Pair(wire::PairYes {}))
-                        .await?;
+                    self.answer_ask(
+                        profile,
+                        compare.token,
+                        Answer::Pair(wire::PairYes::default()),
+                    )
+                    .await?;
                 }
                 News::Paired(peer) => return Ok(peer),
             }

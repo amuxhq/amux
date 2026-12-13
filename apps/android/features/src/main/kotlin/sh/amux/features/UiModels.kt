@@ -6,6 +6,7 @@ import sh.amux.uiview.FleetFilter
 import sh.amux.uiview.FleetRow
 import sh.amux.uiview.FleetSection
 import sh.amux.appvalues.HostView
+import sh.amux.appvalues.PairOthers
 import sh.amux.wire.ByteKey
 import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.PairEnd
@@ -176,11 +177,13 @@ sealed interface PairingPhaseUi {
     data object Connecting : PairingPhaseUi
 
     /** The person's turn; a scanned code already proved the device, so it has no number. */
-    data class Comparing(val digits: String?) : PairingPhaseUi
+    data class Comparing(val digits: String?, val others: PairOthers) : PairingPhaseUi
 
     /** They said yes, and the other device's person has not yet. */
     data class Waiting(val digits: String?) : PairingPhaseUi
-    data object Paired : PairingPhaseUi
+
+    /** [introducing] are the person's other devices that will pair with it too. */
+    data class Paired(val introducing: List<String> = emptyList()) : PairingPhaseUi
     data class Ended(val end: PairEnd) : PairingPhaseUi
 
     /** A code for a device only a relayed connection reaches, on a phone with no account. */
@@ -201,8 +204,11 @@ data class PairingSheetState(
 
 /** Actions emitted by [PairingSheetContent]. */
 sealed interface PairingAction {
-    /** The numbers match, or the scanned device is the right one. */
-    data object Agree : PairingAction
+    /**
+     * The numbers match, or the scanned device is the right one; with
+     * [introduce] it is paired with their other devices too.
+     */
+    data class Agree(val introduce: Boolean) : PairingAction
 
     /** Ask the same device again. */
     data object Again : PairingAction

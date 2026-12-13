@@ -1836,10 +1836,13 @@ impl App {
                     .map(|error| AppEvent::Notice(error.to_string(), Tone::Warn))
             }),
             FleetEffect::Pair(act) => self.pair_act(act),
-            FleetEffect::Unpair(host) => self.spawn(async move {
-                let unpaired = client.admin().unpair(host).await;
+            FleetEffect::Unpair { host, will } => self.spawn(async move {
+                let unpaired = client.admin().unpair(host, will.is_some()).await;
                 Some(match unpaired {
-                    Ok(peer) => AppEvent::Notice(format!("unpaired {}", peer.name), Tone::Info),
+                    Ok(peer) => AppEvent::Notice(
+                        crate::pair::with_others(format!("unpaired {}", peer.name), will),
+                        Tone::Info,
+                    ),
                     Err(error) => {
                         AppEvent::Notice(format!("could not unpair: {error}"), Tone::Warn)
                     }

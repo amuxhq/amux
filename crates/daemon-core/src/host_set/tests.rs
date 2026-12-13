@@ -249,6 +249,7 @@ fn a_paired_device_was_last_seen_when_its_link_went_down() {
             name: "desk".into(),
             platform: wire::Platform::Unspecified,
             reachability: None,
+            introduced_by: None,
         }),
     );
     let paired = entry(&daemon, 1).unwrap().trusted().unwrap().paired_at_ms;

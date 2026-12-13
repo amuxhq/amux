@@ -426,7 +426,7 @@ public struct Shell: View {
             UsagePageHost(account: account, router: router, stores: stores)
         case .host(let host):
             HostPage(
-                model: stores.hosts, host: host, unpair: { await stores.unpair($0)?.description }
+                model: stores.hosts, host: host, unpair: { await stores.unpair($0, othersToo: $1)?.description }
             ) { action in
                 switch action {
                 case .back: router.pop()
@@ -1125,7 +1125,7 @@ private struct PairingSheet: View {
     ) -> some View {
         PairScreen(model: stores.pairing, device: device, invited: invited) { action in
             switch action {
-            case .agree: stores.agreeToPair()
+            case .agree(let introduce): stores.agreeToPair(introduce: introduce)
             case .again: again()
             case .close: router.pairing = nil
             case .signIn: actions(.signIn)

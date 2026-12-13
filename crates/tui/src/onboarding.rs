@@ -28,11 +28,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::FleetState;
 use ui_view::SetupStep;
-use wire::answer_ask_request::Answer as AskAnswer;
 use wire::answer_onboarding_request::Answer;
 
 use crate::editor::Editor;
-use crate::pair::{PairAct, PairNews, peer_name};
+use crate::pair::{Offer, PairAct, PairNews, peer_name};
 use crate::qr::Code;
 use crate::text::{self, push};
 use crate::theme::Theme;
@@ -79,8 +78,9 @@ pub enum SetupEffect {
     SignIn,
     /// Abandon a browser sign-in in progress.
     CancelSignIn,
-    /// A phone was paired and nothing is left to set up.
-    Paired(String),
+    /// A phone was paired and nothing is left to set up; `will` says who
+    /// else it is paired with.
+    Paired { phone: String, will: Option<String> },
     /// Offer the paired host this account.
     OfferSignIn(Vec<u8>),
     /// Accept or dismiss a paired host's offer of its account.
@@ -92,7 +92,7 @@ pub enum SetupEffect {
 }
 
 /// The pairing step as this screen holds it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Pairing {
     /// The codes the link makes: the whole link, which pairs a phone that
     /// scans it, and the page alone, which still sends a phone to the App
@@ -100,14 +100,32 @@ struct Pairing {
     /// rows, more than a usual 80 by 24 terminal has room for beside the
     /// steps).
     codes: Option<(Code, Option<Code>)>,
+    /// Who else the code pairs a phone with.
+    offer: Offer,
     /// A phone scanned the code and is not paired yet.
     joining: bool,
-    /// The phone asking to pair, in the code's place.
+    /// The phone asking to pair, in the code's place, and who else a yes
+    /// pairs it with.
     ask: Option<wire::WaitingAsk>,
+    ask_offer: Offer,
     /// The person here said yes to it.
     said_yes: bool,
     /// Why no code shows, or why the last ask came to nothing.
     failed: Option<String>,
+}
+
+impl Default for Pairing {
+    fn default() -> Self {
+        Pairing {
+            codes: None,
+            offer: Offer::pair(None),
+            joining: false,
+            ask: None,
+            ask_offer: Offer::pair(None),
+            said_yes: false,
+            failed: None,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -203,6 +221,8 @@ pub struct Onboarding {
     pairing: Pairing,
     /// The phone this run paired, for the screens after.
     paired: Option<wire::Peer>,
+    /// Who else it is paired with, when the person said to.
+    will: Option<String>,
     /// The phone paired and has yet to say whether it is signed in: when to
     /// stop waiting for it, in Unix milliseconds.
     phone_wait: Option<i64>,
@@ -360,6 +380,7 @@ impl Onboarding {
             rename: None,
             pairing: Pairing::default(),
             paired: None,
+            will: None,
             phone_wait: None,
             account: String::new(),
             free: false,
@@ -386,7 +407,9 @@ impl Onboarding {
         let mut effects = vec![SetupEffect::Answer(Answer::Shown(step.id() as i32))];
         match step {
             SetupStep::Welcome => self.auto_reports = self.settings.auto_reports,
-            SetupStep::PairPhone => effects.push(SetupEffect::Pair(PairAct::ShowCode)),
+            SetupStep::PairPhone => {
+                effects.push(SetupEffect::Pair(PairAct::ShowCode { introduce: true }));
+            }
             SetupStep::KeepReachable => {
                 // Both on until the person has answered; after that, what
                 // they chose.
@@ -458,7 +481,10 @@ impl Onboarding {
                 if self.step == SetupStep::PairPhone
                     && let Some(phone) = &self.paired
                 {
-                    effects.push(SetupEffect::Paired(phone.name.clone()));
+                    effects.push(SetupEffect::Paired {
+                        phone: phone.name.clone(),
+                        will: self.will.clone(),
+                    });
                 }
             }
         }
@@ -558,7 +584,7 @@ impl Onboarding {
             return self.advance(fleet);
         }
         if let Some(peer) = self.paired_elsewhere(fleet) {
-            return self.paired_with(peer, fleet, now_ms);
+            return self.paired_with(peer, None, fleet, now_ms);
         }
         self.readiness = readiness(fleet, &self.local_host);
         if self.step == SetupStep::Repositories
@@ -580,7 +606,8 @@ impl Onboarding {
             return Vec::new();
         }
         match news {
-            PairNews::Code(link) => {
+            PairNews::Code(link, offer) => {
+                self.pairing.offer = offer;
                 self.pair_since_ms.get_or_insert(now_ms);
                 self.pairing.codes =
                     Code::encode(&link).map(|whole| (whole, page_of(&link).and_then(Code::encode)));
@@ -588,7 +615,10 @@ impl Onboarding {
                 self.pairing.failed = None;
             }
             PairNews::Joining(_) => self.pairing.joining = true,
-            PairNews::Paired(peer) => return self.paired_with(peer, fleet, now_ms),
+            PairNews::Paired(peer) => {
+                let will = self.pairing.offer.will();
+                return self.paired_with(peer, will, fleet, now_ms);
+            }
             PairNews::Ended(end) => {
                 self.pairing.failed = Some(end.words("your phone"));
             }
@@ -616,10 +646,14 @@ impl Onboarding {
         if next.is_none()
             && let Some(peer) = self.paired_elsewhere(fleet)
         {
-            return self.paired_with(peer, fleet, now_ms);
+            return self.paired_with(peer, None, fleet, now_ms);
         }
-        if next.is_some() {
+        if let Some(next) = &next {
             self.pairing.failed = None;
+            let held = self.pairing.ask.as_ref().map(|ask| &ask.token);
+            if held != Some(&next.token) {
+                self.pairing.ask_offer = Offer::pair(next.others.clone());
+            }
         }
         self.pairing.ask = next;
         Vec::new()
@@ -648,7 +682,10 @@ impl Onboarding {
         };
         self.pairing.said_yes = false;
         match ended {
-            None => self.paired_with(peer_of(&ask), fleet, now_ms),
+            None => {
+                let will = self.pairing.ask_offer.will();
+                self.paired_with(peer_of(&ask), will, fleet, now_ms)
+            }
             Some(end) => {
                 self.pairing.failed = Some(end.words(peer_name(&ask)));
                 Vec::new()
@@ -656,14 +693,17 @@ impl Onboarding {
         }
     }
 
-    /// The phone is paired, which ends the step.
+    /// The phone is paired, which ends the step; `will` says who else it is
+    /// paired with.
     fn paired_with(
         &mut self,
         peer: wire::Peer,
+        will: Option<String>,
         fleet: &FleetState,
         now_ms: i64,
     ) -> Vec<SetupEffect> {
         self.paired = Some(peer);
+        self.will = will;
         self.pairing.ask = None;
         self.done.push(SetupStep::PairPhone);
         // Signed in here, what follows depends on whether the phone is:
@@ -958,23 +998,20 @@ impl Onboarding {
             return Vec::new();
         }
         if let Some(ask) = self.asking() {
-            let act = |answer| {
-                SetupEffect::Pair(PairAct::Answer {
-                    profile: ask.profile_id.clone(),
-                    token: ask.token.clone(),
-                    answer,
-                })
-            };
+            let (profile, token) = (ask.profile_id.clone(), ask.token.clone());
             match key.code {
                 KeyCode::Char('y') => {
-                    let yes = act(AskAnswer::Pair(wire::PairYes {}));
+                    let yes = PairAct::yes(profile, token, &self.pairing.ask_offer);
                     self.pairing.said_yes = true;
-                    return vec![yes];
+                    return vec![SetupEffect::Pair(yes)];
                 }
                 KeyCode::Char('n') => {
-                    let no = act(AskAnswer::No(wire::PairNo { ignore: false }));
                     self.pairing.ask = None;
-                    return vec![no];
+                    return vec![SetupEffect::Pair(PairAct::no(profile, token, false))];
+                }
+                KeyCode::Char(' ') => {
+                    self.pairing.ask_offer.toggle();
+                    return Vec::new();
                 }
                 _ => {}
             }
@@ -990,6 +1027,16 @@ impl Onboarding {
             }
             KeyCode::Down | KeyCode::Char('j') if rows > 0 => {
                 self.focus = (self.focus + 1).min(rows - 1);
+            }
+            // What a code does is fixed as it is made, so the other way
+            // round is another code.
+            KeyCode::Char(' ')
+                if self.step == SetupStep::PairPhone && !self.pairing.offer.is_empty() =>
+            {
+                self.pairing.offer.toggle();
+                return vec![SetupEffect::Pair(PairAct::ShowCode {
+                    introduce: self.pairing.offer.taken(),
+                })];
             }
             KeyCode::Char(' ') => self.toggle(self.focus),
             KeyCode::Enter => return self.primary(fleet),
@@ -1164,15 +1211,24 @@ impl Onboarding {
             SetupStep::Welcome => {
                 vec![enter("continue"), toggle, letter("r", "rename", 'r'), later]
             }
-            SetupStep::PairPhone if self.asking().is_some() => vec![
-                letter("y", "they match", 'y'),
-                letter("n", "not now", 'n'),
-                later,
-            ],
-            SetupStep::PairPhone if self.offers_account() => {
-                vec![letter("a", "pair through my account", 'a'), later]
+            SetupStep::PairPhone => {
+                let mut keys = Vec::new();
+                let offer = if self.asking().is_some() {
+                    keys.push(letter("y", "they match", 'y'));
+                    keys.push(letter("n", "not now", 'n'));
+                    &self.pairing.ask_offer
+                } else {
+                    if self.offers_account() {
+                        keys.push(letter("a", "pair through my account", 'a'));
+                    }
+                    &self.pairing.offer
+                };
+                if !offer.is_empty() {
+                    keys.push(toggle);
+                }
+                keys.push(later);
+                keys
             }
-            SetupStep::PairPhone => vec![later],
             SetupStep::KeepReachable => vec![enter("continue"), toggle, later],
             SetupStep::SignIn if self.sign_in.offering => vec![enter("sign it in"), later],
             SetupStep::SignIn if self.sign_in.waiting => vec![escape("cancel")],
@@ -1542,6 +1598,7 @@ impl Onboarding {
         } else {
             let grants = format!("Paired, it can run agents on {} as you.", self.this());
             screen.words(&grants, theme.muted());
+            screen.offer(0, &self.pairing.ask_offer);
         }
     }
 
@@ -1775,6 +1832,9 @@ impl Onboarding {
 
     /// What pairing is waiting on, in words.
     fn pair_status(&self, screen: &mut Screen, indent: usize) {
+        if self.pairing.codes.is_some() && !self.pairing.joining {
+            screen.offer(indent, &self.pairing.offer);
+        }
         if let Some(why) = &self.pairing.failed {
             let warning = screen.theme.warning();
             screen.words_at(indent, why, warning);
@@ -1802,6 +1862,9 @@ impl Onboarding {
                     &format!("It can now follow, answer and start agents on {this}."),
                     theme.muted(),
                 );
+                if let Some(will) = &self.will {
+                    screen.words(will, theme.muted());
+                }
                 screen.space();
                 screen.rule("Keep it reachable");
                 screen.words_at(2, &why, theme.muted());
@@ -2273,6 +2336,21 @@ impl Screen {
             push(&mut line, part, style, self.width);
             self.lines.push(line);
         }
+    }
+
+    /// The tick that brings the person's other devices along, where they
+    /// have any.
+    fn offer(&mut self, indent: usize, offer: &Offer) {
+        if offer.is_empty() {
+            return;
+        }
+        self.gap(1);
+        for row in offer.rows(self.room.saturating_sub(indent).max(1), self.theme) {
+            let mut line = self.start(indent);
+            line.spans.extend(row.spans);
+            self.lines.push(line);
+        }
+        self.gap(1);
     }
 
     /// What the screen is, and the sentence under it.

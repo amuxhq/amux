@@ -337,6 +337,7 @@ fn a_host_that_refuses_before_the_first_link_is_tried_again() {
             reachability: Some(crate::trust::Reachability::Direct {
                 addrs: vec![addr("10.0.0.1:7000")],
             }),
+            introduced_by: None,
         })
     };
     let mut daemon = daemon(TrustStore::default());
@@ -1275,6 +1276,7 @@ fn a_host_the_relay_claimed_before_it_was_paired_is_first_flown_through_the_rela
             reachability: Some(crate::trust::Reachability::Direct {
                 addrs: vec![addr("10.0.0.1:7000")],
             }),
+            introduced_by: None,
         }),
     );
 

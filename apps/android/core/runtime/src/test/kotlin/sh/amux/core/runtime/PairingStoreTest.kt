@@ -10,6 +10,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.amux.appvalues.PairOthers
 import sh.amux.appvalues.PairProgress
 import sh.amux.appvalues.PairTarget
 import sh.amux.appvalues.PairingDevice
@@ -78,6 +79,7 @@ class PairingStoreTest {
     }
 
     private val laptop = PairingDevice(hostId = hostId.bytes, name = "Laptop", platform = Platform.MACOS)
+    private val others = PairOthers(names = listOf("winvm"), on = true)
 
     @Test
     fun aPairingWaitsForThePersonThenForTheOtherDevice() {
@@ -85,18 +87,19 @@ class PairingStoreTest {
         store.ask(PairTarget.Device(hostId.bytes), name = "laptop")
         assertEquals(PairingStore.Phase.Connecting, store.snapshot.phase)
         assertEquals("laptop", store.snapshot.name)
-        assertNull("there is nothing to agree to yet", store.agree())
+        assertNull("there is nothing to agree to yet", store.agree(introduce = true))
 
-        store.moved(PairProgress.Compare(token = ByteKey.of(1, 2), device = laptop, digits = "482 913"))
-        assertEquals(PairingStore.Phase.Comparing("482 913"), store.snapshot.phase)
+        store.moved(PairProgress.Compare(token = ByteKey.of(1, 2), device = laptop, digits = "482 913", others = others))
+        assertEquals(PairingStore.Phase.Comparing("482 913", others), store.snapshot.phase)
         assertEquals("the device said its own name", "Laptop", store.snapshot.name)
 
-        assertEquals(ByteKey.of(1, 2), store.agree())
+        assertEquals(ByteKey.of(1, 2), store.agree(introduce = true))
         assertEquals(PairingStore.Phase.Waiting("482 913"), store.snapshot.phase)
-        assertNull("they said it once", store.agree())
+        assertNull("they said it once", store.agree(introduce = true))
 
         store.moved(PairProgress.Paired(laptop))
         assertEquals(PairingStore.Phase.Paired, store.snapshot.phase)
+        assertEquals(listOf("winvm"), store.snapshot.introducing)
     }
 
     @Test
@@ -104,8 +107,8 @@ class PairingStoreTest {
         val store = PairingStore()
         store.ask(PairTarget.Link("https://amux.sh/p#abc"), name = null)
         assertTrue(store.snapshot.scanned)
-        store.moved(PairProgress.Compare(token = ByteKey.of(1), device = laptop, digits = null))
-        assertEquals(PairingStore.Phase.Comparing(null), store.snapshot.phase)
+        store.moved(PairProgress.Compare(token = ByteKey.of(1), device = laptop, digits = null, others = others))
+        assertEquals(PairingStore.Phase.Comparing(null, others), store.snapshot.phase)
     }
 
     @Test

@@ -513,13 +513,14 @@ impl Net {
                 .await?
                 .unpair(wire::UnpairRequest {
                     host_id: peer.as_bytes().to_vec(),
+                    others_too: false,
                 })
                 .await
                 .map_err(|status| NetError::Refused(Box::new(status)))?;
             return Ok(self.ack(format!("{a} no longer trusts {b}")));
         }
         self.edge(a)?
-            .unpair(peer.as_bytes())
+            .unpair(peer.as_bytes(), false)
             .await
             .map_err(|error| NetError::Host {
                 host: a.to_owned(),

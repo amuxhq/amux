@@ -96,7 +96,7 @@ fn entry_to_row(entry: &TrustEntry, host_id: Uuid) -> TrustedHost {
         push_key: entry.push_key.clone(),
         paired_at_ms: entry.paired_at_ms,
         last_seen_ms: entry.last_seen_ms,
-        introduced_by: entry.introduced_by.clone(),
+        introduced_by: entry.introduced_by.map(|host| host.0.to_vec()),
         seen: entry.seen,
     }
 }
@@ -116,7 +116,7 @@ fn entry_from_row(row: &TrustedHost) -> Result<(Uuid, TrustEntry), String> {
         push_key: row.push_key.clone(),
         paired_at_ms: row.paired_at_ms,
         last_seen_ms: row.last_seen_ms,
-        introduced_by: row.introduced_by.clone(),
+        introduced_by: row.introduced_by.as_deref().and_then(HostId::from_slice),
         seen: row.seen,
     };
     Ok((host, entry))
@@ -145,6 +145,11 @@ pub(crate) enum Waiter {
         call: CallId,
         host: HostId,
         role: crate::pairing::Role,
+    },
+    /// A paired host's call, which introduced `host`.
+    Introduced {
+        call: CallId,
+        host: HostId,
     },
 }
 
@@ -253,6 +258,7 @@ impl Daemon {
                 name,
                 platform,
                 reachability,
+                introduced_by,
             } => {
                 let paired = staged.upsert_paired_peer(
                     *host,
@@ -262,6 +268,9 @@ impl Daemon {
                 );
                 staged.paired_at(*host, self.timers.now_ms as i64);
                 staged.remember_platform(*host, *platform);
+                if let Some(by) = introduced_by {
+                    staged.introduced(*host, *by);
+                }
                 // A host the relay claimed before this profile trusted it,
                 // as one on the account is from sign-in, is not claimed
                 // again when the pairing lands: the relay reaching it is
@@ -272,7 +281,7 @@ impl Daemon {
                 }
                 paired.map(TrustChanged::Paired)
             }
-            TrustChange::Remove { host } => staged
+            TrustChange::Remove { host, .. } => staged
                 .remove(*host)
                 .map(TrustChanged::Removed)
                 .ok_or(TrustError::NotTrusted(*host)),
@@ -363,6 +372,11 @@ impl Daemon {
         if let TrustChanged::Paired(_) | TrustChanged::Removed(_) = &changed {
             self.trust_committed(id, out);
         }
+        if let (TrustChange::Remove { others_too, .. }, TrustChanged::Removed(entry)) =
+            (&queued.change, &changed)
+        {
+            self.unpaired(id, entry.platform, *others_too);
+        }
         // Unpairing is a rare security-sensitive revocation: kick off an
         // immediate off-thread WAL checkpoint (or queue an immediate follow-up
         // if one is already landing) so a sudden power cut cannot resurrect a
@@ -427,6 +441,9 @@ impl Daemon {
             }
             Some(Waiter::Ssh { call, host, role }) => {
                 self.ssh_committed(call, host, role, result, out)
+            }
+            Some(Waiter::Introduced { call, host }) => {
+                self.introduction_committed(call, host, result, out)
             }
         }
     }

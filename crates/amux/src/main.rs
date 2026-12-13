@@ -166,14 +166,21 @@ enum Command {
     /// asks it, and both show the same number to compare. With none, this
     /// answers a device that is asking, and shows a QR code for a phone to
     /// scan.
+    ///
+    /// This device's other devices pair with the new one too, each when it
+    /// is next connected, unless the new one is a computer that is not on
+    /// the account this profile is signed in to.
     Pair {
         target: Option<String>,
+        /// Pair it with this device only.
+        #[arg(long)]
+        alone: bool,
         /// Print the QR code's link too.
         #[arg(long, conflicts_with = "target")]
         link: bool,
         /// Show a code that goes on working, the same each time, made from
-        /// the 64 hex digits in this file. Every device that scans it pairs,
-        /// for as long as the command runs.
+        /// the 64 hex digits in this file. Every device that scans it pairs
+        /// with this one only, for as long as the command runs.
         #[arg(long, value_name = "FILE", conflicts_with = "target")]
         secret_file: Option<PathBuf>,
     },
@@ -214,9 +221,13 @@ enum Command {
         #[arg(long)]
         undo: bool,
     },
-    /// Unpair a paired device, by name or id.
+    /// Unpair a paired device, by name or id, from this device and from this
+    /// device's other devices, each when it is next connected.
     Unpair {
         host: String,
+        /// Unpair it from this device only.
+        #[arg(long)]
+        alone: bool,
         /// Unpair without asking.
         #[arg(long)]
         force: bool,
@@ -576,6 +587,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
             Command::Attach { .. } => Err(no_terminal_client()),
             Command::Pair {
                 target,
+                alone,
                 link,
                 secret_file,
             } => {
@@ -584,13 +596,17 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 let client = connect::client_of(&selected).await?;
                 if let Some(target) = target {
                     let target = pairing::Target::parse(&target)?;
-                    pairing::pair(&door, &selected, &client, target).await
+                    pairing::pair(&door, &selected, &client, target, alone).await
                 } else {
                     let secret = secret_file
                         .as_deref()
                         .map(pairing::read_secret)
                         .transpose()?;
-                    let showing = pairing::Showing { link, secret };
+                    let showing = pairing::Showing {
+                        link,
+                        secret,
+                        alone,
+                    };
                     pairing::wait(&door, &selected, &client.admin(), showing).await
                 }
             }
@@ -624,10 +640,10 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 let client = connect::client_of(&selected).await?;
                 pairing::ignore(&client, &device, undo).await
             }
-            Command::Unpair { host, force } => {
+            Command::Unpair { host, alone, force } => {
                 let selected = connect::profile(&config, profile).await?;
-                let admin = connect::client_of(&selected).await?.admin();
-                pairing::unpair(admin, &host, force).await
+                let client = connect::client_of(&selected).await?;
+                pairing::unpair(&client, &host, force, alone).await
             }
             Command::Login { cloud_url } => {
                 let door = connect::front_door(&config).await?;

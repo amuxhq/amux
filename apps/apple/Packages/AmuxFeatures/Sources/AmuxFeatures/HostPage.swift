@@ -27,14 +27,14 @@ public struct HostPage: View {
     private let model: HostsStore
     private let host: HostId
     /// Stops trusting it, answering why not when that failed.
-    private let unpair: @MainActor (HostId) async -> String?
+    private let unpair: @MainActor (HostId, Bool) async -> String?
     private let actions: @MainActor (HostPageAction) -> Void
     @State private var confirming: Bool
     @State private var failure: String?
 
     public init(
         model: HostsStore, host: HostId, confirming: Bool = false,
-        unpair: @escaping @MainActor (HostId) async -> String? = { _ in nil },
+        unpair: @escaping @MainActor (HostId, Bool) async -> String? = { _, _ in nil },
         actions: @escaping @MainActor (HostPageAction) -> Void
     ) {
         self.model = model
@@ -201,8 +201,9 @@ public struct HostPage: View {
     /// nothing to ask: nothing is lost that is not lost already.
     private func unpairRow(_ view: HostView) -> some View {
         let gone = view.line == .unpaired
+        let others = view.unpairOthers
         let verb = gone ? String(localized: "Remove From List") : String(localized: "Unpair This Device")
-        return Button { if gone { end() } else { confirming = true } } label: {
+        return Button { if gone { end(othersToo: false) } else { confirming = true } } label: {
             FieldRow(label: verb, chevron: false, tint: design.removed.color)
         }
         .buttonStyle(.amuxRow)
@@ -213,18 +214,31 @@ public struct HostPage: View {
         .confirmationDialog(
             String(localized: "Unpair \(view.name)?"), isPresented: $confirming, titleVisibility: .visible
         ) {
-            Button(String(localized: "Unpair"), role: .destructive) { end() }
-                .accessibilityIdentifier("host.revoke.confirm")
+            // A system dialog holds no tick, so the choice is in the buttons.
+            if others.isEmpty {
+                Button(String(localized: "Unpair"), role: .destructive) { end(othersToo: false) }
+                    .accessibilityIdentifier("host.revoke.confirm")
+            } else {
+                Button(String(localized: "Unpair Everywhere"), role: .destructive) { end(othersToo: true) }
+                    .accessibilityIdentifier("host.revoke.everywhere")
+                Button(String(localized: "Unpair This Phone Only"), role: .destructive) { end(othersToo: false) }
+                    .accessibilityIdentifier("host.revoke.confirm")
+            }
         } message: {
-            Text(DeviceWords.unpairing(view, now: model.now))
+            let words = DeviceWords.unpairing(view, now: model.now)
+            Text(others.isEmpty ? words : "\(words)\n\n\(everywhere(others))")
         }
+    }
+
+    private func everywhere(_ others: [String]) -> String {
+        String(localized: "If you unpair it everywhere, \(OthersWords.unpair.will(others))")
     }
 
     /// Unpairs it and leaves the page, which is about a device no longer on
     /// the list, or stays to say that it did not work.
-    private func end() {
+    private func end(othersToo: Bool) {
         Task {
-            if let why = await unpair(host) { failure = why } else { actions(.back) }
+            if let why = await unpair(host, othersToo) { failure = why } else { actions(.back) }
         }
     }
 

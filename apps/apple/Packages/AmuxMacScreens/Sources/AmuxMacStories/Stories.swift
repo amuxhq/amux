@@ -135,11 +135,12 @@ public enum Stories {
     private static let machine = "Ada’s MacBook Pro"
     private static let phone = PairingDevice(hostId: Array(repeating: 7, count: 16), name: "Ada’s iPhone", platform: .ios)
     private static let pairingLink = "https://amux.sh/pair#a-link-for-the-storybook"
-    private static let shown = ShownCode.open(link: pairingLink)
+    private static let shown = ShownCode.open(link: pairingLink, others: PairOthers(names: [], on: true))
 
     private static func ask(_ device: PairingDevice, profile: String, answered: Bool = false) -> WaitingAsk {
         WaitingAsk(
-            profile: profile, token: [1], device: device, digits: "731 206", answered: answered, untilMs: 0)
+            profile: profile, token: [1], device: device, digits: "731 206", answered: answered, untilMs: 0,
+            others: PairOthers(names: ["winvm"], on: true))
     }
 
     private static func home(_ path: String) -> String { NSHomeDirectory() + path }
@@ -201,7 +202,7 @@ public enum Stories {
                     ask: ask(phone, profile: "p1", answered: true)))
         },
         Story("onboarding.paired-phone", window: .setup) {
-            SetupStory(SetupContent(step: .pairPhone, machineName: machine, paired: phone))
+            SetupStory(SetupContent(step: .pairPhone, machineName: machine, paired: phone, introducing: ["winvm"]))
         },
         Story("onboarding.paired", window: .setup) {
             SetupStory(SetupContent(step: .keepReachable, machineName: machine, paired: phone))
@@ -481,6 +482,13 @@ public enum Stories {
         host(4, "studio.local", .offline(.plain)),
     ]
 
+    /// The phone somebody lost, which the Windows machine is paired with too.
+    private static var lost: HostView {
+        var phone = paired[1]
+        phone.unpairOthers = ["winvm"]
+        return phone
+    }
+
     private static let ready = [
         host(5, "mini", place: .ready, fresh: true),
         host(6, "laptop", place: .ready, addrs: ["192.168.1.30:47821"]),
@@ -553,12 +561,12 @@ public enum Stories {
                 place: Place(surface: .hosts, host: dropped.hostId))
         },
         Story("hosts.unpair") {
-            UnpairSheet(host: paired[1], now: FleetContent().now, unpair: { _ in nil }, done: {})
+            UnpairSheet(host: lost, now: FleetContent().now, unpair: { _, _ in nil }, done: {})
                 .background(Color(nsColor: .windowBackgroundColor))
         },
         Story("hosts.unpair-failed") {
             UnpairSheet(
-                host: paired[1], now: FleetContent().now, failure: "amux isn’t running", unpair: { _ in nil }, done: {})
+                host: lost, now: FleetContent().now, failure: "amux isn’t running", unpair: { _, _ in nil }, done: {})
         },
         Story("hosts.empty") {
             MainStory(MainContent(profiles: [work], thisMac: thisMac), place: Place(surface: .hosts))
@@ -567,9 +575,11 @@ public enum Stories {
 
     // MARK: - Pairing
 
+    private static let both = PairOthers(names: ["Ada’s iPhone", "winvm"], on: true)
+
     private static let pairing = [
         Story("pair.connecting") { asking(.connecting) },
-        Story("pair.compare") { asking(.comparing(studio, digits: "482 913")) },
+        Story("pair.compare") { asking(.comparing(studio, digits: "482 913", others: both)) },
         Story("pair.waiting") { asking(.waiting(studio, digits: "482 913")) },
         Story("pair.nobody") { asking(.ended(.unanswered)) },
         Story("pair.asked") {
@@ -594,7 +604,7 @@ public enum Stories {
                     ready: ready, asks: [ask(phone, profile: work.id, answered: true)]),
                 place: Place(surface: .hosts))
         },
-        Story("pair.add") { adding(shown) },
+        Story("pair.add") { adding(.open(link: pairingLink, others: PairOthers(names: ["winvm"], on: true))) },
         Story("pair.add-closed") { adding(nil) },
         Story("pair.add-no-code") { adding(.failed) },
     ]

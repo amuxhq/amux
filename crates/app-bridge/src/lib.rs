@@ -1769,13 +1769,18 @@ impl AmuxProfile {
     /// Shows a code to pair by: its link comes back from a later step under
     /// the ticket answered, then who scanned it and who paired by it. A
     /// daemon that goes away takes its code with it, so another is asked
-    /// for when it is back; `stop_pairing` puts it away.
-    pub fn show_code(&self) -> u64 {
+    /// for when it is back; `stop_pairing` puts it away. With `introduce`,
+    /// whoever pairs by it is paired with the others it offers too.
+    pub fn show_code(&self, introduce: bool) -> u64 {
         use futures_util::StreamExt as _;
-        self.hold_pairing(|admin, outbox, ticket| async move {
+        self.hold_pairing(move |admin, outbox, ticket| async move {
             let mut pause = RESUBSCRIBE_FIRST;
             loop {
-                if let Ok(mut news) = admin.invite(wire::InviteRequest::default()).await {
+                let request = wire::InviteRequest {
+                    introduce,
+                    ..wire::InviteRequest::default()
+                };
+                if let Ok(mut news) = admin.invite(request).await {
                     while let Some(Ok(news)) = news.next().await {
                         pause = RESUBSCRIBE_FIRST;
                         let progress = InviteProgress::from(news);
@@ -1853,8 +1858,12 @@ impl AmuxProfile {
     // The devices. Each call is the profile's own administration, which the
     // daemon serves the same whether this app hosts it or attached to one.
 
-    pub fn unpair(&self, host_id: ByteKey) -> u64 {
-        self.admin_act(|admin| async move { unit_result(admin.unpair(host_id.0).await.map(drop)) })
+    /// Unpairs a device here, and with `others_too` has this device's
+    /// others unpair it as well, each when it is next connected.
+    pub fn unpair(&self, host_id: ByteKey, others_too: bool) -> u64 {
+        self.admin_act(move |admin| async move {
+            unit_result(admin.unpair(host_id.0, others_too).await.map(drop))
+        })
     }
 
     /// Keeps a device nobody paired out of what is offered, or offers it

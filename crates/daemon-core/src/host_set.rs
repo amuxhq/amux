@@ -103,6 +103,19 @@ impl HostSet {
         &self.published
     }
 
+    /// What this host itself runs on.
+    pub(crate) fn own_platform(&self) -> wire::Platform {
+        self.own
+            .as_ref()
+            .map(HostEntry::platform)
+            .unwrap_or_default()
+    }
+
+    /// Whether `host` is another profile this machine runs.
+    pub(crate) fn is_own_profile(&self, host: HostId) -> bool {
+        self.own_profiles.contains(&host)
+    }
+
     /// Every host discovery holds now.
     pub(crate) fn found_hosts(&self) -> impl Iterator<Item = HostId> + '_ {
         self.candidates.iter().map(|candidate| candidate.host)
@@ -179,6 +192,28 @@ impl Daemon {
             status: Status::Ok,
         });
         Ok(())
+    }
+
+    /// What a host that is or was paired is called.
+    fn name_of(&self, host: HostId) -> String {
+        match self.trust().entry(Uuid::from_bytes(host.0)) {
+            Some(entry) => entry.name.clone(),
+            None => self
+                .known_devices()
+                .remove(host.0.as_slice())
+                .map(|device| device.name)
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether this profile is signed in to an account.
+    pub(crate) fn signed_in(&self) -> bool {
+        self.host_set
+            .own
+            .as_ref()
+            .and_then(|own| own.host.as_ref())
+            .and_then(|host| host.account_signed_in)
+            .unwrap_or_default()
     }
 
     /// Whether the person ignores `host`.
@@ -398,7 +433,10 @@ impl Daemon {
                         current: self.sources.ready(host),
                         paired_at_ms: trusted.paired_at_ms,
                         last_seen_ms: trusted.last_seen_ms,
-                        introduced_by: trusted.introduced_by.clone().unwrap_or_default(),
+                        introduced_by: trusted
+                            .introduced_by
+                            .map(|by| self.name_of(by))
+                            .unwrap_or_default(),
                     })),
                     push_key: None,
                     fresh: !trusted.seen,

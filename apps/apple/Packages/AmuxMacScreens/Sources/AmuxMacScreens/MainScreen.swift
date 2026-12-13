@@ -193,7 +193,7 @@ public struct MainActions {
         reveal: @escaping @MainActor (AgentKey) -> Void = { _ in },
         folderApp: @escaping @MainActor () -> String = { "Finder" },
         openFolder: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        unpair: @escaping Unpair = { _ in nil },
+        unpair: @escaping Unpair = { _, _ in nil },
         ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
         lookAtDevices: @escaping @MainActor (Bool) -> Void = { _ in },
         pairing: PairingActions = PairingActions()

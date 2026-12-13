@@ -7,8 +7,9 @@ use std::collections::HashSet;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::text::{Line, Span};
 use ui_state::FleetState;
-use ui_view::{Device, DeviceLine, DevicePlace, device_words};
+use ui_view::{Device, DeviceLine, DevicePlace, Others, device_words};
 
+use crate::pair::Offer;
 use crate::text::{self, pad_to};
 use crate::theme::Theme;
 
@@ -29,6 +30,8 @@ pub enum DevicesAct {
     },
     Unpair {
         host: Vec<u8>,
+        /// The others forget it too, and who they are, as it is said.
+        will: Option<String>,
     },
     /// Ask this device to pair.
     Pair {
@@ -45,8 +48,9 @@ pub enum DevicesAct {
 pub struct Devices {
     selected: Option<Row>,
     show_ignored: bool,
-    /// Asking before the highlighted device is unpaired.
-    unpairing: bool,
+    /// Asking before the highlighted device is unpaired, and whether the
+    /// others are to forget it too.
+    unpairing: Option<Offer>,
 }
 
 impl Devices {
@@ -100,15 +104,18 @@ impl Devices {
                 .find(|device| device.entry.host_id() == host.as_slice()),
             _ => None,
         };
-        if self.unpairing {
+        if let Some(offer) = &mut self.unpairing {
             match key.code {
                 KeyCode::Enter => {
-                    self.unpairing = false;
+                    let will = offer.will();
+                    self.unpairing = None;
                     return picked.map(|device| DevicesAct::Unpair {
                         host: device.entry.host_id().to_vec(),
+                        will,
                     });
                 }
-                KeyCode::Esc => self.unpairing = false,
+                KeyCode::Char(' ') => offer.toggle(),
+                KeyCode::Esc => self.unpairing = None,
                 _ => {}
             }
             return None;
@@ -145,8 +152,9 @@ impl Devices {
                 });
             }
             KeyCode::Char('x') if picked?.place == DevicePlace::Paired => {
+                let others = ui_view::unpair_others(&devices, picked?.entry);
                 self.selected = current;
-                self.unpairing = true;
+                self.unpairing = Some(Offer::new(Others::Unpair, others));
             }
             _ => {}
         }
@@ -230,7 +238,7 @@ impl Devices {
                 .find(|device| device.entry.host_id() == host.as_slice()),
             _ => None,
         };
-        if let (true, Some(device)) = (self.unpairing, picked) {
+        if let (Some(offer), Some(device)) = (&self.unpairing, picked) {
             rows.push(Line::from(Span::styled(
                 format!(
                     "Unpair {}? It can no longer reach this device.",
@@ -238,10 +246,12 @@ impl Devices {
                 ),
                 theme.warning(),
             )));
-            rows.push(crate::panel::legend(
-                &[("enter", "unpair"), ("esc", "cancel")],
-                theme,
-            ));
+            let mut keys = vec![("enter", "unpair"), ("esc", "cancel")];
+            if !offer.is_empty() {
+                rows.extend(offer.rows(56, theme));
+                keys.insert(1, ("space", "toggle"));
+            }
+            rows.push(crate::panel::legend(&keys, theme));
             return rows;
         }
         let mut keys: Vec<(&str, &str)> = Vec::new();

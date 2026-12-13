@@ -68,6 +68,7 @@ pub use composer::{
 };
 pub use devices::{
     Device, DeviceLine, DevicePlace, FREE_PLAN_AWAY, day_words, device_words, devices,
+    unpair_others,
 };
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
@@ -101,7 +102,7 @@ pub use overview::{
     overview,
 };
 pub use page_file::{opens_as_page, page_mime, page_path, page_url};
-pub use pairing::{PairEnd, pairing_digits};
+pub use pairing::{Others, PairEnd, pairing_digits};
 pub use preview::{
     PreviewTarget, TypedAddress, preview_link, preview_target, preview_workspaces, shown_address,
     typed_address,

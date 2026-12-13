@@ -924,6 +924,8 @@ mod tests {
         "LinkMessage",
         // Named, not encoded: an ErrorInfo's reason is a value's name.
         "ErrorReason",
+        // Why a pairing ended, in the details of the status that ended it.
+        "PairingError",
         "ClaudeItem",
         "ClaudeSnapshot",
         "ClaudeInput",

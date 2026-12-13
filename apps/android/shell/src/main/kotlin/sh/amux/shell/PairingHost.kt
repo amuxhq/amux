@@ -59,7 +59,7 @@ internal fun PairingHost(
         ),
         onAction = { action ->
             when (action) {
-                PairingAction.Agree -> stores.agreeToPair()
+                is PairingAction.Agree -> stores.agreeToPair(introduce = action.introduce)
                 PairingAction.Again -> ask(stores, modal)
                 PairingAction.Close -> dismissPairing(stores, router)
                 PairingAction.SignIn -> onAction(ShellAction.SignIn)

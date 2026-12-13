@@ -6,9 +6,12 @@ import SwiftUI
 
 /// A pairing code on show, as the daemon reports it.
 public enum ShownCode: Equatable, Sendable {
-    /// Asked for, and not answered yet.
-    case getting
-    case open(link: String)
+    /// Asked for, and not answered yet: the first of a screen, or one that
+    /// takes the last one's place now `others` is ticked the other way.
+    case getting(PairOthers?)
+    /// `others` are the person's computers a device pairing by it is paired
+    /// with too, when that is on.
+    case open(link: String, others: PairOthers)
     /// A device is pairing with it.
     case joining(link: String, PairingDevice)
     /// No code came, or the one showing ended by itself.
@@ -16,8 +19,17 @@ public enum ShownCode: Equatable, Sendable {
 
     public var link: String? {
         switch self {
-        case .open(let link), .joining(let link, _): link
+        case .open(let link, _), .joining(let link, _): link
         case .getting, .failed: nil
+        }
+    }
+
+    /// What can be ticked beside it.
+    public var others: PairOthers? {
+        switch self {
+        case .getting(let others): others
+        case .open(_, let others): others
+        case .joining, .failed: nil
         }
     }
 }
@@ -26,23 +38,26 @@ public enum ShownCode: Equatable, Sendable {
 public struct PairingActions {
     /// Asks a device on the list to pair, by its id's bytes.
     public var pair: @MainActor ([UInt8]) -> Void
-    /// They match, on the pairing this Mac started.
-    public var agree: @MainActor () -> Void
+    /// They match, on the pairing this Mac started; true also pairs the
+    /// device with the person's others.
+    public var agree: @MainActor (Bool) -> Void
     /// Withdraws that pairing, or puts away how it ended.
     public var leave: @MainActor () -> Void
     /// Answers a device that asks this Mac.
     public var answer: @MainActor (WaitingAsk, AskAnswer) -> Void
-    public var showCode: @MainActor () -> Void
+    /// Shows a code; true also pairs whoever scans it with the person's
+    /// other computers.
+    public var showCode: @MainActor (Bool) -> Void
     public var hideCode: @MainActor () -> Void
     /// Opens the page that subscribes, for a device only Pro reaches.
     public var getPro: @MainActor () -> Void
 
     public init(
         pair: @escaping @MainActor ([UInt8]) -> Void = { _ in },
-        agree: @escaping @MainActor () -> Void = {},
+        agree: @escaping @MainActor (Bool) -> Void = { _ in },
         leave: @escaping @MainActor () -> Void = {},
         answer: @escaping @MainActor (WaitingAsk, AskAnswer) -> Void = { _, _ in },
-        showCode: @escaping @MainActor () -> Void = {},
+        showCode: @escaping @MainActor (Bool) -> Void = { _ in },
         hideCode: @escaping @MainActor () -> Void = {},
         getPro: @escaping @MainActor () -> Void = {}
     ) {
@@ -151,7 +166,7 @@ struct AddDevicePage: View {
                     Text("Gets the app, then pairs").font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                 }
                 Spacer(minLength: 12)
-                Button("Show QR Code") { actions.showCode() }.buttonStyle(PillButtonStyle())
+                Button("Show QR Code") { actions.showCode(true) }.buttonStyle(PillButtonStyle())
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -164,7 +179,9 @@ struct PairingCodeRow: View {
     let code: ShownCode
     let size: CGFloat
     let detail: LocalizedStringKey
-    let again: @MainActor () -> Void
+    /// Shows another code, with whether it pairs the device with the
+    /// person's other computers too.
+    let again: @MainActor (Bool) -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 24) {
@@ -175,10 +192,14 @@ struct PairingCodeRow: View {
                     WaitingWords("\(device.name) is pairing")
                 case .failed:
                     Text("There’s no code to show.").font(.ui(.row, weight: .medium))
-                    Button("Try Again") { again() }.buttonStyle(PillButtonStyle(small: true)).padding(.top, 4)
+                    Button("Try Again") { again(true) }.buttonStyle(PillButtonStyle(small: true)).padding(.top, 4)
                 case .getting, .open:
                     Text("Scan with the phone’s camera").font(.ui(.row, weight: .medium))
                     Text(detail).foregroundStyle(Palette.textSecondary)
+                    if let others = code.others {
+                        OthersTick(names: others.names, on: Binding(get: { others.on }, set: again))
+                            .padding(.top, 10)
+                    }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -194,6 +215,8 @@ struct StartedPage: View {
     let icon: AmuxIcon
     let started: StartedPairing
     let actions: PairingActions
+    /// The person's own choice, where it is not the one offered.
+    @State private var introduce: Bool?
 
     var body: some View {
         PairingPage(icon: icon) {
@@ -204,10 +227,12 @@ struct StartedPage: View {
                 Button("Cancel") { actions.leave() }
                     .buttonStyle(PillButtonStyle())
                     .keyboardShortcut(.cancelAction)
-            case .comparing(_, let digits):
+            case .comparing(_, let digits, let others):
                 compare(digits)
+                OthersTick(
+                    names: others.names, on: Binding(get: { introduce ?? others.on }, set: { introduce = $0 }))
                 HStack(spacing: 8) {
-                    Button("They Match") { actions.agree() }
+                    Button("They Match") { actions.agree(introduce ?? others.on) }
                         .buttonStyle(PillButtonStyle(prominent: true))
                     Button("Cancel") { actions.leave() }
                         .buttonStyle(PillButtonStyle())
@@ -262,6 +287,7 @@ struct StartedPage: View {
 struct AskedPage: View {
     let ask: WaitingAsk
     let answer: @MainActor (WaitingAsk, AskAnswer) -> Void
+    @State private var introduce: Bool?
 
     var body: some View {
         let name = PlaceNames.host(ask.device.name)
@@ -272,8 +298,9 @@ struct AskedPage: View {
             if ask.answered {
                 WaitingWords("Waiting for \(name)")
             } else {
+                AskTick(ask: ask, introduce: $introduce)
                 HStack(spacing: 8) {
-                    Button("They Match") { answer(ask, .pair) }
+                    Button("They Match") { answer(ask, ask.yes(introduce)) }
                         .buttonStyle(PillButtonStyle(prominent: true))
                     Button("Not Now") { answer(ask, .notNow) }.buttonStyle(PillButtonStyle())
                 }
@@ -289,6 +316,7 @@ struct PairingAskCard: View {
     /// The profile it asked, when that is not the one on screen.
     let profile: String?
     let answer: @MainActor (WaitingAsk, AskAnswer) -> Void
+    @State private var introduce: Bool?
 
     var body: some View {
         let name = PlaceNames.host(ask.device.name)
@@ -309,8 +337,9 @@ struct PairingAskCard: View {
             if ask.answered {
                 WaitingWords("Waiting for \(name)")
             } else {
+                AskTick(ask: ask, introduce: $introduce)
                 HStack(spacing: 6) {
-                    Button("They Match") { answer(ask, .pair) }
+                    Button("They Match") { answer(ask, ask.yes(introduce)) }
                         .buttonStyle(PillButtonStyle(prominent: true, small: true))
                     Button("Not Now") { answer(ask, .notNow) }
                         .buttonStyle(PillButtonStyle(small: true))
@@ -326,6 +355,39 @@ struct PairingAskCard: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.edge))
         .accessibilityElement(children: .contain)
     }
+}
+
+/// "Also pair it with winvm", ticked or not, where there are others to pair
+/// it with.
+struct OthersTick: View {
+    var what = OthersWords.pair
+    let names: [String]
+    @Binding var on: Bool
+
+    var body: some View {
+        if !names.isEmpty {
+            Toggle(isOn: $on) { Choice(title: what.offer(names), detail: OthersWords.when(names)) }
+                .toggleStyle(AccentCheckbox())
+                .font(.ui(.body))
+        }
+    }
+}
+
+/// The tick on a device's ask; `introduce` is the person's own choice, where
+/// it is not the one offered.
+struct AskTick: View {
+    let ask: WaitingAsk
+    @Binding var introduce: Bool?
+
+    var body: some View {
+        OthersTick(
+            names: ask.others.names, on: Binding(get: { introduce ?? ask.others.on }, set: { introduce = $0 }))
+    }
+}
+
+extension WaitingAsk {
+    /// They match, with the tick as it stands.
+    func yes(_ introduce: Bool?) -> AskAnswer { .pair(introduce: introduce ?? others.on) }
 }
 
 /// One thing in the middle of the centre: the device, and what is happening

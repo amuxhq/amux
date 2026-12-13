@@ -114,7 +114,7 @@ fn a_full_entry() -> TrustEntry {
         }],
         paired_at_ms: 1_700_000_000_000,
         last_seen_ms: Some(1_700_000_100_000),
-        introduced_by: Some("laptop".to_string()),
+        introduced_by: Some(HostId([3; 16])),
         seen: false,
     }
 }
@@ -221,6 +221,7 @@ fn pair(pubkey: u8) -> TrustChange {
         name: "peer".into(),
         platform: wire::Platform::Unspecified,
         reachability: Some(Reachability::Cloud),
+        introduced_by: None,
     }
 }
 
@@ -286,7 +287,14 @@ fn a_change_is_committed_served_and_answered_in_its_step() {
     }));
     assert_eq!(ended(&out, 1), Some(Status::Ok));
 
-    let out = change(&mut daemon, 2, TrustChange::Remove { host: PEER });
+    let out = change(
+        &mut daemon,
+        2,
+        TrustChange::Remove {
+            host: PEER,
+            others_too: false,
+        },
+    );
     assert!(held(&daemon).is_empty() && daemon.trust().is_empty());
     assert!(out.iter().any(|output| matches!(
         output,
@@ -323,7 +331,14 @@ fn a_change_the_store_refused_never_shows() {
 fn forgetting_a_host_that_is_not_paired_is_refused_without_a_write() {
     let mut daemon = daemon();
     let before = daemon.store().changes();
-    let out = change(&mut daemon, 1, TrustChange::Remove { host: PEER });
+    let out = change(
+        &mut daemon,
+        1,
+        TrustChange::Remove {
+            host: PEER,
+            others_too: false,
+        },
+    );
     assert_eq!(daemon.store().changes(), before);
     assert_eq!(
         ended(&out, 1),
@@ -477,7 +492,14 @@ fn unpairing_while_checkpoint_is_landing_queues_immediate_follow_up_checkpoint()
     );
 
     // Unpair while the previous checkpoint is still landing.
-    let removed = change(&mut daemon, 2, TrustChange::Remove { host: PEER });
+    let removed = change(
+        &mut daemon,
+        2,
+        TrustChange::Remove {
+            host: PEER,
+            others_too: false,
+        },
+    );
     assert!(
         job(&removed).is_none(),
         "cannot overlap two checkpoints while one is landing: {removed:?}"

@@ -16,7 +16,7 @@ public struct HostPage: View {
     @State private var removal: String?
 
     public init(
-        host: HostView, now: Date = Date(), unpair: @escaping Unpair = { _ in nil },
+        host: HostView, now: Date = Date(), unpair: @escaping Unpair = { _, _ in nil },
         ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
         pairing: PairingActions = PairingActions()
     ) {
@@ -115,7 +115,7 @@ public struct HostPage: View {
                     Button("Pair Again") { pairing.pair(host.hostId) }
                         .buttonStyle(PillButtonStyle(prominent: true))
                     // It is lost to both already, so there is nothing to ask.
-                    Button("Remove") { Task { removal = await unpair(host.hostId) } }
+                    Button("Remove") { Task { removal = await unpair(host.hostId, false) } }
                         .buttonStyle(PillButtonStyle())
                 }
                 if let removal { Text(removal).foregroundStyle(Palette.failure).textSelection(.enabled) }

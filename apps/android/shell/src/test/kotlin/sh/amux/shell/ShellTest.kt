@@ -152,6 +152,7 @@ import sh.amux.uiview.NewAgentPick
 import sh.amux.uiview.Overview
 import sh.amux.appvalues.PageOutcome
 import sh.amux.appvalues.PairedPeer
+import sh.amux.appvalues.PairOthers
 import sh.amux.appvalues.PairProgress
 import sh.amux.appvalues.PairTarget
 import sh.amux.appvalues.PairingDevice
@@ -315,6 +316,7 @@ class ShellTest {
                             token = ByteKey.of(1, 2, 3, 4),
                             device = PairingDevice(hostId = hostId.bytes, name = "desk", platform = Platform.MACOS),
                             digits = "482 913",
+                            others = PairOthers(names = emptyList(), on = true),
                         ),
                     )
                     awaitCancellation()

@@ -11,8 +11,9 @@ what the servers in the middle can see, and how to close it again.
 
 In short:
 
-- **Only what you paired, in person, gets in.** No account, server or
-  token stands in for pairing.
+- **Only what you paired gets in.** No account, server or
+  token stands in for pairing, and one device vouches for another only when you
+  tell it to.
 - **Your chats stay on your devices.** Traffic between your devices and phone is
   encrypted end to end, including through amux's relay.
 - **You can unpair at once,** on your own device, without asking
@@ -45,6 +46,20 @@ from a public address are refused. One request is shown at a time, and you can
 ignore a device that keeps asking. Nothing is trusted until you say yes, and
 phones are never asked: a phone only asks.
 
+### Bringing your other devices along
+
+When you pair a device, amux can pair it with your other paired devices too, so
+you don't have to walk to each. The question names them: **Also pair it with
+iPhone and winvm**. Leave it ticked and your device tells each of them about the
+new one, over their encrypted links, the next time they're connected. The new
+device then shows there with **Added by laptop** beside it.
+
+This never happens without you. A device doesn't pass on who it trusts by
+itself, only for a device you're pairing at that moment, and only if you leave
+the tick on. It starts off for a computer that isn't on your account while
+you're signed in, since that may be somebody else's. A device where you ignored
+the new one refuses it, and then neither of the two trusts the other.
+
 What pairing produces is small and stays on your devices: each device
 remembers the other's public key. From then on, every connection between
 them starts with both sides proving they hold the key the other remembers.
@@ -57,9 +72,10 @@ amux. It can open chats, send prompts, and start, stop and delete agents in
 any folder, with any permission settings. That means it can run commands as
 you, so **pair only devices you control.**
 
-amux itself gives a paired device no way to change who your device
-trusts, pair on your behalf or stop your amux. An agent it starts can still
-run any command you could.
+A paired device can also tell yours about another device, or to forget one,
+when the person at it says so. That gives it no power it didn't have: an agent
+it starts here can already run any command you could. amux gives it no way to
+answer a pairing question for you, or to stop your amux.
 
 Two more things to keep in mind:
 
@@ -111,6 +127,10 @@ Unpairing takes effect at once and needs no one's permission:
 amux unpair <device>
 ```
 
+If your other devices may trust the device too, as with a lost phone, they
+forget it as well the next time each is connected. The question says which.
+To unpair it here alone, untick that in an app, or add `--alone`.
+
 Your device forgets the other device's key. Every connection with it closes at
 once, later attempts fail, and its agents leave your fleet. On the device you
 unpaired, the other device shows as offline, marked **unpaired this
@@ -137,8 +157,8 @@ To sign out every device at once, see
 - **One rule decides access.** Every connection starts with both devices
   proving their keys to each other. The route underneath, whether local,
   direct, SSH or relayed, never grants anything.
-- **Some things are missing on purpose.** There's no trust passed along from
-  a friend of a friend, no central authority that can vouch for a device, and no
+- **Some things are missing on purpose.** Trust is never passed along
+  without you saying so for that device, there's no central authority that can vouch for a device, and no
   token that stands in for pairing. Each of those absences rules out a whole
   kind of attack.
 - **Unpairing is local.** It takes effect on your device the

@@ -68,6 +68,8 @@ public struct SetupContent {
     public var ask: WaitingAsk?
     /// The phone this run paired.
     public var paired: PairingDevice?
+    /// The person's other devices that will pair with it too, by name.
+    public var introducing: [String]
     /// The phone just paired, still signed out, to offer the account too.
     public var also: PairingDevice?
     /// This Mac is signed in already, and the sign-in step only asks whether
@@ -92,6 +94,7 @@ public struct SetupContent {
         error: String? = nil, busy: Bool = false, signingIn: Bool = false,
         signInCode: String? = nil, accepting: Bool = false,
         code: ShownCode? = nil, ask: WaitingAsk? = nil, paired: PairingDevice? = nil,
+        introducing: [String] = [],
         also: PairingDevice? = nil, offering: String? = nil, offer: SignInOfferView? = nil,
         account: String? = nil, repositoriesLoaded: Bool = true, recentChats: Int = 0,
         renaming: String? = nil
@@ -111,6 +114,7 @@ public struct SetupContent {
         self.code = code
         self.ask = ask
         self.paired = paired
+        self.introducing = introducing
         self.also = also
         self.offering = offering
         self.offer = offer
@@ -171,8 +175,9 @@ public struct SetupActions {
     public var signIn: @MainActor () -> Void
     public var cancelSignIn: @MainActor () -> Void
     public var declineOffer: @MainActor () -> Void
-    /// Shows a code again, after one that would not come.
-    public var showCode: @MainActor () -> Void
+    /// Shows another code; true also pairs whoever scans it with the
+    /// person's other computers.
+    public var showCode: @MainActor (Bool) -> Void
     /// Answers the device asking to pair.
     public var answer: @MainActor (WaitingAsk, AskAnswer) -> Void
     /// Goes on from the phone just paired.
@@ -195,7 +200,7 @@ public struct SetupActions {
         signIn: @escaping @MainActor () -> Void = {},
         cancelSignIn: @escaping @MainActor () -> Void = {},
         declineOffer: @escaping @MainActor () -> Void = {},
-        showCode: @escaping @MainActor () -> Void = {},
+        showCode: @escaping @MainActor (Bool) -> Void = { _ in },
         answer: @escaping @MainActor (WaitingAsk, AskAnswer) -> Void = { _, _ in },
         confirmPaired: @escaping @MainActor () -> Void = {},
         rename: @escaping @MainActor (String) -> Void = { _ in },
@@ -458,7 +463,7 @@ private struct Choices<Content: View>: View {
 }
 
 /// A checkbox's own words with a quieter line under them.
-private struct Choice: View {
+struct Choice: View {
     let title: String
     let detail: String
 
@@ -636,6 +641,9 @@ private struct PairPhone: View {
         VStack(alignment: .leading, spacing: 0) {
             if let phone = content.paired {
                 Heading("Paired with \(phone.name)", "Your agents are on your phone now.")
+                if !content.introducing.isEmpty {
+                    Note(OthersWords.pair.will(content.introducing)).padding(.top, 12)
+                }
             } else if let ask = content.ask {
                 Asked(ask: ask, answer: actions.answer)
             } else if content.pairsThroughAccount {
@@ -646,7 +654,7 @@ private struct PairPhone: View {
                     help.padding(.top, 20)
                 } else {
                     PairingCodeRow(
-                        code: content.code ?? .getting, size: 150,
+                        code: content.code ?? .getting(nil), size: 150,
                         detail: "It gets amux. Scan again once it’s installed, or press Pair in the app.",
                         again: actions.showCode)
                     .padding(.top, 22)
@@ -693,6 +701,7 @@ private struct PairPhone: View {
 private struct Asked: View {
     let ask: WaitingAsk
     let answer: @MainActor (WaitingAsk, AskAnswer) -> Void
+    @State private var introduce: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -704,8 +713,9 @@ private struct Asked: View {
             if ask.answered {
                 WaitingWords("Waiting for \(ask.device.name)")
             } else {
+                AskTick(ask: ask, introduce: $introduce)
                 HStack(spacing: 8) {
-                    Button("They Match") { answer(ask, .pair) }
+                    Button("They Match") { answer(ask, ask.yes(introduce)) }
                         .buttonStyle(PillButtonStyle(prominent: true))
                     Button("Not Now") { answer(ask, .notNow) }
                         .buttonStyle(PillButtonStyle())
@@ -734,7 +744,7 @@ private struct ThroughAccount: View {
             WaitingWords("Waiting for your phone")
             if content.directQr {
                 PairingCodeRow(
-                    code: content.code ?? .getting, size: 104, detail: "That works on the same Tailscale network.",
+                    code: content.code ?? .getting(nil), size: 104, detail: "That works on the same Tailscale network.",
                     again: actions.showCode)
             }
             Note("From another network, your phone reaches this Mac through amux’s relay, encrypted end to end. That needs Pro.")

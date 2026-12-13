@@ -861,7 +861,9 @@ impl CoreThread {
                 let stream = match &request {
                     PeerRead::FollowAgents => Some("inventory"),
                     PeerRead::FollowSession(_) => Some("session"),
-                    PeerRead::ListItems(_) | PeerRead::ListEntries(_) => None,
+                    PeerRead::ListItems(_) | PeerRead::ListEntries(_) | PeerRead::Introduce(_) => {
+                        None
+                    }
                 };
                 if let Some(stream) = stream {
                     tracing::debug!(

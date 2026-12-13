@@ -144,6 +144,7 @@ impl Edge {
             name: peer.host_name().to_owned(),
             platform: wire::Platform::Unspecified,
             reachability: None,
+            introduced_by: None,
         }))
         .await?;
         Ok(())
@@ -181,7 +182,9 @@ impl Edge {
 
     /// Forgets a paired host: its key leaves the trust store, its links
     /// close with USER_REVOKED, and every connection it holds here ends.
-    pub async fn unpair(&self, host_id: &[u8]) -> Result<wire::Peer, Status> {
+    /// With `others_too`, every other paired host is told to forget it as
+    /// well, each when it is next linked.
+    pub async fn unpair(&self, host_id: &[u8], others_too: bool) -> Result<wire::Peer, Status> {
         let host = {
             let store = self
                 .trust
@@ -190,7 +193,10 @@ impl Edge {
             resolve_peer(&store, host_id)?.0
         };
         let removed = match self
-            .ask(ClientRequest::ChangeTrust(TrustChange::Remove { host }))
+            .ask(ClientRequest::ChangeTrust(TrustChange::Remove {
+                host,
+                others_too,
+            }))
             .await?
         {
             Some(Response::Trust(TrustChanged::Removed(entry))) => entry,

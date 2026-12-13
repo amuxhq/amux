@@ -725,7 +725,55 @@ fn the_devices_window_lists_every_device_and_acts_on_one() {
     assert_eq!(
         devices.key(&fleet, b"a", key(KeyCode::Enter)),
         Some(DevicesAct::Unpair {
-            host: b"b".to_vec()
+            host: b"b".to_vec(),
+            will: None,
+        })
+    );
+}
+
+/// The person's other devices may unpair one too: those that can be paired
+/// with it, unless the tick is turned off.
+#[test]
+fn unpairing_can_have_the_others_unpair_it_too() {
+    use crate::devices::{Devices, DevicesAct};
+    let mut fleet = FleetState::new();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Online));
+    for (id, name, platform) in [
+        (b"b", "iPhone", wire::Platform::Ios),
+        (b"c", "old phone", wire::Platform::Android),
+        (b"d", "winvm", wire::Platform::Windows),
+        (b"e", "laptop", wire::Platform::Macos),
+    ] {
+        let mut host = host(id, name, Reads::Online);
+        if let wire::inventory_event::Of::Host(entry) = &mut host {
+            entry.host.as_mut().unwrap().platform = platform as i32;
+        }
+        inventory(&mut fleet, host);
+    }
+    let mut devices = Devices::default();
+    let press = |devices: &mut Devices, code| devices.key(&fleet, b"a", key(code));
+    press(&mut devices, KeyCode::Char('x'));
+    let asking = window(&devices, &fleet, b"a");
+    assert!(
+        asking.contains("[x] Unpair it from laptop and winvm too"),
+        "{asking}"
+    );
+    assert_eq!(
+        press(&mut devices, KeyCode::Enter),
+        Some(DevicesAct::Unpair {
+            host: b"b".to_vec(),
+            will: Some("laptop and winvm will unpair it too when they’re next on.".into()),
+        })
+    );
+    press(&mut devices, KeyCode::Char('x'));
+    press(&mut devices, KeyCode::Char(' '));
+    let asking = window(&devices, &fleet, b"a");
+    assert!(asking.contains("[ ] Unpair it from"), "{asking}");
+    assert_eq!(
+        press(&mut devices, KeyCode::Enter),
+        Some(DevicesAct::Unpair {
+            host: b"b".to_vec(),
+            will: None,
         })
     );
 }
@@ -761,7 +809,7 @@ fn a_new_device_shows_on_home_until_the_window_is_looked_at() {
 #[test]
 fn a_device_is_asked_to_pair_from_the_devices_window() {
     use crate::home::FleetEffect;
-    use crate::pair::{PairAct, PairNews};
+    use crate::pair::{Offer, PairAct, PairNews};
     let mut fleet = FleetState::new();
     inventory(&mut fleet, host(b"a", "studio", Reads::Online));
     inventory(&mut fleet, host(b"c", "den mac", Reads::Candidate));
@@ -778,6 +826,10 @@ fn a_device_is_asked_to_pair_from_the_devices_window() {
         token: b"t".to_vec(),
         name: "den mac".into(),
         number: Some(482_913),
+        offer: Offer::pair(Some(wire::PairOthers {
+            names: vec!["winvm".into()],
+            on: true,
+        })),
     });
     let screen = fleet_screen(&mut home, &fleet);
     assert!(
@@ -785,13 +837,16 @@ fn a_device_is_asked_to_pair_from_the_devices_window() {
         "{screen}"
     );
     assert!(screen.contains("482 913"), "{screen}");
+    assert!(screen.contains("[x] Also pair it with winvm"), "{screen}");
+    assert!(screen.contains("When winvm is next on"), "{screen}");
     assert_eq!(home.key(&fleet, key(KeyCode::Enter)), vec![]);
     assert_eq!(
         home.key(&fleet, key(KeyCode::Char('y'))),
         vec![FleetEffect::Pair(PairAct::Answer {
             profile: Vec::new(),
             token: b"t".to_vec(),
-            answer: wire::answer_ask_request::Answer::Pair(wire::PairYes {}),
+            answer: wire::answer_ask_request::Answer::Pair(wire::PairYes { introduce: true }),
+            will: Some("winvm will pair with it when it’s next on.".into()),
         })]
     );
     let screen = fleet_screen(&mut home, &fleet);
@@ -856,6 +911,7 @@ fn an_ask_waits_at_the_top_of_home() {
             profile: b"work".to_vec(),
             token: b"t".to_vec(),
             answer: Answer::No(wire::PairNo { ignore }),
+            will: None,
         })]
     };
     assert_eq!(home.key(&fleet, key(KeyCode::Char('i'))), no(true));

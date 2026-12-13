@@ -82,7 +82,12 @@ pub enum FleetEffect {
         host: Vec<u8>,
         ignored: bool,
     },
-    Unpair(Vec<u8>),
+    /// Unpair the device, and have the others do it too when they are named
+    /// in `will`.
+    Unpair {
+        host: Vec<u8>,
+        will: Option<String>,
+    },
     Pair(PairAct),
     /// The person looked at the device list.
     DevicesSeen,
@@ -1006,7 +1011,9 @@ impl Home {
                     Some(DevicesAct::Ignore { host, ignored }) => {
                         Some(FleetEffect::Ignore { host, ignored })
                     }
-                    Some(DevicesAct::Unpair { host }) => Some(FleetEffect::Unpair(host)),
+                    Some(DevicesAct::Unpair { host, will }) => {
+                        Some(FleetEffect::Unpair { host, will })
+                    }
                     Some(DevicesAct::Pair { host, name }) => {
                         let (window, act) = PairWindow::with(&host, &name, &self.asks);
                         self.overlay = Some(Overlay::Pair {

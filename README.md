@@ -97,8 +97,9 @@ and another Claude to rewrite the error messages, and hears back from each one w
 - **End-to-end encrypted.** Every connection is encrypted between your own devices and
   checked against keys they exchanged when you paired them, whether it's local, direct, or
   relayed through amux's relay.
-- **Trust you grant in person.** Machines trust each other only once you pair them, with a
-  number both of them show or a QR code on the screen in front of you. No account or server can grant access, and
+- **Trust only you grant.** Machines trust each other only once you pair them, with a
+  number both of them show or a QR code on the screen in front of you, and pairing one
+  brings your others along if you say so. No account or server can grant access, and
   unpairing takes effect at once.
 
 <p align="center">

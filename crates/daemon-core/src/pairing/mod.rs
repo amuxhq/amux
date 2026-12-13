@@ -37,7 +37,7 @@ pub(crate) mod exchange;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
-pub use core_ring::{PairingStatus, WaitingAsk};
+pub use core_ring::{PairOthers, PairingStatus, WaitingAsk};
 use exchange::{Entropy, RANDOM_LEN};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -74,6 +74,8 @@ pub enum Method {
     /// A QR code or a link.
     Invitation,
     Ssh,
+    /// A paired device's word, which its person gave.
+    Introduction,
 }
 
 /// Which side of a pairing this host was.
@@ -165,6 +167,9 @@ impl PairFailure {
 /// What a person waiting on an ask or an invitation is told next.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum PairNews {
+    /// The invitation works from now on, and can pair whoever pairs by it
+    /// with these too.
+    Showing(PairOthers),
     /// Dial the host here to ask it: nothing of it is waiting on this host.
     Dial(PairingDial),
     /// Somebody scanned the invitation, and their person is deciding.
@@ -177,6 +182,8 @@ pub enum PairNews {
         peer: PairingIdentity,
         /// None for an invitation, whose secret already proved the device.
         number: Option<u32>,
+        /// What a yes can pair it with too.
+        others: PairOthers,
     },
     /// The two are paired.
     Paired(HostId),
@@ -185,8 +192,9 @@ pub enum PairNews {
 /// What a person answers an ask with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Press {
-    /// The numbers match, or yes to an invitation's device.
-    Pair,
+    /// The numbers match, or yes to an invitation's device; and with
+    /// `introduce`, pair it with the others offered too.
+    Pair { introduce: bool },
     /// Not now; and with `ignore`, not again either.
     No { ignore: bool },
 }
@@ -239,6 +247,8 @@ struct Invitation {
     secret: Secret,
     /// It outlives the pairings it makes.
     reusable: bool,
+    /// The paired hosts each that pairs by it is introduced to.
+    introduce: Vec<HostId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -281,6 +291,10 @@ struct Session {
     theirs: bool,
     /// When the two people run out of time.
     until_ms: u64,
+    /// The other paired hosts the person here is offered to bring along,
+    /// and whether they said to.
+    others: Vec<HostId>,
+    introduce: bool,
     /// The calls that pressed yes and wait to hear what it came to.
     presses: Vec<CallId>,
 }
@@ -303,6 +317,8 @@ impl Session {
             ours: false,
             theirs: false,
             until_ms: 0,
+            others: Vec::new(),
+            introduce: false,
             presses: Vec::new(),
         }
     }
@@ -337,14 +353,6 @@ impl Session {
             false => Method::Invitation,
         }
     }
-
-    fn news(&self) -> PairNews {
-        PairNews::Compare {
-            token: self.token.clone(),
-            peer: self.peer().cloned().unwrap_or_default(),
-            number: self.numbered().then_some(self.number),
-        }
-    }
 }
 
 /// The asks and invitations in progress.
@@ -361,29 +369,10 @@ pub struct PairingState {
 }
 
 impl PairingState {
-    /// What everything outside the core needs to know: whether an
+    /// What everything outside the core was last told: whether an
     /// invitation is open, and the ask waiting on this host's person.
-    pub fn status(&self) -> PairingStatus {
-        let ask = self
-            .sessions
-            .values()
-            .find(|session| session.holds_the_place() && session.stage == Stage::Comparing)
-            .and_then(|session| {
-                let peer = session.peer()?;
-                Some(WaitingAsk {
-                    token: session.token.clone(),
-                    host: session.peer_host()?,
-                    name: peer.name.clone(),
-                    platform: peer.platform,
-                    number: session.number,
-                    answered: session.ours,
-                    until_ms: session.until_ms,
-                })
-            });
-        PairingStatus {
-            inviting: !self.invitations.is_empty(),
-            ask,
-        }
+    pub fn status(&self) -> &PairingStatus {
+        &self.published
     }
 
     /// The conversation with `host` whose people are comparing.
@@ -429,13 +418,6 @@ fn is_self(local: &PairingIdentity, peer: &PairingIdentity) -> bool {
     peer.host_id == local.host_id || peer.pubkey == local.pubkey
 }
 
-fn is_phone(identity: &PairingIdentity) -> bool {
-    matches!(
-        identity.platform(),
-        wire::Platform::Ios | wire::Platform::Android
-    )
-}
-
 fn fails(call: CallId, failure: PairFailure, out: &mut Vec<Output>) {
     out.push(Output::EndCall {
         call,
@@ -469,10 +451,42 @@ impl Daemon {
     /// Tells the shell what moved of the asks and invitations, after every
     /// step that may have moved them.
     pub(crate) fn publish_pairing(&mut self, out: &mut Vec<Output>) {
-        let now = self.pairing.status();
+        let now = PairingStatus {
+            inviting: !self.pairing.invitations.is_empty(),
+            ask: self.waiting_ask(),
+        };
         if self.pairing.published != now {
             self.pairing.published = now.clone();
             out.push(Output::Shell(ShellWork::PairingStatus(now)));
+        }
+    }
+
+    fn waiting_ask(&self) -> Option<WaitingAsk> {
+        let session = self
+            .pairing
+            .sessions
+            .values()
+            .find(|session| session.holds_the_place() && session.stage == Stage::Comparing)?;
+        let peer = session.peer()?;
+        Some(WaitingAsk {
+            token: session.token.clone(),
+            host: session.peer_host()?,
+            name: peer.name.clone(),
+            platform: peer.platform,
+            number: session.number,
+            answered: session.ours,
+            until_ms: session.until_ms,
+            others: self.offered(Some(peer), &session.others),
+        })
+    }
+
+    /// What a call waiting on the conversation is shown.
+    fn pair_news(&self, session: &Session) -> PairNews {
+        PairNews::Compare {
+            token: session.token.clone(),
+            peer: session.peer().cloned().unwrap_or_default(),
+            number: session.numbered().then_some(session.number),
+            others: self.offered(session.peer(), &session.others),
         }
     }
 
@@ -491,7 +505,7 @@ impl Daemon {
         if let Some(host) = host
             && let Some(session) = self.pairing.comparing(host)
         {
-            tells(call, self.pairing.sessions[&session].news(), out);
+            tells(call, self.pair_news(&self.pairing.sessions[&session]), out);
             let wanted = Wanted {
                 host: Some(host),
                 session: Some(session),
@@ -523,10 +537,30 @@ impl Daemon {
     }
 
     /// A code or link is on show for as long as `call` is held.
-    pub(crate) fn invite(&mut self, call: CallId, secret: Secret, reusable: bool) {
-        self.pairing
-            .invitations
-            .insert(call, Invitation { secret, reusable });
+    /// Who pairs by it may be a phone, so no phone is among the others it is
+    /// paired with.
+    pub(crate) fn invite(
+        &mut self,
+        call: CallId,
+        secret: Secret,
+        reusable: bool,
+        introduce: bool,
+        out: &mut Vec<Output>,
+    ) {
+        let others = self.others(None, wire::Platform::Ios);
+        let offered = PairOthers {
+            on: introduce,
+            ..self.offered(None, &others)
+        };
+        tells(call, PairNews::Showing(offered), out);
+        self.pairing.invitations.insert(
+            call,
+            Invitation {
+                secret,
+                reusable,
+                introduce: if introduce { others } else { Vec::new() },
+            },
+        );
     }
 
     /// The client behind a call let go of it: its ask is withdrawn, or its
@@ -585,11 +619,12 @@ impl Daemon {
             return Err(CallError::Pairing(PairFailure::over()));
         };
         match press {
-            Press::Pair => {
+            Press::Pair { introduce } => {
                 let current = self.pairing.sessions.get_mut(&session).expect("found");
                 current.presses.push(call);
                 if stage == Stage::Comparing && !current.ours {
                     current.ours = true;
+                    current.introduce = introduce;
                     out.push(Output::Pair {
                         session,
                         message: message(Body::Accept(PairAccept {})),
@@ -796,7 +831,7 @@ impl Daemon {
         let nobody = || PairFailure::new(Reason::NotAdmitted, "this device takes no asks here");
         let invitation = match ask.invitation_proof {
             // A phone asks; nothing on it answers an ask.
-            None if !admitted || is_phone(local) => return Err(nobody()),
+            None if !admitted || local.platform().is_phone() => return Err(nobody()),
             None => None,
             Some(_) => Some(
                 self.pairing
@@ -937,6 +972,7 @@ impl Daemon {
         if let Some(invitation) = invitation {
             // Showing the code was this side's yes.
             current.ours = true;
+            current.introduce = true;
             out.push(Output::Pair {
                 session,
                 message: message(Body::Accept(PairAccept {})),
@@ -1009,11 +1045,32 @@ impl Daemon {
     /// this device is shown the number.
     fn compare(&mut self, session: PairingId, out: &mut Vec<Output>) {
         let until_ms = self.timers.now_ms.saturating_add(COMPARING_MS);
+        let current = &self.pairing.sessions[&session];
+        let others = match current.invitation {
+            Some(call) => self
+                .pairing
+                .invitations
+                .get(&call)
+                .map(|invitation| invitation.introduce.clone())
+                .unwrap_or_default(),
+            None => self.others(
+                current.peer_host(),
+                current
+                    .peer()
+                    .map(PairingIdentity::platform)
+                    .unwrap_or_default(),
+            ),
+        };
         let current = self.pairing.sessions.get_mut(&session).expect("a session");
         current.stage = Stage::Comparing;
         current.until_ms = until_ms;
+        current.others = others;
         let current = &self.pairing.sessions[&session];
-        let (host, news, numbered) = (current.peer_host(), current.news(), current.numbered());
+        let (host, news, numbered) = (
+            current.peer_host(),
+            self.pair_news(current),
+            current.numbered(),
+        );
         if numbered {
             for wanted in self.pairing.wanted.values_mut() {
                 if wanted.session.is_none() && wanted.host.is_some() && wanted.host == host {
@@ -1079,6 +1136,7 @@ impl Daemon {
                 pubkey: peer.pubkey,
                 name: peer.name,
                 reachability,
+                introduced_by: None,
             },
             Some(Waiter::Pairing(session)),
             out,
@@ -1106,6 +1164,9 @@ impl Daemon {
             method: done.method(),
             outcome: Outcome::Succeeded { host },
         })));
+        if done.introduce {
+            self.introduce(host, &done.others);
+        }
         Self::end_pairing(session, None, out);
         for call in self.pairing.watchers(session) {
             self.pairing.wanted.remove(&call);
@@ -1246,6 +1307,7 @@ impl Daemon {
                 pubkey: peer.pubkey,
                 name: peer.name,
                 reachability,
+                introduced_by: None,
             },
             Some(Waiter::Ssh { call, host, role }),
             out,

@@ -134,6 +134,28 @@ class HostPageTest {
     }
 
     @Test
+    fun unpairingOffersToHaveTheOthersForgetItToo() {
+        val lost = host(reach = Reach.Away, addrs = emptyList(), providers = emptyList())
+            .copy(unpairOthers = listOf("winvm"))
+        val actions = mutableListOf<HostPageAction>()
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                HostPage(state = HostPageState(host = lost, nowMs = NOW_MS), onAction = { actions += it })
+            }
+        }
+
+        composeRule.onNodeWithTag(HostPageTags.REVOKE).performScrollTo().performClick()
+        composeRule.onNodeWithText("Unpair it from winvm too").assertIsDisplayed()
+        composeRule.onNodeWithTag(HostPageTags.REVOKE_CONFIRM).performClick()
+        assertEquals(HostPageAction.Revoke(lost.hostId, othersToo = true), actions.last())
+
+        composeRule.onNodeWithTag(HostPageTags.REVOKE).performScrollTo().performClick()
+        composeRule.onNodeWithTag(HostPageTags.REVOKE_OTHERS).performClick()
+        composeRule.onNodeWithTag(HostPageTags.REVOKE_CONFIRM).performClick()
+        assertEquals(HostPageAction.Revoke(lost.hostId, othersToo = false), actions.last())
+    }
+
+    @Test
     fun rendersAwaySubscribeAndOfflineLastSeenDetails() {
         val actions = mutableListOf<HostPageAction>()
         composeRule.setContent {

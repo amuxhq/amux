@@ -6,6 +6,7 @@ import sh.amux.design.Backdrop
 import sh.amux.design.ProvideAmuxBackdrop
 import android.graphics.Bitmap
 import sh.amux.appvalues.Draft
+import sh.amux.appvalues.PairOthers
 import sh.amux.words.draftOf
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -1128,7 +1129,7 @@ object Stories {
             "pair.compare",
             "Comparing the number",
             "The number both devices show, waiting for the person to say it matches.",
-            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913"), name = "laptop", machine = F.nearbyLaptop),
+            PairingSheetState(phase = PairingPhaseUi.Comparing("482 913", pairOthers), name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
             "pair.waiting",
@@ -1139,8 +1140,8 @@ object Stories {
         pairingStory(
             "pair.paired",
             "Paired",
-            "The two devices trust each other.",
-            PairingSheetState(phase = PairingPhaseUi.Paired, name = "laptop", machine = F.nearbyLaptop),
+            "The two devices trust each other, and the line names who pairs with it next.",
+            PairingSheetState(phase = PairingPhaseUi.Paired(pairOthers.names), name = "laptop", machine = F.nearbyLaptop),
         ),
         pairingStory(
             "pair.nobody",
@@ -1170,7 +1171,7 @@ object Stories {
             "pair.scanned",
             "Scanned a code",
             "The code already proved the device, so there is no number to compare.",
-            PairingSheetState(phase = PairingPhaseUi.Comparing(null), name = "Ada’s MacBook Pro", scanned = true),
+            PairingSheetState(phase = PairingPhaseUi.Comparing(null, pairOthers), name = "Ada’s MacBook Pro", scanned = true),
         ),
         pairingStory(
             "pair.scanned-unreachable",
@@ -1803,6 +1804,9 @@ object Stories {
             }
         }
     }
+
+    private val pairOthers: PairOthers
+        get() = PairOthers(names = listOf("winvm"), on = true)
 
     private fun pairingStory(id: String, title: String, description: String, state: PairingSheetState): Story =
         Story(id = id, area = "Pairing", title = title, description = description) {

@@ -9,8 +9,9 @@ import SwiftUI
 /// or writes trust — it says what happened and whoever owns the connection
 /// carries it out.
 public enum PairingAction: Equatable, Sendable {
-    /// The numbers match, or the scanned device is the one they meant.
-    case agree
+    /// The numbers match, or the scanned device is the one they meant; with
+    /// `introduce` it is paired with their other devices too.
+    case agree(introduce: Bool)
     /// Ask the same device again.
     case again
     /// Leave: a pairing still going on is withdrawn.
@@ -213,6 +214,8 @@ public struct PairScreen: View {
     /// The device a scanned code names, until it answers itself.
     private let invited: String?
     private let actions: @MainActor (PairingAction) -> Void
+    /// The person's own choice on the tick, where it is not the one offered.
+    @State private var introduce: Bool?
 
     public init(
         model: PairingStore, device: HostView?, invited: String? = nil,
@@ -280,7 +283,7 @@ public struct PairScreen: View {
 
     private var digits: String? {
         switch model.phase {
-        case .comparing(_, let digits), .waiting(_, let digits): digits
+        case .comparing(_, let digits, _), .waiting(_, let digits): digits
         default: nil
         }
     }
@@ -288,7 +291,7 @@ public struct PairScreen: View {
     private var title: String {
         switch model.phase {
         case .paired: String(localized: "Paired with \(name)")
-        case .comparing(_, nil): String(localized: "Pair with \(name)?")
+        case .comparing(_, nil, _): String(localized: "Pair with \(name)?")
         case .ended: String(localized: "Not paired with \(name)")
         default: String(localized: "Pairing with \(name)")
         }
@@ -297,12 +300,16 @@ public struct PairScreen: View {
     private var detail: String? {
         switch model.phase {
         case nil, .connecting: nil
-        case .comparing(_, nil):
+        case .comparing(_, nil, _):
             String(localized: "You scanned its code. This phone can then run agents there as you.")
         case .comparing, .waiting(_, .some):
             String(localized: "Does \(name) show the same number? Confirm on both.")
         case .waiting(_, nil): nil
-        case .paired: String(localized: "Its agents are on your phone now.")
+        case .paired:
+            [
+                String(localized: "Its agents are on your phone now."),
+                model.introducing.isEmpty ? nil : OthersWords.pair.will(model.introducing),
+            ].compactMap { $0 }.joined(separator: " ")
         case .ended(.unreachable) where model.scanned:
             // The likely causes in one breath, and the way round them.
             String(localized: "\(name) isn’t answering. Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro.")
@@ -343,10 +350,12 @@ public struct PairScreen: View {
             WaitingLine(title: String(localized: "Getting a number to compare"))
                 .identified("pair.connecting", label: String(localized: "Getting a number to compare"))
             button(String(localized: "Cancel"), .outline, "pair.cancel", .close)
-        case .comparing(_, let digits):
+        case .comparing(_, let digits, let others):
+            let introduces = Binding(get: { introduce ?? others.on }, set: { introduce = $0 })
+            OthersTick(names: others.names, on: introduces)
             button(
                 digits == nil ? String(localized: "Pair") : String(localized: "They Match"), .primary,
-                "pair.match", .agree)
+                "pair.match", .agree(introduce: introduces.wrappedValue))
             if digits != nil { nothingThere }
         case .waiting:
             WaitingLine(title: String(localized: "Waiting for \(name)"))
@@ -381,5 +390,35 @@ public struct PairScreen: View {
         Button { actions(action) } label: { ActionLabel(title, kind: kind, fill: true) }
             .buttonStyle(.amuxControl)
             .identified(identifier, label: title)
+    }
+}
+
+/// "Also pair it with winvm", on or off, over the button that says yes;
+/// nothing where there are no others to pair it with.
+private struct OthersTick: View {
+    @Environment(\.design) private var design
+    let names: [String]
+    @Binding var on: Bool
+
+    var body: some View {
+        if !names.isEmpty {
+            let offer = OthersWords.pair.offer(names)
+            Toggle(isOn: $on) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(offer)
+                        .designFont(.body, design)
+                        .foregroundStyle(design.ink.color)
+                    Text(OthersWords.when(names))
+                        .designFont(.caption, design)
+                        .foregroundStyle(design.inkMuted.color)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .tint(design.accent.color)
+            .oneSwitch("\(offer), \(OthersWords.when(names))", isOn: $on)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 4)
+            .identified("pair.others", value: on ? "on" : "off")
+        }
     }
 }

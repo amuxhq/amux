@@ -3,12 +3,13 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/inventory.proto";
+import "amux/v1/pairing_service.proto";
 import "amux/v1/records.proto";
 import "amux/v1/session.proto";
 
 // What one daemon asks a paired daemon for itself: everything it needs to
-// keep its copy of that host, and the one thing it hands back, a child's
-// report to its parent.
+// keep its copy of that host, a child's report to its parent, and the word
+// its person gave of a third device: to pair with it, or to forget it.
 //
 // A peer service: served on link streams only, never on a socket or the
 // phone's entry, and answered for this host's own entry and agents only,
@@ -45,6 +46,13 @@ service PeerService {
   // for one incarnation of its parent, dropped when the parent has exited or
   // is in a run that incarnation is not of, and never wakes the parent.
   rpc DeliverReport(DeliverReportRequest) returns (DeliverReportResponse);
+  // The person at the calling host had this host paired with another of
+  // theirs. The caller's word is enough: a paired host can already run
+  // anything here. Sent again, it is answered the same.
+  rpc Introduce(IntroduceRequest) returns (IntroduceResponse);
+  // The person at the calling host had this host forget another of theirs.
+  // One it is not paired with is forgotten already.
+  rpc UnpairPeer(UnpairPeerRequest) returns (UnpairPeerResponse);
 }
 
 message FollowAgentsRequest {}
@@ -125,3 +133,27 @@ message DeliverReportRequest {
 }
 
 message DeliverReportResponse {}
+
+message IntroduceRequest {
+  PairingIdentity device = 1;
+}
+
+message IntroduceResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // Paired on the caller's word, now or when it said so before.
+    OUTCOME_STORED = 1;
+    // Paired already some other way, which the caller leaves alone if the
+    // introduction comes to nothing.
+    OUTCOME_ALREADY_PAIRED = 2;
+    // Not paired: the device is ignored here, or paired under another key.
+    OUTCOME_REFUSED = 3;
+  }
+  Outcome outcome = 1;
+}
+
+message UnpairPeerRequest {
+  bytes host_id = 1;
+}
+
+message UnpairPeerResponse {}

@@ -431,11 +431,13 @@ public final class StoreBundle {
         return true
     }
 
-    /// The person said yes to the device. What it comes to arrives with the
-    /// ask.
-    public func agreeToPair() {
-        guard let profile, let token = pairing.agree() else { return }
-        Task { _ = await profile.runtime.answerAsk(profile: profile.id, token: token, .pair) }
+    /// The person said yes to the device, and with `introduce` to pairing it
+    /// with their other devices too. What it comes to arrives with the ask.
+    public func agreeToPair(introduce: Bool) {
+        guard let profile, let token = pairing.agree(introduce: introduce) else { return }
+        Task {
+            _ = await profile.runtime.answerAsk(profile: profile.id, token: token, .pair(introduce: introduce))
+        }
     }
 
     /// Leaves the pairing, withdrawing an ask still waiting.
@@ -472,12 +474,13 @@ public final class StoreBundle {
 
     // MARK: - The device list
 
-    /// Stops trusting a device. Its row leaves the list when the profile
+    /// Stops trusting a device, and with `othersToo` has the person's other
+    /// devices forget it as each is next connected. Its row leaves the list when the profile
     /// says so; what went wrong comes back to be said, since a person who
     /// unpairs a lost phone has to know whether it worked.
-    public func unpair(_ host: HostId) async -> RuntimeFailure? {
+    public func unpair(_ host: HostId, othersToo: Bool) async -> RuntimeFailure? {
         guard let profile else { return RuntimeFailure(Bridge.stoppedReason) }
-        let outcome = await profile.unpair(hostId: host.bytes)
+        let outcome = await profile.unpair(hostId: host.bytes, othersToo: othersToo)
         await refreshRoster()
         if case .failure(let why) = outcome { return why }
         return nil

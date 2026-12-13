@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import sh.amux.appvalues.PairOthers
 import sh.amux.appvalues.PairProgress
 import sh.amux.appvalues.PairTarget
 import sh.amux.uiview.PairEnd
@@ -108,6 +109,8 @@ data class PairingState(
      * device says its own.
      */
     val name: String? = null,
+    /** The person's other devices they said to pair it with too, by name. */
+    val introducing: List<String> = emptyList(),
 ) {
     /** The pairing was opened by a code rather than by pressing Pair. */
     val scanned: Boolean
@@ -126,9 +129,10 @@ class PairingStore {
 
         /**
          * The person's turn. Both screens show [digits]; a scanned code
-         * already proved the device, so it has none.
+         * already proved the device, so it has none. [others] are the
+         * person's devices that can pair with it too.
          */
-        data class Comparing(val digits: String?) : Phase
+        data class Comparing(val digits: String?, val others: PairOthers) : Phase
 
         /** They said yes, and the other device's person has not yet. */
         data class Waiting(val digits: String?) : Phase
@@ -157,17 +161,21 @@ class PairingStore {
             PairProgress.Connecting -> Unit
             is PairProgress.Compare -> {
                 token = progress.token
-                _state.update { it.copy(phase = Phase.Comparing(progress.digits), name = progress.device.name) }
+                _state.update { it.copy(phase = Phase.Comparing(progress.digits, progress.others), name = progress.device.name) }
             }
             is PairProgress.Paired -> _state.update { it.copy(phase = Phase.Paired, name = progress.v1.name) }
             is PairProgress.Ended -> _state.update { it.copy(phase = Phase.Ended(progress.v1)) }
         }
     }
 
-    /** The person said yes: the token that answers the ask, once. */
-    fun agree(): ByteKey? {
+    /**
+     * The person said yes, with [introduce] to pairing it with their other
+     * devices too: the token that answers the ask, once.
+     */
+    fun agree(introduce: Boolean): ByteKey? {
         val comparing = _state.value.phase as? Phase.Comparing ?: return null
-        _state.update { it.copy(phase = Phase.Waiting(comparing.digits)) }
+        val introducing = if (introduce) comparing.others.names else emptyList()
+        _state.update { it.copy(phase = Phase.Waiting(comparing.digits), introducing = introducing) }
         return token
     }
 

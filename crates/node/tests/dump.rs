@@ -1069,6 +1069,7 @@ async fn a_dump_does_not_hold_the_secret_of_a_code_on_show() {
         let request = wire::InviteRequest {
             reusable: true,
             secret: Some(secret.as_bytes().to_vec()),
+            introduce: false,
         };
         let mut news = admin
             .invite(tonic::Request::new(request))

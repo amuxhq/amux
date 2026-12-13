@@ -21,6 +21,19 @@ class DeviceWordsTest {
 
     private val now = at(12, 12)
 
+    /** One device and several each read as a sentence, without a Mac's `.local`. */
+    @Test
+    fun theOthersAreNamedInOneSentence() {
+        val (one, two) = listOf(listOf("studio.local"), listOf("iPhone", "winvm"))
+        assertEquals("Also pair it with studio", OthersWords.Pair.offer(one))
+        assertEquals("Also pair it with iPhone and winvm", OthersWords.Pair.offer(two))
+        assertEquals("Unpair it from studio too", OthersWords.Unpair.offer(one))
+        assertEquals("When studio is next on", OthersWords.whenNextOn(one))
+        assertEquals("Each when it’s next on", OthersWords.whenNextOn(two))
+        assertEquals("studio will pair with it when it’s next on.", OthersWords.Pair.will(one))
+        assertEquals("iPhone and winvm will unpair it too when they’re next on.", OthersWords.Unpair.will(two))
+    }
+
     private fun host(
         place: DevicePlace = DevicePlace.PAIRED,
         reach: Reach = Reach.Online(RouteKind.LOCAL),

@@ -1077,7 +1077,7 @@ internal object DoorHost {
         if (pairing.snapshot.phase !is PairingStore.Phase.Comparing) {
             return DoorReply.Error("the pairing was refused: ${pairing.snapshot.phase}")
         }
-        stores.agreeToPair()
+        stores.agreeToPair(introduce = false)
         pairing.settles { it == PairingStore.Phase.Paired || it is PairingStore.Phase.Ended }
         if (pairing.snapshot.phase != PairingStore.Phase.Paired) {
             return DoorReply.Error("the machine was not trusted: ${pairing.snapshot.phase}")

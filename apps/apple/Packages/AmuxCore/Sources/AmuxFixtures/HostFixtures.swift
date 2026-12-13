@@ -9,13 +9,14 @@ extension HostView {
         fresh: Bool = false, pairedAtMs: Int64? = nil, lastSeenMs: Int64? = nil,
         introducedBy: String? = nil, reach: Reach = .online(.direct), link: UInt64 = 0,
         platform: Platform? = .macos, version: String? = nil, lastDialError: String? = nil,
-        addrs: [String] = [], signedIn: Bool? = nil, current: Bool = true, providers: [HostProvider] = []
+        addrs: [String] = [], signedIn: Bool? = nil, current: Bool = true, providers: [HostProvider] = [],
+        unpairOthers: [String] = []
     ) -> HostView {
         HostView(
             hostId: hostId, name: name, place: place,
             line: line ?? standing(place, reach, nearby: !addrs.isEmpty),
             fresh: fresh, pairedAtMs: pairedAtMs, lastSeenMs: lastSeenMs, introducedBy: introducedBy,
-            reach: reach, link: link, platform: platform, version: version, lastDialError: lastDialError,
+            unpairOthers: unpairOthers, reach: reach, link: link, platform: platform, version: version, lastDialError: lastDialError,
             addrs: addrs, signedIn: signedIn, current: current, providers: providers)
     }
 

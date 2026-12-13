@@ -31,6 +31,7 @@ mod git;
 pub mod host_set;
 pub mod ids;
 pub mod ingest;
+mod introductions;
 mod io;
 pub mod links;
 pub mod names;
@@ -198,6 +199,7 @@ impl Daemon {
             self.release_held(&mut released, true, out);
         }
         self.settle_deliveries(out);
+        self.settle_introductions(out);
         self.tell_presence();
         self.publish_host_set(out);
         self.follow_touched(out);
@@ -219,7 +221,11 @@ impl Daemon {
                 self.timers.link_ms = link_ms;
             }
             Input::ClientCall { call, request } => self.client_call(call, request, out),
-            Input::PeerCall { call, request, .. } => self.peer_call(call, request, out),
+            Input::PeerCall {
+                from,
+                call,
+                request,
+            } => self.peer_call(from, call, request, out),
             Input::PeerAnswer { call, answer } => self.peer_answered(call, answer, out),
             Input::CallCancelled { call } => {
                 self.cancelled(call);
@@ -281,7 +287,10 @@ impl Daemon {
             } => {}
             Input::Timer {
                 id: TimerId::Deliveries,
-            } => self.deliveries_due(),
+            } => {
+                self.deliveries_due();
+                self.introductions_due();
+            }
             Input::Timer {
                 id: TimerId::Checkpoint,
             } => self.take_checkpoint(out),
@@ -811,6 +820,8 @@ struct Touched {
     judging: Option<HostId>,
     /// Something may have made an outbox row deliverable or stale.
     deliveries_due: bool,
+    /// A paired host may have something to be told of another.
+    introductions_due: bool,
     /// Each outbox row deleted: its parent, envelope id, the parent
     /// incarnation it was for, and why.
     outbox_removed: Vec<(store::AgentKey, Vec<u8>, u32, deliveries::Removal)>,

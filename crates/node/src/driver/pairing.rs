@@ -313,17 +313,19 @@ pub(crate) fn record(event: &PairingEvent, analytics: &analytics::Analytics) {
         Method::Ask => analytics::Method::Ask,
         Method::Invitation => analytics::Method::Invitation,
         Method::Ssh => analytics::Method::Ssh,
+        Method::Introduction => analytics::Method::Introduction,
     };
     let role = match event.role {
         Role::Asked => analytics::Role::Offerer,
         Role::Asker => analytics::Role::Joiner,
     };
     // The side that asks, and the one that shows a code, counted a start when
-    // its person pressed the button. The side that is asked and the SSH one
-    // hear of a pairing only as it happens, so theirs is counted here.
+    // its person pressed the button. The side that is asked, the SSH one and
+    // the one a device is introduced to hear of a pairing only as it
+    // happens, so theirs is counted here.
     if matches!(
         (event.role, event.method),
-        (Role::Asked, Method::Ask) | (_, Method::Ssh)
+        (Role::Asked, Method::Ask) | (_, Method::Ssh | Method::Introduction)
     ) {
         analytics.record(analytics::Event::PairingStarted { role, method });
     }

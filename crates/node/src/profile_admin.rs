@@ -159,9 +159,13 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<UnpairRequest>,
     ) -> Result<Response<UnpairResponse>, Status> {
-        let host_id = request.into_inner().host_id;
+        let request = request.into_inner();
+        let unpaired = self
+            .edge()?
+            .unpair(&request.host_id, request.others_too)
+            .await?;
         Ok(Response::new(UnpairResponse {
-            peer: Some(self.edge()?.unpair(&host_id).await?),
+            peer: Some(unpaired),
         }))
     }
 

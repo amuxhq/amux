@@ -91,6 +91,7 @@ object TestTags {
     const val PAIR_DETAIL: String = "pair.detail"
     const val PAIR_CONNECTING: String = "pair.connecting"
     const val PAIR_CANCEL: String = "pair.cancel"
+    const val PAIR_OTHERS: String = "pair.others"
     const val PAIR_MATCH: String = "pair.match"
     const val PAIR_WAITING: String = "pair.waiting"
     const val PAIR_DONE: String = "pair.done"

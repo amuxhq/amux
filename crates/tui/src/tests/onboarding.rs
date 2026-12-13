@@ -10,7 +10,7 @@ use wire::answer_onboarding_request::Answer;
 
 use super::*;
 use crate::onboarding::{Onboarding, SetupEffect};
-use crate::pair::{PairAct, PairNews};
+use crate::pair::PairAct;
 use crate::settings_screen::{SettingsEffect, SettingsScreen};
 use crate::setup_scenes::{self as scenes, NOW, PHONE, SetupScene};
 
@@ -75,7 +75,7 @@ fn a_first_run_shows_a_code_to_scan() {
         effects,
         [
             shown(SetupStep::PairPhone),
-            SetupEffect::Pair(PairAct::ShowCode)
+            SetupEffect::Pair(PairAct::ShowCode { introduce: true })
         ]
     );
     let mut scene = scenes::pair();
@@ -136,6 +136,40 @@ fn the_qr_code_fits_the_window_or_it_says_how_to_make_room() {
     }
 }
 
+/// On a machine with other devices the number comes with a tick to pair the
+/// phone with them too, which space turns, and what comes next says so.
+#[test]
+fn a_phone_that_asks_can_be_paired_with_the_others_too() {
+    let mut scene = scenes::pair_asked_others();
+    let drawn = screen(&mut scene, 80, 24);
+    for words in [
+        "731 206",
+        "[x] Also pair it with studio and winvm",
+        "Each when it’s next on",
+        "space toggle",
+    ] {
+        assert!(drawn.contains(words), "{words}\n{drawn}");
+    }
+    assert_eq!(press(&mut scene, KeyCode::Char(' ')), []);
+    let drawn = screen(&mut scene, 80, 24);
+    assert!(drawn.contains("[ ] Also pair it with"), "{drawn}");
+    press(&mut scene, KeyCode::Char(' '));
+    let will = "studio and winvm will pair with it when they’re next on.";
+    let SetupEffect::Pair(PairAct::Answer {
+        answer, will: said, ..
+    }) = press(&mut scene, KeyCode::Char('y')).remove(0)
+    else {
+        panic!("y answers the ask");
+    };
+    use wire::answer_ask_request::Answer;
+    assert_eq!(answer, Answer::Pair(wire::PairYes { introduce: true }));
+    assert_eq!(said.as_deref(), Some(will));
+    let fleet = scenes::fleet(true);
+    scene.onboarding.answered(b"ask", None, &fleet, NOW);
+    let drawn = screen(&mut scene, 80, 24);
+    assert!(drawn.contains(will), "{drawn}");
+}
+
 /// A phone that has amux asks rather than scans: its number takes the
 /// code's place, and answering it ends the step or brings the code back.
 #[test]
@@ -146,9 +180,10 @@ fn a_phone_that_asks_shows_its_number_in_place_of_the_code() {
             profile: b"profile".to_vec(),
             token: b"ask".to_vec(),
             answer,
+            will: None,
         })
     };
-    let yes = answer(AskAnswer::Pair(wire::PairYes {}));
+    let yes = answer(AskAnswer::Pair(wire::PairYes { introduce: false }));
     let no = answer(AskAnswer::No(wire::PairNo { ignore: false }));
     let mut scene = scenes::pair_asked();
     let drawn = screen(&mut scene, 80, 24);
@@ -167,7 +202,10 @@ fn a_phone_that_asks_shows_its_number_in_place_of_the_code() {
     // Said yes here, the step waits for the phone's own, and why it came to
     // nothing shows beside the code.
     let mut scene = scenes::pair_asked();
-    assert_eq!(press(&mut scene, KeyCode::Char('y')), [yes.clone()]);
+    assert_eq!(
+        press(&mut scene, KeyCode::Char('y')),
+        std::slice::from_ref(&yes)
+    );
     let drawn = screen(&mut scene, 80, 24);
     assert!(drawn.contains(&format!("Waiting for {PHONE}…")), "{drawn}");
     let fleet = scenes::fleet(true);
@@ -280,7 +318,7 @@ fn welcome_shows_readiness_and_asks_about_reports() {
         scene.onboarding.confirmed(SetupStep::Welcome, &fleet),
         [
             shown(SetupStep::PairPhone),
-            SetupEffect::Pair(PairAct::ShowCode)
+            SetupEffect::Pair(PairAct::ShowCode { introduce: true })
         ],
         "nearby, the phone comes next"
     );
@@ -313,7 +351,7 @@ fn a_phone_that_cannot_find_the_machine_is_offered_the_way_round() {
     // still offered.
     press(&mut scene, KeyCode::Esc);
     assert_eq!(scene.onboarding.step, SetupStep::PairPhone);
-    scene.news(PairNews::Code(scenes::LINK.into()));
+    scene.news(scenes::code());
     let drawn = screen(&mut scene, 110, 34);
     assert!(code_rows(&drawn) > 0, "{drawn}");
     assert!(!drawn.contains("Under Devices"), "{drawn}");
@@ -499,7 +537,7 @@ fn a_code_made_after_the_screen_was_left_is_not_kept() {
     let mut scene = scenes::pair();
     press(&mut scene, KeyCode::Esc);
     assert_eq!(scene.onboarding.step, SetupStep::KeepReachable);
-    scene.news(PairNews::Code(scenes::LINK.into()));
+    scene.news(scenes::code());
     assert_eq!(scene.onboarding.due_at(), None);
     assert_eq!(code_rows(&screen(&mut scene, 110, 34)), 0);
 }
@@ -631,7 +669,10 @@ fn a_phone_paired_later_is_offered_the_account_and_nothing_done_is_asked_again()
         [
             SetupEffect::Pair(PairAct::Stop),
             SetupEffect::Home,
-            SetupEffect::Paired(PHONE.into()),
+            SetupEffect::Paired {
+                phone: PHONE.into(),
+                will: None,
+            },
         ]
     );
 

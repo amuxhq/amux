@@ -598,6 +598,9 @@ pub struct HostView {
     /// The paired device that introduced it, by name.
     #[uniffi(default = None)]
     pub introduced_by: Option<String>,
+    /// The other paired devices that can be told to unpair it too, by name.
+    #[uniffi(default = [])]
+    pub unpair_others: Vec<String>,
     /// How this device reaches it now, and over which route.
     pub reach: Reach,
     /// How many links to it this device has read come up: one more each
@@ -743,6 +746,26 @@ pub struct PairingDevice {
     pub platform: Option<Platform>,
 }
 
+/// This device's other paired devices, which can be paired with a new one
+/// as well, each when it is next connected.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairOthers {
+    /// By name; empty when there is none to offer.
+    pub names: Vec<String>,
+    /// Whether the offer starts switched on.
+    pub on: bool,
+}
+
+impl From<Option<wire::PairOthers>> for PairOthers {
+    fn from(others: Option<wire::PairOthers>) -> Self {
+        let others = others.unwrap_or_default();
+        PairOthers {
+            names: others.names,
+            on: others.on,
+        }
+    }
+}
+
 impl From<wire::PairPeer> for PairingDevice {
     fn from(peer: wire::PairPeer) -> Self {
         PairingDevice {
@@ -777,6 +800,7 @@ pub enum PairProgress {
         /// proved the device.
         #[uniffi(default = None)]
         digits: Option<String>,
+        others: PairOthers,
     },
     Paired(PairingDevice),
     Ended(PairEnd),
@@ -789,6 +813,7 @@ impl From<wire::ask_to_pair_response::News> for PairProgress {
                 token: wire::ByteKey(compare.token),
                 device: compare.peer.unwrap_or_default().into(),
                 digits: compare.number.map(ui_view::pairing_digits),
+                others: compare.others.into(),
             },
             wire::ask_to_pair_response::News::Paired(peer) => PairProgress::Paired(peer.into()),
         }
@@ -799,7 +824,7 @@ impl From<wire::ask_to_pair_response::News> for PairProgress {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
 pub enum InviteProgress {
     /// On show: what the QR code says.
-    Open { link: String },
+    Open { link: String, others: PairOthers },
     /// A device scanned it, and its person is deciding.
     Joining(PairingDevice),
     /// It paired, which uses the code up.
@@ -809,7 +834,10 @@ pub enum InviteProgress {
 impl From<wire::invite_response::News> for InviteProgress {
     fn from(news: wire::invite_response::News) -> Self {
         match news {
-            wire::invite_response::News::Open(open) => InviteProgress::Open { link: open.link },
+            wire::invite_response::News::Open(open) => InviteProgress::Open {
+                link: open.link,
+                others: open.others.into(),
+            },
             wire::invite_response::News::Joining(peer) => InviteProgress::Joining(peer.into()),
             wire::invite_response::News::Paired(peer) => InviteProgress::Paired(peer.into()),
         }
@@ -830,6 +858,7 @@ pub struct WaitingAsk {
     pub answered: bool,
     /// When it ends by itself, in Unix time.
     pub until_ms: i64,
+    pub others: PairOthers,
 }
 
 impl From<wire::WaitingAsk> for WaitingAsk {
@@ -841,6 +870,7 @@ impl From<wire::WaitingAsk> for WaitingAsk {
             digits: ui_view::pairing_digits(ask.number),
             answered: ask.answered,
             until_ms: i64::try_from(ask.until_ms).unwrap_or(i64::MAX),
+            others: ask.others.into(),
         }
     }
 }
@@ -848,7 +878,10 @@ impl From<wire::WaitingAsk> for WaitingAsk {
 /// What a person says to an ask, on either side of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum AskAnswer {
-    Pair,
+    /// Yes; and with `introduce`, pair it with the others offered too.
+    Pair {
+        introduce: bool,
+    },
     NotNow,
     /// Not now, nor again.
     Ignore,
@@ -858,7 +891,7 @@ impl From<AskAnswer> for wire::answer_ask_request::Answer {
     fn from(answer: AskAnswer) -> Self {
         use wire::answer_ask_request::Answer;
         match answer {
-            AskAnswer::Pair => Answer::Pair(wire::PairYes {}),
+            AskAnswer::Pair { introduce } => Answer::Pair(wire::PairYes { introduce }),
             AskAnswer::NotNow => Answer::No(wire::PairNo { ignore: false }),
             AskAnswer::Ignore => Answer::No(wire::PairNo { ignore: true }),
         }

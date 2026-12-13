@@ -511,6 +511,13 @@ stream, and once.
 A pairing that fails ends its call with a `PairingError` in the status's
 details: a `reason` for your own words.
 
+**Their other devices.** The number, an ask and an invitation each carry
+`others`: the person's devices that can be paired with the new one too, by
+name, and `on`, whether to have that chosen until they say otherwise. Put it
+beside the question, and send their choice as `introduce`. Nothing happens
+without it. Each of those devices pairs when it's next connected, so say that
+rather than that it's done. `Unpair` takes `others_too` the same way.
+
 ### 7. Settings and onboarding
 
 The installation's everyday settings are on the front door: `GetSettings`

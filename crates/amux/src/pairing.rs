@@ -10,7 +10,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow, bail};
 use client::{Admin, EventStream, Installation, RpcError};
 use futures_util::StreamExt as _;
-use ui_view::{DeviceLine, DevicePlace, PairEnd, pairing_digits};
+use ui_view::{DeviceLine, DevicePlace, Others, PairEnd, pairing_digits};
 use uuid::Uuid;
 use wire::answer_ask_request::Answer;
 use wire::ask_to_pair_request::Of;
@@ -91,13 +91,34 @@ impl Typed {
     }
 }
 
+/// Says who else will pair with the device just paired, or unpair the one
+/// just unpaired.
+fn say_others(what: Others, names: &[String]) {
+    if !names.is_empty() {
+        println!("  {}", what.will(names));
+    }
+}
+
+/// The other devices a pairing brings along, unless it is to be `alone` or
+/// the daemon would leave that to the person to ask for.
+fn brought(others: Option<wire::PairOthers>, alone: bool) -> Vec<String> {
+    others
+        .filter(|others| others.on && !alone)
+        .map(|others| others.names)
+        .unwrap_or_default()
+}
+
 /// How a shown code is kept: the options of `amux pair` with no target.
 #[derive(Debug, Default)]
 pub struct Showing {
     /// Print the code's link too.
     pub link: bool,
-    /// The secret of a code that stays good, whoever pairs by it.
+    /// The secret of a code that stays good, whoever pairs by it. They are
+    /// other people as like as not, so no device of this person's is paired
+    /// with them.
     pub secret: Option<[u8; 32]>,
+    /// Whoever pairs is paired with this device only.
+    pub alone: bool,
 }
 
 /// Reads the secret of a lasting code: 64 hex digits.
@@ -136,9 +157,11 @@ pub async fn wait(
     let mut asks = door.subscribe_asks().await.map_err(crate::refused)?;
     let mut waiting = next_asks(&mut asks).await?;
     let mut code: Option<EventStream<News>> = None;
+    let introduce = !showing.alone && showing.secret.is_none();
+    let mut others = Vec::new();
     loop {
         if let (Some(typed), Some(ask)) = (&mut typed, waiting.first().cloned()) {
-            waiting = match answer(door, selected, &ask, typed, &mut asks).await? {
+            waiting = match answer(door, selected, &ask, showing.alone, typed, &mut asks).await? {
                 Answered::Paired => return Ok(()),
                 Answered::Refused => next_asks(&mut asks).await?,
                 Answered::Gone(now) => now,
@@ -150,6 +173,7 @@ pub async fn wait(
                 .invite(wire::InviteRequest {
                     reusable: showing.secret.is_some(),
                     secret: showing.secret.map(Vec::from),
+                    introduce,
                 })
                 .await
                 .map_err(crate::refused)?;
@@ -158,6 +182,7 @@ pub async fn wait(
                     for line in invitation(&open, showing.link, showing.secret.is_some())? {
                         println!("{line}");
                     }
+                    others = brought(open.others, !introduce);
                 }
                 other => bail!("the daemon showed no code: {other:?}"),
             }
@@ -169,6 +194,7 @@ pub async fn wait(
                 Some(News::Joining(peer)) => println!("{} scanned it…", peer.name),
                 Some(News::Paired(peer)) => {
                     println!("✓ Paired with {}", peer.name);
+                    say_others(Others::Pair, &others);
                     if showing.secret.is_none() {
                         return Ok(());
                     }
@@ -220,6 +246,7 @@ async fn answer(
     door: &Installation,
     selected: &wire::Profile,
     ask: &wire::WaitingAsk,
+    alone: bool,
     typed: &mut Typed,
     asks: &mut EventStream<Vec<wire::WaitingAsk>>,
 ) -> Result<Answered> {
@@ -258,14 +285,15 @@ async fn answer(
         return Ok(Answered::Refused);
     }
     println!("Waiting for {name}.");
-    door.answer_ask(
-        &ask.profile_id,
-        ask.token.clone(),
-        Answer::Pair(wire::PairYes {}),
-    )
-    .await
-    .map_err(|error| refused(error, name))?;
+    let others = brought(ask.others.clone(), alone);
+    let yes = Answer::Pair(wire::PairYes {
+        introduce: !others.is_empty(),
+    });
+    door.answer_ask(&ask.profile_id, ask.token.clone(), yes)
+        .await
+        .map_err(|error| refused(error, name))?;
     println!("✓ Paired with {name}");
+    say_others(Others::Pair, &others);
     Ok(Answered::Paired)
 }
 
@@ -325,6 +353,7 @@ pub async fn pair(
     selected: &wire::Profile,
     client: &client::Client,
     target: Target,
+    alone: bool,
 ) -> Result<()> {
     let (of, mut name) = match target {
         Target::Ssh(target) => return pair_over_ssh(client.admin(), target).await,
@@ -343,10 +372,12 @@ pub async fn pair(
         .await
         .map_err(|error| refused(error, &name))?;
     let mut typed = Typed::new();
+    let mut others = Vec::new();
     loop {
         match heard(&mut news, &name).await? {
             wire::ask_to_pair_response::News::Paired(peer) => {
                 println!("✓ Paired with {}", peer.name);
+                say_others(Others::Pair, &others);
                 return Ok(());
             }
             wire::ask_to_pair_response::News::Compare(compare) => {
@@ -374,7 +405,11 @@ pub async fn pair(
                 if compare.number.is_some() {
                     println!("Waiting for {name}. Nothing there? Open amux on it.");
                 }
-                door.answer_ask(&selected.id, compare.token, Answer::Pair(wire::PairYes {}))
+                others = brought(compare.others, alone);
+                let yes = Answer::Pair(wire::PairYes {
+                    introduce: !others.is_empty(),
+                });
+                door.answer_ask(&selected.id, compare.token, yes)
                     .await
                     .map_err(|error| refused(error, &name))?;
             }
@@ -578,13 +613,18 @@ fn quoted(name: &str) -> String {
     }
 }
 
-fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String {
+fn fleet_of(hosts: Vec<HostEntry>) -> ui_state::FleetState {
     let mut fleet = ui_state::FleetState::new();
     for host in hosts {
         fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {
             of: Some(wire::inventory_event::Of::Host(host)),
         })));
     }
+    fleet
+}
+
+fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String {
+    let fleet = fleet_of(hosts);
     let mut rows = vec![[
         "DEVICE".to_owned(),
         "ID".into(),
@@ -646,8 +686,10 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
     out
 }
 
-/// Stops trusting a paired host, asking first unless forced.
-pub async fn unpair(admin: Admin, peer: &str, force: bool) -> Result<()> {
+/// Stops trusting a paired host, asking first unless forced, and has this
+/// profile's other devices forget it too unless it is for this one `alone`.
+pub async fn unpair(client: &client::Client, peer: &str, force: bool, alone: bool) -> Result<()> {
+    let admin = client.admin();
     let id = Uuid::parse_str(peer).ok();
     let peers = admin.list_peers().await.map_err(crate::refused)?;
     let mut named = peers.into_iter().filter(|entry| match id {
@@ -659,12 +701,25 @@ pub async fn unpair(admin: Admin, peer: &str, force: bool) -> Result<()> {
         (None, _) => bail!("{peer} is not a paired device"),
         (Some(_), Some(_)) => bail!("more than one paired device is called {peer}; name it by id"),
     };
+    let own = own_identity(&admin).await?;
+    let (hosts, _) = crate::verbs::inventory(client).await?;
+    let fleet = fleet_of(hosts);
+    let devices = ui_view::devices(&fleet, &own.host_id, &std::collections::HashSet::new());
+    let others = fleet
+        .host(&entry.host_id)
+        .filter(|_| !alone)
+        .map(|host| ui_view::unpair_others(&devices, host))
+        .unwrap_or_default();
     if !force {
         if !std::io::stdin().is_terminal() {
             bail!("unpairing asks first; pass --force to unpair without asking");
         }
+        let too = match others.as_slice() {
+            [] => String::new(),
+            others => format!(" {}", Others::Unpair.will(others)),
+        };
         let answer = ask(&format!(
-            "Stop trusting {} ({})? Its agents leave this fleet. [y/N] ",
+            "Stop trusting {} ({})? Its agents leave this fleet.{too} [y/N] ",
             entry.name,
             host(&entry.host_id)
         ))?;
@@ -674,10 +729,13 @@ pub async fn unpair(admin: Admin, peer: &str, force: bool) -> Result<()> {
         }
     }
     let removed = admin
-        .unpair(entry.host_id.clone())
+        .unpair(entry.host_id.clone(), !alone)
         .await
         .map_err(crate::refused)?;
     println!("Unpaired {} ({}).", removed.name, host(&removed.host_id));
+    if force {
+        say_others(Others::Unpair, &others);
+    }
     Ok(())
 }
 

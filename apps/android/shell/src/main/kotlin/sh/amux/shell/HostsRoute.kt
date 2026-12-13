@@ -103,7 +103,7 @@ internal fun HostRoute(
                 is HostPageAction.Revoke -> {
                     HostId.fromBytes(action.hostId)?.let { id ->
                         routeScope.launch {
-                            stores.unpair(id)
+                            stores.unpair(id, othersToo = action.othersToo)
                                 .onSuccess { router.pop() }
                                 .onFailure { unpairFailure = it.message.orEmpty() }
                         }

@@ -18,7 +18,10 @@ shell's handshakes read the copy the driver publishes. The ask that waits, the r
 that failed, an open invitation and the exchange itself run as steps over
 `PairingMessage` inputs, with each conversation's deadline as a timer; the
 driver carries only the pairing streams. An
-SSH pairing commits through the same trust writes. Randomness arrives as
+SSH pairing commits through the same trust writes. What a pairing or an
+unpairing asks of the person's other devices is a row in the store for each
+(`introductions`), told over a link at the end of any step that may have
+brought one up. Randomness arrives as
 `Input::Entropy` and is stretched by counting, so a run is a function of its
 inputs.
 

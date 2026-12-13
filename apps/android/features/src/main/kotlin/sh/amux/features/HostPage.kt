@@ -54,6 +54,7 @@ import sh.amux.appvalues.HostView
 import sh.amux.uiview.DeviceLine
 import sh.amux.uiview.DevicePlace
 import sh.amux.words.DeviceWords
+import sh.amux.words.OthersWords
 import sh.amux.words.PlaceNames
 import sh.amux.words.driverName
 import sh.amux.words.label
@@ -86,6 +87,7 @@ object HostPageTags {
     const val PAIR_AGAIN: String = "host.pair-again"
     const val REVOKE: String = "host.revoke"
     const val REVOKE_DIALOG: String = "host.revoke.dialog"
+    const val REVOKE_OTHERS: String = "host.revoke.others"
     const val REVOKE_CONFIRM: String = "host.revoke.confirm"
     const val REVOKE_CANCEL: String = "host.revoke.cancel"
     const val REVOKE_FAILED: String = "host.revoke.failed"
@@ -114,7 +116,7 @@ sealed interface HostPageAction {
     data class Pair(val hostId: ByteKey) : HostPageAction
     /** Keep a device nobody paired out of what is offered, or offer it again. */
     data class Ignore(val hostId: ByteKey, val ignored: Boolean) : HostPageAction
-    data class Revoke(val hostId: ByteKey) : HostPageAction
+    data class Revoke(val hostId: ByteKey, val othersToo: Boolean = false) : HostPageAction
     data object DismissFailure : HostPageAction
     data object Subscribe : HostPageAction
     data class OfferSignIn(val hostId: ByteKey) : HostPageAction
@@ -423,6 +425,7 @@ fun HostPage(
     }
 
     if (confirmingRevoke && host != null) {
+        var othersToo by remember { mutableStateOf(host.unpairOthers.isNotEmpty()) }
         AlertDialog(
             onDismissRequest = { confirmingRevoke = false },
             containerColor = colors.raised,
@@ -436,17 +439,26 @@ fun HostPage(
                 )
             },
             text = {
-                Text(
-                    text = DeviceWords.unpairing(host, state.nowMs),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                    Text(
+                        text = DeviceWords.unpairing(host, state.nowMs),
+                        style = AmuxTheme.typography.detail,
+                        color = colors.inkMuted,
+                    )
+                    OthersTick(
+                        what = OthersWords.Unpair,
+                        names = host.unpairOthers,
+                        on = othersToo,
+                        onChange = { othersToo = it },
+                        modifier = Modifier.testTag(HostPageTags.REVOKE_OTHERS),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmingRevoke = false
-                        onAction(HostPageAction.Revoke(host.hostId))
+                        onAction(HostPageAction.Revoke(host.hostId, othersToo))
                     },
                     modifier = Modifier.testTag(HostPageTags.REVOKE_CONFIRM),
                 ) {

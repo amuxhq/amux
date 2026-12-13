@@ -12,7 +12,7 @@ use wire::{OnboardingStepId as Id, StepState};
 
 use crate::Theme;
 use crate::onboarding::Onboarding;
-use crate::pair::PairNews;
+use crate::pair::{Offer, PairNews};
 use crate::settings_screen::SettingsScreen;
 
 /// When every scene is drawn, in Unix milliseconds.
@@ -154,6 +154,11 @@ pub fn fleet(with_phone: bool) -> FleetState {
 /// so the link is as long as a usual one gets: 121 characters.
 pub const LINK: &str = "https://amux.sh/p#Aow-GitNX0prjH2eDxorPE0BAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fIBz8EUFkYSdzIE1hY0Jvb2sgUHJvwKgBGGRYDgM";
 
+/// The code on show, on a machine with no other devices yet.
+pub fn code() -> PairNews {
+    PairNews::Code(LINK.to_owned(), Offer::pair(None))
+}
+
 /// The phone asking to pair with the desk.
 pub fn ask() -> wire::WaitingAsk {
     wire::WaitingAsk {
@@ -167,6 +172,23 @@ pub fn ask() -> wire::WaitingAsk {
         number: 731_206,
         answered: false,
         until_ms: NOW as u64 + 120_000,
+        others: None,
+    }
+}
+
+/// The same phone asking a machine with two others.
+pub fn ask_others() -> wire::WaitingAsk {
+    wire::WaitingAsk {
+        others: Some(others(&["studio", "winvm"])),
+        ..ask()
+    }
+}
+
+/// Other devices by these names, the tick on.
+pub fn others(names: &[&str]) -> wire::PairOthers {
+    wire::PairOthers {
+        names: names.iter().map(|&name| name.to_owned()).collect(),
+        on: true,
     }
 }
 
@@ -222,7 +244,7 @@ fn after_welcome() -> wire::Onboarding {
 /// Pairing: the QR code.
 pub fn pair() -> SetupScene {
     let mut scene = opened(SetupStep::PairPhone, after_welcome(), fleet(false));
-    scene.news(PairNews::Code(LINK.to_owned()));
+    scene.news(code());
     scene
 }
 
@@ -246,7 +268,7 @@ fn pair_signed_in(tier: wire::Tier, tailscale: bool) -> SetupScene {
     }
     let mut scene = opened_over(SetupStep::PairPhone, now, fleet(false), true);
     scene.onboarding.account_changed(&profile_on(tier));
-    scene.news(PairNews::Code(LINK.to_owned()));
+    scene.news(code());
     scene
 }
 
@@ -275,7 +297,7 @@ pub fn account_over_ssh() -> SetupScene {
 pub fn pair_over_ssh() -> SetupScene {
     let mut scene = account_over_ssh();
     scene.key(KeyCode::Esc);
-    scene.news(PairNews::Code(LINK.to_owned()));
+    scene.news(code());
     scene
 }
 
@@ -316,6 +338,16 @@ pub fn pair_asked() -> SetupScene {
     let _ = scene
         .onboarding
         .asks_changed(vec![ask()], &scene.fleet, NOW);
+    scene
+}
+
+/// The phone asks a machine that has other devices, which can pair with it
+/// too.
+pub fn pair_asked_others() -> SetupScene {
+    let mut scene = pair();
+    let _ = scene
+        .onboarding
+        .asks_changed(vec![ask_others()], &scene.fleet, NOW);
     scene
 }
 
@@ -417,7 +449,7 @@ pub fn paired_later() -> SetupScene {
         ..Default::default()
     });
     for news in [
-        PairNews::Code(LINK.to_owned()),
+        code(),
         PairNews::Joining(PHONE.to_owned()),
         PairNews::Paired(paired_peer()),
     ] {

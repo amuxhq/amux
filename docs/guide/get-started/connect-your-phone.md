@@ -26,7 +26,9 @@ pair only your own devices.
   same six-digit number: tap **They Match** on the phone and say the same on
   the device.
 
-Once it's paired, the device's agents appear in the app.
+Once it's paired, the device's agents appear in the app. If the device is
+paired with other computers, it offers to pair your phone with them too,
+and each does when it's next on.
 
 **Any time later,** open amux on the device and press **Pair** on it in the
 phone's **Devices** tab, or scan a code. On a Mac, click **+** in **Devices**, then
@@ -86,5 +88,5 @@ the QR code: it carries the device's Tailscale address. See
 
 - [The iPhone app](../use/iphone.md): everything the iPhone app does.
 - [The Android app](../use/android.md): everything the Android app does.
-- [Add another device](add-another-computer.md): your phone pairs with each
-  device on its own.
+- [Add another device](add-another-computer.md): pair a second computer, and
+  your phone along with it.

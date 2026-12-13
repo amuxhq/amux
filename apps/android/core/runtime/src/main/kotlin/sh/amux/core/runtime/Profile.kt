@@ -168,8 +168,8 @@ class Profile internal constructor(
     suspend fun answerOnboarding(answer: OnboardingAnswer): Result<OnboardingState> =
         Bridge.expectOnboarding(ticketed { it.answerOnboarding(answer = answer) })
 
-    suspend fun unpair(hostId: ByteKey): Result<Unit> =
-        Bridge.expectUnit(ticketed { it.unpair(hostId = hostId) })
+    suspend fun unpair(hostId: ByteKey, othersToo: Boolean): Result<Unit> =
+        Bridge.expectUnit(ticketed { it.unpair(hostId = hostId, othersToo = othersToo) })
 
     suspend fun setIgnored(hostId: ByteKey, ignored: Boolean): Result<Unit> =
         Bridge.expectUnit(ticketed { it.setIgnored(hostId = hostId, ignored = ignored) })

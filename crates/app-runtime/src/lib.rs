@@ -245,8 +245,9 @@ impl AppRuntime {
     pub fn hosts(&self) -> Vec<HostView> {
         let fleet = self.fleet.state();
         let dialling = self.dialling.lock().unwrap();
-        ui_view::devices(&fleet, &self.local_host, &dialling)
-            .into_iter()
+        let devices = ui_view::devices(&fleet, &self.local_host, &dialling);
+        devices
+            .iter()
             .map(|device| {
                 let host = device.entry;
                 let trusted = host
@@ -256,7 +257,7 @@ impl AppRuntime {
                     host_id: wire::ByteKey(host.host_id().to_vec()),
                     name: host.name().to_owned(),
                     place: device.place,
-                    line: device.line,
+                    line: device.line.clone(),
                     fresh: host.fresh,
                     paired_at_ms: trusted
                         .map(|trusted| trusted.paired_at_ms)
@@ -267,6 +268,9 @@ impl AppRuntime {
                     introduced_by: trusted
                         .map(|trusted| trusted.introduced_by.clone())
                         .filter(|name| !name.is_empty()),
+                    unpair_others: trusted
+                        .map(|_| ui_view::unpair_others(&devices, host))
+                        .unwrap_or_default(),
                     reach: ui_view::reach(&fleet, &self.local_host, host.host_id()),
                     link: fleet.links(host.host_id()),
                     platform: Some(host.platform())

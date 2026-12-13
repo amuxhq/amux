@@ -13,8 +13,10 @@ First [install amux](install.md) on the new device. Then pair the two.
 Pairing is a one-time step, and a paired device can run agents on the
 other as you, so pair only devices you control.
 
-Your phone pairs with each device on its own: pairing two devices
-doesn't pair your phone with the new one.
+You only do this once for a new device. The question that pairs it also offers
+to pair it with your phone and your other devices, **Also pair it with iPhone
+and winvm**, and each of them does when it's next on. Untick it to pair the two
+alone. On the command line, add `--alone`.
 
 ## On the same network
 
@@ -139,7 +141,9 @@ how it's reached: `local` on the same network, `direct` across networks
 without the relay, `relayed` through amux's relay, or `ssh`, or why it
 can't be reached right now, such as `away` or `offline`.
 
-To unpair a device, press **x** on it there, or run `amux unpair <name>`.
+To unpair a device, press **x** on it there, or run `amux unpair <name>`. Your
+other devices forget it too as each is next on, unless you untick that, or add
+`--alone`.
 
 A device you don't want to be offered, such as a colleague's on the office
 network, can be ignored: press **i** on it, or run `amux ignore <name>`.

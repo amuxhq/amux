@@ -211,6 +211,7 @@ fn waiting_ask(id: Uuid, ask: daemon_core::pairing::WaitingAsk) -> wire::Waiting
         number: ask.number,
         answered: ask.answered,
         until_ms: ask.until_ms,
+        others: Some(crate::edge::asking::wire_others(ask.others)),
     }
 }
 
@@ -420,7 +421,7 @@ impl InstallationService for FrontDoor {
         let request = request.into_inner();
         let edge = self.registry.edge(profile_id(&request.profile_id)?)?;
         let press = match request.answer {
-            Some(Answer::Pair(wire::PairYes {})) => Press::Pair,
+            Some(Answer::Pair(wire::PairYes { introduce })) => Press::Pair { introduce },
             Some(Answer::No(wire::PairNo { ignore })) => Press::No { ignore },
             None => return Err(failed(ErrorCode::InvalidArgument, "say yes or no")),
         };

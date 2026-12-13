@@ -10632,941 +10632,6 @@ pub mod file_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowAgentsRequest {}
-impl ::prost::Name for FollowAgentsRequest {
-    const NAME: &'static str = "FollowAgentsRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowAgentsRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowAgentsRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FollowAgentsResponse {
-    #[prost(message, optional, tag = "1")]
-    pub event: ::core::option::Option<InventoryEvent>,
-}
-impl ::prost::Name for FollowAgentsResponse {
-    const NAME: &'static str = "FollowAgentsResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowAgentsResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowAgentsResponse".into()
-    }
-}
-/// A copy says what it holds and what it would take afresh, and the origin
-/// decides which to send. With no cursor it sends a tail. With one, it sends
-/// the outline records revised since when the origin still runs the cursor's
-/// generation and those records weigh no more than a tail may; otherwise a
-/// Reset and a tail, and the copy starts its block over.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FollowSessionRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// How many of the newest outline entries a tail holds.
-    #[prost(uint32, tag = "2")]
-    pub tail: u32,
-    /// What the copy holds; absent for a copy that holds no block.
-    #[prost(message, optional, tag = "3")]
-    pub cursor: ::core::option::Option<Cursor>,
-}
-impl ::prost::Name for FollowSessionRequest {
-    const NAME: &'static str = "FollowSessionRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowSessionRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowSessionRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FollowSessionResponse {
-    #[prost(message, optional, tag = "1")]
-    pub event: ::core::option::Option<SessionEvent>,
-}
-impl ::prost::Name for FollowSessionResponse {
-    const NAME: &'static str = "FollowSessionResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FollowSessionResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FollowSessionResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FetchEntriesRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Entries wholly below this order; absent, from the newest.
-    #[prost(uint64, optional, tag = "2")]
-    pub before_order: ::core::option::Option<u64>,
-    #[prost(uint32, tag = "3")]
-    pub page_size: u32,
-}
-impl ::prost::Name for FetchEntriesRequest {
-    const NAME: &'static str = "FetchEntriesRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FetchEntriesRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FetchEntriesRequest".into()
-    }
-}
-/// Newest first; exhausted means nothing older exists.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FetchEntriesResponse {
-    #[prost(message, repeated, tag = "1")]
-    pub entries: ::prost::alloc::vec::Vec<Entry>,
-    #[prost(bool, tag = "2")]
-    pub exhausted: bool,
-}
-impl ::prost::Name for FetchEntriesResponse {
-    const NAME: &'static str = "FetchEntriesResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FetchEntriesResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FetchEntriesResponse".into()
-    }
-}
-/// A page of one turn's items. A turn this host holds no record of is
-/// NOT_FOUND.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FetchItemsRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    pub turn: u64,
-    /// Items above this order; zero, from the turn's first.
-    #[prost(uint64, tag = "3")]
-    pub after_order: u64,
-    #[prost(uint32, tag = "4")]
-    pub page_size: u32,
-}
-impl ::prost::Name for FetchItemsRequest {
-    const NAME: &'static str = "FetchItemsRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FetchItemsRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FetchItemsRequest".into()
-    }
-}
-/// Oldest first; done means the turn's last item is in the page.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FetchItemsResponse {
-    #[prost(message, repeated, tag = "1")]
-    pub items: ::prost::alloc::vec::Vec<Item>,
-    #[prost(bool, tag = "2")]
-    pub done: bool,
-}
-impl ::prost::Name for FetchItemsResponse {
-    const NAME: &'static str = "FetchItemsResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FetchItemsResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FetchItemsResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FetchBlobRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// The SHA-256 a BlobRef names.
-    #[prost(bytes = "vec", tag = "2")]
-    pub hash: ::prost::alloc::vec::Vec<u8>,
-}
-impl ::prost::Name for FetchBlobRequest {
-    const NAME: &'static str = "FetchBlobRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FetchBlobRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FetchBlobRequest".into()
-    }
-}
-/// The file's bytes alone; the caller checks them against the hash.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FetchBlobResponse {
-    #[prost(bytes = "vec", tag = "1")]
-    pub bytes: ::prost::alloc::vec::Vec<u8>,
-}
-impl ::prost::Name for FetchBlobResponse {
-    const NAME: &'static str = "FetchBlobResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FetchBlobResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FetchBlobResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeliverReportRequest {
-    /// The report's id, the same each time it is resent, so the parent's host
-    /// keeps one.
-    #[prost(bytes = "vec", tag = "1")]
-    pub id: ::prost::alloc::vec::Vec<u8>,
-    /// The child, one of the calling host's agents, and its name there.
-    #[prost(bytes = "vec", tag = "2")]
-    pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag = "3")]
-    pub child_name: ::prost::alloc::string::String,
-    /// The parent, one of this host's agents.
-    #[prost(bytes = "vec", tag = "4")]
-    pub parent_agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Carries the parent's incarnation it is for, as the child's host stated
-    /// it; this host judges it against the parent's current run.
-    #[prost(message, optional, tag = "5")]
-    pub report: ::core::option::Option<ChildReport>,
-}
-impl ::prost::Name for DeliverReportRequest {
-    const NAME: &'static str = "DeliverReportRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.DeliverReportRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.DeliverReportRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeliverReportResponse {}
-impl ::prost::Name for DeliverReportResponse {
-    const NAME: &'static str = "DeliverReportResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.DeliverReportResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.DeliverReportResponse".into()
-    }
-}
-/// Generated client implementations.
-#[cfg(feature = "grpc")]
-pub mod peer_service_client {
-    #![allow(
-        unused_variables,
-        dead_code,
-        missing_docs,
-        clippy::wildcard_imports,
-        clippy::let_unit_value,
-    )]
-    use tonic::codegen::*;
-    use tonic::codegen::http::Uri;
-    #[derive(Debug, Clone)]
-    pub struct PeerServiceClient<T> {
-        inner: tonic::client::Grpc<T>,
-    }
-    impl<T> PeerServiceClient<T>
-    where
-        T: tonic::client::GrpcService<tonic::body::Body>,
-        T::Error: Into<StdError>,
-        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
-        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
-    {
-        pub fn new(inner: T) -> Self {
-            let inner = tonic::client::Grpc::new(inner);
-            Self { inner }
-        }
-        pub fn with_origin(inner: T, origin: Uri) -> Self {
-            let inner = tonic::client::Grpc::with_origin(inner, origin);
-            Self { inner }
-        }
-        pub fn with_interceptor<F>(
-            inner: T,
-            interceptor: F,
-        ) -> PeerServiceClient<InterceptedService<T, F>>
-        where
-            F: tonic::service::Interceptor,
-            T::ResponseBody: Default,
-            T: tonic::codegen::Service<
-                http::Request<tonic::body::Body>,
-                Response = http::Response<
-                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
-                >,
-            >,
-            <T as tonic::codegen::Service<
-                http::Request<tonic::body::Body>,
-            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
-        {
-            PeerServiceClient::new(InterceptedService::new(inner, interceptor))
-        }
-        /// Compress requests with the given encoding.
-        ///
-        /// This requires the server to support it otherwise it might respond with an
-        /// error.
-        #[must_use]
-        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.inner = self.inner.send_compressed(encoding);
-            self
-        }
-        /// Enable decompressing responses.
-        #[must_use]
-        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.inner = self.inner.accept_compressed(encoding);
-            self
-        }
-        /// Limits the maximum size of a decoded message.
-        ///
-        /// Default: `4MB`
-        #[must_use]
-        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-            self.inner = self.inner.max_decoding_message_size(limit);
-            self
-        }
-        /// Limits the maximum size of an encoded message.
-        ///
-        /// Default: `usize::MAX`
-        #[must_use]
-        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-            self.inner = self.inner.max_encoding_message_size(limit);
-            self
-        }
-        /// This host's own entry and its own agents, never what it knows of
-        /// others: the current set, CaughtUp, then changes.
-        pub async fn follow_agents(
-            &mut self,
-            request: impl tonic::IntoRequest<super::FollowAgentsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::FollowAgentsResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FollowAgents",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowAgents"));
-            self.inner.server_streaming(req, path, codec).await
-        }
-        /// One of this host's conversations, from a tail or from the cursor the
-        /// caller's copy holds.
-        pub async fn follow_session(
-            &mut self,
-            request: impl tonic::IntoRequest<super::FollowSessionRequest>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::FollowSessionResponse>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FollowSession",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowSession"));
-            self.inner.server_streaming(req, path, codec).await
-        }
-        /// Older outline entries of one of this host's conversations, a page at a
-        /// time, as SessionService.ListEntries.
-        pub async fn fetch_entries(
-            &mut self,
-            request: impl tonic::IntoRequest<super::FetchEntriesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::FetchEntriesResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FetchEntries",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FetchEntries"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// One turn of one of this host's conversations, a page at a time, as
-        /// SessionService.ListItems.
-        pub async fn fetch_items(
-            &mut self,
-            request: impl tonic::IntoRequest<super::FetchItemsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::FetchItemsResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FetchItems",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FetchItems"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// A file in one of this host's agents' directories; never one this host
-        /// holds as a copy of another's.
-        pub async fn fetch_blob(
-            &mut self,
-            request: impl tonic::IntoRequest<super::FetchBlobRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::FetchBlobResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/FetchBlob",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "FetchBlob"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// A child's report to its parent here. The child is one of the calling
-        /// host's agents: that host is whoever the link authenticated. A report is
-        /// for one incarnation of its parent, dropped when the parent has exited or
-        /// is in a run that incarnation is not of, and never wakes the parent.
-        pub async fn deliver_report(
-            &mut self,
-            request: impl tonic::IntoRequest<super::DeliverReportRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::DeliverReportResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.PeerService/DeliverReport",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.PeerService", "DeliverReport"));
-            self.inner.unary(req, path, codec).await
-        }
-    }
-}
-/// Generated server implementations.
-#[cfg(feature = "grpc")]
-pub mod peer_service_server {
-    #![allow(
-        unused_variables,
-        dead_code,
-        missing_docs,
-        clippy::wildcard_imports,
-        clippy::let_unit_value,
-    )]
-    use tonic::codegen::*;
-    /// Generated trait containing gRPC methods that should be implemented for use with PeerServiceServer.
-    #[async_trait]
-    pub trait PeerService: std::marker::Send + std::marker::Sync + 'static {
-        /// Server streaming response type for the FollowAgents method.
-        type FollowAgentsStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::FollowAgentsResponse, tonic::Status>,
-            >
-            + std::marker::Send
-            + 'static;
-        /// This host's own entry and its own agents, never what it knows of
-        /// others: the current set, CaughtUp, then changes.
-        async fn follow_agents(
-            &self,
-            request: tonic::Request<super::FollowAgentsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<Self::FollowAgentsStream>,
-            tonic::Status,
-        >;
-        /// Server streaming response type for the FollowSession method.
-        type FollowSessionStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::FollowSessionResponse, tonic::Status>,
-            >
-            + std::marker::Send
-            + 'static;
-        /// One of this host's conversations, from a tail or from the cursor the
-        /// caller's copy holds.
-        async fn follow_session(
-            &self,
-            request: tonic::Request<super::FollowSessionRequest>,
-        ) -> std::result::Result<
-            tonic::Response<Self::FollowSessionStream>,
-            tonic::Status,
-        >;
-        /// Older outline entries of one of this host's conversations, a page at a
-        /// time, as SessionService.ListEntries.
-        async fn fetch_entries(
-            &self,
-            request: tonic::Request<super::FetchEntriesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::FetchEntriesResponse>,
-            tonic::Status,
-        >;
-        /// One turn of one of this host's conversations, a page at a time, as
-        /// SessionService.ListItems.
-        async fn fetch_items(
-            &self,
-            request: tonic::Request<super::FetchItemsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::FetchItemsResponse>,
-            tonic::Status,
-        >;
-        /// A file in one of this host's agents' directories; never one this host
-        /// holds as a copy of another's.
-        async fn fetch_blob(
-            &self,
-            request: tonic::Request<super::FetchBlobRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::FetchBlobResponse>,
-            tonic::Status,
-        >;
-        /// A child's report to its parent here. The child is one of the calling
-        /// host's agents: that host is whoever the link authenticated. A report is
-        /// for one incarnation of its parent, dropped when the parent has exited or
-        /// is in a run that incarnation is not of, and never wakes the parent.
-        async fn deliver_report(
-            &self,
-            request: tonic::Request<super::DeliverReportRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::DeliverReportResponse>,
-            tonic::Status,
-        >;
-    }
-    #[derive(Debug)]
-    pub struct PeerServiceServer<T> {
-        inner: Arc<T>,
-        accept_compression_encodings: EnabledCompressionEncodings,
-        send_compression_encodings: EnabledCompressionEncodings,
-        max_decoding_message_size: Option<usize>,
-        max_encoding_message_size: Option<usize>,
-    }
-    impl<T> PeerServiceServer<T> {
-        pub fn new(inner: T) -> Self {
-            Self::from_arc(Arc::new(inner))
-        }
-        pub fn from_arc(inner: Arc<T>) -> Self {
-            Self {
-                inner,
-                accept_compression_encodings: Default::default(),
-                send_compression_encodings: Default::default(),
-                max_decoding_message_size: None,
-                max_encoding_message_size: None,
-            }
-        }
-        pub fn with_interceptor<F>(
-            inner: T,
-            interceptor: F,
-        ) -> InterceptedService<Self, F>
-        where
-            F: tonic::service::Interceptor,
-        {
-            InterceptedService::new(Self::new(inner), interceptor)
-        }
-        /// Enable decompressing requests with the given encoding.
-        #[must_use]
-        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.accept_compression_encodings.enable(encoding);
-            self
-        }
-        /// Compress responses with the given encoding, if the client supports it.
-        #[must_use]
-        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
-            self.send_compression_encodings.enable(encoding);
-            self
-        }
-        /// Limits the maximum size of a decoded message.
-        ///
-        /// Default: `4MB`
-        #[must_use]
-        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-            self.max_decoding_message_size = Some(limit);
-            self
-        }
-        /// Limits the maximum size of an encoded message.
-        ///
-        /// Default: `usize::MAX`
-        #[must_use]
-        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-            self.max_encoding_message_size = Some(limit);
-            self
-        }
-    }
-    impl<T, B> tonic::codegen::Service<http::Request<B>> for PeerServiceServer<T>
-    where
-        T: PeerService,
-        B: Body + std::marker::Send + 'static,
-        B::Error: Into<StdError> + std::marker::Send + 'static,
-    {
-        type Response = http::Response<tonic::body::Body>;
-        type Error = std::convert::Infallible;
-        type Future = BoxFuture<Self::Response, Self::Error>;
-        fn poll_ready(
-            &mut self,
-            _cx: &mut Context<'_>,
-        ) -> Poll<std::result::Result<(), Self::Error>> {
-            Poll::Ready(Ok(()))
-        }
-        fn call(&mut self, req: http::Request<B>) -> Self::Future {
-            match req.uri().path() {
-                "/amux.v1.PeerService/FollowAgents" => {
-                    #[allow(non_camel_case_types)]
-                    struct FollowAgentsSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::ServerStreamingService<super::FollowAgentsRequest>
-                    for FollowAgentsSvc<T> {
-                        type Response = super::FollowAgentsResponse;
-                        type ResponseStream = T::FollowAgentsStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::FollowAgentsRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::follow_agents(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = FollowAgentsSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.server_streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.PeerService/FollowSession" => {
-                    #[allow(non_camel_case_types)]
-                    struct FollowSessionSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::ServerStreamingService<super::FollowSessionRequest>
-                    for FollowSessionSvc<T> {
-                        type Response = super::FollowSessionResponse;
-                        type ResponseStream = T::FollowSessionStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::FollowSessionRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::follow_session(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = FollowSessionSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.server_streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.PeerService/FetchEntries" => {
-                    #[allow(non_camel_case_types)]
-                    struct FetchEntriesSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::UnaryService<super::FetchEntriesRequest>
-                    for FetchEntriesSvc<T> {
-                        type Response = super::FetchEntriesResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::FetchEntriesRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::fetch_entries(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = FetchEntriesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.PeerService/FetchItems" => {
-                    #[allow(non_camel_case_types)]
-                    struct FetchItemsSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::UnaryService<super::FetchItemsRequest>
-                    for FetchItemsSvc<T> {
-                        type Response = super::FetchItemsResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::FetchItemsRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::fetch_items(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = FetchItemsSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.PeerService/FetchBlob" => {
-                    #[allow(non_camel_case_types)]
-                    struct FetchBlobSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::UnaryService<super::FetchBlobRequest>
-                    for FetchBlobSvc<T> {
-                        type Response = super::FetchBlobResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::FetchBlobRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::fetch_blob(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = FetchBlobSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.PeerService/DeliverReport" => {
-                    #[allow(non_camel_case_types)]
-                    struct DeliverReportSvc<T: PeerService>(pub Arc<T>);
-                    impl<
-                        T: PeerService,
-                    > tonic::server::UnaryService<super::DeliverReportRequest>
-                    for DeliverReportSvc<T> {
-                        type Response = super::DeliverReportResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::DeliverReportRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as PeerService>::deliver_report(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = DeliverReportSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                _ => {
-                    Box::pin(async move {
-                        let mut response = http::Response::new(
-                            tonic::body::Body::default(),
-                        );
-                        let headers = response.headers_mut();
-                        headers
-                            .insert(
-                                tonic::Status::GRPC_STATUS,
-                                (tonic::Code::Unimplemented as i32).into(),
-                            );
-                        headers
-                            .insert(
-                                http::header::CONTENT_TYPE,
-                                tonic::metadata::GRPC_CONTENT_TYPE,
-                            );
-                        Ok(response)
-                    })
-                }
-            }
-        }
-    }
-    impl<T> Clone for PeerServiceServer<T> {
-        fn clone(&self) -> Self {
-            let inner = self.inner.clone();
-            Self {
-                inner,
-                accept_compression_encodings: self.accept_compression_encodings,
-                send_compression_encodings: self.send_compression_encodings,
-                max_decoding_message_size: self.max_decoding_message_size,
-                max_encoding_message_size: self.max_encoding_message_size,
-            }
-        }
-    }
-    /// Generated gRPC service name
-    pub const SERVICE_NAME: &str = "amux.v1.PeerService";
-    impl<T> tonic::server::NamedService for PeerServiceServer<T> {
-        const NAME: &'static str = SERVICE_NAME;
-    }
-}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PairRequest {
     #[prost(message, optional, tag = "1")]
@@ -11738,6 +10803,28 @@ impl ::prost::Name for PairPeer {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.PairPeer".into()
+    }
+}
+/// This device's other paired devices, which can be paired with the new one
+/// as well: a yes may say to. Each is told when it is next connected, and
+/// they pair without asking anybody again.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PairOthers {
+    /// By name, never a phone for a phone. Empty when there is none to offer.
+    #[prost(string, repeated, tag = "1")]
+    pub names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Whether the offer starts switched on.
+    #[prost(bool, tag = "2")]
+    pub on: bool,
+}
+impl ::prost::Name for PairOthers {
+    const NAME: &'static str = "PairOthers";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.PairOthers".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.PairOthers".into()
     }
 }
 /// Why a pairing ended unpaired: in the details of the status that ends the
@@ -12151,6 +11238,1209 @@ pub mod pairing_service_server {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FollowAgentsRequest {}
+impl ::prost::Name for FollowAgentsRequest {
+    const NAME: &'static str = "FollowAgentsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowAgentsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowAgentsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FollowAgentsResponse {
+    #[prost(message, optional, tag = "1")]
+    pub event: ::core::option::Option<InventoryEvent>,
+}
+impl ::prost::Name for FollowAgentsResponse {
+    const NAME: &'static str = "FollowAgentsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowAgentsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowAgentsResponse".into()
+    }
+}
+/// A copy says what it holds and what it would take afresh, and the origin
+/// decides which to send. With no cursor it sends a tail. With one, it sends
+/// the outline records revised since when the origin still runs the cursor's
+/// generation and those records weigh no more than a tail may; otherwise a
+/// Reset and a tail, and the copy starts its block over.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FollowSessionRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// How many of the newest outline entries a tail holds.
+    #[prost(uint32, tag = "2")]
+    pub tail: u32,
+    /// What the copy holds; absent for a copy that holds no block.
+    #[prost(message, optional, tag = "3")]
+    pub cursor: ::core::option::Option<Cursor>,
+}
+impl ::prost::Name for FollowSessionRequest {
+    const NAME: &'static str = "FollowSessionRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowSessionRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowSessionRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FollowSessionResponse {
+    #[prost(message, optional, tag = "1")]
+    pub event: ::core::option::Option<SessionEvent>,
+}
+impl ::prost::Name for FollowSessionResponse {
+    const NAME: &'static str = "FollowSessionResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowSessionResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowSessionResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FetchEntriesRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Entries wholly below this order; absent, from the newest.
+    #[prost(uint64, optional, tag = "2")]
+    pub before_order: ::core::option::Option<u64>,
+    #[prost(uint32, tag = "3")]
+    pub page_size: u32,
+}
+impl ::prost::Name for FetchEntriesRequest {
+    const NAME: &'static str = "FetchEntriesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchEntriesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchEntriesRequest".into()
+    }
+}
+/// Newest first; exhausted means nothing older exists.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FetchEntriesResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub entries: ::prost::alloc::vec::Vec<Entry>,
+    #[prost(bool, tag = "2")]
+    pub exhausted: bool,
+}
+impl ::prost::Name for FetchEntriesResponse {
+    const NAME: &'static str = "FetchEntriesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchEntriesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchEntriesResponse".into()
+    }
+}
+/// A page of one turn's items. A turn this host holds no record of is
+/// NOT_FOUND.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FetchItemsRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    pub turn: u64,
+    /// Items above this order; zero, from the turn's first.
+    #[prost(uint64, tag = "3")]
+    pub after_order: u64,
+    #[prost(uint32, tag = "4")]
+    pub page_size: u32,
+}
+impl ::prost::Name for FetchItemsRequest {
+    const NAME: &'static str = "FetchItemsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchItemsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchItemsRequest".into()
+    }
+}
+/// Oldest first; done means the turn's last item is in the page.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FetchItemsResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub items: ::prost::alloc::vec::Vec<Item>,
+    #[prost(bool, tag = "2")]
+    pub done: bool,
+}
+impl ::prost::Name for FetchItemsResponse {
+    const NAME: &'static str = "FetchItemsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchItemsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchItemsResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FetchBlobRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The SHA-256 a BlobRef names.
+    #[prost(bytes = "vec", tag = "2")]
+    pub hash: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for FetchBlobRequest {
+    const NAME: &'static str = "FetchBlobRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchBlobRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchBlobRequest".into()
+    }
+}
+/// The file's bytes alone; the caller checks them against the hash.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FetchBlobResponse {
+    #[prost(bytes = "vec", tag = "1")]
+    pub bytes: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for FetchBlobResponse {
+    const NAME: &'static str = "FetchBlobResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchBlobResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchBlobResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeliverReportRequest {
+    /// The report's id, the same each time it is resent, so the parent's host
+    /// keeps one.
+    #[prost(bytes = "vec", tag = "1")]
+    pub id: ::prost::alloc::vec::Vec<u8>,
+    /// The child, one of the calling host's agents, and its name there.
+    #[prost(bytes = "vec", tag = "2")]
+    pub child_agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "3")]
+    pub child_name: ::prost::alloc::string::String,
+    /// The parent, one of this host's agents.
+    #[prost(bytes = "vec", tag = "4")]
+    pub parent_agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Carries the parent's incarnation it is for, as the child's host stated
+    /// it; this host judges it against the parent's current run.
+    #[prost(message, optional, tag = "5")]
+    pub report: ::core::option::Option<ChildReport>,
+}
+impl ::prost::Name for DeliverReportRequest {
+    const NAME: &'static str = "DeliverReportRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DeliverReportRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DeliverReportRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeliverReportResponse {}
+impl ::prost::Name for DeliverReportResponse {
+    const NAME: &'static str = "DeliverReportResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.DeliverReportResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.DeliverReportResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct IntroduceRequest {
+    #[prost(message, optional, tag = "1")]
+    pub device: ::core::option::Option<PairingIdentity>,
+}
+impl ::prost::Name for IntroduceRequest {
+    const NAME: &'static str = "IntroduceRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.IntroduceRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.IntroduceRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct IntroduceResponse {
+    #[prost(enumeration = "introduce_response::Outcome", tag = "1")]
+    pub outcome: i32,
+}
+/// Nested message and enum types in `IntroduceResponse`.
+pub mod introduce_response {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Outcome {
+        Unspecified = 0,
+        /// Paired on the caller's word, now or when it said so before.
+        Stored = 1,
+        /// Paired already some other way, which the caller leaves alone if the
+        /// introduction comes to nothing.
+        AlreadyPaired = 2,
+        /// Not paired: the device is ignored here, or paired under another key.
+        Refused = 3,
+    }
+    impl Outcome {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "OUTCOME_UNSPECIFIED",
+                Self::Stored => "OUTCOME_STORED",
+                Self::AlreadyPaired => "OUTCOME_ALREADY_PAIRED",
+                Self::Refused => "OUTCOME_REFUSED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "OUTCOME_UNSPECIFIED" => Some(Self::Unspecified),
+                "OUTCOME_STORED" => Some(Self::Stored),
+                "OUTCOME_ALREADY_PAIRED" => Some(Self::AlreadyPaired),
+                "OUTCOME_REFUSED" => Some(Self::Refused),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for IntroduceResponse {
+    const NAME: &'static str = "IntroduceResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.IntroduceResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.IntroduceResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnpairPeerRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for UnpairPeerRequest {
+    const NAME: &'static str = "UnpairPeerRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UnpairPeerRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UnpairPeerRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnpairPeerResponse {}
+impl ::prost::Name for UnpairPeerResponse {
+    const NAME: &'static str = "UnpairPeerResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UnpairPeerResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UnpairPeerResponse".into()
+    }
+}
+/// Generated client implementations.
+#[cfg(feature = "grpc")]
+pub mod peer_service_client {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    use tonic::codegen::http::Uri;
+    #[derive(Debug, Clone)]
+    pub struct PeerServiceClient<T> {
+        inner: tonic::client::Grpc<T>,
+    }
+    impl<T> PeerServiceClient<T>
+    where
+        T: tonic::client::GrpcService<tonic::body::Body>,
+        T::Error: Into<StdError>,
+        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
+        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
+    {
+        pub fn new(inner: T) -> Self {
+            let inner = tonic::client::Grpc::new(inner);
+            Self { inner }
+        }
+        pub fn with_origin(inner: T, origin: Uri) -> Self {
+            let inner = tonic::client::Grpc::with_origin(inner, origin);
+            Self { inner }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> PeerServiceClient<InterceptedService<T, F>>
+        where
+            F: tonic::service::Interceptor,
+            T::ResponseBody: Default,
+            T: tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+                Response = http::Response<
+                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
+                >,
+            >,
+            <T as tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
+        {
+            PeerServiceClient::new(InterceptedService::new(inner, interceptor))
+        }
+        /// Compress requests with the given encoding.
+        ///
+        /// This requires the server to support it otherwise it might respond with an
+        /// error.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.send_compressed(encoding);
+            self
+        }
+        /// Enable decompressing responses.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.accept_compressed(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_decoding_message_size(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_encoding_message_size(limit);
+            self
+        }
+        /// This host's own entry and its own agents, never what it knows of
+        /// others: the current set, CaughtUp, then changes.
+        pub async fn follow_agents(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FollowAgentsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::FollowAgentsResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/FollowAgents",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowAgents"));
+            self.inner.server_streaming(req, path, codec).await
+        }
+        /// One of this host's conversations, from a tail or from the cursor the
+        /// caller's copy holds.
+        pub async fn follow_session(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FollowSessionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::FollowSessionResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/FollowSession",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FollowSession"));
+            self.inner.server_streaming(req, path, codec).await
+        }
+        /// Older outline entries of one of this host's conversations, a page at a
+        /// time, as SessionService.ListEntries.
+        pub async fn fetch_entries(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FetchEntriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchEntriesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/FetchEntries",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FetchEntries"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// One turn of one of this host's conversations, a page at a time, as
+        /// SessionService.ListItems.
+        pub async fn fetch_items(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FetchItemsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchItemsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/FetchItems",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FetchItems"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// A file in one of this host's agents' directories; never one this host
+        /// holds as a copy of another's.
+        pub async fn fetch_blob(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FetchBlobRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchBlobResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/FetchBlob",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FetchBlob"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// A child's report to its parent here. The child is one of the calling
+        /// host's agents: that host is whoever the link authenticated. A report is
+        /// for one incarnation of its parent, dropped when the parent has exited or
+        /// is in a run that incarnation is not of, and never wakes the parent.
+        pub async fn deliver_report(
+            &mut self,
+            request: impl tonic::IntoRequest<super::DeliverReportRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DeliverReportResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/DeliverReport",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "DeliverReport"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// The person at the calling host had this host paired with another of
+        /// theirs. The caller's word is enough: a paired host can already run
+        /// anything here. Sent again, it is answered the same.
+        pub async fn introduce(
+            &mut self,
+            request: impl tonic::IntoRequest<super::IntroduceRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::IntroduceResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/Introduce",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "Introduce"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// The person at the calling host had this host forget another of theirs.
+        /// One it is not paired with is forgotten already.
+        pub async fn unpair_peer(
+            &mut self,
+            request: impl tonic::IntoRequest<super::UnpairPeerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::UnpairPeerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/UnpairPeer",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "UnpairPeer"));
+            self.inner.unary(req, path, codec).await
+        }
+    }
+}
+/// Generated server implementations.
+#[cfg(feature = "grpc")]
+pub mod peer_service_server {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    /// Generated trait containing gRPC methods that should be implemented for use with PeerServiceServer.
+    #[async_trait]
+    pub trait PeerService: std::marker::Send + std::marker::Sync + 'static {
+        /// Server streaming response type for the FollowAgents method.
+        type FollowAgentsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::FollowAgentsResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// This host's own entry and its own agents, never what it knows of
+        /// others: the current set, CaughtUp, then changes.
+        async fn follow_agents(
+            &self,
+            request: tonic::Request<super::FollowAgentsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::FollowAgentsStream>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the FollowSession method.
+        type FollowSessionStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::FollowSessionResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// One of this host's conversations, from a tail or from the cursor the
+        /// caller's copy holds.
+        async fn follow_session(
+            &self,
+            request: tonic::Request<super::FollowSessionRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::FollowSessionStream>,
+            tonic::Status,
+        >;
+        /// Older outline entries of one of this host's conversations, a page at a
+        /// time, as SessionService.ListEntries.
+        async fn fetch_entries(
+            &self,
+            request: tonic::Request<super::FetchEntriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchEntriesResponse>,
+            tonic::Status,
+        >;
+        /// One turn of one of this host's conversations, a page at a time, as
+        /// SessionService.ListItems.
+        async fn fetch_items(
+            &self,
+            request: tonic::Request<super::FetchItemsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchItemsResponse>,
+            tonic::Status,
+        >;
+        /// A file in one of this host's agents' directories; never one this host
+        /// holds as a copy of another's.
+        async fn fetch_blob(
+            &self,
+            request: tonic::Request<super::FetchBlobRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchBlobResponse>,
+            tonic::Status,
+        >;
+        /// A child's report to its parent here. The child is one of the calling
+        /// host's agents: that host is whoever the link authenticated. A report is
+        /// for one incarnation of its parent, dropped when the parent has exited or
+        /// is in a run that incarnation is not of, and never wakes the parent.
+        async fn deliver_report(
+            &self,
+            request: tonic::Request<super::DeliverReportRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::DeliverReportResponse>,
+            tonic::Status,
+        >;
+        /// The person at the calling host had this host paired with another of
+        /// theirs. The caller's word is enough: a paired host can already run
+        /// anything here. Sent again, it is answered the same.
+        async fn introduce(
+            &self,
+            request: tonic::Request<super::IntroduceRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::IntroduceResponse>,
+            tonic::Status,
+        >;
+        /// The person at the calling host had this host forget another of theirs.
+        /// One it is not paired with is forgotten already.
+        async fn unpair_peer(
+            &self,
+            request: tonic::Request<super::UnpairPeerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::UnpairPeerResponse>,
+            tonic::Status,
+        >;
+    }
+    #[derive(Debug)]
+    pub struct PeerServiceServer<T> {
+        inner: Arc<T>,
+        accept_compression_encodings: EnabledCompressionEncodings,
+        send_compression_encodings: EnabledCompressionEncodings,
+        max_decoding_message_size: Option<usize>,
+        max_encoding_message_size: Option<usize>,
+    }
+    impl<T> PeerServiceServer<T> {
+        pub fn new(inner: T) -> Self {
+            Self::from_arc(Arc::new(inner))
+        }
+        pub fn from_arc(inner: Arc<T>) -> Self {
+            Self {
+                inner,
+                accept_compression_encodings: Default::default(),
+                send_compression_encodings: Default::default(),
+                max_decoding_message_size: None,
+                max_encoding_message_size: None,
+            }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> InterceptedService<Self, F>
+        where
+            F: tonic::service::Interceptor,
+        {
+            InterceptedService::new(Self::new(inner), interceptor)
+        }
+        /// Enable decompressing requests with the given encoding.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.accept_compression_encodings.enable(encoding);
+            self
+        }
+        /// Compress responses with the given encoding, if the client supports it.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.send_compression_encodings.enable(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.max_decoding_message_size = Some(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.max_encoding_message_size = Some(limit);
+            self
+        }
+    }
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for PeerServiceServer<T>
+    where
+        T: PeerService,
+        B: Body + std::marker::Send + 'static,
+        B::Error: Into<StdError> + std::marker::Send + 'static,
+    {
+        type Response = http::Response<tonic::body::Body>;
+        type Error = std::convert::Infallible;
+        type Future = BoxFuture<Self::Response, Self::Error>;
+        fn poll_ready(
+            &mut self,
+            _cx: &mut Context<'_>,
+        ) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, req: http::Request<B>) -> Self::Future {
+            match req.uri().path() {
+                "/amux.v1.PeerService/FollowAgents" => {
+                    #[allow(non_camel_case_types)]
+                    struct FollowAgentsSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::ServerStreamingService<super::FollowAgentsRequest>
+                    for FollowAgentsSvc<T> {
+                        type Response = super::FollowAgentsResponse;
+                        type ResponseStream = T::FollowAgentsStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FollowAgentsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::follow_agents(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FollowAgentsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/FollowSession" => {
+                    #[allow(non_camel_case_types)]
+                    struct FollowSessionSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::ServerStreamingService<super::FollowSessionRequest>
+                    for FollowSessionSvc<T> {
+                        type Response = super::FollowSessionResponse;
+                        type ResponseStream = T::FollowSessionStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FollowSessionRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::follow_session(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FollowSessionSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/FetchEntries" => {
+                    #[allow(non_camel_case_types)]
+                    struct FetchEntriesSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::UnaryService<super::FetchEntriesRequest>
+                    for FetchEntriesSvc<T> {
+                        type Response = super::FetchEntriesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FetchEntriesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::fetch_entries(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FetchEntriesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/FetchItems" => {
+                    #[allow(non_camel_case_types)]
+                    struct FetchItemsSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::UnaryService<super::FetchItemsRequest>
+                    for FetchItemsSvc<T> {
+                        type Response = super::FetchItemsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FetchItemsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::fetch_items(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FetchItemsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/FetchBlob" => {
+                    #[allow(non_camel_case_types)]
+                    struct FetchBlobSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::UnaryService<super::FetchBlobRequest>
+                    for FetchBlobSvc<T> {
+                        type Response = super::FetchBlobResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FetchBlobRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::fetch_blob(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FetchBlobSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/DeliverReport" => {
+                    #[allow(non_camel_case_types)]
+                    struct DeliverReportSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::UnaryService<super::DeliverReportRequest>
+                    for DeliverReportSvc<T> {
+                        type Response = super::DeliverReportResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::DeliverReportRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::deliver_report(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = DeliverReportSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/Introduce" => {
+                    #[allow(non_camel_case_types)]
+                    struct IntroduceSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::UnaryService<super::IntroduceRequest>
+                    for IntroduceSvc<T> {
+                        type Response = super::IntroduceResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::IntroduceRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::introduce(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = IntroduceSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/UnpairPeer" => {
+                    #[allow(non_camel_case_types)]
+                    struct UnpairPeerSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::UnaryService<super::UnpairPeerRequest>
+                    for UnpairPeerSvc<T> {
+                        type Response = super::UnpairPeerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::UnpairPeerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::unpair_peer(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = UnpairPeerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                _ => {
+                    Box::pin(async move {
+                        let mut response = http::Response::new(
+                            tonic::body::Body::default(),
+                        );
+                        let headers = response.headers_mut();
+                        headers
+                            .insert(
+                                tonic::Status::GRPC_STATUS,
+                                (tonic::Code::Unimplemented as i32).into(),
+                            );
+                        headers
+                            .insert(
+                                http::header::CONTENT_TYPE,
+                                tonic::metadata::GRPC_CONTENT_TYPE,
+                            );
+                        Ok(response)
+                    })
+                }
+            }
+        }
+    }
+    impl<T> Clone for PeerServiceServer<T> {
+        fn clone(&self) -> Self {
+            let inner = self.inner.clone();
+            Self {
+                inner,
+                accept_compression_encodings: self.accept_compression_encodings,
+                send_compression_encodings: self.send_compression_encodings,
+                max_decoding_message_size: self.max_decoding_message_size,
+                max_encoding_message_size: self.max_encoding_message_size,
+            }
+        }
+    }
+    /// Generated gRPC service name
+    pub const SERVICE_NAME: &str = "amux.v1.PeerService";
+    impl<T> tonic::server::NamedService for PeerServiceServer<T> {
+        const NAME: &'static str = SERVICE_NAME;
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetInstallationRequest {}
 impl ::prost::Name for GetInstallationRequest {
     const NAME: &'static str = "GetInstallationRequest";
@@ -12248,6 +12538,9 @@ pub struct WaitingAsk {
     /// When it ends by itself, in Unix time.
     #[prost(uint64, tag = "6")]
     pub until_ms: u64,
+    /// What PairYes.introduce would do.
+    #[prost(message, optional, tag = "7")]
+    pub others: ::core::option::Option<PairOthers>,
 }
 impl ::prost::Name for WaitingAsk {
     const NAME: &'static str = "WaitingAsk";
@@ -12290,7 +12583,11 @@ impl ::prost::Name for AnswerAskRequest {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PairYes {}
+pub struct PairYes {
+    /// Pairs the device with the others that were offered too.
+    #[prost(bool, tag = "1")]
+    pub introduce: bool,
+}
 impl ::prost::Name for PairYes {
     const NAME: &'static str = "PairYes";
     const PACKAGE: &'static str = "amux.v1";
@@ -15242,6 +15539,9 @@ pub struct PairCompare {
     /// proved the device: only this side's person is asked.
     #[prost(uint32, optional, tag = "3")]
     pub number: ::core::option::Option<u32>,
+    /// What PairYes.introduce would do.
+    #[prost(message, optional, tag = "4")]
+    pub others: ::core::option::Option<PairOthers>,
 }
 impl ::prost::Name for PairCompare {
     const NAME: &'static str = "PairCompare";
@@ -15262,6 +15562,9 @@ pub struct InviteRequest {
     /// is the same each time. Absent, a fresh one is made.
     #[prost(bytes = "vec", optional, tag = "2")]
     pub secret: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+    /// Pairs whoever pairs by it with Invitation.others too.
+    #[prost(bool, tag = "3")]
+    pub introduce: bool,
 }
 impl ::prost::Name for InviteRequest {
     const NAME: &'static str = "InviteRequest";
@@ -15311,6 +15614,9 @@ pub struct Invitation {
     /// The addresses this machine answers at.
     #[prost(string, repeated, tag = "2")]
     pub addrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// What InviteRequest.introduce does.
+    #[prost(message, optional, tag = "3")]
+    pub others: ::core::option::Option<PairOthers>,
 }
 impl ::prost::Name for Invitation {
     const NAME: &'static str = "Invitation";
@@ -15358,6 +15664,10 @@ pub struct UnpairRequest {
     /// The paired host to forget.
     #[prost(bytes = "vec", tag = "1")]
     pub host_id: ::prost::alloc::vec::Vec<u8>,
+    /// Has every other paired host forget it too, each when it is next
+    /// connected.
+    #[prost(bool, tag = "2")]
+    pub others_too: bool,
 }
 impl ::prost::Name for UnpairRequest {
     const NAME: &'static str = "UnpairRequest";

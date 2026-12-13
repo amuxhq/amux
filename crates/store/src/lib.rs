@@ -62,8 +62,8 @@ pub struct TrustedHost {
     /// When a link of its own was last up: none until the first since it
     /// was paired, and 0 when nobody kept the time.
     pub last_seen_ms: Option<i64>,
-    /// The paired host that introduced it, by name, when one did.
-    pub introduced_by: Option<String>,
+    /// The host that introduced it, when one did.
+    pub introduced_by: Option<Vec<u8>>,
     /// A person has looked at the device list since it was introduced.
     pub seen: bool,
 }
@@ -77,6 +77,19 @@ pub struct KnownDevice {
     /// The wire integer of `amux.v1.Platform`.
     pub platform: i32,
     pub ignored: bool,
+}
+
+/// What this host has to tell the paired host `told` about the host
+/// `about`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Introduction {
+    pub told: Vec<u8>,
+    pub about: Vec<u8>,
+    /// To forget it, rather than pair with it.
+    pub forget: bool,
+    /// None until it was told; then whether it stored the key on this
+    /// host's word, rather than being paired already.
+    pub stored: Option<bool>,
 }
 
 /// The most directories [`Sqlite::record_recent_directory`] keeps.

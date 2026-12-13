@@ -509,17 +509,19 @@ fn pair_desk(phone: &Phone, net: &Net, tokio: &tokio::runtime::Runtime) {
             token,
             device,
             digits: None,
+            others,
         } => {
+            assert_eq!(others.names, Vec::<String>::new());
             assert_eq!(device.name, "desk");
             token
         }
         other => panic!("expected the desk's name, got {other:?}"),
     };
-    phone.started(
-        phone
-            .runtime
-            .answer_ask(phone.id.clone(), token, AskAnswer::Pair),
-    );
+    phone.started(phone.runtime.answer_ask(
+        phone.id.clone(),
+        token,
+        AskAnswer::Pair { introduce: false },
+    ));
     assert_eq!(phone.result(), ActResult::Unit);
     let paired = phone.pairing(ticket);
     let PairProgress::Paired(device) = &paired else {
@@ -1579,7 +1581,7 @@ fn an_attached_app_shows_a_new_code_after_the_daemon_restarts() {
     let profile = runtime.open_profile(id).unwrap();
     let fleet = profile.fleet_id();
     let mut kept = Kept::default();
-    let ticket = profile.show_code();
+    let ticket = profile.show_code(true);
     let first = kept.code(&queue, fleet, ticket);
 
     tokio.block_on(net.stop_daemon("desk")).unwrap();
@@ -1650,7 +1652,7 @@ fn an_attached_app_asks_answers_and_ignores() {
     });
     let asked = tokio.block_on(laptop.asked()).unwrap();
     assert_eq!(digits, ui_view::pairing_digits(asked.number));
-    let yes = runtime.answer_ask(id.clone(), token, AskAnswer::Pair);
+    let yes = runtime.answer_ask(id.clone(), token, AskAnswer::Pair { introduce: false });
     tokio.block_on(laptop.answer(&asked.token, YES)).unwrap();
     assert_eq!(kept.answer(&queue, fleet, yes), ActResult::Unit);
     kept.until(&queue, fleet, "the laptop paired", |kept| {
@@ -1672,6 +1674,8 @@ fn an_attached_app_asks_answers_and_ignores() {
             .cloned()
     });
     assert_eq!(ask.profile, id);
+    // Saying yes would pair it with the laptop too.
+    assert_eq!(ask.others.names, ["laptop"]);
     let ignore = runtime.answer_ask(id, ask.token, AskAnswer::Ignore);
     assert_eq!(kept.answer(&queue, fleet, ignore), ActResult::Unit);
     tokio.block_on(asking.paired()).expect_err("it was ignored");
@@ -1796,7 +1800,7 @@ fn an_attached_app_unpairs_a_device() {
         }
     };
     until(&places, true);
-    let ticket = profile.unpair(ByteKey(laptop));
+    let ticket = profile.unpair(ByteKey(laptop), false);
     let answer = loop {
         let stepped = queue
             .stepped
@@ -1857,7 +1861,7 @@ impl Kept {
             kept.invites
                 .drain(..)
                 .find_map(|(of, progress)| match progress {
-                    InviteProgress::Open { link } if of == ticket => Some(link),
+                    InviteProgress::Open { link, .. } if of == ticket => Some(link),
                     _ => None,
                 })
         })
@@ -2007,7 +2011,7 @@ fn an_attached_mac_app_sets_up_through_the_bridge() {
     };
     assert!(!changed.keep_awake, "{changed:?}");
 
-    let ticket = profile.show_code();
+    let ticket = profile.show_code(true);
     let link = kept.code(&queue, fleet, ticket);
     assert!(link.contains("/p#"), "{link}");
     profile.stop_pairing(ticket);

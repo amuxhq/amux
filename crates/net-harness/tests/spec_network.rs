@@ -328,7 +328,10 @@ async fn a_key_that_does_not_match_the_pinned_one_is_refused() {
         .find(|(host, ..)| *host == desk)
         .unwrap();
     assert_eq!(pinned.2, desk_key, "the refused pairing left the old key");
-    edge(&net, "laptop").unpair(desk.as_bytes()).await.unwrap();
+    edge(&net, "laptop")
+        .unpair(desk.as_bytes(), false)
+        .await
+        .unwrap();
     rotated_desk
         .scan(&shown.link)
         .await

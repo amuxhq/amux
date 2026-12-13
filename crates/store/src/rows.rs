@@ -17,8 +17,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::experiments::SUSPENSION_1_RUNS;
 use crate::{
-    AgentKey, AgentRow, Delivery, Item, KnownDevice, Notification, RecentDirectories, Snapshot,
-    StoreError, TrustedHost, Turn, decode_attachments, decode_keys, encode_attachments,
+    AgentKey, AgentRow, Delivery, Introduction, Item, KnownDevice, Notification, RecentDirectories,
+    Snapshot, StoreError, TrustedHost, Turn, decode_attachments, decode_keys, encode_attachments,
     encode_keys,
 };
 
@@ -1584,6 +1584,40 @@ impl Rows<'_> {
         self.conn
             .prepare_cached("UPDATE trusted_hosts SET last_seen_ms = ?2 WHERE host_id = ?1")?
             .execute(params![host, at_ms])?;
+        Ok(())
+    }
+
+    pub(crate) fn introductions(&self) -> Result<Vec<Introduction>, StoreError> {
+        let mut read = self.conn.prepare_cached(
+            "SELECT told, about, forget, stored FROM introductions ORDER BY told, about",
+        )?;
+        let rows = read
+            .query_map([], |row| {
+                Ok(Introduction {
+                    told: row.get(0)?,
+                    about: row.get(1)?,
+                    forget: row.get(2)?,
+                    stored: row.get(3)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub(crate) fn put_introduction(&self, row: &Introduction) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "INSERT OR REPLACE INTO introductions (told, about, forget, stored) \
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![row.told, row.about, row.forget, row.stored])?;
+        Ok(())
+    }
+
+    pub(crate) fn remove_introduction(&self, told: &[u8], about: &[u8]) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached("DELETE FROM introductions WHERE told = ?1 AND about = ?2")?
+            .execute(params![told, about])?;
         Ok(())
     }
 

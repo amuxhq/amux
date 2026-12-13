@@ -58,8 +58,8 @@ pub struct TrustEntry {
     /// was paired, which is how a host that has not learned of the pairing
     /// yet is told from one that ended it.
     pub last_seen_ms: Option<i64>,
-    /// The paired host that introduced it, by name, when one did.
-    pub introduced_by: Option<String>,
+    /// The host that introduced it, when one did.
+    pub introduced_by: Option<HostId>,
     /// A person has looked at the device list since it was introduced.
     pub seen: bool,
 }
@@ -316,6 +316,15 @@ impl TrustStore {
         entry.last_seen_ms.replace(now_ms) != Some(now_ms)
     }
 
+    /// `host_id` was just paired on the word of `by`: news to this device's
+    /// person until they look at the list.
+    pub fn introduced(&mut self, host_id: Uuid, by: HostId) {
+        if let Some(entry) = self.entries.get_mut(&host_id) {
+            entry.introduced_by = Some(by);
+            entry.seen = false;
+        }
+    }
+
     /// A person looked at the device list; false when it held no host they
     /// had not seen.
     pub fn look(&mut self, host_id: Uuid) -> bool {
@@ -376,16 +385,18 @@ impl TrustEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TrustChange {
     /// Trust `host` under `pubkey`, reached as `reachability`: a finished
-    /// pairing's commit.
+    /// pairing's commit, or the word of a paired host that introduced it.
     Pair {
         host: Uuid,
         pubkey: Vec<u8>,
         name: String,
         platform: wire::Platform,
         reachability: Option<Reachability>,
+        introduced_by: Option<HostId>,
     },
-    /// Forget `host`.
-    Remove { host: Uuid },
+    /// Forget `host`, and with `others_too` have the other paired hosts
+    /// forget it as well.
+    Remove { host: Uuid, others_too: bool },
     /// `host` answered at `addrs`: they replace the direct addresses kept.
     DirectAddrs { host: Uuid, addrs: Vec<SocketAddr> },
     /// `host` listed itself at `listed`, which replaces what it listed
@@ -419,7 +430,7 @@ impl TrustChange {
     pub fn host(&self) -> Uuid {
         match self {
             TrustChange::Pair { host, .. }
-            | TrustChange::Remove { host }
+            | TrustChange::Remove { host, .. }
             | TrustChange::DirectAddrs { host, .. }
             | TrustChange::Listed { host, .. }
             | TrustChange::Remember { host, .. }

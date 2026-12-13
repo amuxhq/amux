@@ -14,6 +14,7 @@ use provider_fakes::script::Step;
 use tonic::Status;
 use tonic::transport::Channel;
 use uuid::Uuid;
+use wire::answer_ask_request::Answer;
 use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::{SessionEvent, ask_to_pair_request, inventory_event, session_event};
@@ -166,6 +167,16 @@ pub async fn pair(net: &Net, initiator: &str, responder: &str) -> wire::Peer {
 /// Pairs the two by the number both show: `asker` presses Pair on `asked`'s
 /// row, and each person says the numbers match.
 pub async fn pair_by_number(net: &Net, asker: &str, asked: &str) -> Result<wire::Peer, Status> {
+    pair_answering(net, asker, asked, YES).await
+}
+
+/// As [`pair_by_number`], the person at `asker` giving `answer`.
+pub async fn pair_answering(
+    net: &Net,
+    asker: &str,
+    asked: &str,
+    answer: Answer,
+) -> Result<wire::Peer, Status> {
     let (mut near, mut far) = (pairer(net, asker).await, pairer(net, asked).await);
     let mut asking = near.ask(row_of(net, asked)).await?;
     let compare = asking.compare().await?;
@@ -178,7 +189,7 @@ pub async fn pair_by_number(net: &Net, asker: &str, asked: &str) -> Result<wire:
     assert_eq!(waiting.peer.as_ref().unwrap().name, asker);
     assert_eq!(compare.peer.as_ref().unwrap().name, asked);
     let (said, answered) = tokio::join!(
-        near.answer(&compare.token, YES),
+        near.answer(&compare.token, answer),
         far.answer(&waiting.token, YES)
     );
     said?;

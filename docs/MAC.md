@@ -171,7 +171,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   one did, and the threads of work on it, each opening its chat. A paired
   machine's page ends with Unpair <name>…, and a card's right-click menu
   offers it too. Its sheet says what unpairing does, that the machine can no
-  longer reach this Mac, and stays up with the reason when it fails. A machine
+  longer reach this Mac, offers to have the person's other devices forget it
+  too, and stays up with the reason when it fails. A machine
   that already unpaired this Mac has nothing left to lose and is removed
   without asking.
 - **New Agent** is one page per profile, always there, drawn as the chat it

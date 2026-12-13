@@ -9,7 +9,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use daemon_core::pairing::{Asking, INVITATION_SECRET_LEN, PairFailure, PairNews, STEP_MS};
+use daemon_core::pairing::{
+    Asking, INVITATION_SECRET_LEN, PairFailure, PairNews, PairOthers, STEP_MS,
+};
 use daemon_core::payload::{CallError, ClientRequest, Response, Status as Ended};
 use daemon_core::reach::PairingDial;
 use futures_util::Stream;
@@ -95,6 +97,13 @@ async fn next(answers: &mut Answers) -> News {
 
 fn stopping() -> PairFailure {
     PairFailure::new(Reason::Unspecified, "the profile is stopping")
+}
+
+pub(crate) fn wire_others(others: PairOthers) -> wire::PairOthers {
+    wire::PairOthers {
+        names: others.names,
+        on: others.on,
+    }
 }
 
 fn wire_peer(identity: &wire::PairingIdentity) -> wire::PairPeer {
@@ -183,16 +192,18 @@ impl Edge {
                     token,
                     peer,
                     number,
+                    others,
                 }) => ask_to_pair_response::News::Compare(wire::PairCompare {
                     token,
                     peer: Some(wire_peer(&peer)),
                     number,
+                    others: Some(wire_others(others)),
                 }),
                 News::Told(PairNews::Paired(host)) => {
                     let peer = self.peer_entry(&host.0).map_err(|_| (stopping(), true))?;
                     ask_to_pair_response::News::Paired(peer)
                 }
-                News::Told(PairNews::Dial(_) | PairNews::Joining(_)) => {
+                News::Told(PairNews::Dial(_) | PairNews::Joining(_) | PairNews::Showing(_)) => {
                     told = next(&mut answers).await;
                     continue;
                 }
@@ -361,13 +372,14 @@ impl Edge {
             addrs,
             name: self.host_name(),
         };
-        let open = wire::Invitation {
+        let mut open = wire::Invitation {
             link: link_layer::pairing::qr::qr_link(&self.pairing_page_cloud(), &invitation),
             addrs: self
                 .pairing_addrs()
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
+            others: None,
         };
         let mut answers = runtime
             .driver()
@@ -375,10 +387,15 @@ impl Edge {
                 Ask::Ready(ClientRequest::Invite {
                     secret: daemon_core::pairing::Secret(secret.to_vec()),
                     reusable: request.reusable,
+                    introduce: request.introduce,
                 }),
                 ROOM,
             )
             .await;
+        let News::Told(PairNews::Showing(others)) = next(&mut answers).await else {
+            return Err(pairing::status(&stopping()));
+        };
+        open.others = Some(wire_others(others));
         self.analytics.record(analytics::Event::PairingStarted {
             role: analytics::Role::Offerer,
             method: analytics::Method::Invitation,

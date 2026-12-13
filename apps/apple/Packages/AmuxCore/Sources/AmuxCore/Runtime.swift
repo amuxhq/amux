@@ -358,10 +358,11 @@ public final class Profile: @unchecked Sendable {
     }
 
     /// Shows a code to pair by, with its link and who takes it up, until one
-    /// device has paired. Ending the stream puts the code away.
-    public func showCode() -> AsyncStream<InviteProgress> {
+    /// device has paired, which with `introduce` is paired with this person's
+    /// other devices too. Ending the stream puts the code away.
+    public func showCode(introduce: Bool) -> AsyncStream<InviteProgress> {
         loop.follow(in: \.invites, opening: nil, otherwise: nil) { [self] in
-            call(nil) { $0.showCode() }
+            call(nil) { $0.showCode(introduce: introduce) }
         } stop: { [self] ticket in
             call(()) { $0.stopPairing(ticket: ticket) }
         }
@@ -379,8 +380,8 @@ public final class Profile: @unchecked Sendable {
         Bridge.expectOnboarding(await ticketed { $0.answerOnboarding(answer: answer) })
     }
 
-    public func unpair(hostId: [UInt8]) async -> Result<Nothing, RuntimeFailure> {
-        Bridge.expectUnit(await ticketed { $0.unpair(hostId: hostId) })
+    public func unpair(hostId: [UInt8], othersToo: Bool) async -> Result<Nothing, RuntimeFailure> {
+        Bridge.expectUnit(await ticketed { $0.unpair(hostId: hostId, othersToo: othersToo) })
     }
 
     public func setIgnored(hostId: [UInt8], _ ignored: Bool) async -> Result<Nothing, RuntimeFailure> {

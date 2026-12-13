@@ -366,12 +366,15 @@ version, providers and addresses; when it was paired and last seen; that its
 last dial failed while it is offline (in words, not the dial's raw error); and
 its key's fingerprint in full. One not paired yet offers Pair and Ignore there.
 A host that unpaired this phone offers Pair Again, which opens pairing with
-that host.
+that host. Unpairing asks in a system dialog, which can hold no switch, so
+where other devices could forget the host too its buttons are **Unpair
+Everywhere** and **Unpair This Phone Only**.
 
 Pairing is a sheet raised over whichever tab asked for it. Pair on a device
 opens it asking that device; it shows the number both devices show, big
 enough to read across a desk, with **They Match**, and then waits for the
-other device's person. A link opens it without a number, since the code
+other device's person. A switch above the button offers to pair it with the
+person's computers too, and the sheet says which will once the two are paired. A link opens it without a number, since the code
 already proved the device, asking only whether to pair. Every way it can end
 says why in a sentence (`PairingWords`), with Try Again where asking again
 could come out differently. Closing the sheet withdraws the ask. Signing in or

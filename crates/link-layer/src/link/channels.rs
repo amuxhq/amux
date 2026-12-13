@@ -1123,6 +1123,20 @@ mod tests {
             ) -> Answer<wire::DeliverReportResponse> {
                 unanswered()
             }
+
+            async fn introduce(
+                &self,
+                _: Request<wire::IntroduceRequest>,
+            ) -> Answer<wire::IntroduceResponse> {
+                unanswered()
+            }
+
+            async fn unpair_peer(
+                &self,
+                _: Request<wire::UnpairPeerRequest>,
+            ) -> Answer<wire::UnpairPeerResponse> {
+                unanswered()
+            }
         }
 
         fn host_named(identity: &DeviceIdentity) -> Host {

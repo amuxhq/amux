@@ -13,9 +13,9 @@ use crate::rows::{AgentUpdate, Rows};
 use crate::schema::MIGRATIONS;
 use crate::{
     Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Entry,
-    EntryPage, Item, KnownDevice, Marker, Notification, PageEnd, RecentDirectories, Record,
-    Snapshot, Step, StoreError, SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry, TurnItems,
-    TurnViolation,
+    EntryPage, Introduction, Item, KnownDevice, Marker, Notification, PageEnd, RecentDirectories,
+    Record, Snapshot, Step, StoreError, SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry,
+    TurnItems, TurnViolation,
 };
 
 /// Marks a file as an amux profile store ("amux").
@@ -1071,6 +1071,21 @@ impl Sqlite {
     /// Notes when a link of the paired host's own was last up.
     pub fn set_last_seen(&mut self, host: &[u8], at_ms: i64) -> Result<(), StoreError> {
         self.write(|rows| rows.set_last_seen(host, at_ms))
+    }
+
+    /// What paired hosts have still to be told of one another.
+    pub fn introductions(&self) -> Result<Vec<Introduction>, StoreError> {
+        self.read(|rows| rows.introductions())
+    }
+
+    /// Writes `row` over what its host was to be told about the same one.
+    pub fn put_introduction(&mut self, row: &Introduction) -> Result<(), StoreError> {
+        self.write(|rows| rows.put_introduction(row))
+    }
+
+    /// Drops what `told` was to be told about `about`.
+    pub fn remove_introduction(&mut self, told: &[u8], about: &[u8]) -> Result<(), StoreError> {
+        self.write(|rows| rows.remove_introduction(told, about))
     }
 
     /// Every host not paired that this profile still knows something of.

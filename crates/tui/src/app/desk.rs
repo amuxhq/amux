@@ -13,7 +13,7 @@ use wire::answer_onboarding_request::Answer;
 
 use super::{App, AppEvent, Tone, now_ms};
 use crate::onboarding::{Onboarding, SetupEffect};
-use crate::pair::{PairAct, PairNews};
+use crate::pair::{Offer, PairAct, PairNews, with_others};
 use crate::settings_screen::{SettingsEffect, SettingsScreen};
 
 /// What the terminal client needs to run onboarding and settings: the
@@ -51,6 +51,8 @@ pub enum DeskEvent {
     Answered {
         token: Vec<u8>,
         name: String,
+        /// Who else the device is paired with, when the person said to.
+        will: Option<String>,
         ended: Option<PairEnd>,
     },
     SignInCode {
@@ -83,6 +85,8 @@ pub struct Desk {
     pairing: Option<AbortHandle>,
     /// Counts the pairings held, to tell the one now from those before.
     held: u64,
+    /// Who else the device of the pairing held is paired with.
+    will: Option<String>,
 }
 
 impl Desk {
@@ -99,6 +103,7 @@ impl Desk {
             asks: Vec::new(),
             pairing: None,
             held: 0,
+            will: None,
         }
     }
 
@@ -270,18 +275,27 @@ impl App {
                 if let Some(onboarding) = &mut desk.onboarding {
                     effects = onboarding.pair_news(news, &fleet, now_ms());
                 } else {
-                    if let PairNews::Paired(peer) = &news {
-                        paired = Some(peer.name.clone());
+                    match &news {
+                        PairNews::Code(_, offer) => desk.will = offer.will(),
+                        PairNews::Paired(peer) => {
+                            paired = Some((peer.name.clone(), desk.will.take()));
+                        }
+                        _ => {}
                     }
                     self.home.pair_news(news);
                 }
             }
-            DeskEvent::Answered { token, name, ended } => {
+            DeskEvent::Answered {
+                token,
+                name,
+                will,
+                ended,
+            } => {
                 if let Some(onboarding) = &mut desk.onboarding {
                     effects = onboarding.answered(&token, ended, &fleet, now_ms());
                 } else {
                     self.home.pair_answered(&token, ended.as_ref());
-                    paired = Some(name).filter(|_| ended.is_none());
+                    paired = ended.is_none().then_some((name, will));
                 }
             }
             DeskEvent::SignInCode { code, opened } => {
@@ -351,8 +365,8 @@ impl App {
         if let Some(name) = asked {
             self.notice(format!("{name} wants to pair: answer on home"), Tone::Info);
         }
-        if let Some(name) = paired {
-            self.notice(format!("paired with {name}"), Tone::Info);
+        if let Some((name, will)) = paired {
+            self.notice(with_others(format!("paired with {name}"), will), Tone::Info);
         }
         self.setup_effects(effects);
     }
@@ -585,10 +599,11 @@ impl App {
     /// the ask made and the sign-in.
     pub(crate) fn desk_closing(&mut self) {
         if let Some(desk) = &mut self.desk {
-            for held in [desk.pairing.take(), desk.sign_in.take()] {
-                if let Some(held) = held {
-                    held.abort();
-                }
+            for held in [desk.pairing.take(), desk.sign_in.take()]
+                .into_iter()
+                .flatten()
+            {
+                held.abort();
             }
         }
     }
@@ -605,12 +620,16 @@ impl App {
             profile,
             token,
             answer,
+            will,
         } = act
         {
             let installation = desk.config.installation.clone();
             // An ask made from here is this profile's, and its own stream
             // says how it ends.
             let own = profile.is_empty();
+            if own {
+                desk.will = will.clone();
+            }
             let profile = if own {
                 desk.config.profile.id.clone()
             } else {
@@ -630,6 +649,7 @@ impl App {
                     send(DeskEvent::Answered {
                         token,
                         name,
+                        will,
                         ended: answered.err().map(|error| pair_end(&error)),
                     });
                 }
@@ -658,6 +678,7 @@ impl App {
                                 token: compare.token,
                                 name: peer.name,
                                 number: compare.number,
+                                offer: Offer::pair(compare.others),
                             });
                         }
                         Ok(News::Paired(peer)) => return say(PairNews::Paired(peer)),
@@ -666,7 +687,7 @@ impl App {
                 }
                 say(PairNews::Ended(PairEnd::Withdrawn));
             }),
-            PairAct::ShowCode => tokio::spawn(show_code(admin, say)),
+            PairAct::ShowCode { introduce } => tokio::spawn(show_code(admin, introduce, say)),
             PairAct::Stop | PairAct::Answer { .. } => return,
         };
         desk.pairing = Some(task.abort_handle());
@@ -818,8 +839,11 @@ impl App {
                     running.abort();
                 }
             }
-            SetupEffect::Paired(phone) => {
-                self.notice(format!("paired with {phone}"), Tone::Info);
+            SetupEffect::Paired { phone, will } => {
+                self.notice(
+                    with_others(format!("paired with {phone}"), will),
+                    Tone::Info,
+                );
             }
             SetupEffect::OfferSignIn(host_id) => {
                 tokio::spawn(async move {
@@ -978,16 +1002,22 @@ fn pair_end(error: &client::RpcError) -> PairEnd {
 
 /// Shows a code until a device pairs by it or this is dropped. The daemon
 /// restarting puts the code away, so another is shown once it is back.
-async fn show_code(admin: client::Admin, say: impl Fn(PairNews) + Send) {
+async fn show_code(admin: client::Admin, introduce: bool, say: impl Fn(PairNews) + Send) {
     use wire::invite_response::News;
     let mut pause = REOPEN_FIRST;
     loop {
-        match admin.invite(wire::InviteRequest::default()).await {
+        let request = wire::InviteRequest {
+            introduce,
+            ..Default::default()
+        };
+        match admin.invite(request).await {
             Ok(mut news) => {
                 while let Some(Ok(said)) = news.next().await {
                     pause = REOPEN_FIRST;
                     match said {
-                        News::Open(open) => say(PairNews::Code(open.link)),
+                        News::Open(open) => {
+                            say(PairNews::Code(open.link, Offer::pair(open.others)));
+                        }
                         News::Joining(peer) => say(PairNews::Joining(peer.name)),
                         News::Paired(peer) => return say(PairNews::Paired(peer)),
                     }

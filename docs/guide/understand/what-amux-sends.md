@@ -135,7 +135,7 @@ fails before that is not counted.
 - What agents produce: their output, tool calls, files, diffs and logs.
 - Names: your name and email, device names, profile labels, agent names.
 - Paths: folders, repositories and file names.
-- Secrets: pairing PINs and QR codes, keys, tokens other than the account
+- Secrets: pairing codes and numbers, keys, tokens other than the account
   token described above.
 - Your IP address beyond what is needed to find a country, as described
   above.

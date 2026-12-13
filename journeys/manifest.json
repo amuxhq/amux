@@ -29,7 +29,7 @@
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-reach.json",
       "phone_topology": "journeys/topologies/phone-reach.json",
-      "claim": "A laptop that has never paired finds a desk on its network: the devices window lists it as ready to pair, with the command that pairs it, and `amux peers` names it by the desk's own host id. Six digits the desk printed, typed once into `amux pair desk`, pair the two and name the desk by that id, and the desk lists the laptop as paired. The client that was running all along shows the desk online and direct, opens the desk's agent, and sends one prompt the desk records once and answers; the person leaves and the client exits cleanly."
+      "claim": "A laptop that has never paired finds a desk on its network: the devices window lists it as ready to pair, and `amux devices` names it by the desk's own id. `amux pair desk` asks it, both show one number, and a yes at each pairs them; each then lists the other as paired. The client that was running all along shows the desk online and direct, opens the desk's agent, and sends one prompt the desk records once and answers; the person leaves and the client exits cleanly."
     },
     {
       "id": "keep-authority",
@@ -138,7 +138,7 @@
       "clients": ["terminal"],
       "topology": "journeys/topologies/terminal-first-run.json",
       "first_run": true,
-      "claim": "A first `amux` on a new installation opens setting up before home, on Welcome, where reports are ticked; then connecting a phone: a pairing code beside the six digits. Another machine pairs with the six digits it shows, and it says so and asks how to keep the machine reachable. Signing in opens the browser at the account service's approval page with the code to check; approved, the machine just paired is offered the account and takes it. Quit half way, the next `amux` opens at the first step still to do, and once later skips it, the steps done are not asked again. The repository Claude Code ran in lately is offered ticked and kept beside a typed folder, and setting up ends on home. An agent the other machine starts on the desk lands home selected, saying where it was started from, with Finish setting up offered for the step skipped; the desk keeps every answer."
+      "claim": "A first `amux` on a new installation opens setting up before home, on Welcome, where reports are ticked; then connecting a phone, with a code to scan. Another machine asks to pair; its number takes the code's place, a yes at each pairs them, and it says so and asks how to keep the machine reachable. Signing in opens the browser at the account service's approval page with the code to check; approved, the machine just paired is offered the account and takes it. Quit half way, the next `amux` opens at the first step still to do, and once later skips it, the steps done are not asked again. The repository Claude Code ran in lately is offered ticked and kept beside a typed folder, and setting up ends on home. An agent the other machine starts on the desk lands home selected, saying where it was started from, with Finish setting up offered for the step skipped; the desk keeps every answer."
     },
     {
       "id": "provider-subagents",

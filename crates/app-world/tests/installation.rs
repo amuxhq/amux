@@ -187,3 +187,27 @@ fn setup_is_answered_a_step_at_a_time_and_an_agent_from_a_device_finishes_it() {
     ask(&mut one.w, &mut theirs, desk, made).unwrap();
     assert_eq!(state(&one, Id::FirstAgent), StepState::Done);
 }
+
+#[test]
+fn a_trial_is_offered_once_an_agent_has_done_something_for_a_free_account() {
+    let mut one = one();
+    one.w.at_account("ada@example.com", |account| {
+        account.trial_days = Some(7);
+    });
+    one.desk.sign_in("ada@example.com");
+    let setup = wire::SubscribeOnboardingRequest::default();
+    let setup = follow(&mut one.w, &mut one.app, TOP, setup);
+    let offered = |one: &One| {
+        let said = events::<wire::SubscribeOnboardingRequest>(&one.app, setup);
+        said.last().unwrap().onboarding.clone().unwrap().trial_days
+    };
+    assert_eq!(offered(&one), 0);
+    let agent = one.desk.agent("fix-login");
+    one.desk.say(&agent, "hello");
+    one.desk.agent_says(&agent, "hello yourself");
+    one.w.settle();
+    assert_eq!(offered(&one), 7);
+    one.w
+        .at_account("ada@example.com", |account| account.pays = true);
+    assert_eq!(offered(&one), 0);
+}

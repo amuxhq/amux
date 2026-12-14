@@ -2131,6 +2131,14 @@ impl<C: Cores> Transition<'_, C> {
                         ground.shell(host, work);
                     }
                 }
+                Output::Ingested { report, .. } => {
+                    let host = self.plan.hosts[h].id;
+                    if report.turn_ends > 0
+                        && let Some(ground) = self.cores.ground()
+                    {
+                        ground.turn_ended(host);
+                    }
+                }
                 Output::DialAgent { agent } => match self.process_of(agent) {
                     Some(p) => self.push(Lane::Dial(p), Delivery::Dial(p)),
                     None => {
@@ -2195,7 +2203,6 @@ impl<C: Cores> Transition<'_, C> {
                 | Output::DialRelay { .. }
                 | Output::Rediscover
                 | Output::ForgetAgent { .. }
-                | Output::Ingested { .. }
                 | Output::Drained { .. }
                 | Output::Retained(_)
                 | Output::Pair { .. }

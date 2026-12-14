@@ -99,6 +99,9 @@ pub trait Ground {
     /// What the folder an agent works in says of its repository.
     fn read_git(&mut self, spec: &wire::AgentSpec) -> Option<wire::Git>;
 
+    /// The host took in the end of a turn of one of its agents.
+    fn turn_ended(&mut self, host: HostId);
+
     /// What the host's core leaves to its shell.
     fn shell(&mut self, host: HostId, work: ShellWork);
 }
@@ -364,6 +367,8 @@ mod tests {
         fn read_git(&mut self, _: &wire::AgentSpec) -> Option<wire::Git> {
             None
         }
+        fn turn_ended(&mut self, _: HostId) {}
+
         fn shell(&mut self, _: HostId, _: ShellWork) {}
     }
 

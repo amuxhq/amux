@@ -182,6 +182,25 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
             let deleted = install::delete(&here, &request)?;
             Ok(Response::DeleteProfile(Box::new(deleted)))
         }),
+        Request::BindProfile(request) => carried!(BindProfile, here.bind(*request)),
+        Request::SignIn(request) => Box::pin(here.sign_in(*request)),
+        Request::AnswerSignIn(request) => one(async move {
+            here.shell.install.asking.answer(&request)?;
+            let answered = wire::AnswerSignInResponse {};
+            Ok(Response::AnswerSignIn(Box::new(answered)))
+        }),
+        Request::WebSignInLink(request) => {
+            carried!(WebSignInLink, here.web_sign_in_link(*request))
+        }
+        Request::SignOut(_) => carried!(SignOut, here.sign_out()),
+        Request::RedeemSignIn(request) => {
+            carried!(RedeemSignIn, here.redeem_sign_in(*request))
+        }
+        Request::OfferSignIn(request) => carried!(OfferSignIn, here.offer_sign_in(*request)),
+        Request::SignInOffers(_) => Box::pin(here.sign_in_offers()),
+        Request::AnswerSignInOffer(request) => {
+            carried!(AnswerSignInOffer, here.answer_sign_in_offer(*request))
+        }
         Request::Setup(request) => Box::pin(install::setup(here, &request)),
         Request::AnswerSetup(request) => one(async move {
             let answered = install::answer_setup(&here, &request)?;
@@ -249,25 +268,16 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
         | Request::AttachTerminal(_)
         | Request::AskToPair(_)
         | Request::Invite(_)
-        | Request::SignInOffers(_)
         | Request::AddOverSsh(_)
         | Request::GetDeviceIdentity(_)
         | Request::ListSshMachines(_)
         | Request::ListPeers(_)
-        | Request::SignOut(_)
-        | Request::RedeemSignIn(_)
         | Request::Unpair(_)
         | Request::SetIgnored(_)
         | Request::DevicesSeen(_)
-        | Request::OfferSignIn(_)
-        | Request::AnswerSignInOffer(_)
         | Request::PairingAsks(_)
-        | Request::SignIn(_)
-        | Request::WebSignInLink(_)
         | Request::Shutdown(_)
-        | Request::AnswerAsk(_)
-        | Request::BindProfile(_)
-        | Request::AnswerSignIn(_)) => {
+        | Request::AnswerAsk(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())
         }
     }

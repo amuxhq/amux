@@ -5,3 +5,4 @@ mod between;
 mod chat;
 mod installation;
 mod probe;
+mod signing_in;

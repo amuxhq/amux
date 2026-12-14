@@ -21,6 +21,7 @@ use crate::review::ReviewAct;
 use crate::settings::SettingsAct;
 use crate::setup::SetupAct;
 use crate::terminals::TerminalsAct;
+use crate::updates::UpdatesAct;
 use crate::usage::UsageAct;
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -44,6 +45,7 @@ pub enum Act {
     Accounts(AccountsAct),
     Settings(SettingsAct),
     Crashes(CrashesAct),
+    Updates(UpdatesAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.
@@ -60,6 +62,8 @@ pub enum Why {
     Gone(Gone),
     /// No device in reach is signed in to the account.
     NoDeviceSignedIn,
+    /// Nightly builds need it on.
+    NightlyNeedsIt,
 }
 
 /// Why a chat can no longer be served.
@@ -76,6 +80,10 @@ pub enum Gone {
 pub enum FieldId {
     /// The message to a chat's agent.
     Message(ChatId),
+    /// What other devices call this one.
+    DeviceName,
+    /// The folder of a repository to add.
+    NewRepository,
 }
 
 impl FieldId {
@@ -86,6 +94,8 @@ impl FieldId {
                 let typed = MessageAct::Typed { words, rev };
                 Act::Composer(chat.clone(), ComposerAct::Write(typed))
             }
+            FieldId::DeviceName => Act::Settings(SettingsAct::NameTyped { words, rev }),
+            FieldId::NewRepository => Act::Settings(SettingsAct::RepositoryTyped { words, rev }),
         }
     }
 }

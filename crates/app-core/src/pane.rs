@@ -21,9 +21,10 @@ use crate::new_agent::NewAgentView;
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::review::ReviewView;
-use crate::settings::SettingsView;
+use crate::settings::SettingsPage;
 use crate::setup::SetupView;
 use crate::terminals::TerminalsView;
+use crate::updates::UpdateView;
 use crate::usage::UsagePage;
 
 /// A page that is not of one chat.
@@ -58,10 +59,12 @@ parts! {
         setup: Setup(Option<SetupView>),
         usage: Usage(Option<UsagePage>),
         accounts: Accounts(Option<AccountsView>),
-        settings: Settings(Option<SettingsView>),
+        settings: Settings(Option<SettingsPage>),
         /// On screen whenever a crash waits for the person to say what
         /// becomes of it.
         crashes: Crashes(Option<CrashesView>),
+        /// On screen whenever another amux is in place of this one.
+        update: Update(Option<UpdateView>),
     }
 }
 
@@ -194,6 +197,14 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let given = chat.composer.field.clone()?;
             Some((FieldId::Message(id.clone()), given))
         });
-        messages.collect()
+        let settings = self.pages.settings.as_ref();
+        let settings = settings.and_then(|page| page.settings.as_ref());
+        let settings = settings.into_iter().flat_map(|lines| {
+            [
+                (FieldId::DeviceName, lines.name.clone()),
+                (FieldId::NewRepository, lines.repository.clone()),
+            ]
+        });
+        messages.chain(settings).collect()
     }
 }

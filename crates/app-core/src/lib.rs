@@ -31,6 +31,7 @@ pub mod review;
 pub mod settings;
 pub mod setup;
 pub mod terminals;
+pub mod updates;
 pub mod usage;
 
 mod export;

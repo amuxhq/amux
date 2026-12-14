@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
+use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
 pub use screen::{DeskFrame, DeskPart};
 /// The desktop app's core.
@@ -57,6 +58,8 @@ impl Shape for Desk {
     type Intent = DeskIntent;
     type Frame = DeskFrame;
 
+    const RESTARTS_IN_FRONT: bool = false;
+
     fn new(_: DeskConfig) -> Place {
         Place::default()
     }
@@ -83,6 +86,7 @@ impl Shape for Desk {
                 }
             }
             News::OpenChat(chat) => place.open(body, chat),
+            News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             // Where each of these goes is built with the window.
             News::Composer(
                 _,

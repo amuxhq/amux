@@ -11,7 +11,7 @@ use std::future::Future;
 
 use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
-use futures_util::{StreamExt as _, stream};
+use futures_util::{StreamExt as _, TryFutureExt as _, TryStreamExt as _, stream};
 use node::handle::Host as _;
 use node::reports::Reports as _;
 use node::{
@@ -158,6 +158,20 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         Request::ListFolder(request) => {
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }
+        Request::ListRepositoryFiles(request) => carried!(
+            ListRepositoryFiles,
+            files::list_repository_files(&here, &who, *request)
+        ),
+        Request::SearchText(request) => Box::pin(
+            async move { files::search_text(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|found| Response::SearchText(Box::new(found))),
+        ),
+        Request::ReadFile(request) => Box::pin(
+            async move { files::read_file(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::ReadFile(Box::new(part))),
+        ),
 
         Request::RefreshLimits(_) => one(async move {
             here.act(|inside| inside.refresh_limits(here.at));
@@ -206,10 +220,7 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
             Ok(Response::SendCrash(Box::new(sent)))
         }),
 
-        request @ (Request::ListRepositoryFiles(_)
-        | Request::SearchText(_)
-        | Request::ReadFile(_)
-        | Request::OpenReview(_)
+        request @ (Request::OpenReview(_)
         | Request::EditReview(_)
         | Request::GetReviewFiles(_)
         | Request::GetChanges(_)

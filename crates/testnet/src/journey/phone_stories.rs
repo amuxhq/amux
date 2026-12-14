@@ -35,6 +35,7 @@ pub(crate) type Tell<D> = fn(&mut D) -> Proved;
 /// behind no permission; a push that wakes the app (`push-wake`) needs a
 /// push delivered to it, which the Android app does not take yet; the
 /// link log `resume` reads is the simulator's, read from its app container;
+/// a crash (`crash`) is the one MetricKit describes, which Android has not;
 /// and the ACP agents' stories (`acp-*`) are written against the iPhone's
 /// driver, as the Android app does not offer ACP agents yet.
 pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
@@ -70,6 +71,7 @@ fn stories() -> Vec<(&'static str, Tell<PhoneJourney>)> {
         ("local-network", local_network),
         ("push-wake", push_wake),
         ("resume", resume),
+        ("crash", crash),
         ("acp-conversation", super::phone_acp::conversation),
         (
             "acp-interrupt-and-queue",
@@ -2598,6 +2600,95 @@ fn app_data(journey: &PhoneJourney) -> Result<PathBuf, String> {
     ))
 }
 
+const CRASHED: &str = "amux quit unexpectedly";
+
+/// Opened after a crash, the app asks about it once: not sent on the first
+/// answer, sent on the second crash's.
+fn crash(journey: &mut PhoneJourney) -> Proved {
+    journey.launch(Launch::plain())?;
+    connect(journey, "ada")?;
+    pair_through_the_relay(journey, "desk")?;
+
+    let crashes = app_data(journey)?.join("Library/Application Support/amux/Crashes");
+    // As MetricKit describes a crash, which a simulator is never told of.
+    let diagnostic = json!({
+        "callStackTree": {"callStacks": [{
+            "threadAttributed": true,
+            "callStackRootFrames": [{"binaryName": "Amux", "offsetIntoBinaryTextSegment": 6148}]
+        }]},
+        "diagnosticMetaData": {"appVersion": "1.0.0", "signal": 5}
+    })
+    .to_string();
+    let stopped = |name: &str| {
+        std::fs::create_dir_all(&crashes)
+            .and_then(|()| std::fs::write(crashes.join(name), &diagnostic))
+            .map_err(|error| error.to_string())
+    };
+    let asked = |journey: &mut PhoneJourney| {
+        journey.wait(
+            |drawn| labelled(drawn, CRASHED),
+            "the question about the crash",
+        )
+    };
+    let received = journey.output().join("received");
+
+    stopped("first.json")?;
+    journey.relaunch(Launch::plain())?;
+    asked(journey)?;
+    journey.screen("asked", &[])?;
+    journey.choose("Don’t Send")?;
+    journey.wait(|drawn| !labelled(drawn, CRASHED), "the question gone")?;
+
+    stopped("second.json")?;
+    journey.relaunch(Launch::plain())?;
+    asked(journey)?;
+    let before = journey.request(Control::Reports { dir: None }, Some("before-the-answer"))?;
+    if before["reports"]
+        .as_array()
+        .is_none_or(|reports| !reports.is_empty())
+    {
+        return Err(format!("a crash left the phone unasked: {before}"));
+    }
+    journey.choose("Send")?;
+    journey.wait(|drawn| !labelled(drawn, CRASHED), "the question gone")?;
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let reports = loop {
+        let listing = journey.request(
+            Control::Reports {
+                dir: Some(received.clone()),
+            },
+            Some("received-reports"),
+        )?;
+        let reports = listing["reports"].as_array().cloned().unwrap_or_default();
+        if !reports.is_empty() {
+            break reports;
+        }
+        if Instant::now() > deadline {
+            return Err("no crash reached the account service".to_owned());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let [report] = reports.as_slice() else {
+        return Err(format!("{} crashes were sent, not one", reports.len()));
+    };
+    let mut files = strings(&report["files"]);
+    files.sort();
+    if report["report_json"]["kind"] != "crash" || files != ["crash.json", "report.json"] {
+        return Err(format!("the crash arrived as {report}"));
+    }
+    let sent = std::fs::read_to_string(received.join("1/crash.json"))
+        .map_err(|error| format!("the crash's file: {error}"))?;
+    let sent: Value = serde_json::from_str(&sent).map_err(|error| error.to_string())?;
+    if sent["program"] != "ios" || sent["frames"].as_array().is_none_or(Vec::is_empty) {
+        return Err(format!("the crash reads {sent}"));
+    }
+    Ok(vec![
+        "opened after a crash, the app asked whether to send it; Don’t Send sent nothing".to_owned(),
+        "opened after another, Send handed the account service that one crash: report.json and crash.json, nothing else".to_owned(),
+    ])
+}
+
 fn report<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     connect(journey, "ada")?;
@@ -4084,12 +4175,13 @@ mod tests {
     use super::super::phone::tests::{DESK, element};
     use super::*;
 
-    const NATIVE: [&str; 15] = [
+    const NATIVE: [&str; 16] = [
         "terminal",
         "account-sign-in",
         "one-tap-sign-in",
         "purchase-restore",
         "report",
+        "crash",
         "accessibility",
         "local-network",
         "push-wake",

@@ -37,13 +37,36 @@ impl Admin {
         Ok(self.stub().dump(request).await?.into_inner())
     }
 
-    /// Writes a person's report around a dump and sends it on when the
-    /// profile is signed in.
+    /// Writes a person's report around a dump and sends it on.
     pub async fn submit_report(
         &self,
         request: wire::SubmitReportRequest,
     ) -> Result<wire::SubmitReportResponse, RpcError> {
         Ok(self.stub().submit_report(request).await?.into_inner())
+    }
+
+    /// Hands over what the system told this app of its own last crash.
+    pub async fn report_crash(
+        &self,
+        diagnostic: Vec<u8>,
+    ) -> Result<wire::ReportCrashResponse, RpcError> {
+        Ok(self
+            .stub()
+            .report_crash(wire::ReportCrashRequest { diagnostic })
+            .await?
+            .into_inner())
+    }
+
+    /// Sends a crash [`Admin::report_crash`] kept.
+    pub async fn send_crash(
+        &self,
+        report_path: String,
+    ) -> Result<wire::SendCrashResponse, RpcError> {
+        Ok(self
+            .stub()
+            .send_crash(wire::SendCrashRequest { report_path })
+            .await?
+            .into_inner())
     }
 
     /// Signs the profile out: its relay link goes down and its refresh

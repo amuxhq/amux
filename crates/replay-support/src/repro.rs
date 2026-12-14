@@ -89,6 +89,11 @@ const TEST_INSTALLATION: &str = "the kept folder holds what the agents and peopl
      words";
 
 fn report_run(name: String, kept: PathBuf) -> Result<Run, String> {
+    if kept.join(crate::crash::CRASH_JSON).is_file() {
+        return Err(format!(
+            "{name} is a crash, with nothing to replay: read it with `just crash`"
+        ));
+    }
     let bundle = Bundle::open(&kept).map_err(|error| error.to_string())?;
     let verdicts = bundle.replay_all().map_err(|error| error.to_string())?;
     Ok(Run {

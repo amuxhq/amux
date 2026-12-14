@@ -307,33 +307,20 @@ public final class ReportStore {
     // MARK: - Sending it
 
     /// Hands the report to the runtime, which writes it beside its dump and
-    /// sends it to the account.
+    /// sends it.
     ///
     /// A failure keeps everything. The draft, the rectangles and the frozen
     /// frame are all still here afterwards, so Retry is one press and not a
     /// second report: somebody who wrote three notes about a bug on a train
     /// must not lose them to a tunnel. The runtime keeps the report on the
     /// phone either way, and a retry names it to send that one again.
-    ///
-    /// The account is what the report is filed under, and there may not be
-    /// one: a phone nobody has signed in on yet can still take a screenshot
-    /// and write three notes on it. Pressing Send then is refused in the same
-    /// place the account service's own refusals are said, because the one
-    /// thing it must not do is nothing at all — a button that quietly does
-    /// not work leaves somebody pressing it and waiting.
     public func send(
-        with submitter: (any ReportSubmitting)?, as account: AccountId?,
-        build: String, gitSHA: String = "", now: Date = Date()
+        with submitter: (any ReportSubmitting)?, build: String, gitSHA: String = "", now: Date = Date()
     ) async {
         guard capture != nil else { return }
         switch sending {
         case .sending, .sent: return
         case .ready, .failed: break
-        }
-        guard account != nil else {
-            sending = .failed(
-                "Sign in to the account this report is about, then send it again.")
-            return
         }
         guard let submitter else {
             sending = .failed("amux is not running on this phone yet. Try again in a moment.")

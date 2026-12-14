@@ -941,6 +941,10 @@ The budgets and K are listed in [parameters](PARAMETERS.md).
   the incarnation the same way.
 - **Store commit**: the transaction fails and the cursor does not move. Ingest
   logs the error and the next nudge reads the same frames again.
+- **A process's own log**: the line is lost and the process goes on. Its
+  standard error is the same file, so nothing may panic for failing to write
+  there: a release aborts on a panic, and each restart would meet the same
+  full disk.
 
 ## Tests
 

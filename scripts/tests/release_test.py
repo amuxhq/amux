@@ -210,6 +210,7 @@ class InterruptedRelease(unittest.TestCase):
                                     recipe, name, return_value=result))
                             write = stack.enter_context(unittest.mock.patch.object(recipe, "write_numbers"))
                             commit = stack.enter_context(unittest.mock.patch.object(recipe, "commit_and_tag"))
+                            stack.enter_context(unittest.mock.patch.object(recipe, "pack_symbols"))
                             steps = {name: stack.enter_context(unittest.mock.patch.object(recipe, name))
                                      for name in names}
                             steps["build_app"].return_value = (Path(directory) / "Amux.app", Path(directory) / "dSYMs")
@@ -270,6 +271,26 @@ class TheBuild(unittest.TestCase):
         # uploaded without them.
         with self.assertRaises(recipe.Refusal):
             recipe.outputs('{"root//apps/apple:Amux": "/b/Amux.app", "root//apps/apple:Amux[dsyms]": ""}')
+
+
+class TheSymbols(unittest.TestCase):
+    def test_they_are_a_prerelease_on_the_builds_own_tag(self):
+        with unittest.mock.patch.object(recipe.subprocess, "run") as run, \
+                contextlib.redirect_stdout(io.StringIO()):
+            recipe.keep_symbols("1.0.46", 56, Path("out/Amux-ios.dSYM.zip"))
+        command = run.call_args.args[0]
+        self.assertEqual(["gh", "release", "create", "ios-v1.0.46-b56", "out/Amux-ios.dSYM.zip"], command[:5])
+        # amux's own release stays the page's latest.
+        self.assertIn("--prerelease", command)
+        self.assertIn("--latest=false", command)
+
+    def test_a_failure_says_how_to_publish_them_after_the_build_is_out(self):
+        error = io.StringIO()
+        with unittest.mock.patch.object(recipe.subprocess, "run", side_effect=OSError("offline")), \
+                contextlib.redirect_stderr(error):
+            recipe.keep_symbols("1.0.46", 56, Path("out/Amux-ios.dSYM.zip"))
+        self.assertIn("offline", error.getvalue())
+        self.assertIn("gh release create ios-v1.0.46-b56", error.getvalue())
 
 
 class TheTag(unittest.TestCase):
@@ -501,11 +522,13 @@ class TheOrderOfARelease(unittest.TestCase):
                 "write_numbers": step("write_numbers"),
                 "build_app": step("build_app", (Path(directory) / "Amux.app", Path(directory) / "dSYMs")),
                 "sign": step("sign", package),
+                "pack_symbols": step("pack_symbols", Path(directory) / recipe.SYMBOLS),
                 "audit": step("audit"),
                 "validate": step("validate"),
                 "upload": step("upload"),
                 "commit_and_tag": step("commit_and_tag"),
                 "publish": step("publish"),
+                "keep_symbols": step("keep_symbols"),
             }
             if not real_numbers:
                 patches["numbers"] = lambda *_: ("1.0.32", 41)
@@ -527,8 +550,8 @@ class TheOrderOfARelease(unittest.TestCase):
         # never reaches it, and the tag records a build that actually arrived.
         code, called = self.drive()
         self.assertEqual(0, code)
-        self.assertEqual(["write_numbers", "build_app", "sign", "audit", "validate",
-                          "upload", "commit_and_tag", "publish"], called)
+        self.assertEqual(["write_numbers", "build_app", "sign", "pack_symbols", "audit", "validate",
+                          "upload", "commit_and_tag", "publish", "keep_symbols"], called)
 
     def test_an_upload_failure_leaves_no_commit_and_no_tag(self):
         # The build number is spent either way, but the tree should not claim
@@ -548,6 +571,8 @@ class TheOrderOfARelease(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertIn("commit_and_tag", called)
         self.assertNotIn("publish", called)
+        # They go on the pushed tag, so without the push there is nowhere.
+        self.assertNotIn("keep_symbols", called)
 
     def test_a_validation_failure_leaves_no_commit_and_no_tag(self):
         # The state this ordering exists for: the numbers are in the working
@@ -569,7 +594,7 @@ class TheOrderOfARelease(unittest.TestCase):
     def test_a_rehearsal_writes_nothing_and_records_nothing(self):
         code, called = self.drive(argv=("release.py", "--rehearse"))
         self.assertEqual(0, code)
-        self.assertEqual(["build_app", "sign", "audit", "validate"], called)
+        self.assertEqual(["build_app", "sign", "pack_symbols", "audit", "validate"], called)
 
     def test_a_rehearsal_runs_though_no_tag_records_a_build_number(self):
         # This checkout has issued no ios-v* tag, so a release refuses its
@@ -582,7 +607,7 @@ class TheOrderOfARelease(unittest.TestCase):
         # Stops at the validation, which is what keeps a rehearsal free to run
         # as often as anybody likes: an upload would spend a build number
         # permanently and show the build to the whole team.
-        self.assertEqual(["build_app", "sign", "audit", "validate"], called)
+        self.assertEqual(["build_app", "sign", "pack_symbols", "audit", "validate"], called)
 
 
 class WhatItNeverDoes(unittest.TestCase):

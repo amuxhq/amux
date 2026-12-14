@@ -46,6 +46,7 @@ struct AmuxMacApp: App {
                 // in this window's fields: the Mac must not rewrite them.
                 .autocorrectionDisabled()
                 .onAppear { model.shown() }
+                .modifier(CrashTools(model: model))
                 .background(WindowReader { model.window = $0 })
         }
         .defaultLaunchBehavior(model.openedForAsk ? .suppressed : .automatic)

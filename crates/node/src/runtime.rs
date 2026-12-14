@@ -537,7 +537,7 @@ pub struct ProfileRuntime {
     pub(crate) reports: PathBuf,
     pub(crate) daemon_log: Option<PathBuf>,
     pub(crate) supervisor_log: Option<PathBuf>,
-    pub(crate) auto_reports: crate::reports::AutoReports,
+    pub(crate) reporting: crate::reports::Reporting,
     /// The workspaces agents run in: the backends that make, hold, start,
     /// stop and remove them, and the worktrees made without the
     /// workspaces experiment.
@@ -794,7 +794,7 @@ pub struct Profile {
     /// Where the profile records product analytics.
     pub analytics: analytics::Analytics,
     /// Whether the dumps a check asks for are sent to the account service.
-    pub auto_reports: crate::reports::AutoReports,
+    pub reporting: crate::reports::Reporting,
     /// The workspaces agents run in, and what makes the worktree an agent
     /// asked to start in a new one starts in.
     pub(crate) workspaces: Arc<crate::workspaces::Workspaces>,
@@ -823,7 +823,7 @@ impl ProfileRuntime {
             daemon_log,
             supervisor_log,
             analytics,
-            auto_reports,
+            reporting,
             workspaces,
             onboarding,
             remember_pick,
@@ -874,7 +874,7 @@ impl ProfileRuntime {
             reports,
             daemon_log,
             supervisor_log,
-            auto_reports,
+            reporting,
             workspaces,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),

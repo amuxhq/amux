@@ -26,6 +26,7 @@ amux_rust_library(
     deps = DEPS,
     features = FEATURES,
     test_deps = TEST_DEPS,
+    test_srcs = glob(["testdata/**"]),
     test_resources = ["//apps/apple/Packages/AmuxPush:sealed-pushes"],
     # The unit tests start only the fake providers; the integration tests
     # start amux too.

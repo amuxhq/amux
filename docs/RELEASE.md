@@ -330,7 +330,12 @@ scripts/py -B apps/apple/Tools/ios-scope-audit.py --app target/ios/release/<tag>
 The Release build writes a dSYM for the app and for the extension
 (`//apps/apple:Amux[dsyms]`), and `--symbols` packs their symbols into the
 `.ipa` beside the app, as Xcode's export did with `uploadSymbols`, so App
-Store Connect can symbolicate the build's crash reports.
+Store Connect can symbolicate the build's crash reports. Apple reads back only
+the crashes it collects, so the release also publishes the symbols as
+`Amux-ios.dSYM.zip` on a GitHub pre-release of its tag, where `just crash`
+finds them for a crash sent to amux
+([Debugging](DEBUGGING.md#reading-a-crash)). That comes last, after the push;
+when it fails the run prints the command that publishes them.
 
 Validate:
 
@@ -358,7 +363,7 @@ xcrun altool --upload-app -f target/ios/release/<tag>/Amux.ipa -t ios \
 
 ```
 just ios release              # bump, build, sign, audit, validate, upload,
-                               # commit, tag, push
+                               # commit, tag, push, publish the symbols
 just ios release --no-upload   # all of that except the upload
 just ios release --no-push     # all of that except the push
 just ios release --preflight   # check every input, do nothing
@@ -867,7 +872,7 @@ crates):
 | `x86_64-unknown-linux-gnu` | Build host (`nix/linux-release.nix`, Zig Clang/LLD targeting glibc 2.31) | `amux-linux-x86_64`, `amux-linux-x86_64.debug` |
 | `x86_64-pc-windows-msvc` | Build host (`nix/windows.nix`, `clang-cl` + `lld-link` + Windows SDK) | `amux-windows-x86_64.exe`, `amux-windows-x86_64.pdb`, `amux-launch-windows-x86_64.exe`, `amux-launch-windows-x86_64.pdb` |
 | `aarch64-apple-darwin` | Release Mac (dependencies cached in NativeLink and shared with the Mac app's bridge, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
-| The Mac app | Release Mac (`//apps/apple:AmuxMac` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized) |
+| The Mac app | Release Mac (`//apps/apple:AmuxMac` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
 
 The landing queue on the build host (`scripts/land_queue.py`) warms the Linux
 and Windows release targets in NativeLink while idle after each landing, so
@@ -913,8 +918,10 @@ the Windows binary.
 
 Each binary's symbols are published beside it: `amux-linux-x86_64.debug`
 (found through the binary's GNU debuglink), `amux-macos-arm64.dSYM.zip`
-(matched by Mach-O UUID) and `amux-windows-x86_64.pdb` (and
-`amux-launch-windows-x86_64.pdb`). Restamping only overwrites fixed-size data
+(matched by Mach-O UUID), `amux-windows-x86_64.pdb` (and
+`amux-launch-windows-x86_64.pdb`) and the Mac app's `Amux-<version>.dSYM.zip`,
+about 50 MB that no install downloads. `just crash` reads a crash report back
+through them ([Debugging](DEBUGGING.md#reading-a-crash)). Restamping only overwrites fixed-size data
 slots, so code addresses, GNU debuglink CRCs, Mach-O UUIDs and PDB GUIDs remain
 unchanged.
 

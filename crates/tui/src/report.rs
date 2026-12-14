@@ -1,7 +1,7 @@
 //! Report a Problem: the screen frozen as it was at the key, rectangles
 //! dragged over it with the mouse, a note on each and one overall, handed
 //! to the daemon, which writes the bundle into its reports directory and
-//! sends it to the profile's account when it is signed in to one.
+//! sends it.
 //!
 //! The bundle is the phone's layout with a terminal's frame: `report.json`
 //! carries the note and the marks, measured in cells, and declares the
@@ -229,8 +229,8 @@ impl Report {
     }
 
     /// Hands the report to the daemon once the dump has finished: it
-    /// writes the bundle into its reports directory and sends it on when
-    /// the profile is signed in, and says where it went.
+    /// writes the bundle into its reports directory, sends it on, and says
+    /// where it went.
     pub async fn submit(
         mut self,
         admin: client::Admin,

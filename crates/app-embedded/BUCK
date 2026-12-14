@@ -5,7 +5,6 @@ DEPS = cargo_deps()
 TEST_DEPS = [
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
-    "//crates/settings:settings",
     "//crates/net-harness:net-harness",
     "//crates/ui-state:ui-state",
     "//crates/ui-view:ui-view",

@@ -13,6 +13,9 @@
 //! ([`wire::experimental::TerminalConnect`]): the daemon's control
 //! connection, or a view (an attach the daemon pipes through unread).
 
+#[macro_use(eprintln)]
+extern crate os;
+
 use std::io;
 use std::path::PathBuf;
 
@@ -69,6 +72,9 @@ pub fn main(dir: PathBuf) -> i32 {
         .with_max_level(tracing::Level::INFO)
         .with_ansi(false)
         .with_writer(std::io::stderr)
+        // A failed write would be reported on standard error, which just
+        // refused it, and std panics there.
+        .log_internal_errors(false)
         .init();
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()

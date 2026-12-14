@@ -396,10 +396,13 @@ impl Net {
             front_door: Some(host.info.front_door.clone()),
             edge,
             analytics: self.analytics.clone().unwrap_or(node::Telemetry::Off),
-            auto_reports: if self.auto_reports {
-                node::AutoReports::new(Arc::new(|| true))
-            } else {
-                node::AutoReports::off()
+            reporting: {
+                let automatic = self.auto_reports;
+                node::Reporting::new(
+                    Arc::new(move || automatic),
+                    // The net's own account service stands in for amux.sh.
+                    self.relay.as_ref().map(|relay| relay.url().to_owned()),
+                )
             },
         };
         let daemon = node::start(options, None)

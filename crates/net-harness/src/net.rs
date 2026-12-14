@@ -98,8 +98,7 @@ pub struct NetOptions {
     /// What every host does with product analytics: nothing, unless a
     /// test hands a sink to record into.
     pub analytics: Option<node::Telemetry>,
-    /// Whether every host sends the dumps a check asks for to the account
-    /// its profile is signed in to.
+    /// Whether every host sends the reports amux makes by itself.
     pub auto_reports: bool,
     /// The size of each agent's facts ring, where it differs from the
     /// product's: a ring large enough not to rotate holds an agent's whole

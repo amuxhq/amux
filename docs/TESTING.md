@@ -483,11 +483,12 @@ The shared stories are `reach-host`, `conversation-decision-claude`, `leave-and-
 The terminal has `first-run` of its own: a first `amux` walked through setting up, another machine pairing
 with it by the number both show, a browser sign-in at the net's account service, quitting half way and resuming. The
 phone has its own besides (`account-sign-in`, `one-tap-sign-in`, `purchase-restore`, `report`, `accessibility`,
-`local-network`, `push-wake`, `resume`; `just ios journey -- --native` runs them), and `survive-daemon` is the
+`local-network`, `push-wake`, `resume`, `crash`; `just ios journey -- --native` runs them), and `survive-daemon` is the
 system journey on the built binaries. `one-tap-sign-in` pairs a signed-out phone with a signed-in machine,
 which the door's `OfferSignIn` has offer the phone its account; one tap on Sign In signs the phone in. `resume` launches one installation three times (the first launch ever, a
 relaunch, and a launch after a machine restarted) and keeps each launch's link log in
-`target/ios/journey/resume/<launch>.log`.
+`target/ios/journey/resume/<launch>.log`. `crash` leaves the app a crash as MetricKit writes one, since a
+simulator is never told of its own, and answers the question the next launch asks.
 
 ```sh
 just journey terminal <story>   # builds amux, the fakes and testnet, then runs the story in tmux

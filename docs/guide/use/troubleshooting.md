@@ -260,14 +260,16 @@ holds your messages, your code, or your file and folder names
   **Help** in Settings.
 - **From the shell**, run `amux dump --reason "what looks wrong" --send`.
 
-Reports go to your amux account, so you need to be signed in to send one. A copy
-stays in `~/.local/share/amux/reports/` (on Windows,
+You don't need an account to send a report. A copy stays in `~/.local/share/amux/reports/` (on Windows,
 `%LOCALAPPDATA%\amux\reports\`). Without `--send`, `amux dump` only
 saves the report there, so you can look at it, or share it yourself. On the
 phone, **Export Diagnostics** does the same.
 
+If the Mac or iPhone app quits unexpectedly, it asks when you next open it
+whether to send a [crash report](../understand/what-amux-sends.md#crash-reports).
+
 You can also turn on automatic reports, which amux sends when one of its own
-checks finds something wrong. They're off unless you turn them on, in Settings
+checks finds something wrong, or when it or its apps stop unexpectedly. They're off unless you turn them on, in Settings
 or with `amux config set auto_reports true`.
 
 ## Starting over

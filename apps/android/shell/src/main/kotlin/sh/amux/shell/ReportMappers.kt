@@ -12,10 +12,7 @@ import sh.amux.features.ReportUiState
 
 /** Pure mappers between the report store and the problem report overlay. */
 object ReportMappers {
-    fun toReportUiState(
-        report: ReportState,
-        signedIn: Boolean,
-    ): ReportUiState? {
+    fun toReportUiState(report: ReportState): ReportUiState? {
         val capture = report.capture ?: return null
         val frame = capture.frame
         val width = frame.widthDp.takeIf { it > 0.0 } ?: 1.0
@@ -51,7 +48,6 @@ object ReportMappers {
             frameAspectRatio = aspectRatio,
             note = report.draft.note,
             marks = marks,
-            signedIn = signedIn,
             screenshotPending = screenshotPending,
             screenshotPresent = screenshotPresent,
             dumpPending = dumpPending,

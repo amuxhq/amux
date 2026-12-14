@@ -86,7 +86,8 @@ const BINARIES: &[&str] = &[
     "amux-windows-x86_64.exe",
     "amux-launch-windows-x86_64.exe",
 ];
-/// Their symbols, published beside them.
+/// Their symbols, published beside them, as the Mac app's are under a name
+/// that carries the version ([`mac::symbols_name`]).
 const SYMBOLS: &[&str] = &[
     "amux-linux-x86_64.debug",
     "amux-macos-arm64.dSYM.zip",
@@ -430,6 +431,7 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
 fn release_files(out: &Path, version: &str, dmg: bool) -> Vec<String> {
     let mut names = shipped(version, dmg);
     names.extend(SYMBOLS.iter().map(|name| (*name).to_owned()));
+    names.push(mac::symbols_name(version));
     names.push("checksums.txt".to_owned());
     names.push(UNSTAMPED.to_owned());
     names
@@ -871,7 +873,7 @@ fn repository_name() -> Result<String, Box<dyn std::error::Error>> {
     .to_owned())
 }
 
-fn buck2_json(
+pub(crate) fn buck2_json(
     root: &Path,
     platform: &str,
     targets: &[&str],
@@ -896,7 +898,7 @@ fn buck2_json(
         .collect())
 }
 
-fn find_output<'a>(
+pub(crate) fn find_output<'a>(
     outputs: &'a BTreeMap<String, PathBuf>,
     suffix: &str,
 ) -> Result<&'a Path, Box<dyn std::error::Error>> {
@@ -1050,14 +1052,6 @@ fn build_macos(
     if !dsym_src.is_dir() {
         return Err(format!("expected packed dSYM at {}", dsym_src.display()).into());
     }
-    if mach_o_uuid(built)? != mach_o_uuid(&dsym_src)? {
-        return Err(format!(
-            "{} UUID does not match {}",
-            dsym_src.display(),
-            built.display()
-        )
-        .into());
-    }
 
     let bin_dst = out.join("amux-macos-arm64");
     copy_writable(built, &bin_dst)?;
@@ -1086,18 +1080,39 @@ fn build_macos(
         .into());
     }
 
-    let dsym_named = out.join("amux-macos-arm64.dSYM");
+    pack_symbols(built, &dsym_src, &out.join("amux-macos-arm64.dSYM.zip"))?;
+    Ok(unstamped)
+}
+
+/// Zips the `.dSYM` at `symbols` as `zip`, named as the zip is, once its
+/// UUID is found to be `binary`'s: a crash is read back by that UUID, so
+/// symbols of any other build are worth nothing.
+pub(crate) fn pack_symbols(
+    binary: &Path,
+    symbols: &Path,
+    zip: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if mach_o_uuid(binary)? != mach_o_uuid(symbols)? {
+        return Err(format!(
+            "{} UUID does not match {}",
+            symbols.display(),
+            binary.display()
+        )
+        .into());
+    }
+    let root = repository_root();
+    let named = zip.with_extension("");
     run(
-        root,
+        &root,
         "cp",
         &[
             "-R",
-            &format!("{}/", dsym_src.display()),
-            &dsym_named.to_string_lossy(),
+            &format!("{}/", symbols.display()),
+            &named.to_string_lossy(),
         ],
     )?;
     run(
-        out,
+        &root,
         "ditto",
         &[
             "-c",
@@ -1105,12 +1120,14 @@ fn build_macos(
             "--norsrc",
             "--noextattr",
             "--keepParent",
-            "amux-macos-arm64.dSYM",
-            "amux-macos-arm64.dSYM.zip",
+            &named.to_string_lossy(),
+            &zip.to_string_lossy(),
         ],
     )?;
-    let _ = std::fs::remove_dir_all(&dsym_named);
-    Ok(unstamped)
+    // Buck2's outputs are read-only, and so is the copy.
+    run(&root, "chmod", &["-R", "u+w", &named.to_string_lossy()])?;
+    std::fs::remove_dir_all(&named)?;
+    Ok(())
 }
 
 fn mach_o_uuid(path: &Path) -> Result<String, Box<dyn std::error::Error>> {

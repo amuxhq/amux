@@ -7,6 +7,10 @@ import SwiftUI
 struct AskCardView: View {
     let card: AskCard
     let chat: any ChatSurface
+    /// How long an ask stands with no key pressed before it takes Return and
+    /// Escape, as long as in the terminal client (`ASK_ARMS_MS`): steady
+    /// typing never answers what was not read.
+    var wait = Duration.milliseconds(500)
 
     @State private var transition: AskTransition?
     /// The refusal choice the user clicked to enter the `.denyNote` step, so
@@ -18,6 +22,12 @@ struct AskCardView: View {
     @State private var typingElsewhere = false
     /// The view with the keys uses Return and Escape itself.
     @FocusedValue(\.keepsAnswerKeys) private var keysKept
+    /// The ask that has been there to read, by its key: until then Return
+    /// and Escape answer nothing. Once it takes them it keeps them.
+    @State private var ready: String?
+    /// Keys pressed while the ask is not ready, each starting its wait
+    /// again.
+    @State private var pressed = 0
     @Environment(\.codeHighlighting) private var highlighting
 
     private var current: AskTransition {
@@ -77,6 +87,12 @@ struct AskCardView: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Palette.edge))
         .elevation(.floating)
         .background(KeysReader { _, elsewhere in typingElsewhere = elsewhere })
+        .background { if ready != card.key { KeyPresses { pressed += 1 } } }
+        .task(id: Wait(ask: card.key, pressed: pressed)) {
+            guard ready != card.key else { return }
+            try? await Task.sleep(for: wait)
+            if !Task.isCancelled { ready = card.key }
+        }
         .onChange(of: card.key, initial: true) { _, _ in
             notedChoice = nil
             transition = chat.askTransition(for: card)
@@ -86,8 +102,16 @@ struct AskCardView: View {
     /// Return and Escape answer only while nothing else wants them: no text
     /// field outside the card has the keys, and no view that takes them
     /// itself, such as the review's lines. So a search, a comment or a
-    /// draft never allows or refuses a command by accident.
-    private var keysFree: Bool { !typingElsewhere && keysKept != true }
+    /// draft never allows or refuses a command by accident. Nor does a
+    /// Return meant for a message as the ask took the composer's place, or
+    /// for the ask before it: see ``wait``.
+    private var keysFree: Bool { !typingElsewhere && keysKept != true && ready == card.key }
+
+    /// What starts the wait again: another ask, or another key.
+    private struct Wait: Equatable {
+        let ask: String
+        let pressed: Int
+    }
 
     /// `key`, while the card may have it.
     private func shortcut(_ key: KeyboardShortcut) -> KeyboardShortcut? { keysFree ? key : nil }
@@ -655,6 +679,32 @@ struct KeysReader: NSViewRepresentable {
             let field = text.convert(text.bounds, to: nil)
             return !convert(bounds, to: nil).contains(CGPoint(x: field.midX, y: field.midY))
         }
+    }
+}
+
+/// Says, while it is drawn, of every key pressed in the app, whichever view
+/// the key is for; the key goes on to it.
+private struct KeyPresses: NSViewRepresentable {
+    let pressed: () -> Void
+
+    func makeNSView(context: Context) -> Watch { Watch() }
+
+    func updateNSView(_ view: Watch, context: Context) { view.pressed = pressed }
+
+    final class Watch: NSView {
+        var pressed: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated { self?.pressed() }
+                return event
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

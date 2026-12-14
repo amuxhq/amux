@@ -171,11 +171,10 @@ internal fun AccountOverlays(
 internal fun ReportHost(
     report: ReportStore,
     reportState: ReportState,
-    signedIn: Boolean,
     onAction: (ShellAction) -> Unit,
 ) {
     val context = LocalContext.current
-    val reportUi = ReportMappers.toReportUiState(report = reportState, signedIn = signedIn) ?: return
+    val reportUi = ReportMappers.toReportUiState(reportState) ?: return
     ReportOverlay(
         state = reportUi,
         onAction = { action ->

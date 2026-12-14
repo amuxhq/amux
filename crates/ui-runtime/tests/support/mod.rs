@@ -553,6 +553,20 @@ impl ProfileAdminService for FakeRuntime {
         unimplemented!("submit_report")
     }
 
+    async fn report_crash(
+        &self,
+        _: Request<wire::ReportCrashRequest>,
+    ) -> Result<Response<wire::ReportCrashResponse>, Status> {
+        unimplemented!("report_crash")
+    }
+
+    async fn send_crash(
+        &self,
+        _: Request<wire::SendCrashRequest>,
+    ) -> Result<Response<wire::SendCrashResponse>, Status> {
+        unimplemented!("send_crash")
+    }
+
     async fn offer_sign_in(
         &self,
         _: Request<wire::OfferSignInRequest>,

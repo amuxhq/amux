@@ -315,7 +315,6 @@ fun Shell(
             ReportHost(
                 report = report,
                 reportState = reportState,
-                signedIn = isSelectedSignedIn,
                 onAction = onAction,
             )
         }

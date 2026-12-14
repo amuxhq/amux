@@ -14,6 +14,9 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[macro_use(eprintln)]
+extern crate os;
+
 mod acp;
 pub mod catalogue;
 pub mod claude;

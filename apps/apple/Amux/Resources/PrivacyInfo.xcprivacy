@@ -5,7 +5,8 @@
   App Store Connect and with docs/guide/understand/what-amux-sends.md: the account (name, email, user
   id) serves the app itself; usage events, the random installation and host
   ids, purchase starts, error codes and the country amux.sh derives from a
-  shortened address serve analytics. Nothing is used for tracking.
+  shortened address serve analytics; crash reports, which a person agrees to,
+  serve fixing the app. Nothing is used for tracking.
 
   Required-reason APIs: UserDefaults keeps the Share Usage switch; the Rust
   core reads file metadata (stat, fstat, lstat) for files in the app's own
@@ -115,6 +116,19 @@
 			<key>NSPrivacyCollectedDataTypePurposes</key>
 			<array>
 				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCrashData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
 	</array>

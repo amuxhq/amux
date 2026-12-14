@@ -5,7 +5,7 @@ use ui_view::{ActivityView, FilePage, PairEnd, ResetRedeemed, ReviewPage};
 use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
-    ActOutcome, AddProgress, Bearer, ChatDelta, CommandOutcome, Directories, FleetDelta,
+    ActOutcome, AddProgress, Bearer, ChatDelta, CommandOutcome, CrashKept, Directories, FleetDelta,
     InviteProgress, MachineSettings, OnboardingState, PageFile, PageOutcome, PairProgress,
     PreviewProxy, ProfileView, ReportSent, ReviewOutcome, Roster, SendOutcome, SignInCodeView,
     SignInOfferOutcome, SignInOfferView, SshMachines, StartOutcome, WaitingAsk,
@@ -190,6 +190,7 @@ pub enum ActResult {
     Activity(ActivityView),
     ResetRedeemed(ResetRedeemed),
     ReportSent(ReportSent),
+    CrashKept(CrashKept),
     SendOutcome(SendOutcome),
     OptionalSendOutcome(Option<SendOutcome>),
     CommandOutcome(CommandOutcome),

@@ -7,6 +7,7 @@
 //! replays as its whole history does, and fetches a sent report.
 
 pub mod bundle;
+pub mod crash;
 pub mod fetch;
 pub mod record;
 pub mod replay;

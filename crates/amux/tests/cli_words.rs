@@ -86,6 +86,33 @@ async fn pairing_to_an_address_nobody_answers_does_not_blame_this_hosts_daemon()
     );
 }
 
+/// `amux status | head -1`: whatever reads the output stops before the end.
+/// The command still finishes and its exit code still answers, where a
+/// failed write used to abort it and leave a crash report.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_that_stops_early_does_not_crash_the_command() {
+    let desk = desk(Vec::new());
+    for (args, code) in [(&["status"][..], 3), (&["config", "path"], 0)] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = desk
+            .command(args)
+            .stdout(writer)
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+            .wait_with_output()
+            .await
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "amux {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
 /// On Windows, where the terminal client is not built, `amux` with no
 /// command and `amux attach` say so in a sentence and fail, with nothing
 /// started.

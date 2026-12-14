@@ -157,19 +157,13 @@ public enum ReportAction: Equatable, Sendable {
 public struct ReportScreen: View {
     @Environment(\.design) private var design
     private let model: ReportStore
-    /// Whether an account is signed in to send this to. A report is filed
-    /// under the person's own account, so with nobody signed in there is
-    /// nowhere for it to go, and the screen says so before Send rather than
-    /// after it.
-    private let signedIn: Bool
     private let actions: @MainActor (ReportAction) -> Void
 
     public init(
-        model: ReportStore, signedIn: Bool,
+        model: ReportStore,
         actions: @escaping @MainActor (ReportAction) -> Void
     ) {
         self.model = model
-        self.signedIn = signedIn
         self.actions = actions
     }
 
@@ -199,12 +193,6 @@ public struct ReportScreen: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                // First, above the picture: nobody should write three notes
-                // before learning there is nowhere to send them.
-                if !signedIn {
-                    Explain("Sign in to send reports. They go to your amux account.")
-                        .identified("report.signed-out")
-                }
                 frame.disabled(model.sealed != nil)
                 guidance("Drag a box around anything wrong. Each box takes a note.")
                 if !model.draft.marks.isEmpty {
@@ -272,7 +260,7 @@ public struct ReportScreen: View {
 
     private var sending: Bool { model.sending == .sending }
 
-    private var sendable: Bool { signedIn && !sending }
+    private var sendable: Bool { !sending }
 
     /// What the screen is, in one word, for anybody asking it from outside.
     private var state: String {

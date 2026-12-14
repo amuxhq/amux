@@ -323,84 +323,6 @@ public struct NativeProsePlacement: Equatable {
     }
 }
 
-/// How a table's columns share the room it has (docs/PROSE.md): a table
-/// whose words all fit on one line is as wide as they are; otherwise each
-/// column takes what it needs up to an even share, and the columns that
-/// need more share what the others leave. One whose longest words do not
-/// fit is wider than the room and scrolls.
-public enum TableLayout {
-    /// A cell's narrowest width, its longest word, and its widest, its
-    /// words on one line.
-    public static func extent(_ text: NSAttributedString) -> (least: CGFloat, most: CGFloat) {
-        guard text.length > 0 else { return (0, 0) }
-        let most = ceil(text.boundingRect(
-            with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).width)
-        let string = text.string as NSString
-        let joiner = unichar(0x2060)
-        var least: CGFloat = 0
-        var start = 0
-        func word(_ end: Int) {
-            guard end > start else { return }
-            let piece = text.attributedSubstring(from: NSRange(location: start, length: end - start))
-            least = max(least, ceil(piece.size().width))
-        }
-        for at in 0..<string.length {
-            let c = string.character(at: at)
-            // A line may break after a slash a code span leaves open.
-            if c == 0x2F, at + 1 < string.length, string.character(at: at + 1) != joiner,
-                string.character(at: at + 1) != 0x2F
-            {
-                word(at + 1)
-                start = at + 1
-                continue
-            }
-            let breaks = c == 0x20 || c == 0x0A || c == 0x2028 || c == 0x09
-            guard breaks else { continue }
-            // A space a code span holds together is part of its word.
-            let held = (at > 0 && string.character(at: at - 1) == joiner)
-                || (at + 1 < string.length && string.character(at: at + 1) == joiner)
-            if held && c == 0x20 { continue }
-            word(at)
-            start = at + 1
-        }
-        word(string.length)
-        return (min(least, most), most)
-    }
-
-    /// Each column's width: `least` and `most` are each column's widest
-    /// cell's, `room` the width there is and `gap` what parts columns.
-    public static func columns(least: [CGFloat], most: [CGFloat], room: CGFloat, gap: CGFloat) -> [CGFloat] {
-        let count = least.count
-        guard count > 0 else { return [] }
-        let gaps = gap * CGFloat(count - 1)
-        if most.reduce(0, +) + gaps <= room { return most }
-        // A word longer than a good part of the room breaks inside itself
-        // rather than pushing the table off the page.
-        // Shared evenly, so one long address cannot starve the column of
-        // words beside it.
-        let cap = max(48, min(room * 0.4, room / CGFloat(count)))
-        let least = least.map { min($0, cap) }
-        let narrowest = least.reduce(0, +) + gaps
-        if narrowest >= room { return least }
-        // Every column is as wide as one level, but never under its longest
-        // word nor over its words on one line: a narrow column takes all it
-        // needs, and the wide ones share what it leaves evenly.
-        let space = room - gaps
-        func width(at level: CGFloat) -> CGFloat {
-            zip(least, most).reduce(0) { $0 + min(max(level, $1.0), max($1.0, $1.1)) }
-        }
-        var low: CGFloat = 0
-        var high = max(most.max() ?? 0, space)
-        for _ in 0..<40 {
-            let mid = (low + high) / 2
-            if width(at: mid) > space { high = mid } else { low = mid }
-        }
-        // The search ends a hair under the level; don't floor that to a point less.
-        return zip(least, most).map { floor(min(max(low, $0.0), max($0.0, $0.1)) + 0.01) }
-    }
-}
-
 /// Shared AppKit/UIKit `NSAttributedString` builders for markdown prose and
 /// syntax-highlighted code blocks.
 public enum NativeText {
@@ -714,6 +636,7 @@ public enum NativeText {
                 column: markerColumn,
                 theme: theme,
                 trailing: isLast ? 0 : theme.gap,
+                from: out.length,
                 to: out)
 
         case .code, .quote, .table, .rule:
@@ -742,6 +665,7 @@ public enum NativeText {
         column: CGFloat?,
         theme: NativeProseTheme,
         trailing: CGFloat,
+        from listStart: Int,
         to out: NSMutableAttributedString
     ) {
         let markers = ProseText.markers(ordered: ordered, start: start, items: items)
@@ -772,26 +696,38 @@ public enum NativeText {
             return style
         }
 
+        /// Every line but the list's first starts after a break. What stands
+        /// before the list in `out` does not say which that is: an update in
+        /// place builds only what changed, so the same list may open `out`.
+        func startLine() {
+            if out.length > listStart { out.append(NSAttributedString(string: "\n")) }
+        }
+
         for (itemIndex, item) in items.enumerated() {
             let isLastItem = itemIndex == items.count - 1
             let itemInk = item.task == true ? theme.tertiaryInk : theme.ink
             var wroteMarker = false
+            func mark(_ paragraph: NSParagraphStyle, then gap: String) {
+                var attrs = markerAttrs
+                attrs[.paragraphStyle] = paragraph
+                out.append(NSAttributedString(string: "\t\(markers[itemIndex])\(gap)", attributes: attrs))
+                wroteMarker = true
+            }
             for (blockIndex, sub) in item.blocks.enumerated() {
                 let isLastSub = isLastItem && blockIndex == item.blocks.count - 1
                 switch sub {
                 case .paragraph(let runs), .heading(_, let runs):
-                    if out.length > 0 && (itemIndex > 0 || blockIndex > 0 || indent > 0) {
-                        out.append(NSAttributedString(string: "\n"))
-                    }
+                    startLine()
                     let paragraph = style(lastInList: isLastSub, marked: !wroteMarker)
-                    if !wroteMarker {
-                        var attrs = markerAttrs
-                        attrs[.paragraphStyle] = paragraph
-                        out.append(NSAttributedString(string: "\t\(markers[itemIndex])\t", attributes: attrs))
-                        wroteMarker = true
-                    }
+                    if !wroteMarker { mark(paragraph, then: "\t") }
                     out.append(inline(runs, font: theme.bodyFont, ink: itemInk, theme: theme, paragraphStyle: paragraph))
                 case .list(let subOrdered, let subStart, _, let subTight, let subItems):
+                    // An item that opens with a list has its marker on a line
+                    // of its own, above what it marks.
+                    if !wroteMarker {
+                        startLine()
+                        mark(style(lastInList: false, marked: true), then: "")
+                    }
                     appendList(
                         ordered: subOrdered,
                         start: subStart,
@@ -801,18 +737,15 @@ public enum NativeText {
                         column: nil,
                         theme: theme,
                         trailing: isLastSub ? trailing : between,
+                        from: listStart,
                         to: out)
                 case .code, .quote, .table, .rule:
                     break
                 }
             }
             if !wroteMarker {
-                if out.length > 0 && (itemIndex > 0 || indent > 0) {
-                    out.append(NSAttributedString(string: "\n"))
-                }
-                var attrs = markerAttrs
-                attrs[.paragraphStyle] = style(lastInList: isLastItem, marked: true)
-                out.append(NSAttributedString(string: "\t\(markers[itemIndex])", attributes: attrs))
+                startLine()
+                mark(style(lastInList: isLastItem, marked: true), then: "")
             }
         }
     }

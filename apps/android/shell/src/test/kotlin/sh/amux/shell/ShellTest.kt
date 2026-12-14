@@ -10,6 +10,7 @@ import sh.amux.wire.ByteKey
 import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -1428,7 +1429,7 @@ class ShellTest {
         composeRule.onNodeWithTag(TestTags.PAIR_NEEDS_ACCOUNT_SIGN_IN).performClick()
         assertTrue(ShellAction.SignIn in actions)
 
-        // Report overlay on the signed-out selected profile must show the signed-out notice and not send.
+        // Report overlay on the signed-out selected profile can still send.
         val capture = ReportCapture(
             frame = FrozenFrame(byteArrayOf(1, 2, 3), 400.0, 800.0, 2.0),
             dump = CompletableDeferred(Result.failure(RuntimeException("no dump"))),
@@ -1439,8 +1440,7 @@ class ShellTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(ReportTags.OVERLAY).assertIsDisplayed()
-        composeRule.onNodeWithTag(ReportTags.SIGNED_OUT).assertIsDisplayed()
-        composeRule.onNodeWithTag(ReportTags.SEND).assertIsNotEnabled()
+        composeRule.onNodeWithTag(ReportTags.SEND).assertIsEnabled()
     }
 
     private class FakeShellChatBridge : ChatBridge {

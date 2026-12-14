@@ -5471,6 +5471,80 @@ impl ::prost::Name for SubmitReportResponse {
         "type.googleapis.com/amux.v1.SubmitReportResponse".into()
     }
 }
+/// One crash of the calling app, the iPhone's or the Mac's.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReportCrashRequest {
+    /// MetricKit's crash diagnostic, as its `jsonRepresentation` writes it.
+    #[prost(bytes = "vec", tag = "1")]
+    pub diagnostic: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for ReportCrashRequest {
+    const NAME: &'static str = "ReportCrashRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReportCrashRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReportCrashRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReportCrashResponse {
+    /// Where the report was written, which `SendCrash` takes.
+    #[prost(string, tag = "1")]
+    pub report_path: ::prost::alloc::string::String,
+    /// Whether to ask the person to send it: it is not being sent already, and
+    /// it could be.
+    #[prost(bool, tag = "2")]
+    pub ask: bool,
+}
+impl ::prost::Name for ReportCrashResponse {
+    const NAME: &'static str = "ReportCrashResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReportCrashResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReportCrashResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SendCrashRequest {
+    /// The report, as `ReportCrash` answered it.
+    #[prost(string, tag = "1")]
+    pub report_path: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SendCrashRequest {
+    const NAME: &'static str = "SendCrashRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SendCrashRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SendCrashRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SendCrashResponse {
+    /// The account service's id for it, when it was sent.
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(int64, tag = "2")]
+    pub received_at_ms: i64,
+    /// Why it was not sent, when it was not.
+    #[prost(string, tag = "3")]
+    pub not_sent: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SendCrashResponse {
+    const NAME: &'static str = "SendCrashResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SendCrashResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SendCrashResponse".into()
+    }
+}
 /// Where a copy stands with its origin: the origin's revision the copy holds
 /// everything through, and the origin generation that revision was taken
 /// under. A revision belongs to a generation: after an unclean reboot the
@@ -17148,8 +17222,8 @@ pub mod profile_admin_service_client {
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "Dump"));
             self.inner.unary(req, path, codec).await
         }
-        /// Writes a person's report around a dump and sends it to the profile's
-        /// account service when the profile is signed in to one.
+        /// Writes a person's report around a dump and sends it to the account
+        /// service, under the profile's account when it is signed in to one.
         pub async fn submit_report(
             &mut self,
             request: impl tonic::IntoRequest<super::SubmitReportRequest>,
@@ -17172,6 +17246,58 @@ pub mod profile_admin_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "SubmitReport"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Takes what the system told the calling app of its own last crash, keeps
+        /// it as a report, and sends it when the installation sends reports by
+        /// itself.
+        pub async fn report_crash(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ReportCrashRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ReportCrashResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/ReportCrash",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "ReportCrash"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Sends a crash `ReportCrash` kept, the person having said yes.
+        pub async fn send_crash(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SendCrashRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SendCrashResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.ProfileAdminService/SendCrash",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.ProfileAdminService", "SendCrash"));
             self.inner.unary(req, path, codec).await
         }
         /// The person offers a paired peer this profile's account: the peer is
@@ -17388,13 +17514,31 @@ pub mod profile_admin_service_server {
             &self,
             request: tonic::Request<super::DumpRequest>,
         ) -> std::result::Result<tonic::Response<super::DumpResponse>, tonic::Status>;
-        /// Writes a person's report around a dump and sends it to the profile's
-        /// account service when the profile is signed in to one.
+        /// Writes a person's report around a dump and sends it to the account
+        /// service, under the profile's account when it is signed in to one.
         async fn submit_report(
             &self,
             request: tonic::Request<super::SubmitReportRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SubmitReportResponse>,
+            tonic::Status,
+        >;
+        /// Takes what the system told the calling app of its own last crash, keeps
+        /// it as a report, and sends it when the installation sends reports by
+        /// itself.
+        async fn report_crash(
+            &self,
+            request: tonic::Request<super::ReportCrashRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ReportCrashResponse>,
+            tonic::Status,
+        >;
+        /// Sends a crash `ReportCrash` kept, the person having said yes.
+        async fn send_crash(
+            &self,
+            request: tonic::Request<super::SendCrashRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SendCrashResponse>,
             tonic::Status,
         >;
         /// The person offers a paired peer this profile's account: the peer is
@@ -18147,6 +18291,98 @@ pub mod profile_admin_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SubmitReportSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/ReportCrash" => {
+                    #[allow(non_camel_case_types)]
+                    struct ReportCrashSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::ReportCrashRequest>
+                    for ReportCrashSvc<T> {
+                        type Response = super::ReportCrashResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ReportCrashRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::report_crash(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ReportCrashSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.ProfileAdminService/SendCrash" => {
+                    #[allow(non_camel_case_types)]
+                    struct SendCrashSvc<T: ProfileAdminService>(pub Arc<T>);
+                    impl<
+                        T: ProfileAdminService,
+                    > tonic::server::UnaryService<super::SendCrashRequest>
+                    for SendCrashSvc<T> {
+                        type Response = super::SendCrashResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SendCrashRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as ProfileAdminService>::send_crash(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SendCrashSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

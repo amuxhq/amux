@@ -213,10 +213,15 @@ impl EmbeddedRuntime {
             front_door: None,
             edge,
             analytics,
-            auto_reports: node::AutoReports::new({
-                let auto_reports = auto_reports.clone();
-                Arc::new(move || auto_reports.load(Ordering::SeqCst))
-            }),
+            reporting: node::Reporting::new(
+                {
+                    let auto_reports = auto_reports.clone();
+                    Arc::new(move || auto_reports.load(Ordering::SeqCst))
+                },
+                overrides
+                    .published
+                    .then(|| settings::DEFAULT_CLOUD_URL.to_owned()),
+            ),
         };
         let daemon = node::start(options, None).await?;
         Ok(EmbeddedRuntime {

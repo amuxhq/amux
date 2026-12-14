@@ -283,7 +283,7 @@ conversation from `FollowSession`, older pages from `FetchEntries` and
 `FetchBlob`. The two follows are the only calls that may go out on a link
 before its handshake finishes.
 
-A debug bundle is `ProfileAdminService.Dump(DumpRequest)`, answered with where it was written; it carries the records of the chats the asking client has on screen, and the daemon writes them into the one report beside its own records (see [debugging](DEBUGGING.md)). `SubmitReport(SubmitReportRequest)` writes a person's report around such a bundle and sends it to the profile's account. Both are served only on the profile's socket, never on an agent's.
+A debug bundle is `ProfileAdminService.Dump(DumpRequest)`, answered with where it was written; it carries the records of the chats the asking client has on screen, and the daemon writes them into the one report beside its own records (see [debugging](DEBUGGING.md)). `SubmitReport(SubmitReportRequest)` writes a person's report around such a bundle and sends it to the account service. `ReportCrash(ReportCrashRequest)` takes what the system told the Mac or iPhone app of its own last crash, keeps it as a report and says whether to ask about it, and `SendCrash(SendCrashRequest)` sends it on a yes. All four are served only on the profile's socket, never on an agent's.
 
 There are no unary list calls: a listing is `SubscribeInventory` read to
 `CaughtUp`. There is no status call: what an agent is working on is a field of

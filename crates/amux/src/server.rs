@@ -50,6 +50,10 @@ pub(crate) fn log_to(path: &Path) -> Result<()> {
         )
         .with_ansi(false)
         .with_writer(Mutex::new(file))
+        // Told of a failed write, it would say so on standard error, which
+        // is the same file, and std panics when that fails too: a full disk
+        // would end the process for the sake of its log.
+        .log_internal_errors(false)
         .init();
     Ok(())
 }
@@ -63,6 +67,8 @@ pub(crate) fn log_to_stderr() {
         )
         .with_ansi(false)
         .with_writer(std::io::stderr)
+        // As in [`log_to`].
+        .log_internal_errors(false)
         .init();
 }
 
@@ -166,7 +172,7 @@ pub fn run_daemon(
             front_door: Some(config.front_door()),
             edge: edge_options(config),
             analytics: telemetry(config),
-            auto_reports: auto_reports(config),
+            reporting: reporting(config),
             settings: settings(config),
         };
         let pipe = pipe
@@ -345,17 +351,21 @@ fn telemetry_to(
     }
 }
 
-/// Whether the dumps a check asks for are sent on: read again before every
-/// one, so `amux config set auto_reports` reaches a running daemon. A file
-/// that no longer reads sends nothing.
-fn auto_reports(config: &InstallationConfig) -> node::AutoReports {
+/// Whether the reports amux makes by itself are sent on: read again before
+/// every one, so `amux config set auto_reports` reaches a running daemon. A
+/// file that no longer reads sends nothing. As with usage counts, only a
+/// published build sends for a person with no account.
+fn reporting(config: &InstallationConfig) -> node::Reporting {
     let path = config
         .path
         .clone()
         .unwrap_or_else(InstallationConfig::default_path);
-    node::AutoReports::new(Arc::new(move || {
-        InstallationConfig::from_file(&path).is_ok_and(|config| config.auto_reports)
-    }))
+    node::Reporting::new(
+        Arc::new(move || {
+            InstallationConfig::from_file(&path).is_ok_and(|config| config.auto_reports)
+        }),
+        node::release::is_published().then(|| settings::DEFAULT_CLOUD_URL.to_owned()),
+    )
 }
 
 /// Where the everyday settings live: the config file, written in place

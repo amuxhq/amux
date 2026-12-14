@@ -42,10 +42,7 @@ private struct ReportLayer: View {
                 dismiss: { reports.dismiss() })
             .overlay {
                 if reports.open {
-                    ReportScreen(
-                        model: reports,
-                        signedIn: composition.accounts.selectedAccount?.signedIn == true
-                    ) { asked in
+                    ReportScreen(model: reports) { asked in
                         switch asked {
                         case .cancel: reports.dismiss()
                         case .send: composition.sendReport()
@@ -62,17 +59,12 @@ extension Composition {
     }
 
     func sendReport() {
-        // Filed under the account on screen, and only one that is signed in:
-        // an account listed with Sign In beside it has no session to send
-        // with, and amux.sh would refuse it after the person had pressed Send.
-        let account = accounts.selectedAccount.flatMap { $0.signedIn ? $0.id : nil }
-        // The profile on screen is the account's, and its runtime writes the
-        // report beside the dump it took and sends it.
+        // The profile on screen writes the report beside the dump it took and
+        // sends it, under its account when it is signed in to one.
         let profile = runtime.profile
         Task {
             await reports.send(
-                with: profile, as: account, build: AppFiles.build,
-                gitSHA: AppFiles.gitSHA)
+                with: profile, build: AppFiles.build, gitSHA: AppFiles.gitSHA)
         }
     }
 }

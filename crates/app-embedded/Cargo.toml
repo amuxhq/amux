@@ -14,6 +14,7 @@ app-runtime = { workspace = true }
 client = { workspace = true }
 node = { workspace = true }
 os = { workspace = true }
+settings = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tonic = { workspace = true }
@@ -26,7 +27,6 @@ futures-util = { workspace = true }
 ui-state = { workspace = true }
 patience = { workspace = true }
 provider-fakes = { workspace = true }
-settings = { workspace = true }
 tempfile = { workspace = true }
 net-harness = { workspace = true }
 tracing = { workspace = true }

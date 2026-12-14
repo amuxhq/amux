@@ -343,6 +343,12 @@ shot *ARGS:
 repro WHAT *ARGS:
     repro=$(scripts/built //crates/replay-support:repro) && cd "{{invocation_directory()}}" && "{{justfile_directory()}}/{{bounded}}" 900 "$repro" "$@"
 
+# Print a crash report (its id, its prefix in the reports bucket or its
+# folder) by function and line, with the symbols its release published
+# (docs/DEBUGGING.md).
+crash WHAT *ARGS:
+    crash=$(scripts/built //crates/replay-support:crash) && cd "{{invocation_directory()}}" && "{{justfile_directory()}}/{{bounded}}" 900 "$crash" "$@"
+
 # Interactive, so only the build and a capture are bounded; `just storybook
 # capture --out DIR` draws every story to text and PNG (docs/TERMINAL.md).
 # Step through the terminal client's named screens, rebuilding on save.

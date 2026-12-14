@@ -36,6 +36,7 @@ import json
 import os
 import plistlib
 import re
+import shlex
 import subprocess
 import sys
 
@@ -73,6 +74,8 @@ SCOPE_AUDIT = Path("apps/apple/Tools/ios-scope-audit.py")
 # is "Apple Distribution: <person> (<Team ID>)".
 DISTRIBUTION = "Apple Distribution"
 RELEASE_DIRECTORY = Path("target/ios/release")
+# The symbols' file on the tag's GitHub release, which `just crash` fetches.
+SYMBOLS = "Amux-ios.dSYM.zip"
 # The app's own tag namespace. Plain vX.Y.Z tags in this repository belong to
 # the command-line release, which versions separately; and the build number
 # rides in the name so `git tag` alone is the ledger of every number issued.
@@ -422,7 +425,7 @@ def write_numbers(version: str, build: int) -> None:
     SPEC.write_text(spec)
 
 
-def build_app(version: str, build_number: int) -> Path:
+def build_app(version: str, build_number: int) -> tuple[Path, Path]:
     """The shipping app, built by Buck2 for a phone with these numbers.
 
     Passed as configuration rather than read from the tree for a rehearsal's
@@ -551,6 +554,38 @@ def commit_and_tag(version: str, build: int, message: str) -> None:
     print(f"tagged {tag_name(version, build)}", flush=True)
 
 
+def pack_symbols(symbols: Path, package: Path) -> Path:
+    """The app's and its extension's dSYMs, zipped beside the .ipa."""
+    packed = package.parent / SYMBOLS
+    subprocess.run(["ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent",
+                    str(symbols), str(packed)], check=True, timeout=600)
+    return packed
+
+
+def keep_symbols(version: str, build: int, packed: Path) -> None:
+    """Publish the symbols on the release's tag, for `just crash`.
+
+    The .ipa takes a copy to Apple, which reads back only the crashes Apple
+    collects. One a person sends to amux names addresses alone, and is worth
+    nothing without this build's symbols. A pre-release, and never the
+    latest: the page's newest release stays amux itself.
+
+    The build is out by now, so a failure here is said and not raised."""
+    tag = tag_name(version, build)
+    command = ["gh", "release", "create", tag, str(packed), "--verify-tag",
+               "--prerelease", "--latest=false",
+               "--title", f"Amux for iPhone {version} ({build})",
+               "--notes", "The symbols that read this build's crash reports. "
+                          "The app itself is on TestFlight and the App Store."]
+    try:
+        subprocess.run(command, check=True, timeout=1200)
+        print(f"published the symbols on {tag}", flush=True)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as failed:
+        print(f"the symbols are not published ({failed}); this build's crashes "
+              f"cannot be read until they are:\n  {shlex.join(command)}",
+              file=sys.stderr)
+
+
 def publish(version: str, build: int) -> None:
     """Send the commit and the tag where everything else can read them.
 
@@ -654,6 +689,7 @@ def main() -> int:
         app, symbols = build_app(version, build)
         step = "sign"
         exported = sign(app, symbols, version, build, facts)
+        packed = pack_symbols(symbols, exported)
         written = exported.parent / "ReleaseNotes.txt"
         written.write_text(message + "\n")
         print(f"signed {exported}")
@@ -681,6 +717,7 @@ def main() -> int:
         commit_and_tag(version, build, message)
         if not arguments.no_push:
             publish(version, build)
+            keep_symbols(version, build, packed)
     if arguments.rehearse:
         # The claim is measured, not asserted: a rehearsal builds, signs and
         # audits, any of which could leave a tracked file changed, and a promise nobody checked is how that goes unnoticed.

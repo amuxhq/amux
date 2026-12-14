@@ -377,10 +377,11 @@ pub struct InstallationConfig {
     /// Whether a published build sends product analytics to amux.sh. The
     /// `DO_NOT_TRACK` environment variable turns it off as well.
     pub telemetry: bool,
-    /// Whether the reports amux writes when one of its checks breaks are
-    /// sent to the account the profile is signed in to. A report holds the
-    /// records of what amux's parts concluded and amux's own masked logs,
-    /// never what anybody wrote; still, only a person turns this on.
+    /// Whether crashes, and the reports amux writes when one of its checks
+    /// breaks, are sent on their own, signed in or not. A report holds the
+    /// records of what amux's parts concluded and amux's own masked logs, a
+    /// crash only where amux stopped: never what anybody wrote; still, only
+    /// a person turns this on.
     pub auto_reports: bool,
     pub ui: UiSettings,
     pub keybinds: Keybinds,

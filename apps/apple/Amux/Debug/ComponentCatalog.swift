@@ -2469,7 +2469,6 @@ extension ComponentCatalog {
                     ]),
                 open: true)
         },
-        page("signed-out", signedIn: false) { ReportStore(capture: CatalogFixtures.frozenFleet, open: true) },
         page("sending") {
             ReportStore(
                 capture: CatalogFixtures.frozenFleet, draft: ReportDraft(note: "The list jumps when a row finishes."),
@@ -2488,12 +2487,12 @@ extension ComponentCatalog {
     ]
 
     private static func page(
-        _ id: String, signedIn: Bool = true, store: @escaping @MainActor () -> ReportStore
+        _ id: String, store: @escaping @MainActor () -> ReportStore
     ) -> ComponentExample {
         ComponentExample(
             id: "report.\(id)", family: .report, canvas: CGSize(width: 390, height: 844)
         ) {
-            ReportScreen(model: store(), signedIn: signedIn) { _ in }
+            ReportScreen(model: store()) { _ in }
         }
     }
 }

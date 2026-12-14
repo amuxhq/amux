@@ -482,6 +482,14 @@ public final class Profile: @unchecked Sendable {
             await ticketed { $0.submitReport(dumpPath: upload.path, header: upload.header, frame: upload.frame) })
     }
 
+    public func reportCrash(_ diagnostic: Data) async -> Result<CrashKept, RuntimeFailure> {
+        Bridge.expectCrashKept(await ticketed { $0.reportCrash(diagnostic: diagnostic) })
+    }
+
+    public func sendCrash(_ reportPath: String) async -> Result<ReportSent, RuntimeFailure> {
+        Bridge.expectReportSent(await ticketed { $0.sendCrash(reportPath: reportPath) })
+    }
+
     // MARK: - Usage
 
     /// The provider accounts as they stand now; nil once the profile closed.
@@ -880,6 +888,14 @@ public enum Bridge {
         }
     }
 
+    static func expectCrashKept(_ result: ActResult) -> Result<CrashKept, RuntimeFailure> {
+        switch result {
+        case .crashKept(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
     static func expectSendOutcome(_ result: ActResult) -> Result<SendOutcome, RuntimeFailure> {
         switch result {
         case .sendOutcome(let value): .success(value)
@@ -986,3 +1002,4 @@ public enum Bridge {
 }
 
 extension Profile: ReportSubmitting {}
+extension Profile: CrashReporting {}

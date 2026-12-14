@@ -130,8 +130,7 @@ pub struct AppUpdate {
     pub app: String,
 }
 
-/// Where a person's report went: written on the device, and sent to their
-/// account when the profile is signed in to one.
+/// Where a report went: written on the device, and sent when it could be.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ReportSent {
     /// The report's directory on the device.
@@ -141,6 +140,15 @@ pub struct ReportSent {
     pub received_at_ms: i64,
     /// Why it was not sent, in words to show; empty when it was.
     pub not_sent: String,
+}
+
+/// A crash of the app, kept on the device as a report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct CrashKept {
+    pub report_path: String,
+    /// Whether to ask the person to send it. Not when it is being sent
+    /// already, nor when it could not be.
+    pub ask: bool,
 }
 
 impl StartConfig {

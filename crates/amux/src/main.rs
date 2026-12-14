@@ -8,12 +8,17 @@
 //! one, the far host of an SSH pairing, a service unit, a browser's host
 //! manifest — so it changes only with all of its callers.
 
+// First: its macros stand in for std's in every module after it.
+#[macro_use]
+mod out;
+
 mod browser;
 mod browser_host;
 mod config;
 mod connect;
 mod mac_app;
 mod pairing;
+mod panics;
 mod profiles;
 mod relaunch;
 mod relay;
@@ -417,6 +422,7 @@ enum Internal {
 }
 
 fn main() -> ExitCode {
+    panics::record();
     // First, before anything can start a child: the supervisor, daemon and
     // agents this process starts must not inherit its standard handles, or
     // a caller reading this process's output to its end waits on them.
@@ -438,10 +444,16 @@ fn main() -> ExitCode {
     match command {
         Command::Internal {
             command: Internal::Agent { dir },
-        } => ExitCode::from(agent::main(dir).clamp(0, 255) as u8),
+        } => {
+            panics::directory(&dir);
+            ExitCode::from(agent::main(dir).clamp(0, 255) as u8)
+        }
         Command::Internal {
             command: Internal::Terminal { dir },
-        } => ExitCode::from(terminal::main(dir).clamp(0, 255) as u8),
+        } => {
+            panics::directory(&dir);
+            ExitCode::from(terminal::main(dir).clamp(0, 255) as u8)
+        }
         Command::Internal {
             command:
                 Internal::Catalogue {

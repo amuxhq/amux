@@ -4245,7 +4245,7 @@ fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
     };
     let stepped = Claude::step(&mut state, Event::Fact(launch.fact()));
     assert_eq!(stepped.broken, None);
-    assert_eq!(stepped.step.report, None, "history is nobody's news");
+    crate::nobodys_news(&stepped.step);
     let shown: Vec<(&str, i64, u64)> = stepped
         .step
         .items

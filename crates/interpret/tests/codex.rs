@@ -4951,7 +4951,7 @@ fn a_continued_chat_opens_with_its_whole_history() {
     assert_eq!(turns[0].answer, ["a1"]);
     assert_eq!(turns[2].opened_by, ["u4"]);
     for stepped in &all {
-        assert_eq!(stepped.step.report, None, "history is nobody's news");
+        crate::nobodys_news(&stepped.step);
         assert!(
             stepped.step.agents.is_empty(),
             "its subagents ran elsewhere"

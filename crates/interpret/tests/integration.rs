@@ -8,3 +8,20 @@ mod codex;
 mod coverage;
 mod record;
 mod turns;
+
+/// A step that draws a chat's history tells nobody of it: no turn report,
+/// which a parent, the analytics and the trial offer go by; no notice, which
+/// the person's devices are notified of; no tokens or time counted as spent;
+/// and nothing asked of the person.
+#[track_caller]
+fn nobodys_news(step: &wire::Step) {
+    assert_eq!(step.report, None);
+    if let Some(snapshot) = &step.snapshot {
+        assert_eq!(snapshot.notice, None);
+        let phase = snapshot.status.as_ref().unwrap().phase;
+        assert_ne!(phase, wire::Phase::NeedsYou as i32);
+    }
+    if let Some(usage) = &step.usage {
+        assert_eq!((&usage.spent[..], usage.work_ms), (&[][..], 0));
+    }
+}

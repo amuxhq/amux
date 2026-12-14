@@ -3120,7 +3120,7 @@ fn a_continued_chat_opens_with_its_whole_history() {
     ));
     for stepped in &steps {
         assert_eq!(stepped.broken, None);
-        assert_eq!(stepped.step.report, None, "history is nobody's news");
+        crate::nobodys_news(&stepped.step);
     }
     let rows = rows(&steps);
     let shown: Vec<(&str, u64)> = rows

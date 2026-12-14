@@ -209,10 +209,11 @@ final class TerminalWalk: XCTestCase {
         XCTAssertFalse(chat.model.terminal?.text.contains("second-42") == true)
 
         model.place.select(.review)
-        try await settle()
+        try await until("the review again, its comment with the keyboard to go on at its end") {
+            scroll.window === stage.window
+                && (stage.window.firstResponder as? NSTextView)?.selectedRange() == NSRange(location: 10, length: 0)
+        }
         reviewIsAsItWasLeft("behind a terminal")
-        let writing = try XCTUnwrap(stage.window.firstResponder as? NSTextView, "the comment has the keyboard")
-        XCTAssertEqual(writing.selectedRange(), NSRange(location: 10, length: 0), "to go on at its end")
         try await stage.keep("mac-tabs-review-again")
 
         // Another chat, its tools shut, and back.
@@ -221,7 +222,7 @@ final class TerminalWalk: XCTestCase {
         XCTAssertNotEqual(other, agent)
         XCTAssertFalse(model.place.showsTools)
         model.place.agent = agent
-        try await settle()
+        try await until("the review behind another chat") { scroll.window === stage.window }
         XCTAssertTrue(model.chat === chat)
         XCTAssertEqual(model.place.tab, .review)
         reviewIsAsItWasLeft("behind another chat")

@@ -479,6 +479,8 @@ fn agent(agent: Agent) -> Agent {
         experimental: Default::default(),
         parent_incarnation: agent.parent_incarnation,
         started_by: agent.started_by,
+        unseen_turn: agent.unseen_turn,
+        unseen_failed: agent.unseen_failed,
     }
 }
 

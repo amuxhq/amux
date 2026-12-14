@@ -55,6 +55,7 @@ enum Cards {
                 members: members,
                 descendants: 0,
                 backgroundJobs: 0,
+                unseen: false, done: false,
                 closeHeld: false,
                 filing: filing,
                 topLevel: true,
@@ -63,8 +64,8 @@ enum Cards {
     }
 
     /// The runtime's sections for family heads: a family the person pinned
-    /// or closed sits in that section, any other in the section of its
-    /// loudest member, in the order given. The fleet's counts are the rows'
+    /// or closed sits in that section, any other by whether a member needs
+    /// the person, then by whether the head is at work, in the order given. The fleet's counts are the rows'
     /// unless given, as they are where a family's head speaks for somebody.
     static func view(
         _ rows: [FleetRow], needYou: Int? = nil, working: Int? = nil
@@ -75,6 +76,7 @@ enum Cards {
             case (.pinned, _): .pinned
             case (.closed, _): .closed
             case (_, .needsYou): .needsYou
+            case (_, .working), (_, .starting): .working
             default: .live
             }
             sections[kind, default: section(kind)].families += 1
@@ -84,7 +86,7 @@ enum Cards {
             UInt32(rows.filter { wanted.contains($0.card.attention) }.count)
         }
         return FleetView(
-            sections: [SectionKind.pinned, .needsYou, .live, .closed].compactMap { sections[$0] },
+            sections: [SectionKind.pinned, .needsYou, .live, .working, .closed].compactMap { sections[$0] },
             needYou: needYou.map(UInt32.init) ?? counted([.needsYou]),
             working: working.map(UInt32.init) ?? counted([.working, .starting]))
     }

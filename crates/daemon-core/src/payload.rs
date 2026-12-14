@@ -117,6 +117,12 @@ pub enum ClientRequest {
         agent: AgentId,
         filing: crate::Filing,
     },
+    /// The person has seen the agent's finished turns up to `turn`;
+    /// answered with nothing.
+    MarkSeen {
+        agent: AgentId,
+        turn: u64,
+    },
     /// Kills the agent's process at once, as the stop deadline does.
     KillAgent {
         agent: AgentId,

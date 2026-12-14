@@ -4,9 +4,9 @@
 › + New Agent
 
 
-  ▾ Live 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
+  ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    ○ desk-work  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                now
+      desk-work  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk
                                  ╭─ Devices ────────────────────────────────╮
                                  │                                          │
                                  │   laptop   this device                   │

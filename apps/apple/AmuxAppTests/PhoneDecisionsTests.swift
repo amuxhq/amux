@@ -599,6 +599,7 @@ final class PhoneDecisionsTests: XCTestCase {
             members: 1,
             descendants: 0,
             backgroundJobs: 2,
+            unseen: false, done: false,
             closeHeld: false,
             filing: .open,
             topLevel: true,

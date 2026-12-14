@@ -36,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.customActions
@@ -78,6 +77,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.draw.alpha
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
@@ -108,7 +109,6 @@ import sh.amux.words.native
 import sh.amux.words.ChatWords
 import sh.amux.words.FleetWords
 import sh.amux.words.PlaceNames
-import sh.amux.words.age
 import sh.amux.words.closed
 import sh.amux.words.deletable
 import sh.amux.words.elaboration
@@ -272,13 +272,6 @@ fun AgentsHome(
                         null
                     },
                 ) {
-                    if (state.scope == HomeScope.Fleet && state.atWork > 0 && !state.filtering) {
-                        WorkingToggle(
-                            count = state.atWork,
-                            shown = state.showsWorking,
-                            onToggle = { onAction(HomeAction.ShowWorking(!state.showsWorking)) },
-                        )
-                    }
                     // While the search is open its field carries the way
                     // out, so the bar offers no second cross beside it.
                     if (showSearchControl && !searchVisible) {
@@ -618,6 +611,8 @@ private fun FleetListContent(
         Instant.ofEpochMilli(state.orderedAtMs)
     }
 
+    val working = if (state.scope == HomeScope.Fleet) state.atWork else emptyList()
+
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -744,6 +739,30 @@ private fun FleetListContent(
                 )
             }
 
+            if (working.isNotEmpty()) {
+                item(key = "working-heading") {
+                    WorkingHeading(
+                        count = working.size,
+                        modifier = Modifier
+                            .padding(start = Space.margin, end = Space.margin, top = Space.s)
+                            .testTag(TestTags.HOME_WORKING),
+                    )
+                }
+                // Keyed as they are while stopped, so a row keeps its place's
+                // state when its agent starts or stops.
+                items(
+                    items = working,
+                    key = { row -> "live-${row.card.agent.host}-${row.card.agent.agent}" },
+                ) { row ->
+                    WorkingRow(
+                        row = row,
+                        onOpen = { onOpenRow(row) },
+                        onOpenMenu = { onOpenRowMenu(row) },
+                        onMenuAction = { action -> onRowMenuAction(row, action) },
+                    )
+                }
+            }
+
             if (state.filtering && closedSection != null && closedSection.families > 0u) {
                 // Found by the search, under the rest, as a chat app finds
                 // archived chats.
@@ -779,7 +798,132 @@ private fun FleetListContent(
     }
 }
 
+/** The heading over the agents at work, "Working 3", drawn as Settled's row is. */
+@Composable
+private fun WorkingHeading(count: Int, modifier: Modifier = Modifier) {
+    val colors = AmuxTheme.colors
+    val spoken = stringResource(R.string.home_working_spoken, count)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                heading()
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        // In the column the rows' tiles stand in.
+        Icon(
+            icon = AmuxIcon.Working,
+            contentDescription = null,
+            tint = colors.inkMuted,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = stringResource(R.string.home_section_working),
+            style = AmuxTheme.typography.body,
+            color = colors.inkMuted,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = count.toString(),
+            style = AmuxTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
+            color = colors.inkMuted,
+        )
+    }
+}
+
+/**
+ * An agent at work: its tile and its name, quieter than any agent that
+ * stopped, the heading over it saying the rest.
+ */
+@Composable
+private fun WorkingRow(
+    row: FleetRow,
+    onOpen: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onMenuAction: (RowMenuAction) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(TestTags.homeRow(row.id.agent))
+            .opensAgent(row, spokenRow(row, words = null), onOpen, onOpenMenu, onMenuAction)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = Space.margin),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Box(Modifier.alpha(0.5f)) { RepositoryTile(row) }
+        Text(
+            text = row.name,
+            style = AmuxTheme.typography.body,
+            color = AmuxTheme.colors.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * What a row says to somebody who cannot see it, in the order it says it:
+ * who, whether it stopped with something new, what and where.
+ */
+@Composable
+private fun spokenRow(row: FleetRow, words: String?): String {
+    val pinned = stringResource(R.string.home_row_spoken_pinned)
+    val member = stringResource(R.string.home_row_spoken_member_needs_you)
+    val new = stringResource(R.string.home_row_spoken_new)
+    return remember(row, words) {
+        buildList {
+            add(row.name)
+            if (row.pinned) add(pinned)
+            if (row.card.unseen) add(new)
+            row.card.state.spoken(PlaceNames.host(row.hostName))?.let(::add)
+            if (row.memberAsks) add(member)
+            words?.takeIf { it.isNotEmpty() }?.let(::add)
+            add(row.card.placeAndDevice)
+        }.joinToString(", ")
+    }
+}
+
+/**
+ * Opens the agent on a tap and its menu on a long press, TalkBack offered
+ * the same actions on the row itself.
+ */
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.opensAgent(
+    row: FleetRow,
+    spoken: String,
+    onOpen: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onMenuAction: (RowMenuAction) -> Unit,
+): Modifier {
+    val actions = remember(row) { rowMenuActions(row) }
+    val custom = actions.map { action ->
+        CustomAccessibilityAction(rowMenuLabel(action)) {
+            onMenuAction(action)
+            true
+        }
+    }
+    // An agent of a kind this build has no chat for is listed and not
+    // offered to open; it still answers to a long press.
+    return this
+        .combinedClickable(
+            onClick = if (row.readable) onOpen else ({}),
+            onLongClick = onOpenMenu,
+            onLongClickLabel = stringResource(R.string.action_more),
+            role = if (row.readable) Role.Button else null,
+        )
+        .semantics {
+            contentDescription = spoken
+            customActions = custom
+        }
+}
+
 @Composable
 private fun AgentListRow(
     row: FleetRow,
@@ -798,46 +942,10 @@ private fun AgentListRow(
 
     // The card's three lines, as every client words them.
     val face = remember(row, now) { FleetCardFace.of(row, now) }
-    val age = row.age(at = now)
     val words = face.words
     val wordsAnnotated = remember(row, words, typography) {
         words?.let { styledSecondLine(row = row, text = it.text, monoSpan = typography.mono.toSpanStyle()) }
     }
-
-    // What the row says to somebody who cannot see it, in the order it says
-    // it: who, what, where, how long, and what it needs.
-    val spokenPinned = stringResource(R.string.home_row_spoken_pinned)
-    val spokenMember = stringResource(R.string.home_row_spoken_member_needs_you)
-    val spokenAgo = stringResource(R.string.home_row_spoken_ago, age)
-    val spoken = remember(row, rowState, face, spokenAgo) {
-        buildList {
-            add(row.name)
-            if (row.pinned) add(spokenPinned)
-            rowState.spoken(PlaceNames.host(row.hostName))?.let(::add)
-            if (row.memberAsks) add(spokenMember)
-            words?.text?.takeIf { it.isNotEmpty() }?.let(::add)
-            add(row.card.placeAndDevice)
-            add(spokenAgo)
-        }.joinToString(", ")
-    }
-    val menuActions = remember(row) { rowMenuActions(row) }
-    val menuLabels = menuActions.map { rowMenuLabel(it) }
-    val customActions = menuActions.zip(menuLabels) { action, label ->
-        CustomAccessibilityAction(label) {
-            onMenuAction(action)
-            true
-        }
-    }
-    val moreLabel = stringResource(R.string.action_more)
-
-    // An agent of a kind this build has no chat for is listed and not
-    // offered to open; it still answers to a long press.
-    val rowClickableModifier = Modifier.combinedClickable(
-        onClick = if (row.readable) onOpen else ({}),
-        onLongClick = onOpenMenu,
-        onLongClickLabel = moreLabel,
-        role = if (row.readable) Role.Button else null,
-    )
 
     Column(
         modifier = Modifier
@@ -847,16 +955,12 @@ private fun AgentListRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(rowClickableModifier)
-                .semantics {
-                    contentDescription = spoken
-                    this.customActions = customActions
-                }
+                .opensAgent(row, spokenRow(row, words?.text), onOpen, onOpenMenu, onMenuAction)
                 .heightIn(min = AgentRowMinHeight)
                 .padding(horizontal = Space.margin, vertical = Space.m),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            // Where it works, with its status or else its age.
+            // Where it works, with its status's mark.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -887,18 +991,16 @@ private fun AgentListRow(
                         )
                     }
                 }
-                val status = face.status
-                val mark = status?.mark
-                if (status != null && mark != null) {
-                    // A state that needs something is drawn, not said, as on
-                    // the Mac: the icon names it, the colour says how urgent,
-                    // and the third line says the rest.
+                face.status?.let { status ->
+                    // Drawn, not said, as on the Mac: the icon names it, the
+                    // colour says how urgent, and the third line says the
+                    // rest.
                     val tone = toneColor(status.tone)
                     Box(
                         modifier = Modifier
                             .size(22.dp)
                             .then(
-                                if (mark == FleetCardFace.Mark.NeedsYou) {
+                                if (status.mark == FleetCardFace.Mark.NeedsYou) {
                                     Modifier.background(tone.copy(alpha = 0.14f), CircleShape)
                                 } else {
                                     Modifier
@@ -907,32 +1009,18 @@ private fun AgentListRow(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            icon = statusIcon(mark),
+                            icon = statusIcon(status.mark),
                             contentDescription = status.word,
                             tint = tone,
                             modifier = Modifier.size(14.dp),
                         )
                     }
-                } else if (status != null) {
-                    Text(
-                        text = status.text(now),
-                        style = typography.caption.copy(fontFeatureSettings = "tnum"),
-                        color = toneColor(status.tone),
-                        maxLines = 1,
-                    )
-                } else {
-                    Text(
-                        text = age,
-                        style = typography.caption,
-                        color = colors.inkFaint,
-                        maxLines = 1,
-                    )
                 }
             }
             Text(
                 text = face.name,
                 style = typography.identifier,
-                color = if (face.dimmed) colors.inkMuted else colors.ink,
+                color = if (face.dimmed) colors.ink.copy(alpha = 0.75f) else colors.ink,
                 maxLines = if (isLargeText) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -965,13 +1053,14 @@ private fun AgentListRow(
     }
 }
 
-/** A tone of the card's words in this app's colours; work going on is the normal state, in plain words. */
+/** A tone of the card's words in this app's colours; work going on is the normal state, and quiet. */
 @Composable
 private fun toneColor(tone: FleetCardFace.Tone): Color {
     val colors = AmuxTheme.colors
     return when (tone) {
         FleetCardFace.Tone.You -> colors.accent
-        FleetCardFace.Tone.Working -> colors.inkMuted
+        FleetCardFace.Tone.Working -> colors.inkFaint
+        FleetCardFace.Tone.Done -> colors.ink
         FleetCardFace.Tone.Failure -> colors.removed
         FleetCardFace.Tone.Caution -> colors.accent
         FleetCardFace.Tone.Quiet -> colors.inkMuted
@@ -981,6 +1070,8 @@ private fun toneColor(tone: FleetCardFace.Tone): Color {
 
 private fun statusIcon(mark: FleetCardFace.Mark): AmuxIcon = when (mark) {
     FleetCardFace.Mark.NeedsYou -> AmuxIcon.NeedsYou
+    FleetCardFace.Mark.Working -> AmuxIcon.Working
+    FleetCardFace.Mark.Done -> AmuxIcon.Done
     FleetCardFace.Mark.Failed -> AmuxIcon.Failed
     FleetCardFace.Mark.Offline -> AmuxIcon.Offline
 }
@@ -1036,45 +1127,6 @@ internal fun RepositoryTile(repository: Repository?, size: Dp = 16.dp, otherwise
                 modifier = Modifier.size(size * 0.6f),
             )
         }
-    }
-}
-
-/**
- * Shows or hides the agents at work: "Working 3", the rows' own word and
- * their count rather than a glyph to learn, filled while they are listed. A
- * filter glyph with a badge was tried beside it: the badge read as something
- * to attend to, when work going on is the normal state, and a filter says
- * the list narrows, when this brings rows back.
- */
-@Composable
-private fun WorkingToggle(count: Int, shown: Boolean, onToggle: () -> Unit) {
-    val colors = AmuxTheme.colors
-    val said = if (shown) {
-        stringResource(R.string.home_working_hide)
-    } else {
-        stringResource(R.string.home_working_show, count)
-    }
-    Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(role = Role.Button, onClick = onToggle)
-            .semantics {
-                contentDescription = said
-                selected = shown
-            }
-            .testTag(TestTags.HOME_WORKING),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.home_working_chip, count),
-            style = AmuxTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
-            color = if (shown) colors.ground else colors.ink,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(if (shown) colors.inkMuted else colors.sunken)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        )
     }
 }
 

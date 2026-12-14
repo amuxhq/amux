@@ -528,7 +528,7 @@ fn a_settled_child_is_not_counted_in_its_family() {
     let all = |_: &wire::Agent| true;
     let view = fleet_view(&fleet, b"a", &no_sessions(), &all);
     // Only the head is listed: its subagents are its own business.
-    assert_eq!(home(&view), vec![(SectionKind::Live, "parent".into())]);
+    assert_eq!(home(&view), vec![(SectionKind::Working, "parent".into())]);
     let parent = &view.sections[0].rows[0].card;
     assert_eq!(parent.members, 2);
     // A search does not find it through its family either.
@@ -663,7 +663,8 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
             (NeedsYou, "asker".into()),
             (Live, "gone".into()),
             (Live, "quiet".into()),
-            (Live, "busy".into()),
+            // At work, after the rest: not news until it stops.
+            (Working, "busy".into()),
             (Closed, "done".into()),
         ]
     );
@@ -672,7 +673,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
             .iter()
             .map(|section| section.families)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3, 1]
+        vec![1, 2, 2, 1, 1]
     );
     // Only the settled start folded.
     assert_eq!(
@@ -680,7 +681,7 @@ fn the_fleet_places_families_by_filing_then_by_their_loudest_member_newest_first
             .iter()
             .map(|section| section.folded_by_default)
             .collect::<Vec<_>>(),
-        vec![false, false, false, true]
+        vec![false, false, false, false, true]
     );
     // The counts are of agents, folded or not: the child and the asker
     // need the person, and one agent works.
@@ -5247,4 +5248,54 @@ fn the_current_model_is_never_older() {
             ("claude-opus-4-7", false, true),
         ]
     );
+}
+
+/// A row reads bright only while its agent rests with a turn the person has
+/// not seen, and done only when nothing it left running will start it again.
+#[test]
+fn a_row_is_unseen_at_rest_and_done_with_nothing_left_running() {
+    let mut fleet = FleetState::new();
+    let finished = |id: &str, phase: Phase| {
+        let mut agent = fleet_entry("a", id, phase, None, 100);
+        agent.unseen_turn = 1;
+        agent
+    };
+    let mut jobs = finished("jobs", Phase::Idle);
+    jobs.status_mut().background_jobs = 1;
+    let mut broke = finished("broke", Phase::Idle);
+    broke.unseen_failed = true;
+    let mut failed = finished("failed", Phase::Idle);
+    failed.lifecycle = wire::Lifecycle::Exited as i32;
+    failed.exit = Some(wire::IncarnationEnd {
+        cause: wire::ExitCause::ProviderExited as i32,
+        ..Default::default()
+    });
+    let mut settled = finished("settled", Phase::Idle);
+    settled.lifecycle = wire::Lifecycle::Exited as i32;
+    settled.filing = wire::Filing::Closed as i32;
+    for msg in [
+        listed(finished("done", Phase::Idle)),
+        listed(jobs),
+        listed(broke),
+        listed(finished("lead", Phase::Idle)),
+        fleet_row("a", "helper", Phase::Working, Some("lead"), 50),
+        listed(finished("busy", Phase::Working)),
+        listed(failed),
+        listed(settled),
+        fleet_row("a", "read", Phase::Idle, None, 100),
+    ] {
+        fleet.update(msg);
+    }
+    let reads = |id: &str| {
+        let card = fleet_card(&fleet, b"a", id.as_bytes()).unwrap();
+        (card.unseen, card.done)
+    };
+    assert_eq!(reads("done"), (true, true));
+    assert_eq!(reads("jobs"), (true, false), "its job will start it again");
+    assert_eq!(reads("lead"), (true, false), "its subagent will report");
+    assert_eq!(reads("busy"), (false, false), "no news until it stops");
+    assert_eq!(reads("broke"), (true, false), "its turn failed");
+    assert_eq!(reads("failed"), (true, false), "a failure is not done");
+    assert_eq!(reads("settled"), (false, false), "put away");
+    assert_eq!(reads("read"), (false, false));
 }

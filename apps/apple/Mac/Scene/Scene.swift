@@ -74,8 +74,6 @@ private final class Photographer {
             model.setup?.later()
             try await Task.sleep(for: .milliseconds(100))
         }
-        // The list leaves agents at work out until they are asked for.
-        model.place.working = true
 
         let host = NSHostingController(rootView: AppWindow(model: model))
         host.sizingOptions = []

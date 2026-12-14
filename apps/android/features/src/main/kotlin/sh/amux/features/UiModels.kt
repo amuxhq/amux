@@ -12,8 +12,6 @@ import sh.amux.appvalues.RelayLink
 import sh.amux.uiview.PairEnd
 import sh.amux.uiview.SectionKind
 import sh.amux.wire.Platform
-import sh.amux.words.atWork
-import sh.amux.words.hiddenAtWork
 
 /** Which agents [AgentsHome] displays: the live fleet or the settled archive page. */
 enum class HomeScope {
@@ -75,8 +73,6 @@ data class AgentsHomeState(
     val signingIn: Boolean = false,
     val scope: HomeScope = HomeScope.Fleet,
     val networkSight: NetworkSight = NetworkSight.Looking,
-    /** Whether the agents at work are listed; they are not news until they stop. */
-    val showsWorking: Boolean = false,
 ) {
     val signedIn: Boolean
         get() = accounts.any { it.signedIn }
@@ -93,13 +89,16 @@ data class AgentsHomeState(
     val offersNewAgent: Boolean
         get() = scope == HomeScope.Fleet && machines.isNotEmpty()
 
-    /** The heads at work the list can leave out, counted for the bar. */
-    val atWork: Int
-        get() = liveSections.sumOf { section -> section.rows.count { it.atWork } }
+    /**
+     * The agents at work, which are not news until they stop: last, a line
+     * each. A search lists what it finds in full, whatever each is doing.
+     */
+    val atWork: List<FleetRow>
+        get() = if (filtering) emptyList() else sections.firstOrNull { it.kind == SectionKind.WORKING }?.rows.orEmpty()
 
-    /** The live rows as listed: the heads at work left out, unless shown or searched for. */
+    /** The rest of the live rows, in order, with those at work among them while a search lists them. */
     val listedLive: List<FleetRow>
-        get() = liveSections.flatMap { it.rows }.filter { !it.hiddenAtWork(showsWorking, filtering, null) }
+        get() = liveSections.filter { filtering || it.kind != SectionKind.WORKING }.flatMap { it.rows }
 }
 
 /**
@@ -145,7 +144,6 @@ sealed interface HomeAction {
 
     /** Forget statuses put away whose cards are gone, so they come back if their conditions do. */
     data class Forget(val keys: Set<String>) : HomeAction
-    data class ShowWorking(val shown: Boolean) : HomeAction
     data object OpenHosts : HomeAction
     data object Refresh : HomeAction
     data object Back : HomeAction

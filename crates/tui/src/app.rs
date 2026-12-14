@@ -503,6 +503,11 @@ pub struct App {
     /// When the person last pressed, clicked, scrolled or pasted, which an
     /// update waits on: see [`App::restart_at`].
     last_input: Instant,
+    /// The terminal window has the person's keys, as far as it says: one
+    /// that never reports its focus counts as having them.
+    focused: bool,
+    /// The chat last said to be in front of the person.
+    front: Option<AgentKey>,
     /// A daemon version found not to be this client's update: running, but
     /// from a binary other than the one this client started from. Looked
     /// at again only once the daemon runs another.
@@ -608,6 +613,8 @@ impl App {
             desk: None,
             usage: None,
             last_input: Instant::now(),
+            focused: true,
+            front: None,
             not_an_update: None,
             events,
             receiver,
@@ -1264,7 +1271,28 @@ impl App {
         }
     }
 
+    /// Says which chat the person has in front of them, when it changed:
+    /// what its agent finishes there is seen. None while another window has
+    /// the keys, so a chat left open in a background tab sees nothing, nor
+    /// while settings, help or a review page covers it.
+    pub fn show_front(&mut self) {
+        let covered = self.desk_open() || self.help;
+        let front = self
+            .chat
+            .as_ref()
+            .filter(|chat| self.focused && !covered && !chat.view.review_page_open)
+            .map(|chat| chat.agent.clone());
+        if front != self.front {
+            self.front.clone_from(&front);
+            self.fleet.set_front(front);
+        }
+    }
+
     pub fn input(&mut self, event: Event) -> Flow {
+        if let Event::FocusGained | Event::FocusLost = event {
+            self.focused = event == Event::FocusGained;
+            return Flow::Continue;
+        }
         self.last_input = Instant::now();
         // A report has every key, click and paste until it is saved or
         // left: the frame under it is a picture of a moment that is over.

@@ -230,14 +230,6 @@ object Stories {
             AgentsHome(state = StoryFleet.busy(subagents = true), onAction = {})
         },
         Story(
-            id = "fleet.working-shown",
-            area = "Fleet",
-            title = "Busy fleet, agents at work listed",
-            description = "The busy fleet with the agents at work listed, the bar's Working control on.",
-        ) {
-            AgentsHome(state = StoryFleet.busy().copy(showsWorking = true), onAction = {})
-        },
-        Story(
             id = "fleet.signed-out",
             area = "Fleet",
             title = "Busy fleet (signed out)",

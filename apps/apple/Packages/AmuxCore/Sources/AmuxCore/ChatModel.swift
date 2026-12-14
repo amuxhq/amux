@@ -108,6 +108,9 @@ public protocol ChatSource: AnyObject, Sendable {
     /// Follows the workspace's terminals until let go.
     func followTerminals()
     func unfollowTerminals()
+    /// A terminal is about to be opened; keys typed from now on are held
+    /// for it.
+    func expectTerminal()
     /// Opens terminal `id`, or with none the one used last, or a new one
     /// when there is none or `new` asks, drawn `cols` by `rows`.
     func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) async -> TerminalOutcome?
@@ -180,6 +183,7 @@ extension ChatSource {
     /// A source whose host offers no terminals.
     public func followTerminals() {}
     public func unfollowTerminals() {}
+    public func expectTerminal() {}
     public func openTerminal(
         _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool
     ) async -> TerminalOutcome? { nil }
@@ -1398,6 +1402,7 @@ public final class ChatModel: TerminalSurface {
     ) -> Int {
         terminalWanted = new ? .new : id.map(Wanted.one) ?? .any
         terminalOpenings += 1
+        source.expectTerminal()
         let opening = terminalOpenings
         terminalProblem = nil
         terminal?.leave()

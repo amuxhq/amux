@@ -669,6 +669,17 @@ impl Chat {
         }
     }
 
+    /// A terminal is about to be opened: keys typed from now on are held for
+    /// it, any still held for another are let go, and one on its way is
+    /// overtaken, so that it cannot take them as it arrives. An app shows the
+    /// terminal's last screen and gives it the keyboard as it asks, while
+    /// [`Self::open_terminal`] may wait behind its other work.
+    pub fn expect_terminal(&self) {
+        let mut open = self.terminal.lock().unwrap();
+        open.asked += 1;
+        open.early = Some(Vec::new());
+    }
+
     /// Opens a terminal on the chat at the view's size: `id`, or with none
     /// the one used last, or a new one when there is none or `new` asks.
     /// The terminal open before is left at once, not closed. One asked for
@@ -689,7 +700,8 @@ impl Chat {
             open.asked += 1;
             open.size = size;
             open.dark = dark;
-            open.early = Some(Vec::new());
+            // With what was typed since `expect_terminal`.
+            open.early.get_or_insert_default();
             open.closed = false;
             let before = open.session.take();
             (open.asked, before.map(|session| session.id().to_owned()))

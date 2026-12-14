@@ -116,8 +116,10 @@ impl World {
             if what(self) {
                 return;
             }
+            // The last look may itself have made it so: a call is held as it
+            // is picked up.
             assert!(
-                self.place.step(),
+                self.place.step() || what(self),
                 "everything came to rest, and what was waited for is not so"
             );
         }

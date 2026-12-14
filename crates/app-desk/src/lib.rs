@@ -12,7 +12,7 @@ use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::settings::Switch;
-use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
+use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use screen::{DeskChanges, DeskFrame, DeskPart};
 
 /// The desktop app's core.
@@ -33,6 +33,8 @@ pub struct DeskConfig {
 pub struct Place {
     chat: Option<ChatId>,
     pages: BTreeSet<Page>,
+    /// The chats whose review stands beside them.
+    reviews: BTreeSet<ChatId>,
     not_made: Option<NotMade>,
 }
 
@@ -49,6 +51,8 @@ pub enum DeskIntent {
     Act(Act),
     OpenChat(ChatId),
     CloseChat,
+    /// Shuts the chat's review. Opening it is the review's own.
+    CloseReview(ChatId),
     OpenPage(Page),
     ClosePage(Page),
 }
@@ -81,6 +85,12 @@ impl Shape for Desk {
             DeskIntent::Act(act) => body.act(act, cx),
             DeskIntent::OpenChat(chat) => place.open(body, chat),
             DeskIntent::CloseChat => place.chat = None,
+            DeskIntent::CloseReview(chat) => {
+                if let Some(chat) = body.chats.get_mut(&chat) {
+                    chat.review.close();
+                }
+                place.reviews.remove(&chat);
+            }
             DeskIntent::OpenPage(page) => {
                 if page == Page::NewAgent {
                     place.not_made = None;
@@ -115,7 +125,11 @@ impl Shape for Desk {
             }
             // The terminal comes up beside it once the window has tabs.
             News::OpenChat(chat) | News::OpenTerminal(chat, _) => place.open(body, chat),
+            News::OpenReview(chat) => {
+                place.reviews.insert(chat);
+            }
             News::Deleted(chat) => {
+                place.reviews.remove(&chat);
                 if place.chat.as_ref() == Some(&chat) {
                     place.chat = None;
                 }
@@ -146,10 +160,21 @@ impl Shape for Desk {
                 && place.pages.iter().all(|page| *page == Page::Fleet),
             ..Interest::default()
         };
+        let tools = |chat| {
+            let review = place.reviews.contains(chat).then_some(Tool::Review);
+            review.into_iter().collect()
+        };
         let open = place.chat.iter();
+        let open = open.map(|chat| {
+            let interest = Interest {
+                tools: tools(chat),
+                ..interest.clone()
+            };
+            (chat.clone(), interest)
+        });
         Wanted {
             pages: place.pages.clone(),
-            chats: open.map(|chat| (chat.clone(), interest.clone())).collect(),
+            chats: open.collect(),
         }
     }
 

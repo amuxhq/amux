@@ -84,7 +84,7 @@ impl Desk {
         Self::open_at(w, studio, here, agent)
     }
 
-    fn open_at(mut w: World, studio: Machine, here: Machine, agent: AgentKey) -> Self {
+    pub fn open_at(mut w: World, studio: Machine, here: Machine, agent: AgentKey) -> Self {
         let app = w.attach::<DeskCore>(here);
         let chat = here.chat(&agent);
         let mut desk = Desk {

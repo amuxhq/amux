@@ -478,6 +478,46 @@ async fn setup_counts_recent_chats_and_brings_in_the_ten_newest_once() {
     daemon.shutdown().await.unwrap();
 }
 
+/// An agent nobody is signed in to is left out of setup: none of its chats
+/// come in, though Codex's and Claude's are there to list all the same, and
+/// no row is left saying so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signed_out_agents_chats_stay_out_of_setup() {
+    // Claude and Codex answer from one script, "mine" from its own.
+    for (out, left) in [
+        ("own.json", vec!["m-one".to_owned()]),
+        ("mine.json", vec!["x-cli".to_owned(), claude_id("c-one")]),
+    ] {
+        let install = Install::new();
+        let (work, _) = repository(&install);
+        claude_log(&home(&install), "c-one", &work, "cli", 1, 3 * HOUR);
+        let codex = vec![past_chat("x-cli", &work, HOUR)];
+        let mine = vec![past_chat("m-one", &work, 2 * HOUR)];
+        let launch = chats_from(&install, codex, mine);
+        let path = install.path(out);
+        let mut script: Script =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        script.signed_out = true;
+        std::fs::write(&path, serde_json::to_string(&script).unwrap()).unwrap();
+
+        let daemon = install.start("boot-1", launch).await;
+        let runtime = runtime(&daemon, &install);
+        let door = daemon.front_door();
+        keep(&door, &runtime, &work).await;
+        let rows = brought_in(&runtime, left.len()).await;
+        let mut sessions = Vec::new();
+        for row in &rows {
+            let spec = spec_of(&install, id_in(row), 1).await;
+            sessions.push(spec.fork.unwrap().session);
+            slept(&runtime, id_in(row)).await;
+        }
+        assert_eq!(sessions, left, "{out}");
+        assert_eq!(brought_in(&runtime, 1).await.len(), left.len(), "{out}");
+        drop(runtime);
+        daemon.shutdown().await.unwrap();
+    }
+}
+
 /// An agent that lists only the folder it is asked of says nothing of a
 /// repository amux never heard of, until the person adds it themselves.
 #[tokio::test(flavor = "multi_thread")]

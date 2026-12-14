@@ -153,7 +153,8 @@ fn section_words(section: SectionKind) -> &'static str {
     match section {
         SectionKind::Pinned => "Pinned",
         SectionKind::NeedsYou => "Needs you",
-        SectionKind::Live => "Live",
+        SectionKind::Live => "Idle",
+        SectionKind::Working => "Working",
         SectionKind::Closed => "Settled",
     }
 }
@@ -338,15 +339,20 @@ enum Item {
     Gap,
     /// A blank line, always.
     Space,
-    Agent(Box<FleetRow>),
+    /// An agent's row; `flat` on one line, as one at work is, which is not
+    /// news until it stops.
+    Agent {
+        row: Box<FleetRow>,
+        flat: bool,
+    },
     Note(&'static str),
 }
 
 /// Which agent it is and where it works, as faint words after its name:
 /// "Claude · ~/src/amux · laptop", the host only when not this machine.
 /// Short of room, the folder gives way first, cut from the left down to
-/// its last name, then the host, then the agent; the name and the age
-/// beside them always stay.
+/// its last name, then the host, then the agent; the name beside them
+/// always stays.
 fn where_it_runs(who: &str, folder: &str, elsewhere: Option<&str>, room: usize) -> String {
     // Either slash separates: the folder may be on a host of the other
     // kind, and it is cut at the separators it was written with.
@@ -700,6 +706,8 @@ impl Home {
             }));
             return items;
         }
+        // A filter shows what it found in full, whatever each is doing.
+        let flat = self.needle().is_none();
         for section in view.sections {
             // Two blank lines between sections, one under a heading.
             items.push(Item::Gap);
@@ -714,12 +722,10 @@ impl Home {
                 continue;
             }
             items.push(Item::Gap);
-            items.extend(
-                section
-                    .rows
-                    .into_iter()
-                    .map(|row| Item::Agent(Box::new(row))),
-            );
+            items.extend(section.rows.into_iter().map(|row| Item::Agent {
+                row: Box::new(row),
+                flat: flat && section.kind == SectionKind::Working,
+            }));
         }
         items
     }
@@ -751,7 +757,7 @@ impl Home {
                 Item::New => Some(Target::New),
                 Item::Finish(_) => Some(Target::Finish),
                 Item::Card(at) => Some(Target::Card(*at)),
-                Item::Agent(row) => Some(Target::Agent(row.card.agent.clone())),
+                Item::Agent { row, .. } => Some(Target::Agent(row.card.agent.clone())),
                 Item::Heading(section, ..) => Some(Target::Section(*section)),
                 _ => None,
             })
@@ -2048,7 +2054,7 @@ impl Home {
                     push(&mut line, *words, theme.muted(), width);
                     laid.push(Laid::plain(line));
                 }
-                Item::Agent(row) => {
+                Item::Agent { row, flat } => {
                     let chosen = selected == Target::Agent(row.card.agent.clone());
                     let renaming = match &self.overlay {
                         Some(Overlay::Rename { agent, editor }) if *agent == row.card.agent => {
@@ -2059,16 +2065,13 @@ impl Home {
                     if let Some(editor) = renaming {
                         rename_line = Some((laid.len(), NAME_COL + editor.cursor_chars()));
                     }
-                    laid.extend(agent_lines(
-                        row,
-                        chosen,
-                        renaming,
-                        now_ms,
-                        width,
-                        theme,
-                        &self.place,
-                    ));
-                    if roomy {
+                    let mut lines =
+                        agent_lines(row, chosen, renaming, now_ms, width, theme, &self.place);
+                    if *flat {
+                        lines.truncate(1);
+                    }
+                    laid.extend(lines);
+                    if roomy && !flat {
                         blank(&mut laid);
                     }
                 }
@@ -2079,14 +2082,14 @@ impl Home {
                 Item::Finish(_) => selected == Target::Finish,
                 Item::Card(at) => selected == Target::Card(*at),
                 Item::Heading(section, ..) => selected == Target::Section(*section),
-                Item::Agent(row) => selected == Target::Agent(row.card.agent.clone()),
+                Item::Agent { row, .. } => selected == Target::Agent(row.card.agent.clone()),
                 _ => false,
             };
             if is_selected {
                 highlight = (start, laid.len());
                 in_view = highlight;
             }
-            if matches!(item, Item::Agent(_)) && section_open {
+            if matches!(item, Item::Agent { .. }) && section_open {
                 in_view.1 = laid.len();
             }
             if let Item::Heading(section, ..) = item {
@@ -2749,29 +2752,26 @@ fn tint(line: Line<'static>, chosen: bool, width: usize, theme: Theme) -> Line<'
     out
 }
 
-/// An agent's mark: empty when nothing is happening, full while it works,
-/// and full in the attention ink when it or one of its subagents needs
-/// you. A live agent on a host out of reach is only as it
-/// last said, so its mark is as faint as an ended one's. Every other state
-/// is said in words on the second line, so there are only three marks to
-/// learn.
+/// An agent's mark, for the few states worth one: it needs you, it failed,
+/// it is done and you have not looked, or it is at work. An agent at rest has
+/// none, nor has one with something still running in the background, which
+/// will go on by itself. A live agent on a host out of reach is only as it
+/// last said, so its mark is as faint as its words.
 fn mark(row: &FleetRow, theme: Theme) -> (&'static str, Style) {
     match row.card.state {
-        RowState::HostAway | RowState::HostOffline => ("○", theme.faint()),
         RowState::NeedsYou => ("●", theme.attention()),
-        RowState::Working => ("●", theme.text()),
-        RowState::Starting | RowState::Idle => ("○", theme.muted()),
-        RowState::Exited(_) | RowState::Settled | RowState::Unsupported => ("○", theme.faint()),
+        RowState::Exited(ExitCause::Failed(_)) => ("●", theme.error()),
+        RowState::Working | RowState::Starting => ("⋯", theme.muted()),
+        _ if row.card.done => ("✓", theme.bright()),
+        RowState::HostAway | RowState::HostOffline => ("○", theme.faint()),
+        _ => (" ", theme.faint()),
     }
 }
 
-/// Whether a row's name reads quieter: its agent ended, or is only as it
-/// last said because its host is out of reach.
-fn quiet(state: &RowState) -> bool {
-    matches!(
-        state,
-        RowState::Exited(_) | RowState::Settled | RowState::HostAway | RowState::HostOffline
-    )
+/// Whether a row's name reads quieter: all but one that needs you, or that
+/// finished something you have not seen.
+fn quiet(row: &FleetRow) -> bool {
+    row.card.state != RowState::NeedsYou && !row.card.unseen
 }
 
 /// What an ask asks, in a line: the command, the file, the question.
@@ -2889,13 +2889,12 @@ fn second_words(
 }
 
 /// An agent's lines. The first: its mark, its name, and faint what runs it
-/// and where (see `where_it_runs`), with how long it has been in its state
-/// at the right or, on the highlighted row, `[x]`. The second says what its
-/// state calls for in the agent's own words (see `ui_view::SecondLine`),
+/// and where (see `where_it_runs`), with `[x]` at the right of the
+/// highlighted row. The second says what its state calls for in the agent's own words (see `ui_view::SecondLine`),
 /// a subagent's question standing in for its own when one waits on the
-/// person; never its state again in words. Ink follows importance: the
-/// name and an ask read brightest, the second line grey, where and when
-/// faint.
+/// person; never its state again in words. Ink follows importance: an ask
+/// and the name of an agent with news read brightest, every other name and
+/// the second line grey, and where it runs faint.
 fn agent_lines(
     row: &FleetRow,
     chosen: bool,
@@ -2916,16 +2915,12 @@ fn agent_lines(
     let (glyph, glyph_style) = mark(row, theme);
     first.spans.push(Span::styled(glyph, glyph_style));
     pad_to(&mut first, NAME_COL);
-    // The right edge: the age, or on the highlighted row its `[x]`.
+    // The right edge: on the highlighted row its `[x]`.
     // A settled provider subagent is not deleted on its own, so it offers
     // no `[x]`.
     let closable = !(card.native && card.filing == wire::Filing::Closed);
-    let right = if chosen && closable {
-        CLOSE.to_owned()
-    } else {
-        text::age(now_ms, card.phase_since_ms)
-    };
-    let right_at = end.saturating_sub(text::str_width(&right));
+    let right = if chosen && closable { CLOSE } else { "" };
+    let right_at = end.saturating_sub(text::str_width(right));
     let elsewhere = (card.agent.host != place.local_host && !card.host.is_empty())
         .then_some(card.host.as_str());
     let room = right_at.saturating_sub(NAME_COL + 2);
@@ -2937,10 +2932,9 @@ fn agent_lines(
         )),
         None => {
             let name = text::ellipsize(&card.name, room.max(1));
-            first.spans.push(Span::styled(
-                name,
-                name_style(chosen, quiet(&card.state), theme),
-            ));
+            first
+                .spans
+                .push(Span::styled(name, name_style(chosen, quiet(row), theme)));
         }
     }
     let used = text::line_width(&first) + 2;
@@ -2964,8 +2958,6 @@ fn agent_lines(
     if chosen && closable {
         first.spans.push(Span::styled(right, theme.text()));
         spots.push((Some((right_at, end)), Hit::Close(card.agent.clone())));
-    } else {
-        first.spans.push(Span::styled(right, theme.faint()));
     }
 
     let first = Laid {

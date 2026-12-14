@@ -489,6 +489,8 @@ fn agent(agent: Agent) -> Agent {
         review: agent.review,
         parent_incarnation: agent.parent_incarnation,
         started_by: agent.started_by,
+        unseen_turn: agent.unseen_turn,
+        unseen_failed: agent.unseen_failed,
     }
 }
 

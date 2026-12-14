@@ -101,6 +101,9 @@ interface ChatSource {
     fun followTerminals() {}
     fun unfollowTerminals() {}
 
+    /** A terminal is about to be opened; keys typed from now on are held for it. */
+    fun expectTerminal() {}
+
     /** Opens terminal [id], or with none the one used last, or a new one when there is none or [new] asks. */
     suspend fun openTerminal(id: String?, new: Boolean, cols: Int, rows: Int, dark: Boolean): TerminalOutcome =
         TerminalOutcome.Failed(NO_TERMINALS)
@@ -363,6 +366,10 @@ class Chat internal constructor(
 
     override fun unfollowTerminals() {
         withOpen(Unit) { it.unfollowTerminals() }
+    }
+
+    override fun expectTerminal() {
+        withOpen(Unit) { it.expectTerminal() }
     }
 
     override suspend fun openTerminal(

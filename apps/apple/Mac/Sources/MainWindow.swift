@@ -339,3 +339,25 @@ private struct WindowFit: NSViewRepresentable {
 
     func updateNSView(_ view: Fitting, context: Context) {}
 }
+
+/// Hands over the window it is put in.
+struct WindowReader: NSViewRepresentable {
+    let read: @MainActor (NSWindow) -> Void
+
+    final class Reading: NSView {
+        var read: (@MainActor (NSWindow) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { read?(window) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Reading {
+        let view = Reading()
+        view.read = read
+        return view
+    }
+
+    func updateNSView(_ view: Reading, context: Context) {}
+}

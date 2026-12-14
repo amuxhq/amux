@@ -46,6 +46,7 @@ struct AmuxMacApp: App {
                 // in this window's fields: the Mac must not rewrite them.
                 .autocorrectionDisabled()
                 .onAppear { model.shown() }
+                .background(WindowReader { model.window = $0 })
         }
         .defaultLaunchBehavior(model.openedForAsk ? .suppressed : .automatic)
         // The app draws its own title row: the system's title and its band
@@ -219,7 +220,7 @@ private struct AppCommands: Commands {
         let selected = model.place.agent.flatMap { fleet.row($0) != nil ? $0 : model.head(of: $0) }
         let order = SidebarOrder(
             fleet: FleetContent(sections: fleet.sections), place: model.place,
-            searching: !fleet.filter.words.isEmpty, selected: selected)
+            searching: !fleet.filter.words.isEmpty, offered: model.offer != nil, selected: selected)
         guard let next = order.step(by) else { return }
         model.place.surface = .agents
         model.place.agent = next.agent

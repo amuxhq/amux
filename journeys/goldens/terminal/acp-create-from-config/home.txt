@@ -4,9 +4,9 @@
   + New Agent
 
 
-  ▾ Live 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
+  ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  › ○ helper  Helper · /tmp/journey/aj-xxxxxxxx/net/desk/work                                          [x]
+  ›   helper  Helper · /tmp/journey/aj-xxxxxxxx/net/desk/work                                          [x]
       Hello from Helper.
 
 

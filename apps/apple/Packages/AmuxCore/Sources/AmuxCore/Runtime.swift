@@ -330,6 +330,12 @@ public final class Profile: @unchecked Sendable {
         call(()) { $0.setForeground(foreground: foreground) }
     }
 
+    /// The chat the person has in front of them, or none: what its agent
+    /// finishes there is seen, on every device.
+    public func setFront(_ agent: AgentKey?) {
+        call(()) { $0.setFront(agent: agent) }
+    }
+
     public func dialling(_ hosts: [[UInt8]]) {
         call(()) { $0.dialling(hosts: hosts) }
     }

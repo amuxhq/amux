@@ -25,21 +25,26 @@ agents like any other device's.
 ## Home
 
 Home is your fleet. `+ New Agent` sits at the top, and the agents are below it
-in four sections:
+in up to five sections:
 
 - **Pinned**: agents you pinned, kept at the top.
 - **Needs you**: agents waiting on you, to approve a command, answer a
   question or decide on a plan.
-- **Live**: agents starting, working, or idle and ready for the next prompt,
-  and agents that have stopped but you haven't settled yet.
+- **Idle**: agents ready for the next prompt, and agents that have stopped
+  but you haven't settled yet.
+- **Working**: agents at work, a line each.
 - **Settled**: agents you're done with. This section starts folded.
 
 Each row shows the agent's name, which agent it is (Claude or Codex), its
 repository and, when it isn't this device, its device. The line under the
 name is the agent's own words: the question it's asking, the last step
 it took (a command by what Claude says it's for, when it says), why it
-failed, or otherwise the last thing it said. A filled `●` means it's
-working, and a blue `●` means it needs you. Agents are ordered by when they
+failed, or otherwise the last thing it said. A blue `●` means
+it needs you, and a `✓` that it finished and you haven't looked yet. Both
+have their names in bold, as does an agent that finished but left something
+running, such as a dev server. Open its chat, on any of your devices, and its
+row goes quiet everywhere. `⋯` means it's working and a red `●` that it
+failed. Agents are ordered by when they
 last changed state, so a row doesn't jump around while its agent works.
 
 Subagents aren't listed on home; open the agent that started them to see

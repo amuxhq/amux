@@ -597,21 +597,6 @@ pub(crate) fn bytes(size: u64) -> String {
     }
 }
 
-/// "3m ago", "2h ago", "just now": the fleet's last-activity column.
-/// A fleet cell's age: "now" under a minute, then minutes, hours, days.
-pub(crate) fn age(now_ms: i64, then_ms: i64) -> String {
-    if then_ms <= 0 {
-        return String::new();
-    }
-    let secs = (now_ms - then_ms).max(0) / 1_000;
-    match secs {
-        0..60 => "now".into(),
-        60..3_600 => format!("{}m", secs / 60),
-        3_600..86_400 => format!("{}h", secs / 3_600),
-        _ => format!("{}d", secs / 86_400),
-    }
-}
-
 /// A count with its thousands set apart: 1,240.
 pub fn thousands(n: usize) -> String {
     let digits = n.to_string();

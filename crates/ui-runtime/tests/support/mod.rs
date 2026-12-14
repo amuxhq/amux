@@ -57,6 +57,7 @@ pub enum Call {
     Resume(wire::ResumeAgentRequest, Reply<Agent>),
     GetBlob(wire::GetBlobRequest, Reply<wire::GetBlobResponse>),
     Close(wire::SetFilingRequest, Reply<Agent>),
+    MarkSeen(wire::MarkSeenRequest, Reply<()>),
     Dump(DumpRequest, Reply<DumpResponse>),
     ReviewOpen(OpenReviewRequest, Reply<ReviewSummary>),
     ReviewFiles(GetReviewFilesRequest, Reply<GetReviewFilesResponse>),
@@ -78,6 +79,7 @@ impl std::fmt::Debug for Call {
             Call::Resume(request, _) => write!(f, "Resume({request:?})"),
             Call::GetBlob(request, _) => write!(f, "GetBlob({request:?})"),
             Call::Close(request, _) => write!(f, "Settle({request:?})"),
+            Call::MarkSeen(request, _) => write!(f, "MarkSeen({request:?})"),
             Call::Dump(request, _) => write!(f, "Dump({request:?})"),
             Call::ReviewOpen(request, _) => write!(f, "ReviewOpen({request:?})"),
             Call::ReviewFiles(request, _) => write!(f, "ReviewFiles({request:?})"),
@@ -339,6 +341,15 @@ impl AgentService for FakeRuntime {
         Ok(Response::new(wire::SetFilingResponse {
             agent: Some(agent),
         }))
+    }
+
+    async fn mark_seen(
+        &self,
+        request: Request<wire::MarkSeenRequest>,
+    ) -> Result<Response<wire::MarkSeenResponse>, Status> {
+        let request = request.into_inner();
+        self.call(|reply| Call::MarkSeen(request, reply)).await?;
+        Ok(Response::new(wire::MarkSeenResponse {}))
     }
 
     async fn resume_agent(
@@ -684,6 +695,13 @@ impl Calls {
         match self.next().await {
             Call::Close(request, reply) => (request, reply),
             other => panic!("expected Stop, got {other:?}"),
+        }
+    }
+
+    pub async fn mark_seen(&mut self) -> (wire::MarkSeenRequest, Reply<()>) {
+        match self.next().await {
+            Call::MarkSeen(request, reply) => (request, reply),
+            other => panic!("expected MarkSeen, got {other:?}"),
         }
     }
 

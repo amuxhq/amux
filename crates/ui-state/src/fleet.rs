@@ -175,6 +175,9 @@ pub enum FleetMsg {
     },
     /// The person cancelled a held close, or it went.
     DropClose(AgentKey),
+    /// The chat the person has in front of them: on screen, in the window
+    /// or app they are using. None while they look at anything else.
+    Front(Option<AgentKey>),
     /// This client is starting the agent: its row as it was asked for,
     /// listed until the inventory lists it.
     StandIn(Box<Agent>),
@@ -246,6 +249,14 @@ pub struct FleetState {
     /// what is listed. Each says whether its host made the agent: until
     /// then a relisting that does not name it keeps it.
     stand_ins: BTreeMap<AgentKey, bool>,
+    /// The chat the person has in front of them.
+    front: Option<AgentKey>,
+    /// The newest finished turn the person has seen here of each agent
+    /// whose host still lists it unseen: the row reads seen at once, and
+    /// stays so while the host is out of reach.
+    seen: BTreeMap<AgentKey, u64>,
+    /// Of those, the ones for the driver to tell the agent's host.
+    untold_seen: BTreeSet<AgentKey>,
 }
 
 impl FleetState {
@@ -325,6 +336,39 @@ impl FleetState {
     /// no longer held, and the driver sends it again.
     pub fn take_released_closes(&mut self) -> Vec<AgentKey> {
         std::mem::take(&mut self.released_closes)
+    }
+
+    /// Whether the agent finished a turn the person has not seen, here or
+    /// anywhere else.
+    pub fn unseen(&self, agent: &Agent) -> bool {
+        let seen = self.seen.get(&agent_key(agent)).copied().unwrap_or(0);
+        agent.unseen_turn > seen
+    }
+
+    /// The turns seen here since this was last asked, and those whose host
+    /// is back without having heard: for the driver to tell each agent's
+    /// host. One told twice changes nothing.
+    pub fn take_untold_seen(&mut self) -> Vec<(AgentKey, u64)> {
+        std::mem::take(&mut self.untold_seen)
+            .into_iter()
+            .filter_map(|agent| {
+                let turn = *self.seen.get(&agent)?;
+                Some((agent, turn))
+            })
+            .collect()
+    }
+
+    /// Takes what the agent in front of the person finished as seen.
+    fn see(&mut self, changed: &mut BTreeSet<AgentKey>) {
+        let Some(at) = self.front.clone() else {
+            return;
+        };
+        let Some(agent) = self.agents.get(&at).filter(|agent| self.unseen(agent)) else {
+            return;
+        };
+        self.seen.insert(at.clone(), agent.unseen_turn);
+        self.untold_seen.insert(at.clone());
+        changed.insert(at);
     }
 
     /// The agent's parent, when the fleet holds it.
@@ -431,6 +475,7 @@ impl FleetState {
                     changed.insert(agent);
                 }
             }
+            FleetMsg::Front(front) => self.front = front,
             FleetMsg::StandIn(agent) => {
                 let at = agent_key(&agent);
                 if !self.agents.contains_key(&at) {
@@ -478,7 +523,7 @@ impl FleetState {
                         }
                         self.hosts.insert(host.host_id().to_vec(), host);
                         if online {
-                            self.release_closes(|agent| agent.host == host_id, &mut changed);
+                            self.release_held(|agent| agent.host == host_id, &mut changed);
                         }
                     }
                     inventory_event::Of::HostRemoved(removed) => {
@@ -540,17 +585,19 @@ impl FleetState {
                             .filter(|host| self.host_online(host))
                             .cloned()
                             .collect();
-                        self.release_closes(|agent| online.contains(&agent.host), &mut changed);
+                        self.release_held(|agent| online.contains(&agent.host), &mut changed);
                     }
                 }
             }
         }
+        self.see(&mut changed);
         changed.into_iter().collect()
     }
 
-    /// Hands the held closes `which` picks to the driver to send again, and
-    /// marks each agent's row changed: it no longer reads held.
-    fn release_closes(
+    /// Hands what waited for a host, of the agents `which` picks, to the
+    /// driver to send again: the held closes, each agent's row marked changed
+    /// as it no longer reads held, and what the person saw meanwhile.
+    fn release_held(
         &mut self,
         which: impl Fn(&AgentKey) -> bool,
         changed: &mut BTreeSet<AgentKey>,
@@ -566,6 +613,9 @@ impl FleetState {
             changed.insert(agent.clone());
             self.released_closes.push(agent);
         }
+        // What was seen while the host was away it has not heard.
+        let unheard = self.seen.keys().filter(|agent| which(agent)).cloned();
+        self.untold_seen.extend(unheard);
     }
 
     /// Replaces or removes one row, keeping the parent edges, and marks the
@@ -589,6 +639,10 @@ impl FleetState {
             .is_none_or(|agent| agent.filing() == wire::Filing::Closed)
         {
             self.held_closes.remove(&at);
+        }
+        // The host heard, or the agent is gone.
+        if agent.as_ref().is_none_or(|agent| agent.unseen_turn == 0) {
+            self.seen.remove(&at);
         }
         match agent {
             Some(agent) => {

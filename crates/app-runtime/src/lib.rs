@@ -130,6 +130,12 @@ impl AppRuntime {
         self.fleet.set_foreground(foreground);
     }
 
+    /// Which chat the person has in front of them, and none while they look
+    /// at anything else: see [`Fleet::set_front`].
+    pub fn set_front(&self, agent: Option<AgentKey>) {
+        self.fleet.set_front(agent);
+    }
+
     /// Opens a chat on a fleet agent: the fleet's session for it, widened
     /// to [`ui_runtime::OPEN_TAIL_ENTRIES`] outline entries, handing over
     /// the shared feed. Resolves as soon as the session is widened, with

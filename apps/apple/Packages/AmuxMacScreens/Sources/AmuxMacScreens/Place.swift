@@ -67,8 +67,9 @@ public struct Place: Equatable, Sendable {
     }
     /// The sidebar lists the settled agents rather than the rest.
     public var settled: Bool
-    /// The sidebar shows the agents at work, at its foot.
-    public var working: Bool
+    /// The person folded the agents at work, at the sidebar's foot, or
+    /// unfolded them while a card there wanted their room.
+    public var workingFlipped = false
     /// The host open on the hosts surface, by its id's bytes.
     public var host: [UInt8]? { didSet { if host != oldValue { browsingFiles = false } } }
     /// That device's files show in place of its page.
@@ -138,14 +139,13 @@ public struct Place: Equatable, Sendable {
     private var travelling = false
 
     public init(
-        surface: Surface = .agents, agent: AgentKey? = nil, settled: Bool = false, working: Bool = false,
+        surface: Surface = .agents, agent: AgentKey? = nil, settled: Bool = false,
         host: [UInt8]? = nil, account: [UInt8]? = nil, glancing: Bool = false, sidebar: Bool = true,
         tool: Tool? = nil
     ) {
         self.surface = surface
         self.agent = agent
         self.settled = settled
-        self.working = working
         self.host = host
         self.account = account
         self.glancing = glancing

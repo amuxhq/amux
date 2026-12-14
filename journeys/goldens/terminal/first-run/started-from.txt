@@ -5,9 +5,9 @@
   ○ Finish setting up (1)
 
 
-  ▾ Live 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
+  ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  › ○ first-agent  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                     [x]
+  ›   first-agent  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                     [x]
 
 
 

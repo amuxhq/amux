@@ -125,7 +125,7 @@ fn home_leads_with_what_needs_you_and_folds_the_settled() {
         "{screen}"
     );
     assert!(
-        row_of(&screen, "Needs you 1") < row_of(&screen, "Live 2"),
+        row_of(&screen, "Needs you 1") < row_of(&screen, "Working 2"),
         "{screen}"
     );
     assert!(screen.contains("Settled 1"), "{screen}");
@@ -134,7 +134,8 @@ fn home_leads_with_what_needs_you_and_folds_the_settled() {
 }
 
 /// Home orders agents by when each last changed state: work streaming in
-/// changes only a row's second line, and a turn ending moves its agent up.
+/// changes nothing on the line of one at work, and a turn ending moves its
+/// agent up, out of the ones at work.
 #[test]
 fn home_keeps_its_order_while_agents_stream_and_moves_one_whose_turn_ended() {
     let mut fleet = home_fleet();
@@ -150,18 +151,15 @@ fn home_keeps_its_order_while_agents_stream_and_moves_one_whose_turn_ended() {
         }),
         ..Default::default()
     };
-    // beta streams: each step it takes shows on its second line, and it
-    // stays below alpha, which changed state more recently.
+    // beta streams: its step is its chat's business, and it stays below
+    // alpha, which changed state more recently.
     for subject in ["cargo build", "cargo test -p relay"] {
         let lines = HashMap::from([(beta.clone(), step(subject))]);
         let screen = home_screen_with(&mut home, &fleet, &lines, theme());
-        assert!(
-            row_of(&screen, "alpha") < row_of(&screen, "beta"),
-            "{screen}"
-        );
-        assert_eq!(row_of(&screen, subject), row_of(&screen, "beta") + 1);
+        assert_eq!(row_of(&screen, "beta"), row_of(&screen, "alpha") + 1);
+        assert!(!screen.contains(subject), "{screen}");
     }
-    // beta's turn ends: its state changed last, so it leads.
+    // beta's turn ends: it leaves the ones at work, and leads them.
     inventory(
         &mut fleet,
         home_agent(b"w2", "beta", Phase::Idle, None, now()),

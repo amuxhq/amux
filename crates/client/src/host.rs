@@ -211,6 +211,16 @@ impl Agent {
         held(self.agents()?.set_filing(request).await?.into_inner().agent)
     }
 
+    /// The person has seen the agent's finished turns up to `turn`.
+    pub async fn mark_seen(&self, turn: u64) -> Result<(), RpcError> {
+        let request = wire::MarkSeenRequest {
+            agent_id: self.id_owned(),
+            turn,
+        };
+        self.agents()?.mark_seen(request).await?;
+        Ok(())
+    }
+
     /// Spawns the agent again, its first prompt `initial_prompt` when one
     /// is given.
     pub async fn resume(

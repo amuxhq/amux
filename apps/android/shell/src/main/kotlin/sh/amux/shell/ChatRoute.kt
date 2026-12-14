@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +169,13 @@ internal fun ChatRoute(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    // Only while it is really in front of somebody, which a composed screen
+    // is not while the app is away.
+    LifecycleResumeEffect(stores, agent) {
+        stores.lookAt(agent)
+        onPauseOrDispose { stores.lookAway(agent) }
+    }
 
     val opened = rememberChatLease(stores = stores, agent = agent)
     val model = opened?.getOrNull()?.model

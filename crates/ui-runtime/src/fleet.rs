@@ -205,6 +205,7 @@ impl Inner {
         );
         let keys = state.update(msg);
         let released = state.take_released_closes();
+        let seen = state.take_untold_seen();
         let moved = connection || host || !keys.is_empty();
         model.changed.extend(keys.iter().cloned());
         model.hosts_changed |= host;
@@ -214,6 +215,14 @@ impl Inner {
         }
         if moved {
             self.changed.send_replace(());
+        }
+        for (agent, turn) in seen {
+            let client = self.client.clone();
+            tokio::spawn(async move {
+                // One that never reached the host goes again when the host
+                // is next listed.
+                let _ = client.agent(&Keyed(&agent)).mark_seen(turn).await;
+            });
         }
         if !released.is_empty()
             && let Some(me) = self.me.upgrade()
@@ -573,6 +582,15 @@ impl Fleet {
             .agent(&Keyed(agent))
             .set_filing(filing)
             .await
+    }
+
+    /// Says which chat the person has in front of them: on screen, in the
+    /// window or app they are using, and none while they look at anything
+    /// else. What its agent finished, now or while it stays there, is seen:
+    /// the row says so at once, and the agent's host is told, so every other
+    /// client says so too.
+    pub fn set_front(&self, agent: Option<AgentKey>) {
+        self.inner.apply(FleetMsg::Front(agent));
     }
 
     /// Takes back a held close before it goes.

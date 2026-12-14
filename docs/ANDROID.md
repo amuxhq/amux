@@ -155,6 +155,13 @@ that is abandoned before it commits releases it; a chat already open is leased
 at once, and one that is not opens on the core thread while the route draws
 its ground.
 
+## The agents list
+
+`AgentsHome` draws what the iPhone's does: Settled at the head, the agents
+that have stopped or need the person as cards, then those at work, a line
+each under a **Working** heading. A chat counts as looked at while its
+route is resumed (`ChatRoute`), which is what quiets its card.
+
 ## Chat messages and the composer
 
 A message's attachments stay where they were put among its words. The

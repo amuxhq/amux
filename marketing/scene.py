@@ -356,7 +356,7 @@ def leased_phone() -> str:
 
 def phone_paired() -> str:
     """The phone freshly installed, paired with every machine and signed in,
-    on its agent list with the agents at work shown. Answers its udid."""
+    on its agent list. Answers its udid."""
     udid = leased_phone()
     # A fresh install, so nothing an earlier scene paired lingers.
     subprocess.run(["xcrun", "simctl", "uninstall", udid, "sh.amux.app"], check=True, timeout=120)
@@ -366,8 +366,6 @@ def phone_paired() -> str:
     output("phone", "connect", "ada")
     # The scene's person has notifications on already: no offer of them.
     output("phone", "tap", "home.callout.notifications.dismiss")
-    # The list leaves agents at work out until they are asked for.
-    output("phone", "tap", "home.working")
     return udid
 
 
@@ -733,8 +731,6 @@ def android_store(skip_ready: bool = False) -> int:
 
         # Wait until fleet shows checkout-redesign and flaky-sync-test.
         find_element("home.row.", "flaky-sync-test", timeout=45.0)
-        # The list leaves agents at work out until they are asked for.
-        tap("home.working")
         find_element("home.row.", "checkout-redesign", timeout=45.0)
 
         android_shoot("fleet")

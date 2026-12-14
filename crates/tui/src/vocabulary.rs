@@ -464,7 +464,7 @@ pub fn authored_home() -> HomeScene {
         i64,
         Option<&str>,
         Option<SessionLine>,
-    ); 13] = [
+    ); 14] = [
         (
             "planner",
             "desk",
@@ -545,6 +545,16 @@ pub fn authored_home() -> HomeScene {
                 None,
                 Some("The relay now retries after a dropped link."),
             )),
+        ),
+        (
+            "dune-wren",
+            "desk",
+            Kind::Claude,
+            Phase::Idle,
+            Some("docs-theme"),
+            12,
+            None,
+            Some(line(None, None, Some("The dev server is up on port 4321."))),
         ),
         (
             "amber-finch",
@@ -654,8 +664,11 @@ pub fn authored_home() -> HomeScene {
                     branch: branch.map(str::to_owned),
                     ..Default::default()
                 }),
+                background_jobs: u32::from(name == "dune-wren"),
                 ..wire::AgentStatus::NONE
             })),
+            // Two finished and not looked at, one with its dev server up.
+            unseen_turn: u64::from(matches!(name, "fixer" | "dune-wren")),
             parent: parent.map(|parent| wire::AgentRef {
                 host_id: host.as_bytes().to_vec(),
                 agent_id: parent.as_bytes().to_vec(),

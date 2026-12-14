@@ -84,6 +84,8 @@ public final class StoreBundle {
     /// What moved in the fleet while the launch's first frame was going up,
     /// applied once it is up.
     @ObservationIgnored private var held: FleetDelta?
+    /// The chat the person has in front of them.
+    @ObservationIgnored private var front: AgentKey?
     /// The held delta being applied after the first frame, so a test can
     /// wait for it to land rather than guess when the next turn comes.
     @ObservationIgnored private(set) var applyingHeld: Task<Void, Never>?
@@ -147,6 +149,7 @@ public final class StoreBundle {
             }
         }
         guard let profile else { return }
+        if let front { profile.setFront(front) }
         // A profile opened afresh holds no machines as being dialled.
         if !hosts.connecting.isEmpty {
             profile.dialling(hosts.connecting.map(\.bytes))
@@ -237,6 +240,14 @@ public final class StoreBundle {
         guard let profile, case .success(let roster) = await profile.roster()
         else { return }
         hosts.show(roster)
+    }
+
+    /// The person has `agent`'s chat in front of them, or none: on screen,
+    /// in the app they are using.
+    public func lookAt(_ agent: AgentKey?) {
+        guard agent != front else { return }
+        front = agent
+        profile?.setFront(agent)
     }
 
     /// Narrows the list to what `filter` keeps.

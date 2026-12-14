@@ -617,6 +617,19 @@ async fn an_agent_names_no_raw_permission_for_children_and_files_them_only_close
                 assert_eq!(filed.into_inner().agent.unwrap().filing, filing as i32);
             }
         }
+        // What the person has seen is theirs to say.
+        let seen = host
+            .agents(who)
+            .mark_seen(wire::MarkSeenRequest {
+                agent_id: target.as_bytes().to_vec(),
+                turn: 1,
+            })
+            .await;
+        assert_eq!(
+            seen.err().map(|status| status.code()),
+            who.is_agent().then_some(Code::PermissionDenied),
+            "{who:?}"
+        );
         let closed = host
             .agents(who)
             .set_filing(wire::SetFilingRequest {

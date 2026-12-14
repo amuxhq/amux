@@ -134,12 +134,6 @@ public struct AgentsHome: View {
     @State private var newName = ""
     /// Looked for a while with nothing paired, and found nothing.
     @State private var foundNothing = false
-    /// Whether the agents at work are listed. They are not news until they
-    /// stop, so the list leaves them out unless the person asks; the answer
-    /// is kept across launches.
-    @AppStorage("fleet.showsWorking") private var showsWorking = false
-    /// How the bar offers that: the shipped look, or the other one for a
-    /// catalogue to compare.
 
     public init(
         model: FleetStore,
@@ -149,13 +143,11 @@ public struct AgentsHome: View {
         dismissed: Set<String> = [],
         signingIn: Bool = false,
         scope: HomeScope = .fleet,
-        defaults: UserDefaults = .standard,
         deleteWarning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)? = nil,
         settleWarning: @escaping @MainActor (AgentKey) -> SettleWarning? = { _ in nil },
         actions: @escaping @MainActor (HomeAction) -> Void
     ) {
         self.scope = scope
-        _showsWorking = AppStorage(wrappedValue: false, "fleet.showsWorking", store: defaults)
         self.deleteWarning = deleteWarning ?? { _ in await DeleteWords.unasked() }
         self.settleWarning = settleWarning
         self.store = model
@@ -230,17 +222,11 @@ public struct AgentsHome: View {
                     accountMenu
                 }
             }
-            if scope == .fleet && atWork > 0 && !filtering {
-                ToolbarItem(placement: .topBarTrailing) {
-                    workingToggle
-                }
-            }
         }
         .onAppear {
             covered = nil
             // The fleet alone. Settled is pushed under a large title, and a
-            // list redrawn as its page arrives leaves the title collapsed;
-            // the clock below brings its ages up to date.
+            // list redrawn as its page arrives leaves the title collapsed.
             if scope == .fleet { actions(.refresh) }
         }
         .onDisappear { covered = store.still() }
@@ -254,12 +240,12 @@ public struct AgentsHome: View {
             try? await Task.sleep(for: Self.offerPatience)
             if !Task.isCancelled { offered = signInOffer }
         }
-        // Ages count while the list is on screen, as the terminal's do. A
-        // compared picture holds its clock still.
+        // A row says no time of its own, but what an agent waits for can
+        // name one. A compared picture holds its clock still.
         .task(id: photographed) {
             guard !photographed else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(30))
                 model.refreshOrder(now: Date())
             }
         }
@@ -445,51 +431,46 @@ public struct AgentsHome: View {
 
     private var sections: [FleetSection] { model.sections }
 
-    /// The agents not closed, in one list: the pinned at the top, then the
-    /// ones that need the person, then the rest.
-    private var live: [FleetRow] {
-        sections.filter { $0.kind != .closed }.flatMap(\.rows)
-            .filter { !$0.hiddenAtWork(showing: showsWorking, searching: filtering, open: nil) }
-    }
+    /// What the list draws, in one run so a row keeps its identity when its
+    /// agent starts or stops working, and slides to its new place.
+    private enum Entry: Identifiable {
+        case row(FleetRow, last: Bool)
+        /// The heading over the agents at work.
+        case working(Int)
+        /// An agent at work, on a line of its own under it.
+        case line(FleetRow)
 
-    /// The heads at work the list can leave out, counted for the bar.
-    private var atWork: Int {
-        sections.filter { $0.kind != .closed }.flatMap(\.rows).filter(\.atWork).count
-    }
+        enum ID: Hashable {
+            case agent(AgentKey)
+            case working
+        }
 
-    /// Shows or hides the agents at work: "Working 3", the rows' own word
-    /// and their count rather than a glyph to learn, filled while they are
-    /// listed. A filter glyph with a badge was tried beside it: the badge
-    /// read as something to attend to, when work going on is the normal
-    /// state, and a filter says the list narrows, when this brings rows back.
-    @ViewBuilder private var workingToggle: some View {
-        let said = showsWorking
-            ? String(localized: "Hide agents at work") : String(localized: "Show \(atWork) agents at work")
-        if showsWorking {
-            Button { showsWorking.toggle() } label: {
-                Text("Working \(atWork)").monospacedDigit()
+        var id: ID {
+            switch self {
+            case .row(let row, _), .line(let row): .agent(row.id)
+            case .working: .working
             }
-            .buttonStyle(.glassProminent)
-            .tint(design.inkMuted.color)
-            .accessibilityLabel(said)
-            .identified("home.working", label: said, value: "shown")
-        } else {
-            Button { showsWorking.toggle() } label: {
-                Text("Working \(atWork)").monospacedDigit().foregroundStyle(design.ink.color)
-            }
-            .accessibilityLabel(said)
-            .identified("home.working", label: said, value: "hidden")
         }
     }
 
-    /// What the list holds: on the fleet, every agent not closed, and the
-    /// closed ones too while a search is finding them; on the closed
-    /// page, only those.
-    private var listed: [FleetRow] {
-        switch scope {
-        case .fleet: live
+    /// The agents at work, which are not news until they stop: last, a line
+    /// each. A search lists what it finds in full, whatever each is doing.
+    private var working: [FleetRow] {
+        guard scope == .fleet, !filtering else { return [] }
+        return sections.first { $0.kind == .working }?.rows ?? []
+    }
+
+    /// On the fleet, every agent not closed: the pinned at the top, then the
+    /// ones that need the person, then the rest, then those at work. On the
+    /// closed page, only the closed.
+    private var listed: [Entry] {
+        let rows = switch scope {
+        case .fleet: sections.filter { $0.kind != .closed && (filtering || $0.kind != .working) }.flatMap(\.rows)
         case .closed: model.closed?.rows ?? []
         }
+        let working = self.working
+        return rows.enumerated().map { .row($1, last: $0 == rows.count - 1) }
+            + (working.isEmpty ? [] : [.working(working.count)] + working.map(Entry.line))
     }
 
     private var fleet: some View {
@@ -512,15 +493,19 @@ public struct AgentsHome: View {
                 // chats: there whenever it is wanted, and never under the
                 // agents that are.
                 if scope == .fleet, !filtering, let closed = model.closed { closedLink(closed) }
-                ForEach(Array(listed.enumerated()), id: \.element.id) { index, row in
-                    swipeable(row, last: index == listed.count - 1)
+                ForEach(listed) { entry in
+                    switch entry {
+                    case .row(let row, let last): swipeable(row, agentRow(row), ruled: !last)
+                    case .line(let row): swipeable(row, workingRow(row), ruled: false)
+                    case .working(let count): WorkingHeading(count: count)
+                    }
                 }
                 if scope == .fleet, filtering, let closed = model.closed {
                     // Found by the search, under the rest, as a chat app
                     // finds archived chats.
                     heading(Self.title(.closed))
                     ForEach(Array(closed.rows.enumerated()), id: \.element.id) { index, row in
-                        swipeable(row, last: index == closed.rows.count - 1)
+                        swipeable(row, agentRow(row), ruled: index < closed.rows.count - 1)
                     }
                 }
                 Color.clear.frame(height: 120)
@@ -540,8 +525,7 @@ public struct AgentsHome: View {
         // Keyed on which rows are where and nothing else. A row is
         // equatable over its whole card, so animating on the sections
         // themselves would set the list moving every time an agent changed
-        // its headline or aged by a minute. Safe because regrouping only
-        // happens on a refresh, which is something the reader did.
+        // its headline.
         .animation(
             photographed || reducesMotion ? nil : Motion.standard,
             value: sections.map { $0.rows.map(\.id) })
@@ -550,10 +534,10 @@ public struct AgentsHome: View {
     /// A row with what can be done to it from the list: drawn left, closed
     /// (or, once closed, back among the agents, or deleted); drawn right,
     /// pinned or unpinned; held, all of it and a rename.
-    private func swipeable(_ row: FleetRow, last: Bool) -> some View {
-        agentRow(row)
+    private func swipeable(_ row: FleetRow, _ content: some View, ruled: Bool) -> some View {
+        content
             .overlay(alignment: .bottom) {
-                if !last { rule }
+                if ruled { rule }
             }
             // A swipe shows its symbols alone, as Messages does: the
             // words are for VoiceOver, which reads them as the actions'.
@@ -740,7 +724,7 @@ public struct AgentsHome: View {
         return scopes
     }
 
-    /// The list's hairline: from where a card starts to where its age
+    /// The list's hairline: from where a card starts to where its mark
     /// ends, and fainter than a card's edge. It only says where one row
     /// stops, so it stays inside the text it divides, as a chat app's list
     /// draws it, rather than running off the screen's edge.
@@ -759,12 +743,28 @@ public struct AgentsHome: View {
             .padding(.horizontal, Space.margin)
     }
 
+    /// An agent at work: its tile and its name, quieter than any agent that
+    /// stopped, the heading over it saying the rest.
+    private func workingRow(_ row: FleetRow) -> some View {
+        let content = HStack(spacing: Space.s) {
+            RepositoryTileView(repository: row.card.repository, native: row.native).opacity(0.5)
+            Text(verbatim: row.name)
+                .designFont(.body, design)
+                .foregroundStyle(design.inkMuted.color)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        return openable(row, row.state, content)
+            .padding(.horizontal, Space.margin)
+    }
+
     // An agent of a kind this build has no chat for is listed and not
     // offered to open. A button that led to a chat of which not one row
     // could be read would be a worse answer than the row saying so where it
     // stands.
     @ViewBuilder
-    private func openable(_ row: FleetRow, _ state: RowState, _ content: AgentRowView) -> some View {
+    private func openable(_ row: FleetRow, _ state: RowState, _ content: some View) -> some View {
         if row.readable {
             Button { actions(.open(row.id)) } label: { content }
                 .buttonStyle(.amuxPush)
@@ -779,10 +779,11 @@ public struct AgentsHome: View {
     }
 
     /// What a row says to somebody who cannot see it, in the order the row
-    /// says it: who, what, where, how long, and what it needs.
+    /// says it: who, whether it stopped with something new, what and where.
     private func spoken(_ row: FleetRow, _ state: RowState) -> String {
         var parts = [row.name]
         if row.pinned { parts.append(String(localized: "pinned")) }
+        if row.card.unseen { parts.append(String(localized: "new")) }
         if let said = state.spoken(machine: PlaceNames.host(row.hostName)) { parts.append(said) }
         if row.memberAsks { parts.append(String(localized: "a subagent needs you")) }
         if let second = FleetWords.secondLine(
@@ -791,7 +792,6 @@ public struct AgentsHome: View {
             parts.append(second)
         }
         parts.append(row.card.placeAndDevice)
-        parts.append(row.age(at: model.orderedAt) + " ago")
         return parts.joined(separator: ", ")
     }
 
@@ -800,7 +800,8 @@ public struct AgentsHome: View {
         switch kind {
         case .pinned: String(localized: "Pinned")
         case .needsYou: String(localized: "Needs you")
-        case .live: String(localized: "Live")
+        case .live: String(localized: "Idle")
+        case .working: String(localized: "Working")
         case .closed: String(localized: "Settled")
         }
     }
@@ -1164,13 +1165,13 @@ extension FleetGate {
 }
 
 /// One agent as a card of three lines, as every client draws it
-/// (`FleetCardFace`): where it works, with its status or else its age at the
-/// right; its name; then the agent's own words for where it stands, with
-/// its provider's mark at the right.
+/// (`FleetCardFace`): where it works, with its status's mark at the right;
+/// its name; then the agent's own words for where it stands, with its
+/// provider's mark at the right.
 ///
-/// The status is words, not a mark to learn: "Needs you" is the one loud
-/// colour on the screen, "Working 4m" counts up in the working ink, and an
-/// agent at rest shows how long ago it last moved.
+/// Only an agent that needs the person, or stopped with something they have
+/// not seen, has its name in full ink. Needing the person is the one loud
+/// colour on the screen.
 struct AgentRowView: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -1197,7 +1198,7 @@ struct AgentRowView: View {
             }
             Text(verbatim: face.name)
                 .designFont(.identifier, design)
-                .foregroundStyle(face.dimmed ? design.inkMuted.color : design.ink.color)
+                .foregroundStyle(design.ink.color.opacity(face.dimmed ? 0.75 : 1))
                 .lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 third(face)
@@ -1213,38 +1214,20 @@ struct AgentRowView: View {
         .contentShape(Rectangle())
     }
 
-    /// The status the age gives way to, else the age.
+    /// The status's mark, drawn rather than said, as on the Mac: the icon
+    /// names it, the colour says how urgent, and the third line says the
+    /// rest. Nothing for an agent at rest.
     @ViewBuilder private func status(_ face: FleetCardFace) -> some View {
-        if let status = face.status, let mark = status.mark {
-            // A state that needs something is drawn, not said, as on the
-            // Mac: the icon names it, the colour says how urgent, and the
-            // third line says the rest.
-            Icon(Self.symbol(mark), size: 14)
+        if let status = face.status {
+            Icon(Self.symbol(status.mark), size: 14)
                 .foregroundStyle(color(status.tone))
                 .frame(width: 22, height: 22)
                 .background {
-                    if mark == .needsYou { Circle().fill(color(status.tone).opacity(0.14)) }
+                    if status.mark == .needsYou { Circle().fill(color(status.tone).opacity(0.14)) }
                 }
                 .padding(.vertical, -3)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
                 .accessibilityLabel(status.word)
-        } else if let status = face.status {
-            Text(verbatim: status.text(at: now))
-                .monospacedDigit()
-                .designFont(.caption, design)
-                .foregroundStyle(color(status.tone))
-                .lineLimit(1)
-                .fixedSize()
-                // A count moves with the clock: a compared screenshot masks it.
-                .reported("home.row.\(row.id).status.volatile")
-        } else {
-            Text(verbatim: row.age(at: now))
-                .designFont(.caption, design)
-                .foregroundStyle(design.inkFaint.color)
-                .lineLimit(1)
-                .fixedSize()
-                // An age moves with the clock: a compared screenshot masks it.
-                .reported("home.row.\(row.id).age.volatile")
         }
     }
 
@@ -1265,6 +1248,8 @@ struct AgentRowView: View {
     static func symbol(_ mark: FleetCardFace.Mark) -> AmuxIcon {
         switch mark {
         case .needsYou: .needsYou
+        case .working: .working
+        case .done: .done
         case .failed: .failed
         case .offline: .offline
         }
@@ -1300,13 +1285,40 @@ struct AgentRowView: View {
     private func color(_ tone: FleetCardFace.Tone) -> Color {
         switch tone {
         case .you: design.accent.color
-        // Work going on is the normal state, and reads as plain words.
-        case .working: design.inkMuted.color
+        // Work going on is the normal state, and quiet.
+        case .working: design.inkFaint.color
+        case .done: design.ink.color
         case .failure: design.removed.color
         case .caution: design.accent.color
         case .quiet: design.inkMuted.color
         case .faint: design.inkFaint.color
         }
+    }
+}
+
+/// The heading over the agents at work, at the list's end: "Working 3".
+private struct WorkingHeading: View {
+    @Environment(\.design) private var design
+    let count: Int
+
+    var body: some View {
+        let words = String(localized: "Working") + " · \(count)"
+        // As Settled's row is drawn, so the two read alike.
+        HStack(spacing: Space.m) {
+            Icon(.working, size: 20)
+                .frame(width: Space.m)
+            Text("Working").designFont(.body, design)
+            Spacer(minLength: Space.xs)
+            Text("\(count)").monospacedDigit().designFont(.caption, design)
+        }
+        .foregroundStyle(design.inkMuted.color)
+        .frame(minHeight: 48)
+        .padding(.horizontal, Space.margin)
+        .padding(.top, Space.s)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words)
+        .accessibilityAddTraits(.isHeader)
+        .identified("home.working", label: words, value: "\(count)")
     }
 }
 

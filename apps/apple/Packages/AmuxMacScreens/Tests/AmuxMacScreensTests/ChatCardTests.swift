@@ -94,7 +94,7 @@ final class ChatCardTests: XCTestCase {
             kind: .claude, provider: "claude", providerName: "Claude", attention: .working, state: .working,
             exitCause: nil, branch: "main", folder: "/src/amux", repository: nil, phaseSinceMs: 0, host: "studio",
             hostReach: .online(.direct), place: "amux", placeAndDevice: "amux", familyAttention: .working, members: 1,
-            descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: false, native: false)
+            descendants: 0, backgroundJobs: 0, unseen: false, done: false, closeHeld: false, filing: .open, topLevel: false, native: false)
     }
 
     func testANewChatHasItsFirstRowsAndNoSections() throws {
@@ -257,7 +257,7 @@ final class WideToolsTests: XCTestCase {
                     agent: first, name: "a", handle: "a", kind: .claude, provider: "claude", providerName: "Claude",
                     attention: .needsYou, state: state, exitCause: nil, branch: "main", folder: "/src", repository: nil,
                     phaseSinceMs: 0, host: "studio", hostReach: .online(.direct), place: "src", placeAndDevice: "src",
-                    familyAttention: .needsYou, members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false,
+                    familyAttention: .needsYou, members: 1, descendants: 0, backgroundJobs: 0, unseen: false, done: false, closeHeld: false,
                     filing: .open, topLevel: true, native: false),
                 secondLine: .lastSaid("Which?"), memberAsks: memberAsks)
         }

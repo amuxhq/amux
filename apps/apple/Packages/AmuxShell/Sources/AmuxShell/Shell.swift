@@ -351,6 +351,12 @@ public struct Shell: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { actions(.checkSubscription) }
         }
+        // A chat is in front of the person only while the app is. Asked of
+        // the router rather than of the pages coming and going, which a
+        // swipe back begun and given up on sets moving too.
+        .onChange(of: scenePhase == .active ? router.chatOnScreen : nil, initial: true) { _, chat in
+            stores.lookAt(chat)
+        }
         .onChange(of: router.tab) { _, tab in
             if tab == .you && scenePhase == .active { actions(.checkSubscription) }
         }
@@ -772,7 +778,9 @@ private struct ChatPage: View {
         // system bar, enough to drop frames from a streaming turn; read
         // beside it, the page is drawn again only when what it shows changes.
         .background { FleetReading(read: read) { standing = $0 } }
-        .onAppear(perform: open)
+        .onAppear {
+            open()
+        }
         .onChange(of: standing?.listed) { _, present in
             guard let present else { return }
             if present { listed = true } else if listed { router.close(route) }
@@ -788,7 +796,9 @@ private struct ChatPage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { speech.stop() }
         }
-        .onDisappear { speech.stop() }
+        .onDisappear {
+            speech.stop()
+        }
     }
 
     private func chat(_ model: ChatModel) -> some View {

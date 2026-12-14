@@ -212,6 +212,8 @@ class NewAgentStoreTest {
             members = 1u,
             descendants = 0u,
             backgroundJobs = 0u,
+            unseen = false,
+            done = false,
             closeHeld = false,
             filing = Filing.OPEN,
             topLevel = true,

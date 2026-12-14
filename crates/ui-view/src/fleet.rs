@@ -1,5 +1,5 @@
 //! The fleet: home's sections, each family placed by how the person filed
-//! its head, else by its loudest member, and ordered by since-when, every
+//! its head, else by what its members are doing, and ordered by since-when, every
 //! row with its second line; cards; and the family header a chat shows.
 
 use std::collections::{BTreeSet, HashMap};
@@ -64,6 +64,16 @@ pub struct FleetCard {
     pub descendants: u32,
     /// Jobs its provider runs in the background, as its row reports them.
     pub background_jobs: u32,
+    /// It stopped with something the person has not seen: a finished turn no
+    /// client has shown them. Such a row reads bright, as one that needs the
+    /// person does, and every other row quiet. Only of an agent at rest: one
+    /// at work is not news until it stops, and what one out of reach last
+    /// did is as old as the reach.
+    pub unseen: bool,
+    /// The same, with nothing of its left running: no background job, and no
+    /// agent it started at work, so it will not go on by itself. Its row
+    /// carries the mark of something done.
+    pub done: bool,
     /// This client's close of it is held: its host could not be reached,
     /// and the close goes when the host is back. Cancel takes it back.
     pub close_held: bool,
@@ -165,9 +175,10 @@ pub struct FleetSection {
 }
 
 /// Where a family sits: pinned or closed by how the person filed its head,
-/// else by its loudest member. Live holds the starting, working and idle,
-/// and those that ended without being closed: they read as ordinary
-/// agents, which a message resumes.
+/// else by a member that needs the person, else by whether the head is at
+/// work. Live holds the idle and those that ended without being closed:
+/// they read as ordinary agents, which a message resumes. So does one that
+/// waits on agents it started, which is not at work itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
 pub enum SectionKind {
     /// Kept at the top in the order pinned, newest pin first, whatever
@@ -175,6 +186,9 @@ pub enum SectionKind {
     Pinned,
     NeedsYou,
     Live,
+    /// Working or starting, which is not news until it stops: after the
+    /// rest, each a line of its own where a client has the room to say less.
+    Working,
     /// Done with, newest closed first.
     Closed,
 }
@@ -436,13 +450,18 @@ fn placed(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> Attention {
     }
 }
 
-fn section_of(attention: Attention) -> SectionKind {
-    match attention {
-        Attention::NeedsYou => SectionKind::NeedsYou,
-        Attention::Exited | Attention::Idle | Attention::Starting | Attention::Working => {
-            SectionKind::Live
-        }
-    }
+/// Whether the agent left something running that will start it again when it
+/// is over: a background job, or an agent it started that is at work.
+fn left_running(fleet: &FleetState, agent: &Agent) -> bool {
+    let at = ui_state::agent_key(agent);
+    agent.status().background_jobs > 0
+        || fleet.listed_family(&at).into_iter().any(|member| {
+            ui_state::agent_key(member) != at
+                && matches!(
+                    ui_state::attention(member),
+                    Attention::Working | Attention::Starting
+                )
+        })
 }
 
 /// `names_devices`: the agents listed beside this one span more than one
@@ -465,6 +484,8 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
     } else {
         place.clone()
     };
+    let state = row_state(fleet, local_host, agent);
+    let unseen = matches!(state, RowState::Idle | RowState::Exited(_)) && fleet.unseen(agent);
     FleetCard {
         place,
         place_and_device,
@@ -474,7 +495,12 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
         provider: agent.provider.clone(),
         provider_name: ui_state::provider_name(fleet.host(&agent.host_id), agent),
         attention,
-        state: row_state(fleet, local_host, agent),
+        done: unseen
+            && !agent.unseen_failed
+            && !matches!(state, RowState::Exited(ExitCause::Failed(_)))
+            && !left_running(fleet, agent),
+        unseen,
+        state,
         exit_cause: (attention == Attention::Exited)
             .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),
@@ -606,8 +632,8 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
 }
 
 /// Home: every family whose head the person pinned or closed in that
-/// section, newest filing first; every other in the section of its loudest
-/// member not closed, newest since-when first. Only heads are listed. A
+/// section, newest filing first; every other by what its members not closed
+/// are doing, newest since-when first. Only heads are listed. A
 /// family stays when `keep` holds for any member, so a filter finds a
 /// member's words too.
 /// `lines` holds what each session knows; an agent without one says only
@@ -633,21 +659,21 @@ pub fn fleet_view(
                 Filing::Closed => return Some((SectionKind::Closed, root.filed_at_ms, root)),
                 Filing::Open | Filing::Unspecified => {}
             }
-            let section = section_of(
-                members
-                    .iter()
-                    .filter(|member| member.filing() != Filing::Closed)
-                    .map(|member| placed(fleet, local_host, member))
-                    .max()?,
-            );
             // Ordered by when the members that place it there last changed.
-            let since = members
+            let asking = members
                 .iter()
                 .filter(|member| member.filing() != Filing::Closed)
-                .filter(|member| section_of(placed(fleet, local_host, member)) == section)
+                .filter(|member| placed(fleet, local_host, member) == Attention::NeedsYou)
                 .map(|member| member.status().phase_since_ms)
-                .max()?;
-            Some((section, since, root))
+                .max();
+            if let Some(since) = asking {
+                return Some((SectionKind::NeedsYou, since, root));
+            }
+            let section = match placed(fleet, local_host, root) {
+                Attention::Working | Attention::Starting => SectionKind::Working,
+                _ => SectionKind::Live,
+            };
+            Some((section, root.status().phase_since_ms, root))
         })
         .collect();
     families.sort_by(|a, b| {
@@ -661,6 +687,7 @@ pub fn fleet_view(
         SectionKind::Pinned,
         SectionKind::NeedsYou,
         SectionKind::Live,
+        SectionKind::Working,
         SectionKind::Closed,
     ]
     .into_iter()

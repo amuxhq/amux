@@ -5,7 +5,7 @@
 //! `UPDATE`: the daemon's crash-injection tests fail a commit with a
 //! `BEFORE INSERT` trigger on `items` or `agents`, which a bare `UPDATE`
 //! would slip past. Non-commit single-column mutations (`set_descendants`,
-//! `set_experimental`, `set_phase`, `end_open_turn`,
+//! `set_unseen_turn`, `mark_seen`, `set_experimental`, `set_phase`, `end_open_turn`,
 //! `rewind_cursor`, power-loss recovery, and `experiments::settle`) use
 //! targeted `UPDATE` statements directly so they neither decode nor
 //! re-encode unrelated protobuf columns.
@@ -28,7 +28,8 @@ macro_rules! agent_columns {
          parent_id, lifecycle, exit_cause, exit_detail, status, title, snapshot, ingest_cursor, \
          next_revision, source_cursor, source_generation, complete_from_order, exhausted, owes_report, \
          created_at_ms, incarnation, descendants, filing, filed_at_ms, name_given, native, experimental, \
-         parent_incarnation, exit_code, exit_signal, started_by_host, started_by_id, review"
+         parent_incarnation, exit_code, exit_signal, started_by_host, started_by_id, unseen_turn, unseen_failed, \
+         review"
     };
 }
 
@@ -116,7 +117,7 @@ macro_rules! agent_upsert_sql {
             agent_columns!(),
             ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
              ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, \
-             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35) \
+             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37) \
              ON CONFLICT (origin_host, agent_id) DO UPDATE SET ",
             $update
         )
@@ -128,7 +129,7 @@ macro_rules! agent_upsert_sql {
 #[derive(Clone, Copy)]
 pub(crate) enum AgentUpdate {
     /// Own row registry write: takes registry columns, resets phase to
-    /// starting (`?36`) and `owes_report = 1` when `incarnation` rises, and
+    /// starting (`?38`) and `owes_report = 1` when `incarnation` rises, and
     /// only ever raises `parent_incarnation`.
     RegistryOwn,
     /// Replica row registry/inventory write: takes registry columns, origin's
@@ -153,7 +154,7 @@ impl AgentUpdate {
             Self::RegistryOwn => agent_upsert_sql!(concat!(
                 registry_set!(),
                 ", status = CASE WHEN excluded.incarnation > agents.incarnation \
-                   THEN ?36 ELSE agents.status END, \
+                   THEN ?38 ELSE agents.status END, \
                  owes_report = CASE WHEN excluded.incarnation > agents.incarnation \
                    THEN 1 ELSE agents.owes_report END, \
                  parent_incarnation = MAX(agents.parent_incarnation, excluded.parent_incarnation)"
@@ -162,14 +163,16 @@ impl AgentUpdate {
                 registry_set!(),
                 ", parent_incarnation = excluded.parent_incarnation, \
                  status = excluded.status, descendants = excluded.descendants, \
-                 experimental = excluded.experimental, review = excluded.review"
+                 experimental = excluded.experimental, unseen_turn = excluded.unseen_turn, \
+                 unseen_failed = excluded.unseen_failed, review = excluded.review"
             )),
             Self::Committed => agent_upsert_sql!(
                 "exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
                  exit_code = excluded.exit_code, exit_signal = excluded.exit_signal, \
                  status = excluded.status, title = excluded.title, \
                  snapshot = excluded.snapshot, ingest_cursor = excluded.ingest_cursor, \
-                 next_revision = excluded.next_revision, owes_report = excluded.owes_report"
+                 next_revision = excluded.next_revision, owes_report = excluded.owes_report, \
+                 unseen_turn = excluded.unseen_turn, unseen_failed = excluded.unseen_failed"
             ),
             Self::SubagentCommitted => agent_upsert_sql!(
                 "exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
@@ -286,12 +289,14 @@ fn agent_row(row: &Row<'_>) -> rusqlite::Result<RawAgent> {
             parent_incarnation: row.get(29)?,
             started_by: started_by_id
                 .map(|agent| AgentKey::new(started_by_host.unwrap_or_default(), agent)),
+            unseen_turn: row.get::<_, i64>(34)? as u64,
+            unseen_failed: row.get(35)?,
         },
         row.get(11)?,
         row.get(13)?,
         row.get(27)?,
         row.get(28)?,
-        row.get(34)?,
+        row.get(36)?,
     ))
 }
 
@@ -555,6 +560,35 @@ impl Rows<'_> {
         Ok(changed > 0)
     }
 
+    /// Writes an own row's newest unseen turn, and whether it failed.
+    pub(crate) fn set_unseen_turn(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+        failed: bool,
+    ) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "UPDATE agents SET unseen_turn = ?3, unseen_failed = ?4 \
+                 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![agent.host, agent.agent, signed(turn), failed])?;
+        Ok(())
+    }
+
+    /// Clears the newest unseen turn when it is `turn` or an older one;
+    /// false when it was clear or is newer.
+    pub(crate) fn mark_seen(&self, agent: &AgentKey, turn: u64) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET unseen_turn = 0, unseen_failed = 0 \
+                 WHERE origin_host = ?1 AND agent_id = ?2 AND unseen_turn BETWEEN 1 AND ?3",
+            )?
+            .execute(params![agent.host, agent.agent, signed(turn)])?;
+        Ok(changed > 0)
+    }
+
     /// Targeted single-column update of `experimental`; false when absent.
     pub(crate) fn set_experimental(
         &self,
@@ -682,6 +716,8 @@ impl Rows<'_> {
                     row.exit_signal,
                     row.started_by.as_ref().map(|agent| &agent.host),
                     row.started_by.as_ref().map(|agent| &agent.agent),
+                    signed(row.unseen_turn),
+                    row.unseen_failed,
                     row.review.as_ref().map(|review| review.encode_to_vec()),
                 ]
                 .iter()

@@ -27,11 +27,13 @@ the conversation. The line under it says what the agent is doing or what it's
 waiting for. A settled agent keeps the last thing it said, unless it failed,
 when the line says why. Pull down for search, by name, title, folder or device.
 
-Agents that are working are left out of the list until they finish, since
-there's nothing to do for them yet. **Working 3** at the top right says how
-many there are; tap it to list them too, and tap it again to hide them. The
-app remembers your choice. Pinned agents, the one you have open, ones with
-a subagent that needs you, and search results always show.
+An agent stands out when it has something for you: it needs you (a blue
+mark), or it finished and you haven't looked yet (a tick, or just a bright
+name if it left something running, such as a dev server). Open its chat, on
+any of your devices, and its row goes quiet everywhere.
+
+Agents that are working are at the end of the list under **Working**, a line
+each, since there's nothing to do for them yet.
 
 Tap your picture at the top left to switch accounts, or to open **Settings** or
 [**Usage**](usage.md), which shows how much of your Claude, Codex or

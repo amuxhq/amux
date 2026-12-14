@@ -211,9 +211,9 @@ final class TerminalWalk: XCTestCase {
         model.place.select(.review)
         try await settle()
         reviewIsAsItWasLeft("behind a terminal")
-        let writing = try XCTUnwrap(stage.window.firstResponder as? NSTextView,
-            "the comment has the keyboard, not \(String(describing: stage.window.firstResponder))")
-        XCTAssertEqual(writing.selectedRange(), NSRange(location: 10, length: 0), "to go on at its end")
+        try await until("the comment has the keyboard, to go on at its end") {
+            (stage.window.firstResponder as? NSTextView)?.selectedRange() == NSRange(location: 10, length: 0)
+        }
         try await stage.keep("mac-tabs-review-again")
 
         // Another chat, its tools shut, and back.

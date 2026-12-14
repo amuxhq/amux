@@ -50,6 +50,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     Desktop("desktop", true),
     Devices("devices", true),
     Diff("diff", false),
+    Done("done", true),
     Download("download", false),
     Ellipsis("ellipsis", false),
     EllipsisVertical("ellipsis-vertical", false),
@@ -182,6 +183,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             Desktop -> listOf(IconOp.Stroke("M6 3.5H18A3 3 0 0 1 21 6.5V13.5A3 3 0 0 1 18 16.5H6A3 3 0 0 1 3 13.5V6.5A3 3 0 0 1 6 3.5Z"), IconOp.Stroke("M12 16.5V20.25M8 20.25H16"))
             Devices -> listOf(IconOp.Stroke("M6 4.5H14.5A3 3 0 0 1 17.5 7.5V12.0A3 3 0 0 1 14.5 15.0H6A3 3 0 0 1 3 12.0V7.5A3 3 0 0 1 6 4.5Z"), IconOp.Stroke("M1.75 18.25H14"), IconOp.EraseFill("M18.217 8.668L20.174 9.084A2.25 2.25 0 0 1 21.907 11.752L20.451 18.599A2.25 2.25 0 0 1 17.783 20.332L15.826 19.916A2.25 2.25 0 0 1 14.093 17.248L15.549 10.401A2.25 2.25 0 0 1 18.217 8.668Z"), IconOp.Erase("M18.217 8.668L20.174 9.084A2.25 2.25 0 0 1 21.907 11.752L20.451 18.599A2.25 2.25 0 0 1 17.783 20.332L15.826 19.916A2.25 2.25 0 0 1 14.093 17.248L15.549 10.401A2.25 2.25 0 0 1 18.217 8.668Z", 4.75f), IconOp.Stroke("M18.217 8.668L20.174 9.084A2.25 2.25 0 0 1 21.907 11.752L20.451 18.599A2.25 2.25 0 0 1 17.783 20.332L15.826 19.916A2.25 2.25 0 0 1 14.093 17.248L15.549 10.401A2.25 2.25 0 0 1 18.217 8.668Z"))
             Diff -> listOf(IconOp.Stroke("M12 3v14"), IconOp.Stroke("M5 10h14"), IconOp.Stroke("M5 21h14"))
+            Done -> listOf(IconOp.Stroke("M5 12.75L10 17.5L19.25 7"))
             Download -> listOf(IconOp.Stroke("M12 15V3"), IconOp.Stroke("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"), IconOp.Stroke("m7 10 5 5 5-5"))
             Ellipsis -> listOf(IconOp.Stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), IconOp.Stroke("M18.0 12.0A1.0 1.0 0 1 0 20.0 12.0A1.0 1.0 0 1 0 18.0 12.0Z"), IconOp.Stroke("M4.0 12.0A1.0 1.0 0 1 0 6.0 12.0A1.0 1.0 0 1 0 4.0 12.0Z"))
             EllipsisVertical -> listOf(IconOp.Stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), IconOp.Stroke("M11.0 5.0A1.0 1.0 0 1 0 13.0 5.0A1.0 1.0 0 1 0 11.0 5.0Z"), IconOp.Stroke("M11.0 19.0A1.0 1.0 0 1 0 13.0 19.0A1.0 1.0 0 1 0 11.0 19.0Z"))
@@ -265,7 +267,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             UserMinus -> listOf(IconOp.Stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), IconOp.Stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), IconOp.Stroke("M22 11L16 11"))
             UserPlus -> listOf(IconOp.Stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), IconOp.Stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), IconOp.Stroke("M19 8L19 14"), IconOp.Stroke("M22 11L16 11"))
             UserX -> listOf(IconOp.Stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), IconOp.Stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), IconOp.Stroke("M17 8L22 13"), IconOp.Stroke("M22 8L17 13"))
-            Working -> listOf(IconOp.Stroke("M12 3.5A8.5 8.5 0 1 1 3.5 12"), IconOp.Fill("M10 12A2 2 0 1 0 14 12A2 2 0 1 0 10 12Z"))
+            Working -> listOf(IconOp.Fill("M3.8499999999999996 12A1.75 1.75 0 1 0 7.35 12A1.75 1.75 0 1 0 3.8499999999999996 12Z"), IconOp.Fill("M10.25 12A1.75 1.75 0 1 0 13.75 12A1.75 1.75 0 1 0 10.25 12Z"), IconOp.Fill("M16.65 12A1.75 1.75 0 1 0 20.15 12A1.75 1.75 0 1 0 16.65 12Z"))
             Wrench -> listOf(IconOp.Stroke("M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"))
             X -> listOf(IconOp.Stroke("M18 6 6 18"), IconOp.Stroke("m6 6 12 12"))
         }

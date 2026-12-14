@@ -274,7 +274,7 @@ public enum Stories {
         _ number: UInt8, _ name: String, on host: String, _ attention: Attention, folder: String = "/src/amux",
         filing: Filing = .open, children: UInt32 = 0, ago: Int64 = 0, exit: ExitCause? = nil,
         branch: String = "main", reach: Reach = .online(.direct), state: RowState? = nil,
-        agent: HostProvider = agents[0]
+        agent: HostProvider = agents[0], unseen: Bool = false, jobs: UInt32 = 0
     ) -> FleetCard {
         let place = repository(folder)?.name ?? host
         // The stories' fleets span this Mac and the build box, so every card
@@ -300,7 +300,8 @@ public enum Stories {
             familyAttention: attention,
             members: children + 1,
             descendants: children,
-            backgroundJobs: 0,
+            backgroundJobs: jobs,
+            unseen: unseen, done: unseen && jobs == 0,
             closeHeld: false,
             filing: filing,
             topLevel: true,
@@ -360,13 +361,15 @@ public enum Stories {
                 .said(.ask(key: "a", wants: .run(command: "cargo test -p relay"), why: "", more: 0))),
         ])
 
+    /// Finished and not looked at; finished with a dev server of its own
+    /// still up; long since read; out of reach; and failed.
     private static let live = FleetSection(
         kind: .live, families: 5, foldedByDefault: false,
         rows: [
-            row(card(2, "Write the release notes", on: machine, .working, folder: "/src/website", ago: 12, branch: "release-notes"),
-                step("git log --oneline v0.8.7..HEAD")),
-            row(card(3, "Tidy the settings page", on: "build-box", .working, folder: "/src/console", children: 2, ago: 95, branch: "settings-tidy"),
-                step("cargo build -p amux-ui")),
+            row(card(8, "Tidy the file explorer", on: machine, .idle, ago: 360, branch: "explorer", unseen: true),
+                .lastSaid("Both sizes are in and the tests pass.")),
+            row(card(12, "Try the new docs theme", on: machine, .idle, folder: "/src/website", ago: 900, branch: "docs-theme", unseen: true, jobs: 1),
+                .lastSaid("The dev server is up on port 4321.")),
             row(card(4, "Review the store migration", on: "build-box", .idle, folder: "/src/amuxcloud", ago: 7_200, agent: agents[2]),
                 .lastSaid("The migration is safe; two nits inside.")),
             row(card(7, "Profile the phone build", on: "studio", .working, folder: "/src/amux", ago: 1_800, branch: "phone-profile", reach: .away, state: .hostAway),
@@ -374,6 +377,32 @@ public enum Stories {
             row(card(5, "Bump the toolchain", on: machine, .exited, ago: 86_400, exit: .failed("rustup was not found")),
                 .exited(.failed("rustup was not found"))),
         ])
+
+    private static let working = FleetSection(
+        kind: .working, families: 3, foldedByDefault: false,
+        rows: [
+            row(card(2, "Write the release notes", on: machine, .working, folder: "/src/website", ago: 12, branch: "release-notes"),
+                step("git log --oneline v0.8.7..HEAD")),
+            row(card(3, "Tidy the settings page", on: "build-box", .working, folder: "/src/console", children: 2, ago: 95, branch: "settings-tidy"),
+                step("cargo build -p amux-ui")),
+            row(card(13, "Speed up the first frame", on: machine, .working, ago: 240, branch: "first-frame", agent: agents[1]),
+                step("Reading FontLoader.swift")),
+        ])
+
+    /// Everything at work but one, more than the section's share of the
+    /// sidebar holds.
+    private static let atWork = FleetContent(sections: [
+        pinned,
+        FleetSection(
+            kind: .working, families: 11, foldedByDefault: false,
+            rows: working.rows + [
+                (20, "Add a usage export", "/src/amuxcloud"), (21, "Check the Windows build", "/src/amux"),
+                (22, "Trim the relay's logs", "/src/amux"), (23, "Audit the paywall copy", "/src/console"),
+                (24, "Rewrite the install page", "/src/website"), (25, "Sweep the stale fixtures", "/src/amux"),
+                (26, "Name the pairing errors", "/src/amux"), (27, "Pin the nightly toolchain", "/src/skills"),
+            ].map { row(card($0.0, $0.1, on: machine, .working, folder: $0.2, ago: 300), step("cargo check")) }),
+        settled,
+    ])
 
     private static let settled = FleetSection(
         kind: .closed, families: 3, foldedByDefault: true,
@@ -386,7 +415,7 @@ public enum Stories {
                 .lastSaid("Cold start is 410 ms on the M1.")),
         ])
 
-    private static let busy = FleetContent(sections: [pinned, needsYou, live, settled], needYou: 1)
+    private static let busy = FleetContent(sections: [pinned, needsYou, live, working, settled], needYou: 1)
 
     /// Deleting an agent whose worktree goes, once its host answers with
     /// `answer`; a host that never answers when nil.
@@ -420,11 +449,11 @@ public enum Stories {
                 MainContent(
                     profiles: [signedIn, work],
                     fleet: FleetContent(sections: [needsYou, FleetSection(
-                        kind: .live, families: 1, foldedByDefault: false, rows: [live.rows[0]])], needYou: 1),
+                        kind: .working, families: 1, foldedByDefault: false, rows: [working.rows[0]])], needYou: 1),
                     thisMac: thisMac, toFinish: 3))
         },
         Story("fleet.working") {
-            MainStory(MainContent(profiles: [signedIn, work], fleet: busy, thisMac: thisMac), place: Place(working: true))
+            MainStory(MainContent(profiles: [signedIn, work], fleet: atWork, thisMac: thisMac))
         },
         Story("fleet.settled") {
             MainStory(MainContent(profiles: [signedIn, work], fleet: busy, thisMac: thisMac), place: Place(settled: true))
@@ -1083,7 +1112,7 @@ public enum Stories {
     private static var delegatingFleet: FleetContent {
         FleetContent(sections: [
             FleetSection(kind: .needsYou, families: 2, foldedByDefault: false, rows: [auditor] + needsYou.rows),
-            FleetSection(kind: .live, families: 1, foldedByDefault: false, rows: [live.rows[0]]),
+            FleetSection(kind: .working, families: 1, foldedByDefault: false, rows: [working.rows[0]]),
         ])
     }
 
@@ -1338,16 +1367,18 @@ public enum Stories {
             profiles: [signedIn],
             fleet: FleetContent(sections: [
                 FleetSection(
-                    kind: .live, families: 4, foldedByDefault: false,
+                    kind: .live, families: 3, foldedByDefault: false,
                     rows: [
                         row(card(41, "Paper cuts with apps", on: machine, .idle, ago: 240),
                             .lastSaid("An Opus reviewer is now going through it.")),
-                        open,
                         row(card(42, "Antigravity resume not loading", on: machine, .idle, ago: 40),
                             .lastSaid("Yes. Making the copy straight away.")),
                         row(card(43, "GPT 6.2 delegation and permissions", on: machine, .idle, ago: 300),
                             .lastSaid("The Linux and Windows release is out.")),
                     ]),
+                FleetSection(
+                    kind: open.state == .needsYou ? .needsYou : open.state == .working ? .working : .live,
+                    families: 1, foldedByDefault: false, rows: [open]),
                 settled,
             ]),
             hosts: paired, thisMac: thisMac)
@@ -1533,9 +1564,14 @@ public enum Stories {
         if let working {
             head = row(card(31, "Tour the turns", on: machine, .working, ago: 8, branch: "turns"), step(working))
         }
-        let section = FleetSection(
-            kind: .live, families: 2, foldedByDefault: false, rows: [head, busy ? surveying : quiet])
-        return FleetContent(sections: [section, settled])
+        let heads = [head, busy ? surveying : quiet]
+        let atWork = heads.filter { $0.state == .working }
+        let rest = heads.filter { $0.state != .working }
+        return FleetContent(sections: [
+            FleetSection(kind: .live, families: UInt32(rest.count), foldedByDefault: false, rows: rest),
+            FleetSection(kind: .working, families: UInt32(atWork.count), foldedByDefault: false, rows: atWork),
+            settled,
+        ])
     }
 
     /// The quiet agent's long turn, as the journeys script it: words between

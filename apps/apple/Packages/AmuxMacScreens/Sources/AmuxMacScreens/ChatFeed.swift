@@ -60,6 +60,14 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// No row is taller than this; one measured taller asked for all the
     /// height it was offered.
     static let tallest: CGFloat = 100_000
+    /// Where a message gone to starts, below the top of the view: its
+    /// bubble, which the row leaves 6 points above, stands 64 down.
+    static let landing: CGFloat = 58
+    /// How far down the view the message being read may start.
+    static let reading: CGFloat = 110
+    /// The furthest a message is glided to; one further away is cut to, as
+    /// what went by would be a blur.
+    static let furthestGlide: CGFloat = 1300
     /// The most spare native cells kept aside per cell kind.
     static let sparesPerKind = 24
 
@@ -101,6 +109,15 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     private var settleAfterReader = 0
     /// The column the rows stand in, as the screen places it.
     private var column = FeedColumn()
+    let ruler = MessageRuler()
+    /// The marks when the feed last looked.
+    private var marks: [MessageMark] = []
+    /// The last of the chat's jumps the feed made.
+    private var jumped: Int?
+    /// The message the reader was taken to: the one they read until they
+    /// move the list, wherever the ends of the chat left it on screen.
+    private var taken: UInt64?
+    private var glide: Glide?
 
     public init() {
         super.init(frame: .zero)
@@ -114,6 +131,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         contentView.drawsBackground = false
         contentView.postsBoundsChangedNotifications = true
         documentView = document
+        addSubview(ruler)
+        ruler.go = { [weak self] in self?.chat?.go(to: $0) }
         let center = NotificationCenter.default
         center.addObserver(
             self, selector: #selector(clipMoved), name: NSView.boundsDidChangeNotification, object: contentView)
@@ -139,6 +158,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         if first {
             self.chat = chat
             self.context = context
+            ruler.chat = chat
+            jumped = chat.jump?.number
             observe()
             update()
             return
@@ -175,6 +196,9 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             _ = chat.empty
             _ = chat.loadingHint
             _ = chat.toNewest
+            _ = chat.marks
+            _ = chat.seeking
+            _ = chat.jump
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.observe()
@@ -284,13 +308,21 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         for item in redrawn where cells[item] != nil {
             reconfigureCell(for: item, chat: chat)
         }
-        let jumped = jumps.jumpRequested(chat.toNewest)
+        if chat.marks != marks {
+            // Their newest message, arriving under a reader who follows, is
+            // the one they read now.
+            if chat.following, chat.marks.last?.order != marks.last?.order { taken = nil }
+            marks = chat.marks
+        }
+        let toEnd = jumps.jumpRequested(chat.toNewest)
         guard laidOut else {
             needsLayout = true
             return
         }
-        settle(holding: jumped ? nil : held)
-        if jumped { toNewest() }
+        settle(holding: toEnd ? nil : held)
+        if toEnd { toNewest() }
+        goIfAsked()
+        showRuler()
     }
 
     /// Incremental join check when no existing row was removed or reordered:
@@ -427,6 +459,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         }
         place()
         askOlderIfNear()
+        showRuler()
     }
 
     private func sizeDocument() {
@@ -485,6 +518,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// A send, a reset or the reader asking: the model follows again and
     /// the list is at the bottom now, as the same move that keeps it there.
     private func toNewest() {
+        endGlide()
+        taken = nil
         settle()
         move(to: bottomOffset)
         settle()
@@ -659,6 +694,132 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         if FeedFollowing.asksOlder(nearOldest: near, following: chat.following, fits: fits) { chat.reachedTop() }
     }
 
+    // MARK: - The person's messages
+
+    /// Takes the reader to their next message, or the one before.
+    public func step(_ by: Int) {
+        guard let chat, let reading = messageRead, let at = marks.firstIndex(where: { $0.order == reading })
+        else { return }
+        // Part way down an answer, the way back is first to its question.
+        if by < 0, going == nil, (marks[at].row.flatMap(top(of:)) ?? -1) < 0 { return chat.go(to: reading) }
+        // After the last message is the end of its answer.
+        if at + by >= marks.count { return chat.jumpToNewest() }
+        chat.go(to: marks[max(0, at + by)].order)
+    }
+
+    /// The message the reader is being or was just taken to.
+    private var going: UInt64? {
+        if let seeking = chat?.seeking { return seeking }
+        if let jump = chat?.jump, jump.number != jumped { return jump.order }
+        return taken
+    }
+
+    /// The message being read: the last to start by the top of the view, or
+    /// the newest at the end of the chat.
+    private var messageRead: UInt64? {
+        guard let chat else { return nil }
+        if let going { return going }
+        if aboveBottom <= 4 { return marks.last?.order }
+        let started = marks.last { mark in
+            mark.row.flatMap(top(of:)).map { $0 <= Self.reading } ?? false
+        }
+        if let started { return started.order }
+        // None loaded starts above: the reader is in the answer to one that
+        // is not.
+        guard let oldest = chat.ids.first.flatMap({ chat.row($0)?.order }) else { return marks.last?.order }
+        return (marks.last { $0.order < oldest } ?? marks.first)?.order
+    }
+
+    private func showRuler() {
+        // What streamed in under a reader who follows took the message they
+        // went to off the top.
+        if chat?.following == true, let row = marks.first(where: { $0.order == taken })?.row,
+            (top(of: row) ?? 0) < 0
+        {
+            taken = nil
+        }
+        ruler.show(marks.map(\.order), reading: messageRead)
+    }
+
+    /// A glide to a message: how much of the way is done.
+    private struct Glide {
+        static let duration: CFTimeInterval = 0.32
+        let to: FeedStack<FeedItem>.Place
+        let link: CADisplayLink
+        var began: CFTimeInterval?
+        var done: CGFloat = 0
+    }
+
+    /// Goes to the message the chat says to, if it has not been gone to.
+    private func goIfAsked() {
+        guard let jump = chat?.jump, jump.number != jumped, let frame = stack.frame(of: .row(jump.row))
+        else { return }
+        jumped = jump.number
+        endGlide()
+        taken = jump.order
+        let to = FeedStack<FeedItem>.Place(item: .row(jump.row), below: Self.landing)
+        let way = abs(frame.minY - to.below - inStack.minY)
+        // A window on no display is never asked for a frame.
+        if way <= Self.furthestGlide, window?.screen != nil,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        {
+            beginGlide(to: to)
+        } else {
+            land(at: to)
+        }
+    }
+
+    func beginGlide(to place: FeedStack<FeedItem>.Place) {
+        let link = displayLink(target: self, selector: #selector(glideFrame))
+        glide = Glide(to: place, link: link)
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func glideFrame(_ link: CADisplayLink) {
+        glideOn(from: link.timestamp, to: link.targetTimestamp)
+    }
+
+    /// Rows are measured as they come near and move what is below them, so
+    /// each frame covers its share of the way still left, from where the
+    /// message stands now.
+    func glideOn(from now: CFTimeInterval, to next: CFTimeInterval) {
+        guard var glide, let frame = stack.frame(of: glide.to.item) else { return endGlide() }
+        let began = glide.began ?? now
+        let passed = min(1, (next - began) / Glide.duration)
+        guard passed < 1 else {
+            endGlide()
+            return land(at: glide.to)
+        }
+        let done = 1 - pow(1 - passed, 3)
+        let left = frame.minY - glide.to.below - inStack.minY
+        glide.began = began
+        move(to: contentView.bounds.minY + left * (done - glide.done) / (1 - glide.done))
+        glide.done = done
+        self.glide = glide
+        settle()
+    }
+
+    /// The glide's link keeps the feed until it ends, and gets no frames in
+    /// no window.
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { endGlide() }
+    }
+
+    private func endGlide() {
+        glide?.link.invalidate()
+        glide = nil
+    }
+
+    /// Stands a message at its place and brightens it for a moment, so the
+    /// eye finds it.
+    private func land(at place: FeedStack<FeedItem>.Place) {
+        settle(holding: place)
+        if aboveBottom <= FeedFollowing.landing { chat?.reading(atNewest: true) }
+        (cells[place.item] as? MacPromptCell)?.brighten()
+        showRuler()
+    }
+
     // MARK: - Measuring
 
     /// A row's content at the column's width, measured natively by the AppKit
@@ -736,7 +897,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     }
 
     private func readerBegins() {
-        chat?.readerMoved()
+        readerTakesOver()
         reader.inWheel += 1
         reader.last = ProcessInfo.processInfo.systemUptime
     }
@@ -754,8 +915,14 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     }
 
     @objc private func liveScrollStarted() {
-        chat?.readerMoved()
+        readerTakesOver()
         reader.live = true
+    }
+
+    private func readerTakesOver() {
+        endGlide()
+        taken = nil
+        chat?.readerMoved()
     }
 
     @objc private func liveScrollEnded() {
@@ -765,8 +932,10 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
 
     public override func layout() {
         super.layout()
+        ruler.frame = bounds
         laidOut = contentView.bounds.width > 0
         settle()
+        if laidOut { goIfAsked() }
     }
 
     public override func viewDidEndLiveResize() {

@@ -1,3 +1,4 @@
+import AmuxFeed
 import AmuxTerminal
 import AmuxValues
 import AmuxWords
@@ -46,6 +47,12 @@ public protocol ChatSource: AnyObject, Sendable {
     func resume(with draft: Draft) async -> ActOutcome?
     /// Asks for the page before the oldest row; the runtime picks its size.
     func pageOlder() async -> PageOutcome?
+    /// Asks for everything between the oldest row and the person's message
+    /// at `order`; nothing arriving says the chat no longer goes back to it.
+    func pageTo(_ order: UInt64) async -> PageOutcome?
+    /// The person's messages at `orders` as small cards, without those
+    /// nobody can give now.
+    func messages(_ orders: [UInt64]) async -> [MessageCard]
     /// Why an attachment would be refused before anything of it is stored,
     /// in words naming the file; nil when it may go.
     func attachmentRefusal(name: String, mime: String, size: Int) -> String?
@@ -155,6 +162,10 @@ extension ChatSource {
     public func pageFile(_ path: String) async -> Result<PageFile, RuntimeFailure> {
         .failure(RuntimeFailure("This chat reads no pages"))
     }
+
+    /// A source holding its whole chat has nothing to page in.
+    public func pageTo(_ order: UInt64) async -> PageOutcome? { .arrived(0) }
+    public func messages(_ orders: [UInt64]) async -> [MessageCard] { [] }
 
     /// A source with no client commands of its own sends every draft.
     public func command(_ draft: Draft) async -> CommandOutcome? { .send }
@@ -437,6 +448,20 @@ public final class ChatModel: TerminalSurface {
     public private(set) var sending = false
     /// What went wrong with the last thing the person did, until the next.
     public private(set) var notice: String?
+    /// Where the person's messages are in the whole chat, oldest first, the
+    /// ones not loaded among them.
+    public private(set) var marks: [MessageMark] = []
+    /// The message the reader asked to go to, until its row is here.
+    public private(set) var seeking: UInt64?
+    /// Whether the reader followed the newest row when they asked, which
+    /// they do again if they never get there.
+    @ObservationIgnored private var followedBefore = false
+    /// The message the list should go to now, its row here.
+    public private(set) var jump: MessageJump?
+    /// What the messages read so far say, by their orders.
+    public private(set) var messageCards: [UInt64: MessageCard] = [:]
+    /// The messages read or being read since the reader last came to look.
+    @ObservationIgnored private var cardsAsked: Set<UInt64> = []
     /// Whether the opening is in; deltas before it wait in `early`.
     @ObservationIgnored private var openingIn = true
     /// The model has no chat to act on yet. A page drawn meanwhile, such as
@@ -527,6 +552,7 @@ public final class ChatModel: TerminalSurface {
         if case .reload(let keys)? = opening.keys { hold(keys: keys) }
         fill(opening.rows)
         show(opening)
+        if let marks = opening.marks { self.marks = marks }
         if let page = opening.review { reviewPage?.apply(page) }
         if let list = opening.terminals { terminals = list }
         if let moved = opening.terminal { terminalMoved(moved) }
@@ -566,6 +592,8 @@ public final class ChatModel: TerminalSurface {
         if let moved = delta.terminal { terminalMoved(moved) }
         // A row changes when an attachment it shows lands or fails.
         if !delta.rows.isEmpty { openIfLanded() }
+        if let marks = delta.marks { self.marks = marks }
+        arrive()
     }
 
     /// The cell for a key, its row read now if it never was. Every key a
@@ -653,6 +681,7 @@ public final class ChatModel: TerminalSurface {
     /// not the turn line they last tapped.
     public func readerMoved() {
         heldRow = nil
+        stopSeeking()
     }
 
     /// An attachment's bytes where this phone holds them; asking starts the
@@ -734,6 +763,10 @@ public final class ChatModel: TerminalSurface {
         cells = cells.filter { places[$0.key] != nil }
         refresh(cells.keys.filter { !handed.contains($0) })
         loadingHint = false
+        // Its origin may number the messages afresh.
+        messageCards = [:]
+        cardsAsked = []
+        // A message asked for may be one of the new rows: it stays sought.
         setFollowing(true)
         toNewest += 1
     }
@@ -904,8 +937,10 @@ public final class ChatModel: TerminalSurface {
         setFollowing(atNewest)
     }
 
-    /// Takes the reader to the newest row.
+    /// Takes the reader to the newest row, and nowhere else they had asked
+    /// to go.
     public func jumpToNewest() {
+        if seeking != nil { seeking = nil }
         setFollowing(true)
         toNewest += 1
     }
@@ -930,6 +965,93 @@ public final class ChatModel: TerminalSurface {
             }
         }
     }
+
+    // MARK: - The person's messages
+
+    /// Takes the reader to their message at `order`, reading the chat back
+    /// to it first if it is not here; `unreachable` is what to say when the
+    /// device that has it cannot be asked.
+    public func go(to order: UInt64, unreachable: String) {
+        guard marks.contains(where: { $0.order == order }) else { return }
+        notice = nil
+        if seeking == nil { followedBefore = following }
+        seeking = order
+        if arrive() { return }
+        // A message that came while the reader was in history is held for
+        // them below the rows, not above.
+        if let newest = ids.last.flatMap({ cell(for: $0).row?.order }), order > newest {
+            setFollowing(true)
+            return
+        }
+        setFollowing(false)
+        Task {
+            let outcome = await source.pageTo(order)
+            guard seeking == order else { return }
+            if case .arrived(let count)? = outcome, count > 0 {
+                arrive()
+                return
+            }
+            stopSeeking()
+            switch outcome {
+            case .originUnreachable?: notice = unreachable
+            case .failed(let reason)?: notice = reason
+            case .arrived?, nil: break
+            }
+        }
+    }
+
+    /// Gives up on the message being sought: the reader stays where they
+    /// are, following again if that is the newest row.
+    private func stopSeeking() {
+        guard seeking != nil else { return }
+        seeking = nil
+        setFollowing(followedBefore)
+    }
+
+    /// Goes to the message being sought, once its row is here.
+    @discardableResult
+    private func arrive() -> Bool {
+        guard let order = seeking,
+            let row = marks.first(where: { $0.order == order })?.row, places[row] != nil
+        else { return false }
+        seeking = nil
+        heldRow = nil
+        setFollowing(false)
+        jump = MessageJump(order: order, row: row, number: (jump?.number ?? 0) + 1)
+        return true
+    }
+
+    /// Reads what the messages around the one at `index` say, a stretch at
+    /// a time, as the reader looks over them. Looking `again`, the loaded
+    /// ones and those with no answer are read anew: one may have come since.
+    public func readCards(around index: Int, again: Bool) {
+        if again {
+            let loaded = Set(marks.lazy.filter { $0.row != nil }.map(\.order))
+            cardsAsked = cardsAsked.filter { messageCards[$0]?.answer.isEmpty == false && !loaded.contains($0) }
+        }
+        let first = max(0, index - Self.cardsBeside) / Self.cardsRead
+        let last = min(marks.count - 1, index + Self.cardsBeside) / Self.cardsRead
+        guard first <= last else { return }
+        for stretch in first...last {
+            let from = stretch * Self.cardsRead
+            let asked = marks[from..<min(marks.count, from + Self.cardsRead)]
+                .filter { cardsAsked.insert($0.order).inserted }
+            // The loaded ones are answered at once, so they do not wait for
+            // those another device may have to be asked for.
+            for orders in [asked.filter { $0.row != nil }, asked.filter { $0.row == nil }] where !orders.isEmpty {
+                Task {
+                    let cards = await source.messages(orders.map(\.order))
+                    guard !cards.isEmpty else { return }
+                    messageCards.merge(cards.map { ($0.order, $0) }) { $1 }
+                }
+            }
+        }
+    }
+
+    /// How many messages are read at a time, and how near the end of those
+    /// the reader comes before the next are read.
+    private static let cardsRead = 32
+    private static let cardsBeside = 8
 
     // MARK: - Writing
 
@@ -1155,8 +1277,7 @@ public final class ChatModel: TerminalSurface {
         clearDraft()
         sending = true
         notice = nil
-        setFollowing(true)
-        toNewest += 1
+        jumpToNewest()
         if chip != nil { sentChip = chip }
         return Task {
             let outcome = chip == nil ? await source.send(sent) : await source.sendWithReview(sent)
@@ -1204,8 +1325,7 @@ public final class ChatModel: TerminalSurface {
             switch outcome {
             case .done?:
                 if composed == sent { clearDraft() }
-                setFollowing(true)
-                toNewest += 1
+                jumpToNewest()
             case .rejected(let reason)?: notice = Self.notSent(reason)
             case .failed(let reason)?: notice = reason
             case .notConfirmed?: notice = Self.notConfirmed

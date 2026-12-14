@@ -2447,6 +2447,18 @@ impl AmuxChat {
         self.start_act(|chat| async move { ActResult::PageOutcome(chat.page_older().await) })
     }
 
+    /// Pages in down to the person's message at `order`, answered as
+    /// [`ActResult::PageOutcome`].
+    pub fn page_to(&self, order: u64) -> u64 {
+        self.start_act(move |chat| async move { ActResult::PageOutcome(chat.page_to(order).await) })
+    }
+
+    /// The person's messages at `orders` as small cards, answered as
+    /// [`ActResult::Messages`].
+    pub fn messages(&self, orders: Vec<u64>) -> u64 {
+        self.start_act(move |chat| async move { ActResult::Messages(chat.messages(&orders).await) })
+    }
+
     /// A file a page opened from the chat asked for, by its absolute path
     /// on the agent's device, answered as [`ActResult::PageFile`].
     pub fn page_file(&self, path: String) -> u64 {

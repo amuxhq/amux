@@ -402,7 +402,8 @@ mod stories {
         .unwrap();
         for turn in 3..7 {
             net.send("worker", &format!("turn {turn}")).await.unwrap();
-            wait_origin_says(&net, "worker", &format!("t{turn}-1")).await;
+            // A tail counts a turn still running as more than one entry.
+            net.turn_ended("worker", turn + 1).await.unwrap();
         }
         restore(&mut net).await;
         let events = chat

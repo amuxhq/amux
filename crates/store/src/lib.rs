@@ -544,8 +544,12 @@ pub enum Absorb {
     /// turn's as items, every other turn revised since as its entry. A turn
     /// that ended since brought only the items it draws, and the copy keeps
     /// those alone: any other it held of it may have changed after the copy
-    /// last heard.
-    Outline { entries: Vec<Entry> },
+    /// last heard. `marks` are where the person's messages are now, as the
+    /// origin said beside it; None says nothing new.
+    Outline {
+        entries: Vec<Entry>,
+        marks: Option<Vec<u64>>,
+    },
     /// Forget the block: the tail replaces it and complete_from_order moves
     /// to the tail's oldest order. Rows below stay stored for Get but no
     /// longer count, except the items of turns not held finished, which may
@@ -557,11 +561,14 @@ pub enum Absorb {
     /// steered it: the block counts from the oldest entry, a turn's first
     /// order among them, so a running turn the tail carries only the newest
     /// items of is held as its outline is, its earlier work at the origin.
+    /// `marks` are where the person's messages are in the whole chat the
+    /// tail is of; None forgets what the copy held.
     Reset {
         tail: Vec<Item>,
         turns: Vec<TurnEntry>,
         snapshot: Snapshot,
         generation: u64,
+        marks: Option<Vec<u64>>,
     },
     /// An origin page of outline entries wholly below `before_order`,
     /// newest first. Stored only when it joins the block, where
@@ -613,6 +620,9 @@ pub struct Cut {
     /// most [`wire::RUNNING_TURN_TAIL`]), each an `Entry::Item`.
     pub held: Vec<Entry>,
     pub marker: Option<Marker>,
+    /// The order of every item a person sent, over the whole chat and not
+    /// only `held`; None for a copy its origin has not told yet.
+    pub marks: Option<Vec<u64>>,
 }
 
 /// How a page ended.

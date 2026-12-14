@@ -51,6 +51,7 @@ pub enum Call {
     ),
     Inventory(Reply<EventStream<InventoryEvent>>),
     Fetch(wire::ListItemsRequest, Reply<ListItemsResponse>),
+    Messages(wire::ListMessagesRequest, Reply<wire::ListMessagesResponse>),
     Entries(wire::ListEntriesRequest, Reply<wire::ListEntriesResponse>),
     Get(wire::GetItemRequest, Reply<Item>),
     SendInput(wire::SendInputRequest, Reply<SendInputResponse>),
@@ -73,6 +74,7 @@ impl std::fmt::Debug for Call {
             Call::Subscribe(request, _) => write!(f, "Subscribe({request:?})"),
             Call::Inventory(_) => write!(f, "Inventory"),
             Call::Fetch(request, _) => write!(f, "Fetch({request:?})"),
+            Call::Messages(request, _) => write!(f, "Messages({request:?})"),
             Call::Entries(request, _) => write!(f, "Entries({request:?})"),
             Call::Get(request, _) => write!(f, "Get({request:?})"),
             Call::SendInput(request, _) => write!(f, "SendInput({request:?})"),
@@ -268,6 +270,16 @@ impl SessionService for FakeRuntime {
         let request = request.into_inner();
         Ok(Response::new(
             self.call(|reply| Call::Fetch(request, reply)).await?,
+        ))
+    }
+
+    async fn list_messages(
+        &self,
+        request: Request<wire::ListMessagesRequest>,
+    ) -> Result<Response<wire::ListMessagesResponse>, Status> {
+        let request = request.into_inner();
+        Ok(Response::new(
+            self.call(|reply| Call::Messages(request, reply)).await?,
         ))
     }
 
@@ -674,6 +686,15 @@ impl Calls {
         match self.next().await {
             Call::Entries(request, reply) => (request, reply),
             other => panic!("expected Entries, got {other:?}"),
+        }
+    }
+
+    pub async fn list_messages(
+        &mut self,
+    ) -> (wire::ListMessagesRequest, Reply<wire::ListMessagesResponse>) {
+        match self.next().await {
+            Call::Messages(request, reply) => (request, reply),
+            other => panic!("expected Messages, got {other:?}"),
         }
     }
 

@@ -630,6 +630,10 @@ impl Machine for Replication {
                 !s.same_generation()
                     || s.view(|origin, replica| cursor_complete(origin, replica, &agent()))
             }),
+            Property::always(MARKS_AGREE, |_, s: &State| {
+                !s.same_generation()
+                    || s.view(|origin, replica| marks_agree(origin, replica, &agent()))
+            }),
             Property::always(WHOLE_TURN_EXACT, |model: &Self, s: &State| {
                 !s.same_generation()
                     || s.view(|origin, replica| {
@@ -911,6 +915,7 @@ impl Transition<'_> {
             kind: wire::Kind::Codex as i32,
             text: format!("{key} in generation {}", self.next.generation),
             turn,
+            from_person: key == "a" || key == "c",
             ..Default::default()
         }
     }
@@ -1468,6 +1473,30 @@ pub(crate) fn cursor_complete(origin: &Sqlite, replica: &Sqlite, agent: &AgentKe
         .iter()
         .filter(|theirs| theirs.revision <= cursor)
         .all(|theirs| mine.iter().any(|mine| mine == theirs))
+}
+
+const MARKS_AGREE: &str = "the marks agree: under the origin's generation, every message of a person's the \
+     origin holds and revised at or below the cursor is marked at the replica, held there or not, and every \
+     mark of the replica's the origin has not trimmed past is one of its messages";
+
+fn marks_agree(origin: &Sqlite, replica: &Sqlite, agent: &AgentKey) -> bool {
+    let cursor = replica.source_cursor(agent).unwrap();
+    let floor = origin.block_orders(agent).unwrap().from.unwrap_or(0);
+    let messages: Vec<Item> = origin
+        .rows(agent)
+        .unwrap()
+        .into_iter()
+        .filter(|item| item.from_person && item.order >= floor)
+        .collect();
+    let marks = replica.marks(agent).unwrap().unwrap_or_default();
+    messages
+        .iter()
+        .filter(|item| item.revision <= cursor)
+        .all(|item| marks.contains(&item.order))
+        && marks
+            .iter()
+            .filter(|mark| **mark >= floor)
+            .all(|mark| messages.iter().any(|item| item.order == *mark))
 }
 
 pub(crate) const WHOLE_TURN_EXACT: &str = "a whole turn is the origin's: under the origin's generation, a \

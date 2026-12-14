@@ -603,6 +603,7 @@ pub fn bootstrap(id: &[u8], text: &str) -> wire::Bootstrap {
                 ..Default::default()
             }),
         })),
+        ..Default::default()
     }
 }
 

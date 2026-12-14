@@ -418,6 +418,7 @@ fn outline_rounds(
 fn evict_replica(tables: &Rows<'_>, row: &AgentRow) -> Result<(), StoreError> {
     tables.remove_items(&row.agent)?;
     tables.remove_turns(&row.agent)?;
+    tables.put_marks(&row.agent, None)?;
     let mut row = row.clone();
     row.complete_from_order = None;
     row.exhausted = false;

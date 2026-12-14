@@ -20,9 +20,10 @@ use wire::session_service_server::SessionService;
 use wire::{
     ErrorCode, GetBlobRequest, GetBlobResponse, GetDraftRequest, GetDraftResponse, GetItemRequest,
     GetItemResponse, HostEntry, ListEntriesRequest, ListEntriesResponse, ListItemsRequest,
-    ListItemsResponse, ResolveAgentRequest, ResolveAgentResponse, ResolveHostRequest,
-    ResolveHostResponse, SubscribeInventoryRequest, SubscribeInventoryResponse,
-    SubscribeSessionRequest, SubscribeSessionResponse, UpdateDraftRequest, UpdateDraftResponse,
+    ListItemsResponse, ListMessagesRequest, ListMessagesResponse, ResolveAgentRequest,
+    ResolveAgentResponse, ResolveHostRequest, ResolveHostResponse, SubscribeInventoryRequest,
+    SubscribeInventoryResponse, SubscribeSessionRequest, SubscribeSessionResponse,
+    UpdateDraftRequest, UpdateDraftResponse,
 };
 
 use crate::api::Entry;
@@ -209,6 +210,20 @@ impl SessionService for Local {
             .await?;
         runtime
             .list_items(&request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(|error| status(error.to_wire()))
+    }
+
+    async fn list_messages(
+        &self,
+        request: Request<ListMessagesRequest>,
+    ) -> Result<Response<ListMessagesResponse>, Status> {
+        let runtime = self
+            .reading(&request, &request.get_ref().agent_id, CHATS)
+            .await?;
+        runtime
+            .list_messages(&request.into_inner())
             .await
             .map(Response::new)
             .map_err(|error| status(error.to_wire()))

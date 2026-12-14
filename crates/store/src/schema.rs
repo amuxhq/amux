@@ -387,7 +387,28 @@ CREATE TABLE introductions (
 ALTER TABLE agents ADD COLUMN unseen_turn INTEGER NOT NULL DEFAULT 0; -- by its turn id; 0 when they have seen them all
 ALTER TABLE agents ADD COLUMN unseen_failed INTEGER NOT NULL DEFAULT 0; -- 1: that turn failed or was cut short
 "#,
-    // 6: a person's review of an agent's changes, with the files read in it.
+    // 6: which items a person wrote, and where they are in a copy's chat.
+    r#"
+ALTER TABLE items ADD COLUMN from_person INTEGER NOT NULL DEFAULT 0; -- 1: a person sent these words, kept from the first commit
+CREATE INDEX items_from_person ON items (origin_host, agent_id, position) WHERE from_person = 1;
+ALTER TABLE agents ADD COLUMN marks BLOB; -- replica rows: amux.v1.Marks, every such item its origin keeps, held here or not. NULL: never told
+
+-- Items stored before the flag, judged as well as what was kept allows: a
+-- prompt or a steer whose body says nothing more was the person's, where a
+-- continuation says so in its own, and so was a message whose body says a
+-- person sent it.
+UPDATE items SET from_person = 1 WHERE input_id IS NOT NULL
+  AND ((kind = 1 AND body IN (x'0a00', x'5a00', x'3206080112021200'))
+    OR (kind = 2 AND body IN (x'0a00', x'2a00', x'3a06080112021200'))
+    OR (kind = 3 AND body IN (x'0a00', x'2a00', x'4206080112021200')));
+-- But the first prompt of an agent another agent started is that agent's.
+UPDATE items SET from_person = 0 WHERE body = x'0a00' AND input_id IS NOT NULL
+  AND EXISTS (SELECT 1 FROM agents a WHERE a.origin_host = items.origin_host AND a.agent_id = items.agent_id
+              AND (a.parent_id IS NOT NULL OR a.started_by_id IS NOT NULL))
+  AND position = (SELECT MIN(i.position) FROM items i WHERE i.origin_host = items.origin_host
+                  AND i.agent_id = items.agent_id AND i.input_id IS NOT NULL AND i.body = x'0a00');
+"#,
+    // 7: a person's review of an agent's changes, with the files read in it.
     r#"
 ALTER TABLE agents ADD COLUMN review BLOB; -- amux.v1.AgentReview: what the row says of its person's review; NULL without one
 -- A person's review of an own agent's changes, at most one for each: round

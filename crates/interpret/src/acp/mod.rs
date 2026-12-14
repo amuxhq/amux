@@ -1742,6 +1742,7 @@ impl State {
             emit,
             ItemDraft {
                 key: key.clone(),
+                from_person: self.shared.from_person(&entry),
                 text: entry.text,
                 attachments: entry.attachments,
                 body: item_body(acp_item::Kind::Prompt(self.shared.prompt(&entry.input_id))),
@@ -1821,6 +1822,7 @@ impl State {
                 text: held.text,
                 attachments: held.attachments,
                 input_id: held.input_id,
+                from_person: held.from_person,
                 body: held.body,
                 complete: true,
                 ..Default::default()
@@ -1843,6 +1845,7 @@ impl State {
             text: crate::shared::words(&envelope),
             attachments: crate::shared::attachments(&envelope).to_vec(),
             input_id: envelope.id.clone(),
+            from_person: crate::shared::is_person(envelope.from.as_ref()),
             body: item_body(acp_item::Kind::AgentMessage(agent_message_body(&envelope))),
             ..Default::default()
         });

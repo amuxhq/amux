@@ -51,6 +51,7 @@ mod subagents;
 mod text;
 mod usage;
 
+pub use ::preview::plain_words;
 pub use adding::{AddEnd, AddStepState, Adding, ssh_offers, ssh_words};
 pub use ask::{
     Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, OptionView, QuestionResponse,

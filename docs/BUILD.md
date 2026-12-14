@@ -759,6 +759,7 @@ The recipes a build or change usually needs:
 | --- | --- |
 | `just build` | This tree's amux, built as the tests build it, at `.wt/build/amux` |
 | `just check` | Builds every workspace library, binary and test |
+| `just typecheck [crate...]` | Type-checks the named crates and their test code, or those changed against origin/main, without linking or running them |
 | `just full-debug` | The desktop binary under the `full-debug` profile |
 | `just test` | Every workspace test whose inputs changed; target patterns narrow it (`just test //crates/node:`) |
 | `just test-crate <crate>` | One crate's tests |

@@ -1,3 +1,4 @@
+import AmuxFeed
 import AmuxValues
 import AmuxWords
 import Foundation
@@ -86,6 +87,22 @@ public protocol ChatSurface: DraftSurface {
     func reachedTop()
     /// This client's prompts on their way at the feed's end.
     var landing: [SentPrompt] { get }
+
+    // MARK: The person's messages
+
+    /// Where their messages are in the whole chat, oldest first, the ones
+    /// not loaded among them.
+    var marks: [MessageMark] { get }
+    /// The message being gone to, while the chat is read back to it.
+    var seeking: UInt64? { get }
+    /// The message the feed should go to now.
+    var jump: MessageJump? { get }
+    func go(to order: UInt64)
+    /// What a message says, once it has been read.
+    func messageCard(_ order: UInt64) -> MessageCard?
+    /// Reads what the messages around the one at `index` say; `again` as
+    /// the person comes to look, when an answer may have come since.
+    func readCards(around index: Int, again: Bool)
 
     // MARK: The composer
 

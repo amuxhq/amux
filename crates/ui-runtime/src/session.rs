@@ -54,6 +54,9 @@ pub const CHAT_CAP: u32 = 200;
 /// finished turns and loose items only, a finished turn always drawing its
 /// line, so a page of them draws and one fixed size serves.
 pub const PAGE_ENTRIES: u32 = 24;
+/// How many older entries each page on the way to a far message asks for:
+/// the most a node answers with, so the fewest reads.
+const MOST_PAGE_ENTRIES: u32 = 500;
 /// How many of a turn's items one page of opening it reads: a p90 turn
 /// (41 items, 74 KB measured) in one call, a p99 one in two or three.
 pub const TURN_PAGE_ITEMS: u32 = 200;
@@ -1170,6 +1173,53 @@ impl Session {
     /// fetches only what fits under the cap, and nothing at the cap.
     pub async fn page_older(&self) -> Result<usize, PageError> {
         self.page_entries(PAGE_ENTRIES).await
+    }
+
+    /// Pages older entries in until the window reaches `order`, a message of
+    /// the person's however far up, in as few reads as the node allows. The
+    /// client says first that the reader left the newest row
+    /// ([`Session::follow`]), as a window that follows takes only what fits.
+    /// False when the chat does not go back that far, or the reader is at
+    /// the newest row again.
+    pub async fn page_to(&self, order: u64) -> Result<bool, PageError> {
+        loop {
+            let (oldest, older) = {
+                let model = self.inner.model();
+                let transcript = model.state.transcript();
+                (transcript.oldest_held(), transcript.has_older())
+            };
+            if oldest.is_some_and(|oldest| oldest <= order) {
+                return Ok(true);
+            }
+            if !older || self.page_entries(MOST_PAGE_ENTRIES).await? == 0 {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// Previews of the person's messages at `orders`: those the window holds
+    /// read from it, the others asked of the node at once. One nobody can
+    /// give now is missing from the answer.
+    pub async fn message_previews(&self, orders: &[u64]) -> Vec<wire::MessagePreview> {
+        let (mut previews, missing) = {
+            let model = self.inner.model();
+            let transcript = model.state.transcript();
+            let mut previews = Vec::new();
+            let mut missing = Vec::new();
+            for order in orders {
+                match transcript.message_preview(*order) {
+                    Some(preview) => previews.push(preview),
+                    None => missing.push(*order),
+                }
+            }
+            (previews, missing)
+        };
+        if !missing.is_empty() {
+            let sessions = self.inner.client.sessions();
+            let asked = sessions.list_messages(&self.inner.agent_id, missing);
+            previews.extend(asked.await.unwrap_or_default());
+        }
+        previews
     }
 
     /// Fetches the `n` entries a chat's opening tail still lacks below the

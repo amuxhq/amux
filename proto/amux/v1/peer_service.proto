@@ -21,9 +21,9 @@ import "amux/v1/session.proto";
 //
 // Each of a node's local reads has its feed here: the inventory from
 // FollowAgents, a conversation from FollowSession, older pages from
-// FetchEntries and FetchItems and files from FetchBlob. FollowAgents and
-// FollowSession are the only calls that may go out on a link before its
-// handshake finishes.
+// FetchEntries, FetchItems and FetchMessages, and files from FetchBlob.
+// FollowAgents and FollowSession are the only calls that may go out on a
+// link before its handshake finishes.
 
 service PeerService {
   // This host's own entry and its own agents, never what it knows of
@@ -38,6 +38,9 @@ service PeerService {
   // One turn of one of this host's conversations, a page at a time, as
   // SessionService.ListItems.
   rpc FetchItems(FetchItemsRequest) returns (FetchItemsResponse);
+  // Previews of the person's messages in one of this host's conversations,
+  // as SessionService.ListMessages.
+  rpc FetchMessages(FetchMessagesRequest) returns (FetchMessagesResponse);
   // A file in one of this host's agents' directories; never one this host
   // holds as a copy of another's.
   rpc FetchBlob(FetchBlobRequest) returns (FetchBlobResponse);
@@ -107,6 +110,15 @@ message FetchItemsRequest {
 message FetchItemsResponse {
   repeated Item items = 1;
   bool done = 2;
+}
+
+message FetchMessagesRequest {
+  bytes agent_id = 1;
+  repeated uint64 orders = 2;
+}
+
+message FetchMessagesResponse {
+  repeated MessagePreview messages = 1;
 }
 
 message FetchBlobRequest {

@@ -15,9 +15,8 @@ use store::StoreError;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 use wire::{
-    AgentRef, AgentSender, Envelope, ErrorCode, Lifecycle, Person, Refusal, Rejected,
-    SendInputRequest, SendInputResponse, SendMessageResponse, Sender, ctl_frame, envelope,
-    send_input_response, sender,
+    AgentRef, Envelope, ErrorCode, Lifecycle, Refusal, Rejected, SendInputRequest,
+    SendInputResponse, SendMessageResponse, ctl_frame, envelope, send_input_response, sender,
 };
 
 use crate::driver::{Ask, Delivered};
@@ -375,19 +374,8 @@ impl ProfileRuntime {
         request: wire::SendMessageRequest,
         caller: &crate::api::Caller,
     ) -> Result<SendMessageResponse, RelayError> {
-        use crate::api::Caller;
-        let from = match caller {
-            Caller::Person { .. } => sender::Value::Person(Person::default()),
-            Caller::Agent { agent, name, .. } => sender::Value::Agent(AgentSender {
-                agent: Some(AgentRef {
-                    host_id: agent.host.as_bytes().to_vec(),
-                    agent_id: agent.agent.as_bytes().to_vec(),
-                }),
-                name: name.clone(),
-            }),
-        };
         let envelope = Envelope {
-            from: Some(Sender { value: Some(from) }),
+            from: Some(caller.sender()),
             id: request.id,
             to: Some(AgentRef {
                 host_id: self.host().as_bytes().to_vec(),

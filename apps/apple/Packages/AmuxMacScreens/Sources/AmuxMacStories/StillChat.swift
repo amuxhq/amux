@@ -1,3 +1,4 @@
+import AmuxFeed
 import AmuxFixtures
 import AmuxMacScreens
 import AmuxValues
@@ -201,6 +202,32 @@ final class StillChat: ChatSurface {
     func reading(atNewest: Bool) {}
     func jumpToNewest() {}
     func reachedTop() {}
+
+    // MARK: The person's messages
+
+    /// The messages among the story's rows.
+    var marks: [MessageMark] {
+        rows.compactMap { row in
+            guard case .prompt = row.kind else { return nil }
+            return MessageMark(order: row.order, row: row.id)
+        }
+    }
+    var seeking: UInt64? { nil }
+    private(set) var jump: MessageJump?
+    func go(to order: UInt64) {
+        guard let row = marks.first(where: { $0.order == order })?.row else { return }
+        jump = MessageJump(order: order, row: row, number: (jump?.number ?? 0) + 1)
+    }
+    func messageCard(_ order: UInt64) -> MessageCard? {
+        guard let at = rows.firstIndex(where: { $0.order == order }), case .prompt(let text, _) = rows[at].kind
+        else { return nil }
+        let answer = rows[(at + 1)...].lazy.compactMap { row -> String? in
+            guard case .prose(let text, _, _) = row.kind else { return nil }
+            return ChatWords.text(of: text)
+        }.first
+        return MessageCard(order: order, atMs: rows[at].atMs, text: ChatWords.text(of: text), answer: answer ?? "")
+    }
+    func readCards(around index: Int, again: Bool) {}
 
     var canSend: Bool {
         if case .native? = frame?.composer.mode { return false }

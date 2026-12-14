@@ -207,6 +207,7 @@ pub enum ActResult {
     CommandOutcome(CommandOutcome),
     ActOutcome(ActOutcome),
     PageOutcome(PageOutcome),
+    Messages(Vec<crate::MessageCard>),
     File(FilePage),
     /// A file could not be read, or saved.
     FileProblem(FilesProblem),

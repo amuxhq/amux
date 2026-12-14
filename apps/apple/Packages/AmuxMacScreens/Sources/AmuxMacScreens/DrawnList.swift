@@ -241,16 +241,19 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
         table.setAccessibilityLabel(label)
         if let cursor, self.cursor != cursor { letGo() }
         let before = rows
-        let stays = before.count == next.count && zip(before, next).allSatisfy { $0.id == $1.id && $0.height == $1.height }
+        // The same array again is known for it without looking through it.
+        let same = before == next
+        let stays = same || before.count == next.count && zip(before, next).allSatisfy { $0.id == $1.id && $0.height == $1.height }
         rows = next
         let moved = self.lit != lit ? lit : self.cursor != cursor ? cursor : nil
         let old = [self.lit, self.cursor]
         self.lit = lit
         self.cursor = cursor
         if stays {
-            for index in next.indices where next[index] != before[index] || [lit, cursor].contains(next[index].id)
-                || old.contains(next[index].id)
-            { refresh(index) }
+            let marked = [lit, cursor] + old
+            for index in next.indices where !same && next[index] != before[index] || marked.contains(next[index].id) {
+                refresh(index)
+            }
         } else {
             // What is at the top stays there as folders open above it.
             let top = documentVisibleRect.minY
@@ -294,12 +297,15 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
-    /// Brings a row into view, by no more than it must.
+    /// Brings a row into view, by no more than it must. Asked to scroll, the
+    /// list shows its scroll bar and fades it out again, each time, though
+    /// nobody is scrolling it.
     func reveal(_ id: String) {
         guard let at = rows.firstIndex(where: { $0.id == id }) else { return }
-        let rect = table.rect(ofRow: at), shown = documentVisibleRect
+        let rect = table.rect(ofRow: at).insetBy(dx: 0, dy: -Self.padding), shown = contentView.bounds
         guard shown.height > 0, rect.minY < shown.minY || rect.maxY > shown.maxY else { return }
-        table.scrollRowToVisible(at)
+        contentView.setBoundsOrigin(NSPoint(x: 0, y: rect.minY < shown.minY ? rect.minY : rect.maxY - shown.height))
+        reflectScrolledClipView(contentView)
     }
 
     private func refresh(_ index: Int) {

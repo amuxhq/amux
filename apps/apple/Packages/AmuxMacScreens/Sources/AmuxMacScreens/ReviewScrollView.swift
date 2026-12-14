@@ -34,9 +34,21 @@ extension ReviewPainter {
 /// The head of the file being read, over its rows at the top of the pane.
 @MainActor
 private final class ReviewStickyHeaderView: NSView {
+    /// What the head shows, which is all that has it drawn again.
+    struct Shown: Equatable {
+        let file: ReviewFileHead
+        let scope: [String]
+        let key: String
+        let picked: Bool
+        let since: Bool
+        let width: CGFloat
+        let words: CTFont
+    }
+
+    private var shown: Shown?
     private(set) var face: ReviewHeadFace?
-    private var key = ""
-    private var picked = false
+    private var key: String { shown?.key ?? "" }
+    private var picked: Bool { shown?.picked ?? false }
     private var hovered: ReviewHeadFace.Part? { didSet { if hovered != oldValue { needsDisplay = true } } }
     private var tracking: NSTrackingArea?
 
@@ -57,13 +69,11 @@ private final class ReviewStickyHeaderView: NSView {
         layer?.contentsFormat = .RGBA8Uint
     }
 
-    func show(_ face: ReviewHeadFace, key: String, picked: Bool) {
-        let same = self.face?.file == face.file && self.face?.scope == face.scope && self.key == key
-            && self.picked == picked && self.face?.words == face.words
+    func show(_ next: Shown, face make: () -> ReviewHeadFace) {
+        guard shown != next else { return }
+        shown = next
+        let face = make()
         self.face = face
-        self.key = key
-        self.picked = picked
-        guard !same else { return }
         needsDisplay = true
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -773,10 +783,14 @@ final class ReviewFeedView: NSScrollView {
     }
 
     private func face(_ head: ReviewFileHead, scope: [String], _ painter: ReviewPainter) -> ReviewHeadFace {
-        let header = review?.page.header
-        return ReviewHeadFace(
-            head, scope: scope, since: header?.view == .all && (header?.rounds ?? 0) > 0, width: document.bounds.width,
+        ReviewHeadFace(
+            head, scope: scope, since: marksSince, width: document.bounds.width,
             height: painter.headHeight, faces: painter.faces, compact: false)
+    }
+
+    private var marksSince: Bool {
+        guard let header = review?.page.header else { return false }
+        return header.view == .all && header.rounds > 0
     }
 
     private func face(_ gap: ReviewBreak, _ painter: ReviewPainter) -> ReviewBreakFace {
@@ -823,6 +837,12 @@ final class ReviewFeedView: NSScrollView {
 
     // MARK: - The head, and the rows that are views
 
+    /// The definitions around the line at the top, and the ones the pinned
+    /// head names, which keep up at a pace that can be read.
+    private var around: [String] = []
+    private var named: (path: String, scope: [String]) = ("", [])
+    private let paced = Paced()
+
     private func syncStickyHeader() {
         guard let review, let painter else { return }
         let visible = contentView.bounds
@@ -830,9 +850,22 @@ final class ReviewFeedView: NSScrollView {
             let read = index.lineRead(atY: visible.minY + painter.headHeight)
             let scope = read.flatMap { $0.file.path == head.file.path ? Self.scope(of: $0.line, in: $0.file) : nil } ?? []
             following?.scope = scope
+            around = scope
+            if named.path != head.file.path {
+                named = (head.file.path, scope)
+            } else if named.scope != scope {
+                paced.run { [weak self] in
+                    guard let self else { return }
+                    named.scope = around
+                    syncStickyHeader()
+                }
+            }
             sticky.show(
-                face(head.file, scope: scope, painter), key: head.row.key,
-                picked: review.selected?.contains(head.globalIndex) ?? false)
+                .init(
+                    file: head.file, scope: named.scope, key: head.row.key,
+                    picked: review.selected?.contains(head.globalIndex) ?? false, since: marksSince,
+                    width: document.bounds.width, words: painter.faces.words)
+            ) { face(head.file, scope: named.scope, painter) }
             let target = CGRect(x: 0, y: head.y, width: max(visible.width, 1), height: painter.headHeight)
             if sticky.frame != target { sticky.frame = target }
             sticky.isHidden = false

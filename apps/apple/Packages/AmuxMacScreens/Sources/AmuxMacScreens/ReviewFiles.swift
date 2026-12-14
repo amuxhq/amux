@@ -139,24 +139,54 @@ struct ReviewMapPane: View {
         .onChange(of: reading.search) { cursor = nil }
     }
 
-    /// The rows, which follow the page as it scrolls: a view of its own, so
-    /// the field over them is not made again with them.
+    /// The rows, which change as files open: a view of its own, so the field
+    /// over them is not made again with them.
     private struct Listed: View {
         let pane: ReviewMapPane
         let found: ReviewFound?
         let cursor: String?
 
         var body: some View {
+            Lit(pane: pane, rows: pane.rows(found), follows: found == nil, cursor: cursor)
+        }
+    }
+
+    /// The rows with the file and the definition being read marked, which
+    /// follow the page as it scrolls: marking one makes none of them again.
+    private struct Lit: View {
+        let pane: ReviewMapPane
+        let rows: [DrawnRow]
+        let follows: Bool
+        let cursor: String?
+
+        var body: some View {
             let reading = pane.reading
             DrawnList(
-                rows: pane.rows(found), lit: found == nil ? reading.following.current : nil, cursor: cursor,
+                rows: marked, lit: follows ? reading.following.current : nil, cursor: cursor,
                 ground: pane.ground, label: "Changed files",
                 actions: DrawnListActions(
                     press: { row, _ in pane.press(row) },
                     twist: { row in reading.outlined[pane.path(row)] = row.open != true },
                     escape: { reading.feed.window?.makeFirstResponder(reading.feed) }))
         }
+
+        private var marked: [DrawnRow] {
+            let following = pane.reading.following
+            guard follows, let file = following.current, !following.definition.isEmpty,
+                let at = rows.firstIndex(where: { $0.id == file }), rows[at].open == true
+            else { return rows }
+            let said = ReviewMapPane.said(following.definition)
+            var rows = rows
+            for index in rows[(at + 1)...].indices {
+                guard rows[index].shape == .definition else { break }
+                if rows[index].said == said { rows[index].strong = true }
+            }
+            return rows
+        }
     }
+
+    /// What a definition's row says: every one it is in, and itself.
+    private static func said(_ scope: [String]) -> String { scope.joined(separator: " › ") }
 
     private func rows(_ found: ReviewFound?) -> [DrawnRow] { found.map(Self.rows) ?? files }
 
@@ -176,7 +206,6 @@ struct ReviewMapPane: View {
         let heads = review.sections.compactMap { section -> ReviewFileHead? in
             if case .file(let head)? = section.rows.first?.of { head } else { nil }
         }
-        let current = following.current
         let items = ReviewMap.items(heads) { reading.outlined[$0.path] ?? ("f/\($0.path)" == following.opened) }
         return items.map { item in
             switch item {
@@ -192,10 +221,9 @@ struct ReviewMapPane: View {
                 var row = DrawnRow(
                     id: "o/\(path)/\(entry.target)/\(entry.scope.joined())", shape: .definition, word: entry.word,
                     name: [FoundRun(text: entry.name, lit: false)],
-                    changed: LinesChanged(added: entry.added, removed: entry.removed), struck: entry.gone,
-                    strong: "f/\(path)" == current && entry.scope == following.definition)
+                    changed: LinesChanged(added: entry.added, removed: entry.removed), struck: entry.gone)
                 row.target = entry.target
-                row.said = entry.scope.joined(separator: " › ")
+                row.said = Self.said(entry.scope)
                 return row
             }
         }

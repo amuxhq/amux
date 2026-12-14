@@ -126,31 +126,38 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
             for: text, edited: edited, range: range, changeInLength: delta, invalidatedRange: invalidatedRange)
     }
 
-    /// Colours the lines between `top` and `bottom` of `container`, and a
-    /// page either side of them, which are about to be drawn.
+    /// Colours the lines between `top` and `bottom` of `container`, and
+    /// those a few pages either side of them. A text view draws ahead of the
+    /// page it shows: what it may have drawn is drawn again, and the rest has
+    /// its colours before it is reached.
     public func colour(from top: CGFloat, to bottom: CGFloat, in container: NSTextContainer) {
-        guard colours != nil, let text = textStorage, text.length > 0 else { return }
-        let page = bottom - top
+        guard colours != nil, let metrics, let text = textStorage, text.length > 0 else { return }
         let seen = glyphRange(
             forBoundingRectWithoutAdditionalLayout: CGRect(
-                x: 0, y: top - page, width: container.size.width, height: page * 3), in: container)
+                x: 0, y: top, width: container.size.width, height: bottom - top), in: container)
         guard seen.length > 0 else { return }
         let range = characterRange(forGlyphRange: seen, actualGlyphRange: nil)
-        let first = (line(at: range.location) - 1) / Self.stretch
-        let last = (line(at: range.upperBound - 1) - 1) / Self.stretch
-        for stretch in first...last where coloured.insert(stretch).inserted {
+        let page = Int((bottom - top) / metrics.lineHeight) + 1
+        let read = line(at: range.location) - 1...line(at: range.upperBound - 1) - 1
+        func stretches(_ pages: Int) -> ClosedRange<Int> {
+            max(0, read.lowerBound - page * pages) / Self.stretch
+                ... min(starts.count - 1, read.upperBound + page * pages) / Self.stretch
+        }
+        let drawn = stretches(1)
+        for stretch in stretches(4) where coloured.insert(stretch).inserted {
+            let lines = stretch * Self.stretch..<min((stretch + 1) * Self.stretch, starts.count)
             recolouring = true
             text.beginEditing()
-            for number in stretch * Self.stretch + 1...min((stretch + 1) * Self.stretch, starts.count) {
-                for token in tokens(ofLine: number) {
+            for number in lines {
+                for token in tokens(ofLine: number + 1) {
                     text.addAttribute(.foregroundColor, value: token.ink, range: token.range)
                 }
             }
             text.endEditing()
             recolouring = false
-            let from = starts[stretch * Self.stretch]
-            let next = (stretch + 1) * Self.stretch
-            let to = next < starts.count ? starts[next] : text.length
+            guard drawn.contains(stretch) else { continue }
+            let from = starts[lines.lowerBound]
+            let to = lines.upperBound < starts.count ? starts[lines.upperBound] : text.length
             invalidateDisplay(forCharacterRange: NSRange(location: from, length: to - from))
         }
     }

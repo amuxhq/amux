@@ -36,8 +36,8 @@ The rules it keeps:
   nobody listens on.
 - A handshake arriving through a forwarder while another path carries its
   peer moves the peer there, since a host started afresh may know no other
-  way back; the path machine moves the link back once the other path
-  answers.
+  way back. The path machine is told, and moves the link back once the
+  other path answers.
 - A probe's answer from an address one of this host's dials is still using
   is not mistaken for a stray from the peer's earlier run.
 - A forwarder is kept however long it is silent while a link it forwards

@@ -2043,8 +2043,10 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
         text: text.to_owned(),
     };
 
+    chat.expect_terminal();
+    chat.press_terminal(typed("seq "));
     let (opened, ()) = tokio::join!(chat.open_terminal(None, true, 80, 24, true), async {
-        chat.press_terminal(typed("seq 1 900"));
+        chat.press_terminal(typed("1 900"));
         chat.resize_terminal(90, 30);
     });
     assert!(

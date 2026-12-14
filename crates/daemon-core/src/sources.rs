@@ -46,7 +46,7 @@ use serde::{Deserialize, Serialize};
 use store::{Absorb, AgentKey, AgentRow, Entry, Marker, Record, StoreError, TurnEntry};
 use wire::{
     Agent, AgentRemoved, FollowSessionRequest, Item, ListEntriesResponse, ListItemsResponse,
-    SessionEvent, inventory_event, session_event,
+    ListMessagesResponse, SessionEvent, inventory_event, session_event,
 };
 
 use crate::ids::{AgentId, CallId, HostId, TimerId};
@@ -1303,6 +1303,7 @@ impl Daemon {
             }
             Some(
                 of @ (session_event::Of::Snapshot(_)
+                | session_event::Of::Marks(_)
                 | session_event::Of::Item(_)
                 | session_event::Of::Append(_)
                 | session_event::Of::Turn(wire::TurnEntry { turn: Some(_), .. })),
@@ -1390,12 +1391,14 @@ impl Daemon {
     ) -> Result<(), StoreError> {
         let mut entries = Vec::new();
         let mut records = Vec::new();
+        let mut marks = None;
         for of in catch_up.events.into_iter().filter_map(|event| event.of) {
             match of {
                 session_event::Of::Item(item) => entries.push(Entry::Item(item)),
                 session_event::Of::Turn(entry) => {
                     entries.extend(TurnEntry::from_wire(entry).map(Entry::Turn));
                 }
+                session_event::Of::Marks(said) => marks = Some(said.orders),
                 other => records.push(source_event(other).0),
             }
         }
@@ -1419,6 +1422,7 @@ impl Daemon {
                     turns,
                     snapshot,
                     generation,
+                    marks,
                 },
             )?;
             self.pending.peers.block_replaced(&Key::from(key));
@@ -1440,6 +1444,9 @@ impl Daemon {
             if let Some(snapshot) = self.store.agent(key)?.and_then(|held| held.snapshot) {
                 publish(self, out, session_event::Of::Snapshot(snapshot));
             }
+            if let Some(orders) = self.store.marks(key)? {
+                publish(self, out, session_event::Of::Marks(wire::Marks { orders }));
+            }
             // The tail as the store now holds it, a turn with the items it
             // draws.
             for entry in entries {
@@ -1457,7 +1464,11 @@ impl Daemon {
             }
             return Ok(());
         }
-        let mut stored = self.store.absorb(key, Absorb::Outline { entries })?.stored;
+        let known = self.store.marks(key)?;
+        let mut stored = self
+            .store
+            .absorb(key, Absorb::Outline { entries, marks })?
+            .stored;
         if !records.is_empty() {
             let absorbed = self.store.absorb(
                 key,
@@ -1468,6 +1479,11 @@ impl Daemon {
                 },
             )?;
             stored.extend(absorbed.stored);
+        }
+        if let Some(orders) = self.store.marks(key)?
+            && known.as_ref() != Some(&orders)
+        {
+            publish(self, out, session_event::Of::Marks(wire::Marks { orders }));
         }
         for record in stored {
             let of = self.record_event(key, record)?;
@@ -1551,6 +1567,12 @@ impl Daemon {
                 after_order: *after_order,
                 page_size: *page_size,
             }),
+            Asked::Messages { orders, .. } => {
+                PeerRequest::ListMessages(wire::ListMessagesRequest {
+                    agent_id,
+                    orders: orders.clone(),
+                })
+            }
         };
         let page = Page {
             call,
@@ -1617,6 +1639,9 @@ impl Daemon {
                 }),
                 Some(Older::Items(older)),
             ),
+            (Asked::Messages { .. }, Some(PeerReply::Messages(older))) => {
+                (None, Some(Older::Messages(older)))
+            }
             _ => (None, None),
         };
         if let (true, Some(absorb)) = (keep, absorb) {
@@ -1677,6 +1702,7 @@ impl Daemon {
 pub(crate) enum Older {
     Items(ListItemsResponse),
     Entries(ListEntriesResponse),
+    Messages(ListMessagesResponse),
 }
 
 /// Answers a client's page with what was held and the origin's page below
@@ -1707,6 +1733,16 @@ pub(crate) fn answer_page(call: CallId, asked: Asked, older: Option<Older>, out:
                 exhausted: false,
             }),
         },
+        (Asked::Messages { held, .. }, Some(Older::Messages(older))) => {
+            let mut messages = held;
+            messages.extend(older.messages);
+            messages.sort_by_key(|message| message.order);
+            Response::Messages(ListMessagesResponse { messages })
+        }
+        (Asked::Messages { held, .. }, _) if held.is_empty() => return unreachable(out),
+        (Asked::Messages { held, .. }, _) => {
+            Response::Messages(ListMessagesResponse { messages: held })
+        }
         (Asked::TurnItems { .. }, Some(Older::Items(older))) => Response::Fetched(older),
         (Asked::TurnItems { .. }, _) => return unreachable(out),
     };
@@ -1799,6 +1835,8 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
     row.filing = agent.filing;
     row.filed_at_ms = agent.filed_at_ms;
     row.parent_incarnation = agent.parent_incarnation;
+    row.unseen_turn = agent.unseen_turn;
+    row.unseen_failed = agent.unseen_failed;
     row.started_by = agent
         .started_by
         .as_ref()
@@ -1959,9 +1997,11 @@ mod tests {
         }
     }
 
+    /// An item as the origin sends it; one keyed `p…` a person sent.
     fn item(key: &str, order: u64, revision: u64) -> Item {
         Item {
             key: key.into(),
+            from_person: key.starts_with('p'),
             text: format!("row {order}"),
             order,
             revision,
@@ -2441,6 +2481,7 @@ mod tests {
                 }
                 session_event::Of::Reset(_) => "reset".into(),
                 session_event::Of::Snapshot(_) => "snapshot".into(),
+                session_event::Of::Marks(marks) => format!("marks {:?}", marks.orders),
                 session_event::Of::CaughtUp(caught_up) => {
                     format!("caught_up r{}", caught_up.revision)
                 }
@@ -3070,6 +3111,217 @@ mod tests {
         );
     }
 
+    fn marks(orders: &[u64]) -> session_event::Of {
+        session_event::Of::Marks(wire::Marks {
+            orders: orders.to_vec(),
+        })
+    }
+
+    fn watch(daemon: &mut Daemon) -> Vec<String> {
+        let opened = step(
+            daemon,
+            Input::ClientCall {
+                call: WATCHING,
+                request: ClientRequest::SubscribeSession {
+                    agent_id: THEIRS.to_vec(),
+                    tail: 10,
+                },
+            },
+        );
+        shapes(&answered_to_watching(&opened))
+    }
+
+    /// The source's call once the copy follows its host again.
+    fn followed_again(daemon: &mut Daemon) -> CallId {
+        let followed = step(
+            daemon,
+            Input::Timer {
+                id: TimerId::Follow(HostId(PEER)),
+            },
+        );
+        calls(&followed)
+            .into_iter()
+            .find_map(|(call, request)| {
+                matches!(request, PeerRequest::FollowSession(_)).then_some(call)
+            })
+            .expect("the remembered agent's source opens with the listing")
+    }
+
+    /// A copy holds a few rows of a long chat, and still says where every
+    /// message of the person's in it is: before the first row of an
+    /// opening and of a catch-up that replaced what its readers hold, again
+    /// when one that replaced nothing finds them moved, and with the host
+    /// away.
+    #[test]
+    fn a_copys_readers_know_where_the_messages_are_before_any_row() {
+        let mut daemon = daemon();
+        let (inventory, source) = sourced(&mut daemon);
+        assert!(
+            !watch(&mut daemon)
+                .iter()
+                .any(|told| told.starts_with("marks")),
+            "a copy not told yet says nothing, not that there are none"
+        );
+        let catch_up = |daemon: &mut Daemon, source, events: Vec<session_event::Of>, revision| {
+            for of in events {
+                let held = step(daemon, session(source, of));
+                assert_eq!(answered_to_watching(&held), Vec::new());
+            }
+            let marker = session_event::Of::CaughtUp(CaughtUp { revision });
+            let landed = step(daemon, session(source, marker));
+            shapes(&answered_to_watching(&landed))
+        };
+        let opening = || session_event::Of::Opening(Opening { generation: 3 });
+        let first = vec![
+            opening(),
+            marks(&[2, 30, 41]),
+            session_event::Of::Item(item("p41", 41, 1)),
+            session_event::Of::Item(item("w", 42, 2)),
+        ];
+        assert_eq!(
+            catch_up(&mut daemon, source, first, 2),
+            [
+                "reset",
+                "snapshot",
+                "marks [2, 30, 41]",
+                "p41",
+                "w",
+                "caught_up r2"
+            ]
+        );
+        let live = step(
+            &mut daemon,
+            session(source, session_event::Of::Item(item("p43", 43, 3))),
+        );
+        assert_eq!(shapes(&answered_to_watching(&live)), ["p43"]);
+
+        let away = |daemon: &mut Daemon, inventory| {
+            step(
+                daemon,
+                Input::PeerAnswer {
+                    call: inventory,
+                    answer: Answer::Ended,
+                },
+            );
+        };
+        away(&mut daemon, inventory);
+        assert_eq!(
+            watch(&mut daemon)[1..],
+            [
+                "snapshot",
+                "marks [2, 30, 41, 43]",
+                "p41",
+                "w",
+                "p43",
+                "Detached(Detached)"
+            ]
+        );
+
+        // Back, with a row since and the oldest message trimmed there.
+        let source = followed_again(&mut daemon);
+        let delta = vec![
+            opening(),
+            marks(&[30, 41, 43]),
+            session_event::Of::Item(item("a", 44, 4)),
+        ];
+        assert_eq!(
+            catch_up(&mut daemon, source, delta, 4),
+            ["marks [30, 41, 43]", "a", "caught_up r4"]
+        );
+    }
+
+    /// A copy answers previews of the messages it holds itself, asks the
+    /// origin for the others, and with the origin away answers with those
+    /// it has: an error only when it has none.
+    #[test]
+    fn previews_come_from_the_copy_and_the_rest_from_the_origin() {
+        let mut daemon = daemon();
+        let (inventory, _) = outline_copy(&mut daemon);
+        let ask = |daemon: &mut Daemon, call, orders: &[u64]| {
+            step(
+                daemon,
+                Input::ClientCall {
+                    call: CallId(call),
+                    request: ClientRequest::ListMessages(wire::ListMessagesRequest {
+                        agent_id: THEIRS.to_vec(),
+                        orders: orders.to_vec(),
+                    }),
+                },
+            )
+        };
+        let answer = |out: &[Output], to| -> Vec<(u64, String, String)> {
+            out.iter()
+                .find_map(|output| match output {
+                    Output::Answer {
+                        call,
+                        response: Response::Messages(answer),
+                    } if *call == CallId(to) => Some(&answer.messages),
+                    _ => None,
+                })
+                .expect("the client is answered")
+                .iter()
+                .map(|one| (one.order, one.text.clone(), one.answer.clone()))
+                .collect()
+        };
+        let held = |order: u64, text: &str, answer: &str| (order, text.into(), answer.into());
+
+        let out = ask(&mut daemon, 60, &[5, 2, 9]);
+        assert_eq!(
+            answer(&out, 60),
+            [
+                held(2, "row 2", "row 4"),
+                held(5, "row 5", "row 8"),
+                held(9, "row 9", "")
+            ],
+            "all held: {out:?}"
+        );
+
+        let out = ask(&mut daemon, 61, &[5, 1, 3]);
+        let made = match calls(&out).as_slice() {
+            [(made, PeerRequest::ListMessages(request))] => {
+                assert_eq!(request.orders, [1, 3], "only those it does not hold");
+                *made
+            }
+            other => panic!("the origin is asked: {other:?}"),
+        };
+        let theirs = wire::MessagePreview {
+            order: 3,
+            text: "theirs".into(),
+            ..Default::default()
+        };
+        let reply = PeerReply::Messages(ListMessagesResponse {
+            messages: vec![theirs],
+        });
+        let out = step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: made,
+                answer: Answer::Reply(Box::new(reply)),
+            },
+        );
+        assert_eq!(
+            answer(&out, 61),
+            [held(3, "theirs", ""), held(5, "row 5", "row 8")]
+        );
+
+        step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: inventory,
+                answer: Answer::Ended,
+            },
+        );
+        let out = ask(&mut daemon, 62, &[1, 2]);
+        assert_eq!(answer(&out, 62), [held(2, "row 2", "row 4")]);
+        assert_eq!(
+            ask(&mut daemon, 63, &[1]),
+            vec![Output::EndCall {
+                call: CallId(63),
+                status: Status::Failed(CallError::OriginUnreachable),
+            }]
+        );
+    }
+
     /// With its origin out of reach a copy cannot open a turn it holds as
     /// its outline, and says so rather than answering with the outline.
     #[test]
@@ -3477,6 +3729,7 @@ mod tests {
                     turns: Vec::new(),
                     snapshot,
                     generation: 1,
+                    marks: None,
                 },
             )
             .unwrap();

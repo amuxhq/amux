@@ -65,6 +65,3 @@ val FleetRow.native: Boolean
 /** Settled, and not a provider subagent, which goes with its parent. */
 val FleetRow.deletable: Boolean
     get() = closed && !card.native
-
-fun FleetRow.age(at: Instant): String =
-    Elapsed.spelled(maxOf(0L, at.toEpochMilli() - card.phaseSinceMs) / 1_000.0)

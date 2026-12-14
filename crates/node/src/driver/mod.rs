@@ -163,6 +163,7 @@ pub(crate) enum Ask {
     },
     ListEntries(wire::ListEntriesRequest),
     ListItems(ListItemsRequest),
+    ListMessages(wire::ListMessagesRequest),
     GetItem(GetItemRequest),
     SubscribeInventory,
     /// A request the shell already completed.
@@ -861,9 +862,10 @@ impl CoreThread {
                 let stream = match &request {
                     PeerRead::FollowAgents => Some("inventory"),
                     PeerRead::FollowSession(_) => Some("session"),
-                    PeerRead::ListItems(_) | PeerRead::ListEntries(_) | PeerRead::Introduce(_) => {
-                        None
-                    }
+                    PeerRead::ListItems(_)
+                    | PeerRead::ListEntries(_)
+                    | PeerRead::ListMessages(_)
+                    | PeerRead::Introduce(_) => None,
                 };
                 if let Some(stream) = stream {
                     tracing::debug!(
@@ -1407,7 +1409,9 @@ impl CoreThread {
                     request => tokio::spawn(async move {
                         let page = matches!(
                             request,
-                            PeerRequest::ListItems(_) | PeerRequest::ListEntries(_)
+                            PeerRequest::ListItems(_)
+                                | PeerRequest::ListEntries(_)
+                                | PeerRequest::ListMessages(_)
                         );
                         let answer = if page {
                             tokio::time::timeout(PAGE_PATIENCE, call_peer(runtime, host, request))
@@ -1892,6 +1896,10 @@ impl ProfileRuntime {
             Ask::ListItems(request) => {
                 self.used(store, &request.agent_id);
                 ClientRequest::ListItems(request)
+            }
+            Ask::ListMessages(request) => {
+                self.used(store, &request.agent_id);
+                ClientRequest::ListMessages(request)
             }
             Ask::GetItem(request) => ClientRequest::GetItem(request),
             Ask::SubscribeInventory => ClientRequest::SubscribeInventory,

@@ -34,10 +34,10 @@
 <path class="arrow-dashed" d="M840,122 L470,122" marker-end="url(#ah)"/><text class="s" x="655" y="116" text-anchor="middle">delta · CaughtUp   |   Reset · tail K · CaughtUp</text>
 <rect class="note" x="340" y="132" width="260" height="46" rx="3"/><text class="s sans" x="470" y="150" text-anchor="middle">absorb: a delta extends the block, Reset replaces it;</text><text class="s sans" x="470" y="166" text-anchor="middle">cursor = last revision delivered; events broadcast in order</text>
 <path class="arrow" d="M110,204 L470,204" marker-end="url(#ah)"/><text class="s" x="290" y="198" text-anchor="middle">SubscribeSession(agent, tail: N ≤ K)</text>
-<path class="arrow-file" d="M470,232 L110,232" marker-end="url(#ahf)"/><text class="s a" x="290" y="226" text-anchor="middle">Snapshot · newest N rows (broadcast joined first)</text>
+<path class="arrow-file" d="M470,232 L110,232" marker-end="url(#ahf)"/><text class="s a" x="290" y="226" text-anchor="middle">Snapshot · Marks · newest N rows (broadcast joined first)</text>
 <rect class="note" x="20" y="242" width="280" height="46" rx="3"/><text class="s sans" x="160" y="260" text-anchor="middle">first render from the cached block; header from the entry;</text><text class="s sans" x="160" y="276" text-anchor="middle">draft any time; send enabled only while caught_up</text>
 <path class="arrow-file" d="M470,312 L110,312" marker-end="url(#ahf)"/><text class="s a" x="290" y="306" text-anchor="middle">live, as broadcast: Item · Append · Snapshot · markers</text>
-<path class="arrow" d="M110,344 L470,344" marker-end="url(#ah)"/><text class="s" x="290" y="338" text-anchor="middle">ListItems(before: oldest order, page_size)</text>
+<path class="arrow" d="M110,344 L470,344" marker-end="url(#ah)"/><text class="s" x="290" y="338" text-anchor="middle">ListEntries(before: oldest order, page_size)</text>
 <path class="arrow-dashed" d="M470,344 L840,344" marker-end="url(#ah)"/><text class="s" x="655" y="338" text-anchor="middle">below the boundary → Fetch the origin</text>
 <path class="arrow-dashed" d="M840,370 L470,370" marker-end="url(#ah)"/><text class="s" x="655" y="364" text-anchor="middle">page + exhausted → absorb: extends the block downward only</text>
 <path class="arrow" d="M470,396 L110,396" marker-end="url(#ah)"/><text class="s" x="290" y="410" text-anchor="middle">page + exhausted</text>

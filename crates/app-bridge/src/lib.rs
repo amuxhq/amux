@@ -1700,6 +1700,13 @@ impl AmuxProfile {
         });
     }
 
+    pub fn set_front(&self, agent: Option<AgentKey>) {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            inner.app.set_front(agent);
+        });
+    }
+
     pub fn dialling(&self, hosts: Vec<ByteKey>) {
         self.with_inner(|inner| {
             inner
@@ -2387,6 +2394,18 @@ impl AmuxChat {
         self.start_act(|chat| async move { ActResult::PageOutcome(chat.page_older().await) })
     }
 
+    /// Pages in down to the person's message at `order`, answered as
+    /// [`ActResult::PageOutcome`].
+    pub fn page_to(&self, order: u64) -> u64 {
+        self.start_act(move |chat| async move { ActResult::PageOutcome(chat.page_to(order).await) })
+    }
+
+    /// The person's messages at `orders` as small cards, answered as
+    /// [`ActResult::Messages`].
+    pub fn messages(&self, orders: Vec<u64>) -> u64 {
+        self.start_act(move |chat| async move { ActResult::Messages(chat.messages(&orders).await) })
+    }
+
     pub fn read_file(&self, link: ui_view::FileLink) -> u64 {
         self.start_act(
             move |chat| async move { map_result(chat.file(&link).await, ActResult::File) },
@@ -2453,6 +2472,12 @@ impl AmuxChat {
 
     pub fn unfollow_terminals(&self) {
         self.read(|chat| chat.unfollow_terminals());
+    }
+
+    /// A terminal is about to be opened; keys typed from now on are held for
+    /// it.
+    pub fn expect_terminal(&self) {
+        self.read(|chat| chat.expect_terminal());
     }
 
     /// Opens terminal `id` on the chat, or with none the one used last, or

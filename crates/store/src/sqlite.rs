@@ -2,6 +2,7 @@
 //! commit costs no fsync and power loss can lose the newest transactions
 //! but never corrupt the file.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
@@ -352,10 +353,28 @@ fn is_ask(notice: &wire::Notice) -> bool {
     matches!(notice.of, Some(wire::notice::Of::Ask(_)))
 }
 
+/// An own row's part that an inventory is told of when a commit moves it:
+/// its status, its title and its newest unseen turn.
+type Listing = (wire::AgentStatus, Option<String>, u64);
+
 /// What an inventory row repeats of the agent's snapshots. A commit or an
 /// absorb that leaves it as it was has nothing to tell an inventory.
-fn listing(row: &AgentRow) -> (wire::AgentStatus, Option<String>) {
-    (row.status.clone(), row.title.clone())
+fn listing(row: &AgentRow) -> Listing {
+    (row.status.clone(), row.title.clone(), row.unseen_turn)
+}
+
+/// Whether an ended `turn` of `row`'s is news to the person. One
+/// interrupted, stopped or killed is somebody's own doing (a stop that
+/// overran its deadline kills), and a child's is its parent's to read.
+fn lights(row: &AgentRow, turn: &Turn) -> bool {
+    use wire::TurnOutcome::{Completed, Exited, Failed};
+    let meant = turn.exit.as_ref().is_some_and(|exit| {
+        matches!(
+            exit.cause(),
+            wire::ExitCause::Stopped | wire::ExitCause::Killed
+        )
+    });
+    row.parent.is_none() && !meant && matches!(turn.outcome(), Completed | Failed | Exited)
 }
 
 fn copy_envelope(row: &mut AgentRow, snapshot: &Snapshot) {
@@ -697,6 +716,30 @@ impl Sqlite {
         self.read(|rows| rows.item_by_input(agent, input_id))
     }
 
+    /// The order of every item a person sent the agent, ascending; None for
+    /// a copy its origin has not told yet.
+    pub fn marks(&self, agent: &AgentKey) -> Result<Option<Vec<u64>>, StoreError> {
+        self.read(|rows| {
+            let row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+            rows.marks(agent, row.complete_from_order.unwrap_or(0))
+        })
+    }
+
+    /// Previews of the person's messages at `orders`, in the order asked
+    /// for, without those not held.
+    pub fn message_previews(
+        &self,
+        agent: &AgentKey,
+        orders: &[u64],
+    ) -> Result<Vec<wire::MessagePreview>, StoreError> {
+        self.read(|rows| {
+            let previews = orders
+                .iter()
+                .map(|order| rows.message_preview(agent, *order));
+            previews.filter_map(Result::transpose).collect()
+        })
+    }
+
     /// The newest `n` rows of the block, oldest first.
     pub fn last_n(&self, agent: &AgentKey, n: u32) -> Result<Vec<Item>, StoreError> {
         self.read(|rows| last_n(rows, agent, n))
@@ -754,10 +797,12 @@ impl Sqlite {
             // Newest first until here.
             held.reverse();
             held.extend(newest);
+            let floor = row.complete_from_order.unwrap_or(0);
             Ok(Cut {
                 snapshot: row.snapshot,
                 held,
                 marker,
+                marks: rows.marks(agent, floor)?,
             })
         })
     }
@@ -913,6 +958,9 @@ impl Sqlite {
                         Some(row.exit()),
                     )?
                 {
+                    if lights(row, &turn) {
+                        rows.set_unseen_turn(&row.agent, turn.id, true)?;
+                    }
                     ended.push((row.agent.clone(), turn));
                 }
             }
@@ -931,6 +979,15 @@ impl Sqlite {
     /// no such row.
     pub fn set_descendants(&mut self, agent: &AgentKey, count: u32) -> Result<bool, StoreError> {
         self.write(|rows| rows.set_descendants(agent, count))
+    }
+
+    /// The person has seen an own agent's finished turns up to `turn`.
+    /// False when that changes nothing: it had none unseen, or a newer one.
+    pub fn mark_seen(&mut self, agent: &AgentKey, turn: u64) -> Result<bool, StoreError> {
+        if !self.is_own(agent) {
+            return Err(StoreError::NotOwn);
+        }
+        self.write(|rows| rows.mark_seen(agent, turn))
     }
 
     /// Writes an own row's phase and when it began, which otherwise only a
@@ -1241,7 +1298,7 @@ struct PendingAppend {
 struct Writing {
     row: AgentRow,
     /// The row's [`listing`] as the commit found it.
-    listed: (wire::AgentStatus, Option<String>),
+    listed: Listing,
     next_position: u64,
     records: Vec<Record>,
     /// The turns this commit has read or written, as their rows now hold
@@ -1568,7 +1625,7 @@ impl Writing {
         if late {
             item.turn = 0;
         }
-        let (order, turn) = rows.commit_item(&agent, &item, self.next_position)?;
+        let (order, turn, from_person) = rows.commit_item(&agent, &item, self.next_position)?;
         let new = order == self.next_position;
         if new {
             self.next_position += 1;
@@ -1588,7 +1645,7 @@ impl Writing {
                 },
             );
         }
-        (item.order, item.turn) = (order, turn);
+        (item.order, item.turn, item.from_person) = (order, turn, from_person);
         if turn != 0 {
             self.filed_turns.insert(turn);
         }
@@ -1791,6 +1848,16 @@ fn commit(
             },
             clock,
         )?;
+        // A turn that ran no model, such as a local command's, ends with no
+        // report; one its process's end cut short says so instead.
+        for turn in step.turns.iter().filter(|turn| turn.ended_at_ms.is_some()) {
+            let reported = step.report.as_ref().is_some_and(|of| of.turn_id == turn.id);
+            if (reported || turn.outcome() == wire::TurnOutcome::Exited) && lights(&host.row, turn)
+            {
+                host.row.unseen_turn = turn.id;
+                host.row.unseen_failed = turn.outcome() != wire::TurnOutcome::Completed;
+            }
+        }
         if let (Some(report), Some(parent)) = (&step.report, host.row.parent.clone()) {
             let (text, outcome) = host.report_of(rows, report)?;
             let row = &host.row;
@@ -1944,7 +2011,17 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
         listed: false,
     };
     let listed = listing(&row);
-    let absorb_item = |item: &Item| rows.absorb_item(agent, item);
+    // Where the person's messages are: what the origin said just now, and
+    // each one that came with the records.
+    let mut told: Option<Option<Vec<u64>>> = None;
+    let sent = RefCell::new(Vec::new());
+    let mut oldest_kept = 0;
+    let absorb_item = |item: &Item| {
+        if item.from_person {
+            sent.borrow_mut().push(item.order);
+        }
+        rows.absorb_item(agent, item)
+    };
     let absorb_turn = |turn: &Turn| rows.absorb_turn(agent, turn);
     let keep_shown = |shown: &[Item]| -> Result<(), StoreError> {
         for item in shown {
@@ -2059,7 +2136,8 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             flush(&mut pending)?;
             keep_shown(&shown)?;
         }
-        Absorb::Outline { entries } => {
+        Absorb::Outline { entries, marks } => {
+            told = marks.map(Some);
             for entry in entries {
                 match entry {
                     Entry::Item(item) => {
@@ -2080,7 +2158,9 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             turns,
             snapshot,
             generation,
+            marks,
         } => {
+            told = Some(marks);
             let fresh = generation != row.source_generation;
             if fresh {
                 rows.remove_items(agent)?;
@@ -2166,6 +2246,11 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                 }
             }
             row.exhausted = exhausted;
+            // Nothing is left below: what stood there was trimmed since the
+            // origin last said where the messages are.
+            if exhausted {
+                oldest_kept = row.complete_from_order.unwrap_or(0);
+            }
         }
         // Fetched pages are the turn's items in their final state; once
         // every item is held the turn is whole.
@@ -2178,6 +2263,22 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
         }
         Absorb::CaughtUp(revision) => {
             row.source_cursor = revision;
+        }
+    }
+    let sent = sent.into_inner();
+    if told.is_some() || !sent.is_empty() || oldest_kept > 0 {
+        let held = rows.marks(agent, 0)?;
+        let mut marks = told.unwrap_or_else(|| held.clone());
+        if let Some(orders) = &mut marks {
+            for order in sent {
+                if let Err(at) = orders.binary_search(&order) {
+                    orders.insert(at, order);
+                }
+            }
+            orders.retain(|order| *order >= oldest_kept);
+        }
+        if marks != held {
+            rows.put_marks(agent, marks)?;
         }
     }
     absorbed.listed = listing(&row) != listed;
@@ -2226,6 +2327,97 @@ mod tests {
         assert_eq!(pinned, 2, "the migration filled the column it added");
         conn.execute("INSERT INTO tags (name) VALUES ('new')", [])
             .unwrap();
+    }
+
+    /// Items stored before they said who sent them: a prompt and a steer
+    /// were a person's, unless the body says who else's, or the agent was
+    /// another agent's and this is the prompt it was started with.
+    #[test]
+    fn items_stored_before_the_flag_are_judged_by_what_was_kept() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, "store", &MIGRATIONS[..5]).unwrap();
+        let agents = [
+            ("mine", "NULL", "NULL"),
+            ("child", "x'01'", "NULL"),
+            ("started", "NULL", "x'01'"),
+        ];
+        for (agent, parent, started_by) in agents {
+            conn.execute_batch(&format!(
+                "INSERT INTO agents (origin_host, agent_id, kind, provider, name, folder, parent_id, started_by_id, \
+                 lifecycle, status, created_at_ms, incarnation) VALUES (x'00', CAST('{agent}' AS BLOB), 1, 'claude', \
+                 '{agent}', '/src', {parent}, {started_by}, 1, x'', 0, 1)"
+            ))
+            .unwrap();
+            // What each provider wrote for: a prompt, Claude's and the
+            // others' steer, the continuation after a restart, a message
+            // from another agent and from a person, and a prompt amux sent
+            // no input for.
+            let [theirs, persons] = [
+                wire::sender::Value::Agent(wire::AgentSender::default()),
+                wire::sender::Value::Person(wire::Person::default()),
+            ]
+            .map(|from| wire::AgentMessage {
+                kind: wire::EnvelopeKind::Message as i32,
+                from: Some(wire::Sender { value: Some(from) }),
+                ..Default::default()
+            });
+            let claude = |message: &wire::AgentMessage| wire::ClaudeItem {
+                kind: Some(wire::claude_item::Kind::AgentMessage(message.clone())),
+            };
+            let codex = wire::CodexItem {
+                kind: Some(wire::codex_item::Kind::AgentMessage(persons.clone())),
+            };
+            let acp = wire::AcpItem {
+                kind: Some(wire::acp_item::Kind::AgentMessage(persons.clone())),
+            };
+            let hex = |body: Vec<u8>| -> String {
+                let digits: String = body.iter().map(|byte| format!("{byte:02x}")).collect();
+                format!("x'{digits}'")
+            };
+            let message = hex(claude(&theirs).encode_to_vec());
+            let sent = [
+                hex(claude(&persons).encode_to_vec()),
+                hex(codex.encode_to_vec()),
+                hex(acp.encode_to_vec()),
+            ];
+            let rows = [
+                ("first", 1, "x'01'", "x'0a00'"),
+                ("steer", 1, "x'02'", "x'5a00'"),
+                ("codex", 2, "x'03'", "x'2a00'"),
+                ("continued", 1, "x'04'", "x'0a020a00'"),
+                ("message", 1, "x'05'", &message),
+                ("history", 1, "NULL", "x'0a00'"),
+                ("later", 3, "x'06'", "x'0a00'"),
+                ("sent1", 1, "x'07'", &sent[0]),
+                ("sent2", 2, "x'08'", &sent[1]),
+                ("sent3", 3, "x'09'", &sent[2]),
+            ];
+            for (at, (key, kind, input, body)) in rows.iter().enumerate() {
+                conn.execute_batch(&format!(
+                    "INSERT INTO items (origin_host, agent_id, key, position, revision, at_ms, input_id, text, \
+                     kind, body, turn) VALUES (x'00', CAST('{agent}' AS BLOB), '{key}', {at}, {at}, 0, {input}, '', \
+                     {kind}, {body}, 0)"
+                ))
+                .unwrap();
+            }
+        }
+
+        migrate(&mut conn, "store", MIGRATIONS).unwrap();
+
+        let sent = |agent: &str| -> Vec<String> {
+            conn.prepare(
+                "SELECT key FROM items WHERE agent_id = CAST(?1 AS BLOB) AND from_person = 1 ORDER BY position",
+            )
+            .unwrap()
+            .query_map([agent], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+        };
+        let after = ["steer", "codex", "later", "sent1", "sent2", "sent3"];
+        assert_eq!(sent("mine"), [&["first"], &after[..]].concat());
+        assert_eq!(sent("child"), after);
+        assert_eq!(sent("started"), after);
     }
 
     #[test]
@@ -2436,6 +2628,7 @@ mod tests {
                     turns: Vec::new(),
                     snapshot,
                     generation: 1,
+                    marks: None,
                 },
             )
             .unwrap();
@@ -2542,6 +2735,7 @@ mod tests {
                         ..Snapshot::default()
                     },
                     generation: 1,
+                    marks: None,
                 },
             )
             .unwrap();

@@ -29,9 +29,9 @@ use tonic::{Request, Response, Status};
 use wire::agent_service_server::AgentService;
 use wire::{
     CreateAgentRequest, CreateAgentResponse, DeleteAgentRequest, DeleteAgentResponse, ErrorCode,
-    PutBlobRequest, PutBlobResponse, RenameAgentRequest, RenameAgentResponse, ResumeAgentRequest,
-    ResumeAgentResponse, SendInputRequest, SendMessageRequest, SendMessageResponse,
-    SetFilingRequest, SetFilingResponse,
+    MarkSeenRequest, MarkSeenResponse, PutBlobRequest, PutBlobResponse, RenameAgentRequest,
+    RenameAgentResponse, ResumeAgentRequest, ResumeAgentResponse, SendInputRequest,
+    SendMessageRequest, SendMessageResponse, SetFilingRequest, SetFilingResponse,
 };
 
 use super::changes::person_or_parent;
@@ -259,6 +259,28 @@ impl AgentService for Agents {
             .map_err(|error| status(error.to_wire()))
     }
 
+    async fn mark_seen(
+        &self,
+        request: Request<MarkSeenRequest>,
+    ) -> Result<Response<MarkSeenResponse>, Status> {
+        // What the person has seen is theirs to say, even of an agent's own
+        // child.
+        if matches!(Caller::of(&request)?, Caller::Agent { .. }) {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only the person says what they have seen",
+            )));
+        }
+        let request = request.get_ref();
+        let runtime = self.runtime()?;
+        let (id, _) = own_agent(&runtime, &request.agent_id).await?;
+        runtime
+            .mark_seen(id, request.turn)
+            .await
+            .map(|()| Response::new(MarkSeenResponse {}))
+            .map_err(|error| status(error.to_wire()))
+    }
+
     async fn resume_agent(
         &self,
         request: Request<ResumeAgentRequest>,
@@ -277,7 +299,7 @@ impl AgentService for Agents {
         );
         let bootstrap = request
             .initial_prompt
-            .map(crate::spec::prompt_bootstrap)
+            .map(|prompt| crate::spec::prompt_bootstrap(prompt, caller.sender()))
             .transpose()
             .map_err(|error| status(error.to_wire()))?;
         // A parent resuming its child engages it: the child's reports are

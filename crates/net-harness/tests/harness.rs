@@ -238,14 +238,6 @@ async fn every_daemon_sleeps_its_policy_timers_on_the_driven_clock() {
     net.shutdown().await.unwrap();
 }
 
-// quarantine:
-//   since: 2026-12-02
-//   main: 46095143c7
-//   platforms: linux, macos
-//   rate: 1/2 under --load (failed round 2 of 50)
-//   repro: just flaky --load --ignored //crates/net-harness:integration harness::a_rewound_host_loses_what_the_drive_never_got_under_a_new_generation 50
-//   symptom: post-rewind observe_until(caught_up) misses "one" when Turn 1 arrives folded
-#[ignore = "quarantine: post-rewind observe_until(caught_up) misses \"one\" when Turn 1 arrives folded"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rewound_host_loses_what_the_drive_never_got_under_a_new_generation() {
     let topology = Topology::new().host("desk").agent(
@@ -258,11 +250,20 @@ async fn a_rewound_host_loses_what_the_drive_never_got_under_a_new_generation() 
     let key = net.agent("worker").unwrap().key();
     let mut observer = net.observe("desk", "worker", 50).await.unwrap();
     observer
-        .observe_until(|events| says(events, "one"), PATIENCE)
+        .observe_until(
+            |events| {
+                events.iter().any(|event| {
+                    matches!(&event.of, Some(session_event::Of::Turn(entry))
+                        if entry.turn.as_ref().is_some_and(|turn| turn.ended_at_ms.is_some()))
+                })
+            },
+            PATIENCE,
+        )
         .await
         .unwrap();
-    // Everything the agent wrote so far is committed, then reaches the
-    // drive.
+    // The turn has ended: cut off in it, the rewound host would show its
+    // prompt alone. Everything the agent wrote so far is committed, then
+    // reaches the drive.
     net_harness::until("the journal read to its end", || async {
         let end = net.journal_end("worker").unwrap();
         let key = key.clone();
@@ -401,6 +402,7 @@ async fn the_block_invariant_holds_at_the_origin_and_catches_a_replica_with_a_ho
                     tail: holed,
                     snapshot,
                     generation: 1,
+                    marks: None,
                 },
             )
             .unwrap();

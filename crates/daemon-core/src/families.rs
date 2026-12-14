@@ -555,6 +555,7 @@ fn continue_after_restart(row: &AgentRow) -> wire::Bootstrap {
     );
     wire::Bootstrap {
         of: Some(wire::bootstrap::Of::Prompt(submission)),
+        ..Default::default()
     }
 }
 

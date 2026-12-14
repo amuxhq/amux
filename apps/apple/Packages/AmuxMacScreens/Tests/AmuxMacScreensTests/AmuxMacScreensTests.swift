@@ -202,9 +202,9 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertFalse(place.sidebar)
     }
 
-    // MARK: - SidebarOrder & FleetCardFace.since
+    // MARK: - SidebarOrder
 
-    func testSidebarOrderHidesWorkingAgentsUnlessSelectedPinnedOrWorkingShown() {
+    func testSidebarOrderKeepsWorkingAgentsUnderTheRestButPinnedOnes() {
         let working = makeRow(id: 1, name: "worker", state: .working, filing: .open)
         let pinnedWorking = makeRow(id: 2, name: "pinned", state: .working, filing: .pinned)
         let idle = makeRow(id: 3, name: "idle", state: .idle, filing: .open)
@@ -212,29 +212,31 @@ final class AmuxMacScreensTests: XCTestCase {
 
         let fleet = FleetContent(sections: [
             FleetSection(kind: .pinned, families: 1, foldedByDefault: false, rows: [pinnedWorking]),
-            FleetSection(kind: .live, families: 2, foldedByDefault: false, rows: [working, idle]),
+            FleetSection(kind: .live, families: 1, foldedByDefault: false, rows: [idle]),
+            FleetSection(kind: .working, families: 1, foldedByDefault: false, rows: [working]),
             FleetSection(kind: .closed, families: 1, foldedByDefault: true, rows: [settled]),
         ])
 
-        let defaultOrder = SidebarOrder(fleet: fleet, place: Place(), searching: false, selected: nil)
-        XCTAssertEqual(defaultOrder.rows.map(\.card.name), ["pinned", "idle"])
+        let defaultOrder = SidebarOrder(fleet: fleet, place: Place(), searching: false, offered: false, selected: nil)
+        XCTAssertEqual(defaultOrder.rows.map(\.card.name), ["pinned", "idle", "worker"])
+        XCTAssertEqual(defaultOrder.listed.map(\.card.name), ["pinned", "idle"])
         XCTAssertEqual(defaultOrder.working.map(\.card.name), ["worker"])
         XCTAssertEqual(defaultOrder.step(1), .agent(pinnedWorking.card.agent), "down from New Agent, the first")
         XCTAssertEqual(defaultOrder.step(-1), .newAgent, "which nothing is above")
         let first = SidebarOrder(
-            fleet: fleet, place: Place(agent: pinnedWorking.card.agent), searching: false,
+            fleet: fleet, place: Place(agent: pinnedWorking.card.agent), searching: false, offered: false,
             selected: pinnedWorking.card.agent)
         XCTAssertEqual(first.step(-1), .newAgent, "up from the first, New Agent")
 
-        // Selected working agent stays visible so arrow keys still work.
-        let selectedWorking = SidebarOrder(
-            fleet: fleet, place: Place(agent: working.card.agent), searching: false, selected: working.card.agent)
-        XCTAssertEqual(selectedWorking.rows.map(\.card.name), ["pinned", "worker", "idle"])
-        XCTAssertEqual(selectedWorking.step(1), .agent(idle.card.agent))
+        // A search finds them among the rest, in the list.
+        let searching = SidebarOrder(
+            fleet: fleet, place: Place(), searching: true, offered: false, selected: nil)
+        XCTAssertEqual(searching.listed.map(\.card.name), ["pinned", "idle", "worker"])
+        XCTAssertEqual(searching.working, [])
 
         // Settled tab lists only settled heads.
         let settledOrder = SidebarOrder(
-            fleet: fleet, place: Place(settled: true), searching: false, selected: nil)
+            fleet: fleet, place: Place(settled: true), searching: false, offered: false, selected: nil)
         XCTAssertEqual(settledOrder.rows.map(\.card.name), ["done"])
         XCTAssertEqual(settledOrder.step(-1), .agent(settled.card.agent), "with no way to New Agent among them")
     }
@@ -245,15 +247,6 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(
             NewAgentRow.line(Draft(parts: [.text("Read "), .attachment(.file(log)), .text("\nand say why")])),
             "Read run.log and say why")
-    }
-
-    func testFleetRowSinceFormatsSecondsMinutesAndHours() {
-        let now = Date(timeIntervalSince1970: 10_000)
-        XCTAssertEqual(FleetCardFace.since(9_979_000, at: now), "21s")
-        XCTAssertEqual(FleetCardFace.since(9_760_000, at: now), "4m")
-        XCTAssertEqual(FleetCardFace.since(2_800_000, at: now), "2h")
-        // Future timestamps clamp to 0s rather than printing negative ages.
-        XCTAssertEqual(FleetCardFace.since(10_500_000, at: now), "0s")
     }
 
     // MARK: - PatchText & StepTail & ExploreVerb
@@ -572,6 +565,7 @@ final class AmuxMacScreensTests: XCTestCase {
             members: 1,
             descendants: 0,
             backgroundJobs: 0,
+            unseen: false, done: false,
             closeHeld: false,
             filing: filing,
             topLevel: true,

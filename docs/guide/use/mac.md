@@ -27,6 +27,33 @@ You can leave the page at any time. Your message waits in the list, marked
 **Draft**, and is still there if you quit the app. Click it to carry on. If the
 agent can't be started, the message comes back with the reason.
 
+## The list of agents
+
+An agent stands out in the list when it has something for you: it needs you (a
+blue mark), or it finished and you haven't looked yet (a tick, or just a bright
+name if it left something running, such as a dev server). Open its chat, on any
+of your devices, and its row goes quiet everywhere.
+
+Agents that are working are at the bottom under **Working**, a line each, since
+there's nothing to do for them yet. Click the heading to fold them away. They
+fold by themselves while a card needs the room. Point at any agent to see how
+long it has been since it started or stopped.
+
+## Go back to something you said
+
+The small marks down the left edge of a chat are your messages, oldest at the
+top. The brighter one is the message you're reading. Point at a mark to see
+what you wrote and how the answer starts, and click it to go there, however far
+back it is. In a long chat the marks show the part around where you are; scroll
+over them to see the rest.
+
+From the keyboard, ⌃⌘↑ goes to your previous message and ⌃⌘↓ to the next. Part
+way through a long answer, ⌃⌘↑ first takes you to the question it answers.
+
+The marks appear once you've sent three messages. In a chat on another device
+that can't be reached, they still show, but a message this Mac doesn't have
+yet has to wait until the device is back.
+
 ## The chat's card
 
 A card at the top right of each chat says what's going on around it:

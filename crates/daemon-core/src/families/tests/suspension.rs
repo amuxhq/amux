@@ -93,6 +93,7 @@ fn wake(agent: AgentId, text: &str) -> ClientRequest {
                     attachments: Vec::new(),
                 }),
             })),
+            ..Default::default()
         }),
         if_suspended: true,
     }))

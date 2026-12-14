@@ -758,6 +758,7 @@ impl Machine for AgentLifecycle {
                     ..Default::default()
                 }),
             })),
+            ..Default::default()
         });
         let mut out = Vec::new();
         let agent = Agent::<Kind>::start(&self.spec(1, bootstrap), None, START_MS, &mut out);
@@ -896,6 +897,7 @@ impl AgentLifecycle {
                 agent.incarnation() + 1,
                 Some(Bootstrap {
                     of: Some(wire::bootstrap::Of::AgentMessage(message(&held))),
+                    ..Default::default()
                 }),
             );
             state.provider = Provider::STARTED;

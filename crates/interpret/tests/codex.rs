@@ -951,6 +951,7 @@ fn a_mode_chosen_at_creation_is_set_by_the_first_turn() {
                 }),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -1253,6 +1254,7 @@ fn a_parents_message_that_resumes_its_child_reaches_codex_labelled() {
                 })),
                 ..Default::default()
             })),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -3586,6 +3588,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                 }),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -4756,6 +4759,7 @@ fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
             }),
             ..Default::default()
         })),
+        ..Default::default()
     });
     spec
 }
@@ -4923,6 +4927,14 @@ fn a_continued_chat_opens_with_its_whole_history() {
             ("boundary:1".into(), 0),
             ("prompt:7031".into(), 4),
         ]
+    );
+    assert_eq!(
+        crate::the_persons(&first.step.items),
+        ["Remember harbor", "and this"]
+    );
+    assert_eq!(
+        crate::the_persons(&rest.step.items),
+        ["Look around", "Go on", "carry on"]
     );
     let all = [first, rest];
     let turns = ended_turns(&all);

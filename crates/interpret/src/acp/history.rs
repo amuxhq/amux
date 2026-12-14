@@ -124,6 +124,7 @@ impl State {
             ItemDraft {
                 key: key.clone(),
                 text,
+                from_person: true,
                 attachments,
                 body: item_body(acp_item::Kind::Prompt(wire::Prompt::default())),
                 complete: true,

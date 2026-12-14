@@ -106,6 +106,9 @@ message Bootstrap {
     PromptSubmission prompt = 1;
     Envelope agent_message = 2;
   }
+  // Who wrote `prompt`, as the daemon authenticated whoever started the
+  // agent; absent: a person. An agent message says its own sender.
+  Sender prompt_from = 3;
 }
 
 // The recent chats `amux internal chats <provider>` found that a person

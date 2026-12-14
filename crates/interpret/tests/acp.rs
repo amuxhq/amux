@@ -3021,6 +3021,7 @@ fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
                 }),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..spec("antigravity")
     }
@@ -3143,6 +3144,16 @@ fn a_continued_chat_opens_with_its_whole_history() {
         ]
     );
     assert!(rows[..8].iter().all(|row| row.at_ms == 1_234), "{rows:?}");
+    assert_eq!(
+        crate::the_persons(&rows),
+        [
+            "Remember harbor",
+            "/goal Build it",
+            "/compact",
+            "Go on",
+            "carry on"
+        ]
+    );
     let past: Vec<_> = steps
         .iter()
         .flat_map(|stepped| &stepped.step.turns)

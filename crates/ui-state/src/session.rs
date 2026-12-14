@@ -798,8 +798,10 @@ impl SessionState {
                 epoch,
             } => {
                 if epoch == self.epoch {
+                    let marks = self.transcript.marks().map(<[u64]>::len);
                     self.transcript
                         .entries_page(entries, exhausted, &mut changed);
+                    outcome.session = self.transcript.marks().map(<[u64]>::len) != marks;
                 }
             }
             Msg::TurnItems {
@@ -922,6 +924,10 @@ impl SessionState {
                 outcome.session = true;
             }
             Of::Item(item) => {
+                if item.from_person {
+                    self.building().mark(item.order);
+                    outcome.session = true;
+                }
                 let settles = !item.input_id.is_empty();
                 let input_id = item.input_id.clone();
                 let visible = self.item(item, changed);
@@ -932,6 +938,10 @@ impl SessionState {
             // A finished turn's shown items reflect inputs as items do: an
             // outline catch-up may bring a prompt only inside its turn.
             Of::Turn(entry) => {
+                for item in entry.shown.iter().filter(|item| item.from_person) {
+                    self.building().mark(item.order);
+                    outcome.session = true;
+                }
                 let inputs: Vec<(Key, Vec<u8>)> = entry
                     .shown
                     .iter()
@@ -996,6 +1006,10 @@ impl SessionState {
                 self.detached = true;
                 outcome.session = true;
             }
+            Of::Marks(marks) => {
+                self.building().set_marks(Some(marks.orders));
+                outcome.session = true;
+            }
             // A stream reopened under another generation follows a Reset
             // the gap in the stream may have carried: the rows held are of
             // a history the origin no longer has, so the tail is built
@@ -1009,6 +1023,21 @@ impl SessionState {
                 }
             }
         }
+    }
+
+    /// The transcript what arrives belongs to: the one being built apart
+    /// while there is one, else the window.
+    fn building(&mut self) -> &mut Transcript {
+        self.pending.as_mut().unwrap_or(&mut self.transcript)
+    }
+
+    /// A transcript to build apart for a re-tail that does not meet the
+    /// window: the same chat, so its messages are where the stream has just
+    /// said they are.
+    fn apart(&self) -> Transcript {
+        let mut fresh = Transcript::new(self.kind());
+        fresh.set_marks(self.transcript.marks().map(<[u64]>::to_vec));
+        fresh
     }
 
     /// Applies an item to the transcript it belongs to; true when that is the
@@ -1053,7 +1082,7 @@ impl SessionState {
         if gap {
             // A re-tail that does not meet the held window: build it apart
             // and swap it in at CaughtUp, as for a Reset.
-            let mut fresh = Transcript::new(self.kind());
+            let mut fresh = self.apart();
             fresh.upsert(item, &mut Changed::default());
             self.pending = Some(fresh);
             return false;
@@ -1140,7 +1169,7 @@ impl SessionState {
                 return;
             }
             if self.retail && record.first_order > head + 1 {
-                let mut fresh = Transcript::new(self.kind());
+                let mut fresh = self.apart();
                 fresh.apply_turn(entry, &mut Changed::default());
                 self.pending = Some(fresh);
                 return;

@@ -95,6 +95,7 @@ fn session(kind: Kind, start: ClientSession, hashes: &mut Hashes) -> ClientSessi
     let mut window = |held: ClientTranscript| ClientTranscript {
         items: items(kind, held.items, hashes),
         gap_revisions: items(kind, held.gap_revisions, hashes),
+        marks: held.marks,
         turns: held
             .turns
             .into_iter()
@@ -211,6 +212,7 @@ fn event(kind: Kind, event: SessionEvent, hashes: &mut Hashes) -> SessionEvent {
             | Of::Lagged(_)
             | Of::Reset(_)
             | Of::Detached(_)
+            | Of::Marks(_)
             | Of::Opening(_)) => other,
         }),
     }
@@ -253,6 +255,7 @@ fn item(kind: Kind, item: Item, hashes: &mut Hashes) -> Item {
         body,
         at_ms: item.at_ms,
         turn: item.turn,
+        from_person: item.from_person,
     }
 }
 
@@ -479,6 +482,8 @@ fn agent(agent: Agent) -> Agent {
         experimental: Default::default(),
         parent_incarnation: agent.parent_incarnation,
         started_by: agent.started_by,
+        unseen_turn: agent.unseen_turn,
+        unseen_failed: agent.unseen_failed,
     }
 }
 

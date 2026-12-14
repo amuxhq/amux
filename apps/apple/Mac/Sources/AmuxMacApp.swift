@@ -46,6 +46,7 @@ struct AmuxMacApp: App {
                 // in this window's fields: the Mac must not rewrite them.
                 .autocorrectionDisabled()
                 .onAppear { model.shown() }
+                .background(WindowReader { model.window = $0 })
         }
         .defaultLaunchBehavior(model.openedForAsk ? .suppressed : .automatic)
         // The app draws its own title row: the system's title and its band
@@ -177,6 +178,14 @@ private struct AppCommands: Commands {
             Button("Previous Agent") { step(-1) }
                 .keyboardShortcut(.upArrow, modifiers: [.option, .command])
                 .disabled(!ready)
+            Divider()
+            // Up and down the person's own messages in the open chat.
+            Button("Previous Message") { model.feed?.step(-1) }
+                .keyboardShortcut(.upArrow, modifiers: [.control, .command])
+                .disabled(!hasMessages)
+            Button("Next Message") { model.feed?.step(1) }
+                .keyboardShortcut(.downArrow, modifiers: [.control, .command])
+                .disabled(!hasMessages)
         }
         CommandMenu("Agent") {
             AgentCommandItems(commands: ready ? main : nil)
@@ -184,6 +193,10 @@ private struct AppCommands: Commands {
     }
 
     private var ready: Bool { model.stores != nil && model.setup?.content == nil }
+
+    private var hasMessages: Bool {
+        ready && model.place.surface == .agents && model.chat?.marks.isEmpty == false
+    }
 
     private func exists(_ agent: AgentKey) -> Bool { model.row(agent) != nil }
 
@@ -195,7 +208,7 @@ private struct AppCommands: Commands {
         let selected = model.place.agent.flatMap { fleet.row($0) != nil ? $0 : model.head(of: $0) }
         let order = SidebarOrder(
             fleet: FleetContent(sections: fleet.sections), place: model.place,
-            searching: !fleet.filter.words.isEmpty, selected: selected)
+            searching: !fleet.filter.words.isEmpty, offered: model.offer != nil, selected: selected)
         guard let next = order.step(by) else { return }
         model.place.surface = .agents
         model.place.agent = next.agent

@@ -237,6 +237,14 @@ envelope id), as does the first step of an incarnation whose spec begins
 with one: its row is drawn only when the provider takes it into a turn,
 which for a busy agent can be long after, so the daemon answers its sender
 from the step.
+An item drawn from an input says whether a person sent it
+(`ItemDraft.from_person`, from `Shared::from_person`): a prompt, a command or
+a steer whose sender is not an agent, and an agent message whose sender is a
+person's client. It is decided by who sent the input, which the daemon
+authenticated, and never from the words, since a kind files what another
+agent or amux itself sent it as the same row a person's prompt is. Set it
+wherever an interpreter draws an input as an item; `from_person.rs` in the
+crate's tests holds every kind to each case.
 `Shared` also derives the phase: needs you whenever an ask is open; starting
 until the provider accepts input; working while a turn runs; idle otherwise.
 

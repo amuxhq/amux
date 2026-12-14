@@ -392,6 +392,22 @@ public enum ChatWords {
         return String(localized: "Thought for \(duration(durationMs))")
     }
 
+    /// When a message was sent: the clock today, "Yesterday" with it, the
+    /// weekday and date before that, with the year when it is not this one.
+    public static func sent(_ at: Date, now: Date, calendar: Calendar = .current) -> String {
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: at), to: calendar.startOfDay(for: now)).day ?? 0
+        var clock = Date.FormatStyle(date: .omitted, time: .shortened)
+        clock.timeZone = calendar.timeZone
+        if days <= 0 { return at.formatted(clock) }
+        if days == 1 { return String(localized: "Yesterday \(at.formatted(clock))") }
+        let thisYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
+        var day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        day = thisYear ? day.weekday(.abbreviated) : day.year()
+        day.timeZone = calendar.timeZone
+        return at.formatted(day)
+    }
+
     /// An attachment as its chip names it, from the reference alone.
     public static func chip(_ view: AttachmentView) -> String {
         let (name, detail) = chipParts(view)

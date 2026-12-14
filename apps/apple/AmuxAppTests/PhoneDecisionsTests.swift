@@ -78,14 +78,26 @@ final class PhoneDecisionsTests: XCTestCase {
     }
 
     /// Acts on a control the way VoiceOver does, which is the one way to
-    /// press a SwiftUI button from inside the process.
-    private func activate(_ identifier: String) throws {
+    /// press a SwiftUI button from inside the process. A control that is
+    /// animating declares the frame it is on its way to, where nothing of it
+    /// may be drawn yet, so it is tried until it takes the press.
+    private func activate(_ identifier: String) async throws {
         let window = try XCTUnwrap(window)
-        let declared = try XCTUnwrap(element(identifier), "\(identifier) is not drawn")
-        let control = VisibleTree.find(identifier, in: window)
-            ?? VisibleTree.element(
-                at: CGPoint(x: declared.frame.midX, y: declared.frame.midY), in: window, saying: declared.label)
-        XCTAssertTrue(control?.accessibilityActivate() ?? false, "\(identifier) did not activate")
+        let deadline = ContinuousClock.now + .seconds(10)
+        while true {
+            let declared = element(identifier)
+            let control = VisibleTree.find(identifier, in: window)
+                ?? declared.flatMap {
+                    VisibleTree.element(
+                        at: CGPoint(x: $0.frame.midX, y: $0.frame.midY), in: window, saying: $0.label)
+                }
+            if declared != nil, control?.accessibilityActivate() == true { return }
+            guard ContinuousClock.now < deadline else {
+                _ = try XCTUnwrap(declared, "\(identifier) is not drawn")
+                return XCTFail("\(identifier) did not activate")
+            }
+            await spin(0.05)
+        }
     }
 
     private func menuItem(_ title: String) throws -> (UIButton, UIAction)? {
@@ -95,7 +107,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// The chat's menu, opened as a person opens it: the system's menu
     /// fills its rows in as it opens.
     private func chatMenuItem(_ title: String) async throws -> (UIButton, UIAction)? {
-        try activate("chat.more")
+        try await activate("chat.more")
         await spin()
         return try menuItem(title)
     }
@@ -120,7 +132,7 @@ final class PhoneDecisionsTests: XCTestCase {
                 totals: CatalogFixtures.changes)))
         XCTAssertNil(element("chat.tab"), "changed files and a tool server that failed are not under way")
         try await accessible()
-        try activate("chat.title")
+        try await activate("chat.title")
         await spin()
         XCTAssertNotNil(element("chat.overview"), "the agent's name opens it all the same")
 
@@ -132,12 +144,12 @@ final class PhoneDecisionsTests: XCTestCase {
             family: CatalogFixtures.family)
         XCTAssertEqual(element("chat.tab")?.value, "worker-2 needs you")
         XCTAssertNil(element("chat.overview"), "the card is not built while it is shut")
-        try activate("chat.tab")
+        try await activate("chat.tab")
         await spin()
         XCTAssertNil(element("chat.tab"), "the tab has gone with the edge it was")
         XCTAssertEqual(element("chat.overview")?.value, "subagents")
         XCTAssertEqual(element("chat.overview.branch")?.value, "ada/refactor-auth")
-        try activate("chat.overview.changes")
+        try await activate("chat.overview.changes")
         await spin()
         XCTAssertEqual(acted.last, .review)
         XCTAssertNil(element("chat.overview"))
@@ -261,7 +273,7 @@ final class PhoneDecisionsTests: XCTestCase {
         }
         try await deleteCardSays("Checking whether its worktree is removed too\u{2026}")
         XCTAssertEqual(asked, 1, "the card did not ask its host once")
-        try activate("chat.delete.confirm")
+        try await activate("chat.delete.confirm")
         await spin()
         XCTAssertEqual(acted, [.delete], "a card that was still checking agreed to lose changes")
         try XCTUnwrap(answer, "the card's question was never asked").resume(returning: .success(counted))
@@ -274,7 +286,7 @@ final class PhoneDecisionsTests: XCTestCase {
     func testADeleteConsentsOnceItsHostHasCountedChanges() async throws {
         try await deleteCard { [counted] in .success(counted) }
         try await deleteCardSays("Its worktree is removed too, with 3 uncommitted files (+42 \u{2212}7).")
-        try activate("chat.delete.confirm")
+        try await activate("chat.delete.confirm")
         await spin()
         XCTAssertEqual(acted, [.deleteDiscardingChanges], "a card that named the changes kept them")
     }
@@ -286,7 +298,7 @@ final class PhoneDecisionsTests: XCTestCase {
         try await deleteCardSays(
             "Its worktree couldn\u{2019}t be checked. If it\u{2019}s removed too, it stays on disk while it "
                 + "has uncommitted changes.")
-        try activate("chat.delete.confirm")
+        try await activate("chat.delete.confirm")
         await spin()
         XCTAssertEqual(acted, [.delete], "a card that could not check agreed to lose changes")
     }
@@ -357,9 +369,9 @@ final class PhoneDecisionsTests: XCTestCase {
         })
         await spin()
         try await accessible()
-        try activate("ask.option.0")
-        try activate("ask.option.2")
-        try activate("ask.option.other")
+        try await activate("ask.option.0")
+        try await activate("ask.option.2")
+        try await activate("ask.option.other")
         await spin()
         let window = try XCTUnwrap(window)
         let field = try XCTUnwrap(
@@ -368,7 +380,7 @@ final class PhoneDecisionsTests: XCTestCase {
         _ = field.becomeFirstResponder()
         field.insertText("FreeBSD")
         await spin()
-        try activate("ask.next")
+        try await activate("ask.next")
         await spin()
         XCTAssertEqual(
             sent, [.respond([QuestionResponse(picked: [0, 2], other: "FreeBSD", note: "")])],
@@ -460,7 +472,7 @@ final class PhoneDecisionsTests: XCTestCase {
         let caption = try XCTUnwrap(element("ask.plan.switches"), "the card does not say Approve switches the mode")
         XCTAssertEqual(caption.label, "Switches to Accept edits")
         XCTAssertNil(element("ask.plan.auto"), "a switch is offered with no plain approval beside it")
-        try activate("ask.approve")
+        try await activate("ask.approve")
         await spin()
         XCTAssertEqual(sent, [.choose(0, note: nil)])
     }
@@ -489,7 +501,7 @@ final class PhoneDecisionsTests: XCTestCase {
         let again = try XCTUnwrap(element("host.pairAgain"), "the page offers no way to pair again")
         XCTAssertEqual(again.label, "Pair Again")
         try await accessible()
-        try activate("host.pairAgain")
+        try await activate("host.pairAgain")
         await spin()
         XCTAssertEqual(asked, [.pair(desk)])
     }
@@ -508,7 +520,7 @@ final class PhoneDecisionsTests: XCTestCase {
         XCTAssertEqual(native.label, "Claude runs this subagent")
         XCTAssertEqual(native.value, "It takes no messages.")
         try await accessible()
-        try activate("chat.native.stop")
+        try await activate("chat.native.stop")
         await spin()
         XCTAssertEqual(source.stoppedJobs, ["toolu_02"], "Stop did not stop the subagent's own job")
 
@@ -558,7 +570,7 @@ final class PhoneDecisionsTests: XCTestCase {
         XCTAssertFalse(probe.elements.contains { $0.identifier == "chat.row.subagent" }, "a folded group shows its calls")
 
         try await accessible()
-        try activate("chat.row.subagent-group")
+        try await activate("chat.row.subagent-group")
         source.deliver(to: model)
         await spin()
         let calls = probe.elements.filter { $0.identifier == "chat.row.subagent" }
@@ -568,7 +580,7 @@ final class PhoneDecisionsTests: XCTestCase {
             "each call does not read how its subagent stands from the fleet")
         XCTAssertTrue(acted.isEmpty, "opening the group opened a chat: \(acted)")
 
-        try activate("chat.row.subagent")
+        try await activate("chat.row.subagent")
         await spin()
         XCTAssertEqual(acted, [.open(F.subagent(21))], "tapping a call does not open its subagent's chat")
     }
@@ -599,6 +611,7 @@ final class PhoneDecisionsTests: XCTestCase {
             members: 1,
             descendants: 0,
             backgroundJobs: 2,
+            unseen: false, done: false,
             closeHeld: false,
             filing: .open,
             topLevel: true,

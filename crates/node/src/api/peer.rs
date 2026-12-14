@@ -16,8 +16,9 @@ use wire::peer_service_server::PeerService;
 use wire::{
     DeliverReportRequest, DeliverReportResponse, ErrorCode, FetchBlobRequest, FetchBlobResponse,
     FetchEntriesRequest, FetchEntriesResponse, FetchItemsRequest, FetchItemsResponse,
-    FollowAgentsRequest, FollowAgentsResponse, FollowSessionRequest, FollowSessionResponse,
-    IntroduceRequest, IntroduceResponse, UnpairPeerRequest, UnpairPeerResponse,
+    FetchMessagesRequest, FetchMessagesResponse, FollowAgentsRequest, FollowAgentsResponse,
+    FollowSessionRequest, FollowSessionResponse, IntroduceRequest, IntroduceResponse,
+    UnpairPeerRequest, UnpairPeerResponse,
 };
 
 use crate::api::caller::PairedDaemon;
@@ -148,6 +149,30 @@ impl PeerService for Peer {
         Ok(Response::new(FetchItemsResponse {
             items: page.items,
             done: page.done,
+        }))
+    }
+
+    /// Previews of the person's messages to one of this host's own agents.
+    async fn fetch_messages(
+        &self,
+        request: Request<FetchMessagesRequest>,
+    ) -> Result<Response<FetchMessagesResponse>, Status> {
+        let PairedDaemon(from) = PairedDaemon::of(&request)?;
+        let request = request.into_inner();
+        agent_id(&request.agent_id)?;
+        let answer = self
+            .runtime()?
+            .peer_list_messages(
+                from,
+                wire::ListMessagesRequest {
+                    agent_id: request.agent_id,
+                    orders: request.orders,
+                },
+            )
+            .await
+            .map_err(|error| status(error.to_wire()))?;
+        Ok(Response::new(FetchMessagesResponse {
+            messages: answer.messages,
         }))
     }
 

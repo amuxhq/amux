@@ -126,6 +126,21 @@ impl Sessions {
         Ok(self.stub().list_items(request).await?.into_inner())
     }
 
+    /// Previews of the person's messages at `orders`, from the chat's Marks,
+    /// oldest first; the node answers at most the first 64.
+    pub async fn list_messages(
+        &self,
+        agent_id: &[u8],
+        orders: Vec<u64>,
+    ) -> Result<Vec<wire::MessagePreview>, RpcError> {
+        let request = wire::ListMessagesRequest {
+            agent_id: agent_id.to_vec(),
+            orders,
+        };
+        let answer = self.stub().list_messages(request).await?;
+        Ok(answer.into_inner().messages)
+    }
+
     pub async fn get_item(&self, agent_id: &[u8], key: &str) -> Result<Item, RpcError> {
         let request = wire::GetItemRequest {
             agent_id: agent_id.to_vec(),

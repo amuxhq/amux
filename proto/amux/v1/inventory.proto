@@ -300,6 +300,15 @@ message Agent {
   // the two are not a family, and the agent named may be long gone. Absent
   // on a child, whose parent started it, and on a person's agent.
   optional AgentRef started_by = 18;
+  // The newest finished turn the person has not seen, by its Turn.id; zero
+  // when they have seen them all. The agent's host sets it as it commits
+  // the end of a turn that completed, failed or was cut short by its
+  // process ending: never of one interrupted, stopped or killed, which somebody
+  // meant, nor of a child's, which its parent reads. MarkSeen clears it.
+  uint64 unseen_turn = 19;
+  // That turn failed or was cut short, where one that completed left the
+  // agent done. False with no unseen turn.
+  bool unseen_failed = 20;
   // What experiments say about the agent, each entry keyed by an
   // experiment's version (e.g. "workspaces/1") and holding an encoded
   // amux.experimental message. A build reads and writes only the entries of

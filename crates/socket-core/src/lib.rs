@@ -393,6 +393,12 @@ pub enum PathEvent<K> {
         peer: HostId,
         path: Path,
     },
+    /// A handshake from `peer` through a forwarder took its packets off the
+    /// path carrying them and onto `path`.
+    Moved {
+        peer: HostId,
+        path: Path,
+    },
 }
 
 /// Where one datagram goes on the wire.
@@ -1183,8 +1189,9 @@ impl<K: Forwarding> Peers<K> {
     /// while another path carries the peer: the route is its last link's,
     /// and a host started afresh (an app opened again) may know no path to
     /// this one but the forwarder, while its last link, dead, has yet to
-    /// time out here. The path machine moves the link back once the other
-    /// path answers.
+    /// time out here. The path machine hears of the move, and moves the link
+    /// back once the other path answers: the handshake may as well be the
+    /// end of one whose link is already up, resumed, and on a better path.
     pub fn arrived_delivered(
         &mut self,
         arrival: Arrival,
@@ -1210,6 +1217,12 @@ impl<K: Forwarding> Peers<K> {
                 Route::Unset => peer.route = Route::Carrying(path),
                 Route::Carrying(carrying) if carrying != path && handshake => {
                     self.set_route(host, Route::Carrying(path), now_ms);
+                    if self.reporting {
+                        event = Some(PathEvent::Moved {
+                            peer: host.host,
+                            path,
+                        });
+                    }
                 }
                 _ => {}
             }

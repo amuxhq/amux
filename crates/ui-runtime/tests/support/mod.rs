@@ -54,12 +54,14 @@ pub enum Call {
     ),
     Inventory(Reply<EventStream<InventoryEvent>>),
     Fetch(wire::ListItemsRequest, Reply<ListItemsResponse>),
+    Messages(wire::ListMessagesRequest, Reply<wire::ListMessagesResponse>),
     Entries(wire::ListEntriesRequest, Reply<wire::ListEntriesResponse>),
     Get(wire::GetItemRequest, Reply<Item>),
     SendInput(wire::SendInputRequest, Reply<SendInputResponse>),
     Resume(wire::ResumeAgentRequest, Reply<Agent>),
     GetBlob(wire::GetBlobRequest, Reply<wire::GetBlobResponse>),
     Close(wire::SetFilingRequest, Reply<Agent>),
+    MarkSeen(wire::MarkSeenRequest, Reply<()>),
     Dump(DumpRequest, Reply<DumpResponse>),
     ReviewOpen(ReviewOpenRequest, Reply<ReviewSummary>),
     ReviewFiles(ReviewGetFilesRequest, Reply<ReviewGetFilesResponse>),
@@ -75,12 +77,14 @@ impl std::fmt::Debug for Call {
             Call::Subscribe(request, _) => write!(f, "Subscribe({request:?})"),
             Call::Inventory(_) => write!(f, "Inventory"),
             Call::Fetch(request, _) => write!(f, "Fetch({request:?})"),
+            Call::Messages(request, _) => write!(f, "Messages({request:?})"),
             Call::Entries(request, _) => write!(f, "Entries({request:?})"),
             Call::Get(request, _) => write!(f, "Get({request:?})"),
             Call::SendInput(request, _) => write!(f, "SendInput({request:?})"),
             Call::Resume(request, _) => write!(f, "Resume({request:?})"),
             Call::GetBlob(request, _) => write!(f, "GetBlob({request:?})"),
             Call::Close(request, _) => write!(f, "Settle({request:?})"),
+            Call::MarkSeen(request, _) => write!(f, "MarkSeen({request:?})"),
             Call::Dump(request, _) => write!(f, "Dump({request:?})"),
             Call::ReviewOpen(request, _) => write!(f, "ReviewOpen({request:?})"),
             Call::ReviewFiles(request, _) => write!(f, "ReviewFiles({request:?})"),
@@ -272,6 +276,16 @@ impl SessionService for FakeRuntime {
         ))
     }
 
+    async fn list_messages(
+        &self,
+        request: Request<wire::ListMessagesRequest>,
+    ) -> Result<Response<wire::ListMessagesResponse>, Status> {
+        let request = request.into_inner();
+        Ok(Response::new(
+            self.call(|reply| Call::Messages(request, reply)).await?,
+        ))
+    }
+
     async fn get_item(
         &self,
         request: Request<wire::GetItemRequest>,
@@ -342,6 +356,15 @@ impl AgentService for FakeRuntime {
         Ok(Response::new(wire::SetFilingResponse {
             agent: Some(agent),
         }))
+    }
+
+    async fn mark_seen(
+        &self,
+        request: Request<wire::MarkSeenRequest>,
+    ) -> Result<Response<wire::MarkSeenResponse>, Status> {
+        let request = request.into_inner();
+        self.call(|reply| Call::MarkSeen(request, reply)).await?;
+        Ok(Response::new(wire::MarkSeenResponse {}))
     }
 
     async fn resume_agent(
@@ -660,6 +683,15 @@ impl Calls {
         }
     }
 
+    pub async fn list_messages(
+        &mut self,
+    ) -> (wire::ListMessagesRequest, Reply<wire::ListMessagesResponse>) {
+        match self.next().await {
+            Call::Messages(request, reply) => (request, reply),
+            other => panic!("expected Messages, got {other:?}"),
+        }
+    }
+
     pub async fn get_item(&mut self) -> (wire::GetItemRequest, Reply<Item>) {
         match self.next().await {
             Call::Get(request, reply) => (request, reply),
@@ -678,6 +710,13 @@ impl Calls {
         match self.next().await {
             Call::Close(request, reply) => (request, reply),
             other => panic!("expected Stop, got {other:?}"),
+        }
+    }
+
+    pub async fn mark_seen(&mut self) -> (wire::MarkSeenRequest, Reply<()>) {
+        match self.next().await {
+            Call::MarkSeen(request, reply) => (request, reply),
+            other => panic!("expected MarkSeen, got {other:?}"),
         }
     }
 

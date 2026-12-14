@@ -329,6 +329,12 @@ public final class Profile: @unchecked Sendable {
         call(()) { $0.setForeground(foreground: foreground) }
     }
 
+    /// The chat the person has in front of them, or none: what its agent
+    /// finishes there is seen, on every device.
+    public func setFront(_ agent: AgentKey?) {
+        call(()) { $0.setFront(agent: agent) }
+    }
+
     public func dialling(_ hosts: [[UInt8]]) {
         call(()) { $0.dialling(hosts: hosts) }
     }
@@ -909,6 +915,14 @@ public enum Bridge {
     static func expectPageOutcome(_ result: ActResult) -> Result<PageOutcome, RuntimeFailure> {
         switch result {
         case .pageOutcome(let value): .success(value)
+        case .err(let reason): .failure(RuntimeFailure(reason))
+        default: .failure(RuntimeFailure(unexpectedReason))
+        }
+    }
+
+    static func expectMessages(_ result: ActResult) -> Result<[MessageCard], RuntimeFailure> {
+        switch result {
+        case .messages(let value): .success(value)
         case .err(let reason): .failure(RuntimeFailure(reason))
         default: .failure(RuntimeFailure(unexpectedReason))
         }

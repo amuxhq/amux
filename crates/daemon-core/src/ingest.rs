@@ -724,6 +724,7 @@ mod tests {
                 } if *call == to => Some(match &event.of {
                     Some(session_event::Of::Item(item)) => item.key.clone(),
                     Some(session_event::Of::CaughtUp(c)) => format!("caught_up r{}", c.revision),
+                    Some(session_event::Of::Marks(marks)) => format!("marks {:?}", marks.orders),
                     Some(session_event::Of::Turn(entry)) => {
                         let turn = entry.turn.as_ref().expect("a turn event carries its turn");
                         let shown: Vec<&str> =
@@ -938,6 +939,7 @@ mod tests {
                         attachments: Vec::new(),
                     }),
                 })),
+                ..Default::default()
             }),
             if_suspended: true,
         };
@@ -1222,9 +1224,11 @@ mod tests {
         assert_eq!(dumps_in(&during), Vec::<&crate::DumpReason>::new());
     }
 
+    /// An item of `turn`; one keyed `p…` is a prompt a person sent.
     fn stamped(key: &str, turn: u64, at_ms: i64) -> Item {
         Item {
             key: key.into(),
+            from_person: key.starts_with('p'),
             text: format!("text of {key}"),
             at_ms,
             turn,
@@ -1546,8 +1550,8 @@ mod tests {
         ]
     }
 
-    /// An opening is the snapshot, then the newest entries oldest
-    /// first: a finished turn as one event with the items it draws, a loose
+    /// An opening is the snapshot, where the person's messages are in the
+    /// whole chat, then the newest entries oldest first: a finished turn as one event with the items it draws, a loose
     /// row as itself, and the running turn as one entry, its record before
     /// its newest items.
     #[test]
@@ -1561,6 +1565,7 @@ mod tests {
             [
                 "opening",
                 "snapshot",
+                "marks [2, 5, 7]",
                 "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
                 "turn 3 open",
                 "p3",
@@ -1574,6 +1579,7 @@ mod tests {
             [
                 "opening",
                 "snapshot",
+                "marks [2, 5, 7]",
                 "hello",
                 "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
                 "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
@@ -1621,16 +1627,17 @@ mod tests {
         let opened = told(&subscribed_by(&mut rig.daemon, CallId(1), 24), CallId(1));
         let newest: Vec<String> = (276..300).map(|n| format!("w{n}")).collect();
         assert_eq!(
-            opened[..4],
+            opened[..5],
             [
                 "opening",
                 "snapshot",
+                "marks [1, 3]",
                 "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
                 "turn 2 open [p2]"
             ]
         );
-        assert_eq!(opened[4..opened.len() - 1], newest[..]);
-        assert_eq!(opened.len(), 5 + wire::RUNNING_TURN_TAIL as usize);
+        assert_eq!(opened[5..opened.len() - 1], newest[..]);
+        assert_eq!(opened.len(), 6 + wire::RUNNING_TURN_TAIL as usize);
 
         // Older than anything it holds: the finished turn, and nothing of
         // the running one's earlier work.

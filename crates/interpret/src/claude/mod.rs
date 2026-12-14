@@ -978,6 +978,7 @@ impl State {
                 ItemDraft {
                     key: key.clone(),
                     text: turn.prompt.clone(),
+                    from_person: true,
                     at_ms: Some(turn.started_at_ms),
                     body: item_body(claude_item::Kind::Prompt(wire::Prompt::default())),
                     complete: true,
@@ -1046,6 +1047,7 @@ impl State {
             emit,
             ItemDraft {
                 key: key.clone(),
+                from_person: self.shared.from_person(&entry),
                 text: entry.text,
                 attachments: entry.attachments,
                 body: item_body(claude_item::Kind::Prompt(

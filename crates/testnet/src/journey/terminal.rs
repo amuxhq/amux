@@ -93,29 +93,21 @@ pub(crate) fn chat_of(frame: &str) -> Option<String> {
     })
 }
 
-/// The line of home's row for `agent`: a mark, then its name.
+/// The line of home's row for `agent`: its mark, when it has one, then its
+/// name.
 pub(crate) fn agent_row(frame: &str, agent: &str) -> Option<usize> {
     frame.lines().position(|line| {
         let trimmed = line.trim_start();
         if trimmed.len() == line.len() {
             return false;
         }
-        let rest = trimmed.strip_prefix("› ").unwrap_or(trimmed);
-        let mut chars = rest.chars();
-        match chars.next() {
-            Some(mark) if !mark.is_whitespace() => {}
-            _ => return false,
-        }
-        let Some(rest) = chars.as_str().strip_prefix(' ') else {
-            return false;
-        };
-        let Some(after) = rest.strip_prefix(agent) else {
-            return false;
-        };
-        after.is_empty()
-            || after.starts_with("  ")
-            || after.starts_with(" ▸")
-            || after.starts_with(" ▾")
+        let rest = trimmed.strip_prefix("› ").unwrap_or(trimmed).trim_start();
+        let rest = ["✓ ", "● ", "⋯ ", "○ "]
+            .iter()
+            .find_map(|mark| rest.strip_prefix(mark))
+            .unwrap_or(rest);
+        rest.strip_prefix(agent)
+            .is_some_and(|after| after.starts_with("  "))
     })
 }
 
@@ -891,11 +883,12 @@ mod tests {
 
     #[test]
     fn home_and_chat_rows_are_read_from_the_frame() {
-        let frame = "  amux  1 working\n\n  › ● keeper  Claude\n    ○ helper ▸ 2\n";
+        let frame = "  amux  1 working\n\n  ›   keeper  Claude\n    ✓ helper  Codex\n      I asked keeper\n";
         assert!(at_home(frame));
         assert_eq!(agent_row(frame, "keeper"), Some(2));
         assert_eq!(agent_row(frame, "helper"), Some(3));
         assert_eq!(agent_row(frame, "help"), None);
+        assert_eq!(agent_row(frame, "I asked keeper"), None);
         assert!(selected_row(frame, "keeper"));
         assert!(!selected_row(frame, "helper"));
         assert_eq!(

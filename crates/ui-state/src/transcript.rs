@@ -84,6 +84,10 @@ pub struct Transcript {
     gap_revisions: BTreeMap<u64, Item>,
     exhausted: bool,
     runs: RunIndex,
+    /// Where the person's messages are in the whole chat, ascending, the
+    /// window's and those above and below it; None until the stream says.
+    /// Here rather than beside the window, so the two are swapped together.
+    marks: Option<Vec<u64>>,
 }
 
 /// A turn record the window holds.
@@ -241,6 +245,7 @@ impl Transcript {
             gap_revisions: BTreeMap::new(),
             exhausted: false,
             runs: RunIndex::default(),
+            marks: None,
         }
     }
 
@@ -253,8 +258,10 @@ impl Transcript {
         turns: Vec<HeldTurn>,
         gap_revisions: Vec<Item>,
         exhausted: bool,
+        marks: Option<Vec<u64>>,
     ) -> Transcript {
         let mut transcript = Transcript::new(kind);
+        transcript.marks = marks;
         transcript.exhausted = exhausted;
         transcript.gap_revisions = gap_revisions
             .into_iter()
@@ -282,6 +289,53 @@ impl Transcript {
         }
         transcript.runs = RunIndex::rebuild(&transcript);
         transcript
+    }
+
+    /// The orders of the person's messages in the whole chat, ascending,
+    /// held here or not; None while the stream has not said where they are.
+    pub fn marks(&self) -> Option<&[u64]> {
+        self.marks.as_deref()
+    }
+
+    /// A preview of the person's message at `order`, when the window holds
+    /// it, read as the agent's host reads one it is asked for: the message,
+    /// and what its turn answered once that is over. Whole: the reader cuts
+    /// it to what it draws.
+    pub fn message_preview(&self, order: u64) -> Option<wire::MessagePreview> {
+        let item = &self
+            .items
+            .get(&order)
+            .filter(|held| held.item.from_person)?
+            .item;
+        let turn = self.turns.get(&item.turn).filter(|turn| turn.finished());
+        let answer = turn
+            .iter()
+            .flat_map(|turn| &turn.record.answer)
+            .filter_map(|key| self.get(key))
+            .find(|held| !held.item.text.trim().is_empty());
+        Some(wire::MessagePreview {
+            order,
+            key: item.key.clone(),
+            at_ms: item.at_ms,
+            text: item.text.clone(),
+            turn: item.turn,
+            answer: answer.map_or_else(String::new, |held| held.item.text.clone()),
+        })
+    }
+
+    pub(crate) fn set_marks(&mut self, marks: Option<Vec<u64>>) {
+        self.marks = marks;
+    }
+
+    /// Adds a message of the person's that arrived. One already known
+    /// changes nothing, and while the stream has not said where the others
+    /// are there is nothing to add it to.
+    pub(crate) fn mark(&mut self, order: u64) {
+        if let Some(marks) = &mut self.marks
+            && let Err(at) = marks.binary_search(&order)
+        {
+            marks.insert(at, order);
+        }
     }
 
     /// Whether the oldest row held is known to be the agent's first.
@@ -956,6 +1010,11 @@ impl Transcript {
             }
         }
         self.merge_older(items, exhausted, changed);
+        // The owner may have trimmed its oldest rows since it said where
+        // the messages are: below the chat's first row there are none.
+        if exhausted && let (Some(oldest), Some(marks)) = (self.oldest_held(), &mut self.marks) {
+            marks.retain(|order| *order >= oldest);
+        }
     }
 
     /// Drops the oldest entries until at most `cap` remain: an item, or a

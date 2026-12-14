@@ -677,6 +677,7 @@ fn a_delete_whose_host_cannot_be_asked_says_it_could_not_check() {
 #[test]
 fn a_held_settle_reads_on_its_row_and_x_cancels_it() {
     let mut fleet = home_fleet();
+    inventory(&mut fleet, host(b"a", "studio", Reads::Offline));
     let alpha = fleet
         .agents()
         .find(|row| row.name == "alpha")

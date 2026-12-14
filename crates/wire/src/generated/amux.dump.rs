@@ -107,6 +107,9 @@ pub struct ClientTranscript {
     /// window lacked that work, kept for a read of it to merge.
     #[prost(message, repeated, tag = "4")]
     pub gap_revisions: ::prost::alloc::vec::Vec<super::v1::Item>,
+    /// Where the person's messages are; absent when the stream never said.
+    #[prost(message, optional, tag = "5")]
+    pub marks: ::core::option::Option<super::v1::Marks>,
 }
 impl ::prost::Name for ClientTranscript {
     const NAME: &'static str = "ClientTranscript";

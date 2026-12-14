@@ -129,11 +129,11 @@ fn home_says_a_parents_last_words_while_its_subagents_work() {
     let mut family = running();
     let parent = ui_state::agent_key(family.state.agent());
     inventory(&mut family.fleet, host(&parent.host, "host", Reads::Online));
-    // The fixture lists the parent as it started; live, it works while it
-    // waits on its subagents.
-    let mut working = family.state.agent().clone();
-    working.status_mut().phase = Phase::Working as i32;
-    inventory(&mut family.fleet, wire::inventory_event::Of::Agent(working));
+    // The fixture lists the parent as it started; its turn over, it waits
+    // on its subagents.
+    let mut waiting = family.state.agent().clone();
+    waiting.status_mut().phase = Phase::Idle as i32;
+    inventory(&mut family.fleet, wire::inventory_event::Of::Agent(waiting));
     let mut line = ui_view::session_line(&family.state);
     assert_eq!(line.step, None, "its subagents are not its steps");
     // In the recording the parent said nothing before it started them;

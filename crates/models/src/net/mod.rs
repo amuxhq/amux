@@ -97,6 +97,7 @@ pub fn agent_spec(
                     attachments: Vec::new(),
                 }),
             })),
+            ..Default::default()
         }),
         ..wire::AgentSpec::default()
     }

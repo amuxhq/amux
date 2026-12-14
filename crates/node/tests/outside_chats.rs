@@ -602,6 +602,7 @@ async fn a_chat_brought_in_sleeps_until_written_to_and_leaves_the_original_alone
         let row = slept(&runtime, id).await;
         assert_eq!(row.title.as_deref(), Some(title));
         assert_eq!(row.status.phase, wire::Phase::Idle as i32, "{title}");
+        assert_eq!(row.unseen_turn, 0, "{title}: none of it is news");
         let since = now_ms() - u64::try_from(row.status.phase_since_ms).unwrap();
         let ago = u64::try_from(ago.as_millis()).unwrap();
         assert!(

@@ -182,6 +182,11 @@ public struct FeedStack<Item: Hashable> {
     public struct Place {
         public let item: Item
         public let below: CGFloat
+
+        public init(item: Item, below: CGFloat) {
+            self.item = item
+            self.below = below
+        }
     }
 
     /// The first item in view that `holds` (the one crossing the top of

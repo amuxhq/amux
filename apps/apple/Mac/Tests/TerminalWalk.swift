@@ -209,11 +209,11 @@ final class TerminalWalk: XCTestCase {
         XCTAssertFalse(chat.model.terminal?.text.contains("second-42") == true)
 
         model.place.select(.review)
-        try await until("the review again, its comment with the keyboard to go on at its end") {
-            scroll.window === stage.window
-                && (stage.window.firstResponder as? NSTextView)?.selectedRange() == NSRange(location: 10, length: 0)
-        }
+        try await until("the review again") { scroll.window === stage.window }
         reviewIsAsItWasLeft("behind a terminal")
+        try await until("the comment has the keyboard, to go on at its end") {
+            (stage.window.firstResponder as? NSTextView)?.selectedRange() == NSRange(location: 10, length: 0)
+        }
         try await stage.keep("mac-tabs-review-again")
 
         // Another chat, its tools shut, and back.

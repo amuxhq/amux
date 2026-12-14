@@ -144,23 +144,27 @@ panel, repository tiles, rows, tabs, chips, cards).
   asks when it needs the person, its card lit while one of them is open,
   and they are reached from its chat. A card is three lines. The first is
   where it works — the repository's tile and name, a pin when pinned — and
-  at its end either its state or its age: "Needs you" in blue with a
-  raised hand, "Working 2m" in plain grey words (work going on is the
-  normal state, so it carries no glyph), Starting,
-  "Failed" in red, Offline when its host cannot be reached. The second is
-  its name; an agent at rest recedes a step. The third is what it is doing,
-  asking, or why it stopped, and at rest its branch and its host when that
-  is not this Mac, with the provider's glyph at the end. Hovering a card
-  swaps its age for pin and settle buttons; its right-click menu is the
+  at its end the mark of its state: a blue speech bubble when it needs the
+  person, a tick when it finished with something they have not looked
+  at and nothing of its is left running, red when it failed, a slash when
+  its host cannot be reached, nothing for an agent at rest. The second is
+  its name, bright only for the first two and for one that finished with a
+  job still running; every other recedes a step. The third is what it is
+  doing, asking, or why it stopped, and at rest what it last said, with the
+  provider's glyph at the end. No card says how long: its tooltip does.
+  A chat in front of the person, in the window in use, counts as looked at.
+  Hovering a card shows pin and settle buttons; its right-click menu is the
   agent's menu. Delete asks in a sheet rather than a system dialog, because
   its words change once the agent's host has looked at the worktree: it
   says what goes in the phone's words (`DeleteWords`, from the runtime's
   delete warning), with a spinner while the host is checking. The agents
-  at work are left out of the list, since work going on is not news until
-  it stops: "Working 2" beside the search, in the rows' own word, brings
-  them back in their places, lit while they show. The agent open in the
-  centre, a pinned agent, one with a member waiting on the person, and
-  anything a search finds stay in the list.
+  at work, which are not news until they stop, are a line each under
+  "Working 3" at the foot, over Settled, quieter than any card: fixed
+  there, so finding one never takes scrolling past the rest, and scrolling
+  on their own past a third of the sidebar. A click on the heading folds
+  them, and they fold by themselves while a card (the trial, the phone) is
+  over the foot, whose room the two share; the open one still shows. What a
+  search finds is all in the list, in full.
   The settled agents sit behind one row anchored at the foot, which swaps
   the sidebar to them as a denser list of one-line rows. The same row then
   leads back ("‹ Agents"), so one spot goes there and back; Escape does too
@@ -423,8 +427,8 @@ panel, repository tiles, rows, tabs, chips, cards).
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Expand Tools or Show Chat (⇧⌥⌘I),
   Agents (⌘1) and Devices (⌘2) in View;
-  Find (⌘F) in Edit; Back and Forward (⌘[, ⌘]) and Next and Previous Agent
-  (⌥⌘↓, ⌥⌘↑) in Go; the open agent's menu as Agent; and amux Help, which
+  Find (⌘F) in Edit; Back and Forward (⌘[, ⌘]), Next and Previous Agent
+  (⌥⌘↓, ⌥⌘↑) and Previous and Next Message (⌃⌘↑, ⌃⌘↓) in Go; the open agent's menu as Agent; and amux Help, which
   opens the guide at amux.sh/docs.
 
 **Repository tiles** come from the runtime, the same on every client: the
@@ -535,6 +539,35 @@ feed before: it re-laid the window's whole stack on every switch,
 estimated every row above the reader to place the bottom, and forgot the
 heights above the reader, so a page landing there moved the reader to the
 new top and asked for no more.
+
+**The message ruler** (`MessageRuler`) stands in the feed's left margin: a
+7-point mark for each message the person sent, 8 points apart, over the whole
+chat and not only what is loaded (`ChatDelta.marks`; docs/WIRE.md, "Where the
+person's messages are"). Exactly one is lit, longer and brighter: the message
+being read, or the one under the pointer. Its neighbours stay as they are.
+The feed owns the ruler and tells it the marks and the message read in the
+pass that places the rows, so the two are drawn in one frame. It is layers in
+one view over the feed, which takes the pointer only in the 32-point margin
+beside its marks, where the nearest one is picked, and leaves the rest of the
+feed its clicks and wheel. Fewer than three messages draw none; past 63 the
+ruler is the stretch around the message read, fading at an end with more
+past it, and the wheel turns it under the pointer. The card beside a mark
+reads its message as the pointer comes near (`ChatModel.readCards`), and the
+loaded ones anew each time, since an answer may have come.
+
+Going to a message is the model's (`ChatModel.go`): with its row held, the
+model hands the feed a `MessageJump`; without, it pages the chat down to it
+first. The feed stands the bubble 64 points from the top, gliding when it is
+within 1,300 points and cutting otherwise or under Reduce Motion, measures
+the rows it passes as it goes, and brightens the bubble. The message gone to
+stays the one read until the reader moves the list or rows arrive under a
+reader who follows: near the end of a chat it cannot reach the top of the
+view, and steps of ⌃⌘↑ taken faster than the list moves each count from the
+last. Part way down an answer, the first step up is to its own question, and
+the step down from the last message is to the end of its answer. A reader who
+moves the list, sends, or goes to the newest row gives up a message not here
+yet, and follows again if they did when they asked.
+VoiceOver finds the marks as a list, each a button named by its message.
 
 The screens read a chat through `ChatSurface` and its review page through
 `ReviewPageSurface`, protocols the app's `MacChat` and `MacReviewPage`

@@ -65,6 +65,10 @@ const HELLO_PATIENCE: Duration = Duration::from_secs(5);
 /// on agents and paired hosts for their parts, ten seconds each, and on a
 /// loaded machine a shutdown would otherwise wait out every one of them.
 pub const DUMPS_FINISH_WITHIN: Duration = Duration::from_secs(5);
+/// How long a clean shutdown waits for the agent processes it has just
+/// started to say Hello. One starts in well under a second, but a
+/// system that checks a program on its first launch can take several.
+const STARTS_WITHIN: Duration = Duration::from_secs(10);
 /// Live events a subscriber's queue holds unread. A batch's records are
 /// answered in one burst at memory speed by the step that commits it, so a
 /// reader's slack is counted in batches: a subscriber that has read
@@ -1326,7 +1330,7 @@ impl ProfileRuntime {
         let resolved = spec::resolve(kind, &provider, &filled, &request.args);
         let bootstrap = request
             .initial_prompt
-            .map(spec::prompt_bootstrap)
+            .map(|prompt| spec::prompt_bootstrap(prompt, caller.sender()))
             .transpose()?;
         let mut folder = request.folder;
         if folder.is_empty()
@@ -1985,6 +1989,14 @@ impl ProfileRuntime {
             .await
     }
 
+    /// The person has seen the agent's finished turns up to `turn`.
+    pub async fn mark_seen(&self, id: AgentId, turn: u64) -> Result<(), RegistryError> {
+        let agent = core_agent(id);
+        self.registry(id, ClientRequest::MarkSeen { agent, turn })
+            .await
+            .map(drop)
+    }
+
     /// Kills a live agent's process group at once, writing nothing more,
     /// as the stop deadline does. For tearing a runtime down: no client
     /// call reaches it.
@@ -2229,6 +2241,28 @@ impl ProfileRuntime {
         for task in tasks {
             task.abort();
             let _ = task.await;
+        }
+    }
+
+    /// Waits for each process this daemon started to say Hello, or to end.
+    /// The next daemon finds its agents by the locks they hold: one that
+    /// took its lock only after that look would be recorded as ended while
+    /// it runs. Its lock is not probed here, since a probe could take it
+    /// just as the process does; a process that says Hello holds it.
+    pub async fn finish_starts(&self) {
+        let handles: Vec<_> = self.agents.lock().unwrap().values().cloned().collect();
+        let started = async {
+            for handle in &handles {
+                let (mut hello, mut running) =
+                    (handle.hello.subscribe(), handle.running.subscribe());
+                tokio::select! {
+                    _ = hello.wait_for(Option::is_some) => {}
+                    _ = running.wait_for(|running| !running) => {}
+                }
+            }
+        };
+        if tokio::time::timeout(STARTS_WITHIN, started).await.is_err() {
+            tracing::warn!("stopping while an agent's process is still starting");
         }
     }
 

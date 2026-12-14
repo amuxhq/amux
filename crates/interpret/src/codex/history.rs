@@ -347,6 +347,7 @@ impl State {
                     codex_item::Kind::Steer(wire::Steer {})
                 };
                 let draft = ItemDraft {
+                    from_person: true,
                     attachments,
                     ..row(text, kind)
                 };

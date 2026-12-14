@@ -70,6 +70,8 @@ class FleetStoreTest {
             members = members.toUInt(),
             descendants = 0u,
             backgroundJobs = 0u,
+            unseen = false,
+            done = false,
             closeHeld = false,
             filing = filing,
             topLevel = true,

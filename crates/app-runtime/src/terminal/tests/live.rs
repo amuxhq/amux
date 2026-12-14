@@ -144,6 +144,28 @@ impl LiveView {
             .await;
     }
 
+    /// Runs `line`, and waits for the prompt after it. The command ends by
+    /// printing `done` and `number`, which its own echo does not spell: a
+    /// screen gone quiet may be one still running.
+    async fn run_to_its_end(&mut self, line: &str, number: usize) {
+        self.run(&format!("{line}; printf 'd%s\\n' one{number}"))
+            .await;
+        self.until(&format!("the end of {line}"), |screen| {
+            let row = |y: u32| {
+                screen
+                    .lines
+                    .get(y as usize)
+                    .map(|row| row.text(0, usize::MAX).trim_end().to_owned())
+            };
+            screen.cursor.as_ref().is_some_and(|cursor| {
+                cursor.y > 0
+                    && row(cursor.y - 1) == Some(format!("done{number}"))
+                    && row(cursor.y) == Some("$".to_owned())
+            })
+        })
+        .await;
+    }
+
     /// Takes in one message within `within`; false when none came.
     async fn step(&mut self, within: Duration) -> bool {
         let message = match tokio::time::timeout(
@@ -266,6 +288,8 @@ async fn frames_build_the_hosts_screen() {
     let mut view = live.view(40, 12).await;
     view.until("the prompt", |screen| text(screen).contains('$'))
         .await;
+    // The system's own startup files may set a longer one.
+    view.run_to_its_end("PS1='$ '", 0).await;
     let steps: &[(&str, &str)] = &[
         (
             "colours and wide characters",
@@ -281,18 +305,27 @@ async fn frames_build_the_hosts_screen() {
         ("box drawing", r"printf '┌──┐\n│ok│\n└──┘\n'"),
         ("clearing", "clear"),
         (
-            "a full-screen program",
-            r"printf '\033[?1049h\033[2J\033[H\033[7mfull screen\033[0m\033[5;5Hbox'; sleep 1; printf '\033[?1049l'",
-        ),
-        (
             "many styles",
             r#"i=0; while [ $i -lt 300 ]; do printf "\033[38;5;$((i % 256))m\033[48;5;$((i / 2))mx"; i=$((i+1)); done; printf '\033[0m\n'"#,
         ),
     ];
-    for (step, line) in steps {
-        view.run(line).await;
+    for (number, (step, line)) in (1..).zip(steps) {
+        view.run_to_its_end(line, number).await;
         same_as_fresh(&live, &mut view, step).await;
     }
+    // A full-screen program, which stays until it is given a line, and the
+    // screen it leaves.
+    let full = r"printf '\033[?1049h\033[2J\033[H\033[7mfull screen\033[0m\033[5;5Hbox'; read line; printf '\033[?1049l'";
+    view.run(full).await;
+    view.until("the full-screen program", |screen| {
+        text(screen).starts_with("full screen\n\n\n\n    box")
+    })
+    .await;
+    same_as_fresh(&live, &mut view, "a full-screen program").await;
+    view.run("").await;
+    view.until("its end", |screen| !text(screen).starts_with("full screen"))
+        .await;
+    same_as_fresh(&live, &mut view, "back from a full-screen program").await;
     // A resize reflows: the view is sent its new screen whole.
     view.send(terminal_client_message::Of::Resize(TerminalSize {
         cols: 25,
@@ -301,7 +334,7 @@ async fn frames_build_the_hosts_screen() {
     .await;
     view.until("the resize", |screen| screen.cols == 25).await;
     same_as_fresh(&live, &mut view, "resized").await;
-    view.run("seq 1 12").await;
+    view.run_to_its_end("seq 1 12", steps.len() + 1).await;
     same_as_fresh(&live, &mut view, "after the resize").await;
     assert!(view.frames > 10, "only {} frames", view.frames);
 }

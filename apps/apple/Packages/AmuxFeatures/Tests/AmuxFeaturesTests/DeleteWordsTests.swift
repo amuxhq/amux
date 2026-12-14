@@ -41,6 +41,7 @@ final class DeleteWordsTests: XCTestCase {
                 members: 1,
                 descendants: descendants,
                 backgroundJobs: 0,
+                unseen: false, done: false,
                 closeHeld: false,
                 filing: .closed,
                 topLevel: true,

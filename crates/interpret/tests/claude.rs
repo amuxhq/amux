@@ -1012,6 +1012,7 @@ fn a_parents_message_that_resumes_its_child_reaches_claude_labelled() {
                 })),
                 ..Default::default()
             })),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -2944,6 +2945,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                 }),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -4191,6 +4193,7 @@ fn continuing() -> wire::AgentSpec {
                 }),
                 ..Default::default()
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -4275,4 +4278,8 @@ fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
         .position(|item| item.input_id == b"p1")
         .expect("the new prompt is drawn once the earlier turns are");
     assert!(prompt > 2);
+    assert_eq!(
+        crate::the_persons(&stepped.step.items)[..2],
+        ["Remember lantern", "Go on"]
+    );
 }

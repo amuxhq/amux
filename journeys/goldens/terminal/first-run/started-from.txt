@@ -5,11 +5,11 @@
   ○ Finish setting up (1)
 
 
-  ▾ Live 2 ─────────────────────────────────────────────────────────────────────────────────────────────────
+  ▾ Idle 2 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  › ○ first-agent  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                     [x]
+  ›   first-agent  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                     [x]
 
-    ○ Name the harbor  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app                        now
+      Name the harbor  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app
       Rosehaven
 
 

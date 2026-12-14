@@ -6,6 +6,7 @@ mod checks;
 mod claude;
 mod codex;
 mod coverage;
+mod from_person;
 mod record;
 mod turns;
 
@@ -24,4 +25,10 @@ fn nobodys_news(step: &wire::Step) {
     if let Some(usage) = &step.usage {
         assert_eq!((&usage.spent[..], usage.work_ms), (&[][..], 0));
     }
+}
+
+/// The words a person sent, among `items`.
+fn the_persons(items: &[wire::Item]) -> Vec<&str> {
+    let mine = items.iter().filter(|item| item.from_person);
+    mine.map(|item| item.text.as_str()).collect()
 }

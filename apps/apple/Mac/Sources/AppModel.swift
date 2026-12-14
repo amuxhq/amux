@@ -41,6 +41,7 @@ final class AppModel {
         didSet {
             // "Paired with studio" is about the page it was said on.
             if place.host != oldValue.host || place.surface != oldValue.surface { note = nil }
+            lookAtChat()
             guard place.agent != oldValue.agent else { return }
             // The person has gone elsewhere before the chat to resume came.
             resuming = nil
@@ -121,6 +122,8 @@ final class AppModel {
     @ObservationIgnored private(set) var runtime: Runtime?
     @ObservationIgnored private var profile: Profile?
     @ObservationIgnored private var checking: Task<Void, Never>?
+    /// The window the app is in, once it has one.
+    @ObservationIgnored weak var window: NSWindow? { didSet { lookAtChat() } }
     /// How long the app has gone untouched, and where, for restarting into
     /// a staged update.
     @ObservationIgnored private var idle = IdleRestart(at: .now, active: true)
@@ -226,14 +229,13 @@ final class AppModel {
             now: stores.fleet.orderedAt)
     }
 
-    /// Moves the fleet's clock on every second, so a row's age counts while
-    /// the window shows it: an age under a minute is spelled in seconds, and
-    /// a slower tick left it standing still. A limit that has reset since
-    /// reads so too.
+    /// Moves the fleet's clock on, so how long ago reads right in a row's
+    /// tooltip and beside a device, and a limit that has reset since reads
+    /// so. Nothing counts seconds, so it is not read every one.
     private func tickAges() {
         Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(30))
                 guard let self else { return }
                 self.stores?.fleet.refreshOrder(now: Date())
                 self.stores?.usage.read()
@@ -314,6 +316,7 @@ final class AppModel {
                 guard selected == id else { opened.close(); return }
                 profile = opened
                 stores.attach(opened)
+                lookAtChat()
                 Self.log.notice("agents: \(stores.fleet.rows.count, privacy: .public)")
                 setup = Setup(app: self, profile: opened)
                 // The steps arrive with a later step; the screens they open
@@ -882,6 +885,16 @@ final class AppModel {
         if let id = HostId(bytes: host) { stores?.ignore(id, ignored) }
     }
 
+    /// Says which chat the person has in front of them: the one on screen,
+    /// while its window is the one they are using, not closed, minimised or
+    /// behind Settings, and the screen is not locked.
+    private func lookAtChat() {
+        let looking =
+            idle.active && !idle.locked && window?.isMainWindow == true && place.surface == .agents
+            && !place.showsToolsWide
+        stores?.lookAt(looking ? place.agent : nil)
+    }
+
     func lookAtDevices(_ looking: Bool) {
         stores?.lookAtDevices(looking)
         if looking, let profile { overSsh.look(profile) }
@@ -1210,22 +1223,39 @@ final class AppModel {
             [weak self] _ in
             MainActor.assumeIsolated {
                 self?.idle.front(true, at: .now)
+                self?.lookAtChat()
                 self?.editors = FolderApps.installed()
             }
         }
         _ = center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) {
             [weak self] _ in
-            MainActor.assumeIsolated { self?.idle.front(false, at: .now) }
+            MainActor.assumeIsolated {
+                self?.idle.front(false, at: .now)
+                self?.lookAtChat()
+            }
         }
         let screen = DistributedNotificationCenter.default()
         _ = screen.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.idle.lock(true, at: .now) }
+            MainActor.assumeIsolated {
+                self?.idle.lock(true, at: .now)
+                self?.lookAtChat()
+            }
         }
         _ = screen.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) {
             [weak self] _ in
-            MainActor.assumeIsolated { self?.idle.lock(false, at: .now) }
+            MainActor.assumeIsolated {
+                self?.idle.lock(false, at: .now)
+                self?.lookAtChat()
+            }
+        }
+        for moved in [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
+            _ = center.addObserver(forName: moved, object: nil, queue: .main) { [weak self] _ in
+                // Once the window has finished changing.
+                Task { @MainActor in self?.lookAtChat() }
+            }
         }
         idle.front(NSApplication.shared.isActive, at: .now)
+        lookAtChat()
     }
 
     /// Restarts into the staged update once the app has gone untouched

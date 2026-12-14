@@ -202,6 +202,11 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
 - `has_older()` is true while the oldest held order is above 1 and neither a page came back exhausted nor the
   window was trimmed since. Orders start at one and are dense, so a window that reaches order one has everything.
 - The window also indexes items by input id (a prompt's reflection).
+- **The marks** (`Transcript::marks`) are the orders of the person's messages over the whole chat, the window or
+  not: what the opening said, with each item from a person added as it arrives, held ones among them.
+  `message_preview(order)` reads one the window holds. A Reset's or a reload's marks are swapped in with its
+  rows, and once a page comes back exhausted the marks below the oldest row held go: those messages were trimmed
+  while the chat was open. `None` is a copy that was never told, and a client then shows none.
 - **The running turn is one unit**, as an opening carries it: what opened and steered it, its earlier
   work, and its newest items. A chat that opened on it mid-way holds a gap where the earlier work is: between the
   turn's first order and the head the orders not held form at most one stretch (`Transcript::running_gap`), and
@@ -334,6 +339,8 @@ record, what opened and steered it, and its newest items; `tail` and `cap` count
 | `take_changes()` | `Changes { keys, turns, reloaded, session }` since the last take, each key and turn once: what a retained list needs to reconfigure only changed cells (a turn's record moving changes the line a feed draws for it without changing an item). |
 | `set_entry(agent)`, `set_host(host)` | Feed the chat its inventory row and host from the fleet. |
 | `page_older()` | Fetch a page of older entries; see [paging](#paging). |
+| `page_to(order)` | Stop following and page down to the person's message at `order`, 500 entries at a time, until the window holds it; false when the chat no longer goes back that far. |
+| `message_previews(orders)` | What those messages and their answers start with: from the window where it holds them, the rest asked of the node at once. One nobody can give now is missing. |
 | `open_turn(turn)`, `close_turn(turn)` | Read a finished turn's work the reader opened, or the running turn's earlier work, or stop; see [opening a turn](#opening-a-turn). |
 | `send(input)`, `send_prompt(text, attachments)` | Send under a fresh input id; returns `Sent { id, outcome }`. |
 | `resume_with(draft)` | ResumeAgent with the draft as the next incarnation's first prompt; on failure the draft is discarded from the state and handed back to the composer. |
@@ -430,7 +437,7 @@ directly (a name, a path, a count the state holds), but never works out a judgem
 | `settings(state)`, `setting_input(kind, change)` | What the agent offers to change (models, efforts, permissions, modes, commands), each choice named and its current one marked; whether each setting is offered, which the catalogue alone decides; and the input a pick sends. |
 | `controls(state)` | The `ControlsSummary` beside the composer: the running model by its one name, the effort in force, and the permission and mode only while they are not the agent's normal ones. |
 | `new_agent_settings(catalogue, chosen)`, `new_agent_pick(catalogue, chosen, pick)` | A new agent's settings from its host's catalogue, in the settings view's own choices (what can be set at start, the chosen ones marked, the normal mode in force when none is chosen, a chosen value the host does not list kept); and what is chosen after a pick: another model starts at its default effort and gives up a permission it does not take for the normal one, and picking the normal mode leaves the mode unchosen. |
-| `fleet_view(fleet, local_host, lines, keep)`, `session_line(state)` | Home's sections (pinned, needs you, live, settled), each listing family heads only, in the section of the family's loudest member, newest since-when first; whether each starts folded; every row's second line, and its card's state (`NeedsYou` when the head speaks for a member that asks); each card's place, with its device when the listed rows span devices; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
+| `fleet_view(fleet, local_host, lines, keep)`, `session_line(state)` | Home's sections (pinned, needs you, live, working, settled), each listing family heads only, newest since-when first; whether each starts folded; every row's second line, and its card's state (`NeedsYou` when the head speaks for a member that asks); each card's place, with its device when the listed rows span devices; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
 | `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, its place (repository, else folder, else device) with its device when the whole fleet spans devices, its row state, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id), and a chat's family header with how many of the family need you. |
 | `opened_agent(fleet, agent_id)`, `group_state(fleet, agents)`, `chat_agents(state, fleet)` | The agent a call row opens as its fleet row has it (its key to open, its title else its name, its kind, its `PhaseView`), or None when the fleet does not hold it; what a group's agents come to (`GroupState`: running, needing you, idle, finished, ended, failed, unknown); and every agent a chat's held rows open with each group's state, which the phone is handed when the fleet moves. |
 | `toggle_group(state, member, open)`, `toggle_run(state, member, open)` | Opens or closes the group a call belongs to, or the run a step belongs to, in the set the client's `FoldState` holds for it. |
@@ -675,13 +682,21 @@ only. [ATTACHMENTS.md](ATTACHMENTS.md) covers blobs, sent reviews and delivery t
 ### The fleet
 
 `Fleet::connect` subscribes to the inventory; `FleetState` holds hosts, agent rows with their phase,
-since-when and git facts, and families. `fleet_view` lists each family's head only, in the section of the
-family's loudest member (needs you, live), or pinned or settled as the person filed the head, and orders
-families by since-when, newest first. A family's members are never listed: they are reached from the head's
+since-when and git facts, and families. `fleet_view` lists each family's head only: pinned or settled as the person
+filed it, needing the person when any member does, else working or live by what the head itself is doing, so a
+head waiting on its subagents is not among those at work. Families are ordered by since-when, newest first. A family's members are never listed: they are reached from the head's
 chat. Since-when moves only when an agent's state does, so rows never move while an agent streams. A head that
 does not need the person speaks for the newest member that does: its card's state is `NeedsYou` and its second
 line is what the member asks, and `member_asks` is set only so a client can word it (a screen reader's "a
 subagent needs you").
+
+Every client draws a card's news by two fields. `unseen` is an agent at rest with a finished turn the person
+has not been shown: its row reads bright, as one that needs the person does, and every other row quiet. `done` is
+the same with nothing of its left running (no background job, no agent it started at work), and its row carries
+the tick. The fleet decides what is seen: a client says which chat is in front with `Fleet::set_front`, the rows
+go by it at once, and the fleet tells the agent's host, holding the call while the host is out of reach
+([seen turns](PROTOCOL.md#seen-turns)). Rows say no time: what is new reads bright and the order says the rest,
+where a count in seconds had every row moving and none of them standing out.
 
 Each row's second line goes by the state the inventory row says, in words its session supplies: the snapshot's
 notice, the same one a push says, when it needs you; when working, the newest step it took since it last said

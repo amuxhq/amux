@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use ui_state::Key;
 use ui_view::{AskCard, ChatAgents, Feed, LiveRow, Overview, Row, SettingsView};
 
-use crate::values::{ChatFrame, KeysMoved};
+use crate::values::{ChatFrame, KeysMoved, MessageMark};
 
 /// Each field is None until it was first handed over.
 #[derive(Default)]
@@ -19,6 +19,7 @@ pub(crate) struct Sent {
     overview: Option<Overview>,
     settings: Option<SettingsView>,
     agents: Option<ChatAgents>,
+    marks: Vec<MessageMark>,
 }
 
 impl Sent {
@@ -116,6 +117,16 @@ impl Sent {
 
     pub(crate) fn agents(&mut self, agents: ChatAgents) -> Option<ChatAgents> {
         moved(&mut self.agents, agents.clone()).then_some(agents)
+    }
+
+    /// The marks when they moved. A chat that has not said where its
+    /// messages are has none, as it starts: the host draws the two alike.
+    pub(crate) fn marks(&mut self, marks: Vec<MessageMark>) -> Option<Vec<MessageMark>> {
+        if self.marks == marks {
+            return None;
+        }
+        self.marks.clone_from(&marks);
+        Some(marks)
     }
 }
 

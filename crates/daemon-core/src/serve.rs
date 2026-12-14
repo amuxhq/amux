@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use store::{AgentKey, AgentRow, Entry, Marker, PAGE_BYTES, PageEnd};
 use wire::{
     Agent, AgentRef, CaughtUp, GetItemRequest, InventoryEvent, Lagged, ListEntriesRequest,
-    ListEntriesResponse, ListItemsRequest, ListItemsResponse, SessionEvent, Snapshot,
-    inventory_event, session_event,
+    ListEntriesResponse, ListItemsRequest, ListItemsResponse, ListMessagesRequest,
+    ListMessagesResponse, SessionEvent, Snapshot, inventory_event, session_event,
 };
 
 use crate::ids::{CallId, JobId};
@@ -23,6 +23,10 @@ use crate::{Daemon, Pending};
 
 /// The most items one Fetch returns, whatever the limit asked for.
 pub const MAX_PAGE: u32 = 500;
+
+/// The most previews one ListMessages answers, the first of those asked
+/// for: about what a reader's pointer is near.
+pub const MAX_PREVIEWS: usize = 64;
 
 /// Open calls, by id: what each streams, or that it awaits a job; and the
 /// agents nothing is told about for now.
@@ -223,6 +227,7 @@ impl Daemon {
             }
             ClientRequest::ListEntries(request) => self.list_entries(call, &request, out),
             ClientRequest::ListItems(request) => self.list_items(call, &request, out),
+            ClientRequest::ListMessages(request) => self.list_messages(call, &request, out),
             ClientRequest::GetItem(request) => self.get_item(call, &request, out),
             ClientRequest::SubscribeInventory => self.subscribe_inventory(call, None, out),
             // The registry answers its calls itself, once each is over.
@@ -236,6 +241,10 @@ impl Daemon {
             }
             ClientRequest::SetFiling { agent, filing } => {
                 self.file(call, agent, filing, out);
+                Ok(())
+            }
+            ClientRequest::MarkSeen { agent, turn } => {
+                self.mark_seen(call, agent, turn, out);
                 Ok(())
             }
             ClientRequest::KillAgent { agent } => {
@@ -407,6 +416,9 @@ impl Daemon {
             ..Snapshot::default()
         });
         answer(session_event::Of::Snapshot(snapshot));
+        if let Some(orders) = cut.marks {
+            answer(session_event::Of::Marks(wire::Marks { orders }));
+        }
         for of in rows {
             answer(of);
         }
@@ -570,6 +582,48 @@ impl Daemon {
             &row.agent,
             Asked::Entries { before_order, held },
             rest,
+            out,
+        ) {
+            Ok(()) => {
+                self.answers.open.insert(call, OpenCall::Page);
+            }
+            Err(asked) => crate::sources::answer_page(call, asked, None, out),
+        }
+        Ok(())
+    }
+
+    /// Previews of a few of the person's messages, oldest first. A copy asks
+    /// its origin for the ones it does not hold, and while that host is away
+    /// answers with what it has, if anything.
+    pub(crate) fn list_messages(
+        &mut self,
+        call: CallId,
+        request: &ListMessagesRequest,
+        out: &mut Vec<Output>,
+    ) -> Result<(), CallError> {
+        let row = self
+            .store
+            .agent_by_id(&request.agent_id)?
+            .ok_or(CallError::NoAgent)?;
+        let asked = request.orders.iter().copied().take(MAX_PREVIEWS);
+        let mut missing: BTreeSet<u64> = asked.collect();
+        let orders: Vec<u64> = missing.iter().copied().collect();
+        let held = self.store.message_previews(&row.agent, &orders)?;
+        for message in &held {
+            missing.remove(&message.order);
+        }
+        if missing.is_empty() || row.agent.host == self.store.own_host() {
+            let messages = ListMessagesResponse { messages: held };
+            answered(call, Response::Messages(messages), out);
+            return Ok(());
+        }
+        let orders: Vec<u64> = missing.into_iter().collect();
+        let limit = orders.len() as u32;
+        match self.ask_page(
+            call,
+            &row.agent,
+            Asked::Messages { orders, held },
+            limit,
             out,
         ) {
             Ok(()) => {
@@ -810,6 +864,8 @@ pub fn to_wire(row: &AgentRow) -> Agent {
             host_id: agent.host.clone(),
             agent_id: agent.agent.clone(),
         }),
+        unseen_turn: row.unseen_turn,
+        unseen_failed: row.unseen_failed,
     }
 }
 

@@ -1556,6 +1556,7 @@ impl State {
             emit,
             ItemDraft {
                 key: prompt_key(&entry.input_id),
+                from_person: self.shared.from_person(&entry),
                 text: entry.text,
                 attachments: entry.attachments,
                 body: item_body(codex_item::Kind::Prompt(
@@ -1706,6 +1707,7 @@ impl State {
                 text: crate::shared::words(envelope),
                 attachments: crate::shared::attachments(envelope).to_vec(),
                 input_id: envelope.id.clone(),
+                from_person: crate::shared::is_person(envelope.from.as_ref()),
                 body: item_body(codex_item::Kind::AgentMessage(agent_message_body(envelope))),
                 complete: true,
                 ..Default::default()

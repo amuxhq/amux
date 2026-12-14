@@ -367,6 +367,7 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
         vec![
             "opening g1",
             "snapshot r0 Starting queue=[]",
+            "marks []",
             "item a o1 r1 \"one\"",
             "caught_up r1"
         ],
@@ -375,10 +376,10 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
     agent.journal().finish_partial().unwrap();
     agent.nudge().await;
     read_until(&mut subscription, &mut seen, "the finished frame", |seen| {
-        seen.len() > 4
+        seen.len() > 5
     })
     .await;
-    assert_eq!(log(&seen[4..]), vec!["item b o2 r2 \"two\""]);
+    assert_eq!(log(&seen[5..]), vec!["item b o2 r2 \"two\""]);
     agent.die().await;
     crash(daemon, runtime).await;
 
@@ -408,6 +409,7 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
         vec![
             "opening g1",
             "snapshot r0 Starting queue=[]",
+            "marks []",
             "item a o1 r1 \"one\"",
             "caught_up r1"
         ],
@@ -501,6 +503,7 @@ async fn a_lagging_subscriber_is_closed_with_lagged_and_ingest_never_waits() {
         vec![
             "opening g1",
             "snapshot r0 Starting queue=[]",
+            "marks []",
             "caught_up r0",
             "lagged"
         ],
@@ -522,6 +525,7 @@ async fn a_lagging_subscriber_is_closed_with_lagged_and_ingest_never_waits() {
         vec![
             "opening g1",
             "snapshot r0 Starting queue=[]",
+            "marks []",
             "item k17 o18 r18 \"x\"",
             "item k18 o19 r19 \"x\"",
             "item k19 o20 r20 \"x\"",
@@ -583,7 +587,12 @@ async fn a_withdrawn_prompt_is_never_read_as_queued() {
     .await;
     assert_eq!(
         log(&seen),
-        vec!["opening g1", "snapshot r2 Working queue=[]", "caught_up r2"]
+        vec![
+            "opening g1",
+            "snapshot r2 Working queue=[]",
+            "marks []",
+            "caught_up r2"
+        ]
     );
     assert_markers_describe_their_snapshot(&seen, &committed);
     crash(daemon, runtime).await;
@@ -613,6 +622,7 @@ async fn a_withdrawn_prompt_is_never_read_as_queued() {
         vec![
             "opening g1",
             "snapshot r1 Working queue=[\"q1\"]",
+            "marks []",
             "caught_up r1",
             "snapshot r2 Working queue=[]",
         ]
@@ -962,6 +972,7 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
         vec![
             "opening g1",
             "snapshot r4 Idle queue=[]",
+            "marks []",
             "item last o1 r2 \"the tests pass\"",
             // The turn's end record takes its revision after the turn's
             // last item; the step's snapshot, filed after it, is the newest.
@@ -1780,7 +1791,14 @@ async fn a_chat_opened_by_entries_reads_its_outline_and_opens_a_turn() {
         .collect();
     assert_eq!(
         told,
-        ["item hello", "turn 1", "turn 2", "item p2", "caught_up r8"]
+        [
+            "marks []",
+            "item hello",
+            "turn 1",
+            "turn 2",
+            "item p2",
+            "caught_up r8"
+        ]
     );
     let shown: Vec<&str> = seen
         .iter()

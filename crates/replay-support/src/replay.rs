@@ -473,6 +473,7 @@ pub(crate) fn message_kind(msg: &Msg) -> String {
             Some(Of::Lagged(_)) => "Lagged".to_owned(),
             Some(Of::Reset(reset)) => format!("Reset generation {}", reset.generation),
             Some(Of::Detached(_)) => "Detached".to_owned(),
+            Some(Of::Marks(marks)) => format!("Marks of {} messages", marks.orders.len()),
             Some(Of::Opening(opening)) => format!("Opening generation {}", opening.generation),
             Some(Of::Turn(entry)) => {
                 format!("Turn {}", entry.turn.as_ref().map_or(0, |turn| turn.id))

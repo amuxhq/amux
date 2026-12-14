@@ -21,7 +21,8 @@
 use wire::permissions::Offered;
 use wire::{AgentSettings, Catalogue, CreateAgentRequest};
 
-use crate::runtime::{ProfileRuntime, RegistryError};
+use crate::create::Starts;
+use crate::runtime::RegistryError;
 
 /// A refusal in words the calling model can act on.
 fn refused(words: impl Into<String>) -> RegistryError {
@@ -545,63 +546,55 @@ pub(crate) fn acp_model(
     }
 }
 
-impl ProfileRuntime {
-    /// Names an ACP agent's model as its session takes it ([`acp_model`]),
-    /// for a person's start and an agent's alike, setting the effort the
-    /// name carries where none was asked. A model the host's copy does not
-    /// list is refused with what it lists; one named with an effort that
-    /// another asked effort contradicts is refused too. Where the copy
-    /// lists no models (an agent a person added, before a conversation),
-    /// the name passes through as given.
-    pub(crate) async fn name_acp_model(
-        &self,
-        kind: wire::Kind,
-        request: &mut CreateAgentRequest,
-    ) -> Result<(), RegistryError> {
-        if kind != wire::Kind::Acp {
-            return Ok(());
-        }
-        let agent = request.provider.clone();
-        let acp = request.settings.get_or_insert_with(AgentSettings::default);
-        let Some(asked) = acp.model.clone() else {
-            return Ok(());
-        };
-        let catalogue = match self.offers().offered(&agent) {
-            Some(held) => Some(held),
-            None => self
-                .host_catalogue(&agent)
-                .await
-                .ok()
-                .map(|offered| offered.catalogue),
-        };
-        let Some(catalogue) = catalogue.filter(|catalogue| !catalogue.models.is_empty()) else {
-            return Ok(());
-        };
-        let here = self
-            .edge()
-            .map_or_else(|| "this device".to_owned(), |edge| edge.host_name());
-        let (model, effort) = acp_model(&catalogue, &asked).map_err(|offered| {
-            let offered: Vec<&str> = offered.iter().map(String::as_str).collect();
-            RegistryError::UnknownModel(format!(
-                "{agent} on {here} offers no model {asked:?}; it offers {}",
-                list(&offered)
-            ))
-        })?;
-        if let Some(effort) = effort {
-            match acp.effort.as_deref() {
-                None => acp.effort = Some(effort),
-                Some(asked_effort) if asked_effort == effort => {}
-                Some(asked_effort) => {
-                    return Err(RegistryError::UnknownModel(format!(
-                        "{asked:?} is {model} at effort {effort}, but effort {asked_effort} \
-                         was asked; name the model {model} with the effort you want"
-                    )));
-                }
+/// Names an ACP agent's model as its session takes it ([`acp_model`]),
+/// for a person's start and an agent's alike, setting the effort the
+/// name carries where none was asked. A model the host's copy does not
+/// list is refused with what it lists; one named with an effort that
+/// another asked effort contradicts is refused too. Where the copy
+/// lists no models (an agent a person added, before a conversation),
+/// the name passes through as given.
+pub(crate) async fn name_acp_model(
+    host: &impl Starts,
+    kind: wire::Kind,
+    request: &mut CreateAgentRequest,
+) -> Result<(), RegistryError> {
+    if kind != wire::Kind::Acp {
+        return Ok(());
+    }
+    let agent = request.provider.clone();
+    let acp = request.settings.get_or_insert_with(AgentSettings::default);
+    let Some(asked) = acp.model.clone() else {
+        return Ok(());
+    };
+    let catalogue = match host.offered(&agent) {
+        Some(held) => Some(held),
+        None => host.ask_offered(&agent).await,
+    };
+    let Some(catalogue) = catalogue.filter(|catalogue| !catalogue.models.is_empty()) else {
+        return Ok(());
+    };
+    let here = host.name_of(host.id());
+    let (model, effort) = acp_model(&catalogue, &asked).map_err(|offered| {
+        let offered: Vec<&str> = offered.iter().map(String::as_str).collect();
+        RegistryError::UnknownModel(format!(
+            "{agent} on {here} offers no model {asked:?}; it offers {}",
+            list(&offered)
+        ))
+    })?;
+    if let Some(effort) = effort {
+        match acp.effort.as_deref() {
+            None => acp.effort = Some(effort),
+            Some(asked_effort) if asked_effort == effort => {}
+            Some(asked_effort) => {
+                return Err(RegistryError::UnknownModel(format!(
+                    "{asked:?} is {model} at effort {effort}, but effort {asked_effort} \
+                     was asked; name the model {model} with the effort you want"
+                )));
             }
         }
-        acp.model = Some(model);
-        Ok(())
     }
+    acp.model = Some(model);
+    Ok(())
 }
 
 /// Words listed as a person would say them: `a, b or c`, or `nothing`.
@@ -613,103 +606,91 @@ fn list(words: &[&str]) -> String {
     }
 }
 
-impl ProfileRuntime {
-    /// Settles what an agent, `parent`, asked for its subagent on this
-    /// host: only the picks an agent may make; the model, effort and
-    /// permission fitted to what the provider offers here, the permission
-    /// held to `running`, the parent's own as its host stated it on the
-    /// call; and a fork only of the parent's own conversation, on this
-    /// host, by the same provider. Answers the settings the subagent starts
-    /// on and the conversation it forks.
-    pub(crate) async fn delegate(
-        &self,
-        request: &mut CreateAgentRequest,
-        parent: crate::api::CallingAgent,
-        running: Parent<'_>,
-    ) -> Result<(Fitted, Option<wire::ForkFrom>), RegistryError> {
-        only_picks(request)?;
-        let here = self
-            .edge()
-            .map_or_else(|| "this host".to_owned(), |edge| edge.host_name());
-        let provider = request.provider.clone();
-        let settings = request.settings.get_or_insert_with(AgentSettings::default);
-        // What the provider offers here, asked of it now when this host
-        // holds no copy: every start settles a permission against it.
-        let catalogue = match self.offers().offered(&provider) {
-            Some(held) => Some(held),
-            None => self
-                .host_catalogue(&provider)
-                .await
-                .ok()
-                .map(|offered| offered.catalogue),
-        };
-        let fitted = fit(&provider, settings, running, catalogue.as_ref(), &here)?;
-        let fork = match request.fork {
-            true => {
-                if parent.host != self.host() {
-                    return Err(refused(
-                        "fork copies your conversation, which lives on your own host: start \
-                         the agent there, or leave fork out",
-                    ));
-                }
-                let parent_row = self
-                    .row_by_id(parent.agent.as_bytes())
-                    .await?
-                    .ok_or(RegistryError::NotFound(parent.agent))?;
-                Some(self.fork_of(&parent_row, &provider)?)
+/// Settles what an agent, `parent`, asked for its subagent on this
+/// host: only the picks an agent may make; the model, effort and
+/// permission fitted to what the provider offers here, the permission
+/// held to `running`, the parent's own as its host stated it on the
+/// call; and a fork only of the parent's own conversation, on this
+/// host, by the same provider. Answers the settings the subagent starts
+/// on and the conversation it forks.
+pub(crate) async fn delegate(
+    host: &impl Starts,
+    request: &mut CreateAgentRequest,
+    parent: crate::api::CallingAgent,
+    running: Parent<'_>,
+) -> Result<(Fitted, Option<wire::ForkFrom>), RegistryError> {
+    only_picks(request)?;
+    let here = host.name_of(host.id());
+    let provider = request.provider.clone();
+    let settings = request.settings.get_or_insert_with(AgentSettings::default);
+    // What the provider offers here, asked of it now when this host
+    // holds no copy: every start settles a permission against it.
+    let catalogue = match host.offered(&provider) {
+        Some(held) => Some(held),
+        None => host.ask_offered(&provider).await,
+    };
+    let fitted = fit(&provider, settings, running, catalogue.as_ref(), &here)?;
+    let fork = match request.fork {
+        true => {
+            if parent.host != host.id() {
+                return Err(refused(
+                    "fork copies your conversation, which lives on your own host: start \
+                     the agent there, or leave fork out",
+                ));
             }
-            false => None,
-        };
-        Ok((fitted, fork))
-    }
+            let parent_row = host
+                .read(move |store| store.agent_by_id(parent.agent.as_bytes()))
+                .await?
+                .ok_or(RegistryError::NotFound(parent.agent))?;
+            Some(fork_of(&parent_row, &provider)?)
+        }
+        false => None,
+    };
+    Ok((fitted, fork))
+}
 
-    /// The conversation of `parent`, one of this host's agents, that a
-    /// fork by `provider` copies: the provider session its newest snapshot
-    /// names, and the folder it runs in. Refused for another provider's
-    /// conversation, by a provider that cannot fork, and before the parent
-    /// has a conversation.
-    fn fork_of(
-        &self,
-        parent: &store::AgentRow,
-        provider: &str,
-    ) -> Result<wire::ForkFrom, RegistryError> {
-        let theirs = parent.provider.as_str();
-        if provider != theirs {
-            return Err(refused(format!(
-                "fork copies your conversation, which only {} can read: start a {theirs} \
-                 agent, or leave fork out",
-                wire::agents::name_or_id(theirs),
-            )));
-        }
-        let session = parent
-            .snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.conversation.clone())
-            .filter(|session| !session.is_empty())
-            .ok_or_else(|| {
-                refused(
-                    "your conversation has not started yet, so there is nothing to fork; leave \
-                     fork out",
-                )
-            })?;
-        let forks = parent
-            .snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.capabilities.as_ref())
-            .is_some_and(|capabilities| capabilities.forks);
-        if !forks {
-            return Err(refused(format!(
-                "{} cannot start a conversation from a copy of another; leave fork out",
-                wire::agents::name_or_id(provider)
-            )));
-        }
-        Ok(wire::ForkFrom {
-            session,
-            folder: parent.folder.clone(),
-            outside: false,
-            ..Default::default()
-        })
+/// The conversation of `parent`, one of this host's agents, that a
+/// fork by `provider` copies: the provider session its newest snapshot
+/// names, and the folder it runs in. Refused for another provider's
+/// conversation, by a provider that cannot fork, and before the parent
+/// has a conversation.
+fn fork_of(parent: &store::AgentRow, provider: &str) -> Result<wire::ForkFrom, RegistryError> {
+    let theirs = parent.provider.as_str();
+    if provider != theirs {
+        return Err(refused(format!(
+            "fork copies your conversation, which only {} can read: start a {theirs} \
+             agent, or leave fork out",
+            wire::agents::name_or_id(theirs),
+        )));
     }
+    let session = parent
+        .snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.conversation.clone())
+        .filter(|session| !session.is_empty())
+        .ok_or_else(|| {
+            refused(
+                "your conversation has not started yet, so there is nothing to fork; leave \
+                 fork out",
+            )
+        })?;
+    let forks = parent
+        .snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.capabilities.as_ref())
+        .is_some_and(|capabilities| capabilities.forks);
+    if !forks {
+        return Err(refused(format!(
+            "{} cannot start a conversation from a copy of another; leave fork out",
+            wire::agents::name_or_id(provider)
+        )));
+    }
+    Ok(wire::ForkFrom {
+        session,
+        folder: parent.folder.clone(),
+        outside: false,
+        ..Default::default()
+    })
 }
 
 #[cfg(test)]

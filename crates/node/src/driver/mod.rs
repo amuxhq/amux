@@ -1720,14 +1720,11 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
             let Some(runtime) = runtime.upgrade() else {
                 return;
             };
-            runtime.make_worktree(&repo, &name).await
+            crate::create::make_worktree(&*runtime, &repo, &name).await
         }
         // Carried out by the driver itself, between the core's outputs.
         Job::Workspace(_) => return,
-        Job::Review(job) => match crate::reviews::run_job(runtime, job).await {
-            Some(result) => result,
-            None => return,
-        },
+        Job::Review(job) => JobResult::Review(crate::reviews::carried_out(job).await),
         Job::SendPush(push) => {
             let Some(runtime) = runtime.upgrade() else {
                 return;
@@ -1773,17 +1770,7 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
                 return;
             };
             let agent = uuid::Uuid::from_bytes(agent.0);
-            match runtime.next_spec(agent, bootstrap, snapshot.as_deref()) {
-                Ok(spec) => JobResult::Spec(spec.map(Box::new)),
-                // What the caller is told as it is: the agent cannot start
-                // as it is configured now, or cannot start again at all.
-                Err(
-                    error @ (crate::runtime::RegistryError::UnknownAgent(_)
-                    | crate::runtime::RegistryError::AgentNotInstalled { .. }
-                    | crate::runtime::RegistryError::Unresumable(_)),
-                ) => JobResult::Refused(error.to_wire()),
-                Err(error) => JobResult::Failed(error.to_string()),
-            }
+            crate::create::respecify(&*runtime, agent, bootstrap, snapshot.as_deref())
         }
     };
     feed(&inputs, Input::JobDone { job, result }).await;

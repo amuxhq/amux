@@ -1,25 +1,23 @@
-//! Reviews across hosts, under the `reviews/1` experiment, with real daemons
-//! on a loopback link and real agents on the fakes. Only the desk runs the
-//! experiment; a person on the laptop reviews the desk's agent through the
-//! carrier, which carries the calls as it carries any host service, and the
-//! desk answers them because the agent is its own. The laptop's copy of the
-//! agent's row follows the review as every client's does, and the desk
-//! closes a round when it accepts the message sending it. Agents are
-//! refused wherever they call from, a copy of another host's agent is not
-//! found, and a host without the experiment does not offer it.
+//! Reviews across hosts, with real daemons on a loopback link and real
+//! agents on the fakes. A person on the laptop reviews the desk's agent
+//! through the carrier, which carries the calls as it carries any host
+//! service, and the desk answers them because the agent is its own. The
+//! laptop's copy of the agent's row follows the review as every client's
+//! does, the files one client marks read are read in the other, and the
+//! desk closes a round when it accepts the message sending it. Agents are
+//! refused wherever they call from, and a copy of another host's agent is
+//! not found.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use client::RpcError;
-use net_harness::{AgentDecl, HostDecl, Net, NetOptions, Topology, until};
-use node::Launch;
+use net_harness::{AgentDecl, HostDecl, Net, Topology, until};
 use provider_fakes::script::Step;
-use wire::experimental::{
-    REVIEW_ROW, ReviewAnchor, ReviewEdit, ReviewFileRequest, ReviewGetFilesRequest, ReviewLineKind,
-    ReviewLineRange, ReviewPutComment, ReviewRowEntry, ReviewSummary, ReviewView, review_edit,
+use wire::{
+    AgentRef, AgentReview, ErrorCode, GetReviewFilesRequest, MessageBody, ReviewAnchor, ReviewEdit,
+    ReviewFileRequest, ReviewLineKind, ReviewLineRange, ReviewMarkFile, ReviewPutComment,
+    ReviewSummary, ReviewView, review_edit,
 };
-use wire::{AgentRef, ErrorCode, MessageBody};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -63,19 +61,6 @@ fn topology() -> Topology {
         .link("desk", "laptop")
         .agent(coder())
         .agent(helper())
-}
-
-/// The desk runs the experiment and the laptop does not.
-fn desk_only() -> NetOptions {
-    NetOptions {
-        launch: Some(Arc::new(|host: &str, launch: &mut Launch| {
-            if host == "desk" {
-                launch.experiments =
-                    settings::experiments::Enabled::of(&[&settings::experiments::REVIEWS]);
-            }
-        })),
-        ..NetOptions::default()
-    }
 }
 
 fn site(net: &Net) -> PathBuf {
@@ -128,9 +113,19 @@ fn put(id: &str, snapshot: &str, path: &str, start: u32, end: u32, words: &str) 
     }
 }
 
+fn mark(snapshot: &str, path: &str, read: bool) -> ReviewEdit {
+    ReviewEdit {
+        of: Some(review_edit::Of::Mark(ReviewMarkFile {
+            path: path.to_owned(),
+            snapshot: snapshot.to_owned(),
+            read,
+        })),
+    }
+}
+
 /// The review's entry on `agent`'s row as `host` holds it: the desk's own
 /// row, or the laptop's copy.
-async fn entry(net: &Net, host: &str, agent: &str) -> Option<ReviewRowEntry> {
+async fn entry(net: &Net, host: &str, agent: &str) -> Option<AgentReview> {
     let key = net.agent(agent).unwrap().key();
     let row = net
         .runtime(host)
@@ -138,12 +133,12 @@ async fn entry(net: &Net, host: &str, agent: &str) -> Option<ReviewRowEntry> {
         .read_store(move |store| store.agent(&key).unwrap())
         .await
         .unwrap()?;
-    REVIEW_ROW.get(&row.experimental)
+    row.review.clone()
 }
 
 /// Waits for the laptop's copy of the coder's row to carry the entry the
 /// desk's own row does, and answers it.
-async fn copied(net: &Net, what: &str) -> ReviewRowEntry {
+async fn copied(net: &Net, what: &str) -> AgentReview {
     until(what, || async {
         let own = entry(net, "desk", "coder").await;
         let copy = entry(net, "laptop", "coder").await;
@@ -161,21 +156,14 @@ fn refused(answer: Result<ReviewSummary, RpcError>) -> (Option<ErrorCode>, Strin
     (error.code(), error.to_string())
 }
 
-/// A person on the laptop, where the experiment is off, reviews the desk's
-/// agent: opens it, reads its files and comments, each edit reaching the
-/// laptop's copy of the row, and sends the comments in a message, which the
-/// desk marks sent as it accepts it. Nothing is written to the repository.
-/// Deleting the agent removes its review with it.
+/// A person on the laptop reviews the desk's agent: opens it, reads its
+/// files and comments, each edit reaching the laptop's copy of the row, and
+/// sends the comments in a message, which the desk marks sent as it accepts
+/// it. Nothing is written to the repository. Deleting the agent removes its
+/// review with it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
-    let mut net = Net::start_with(topology(), desk_only()).await.unwrap();
-    assert!(
-        !net.runtime("laptop")
-            .unwrap()
-            .launch()
-            .experiments
-            .is_on(&settings::experiments::REVIEWS)
-    );
+    let mut net = Net::start(topology()).await.unwrap();
     net.settle("coder").await.unwrap();
     let site = site(&net);
     std::fs::write(site.join("README.md"), "# The site\n\nNow tidy.\n").unwrap();
@@ -192,7 +180,7 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
     assert_eq!(first.drafts, 0);
 
     let mut stream = reviews
-        .get_files(ReviewGetFilesRequest {
+        .get_files(GetReviewFilesRequest {
             from: opened.base_commit.clone(),
             snapshot: opened.snapshot.clone(),
             view: ReviewView::All as i32,
@@ -200,7 +188,7 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
                 path: "README.md".to_owned(),
                 ..ReviewFileRequest::default()
             }],
-            ..ReviewGetFilesRequest::default()
+            ..GetReviewFilesRequest::default()
         })
         .await
         .unwrap();
@@ -307,7 +295,7 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
             .unwrap();
         match copy {
             None => Ok(()),
-            Some(row) => Err(format!("{:?}", REVIEW_ROW.get(&row.experimental))),
+            Some(row) => Err(format!("{:?}", row.review.clone())),
         }
     })
     .await
@@ -315,13 +303,60 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
     net.shutdown().await.unwrap();
 }
 
-/// An agent is refused, on its own host's tools socket and carried from
-/// another; a person asking a host about a copy of another host's agent is
-/// told which host runs it; a host without the experiment does not offer
-/// reviews at all.
+/// The file one client marks read is read in every other, until its
+/// contents change: a refresh keeps the marks of the files it found as they
+/// were and drops the rest.
 #[tokio::test(flavor = "multi_thread")]
-async fn agents_copies_and_hosts_without_the_experiment_are_refused() {
-    let net = Net::start_with(topology(), desk_only()).await.unwrap();
+async fn two_clients_agree_on_what_has_been_read() {
+    let net = Net::start(topology()).await.unwrap();
+    net.settle("coder").await.unwrap();
+    let site = site(&net);
+    std::fs::write(site.join("README.md"), "# The site\n\nNow tidy.\n").unwrap();
+    std::fs::write(site.join("notes.md"), "untracked\n").unwrap();
+    let coder = net.agent("coder").unwrap().clone();
+    let (laptop, desk) = (
+        net.person("laptop").await.unwrap(),
+        net.person("desk").await.unwrap(),
+    );
+    let there = laptop.agent(&coder).reviews();
+    let here = desk.agent(&coder).reviews();
+
+    let opened = there.open(None, false).await.unwrap();
+    assert!(opened.read_files.is_empty());
+    let snapshot = opened.snapshot.as_str();
+    let before = copied(&net, "the copy to carry the review").await;
+    let marked = vec![
+        mark(snapshot, "README.md", true),
+        mark(snapshot, "notes.md", true),
+    ];
+    let both = there.edit(marked).await.unwrap();
+    assert_eq!(both.read_files, ["README.md", "notes.md"]);
+    let after = copied(&net, "the copy to follow the marks").await;
+    assert!(after.counter > before.counter, "other clients are told");
+    assert_eq!(here.read().await.unwrap().read_files, both.read_files);
+
+    here.edit(vec![mark(snapshot, "notes.md", false)])
+        .await
+        .unwrap();
+    assert_eq!(there.read().await.unwrap().read_files, ["README.md"]);
+    here.edit(vec![mark(snapshot, "notes.md", true)])
+        .await
+        .unwrap();
+
+    std::fs::write(site.join("notes.md"), "written again\n").unwrap();
+    let refreshed = there.open(None, true).await.unwrap();
+    assert_ne!(refreshed.snapshot, opened.snapshot);
+    assert_eq!(refreshed.read_files, ["README.md"]);
+    assert_eq!(here.read().await.unwrap().read_files, ["README.md"]);
+    net.shutdown().await.unwrap();
+}
+
+/// An agent is refused, on its own host's tools socket and carried from
+/// another, and a person asking a host about a copy of another host's agent
+/// is told which host runs it.
+#[tokio::test(flavor = "multi_thread")]
+async fn agents_and_copies_of_another_hosts_agent_are_refused() {
+    let net = Net::start(topology()).await.unwrap();
     net.settle("coder").await.unwrap();
     net.settle("helper").await.unwrap();
     let coder = net.agent("coder").unwrap().clone();
@@ -333,14 +368,14 @@ async fn agents_copies_and_hosts_without_the_experiment_are_refused() {
     assert_eq!(code, Some(ErrorCode::PermissionDenied), "{words}");
     assert!(words.contains("people"), "{words}");
 
-    // The desk's own agent, on its tools socket: reviews are not served
-    // there at all.
+    // The desk's own agent, on its tools socket.
     let own = net.tools("coder").await.unwrap();
     let (code, words) = refused(own.agent(&coder).reviews().open(None, false).await);
-    assert_eq!(code, Some(ErrorCode::Unimplemented), "{words}");
+    assert_eq!(code, Some(ErrorCode::PermissionDenied), "{words}");
+    assert!(words.contains("people"), "{words}");
 
-    // The desk holds a copy of the laptop's helper and runs the experiment,
-    // but the helper's tree is on the laptop.
+    // The desk holds a copy of the laptop's helper, whose tree is on the
+    // laptop.
     let desk = net.person("desk").await.unwrap();
     let copy = AgentRef {
         host_id: coder.host_id.as_bytes().to_vec(),
@@ -352,10 +387,5 @@ async fn agents_copies_and_hosts_without_the_experiment_are_refused() {
         words.contains("runs on") && words.contains(&helper.host_id.to_string()),
         "{words}"
     );
-
-    // Asked of the laptop, which runs the helper without the experiment:
-    // not offered.
-    let (code, words) = refused(desk.agent(&helper).reviews().open(None, false).await);
-    assert_eq!(code, Some(ErrorCode::Unimplemented), "{words}");
     net.shutdown().await.unwrap();
 }

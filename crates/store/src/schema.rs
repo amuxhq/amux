@@ -408,4 +408,68 @@ UPDATE items SET from_person = 0 WHERE body = x'0a00' AND input_id IS NOT NULL
   AND position = (SELECT MIN(i.position) FROM items i WHERE i.origin_host = items.origin_host
                   AND i.agent_id = items.agent_id AND i.input_id IS NOT NULL AND i.body = x'0a00');
 "#,
+    // 7: a person's review of an agent's changes, with the files read in it.
+    r#"
+ALTER TABLE agents ADD COLUMN review BLOB; -- amux.v1.AgentReview: what the row says of its person's review; NULL without one
+-- A person's review of an own agent's changes, at most one for each: round
+-- by round on snapshots of its working tree, commits kept in a git store in
+-- the agent's directory.
+CREATE TABLE reviews (
+  id                  BLOB    PRIMARY KEY, -- made when the review began; a review started over has a new one
+  agent_id            BLOB    NOT NULL UNIQUE, -- one of this host's own agents
+  base_branch         TEXT    NOT NULL,  -- the branch its changes are compared with
+  began_at            TEXT    NOT NULL,  -- the commit HEAD was at when it began; empty before the first commit
+  common_dir          TEXT    NOT NULL,  -- the repository's common git directory
+  created_ms          INTEGER NOT NULL
+) STRICT;
+CREATE TABLE review_snapshots (
+  review_id           BLOB    NOT NULL,
+  snapshot            TEXT    NOT NULL,  -- the snapshot's commit
+  base_commit         TEXT    NOT NULL,  -- the commit its all changes run from, as found when it was taken
+  base_name           TEXT    NOT NULL,  -- the base branch as a summary names it, found with base_commit
+  taken_ms            INTEGER NOT NULL,
+  omitted             BLOB    NOT NULL,  -- the paths left out for their size, each ended by a NUL
+  merging             INTEGER NOT NULL,  -- a merge or rebase was under way when it was taken
+  PRIMARY KEY (review_id, snapshot)
+) STRICT;
+CREATE TABLE review_bases (
+  review_id           BLOB    NOT NULL,
+  snapshot            TEXT    NOT NULL,  -- a snapshot the review keeps
+  base_commit         TEXT    NOT NULL,  -- a commit a summary showed it against, its current base among them
+  PRIMARY KEY (review_id, snapshot, base_commit)
+) STRICT;
+CREATE TABLE review_rounds (
+  review_id           BLOB    NOT NULL,
+  n                   INTEGER NOT NULL,  -- from 1, in the order the agent took them
+  snapshot            TEXT    NOT NULL,  -- the snapshot the sent text was written on
+  base_commit         TEXT    NOT NULL,  -- the commit that snapshot was shown against then
+  input_id            BLOB    NOT NULL,  -- the input the agent took that closed it
+  sent_ms             INTEGER NOT NULL,
+  PRIMARY KEY (review_id, n)
+) STRICT;
+CREATE TABLE review_comments (
+  id                  BLOB    PRIMARY KEY, -- made by the client that wrote it
+  review_id           BLOB    NOT NULL,
+  anchor_commit       TEXT    NOT NULL,  -- the commit that holds the lines
+  path                TEXT    NOT NULL,  -- from the repository's top folder
+  start_line          INTEGER NOT NULL,  -- from 1, both ends included; zero to zero is the whole file
+  end_line            INTEGER NOT NULL,
+  text                TEXT    NOT NULL,
+  snippet             BLOB    NOT NULL,  -- amux.v1.ReviewLine, each length-delimited
+  scope               BLOB    NOT NULL,  -- amux.v1.ReviewDefinition, each length-delimited
+  round               INTEGER,           -- the round it was sent in; NULL while a draft
+  revision            INTEGER NOT NULL,  -- from 1, up by one each time a person puts it
+  sent_revision       INTEGER,           -- the revision the agent took it at; NULL while a draft
+  updated_ms          INTEGER NOT NULL
+) STRICT;
+CREATE INDEX review_comments_by_review ON review_comments (review_id);
+-- The files marked read, as the latest snapshot holds them: a snapshot
+-- holding a file's content changed takes its mark away.
+CREATE TABLE review_read_files (
+  review_id           BLOB    NOT NULL,
+  path                TEXT    NOT NULL,  -- from the repository's top folder
+  content             TEXT    NOT NULL,  -- the object id it was read at; empty when the snapshot holds no such file
+  PRIMARY KEY (review_id, path)
+) STRICT;
+"#,
 ];

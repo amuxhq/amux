@@ -739,6 +739,7 @@ watch` the terminal pane. Every environment is real throughout, so a QA run may 
 | --- | --- |
 | `busy` | Four hosts with six agents between them: two at work editing, one Codex reading a repository, a Claude waiting on a permission, and quick ones that come to rest. The phone is paired with three hosts; `nas` stays discoverable for pairing by hand. The terminal client runs on `studio`. |
 | `asks` | One host whose agents stop to ask: a Claude permission for a new file, a Claude plan, a Claude question, a second Claude permission and a Codex approval. The phone is paired with it and the terminal client runs on it. |
+| `reading` | Two linked hosts; on `laptop`, a Claude changes a repository of Rust and TypeScript: the files to look through and a change to review, from a phone paired with both and from a terminal client on `studio`, which reads them over the link. |
 | `first-run` | Two hosts on the network, neither paired: the empty fleet, discovery and the pairing flow, on the phone only. |
 | `acp` | One host offering the agents this Mac has installed that speak the Agent Client Protocol (Antigravity, OpenCode, Grok), beside Claude and Codex, under the operator's own sign-ins. The phone is paired with it and the terminal client runs on it. |
 

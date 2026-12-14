@@ -866,11 +866,11 @@ fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
     home_screen(&mut home, &fleet, theme());
     home.key(&fleet, ctrl_s);
     let screen = home_screen(&mut home, &fleet, theme());
-    assert!(screen.contains("w worktree"), "{screen}");
+    assert!(screen.contains("w workspace"), "{screen}");
     home.key(&fleet, key(KeyCode::Char('w')));
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(
-        screen.contains("│ ~/work/amux · new worktree │"),
+        screen.contains("│ ~/work/amux · new workspace │"),
         "{screen}"
     );
     for c in "fix it".chars() {

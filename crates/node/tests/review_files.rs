@@ -1,7 +1,7 @@
 //! The bodies of a review's files, as the agent's host answers GetFiles in
-//! memory: hunks highlighted from each side's whole file, each hunk's place
-//! in the code from its changed lines, an outline of what the change
-//! touches on either side, more context read from the snapshot, "since your
+//! memory: hunks highlighted from each side's whole file, an outline of
+//! what the change touches on either side with its counts, more context
+//! read from the snapshot, "since your
 //! last review" limited to the agent's own change, answers bounded by file
 //! count and size, and the highlighting kept by object id. And the snippet
 //! a put comment is stored with.
@@ -15,12 +15,11 @@ use node::ProfileRuntime;
 use node::harness::{Calling, Served, served_as};
 use support::synthetic::*;
 use support::*;
-use wire::Lifecycle;
-use wire::experimental::{
-    ReviewAnchor, ReviewDefinition, ReviewEdit, ReviewEditRequest, ReviewFileDiff,
-    ReviewFileRequest, ReviewGetFilesRequest, ReviewHunk, ReviewLine, ReviewLineKind,
-    ReviewLineRange, ReviewOpenRequest, ReviewPutComment, ReviewSide, ReviewSummary,
-    ReviewTokenKind, ReviewView, review_edit, reviews1_client,
+use wire::{
+    EditReviewRequest, GetReviewFilesRequest, Lifecycle, OpenReviewRequest, ReviewAnchor,
+    ReviewDefinition, ReviewEdit, ReviewFileDiff, ReviewFileRequest, ReviewHunk, ReviewLine,
+    ReviewLineKind, ReviewLineRange, ReviewPutComment, ReviewSide, ReviewSummary, ReviewTokenKind,
+    ReviewView, review_edit, review_service_client,
 };
 
 use crate::support;
@@ -46,12 +45,6 @@ fn git(cwd: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-fn launch() -> node::Launch {
-    let mut launch = quiet_launch();
-    launch.experiments = settings::experiments::Enabled::of(&[&settings::experiments::REVIEWS]);
-    launch
 }
 
 /// An exited agent working in `cwd`, made from `main`.
@@ -104,7 +97,7 @@ struct Host {
 
 impl Host {
     async fn start(install: Install) -> Self {
-        let daemon = install.start("boot-1", launch()).await;
+        let daemon = install.start("boot-1", quiet_launch()).await;
         let runtime = runtime(&daemon, &install);
         Self {
             install,
@@ -118,10 +111,8 @@ impl Host {
         self.daemon.take().unwrap().shutdown().await.unwrap();
     }
 
-    fn client(
-        &self,
-    ) -> wire::experimental::reviews1_client::Reviews1Client<node::harness::InMemory> {
-        reviews1_client(served_as(
+    fn client(&self) -> wire::review_service_client::ReviewServiceClient<node::harness::InMemory> {
+        review_service_client(served_as(
             &self.runtime,
             Served::Profile,
             Calling::PersonHere(analytics::Client::Terminal),
@@ -130,13 +121,19 @@ impl Host {
     }
 
     async fn open(&self, agent: &SyntheticAgent) -> ReviewSummary {
-        let request = ReviewOpenRequest {
+        let request = OpenReviewRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             base_branch: None,
             refresh: false,
             read_only: false,
         };
-        self.client().open(request).await.unwrap().into_inner()
+        self.client()
+            .open_review(request)
+            .await
+            .unwrap()
+            .into_inner()
+            .review
+            .unwrap()
     }
 
     /// Collects every chunk of a GetFiles stream into one response, returning
@@ -144,9 +141,9 @@ impl Host {
     /// streaming progress.
     async fn get_files_chunks(
         &self,
-        request: ReviewGetFilesRequest,
-    ) -> Result<Vec<wire::experimental::ReviewGetFilesResponse>, tonic::Status> {
-        let mut stream = self.client().get_files(request).await?.into_inner();
+        request: GetReviewFilesRequest,
+    ) -> Result<Vec<wire::GetReviewFilesResponse>, tonic::Status> {
+        let mut stream = self.client().get_review_files(request).await?.into_inner();
         let mut chunks = Vec::new();
         while let Some(chunk) = stream.message().await? {
             chunks.push(chunk);
@@ -157,10 +154,10 @@ impl Host {
     /// Collects a GetFiles stream into one merged response.
     async fn get_files_all(
         &self,
-        request: ReviewGetFilesRequest,
-    ) -> Result<wire::experimental::ReviewGetFilesResponse, tonic::Status> {
+        request: GetReviewFilesRequest,
+    ) -> Result<wire::GetReviewFilesResponse, tonic::Status> {
         let chunks = self.get_files_chunks(request).await?;
-        let mut merged = wire::experimental::ReviewGetFilesResponse::default();
+        let mut merged = wire::GetReviewFilesResponse::default();
         for chunk in chunks {
             merged.files.extend(chunk.files);
             if !chunk.changed.is_empty() {
@@ -178,7 +175,7 @@ impl Host {
         view: ReviewView,
         files: Vec<ReviewFileRequest>,
     ) -> Vec<ReviewFileDiff> {
-        let request = ReviewGetFilesRequest {
+        let request = GetReviewFilesRequest {
             files,
             ..request(agent, summary, view)
         };
@@ -194,9 +191,6 @@ impl Host {
     /// accepts the message sending it.
     fn send(&self, agent: &SyntheticAgent, summary: &ReviewSummary) {
         let mut store = self.install.store();
-        store
-            .settle_experiments(&[settings::experiments::REVIEWS.version])
-            .unwrap();
         let key = agent.key(&self.install);
         let review = store.review(agent.id.as_bytes()).unwrap().unwrap();
         let n = review.rounds.last().map_or(0, |round| round.n) + 1;
@@ -224,7 +218,7 @@ fn request(
     agent: &SyntheticAgent,
     summary: &ReviewSummary,
     view: ReviewView,
-) -> ReviewGetFilesRequest {
+) -> GetReviewFilesRequest {
     let (from, base, from_base) = match view {
         ReviewView::SinceLast => {
             let last = summary.rounds.last().cloned().unwrap_or_default();
@@ -232,14 +226,14 @@ fn request(
         }
         _ => (summary.base_commit.clone(), String::new(), String::new()),
     };
-    ReviewGetFilesRequest {
+    GetReviewFilesRequest {
         agent_id: agent.id.as_bytes().to_vec(),
         snapshot: summary.snapshot.clone(),
         view: view as i32,
         from,
         base,
         from_base,
-        ..ReviewGetFilesRequest::default()
+        ..GetReviewFilesRequest::default()
     }
 }
 
@@ -294,56 +288,39 @@ fn numbered(edits: &[(usize, &str)]) -> String {
         .collect()
 }
 
-const STORE_BEFORE: &str = "\
+/// A struct and three functions, each change to one of them further from the
+/// next than a page shows without being asked.
+fn store_before() -> String {
+    let gap = "\n".repeat(20);
+    format!(
+        "\
 #[derive(Debug)]
-pub struct Point {
+pub struct Point {{
     x: u32,
-}
-
-
-
-
-
-
-
-
-impl Store {
-    fn open() {
+}}
+{gap}impl Store {{
+    fn open() {{
         let a = 1;
         let b = 2;
         let c = 3;
-    }
-
-
-
-
-
-
-
-
-    fn close() {
+    }}
+{gap}    fn close() {{
         let d = 4;
         let e = 5;
         let f = 6;
-    }
-
-
-
-
-
-
-
-
-    fn gone() {
+    }}
+{gap}    fn gone() {{
         let g = 7;
-    }
+    }}
+}}
+"
+    )
 }
-";
 
-/// [`STORE_BEFORE`] with a derive widened, a line of `open` edited, a line
+/// [`store_before`] with a derive widened, a line of `open` edited, a line
 /// of `close` removed and `gone` deleted whole.
 fn store_after() -> String {
-    STORE_BEFORE
+    store_before()
         .replace("#[derive(Debug)]", "#[derive(Debug, Clone)]")
         .replace("let b = 2;", "let b = 20;")
         .replace("        let e = 5;\n", "")
@@ -351,95 +328,65 @@ fn store_after() -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn hunks_say_where_they_sit_and_the_outline_keeps_what_was_deleted() {
+async fn the_outline_counts_what_each_definition_gained_and_lost() {
     let install = Install::new();
-    repository(&install.work, &[("src/store.rs", STORE_BEFORE)]);
+    repository(&install.work, &[("src/store.rs", &store_before())]);
     write(&install.work, &[("src/store.rs", &store_after())]);
     let agent = agent_in(&install, &install.work);
     let host = Host::start(install).await;
     let summary = host.open(&agent).await;
     let files = host.all(&agent, &summary).await;
     let diff = file(&files, "src/store.rs");
-    println!("{diff:#?}");
-    assert_eq!(diff.hunks.len(), 4, "the four changes stay apart");
-    for hunk in &diff.hunks {
-        assert_eq!(hunk.old_commit, summary.base_commit);
-    }
-
-    // A change to an attribute sits in what it describes.
+    let starts: Vec<(u32, u32)> = diff
+        .hunks
+        .iter()
+        .map(|hunk| (hunk.old_start, hunk.new_start))
+        .collect();
     assert_eq!(
-        labels(&hunk_with(diff, "#[derive(Debug, Clone)]").scope),
-        ["struct Point"]
+        starts,
+        [(1, 1), (25, 25), (50, 50), (73, 72)],
+        "the four changes stay apart"
     );
-    // An edited line: from the added line, on the snapshot.
-    let open = hunk_with(diff, "        let b = 20;");
-    assert_eq!(labels(&open.scope), ["impl Store", "fn open"]);
-    assert_eq!(open.scope[1].parent, Some(0));
-    assert!(
-        open.scope
-            .iter()
-            .all(|definition| definition.side() == ReviewSide::Snapshot)
+    assert_eq!(diff.lines, 75, "the file's own length, for its last break");
+    assert_eq!(
+        labels(&diff.definitions),
+        ["struct Point", "impl Store", "fn open", "fn close"],
+        "every definition of the snapshot's file"
     );
-    // A hunk that only removes: from the removed line, in the base.
-    let close = hunk_with(diff, "        let e = 5;");
-    assert!(
-        close
-            .lines
-            .iter()
-            .all(|line| line.kind() != ReviewLineKind::Added)
-    );
-    assert_eq!(labels(&close.scope), ["impl Store", "fn close"]);
-    // Its lines are the base's, and the scope says so.
-    assert!(
-        close
-            .scope
-            .iter()
-            .all(|definition| definition.side() == ReviewSide::Compared)
-    );
-    // Removed whole: its chain names it, from the base.
-    let gone = hunk_with(diff, "    fn gone() {");
-    assert_eq!(labels(&gone.scope), ["impl Store", "fn gone"]);
-    assert_eq!(gone.scope[1].side(), ReviewSide::Compared);
 
-    // The outline holds what the change touches on both sides, a function
-    // that is gone among them, each under its parent.
-    let outline: Vec<(&str, Option<&str>)> = diff
+    // What the change touches on both sides, a function that is gone among
+    // them, each under its parent and with its own lines: a change to an
+    // attribute is in what it describes, and a definition only the base
+    // holds is numbered in the base, and says so.
+    let outline: Vec<(&str, Option<&str>, u32, u32, ReviewSide)> = diff
         .outline
         .iter()
-        .map(|definition| {
-            let parent = definition
-                .parent
-                .map(|parent| diff.outline[parent as usize].label.as_str());
-            (definition.label.as_str(), parent)
+        .map(|entry| {
+            let definition = entry.definition.as_ref().unwrap();
+            let parent = definition.parent.map(|parent| {
+                let parent = diff.outline[parent as usize].definition.as_ref().unwrap();
+                parent.label.as_str()
+            });
+            (
+                definition.label.as_str(),
+                parent,
+                entry.added,
+                entry.removed,
+                definition.side(),
+            )
         })
         .collect();
-    for wanted in [
-        ("struct Point", None),
-        ("impl Store", None),
-        ("fn open", Some("impl Store")),
-        ("fn close", Some("impl Store")),
-        ("fn gone", Some("impl Store")),
-    ] {
-        assert!(outline.contains(&wanted), "{wanted:?} in {outline:?}");
-    }
+    let (now, gone) = (ReviewSide::Snapshot, ReviewSide::Compared);
     assert_eq!(
-        outline
-            .iter()
-            .filter(|(label, _)| *label == "impl Store")
-            .count(),
-        1,
-        "one impl Store, though both sides touch it"
+        outline,
+        [
+            ("struct Point", None, 1, 1, now),
+            ("impl Store", None, 1, 5, now),
+            ("fn open", Some("impl Store"), 1, 1, now),
+            ("fn close", Some("impl Store"), 0, 1, now),
+            ("fn gone", Some("impl Store"), 0, 3, gone),
+        ]
     );
-    // A definition only the base holds is numbered in the base, and says
-    // so; one the snapshot holds, in the snapshot.
-    let side = |label: &str| {
-        diff.outline
-            .iter()
-            .find(|definition| definition.label == label)
-            .map(ReviewDefinition::side)
-    };
-    assert_eq!(side("fn gone"), Some(ReviewSide::Compared));
-    assert_eq!(side("fn open"), Some(ReviewSide::Snapshot));
 
     // Each side's lines are coloured from that side's file.
     let added = line(diff, "        let b = 20;");
@@ -453,7 +400,7 @@ async fn hunks_say_where_they_sit_and_the_outline_keeps_what_was_deleted() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hunk_starting_inside_a_block_comment_is_coloured_as_comment() {
-    let comment: String = (1..=20).map(|n| format!(" * note {n}\n")).collect();
+    let comment: String = (1..=40).map(|n| format!(" * note {n}\n")).collect();
     let before = format!("fn a() {{}}\n/*\n{comment} */\nfn b() {{}}\n");
     let after = before.replace(" * note 15\n", " * note fifteen\n");
     let install = Install::new();
@@ -498,7 +445,6 @@ async fn more_context_reads_the_snapshot_not_the_tree_edited_since() {
     let ask = ReviewFileRequest {
         path: "notes.rs".to_owned(),
         context: vec![ReviewLineRange { start: 18, end: 21 }],
-        context_side: ReviewSide::Snapshot as i32,
     };
     let files = host
         .files(&agent, &summary, ReviewView::All, vec![ask])
@@ -524,41 +470,6 @@ async fn more_context_reads_the_snapshot_not_the_tree_edited_since() {
             .all(|line| line.kind() == ReviewLineKind::Context)
     );
     assert_eq!(files[0].hunks.len(), 1, "the hunks come along");
-
-    // The base's side, numbered as old lines.
-    let ask = ReviewFileRequest {
-        path: "notes.rs".to_owned(),
-        context: vec![ReviewLineRange { start: 3, end: 3 }],
-        context_side: ReviewSide::Compared as i32,
-    };
-    let files = host
-        .files(&agent, &summary, ReviewView::All, vec![ask])
-        .await;
-    assert_eq!(files[0].context.len(), 1);
-    assert_eq!(
-        (
-            files[0].context[0].old_line,
-            files[0].context[0].text.as_str()
-        ),
-        (3, "line 3")
-    );
-
-    // Context names a side of the checked comparison, never a commit: one
-    // naming none is refused before anything is read.
-    let ask = ReviewFileRequest {
-        path: "notes.rs".to_owned(),
-        context: vec![ReviewLineRange { start: 3, end: 3 }],
-        context_side: ReviewSide::Unspecified as i32,
-    };
-    let refused = host
-        .client()
-        .get_files(ReviewGetFilesRequest {
-            files: vec![ask],
-            ..request(&agent, &summary, ReviewView::All)
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{refused:?}");
     host.stop().await;
 }
 
@@ -606,9 +517,6 @@ async fn since_the_last_round_after_a_merge_leaves_out_what_the_base_brought() {
         .map(|line| line.text.as_str())
         .collect();
     assert_eq!(changed, ["feature", "feature again"], "{diff:#?}");
-    for hunk in &diff.hunks {
-        assert_eq!(hunk.old_commit, first.snapshot, "compared with the round");
-    }
     host.stop().await;
 }
 
@@ -667,7 +575,7 @@ async fn an_answer_holds_what_fits_and_leaves_the_rest_to_ask_for_again() {
     let big_paths: Vec<String> = (0..12).map(|n| format!("big/{n:02}.txt")).collect();
     let asked_big: Vec<ReviewFileRequest> = big_paths.iter().map(|path| asked(path)).collect();
     let chunks = host
-        .get_files_chunks(ReviewGetFilesRequest {
+        .get_files_chunks(GetReviewFilesRequest {
             files: asked_big,
             ..request(&agent, &summary, ReviewView::All)
         })
@@ -780,13 +688,13 @@ async fn a_large_file_is_listed_from_the_bases_tree_alone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_put_comment_is_stored_with_three_lines_above_and_its_scope() {
     let install = Install::new();
-    repository(&install.work, &[("src/store.rs", STORE_BEFORE)]);
+    repository(&install.work, &[("src/store.rs", &store_before())]);
     write(&install.work, &[("src/store.rs", &store_after())]);
     let agent = agent_in(&install, &install.work);
     let host = Host::start(install).await;
     let summary = host.open(&agent).await;
-    // `let b = 20;` is line 16 of the snapshot.
-    let request = ReviewEditRequest {
+    // `let b = 20;` is line 28 of the snapshot.
+    let request = EditReviewRequest {
         agent_id: agent.id.as_bytes().to_vec(),
         edits: vec![ReviewEdit {
             of: Some(review_edit::Of::Put(ReviewPutComment {
@@ -794,13 +702,20 @@ async fn a_put_comment_is_stored_with_three_lines_above_and_its_scope() {
                 anchor: Some(ReviewAnchor {
                     commit: summary.snapshot.clone(),
                     path: "src/store.rs".to_owned(),
-                    lines: Some(ReviewLineRange { start: 16, end: 16 }),
+                    lines: Some(ReviewLineRange { start: 28, end: 28 }),
                 }),
                 text: "why twenty".to_owned(),
             })),
         }],
     };
-    let after = host.client().edit(request).await.unwrap().into_inner();
+    let after = host
+        .client()
+        .edit_review(request)
+        .await
+        .unwrap()
+        .into_inner()
+        .review
+        .unwrap();
     let comment = &after.comments[0];
     let snippet: Vec<(ReviewLineKind, u32, u32, &str)> = comment
         .snippet
@@ -817,11 +732,11 @@ async fn a_put_comment_is_stored_with_three_lines_above_and_its_scope() {
     assert_eq!(
         snippet,
         [
-            (ReviewLineKind::Context, 13, 13, "impl Store {"),
-            (ReviewLineKind::Context, 14, 14, "    fn open() {"),
-            (ReviewLineKind::Context, 15, 15, "        let a = 1;"),
-            (ReviewLineKind::Removed, 16, 0, "        let b = 2;"),
-            (ReviewLineKind::Added, 0, 16, "        let b = 20;"),
+            (ReviewLineKind::Context, 25, 25, "impl Store {"),
+            (ReviewLineKind::Context, 26, 26, "    fn open() {"),
+            (ReviewLineKind::Context, 27, 27, "        let a = 1;"),
+            (ReviewLineKind::Removed, 28, 0, "        let b = 2;"),
+            (ReviewLineKind::Added, 0, 28, "        let b = 20;"),
         ]
     );
     assert!(
@@ -1002,7 +917,7 @@ async fn measure_large_review_pipeline() {
         let mut got = Vec::with_capacity(chunk.len());
         let mut stream = host
             .client()
-            .get_files(ReviewGetFilesRequest {
+            .get_review_files(GetReviewFilesRequest {
                 files: reqs,
                 ..request(&agent, &summary, ReviewView::All)
             })
@@ -1088,7 +1003,8 @@ async fn measure_large_review_pipeline() {
     let mut fold_samples = Vec::new();
     if let Some(first_file) = to_fetch.first() {
         for _ in 0..5 {
-            fold_state.toggle_file(first_file);
+            let folded = fold_state.folds.get(first_file) != Some(&true);
+            fold_state.folds.insert(first_file.clone(), folded);
             let ct = Instant::now();
             let _ = composer.hand_over(
                 Some(&summary),
@@ -1428,7 +1344,7 @@ async fn a_snapshot_no_longer_held_is_not_found_and_one_unreadable_is_data_loss(
     let summary = host.open(&agent).await;
     host.send(&agent, &summary);
     let summary = host.open(&agent).await;
-    let request = |snapshot: &str, view: ReviewView| ReviewGetFilesRequest {
+    let request = |snapshot: &str, view: ReviewView| GetReviewFilesRequest {
         snapshot: snapshot.to_owned(),
         files: vec![asked("notes.txt")],
         ..request(&agent, &summary, view)
@@ -1437,7 +1353,7 @@ async fn a_snapshot_no_longer_held_is_not_found_and_one_unreadable_is_data_loss(
     // A snapshot the review does not hold.
     let unknown = host
         .client()
-        .get_files(request(&"0".repeat(40), ReviewView::All))
+        .get_review_files(request(&"0".repeat(40), ReviewView::All))
         .await
         .unwrap_err();
     assert_eq!(unknown.code(), tonic::Code::NotFound, "{unknown:?}");
@@ -1447,7 +1363,7 @@ async fn a_snapshot_no_longer_held_is_not_found_and_one_unreadable_is_data_loss(
     for view in [ReviewView::All, ReviewView::SinceLast] {
         let gone = host
             .client()
-            .get_files(request(&summary.snapshot, view))
+            .get_review_files(request(&summary.snapshot, view))
             .await
             .unwrap_err();
         assert_eq!(gone.code(), tonic::Code::DataLoss, "{view:?}: {gone:?}");
@@ -1483,7 +1399,6 @@ async fn more_context_reads_at_most_two_thousand_lines_a_file() {
     let ask = ReviewFileRequest {
         path: "long.txt".to_owned(),
         context,
-        context_side: ReviewSide::Snapshot as i32,
     };
     let files = host
         .files(&agent, &summary, ReviewView::All, vec![ask])
@@ -1531,7 +1446,7 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
 
     // The listing is the summary's own list of all changes.
     let listing = host
-        .get_files_all(ReviewGetFilesRequest {
+        .get_files_all(GetReviewFilesRequest {
             list: true,
             ..request(&agent, &second, ReviewView::All)
         })
@@ -1545,7 +1460,7 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
 
     // Since the last round: new.txt and notes.txt, counted as shown.
     let since = host
-        .get_files_all(ReviewGetFilesRequest {
+        .get_files_all(GetReviewFilesRequest {
             list: true,
             files: vec![asked("notes.txt")],
             ..request(&agent, &second, ReviewView::SinceLast)
@@ -1572,14 +1487,14 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
     // The first round's whole diff: its base to its snapshot.
     let round = &second.rounds[0];
     let whole = host
-        .get_files_all(ReviewGetFilesRequest {
+        .get_files_all(GetReviewFilesRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             from: round.base_commit.clone(),
             snapshot: round.snapshot.clone(),
             view: ReviewView::All as i32,
             list: true,
             files: vec![asked("notes.txt")],
-            ..ReviewGetFilesRequest::default()
+            ..GetReviewFilesRequest::default()
         })
         .await
         .unwrap();
@@ -1607,7 +1522,7 @@ async fn get_files_reads_the_comparison_it_names_and_lists_its_files() {
     ] {
         let refused = host
             .client()
-            .get_files(ReviewGetFilesRequest {
+            .get_review_files(GetReviewFilesRequest {
                 from: from.clone(),
                 view: view as i32,
                 files: vec![asked("notes.txt")],
@@ -1667,7 +1582,7 @@ async fn an_undo_since_the_last_round_is_counted_and_shown_since_it() {
     );
 
     let since = host
-        .get_files_all(ReviewGetFilesRequest {
+        .get_files_all(GetReviewFilesRequest {
             list: true,
             files: vec![asked("notes.txt"), asked("made.txt")],
             ..request(&agent, &undone, ReviewView::SinceLast)
@@ -1769,7 +1684,7 @@ async fn a_comparison_handed_out_answers_the_same_after_the_base_is_picked_again
     assert_ne!(second.snapshot, first.snapshot);
 
     let read = |summary: &ReviewSummary, view: ReviewView| {
-        let request = ReviewGetFilesRequest {
+        let request = GetReviewFilesRequest {
             list: true,
             files: vec![asked("notes.txt")],
             ..request(&agent, summary, view)
@@ -1783,7 +1698,7 @@ async fn a_comparison_handed_out_answers_the_same_after_the_base_is_picked_again
     // the same snapshot, compared from then on against another base.
     let picked = host
         .client()
-        .open(ReviewOpenRequest {
+        .open_review(OpenReviewRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             base_branch: Some("dev".to_owned()),
             refresh: false,
@@ -1791,7 +1706,9 @@ async fn a_comparison_handed_out_answers_the_same_after_the_base_is_picked_again
         })
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .review
+        .unwrap();
     assert_eq!(picked.snapshot, second.snapshot);
     assert_ne!(picked.base_commit, second.base_commit);
     assert_eq!(picked.base_branch, "dev");

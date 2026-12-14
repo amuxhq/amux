@@ -135,7 +135,7 @@ pub struct HostDecl {
     /// through is the router kind's to say. In-process hosts only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub router: Option<RouterKind>,
-    /// The experiments the host runs, by name (`reviews`), as a person
+    /// The experiments the host runs, by name (`terminals`), as a person
     /// switches them on in its installation config.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub experiments: Vec<String>,

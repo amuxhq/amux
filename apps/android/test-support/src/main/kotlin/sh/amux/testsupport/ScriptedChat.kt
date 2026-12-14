@@ -12,6 +12,7 @@ import sh.amux.core.runtime.passesThroughRuns
 import sh.amux.appvalues.ActOutcome
 import sh.amux.uistate.Activity
 import sh.amux.uistate.AgentKey
+import sh.amux.uiview.FileLink
 import sh.amux.uiview.AskCard
 import sh.amux.appvalues.AskMoved
 import sh.amux.wire.BackgroundKind
@@ -30,8 +31,6 @@ import sh.amux.uiview.Decision
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftPart
 import sh.amux.uiview.ExploreVerb
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormValue
 import sh.amux.wire.ChangeTotals
 import sh.amux.uistate.InputState
@@ -70,7 +69,6 @@ import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.uiview.SentReviewRef
 import sh.amux.uiview.ReviewPage
 import sh.amux.appvalues.ReviewOutcome
-import sh.amux.uiview.ReviewContextAsk
 import sh.amux.appvalues.ReviewChoice
 import sh.amux.uiview.ReviewChip
 import sh.amux.appvalues.ReviewChange
@@ -564,32 +562,6 @@ class ScriptedChat(
 
     // --- The files ---------------------------------------------------------
 
-    /** What reading a file answers, by its path as the agent wrote it; one not here is no file. */
-    var filePages: Map<String, FilePage> = emptyMap()
-        get() = lock.withLock { field }
-        set(value) = lock.withLock { field = value }
-
-    /** Holds every read until [answerFile], for a test that watches one on its way. */
-    var holdsFile: Boolean = false
-    private var heldFile: CompletableDeferred<Unit>? = null
-    private val _filesRead = mutableListOf<FileLink>()
-    val filesRead: List<FileLink> get() = lock.withLock { _filesRead.toList() }
-
-    override suspend fun readFile(link: FileLink): Result<FilePage> {
-        val hold = lock.withLock {
-            _filesRead.add(link)
-            if (holdsFile) CompletableDeferred<Unit>().also { heldFile = it } else null
-        }
-        hold?.await()
-        val page = filePages[link.path] ?: return Result.failure(RuntimeFailure("there is no file at ${link.path}"))
-        return Result.success(page.copy(line = link.line, lastLine = link.lastLine))
-    }
-
-    /** Lets the held read through. */
-    fun answerFile() {
-        lock.withLock { heldFile.also { heldFile = null } }?.complete(Unit)
-    }
-
     override suspend fun command(draft: Draft): CommandOutcome? = lock.withLock {
         _commands.add(draft)
         commandHandler(draft)
@@ -622,7 +594,7 @@ class ScriptedChat(
     private val _reviewOpens = mutableListOf<Pair<String?, Boolean>>()
     private val _reviewEdits = mutableListOf<List<ReviewChange>>()
     private val _reviewFetches = mutableListOf<List<String>>()
-    private val _reviewContexts = mutableListOf<ReviewContextAsk>()
+    private val _reviewLines = mutableListOf<Pair<String, UIntRange>>()
     private val _reviewChoices = mutableListOf<ReviewChoice>()
     private val _sentWithReview = mutableListOf<Draft>()
     private val _roundsOpened = mutableListOf<SentReviewRef>()
@@ -632,7 +604,8 @@ class ScriptedChat(
     val reviewOpens: List<Pair<String?, Boolean>> get() = lock.withLock { _reviewOpens.toList() }
     val reviewEdits: List<List<ReviewChange>> get() = lock.withLock { _reviewEdits.toList() }
     val reviewFetches: List<List<String>> get() = lock.withLock { _reviewFetches.toList() }
-    val reviewContexts: List<ReviewContextAsk> get() = lock.withLock { _reviewContexts.toList() }
+    /** The lines asked for out of a file's breaks. */
+    val reviewLines: List<Pair<String, UIntRange>> get() = lock.withLock { _reviewLines.toList() }
     val reviewChoices: List<ReviewChoice> get() = lock.withLock { _reviewChoices.toList() }
     val sentWithReview: List<Draft> get() = lock.withLock { _sentWithReview.toList() }
     val roundsOpened: List<SentReviewRef> get() = lock.withLock { _roundsOpened.toList() }
@@ -701,8 +674,8 @@ class ScriptedChat(
         return reviewAnswered()
     }
 
-    override suspend fun reviewContext(ask: ReviewContextAsk): ReviewOutcome? {
-        lock.withLock { _reviewContexts.add(ask) }
+    override suspend fun reviewLines(path: String, start: UInt, end: UInt): ReviewOutcome? {
+        lock.withLock { _reviewLines.add(path to start..end) }
         return reviewAnswered()
     }
 

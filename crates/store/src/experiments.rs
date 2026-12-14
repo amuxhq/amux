@@ -71,22 +71,8 @@ CREATE TABLE IF NOT EXISTS exp_suspension_1_runs (
 "#,
 };
 
-/// Each own agent's review: its snapshots, rounds and comments.
-pub const REVIEWS_1: ExperimentTables = ExperimentTables {
-    version: wire::experimental::REVIEW_ROW.version(),
-    names: &[
-        "exp_reviews_1_reviews",
-        "exp_reviews_1_snapshots",
-        "exp_reviews_1_bases",
-        "exp_reviews_1_rounds",
-        "exp_reviews_1_comments",
-        "exp_reviews_1_comments_by_review",
-    ],
-    schema: crate::reviews::SCHEMA,
-};
-
 /// Every experiment version this build keeps tables for.
-pub const EXPERIMENT_TABLES: &[&ExperimentTables] = &[&SUSPENSION_1, &REVIEWS_1];
+pub const EXPERIMENT_TABLES: &[&ExperimentTables] = &[&SUSPENSION_1];
 
 /// Makes the tables of the experiment versions in `on` and drops every
 /// other `exp_` table, and keeps on the rows of `own_host` only the

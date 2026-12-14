@@ -102,7 +102,6 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
         .failure(RuntimeFailure("no"))
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
     func keptDraft() -> Draft? { kept }
     func keep(_ draft: Draft) { MainActor.assumeIsolated { keeps?(draft) } }
 }

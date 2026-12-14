@@ -345,7 +345,7 @@ fn normalize_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn finalize(mut raw: Vec<RawDef>) -> Definitions {
+fn finalize(mut raw: Vec<RawDef>, lines: &[LineMeta]) -> Definitions {
     raw.sort_by(|a, b| {
         a.start_byte
             .cmp(&b.start_byte)
@@ -371,6 +371,7 @@ fn finalize(mut raw: Vec<RawDef>) -> Definitions {
             name: item.name,
             label: item.label,
             lines: LineRange::new(item.start_line, item.end_line),
+            named: lines.partition_point(|line| line.start_byte <= item.name_at) as u32,
             parent: open.last().map(|&(p, _, _)| p),
         });
         open.push((index, item.start_byte, item.end_byte));
@@ -415,7 +416,7 @@ pub(crate) fn extract_from_highlighted(
         Language::Makefile => extract_makefile(&s),
         _ => Vec::new(),
     };
-    finalize(raw)
+    finalize(raw, &s.lines)
 }
 
 // ---------------------------------------------------------------------------

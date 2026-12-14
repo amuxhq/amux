@@ -241,6 +241,8 @@ data class ChatScreenState(
     val draftImages: Map<ByteKey, ByteArray> = emptyMap(),
     /** Bumped each time a reply quoting the chat lands in the draft. */
     val replied: Int = 0,
+    /** The page was opened to write the message. */
+    val writing: Boolean = false,
     /** Whether the composer takes words, for a selection's Reply. */
     val takesReplies: Boolean = false,
     val uploadingCount: Int = 0,
@@ -312,10 +314,11 @@ data class ChatScreenCallbacks(
     /**
      * Opens the agent's review page: from the changes capsule and its menu
      * item, the overview's changes, the composer's review chip and a sent
-     * review's round. Each shows whenever the chat has what it opens; with
-     * the host's reviews experiment off the page itself says so.
+     * review's round. Each shows whenever the chat has what it opens.
      */
     val onOpenReview: () -> Unit = {},
+    /** Opens the files of the folder the agent works in. */
+    val onOpenFiles: () -> Unit = {},
     /** Opens a terminal in the agent's workspace: the one named, from the overview, or any, from the menu. */
     val onOpenTerminal: (id: String?) -> Unit = {},
     /** Discards the review's drafts, confirmed from the composer's chip. */
@@ -914,6 +917,10 @@ private fun ChatScreenContent(
                         OverviewAction.Review -> {
                             overview.close()
                             callbacks.onOpenReview()
+                        }
+                        OverviewAction.Files -> {
+                            overview.close()
+                            callbacks.onOpenFiles()
                         }
                         is OverviewAction.OpenAgent -> {
                             overview.close()

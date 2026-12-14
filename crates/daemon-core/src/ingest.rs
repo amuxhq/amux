@@ -303,21 +303,12 @@ impl Daemon {
             };
             // The rounds the prompts and messages the agent took send close
             // in the commit that takes them.
-            let reviews = self.options.reviews;
             let (committed, reviewed) =
                 self.store
-                    .commit_reviewed(
-                        &key,
-                        &read.frames,
-                        clock,
-                        |committed, writer| match reviews {
-                            true => {
-                                crate::reviews::rounds_delivered(writer, committed, clock.now_ms)
-                                    .map_err(IngestError::Review)
-                            }
-                            false => Ok(false),
-                        },
-                    )?;
+                    .commit_reviewed(&key, &read.frames, clock, |committed, writer| {
+                        crate::reviews::rounds_delivered(writer, committed, clock.now_ms)
+                            .map_err(IngestError::Review)
+                    })?;
             self.committed(agent);
             if committed.usage {
                 self.accounts_moved(out);
@@ -405,9 +396,7 @@ impl Daemon {
             }
             // After the items: a subscriber hears of the prompt before its
             // round closing on the row.
-            if reviewed == Some(true)
-                && let Err(error) = self.publish_row(&key, out)
-            {
+            if reviewed && let Err(error) = self.publish_row(&key, out) {
                 tracing::warn!(%error, "publishing an agent's review failed");
             }
             self.touched.after_end.extend(committed.after_end);

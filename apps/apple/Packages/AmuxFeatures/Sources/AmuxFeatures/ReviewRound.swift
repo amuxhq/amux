@@ -1,5 +1,6 @@
 import AmuxCore
 import AmuxDesign
+import AmuxReview
 import AmuxWords
 import SwiftUI
 
@@ -13,6 +14,8 @@ import SwiftUI
 /// one tap away.
 public struct ReviewRoundSheet: View {
     @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var type
+    @AppStorage(CodeSize.key) private var kept = 0.0
     let round: SentRound
     /// The round's page from the agent's computer; nil once it holds none
     /// of the round.
@@ -69,6 +72,8 @@ public struct ReviewRoundSheet: View {
         return ChatWords.reviewRound(number ?? round.sent.round)
     }
 
+    private var size: CGFloat { CodeSize.drawn(kept, at: type) }
+
     /// Why the sheet shows the text the agent read rather than the round:
     /// the computer holds none of it, or cannot be reached and none of it
     /// was loaded. Nil while it shows the round.
@@ -92,14 +97,21 @@ public struct ReviewRoundSheet: View {
                     }
                     .padding(.horizontal, design.metrics.gutter)
                     .padding(.vertical, page.banners.isEmpty ? 0 : Space.s)
-                    ForEach(ReviewSections(page.rows).all) { section in
+                    ForEach(RoundFile.of(page.rows)) { file in
                         Section {
-                            ForEach(section.rows, id: \.self) { index in row(page.rows[index]) }
-                        } header: {
-                            if let head = section.head, case .file(let file) = page.rows[head].of {
-                                ReviewFileHeadRow(head: file, tally: false)
-                                    .identified("review.round.file", label: file.path)
+                            ForEach(Array(file.parts.enumerated()), id: \.offset) { _, part in
+                                switch part {
+                                case .comment(let comment):
+                                    ReviewCommentCard(comment: comment, size: size)
+                                        .identified(
+                                            "review.round.comment", label: comment.text,
+                                            value: ReviewWords.commentValue(comment))
+                                case .code(let rows, let dropping):
+                                    PaintedRows(rows, size: size, dropping: dropping)
+                                }
                             }
+                        } header: {
+                            if let head = file.head { name(of: head) }
                         }
                     }
                 }
@@ -127,23 +139,30 @@ public struct ReviewRoundSheet: View {
         }
     }
 
-    /// A round's rows are its whole diff under its files' heads, with its
-    /// comments; drawn as the page draws them, to read only.
-    @ViewBuilder
-    private func row(_ row: ReviewRow) -> some View {
-        switch row.of {
-        case .comment(let comment):
-            ReviewCommentCard(comment: comment)
-                .identified("review.round.comment", label: comment.text, value: ReviewWords.commentValue(comment))
-        case .line(let line):
-            ReviewCodeLineRow(line: line)
-        case .hunk(let hunk):
-            ReviewHunkBand(hunk: hunk)
-        case .noLines(_, let why):
-            ReviewNote(text: ChatWords.reviewNoLines(why))
-        case .file, .gap, .loading:
-            EmptyView()
+    /// A file's name over its folder, which stay while its code is read.
+    private func name(of file: ReviewFileHead) -> some View {
+        let folder = (file.path as NSString).deletingLastPathComponent
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: (file.path as NSString).lastPathComponent)
+                .designFont(.bodyEmphasis, design)
+                .foregroundStyle(design.ink.color)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if !folder.isEmpty {
+                Text(verbatim: folder)
+                    .designFont(.caption, design)
+                    .foregroundStyle(design.inkFaint.color)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
         }
+        .padding(.horizontal, design.metrics.gutter)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .background(design.ground.color)
+        .overlay(alignment: .bottom) { Rectangle().fill(design.hairline.color).frame(height: design.metrics.hairline) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .identified("review.round.file", label: file.path)
     }
 
     private var foot: some View {
@@ -164,4 +183,60 @@ public struct ReviewRoundSheet: View {
         .padding(.horizontal, design.metrics.gutter)
         .padding(.bottom, 8)
     }
+}
+
+/// A file of a round that was sent: its name, then its changes with the
+/// comments between them.
+struct RoundFile: Identifiable {
+    enum Part: Equatable {
+        case comment(ReviewCommentRow)
+        /// Lines and the breaks among them, and the indentation they share.
+        case code([ReviewRow], dropping: Int)
+    }
+
+    /// As many rows as one view draws: far more than a screen's worth would
+    /// be drawn for the few that show.
+    private static let most = 40
+
+    let id: String
+    /// None for rows before the first file.
+    let head: ReviewFileHead?
+    private(set) var parts: [Part] = []
+
+    static func of(_ rows: [ReviewRow]) -> [RoundFile] {
+        var files: [RoundFile] = []
+        var code: [ReviewRow] = []
+        func close() {
+            guard !code.isEmpty else { return }
+            let dropping = CodeWrap.shared(
+                code.lazy.compactMap { if case .line(let line) = $0.of { line.text } else { nil } })
+            for start in stride(from: 0, to: code.count, by: most) {
+                files[files.count - 1].parts.append(
+                    .code(Array(code[start..<min(start + most, code.count)]), dropping: dropping))
+            }
+            code = []
+        }
+        for row in rows {
+            if files.isEmpty, !row.isFile { files.append(RoundFile(id: "", head: nil)) }
+            switch row.of {
+            case .file(let head):
+                close()
+                files.append(RoundFile(id: row.key, head: head))
+            case .comment(let comment):
+                close()
+                files[files.count - 1].parts.append(.comment(comment))
+            case .break:
+                close()
+                code.append(row)
+            case .line, .noLines: code.append(row)
+            case .loading: break
+            }
+        }
+        close()
+        return files
+    }
+}
+
+extension ReviewRow {
+    fileprivate var isFile: Bool { if case .file = of { true } else { false } }
 }

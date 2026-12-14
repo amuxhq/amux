@@ -1204,7 +1204,7 @@ fn attachment(attachment: &wire::Attachment) -> Value {
         Some(Of::File(file)) => blob("file", file),
         Some(Of::Text(text)) => {
             let mut observed = json!({ "kind": "text", "name": text.name, "text": text.text });
-            if let Some(review) = wire::experimental::SENT_REVIEW.get(&attachment.experimental) {
+            if let Some(review) = attachment.review.clone() {
                 observed["review"] = json!({
                     "id": hex(&review.review_id),
                     "round": review.round,

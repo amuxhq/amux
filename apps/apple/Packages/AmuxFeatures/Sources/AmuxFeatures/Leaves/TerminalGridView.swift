@@ -1,4 +1,5 @@
 import AmuxDesign
+import AmuxWords
 import AmuxTerminal
 import AmuxValues
 import SwiftUI
@@ -64,13 +65,11 @@ final class TerminalHands {
 
 final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     static let gutter: CGFloat = 10
-    /// The smallest and largest text a pinch reaches.
-    private static let sizes: ClosedRange<CGFloat> = 7...24
-    /// The text size last pinched to, remembered for every terminal on this
-    /// phone.
-    private static var chosen: CGFloat? {
-        get { (UserDefaults.standard.object(forKey: "terminal.textSize") as? Double).map { CGFloat($0) } }
-        set { UserDefaults.standard.set(newValue.map(Double.init), forKey: "terminal.textSize") }
+    /// What all code on the phone is read at, a terminal among it.
+    private static var kept: CGFloat {
+        CodeSize.drawn(
+            UserDefaults.standard.double(forKey: CodeSize.key),
+            at: DynamicTypeSize(UIApplication.shared.preferredContentSizeCategory) ?? .large)
     }
 
     var surface: (any TerminalSurface)?
@@ -106,7 +105,6 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private var wheelRest: CGFloat = 0
     private static let wheelRoom: CGFloat = 1_000_000
 
-    private var pinchFrom: CGFloat = 12
     /// How far a nudge has moved the cursor already.
     private var nudged: CGFloat = 0
     /// How far this drag may take the cursor, in characters, and how far it
@@ -125,7 +123,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     var markedTextStyle: [NSAttributedString.Key: Any]?
 
     init() {
-        textSize = Self.chosen ?? min(18, UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 12))
+        textSize = Self.kept
         metrics = Self.metrics(textSize)
         super.init(frame: .zero)
         delegate = self
@@ -152,7 +150,7 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         let press = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         press.minimumPressDuration = 0.35
         addGestureRecognizer(press)
-        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
+        addGestureRecognizer(CodePinch(size: { [unowned self] in textSize }, set: { [unowned self] in pinched(to: $0, done: $1) }))
         nudge.delegate = self
         nudge.maximumNumberOfTouches = 1
         addGestureRecognizer(nudge)
@@ -317,6 +315,12 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         blink?.invalidate()
         blink = nil
         guard window != nil else { return }
+        // Set elsewhere since, as a file's page also does.
+        if textSize != Self.kept {
+            textSize = Self.kept
+            metrics = Self.metrics(textSize)
+            measure()
+        }
         blink = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.blinked() }
         }
@@ -406,21 +410,16 @@ final class TerminalGridView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         }
     }
 
-    @objc private func pinched(_ pinch: UIPinchGestureRecognizer) {
-        switch pinch.state {
-        case .began:
-            pinchFrom = textSize
-            select(nil)
-        case .changed, .ended, .cancelled:
-            let size = min(Self.sizes.upperBound, max(Self.sizes.lowerBound, pinchFrom * pinch.scale))
-            textSize = (size * 2).rounded() / 2
-            metrics = Self.metrics(textSize)
-            // The terminal is resized once, when the fingers lift.
-            if pinch.state == .changed { moved() } else {
-                Self.chosen = textSize
-                measure()
-            }
-        default: break
+    private func pinched(to size: CGFloat, done: Bool) {
+        select(nil)
+        textSize = size
+        metrics = Self.metrics(size)
+        // The terminal is resized once, when the fingers lift.
+        if done {
+            CodePinch.keep(size)
+            measure()
+        } else {
+            moved()
         }
     }
 

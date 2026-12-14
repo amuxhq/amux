@@ -51,8 +51,8 @@ import sh.amux.uiview.Reach
 import sh.amux.uiview.Resolution
 import sh.amux.uiview.ReviewBanner
 import sh.amux.uiview.ReviewChip
-import sh.amux.uiview.ReviewContextAsk
-import sh.amux.uiview.ReviewGap
+import sh.amux.uiview.ReviewBreak
+import sh.amux.uiview.ReviewWholeOf
 import sh.amux.uiview.ReviewHeader
 import sh.amux.appvalues.ReviewOutcome
 import sh.amux.uiview.ReviewView
@@ -733,24 +733,24 @@ class ChatWordsTest {
     fun theReviewPageSaysWhatItIsAgainstAndWhatItsActsCameTo() {
         val header = ReviewHeader(
             baseBranch = "main", baseCommit = "b", snapshot = "s", view = ReviewView.ALL, comparedWith = "b",
-            comparedBase = "", views = emptyList(), rounds = 0u, files = 3u, added = 9u, removed = 2u, drafts = 2u,
+            comparedBase = "", views = emptyList(), rounds = 0u, files = 3u, added = 9u, removed = 2u, read = 1u, drafts = 2u,
             sent = 1u, discardDrafts = true, startOver = true,
         )
         assertEquals("Since main", ChatWords.reviewAgainst(header))
         assertEquals("Uncommitted", ChatWords.reviewAgainst(header.copy(baseBranch = "")))
         assertEquals("Since your last review", ChatWords.reviewAgainst(header.copy(view = ReviewView.SINCE_LAST)))
-        assertEquals("3 files · +9 \u22122 · 2 drafts · 1 sent", ChatWords.reviewCounts(header))
         assertEquals("Review · 1 comment", ChatWords.reviewChip(ReviewChip(comments = 1u, moved = false)))
         assertEquals("Discard 3 drafts?", ChatWords.discardDrafts(3))
-        assertEquals("Done · 1 draft", ChatWords.reviewDone(1))
+        assertEquals("1 of 3 read", ChatWords.reviewRead(header))
         assertEquals("Lines 41\u201342", ChatWords.reviewLines(41, 42))
         assertEquals("Line 7", ChatWords.reviewLines(7, 7))
-        val ask = ReviewContextAsk(path = "a.rs", commit = "s", start = 46u, end = 65u, definition = null)
-        assertEquals("20 lines down", ChatWords.reviewMore(ask, up = false))
-        assertEquals("Up to impl Store", ChatWords.reviewMore(ask.copy(definition = "impl Store"), up = true))
-        assertEquals("The rest of the file", ChatWords.reviewGap(ReviewGap(path = "a.rs", loading = false)))
+        val hidden = ReviewBreak(path = "a.rs", hidden = 20u, scope = listOf("impl Store", "fn open"), loading = false)
+        assertEquals("fn open", ChatWords.reviewBreak(hidden))
+        assertEquals("20 lines", ChatWords.reviewBreak(hidden.copy(scope = emptyList())))
+        assertEquals("Show 1 line", ChatWords.reviewShow(1))
+        assertEquals("Whole function", ChatWords.reviewWhole(ReviewWholeOf.FUNCTION))
         assertEquals("Refresh", ChatWords.reviewBannerAction(ReviewBanner.ChangedSince))
-        assertNull(ChatWords.reviewBannerAction(ReviewBanner.NotOffered))
+        assertNull(ChatWords.reviewBannerAction(ReviewBanner.NotARepository))
         assertNull(ChatWords.reviewNotice(ReviewOutcome.Done))
         assertNull(ChatWords.reviewNotice(ReviewOutcome.Unavailable))
         assertEquals("no space", ChatWords.reviewNotice(ReviewOutcome.Failed("no space")))

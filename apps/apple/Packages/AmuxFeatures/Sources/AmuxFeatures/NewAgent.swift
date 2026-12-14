@@ -14,9 +14,6 @@ public enum NewAgentAction: Equatable, Sendable {
     /// Start on this machine instead. What the last machine offered goes with
     /// it — a directory on one machine names nothing on another.
     case point(HostId)
-    /// Ask the machine again with what is being searched for. Only sent for a
-    /// machine whose first answer stopped at the limit.
-    case search
     /// Keep a folder among the machine's repositories, or let it go.
     case pin(Directory, Bool)
     /// Take a folder off the machine's recent ones, until an agent starts
@@ -56,20 +53,27 @@ public struct NewAgent: View {
     private let hosts: HostsStore
     private let first: NewAgentMessage
     private let field: DraftFieldHandle
+    private let folders: @MainActor (HostId) -> FolderWalk?
+    /// Choosing the folder, while its page is up.
+    @State private var choosing: Choosing?
     private let actions: @MainActor (NewAgentAction) -> Void
 
     /// - Parameters:
     ///   - first: the agent's first message, sent once it has started.
     ///   - field: where a photo or file picked for it goes in.
+    ///   - folders: choosing a folder on a device; nil where nothing can ask
+    ///     it.
     public init(
         model: NewAgentStore, hosts: HostsStore, first: NewAgentMessage = NewAgentMessage(),
         field: DraftFieldHandle = DraftFieldHandle(),
+        folders: @escaping @MainActor (HostId) -> FolderWalk? = { _ in nil },
         actions: @escaping @MainActor (NewAgentAction) -> Void
     ) {
         self.model = model
         self.hosts = hosts
         self.first = first
         self.field = field
+        self.folders = folders
         self.actions = actions
     }
 
@@ -116,13 +120,14 @@ public struct NewAgent: View {
                 }
             }
         }
-        // The chooser is a sheet of its own over this one: what is being
+        // The folders are a sheet of their own over this one: what is being
         // chosen is one field of the thing being built, and the rest of it
         // stays underneath to come back to.
-        .sheet(isPresented: Binding(get: { model.browsing }, set: { model.browsing = $0 })) {
-            NewAgentDirectories(model: model, actions: actions)
-                .presentationDetents([.medium, .large])
-                .surface()
+        .sheet(item: $choosing) { choosing in
+            FolderPicker(walk: choosing.walk, device: machineName, menu: menu) {
+                model.choose(directory: $0.path, inRepository: $0.inRepository)
+            }
+            .surface()
         }
         .onChange(of: model.machine.flatMap { hosts.host($0)?.online }, initial: true) { _, online in
             if let online { model.machineReached(online) }
@@ -160,12 +165,16 @@ public struct NewAgent: View {
                         machine
                         rule
                         directory
+                        if model.offersWorkspace {
+                            rule
+                            worktree
+                        }
                     }
                 }
                 if !chips.isEmpty { recent }
             }
             if model.listing == .unavailable {
-                Explain("\(machineName) could not list its repositories. Choose where its agents work, or type a path.")
+                Explain("\(machineName) could not list its folders. Choose the folder its agents work in, or type a path.")
                     .identified("new-agent.directory.unavailable")
             }
         }
@@ -197,19 +206,32 @@ public struct NewAgent: View {
     }
 
     private var directory: some View {
-        Button { model.browsing = true } label: {
+        Button {
+            if let walk = model.machine.flatMap(folders) { choosing = Choosing(walk: walk) }
+        } label: {
+            let shown = PlaceNames.path(model.directory)
             FieldRow(
-                label: String(localized: "Directory"),
-                value: model.directory.isEmpty
-                    ? String(localized: "Choose") : PlaceNames.path(model.directory),
-                mono: !model.directory.isEmpty)
+                label: String(localized: "Folder"),
+                value: shown.isEmpty ? String(localized: "Choose") : shown == "~" ? FolderWords.home : shown)
         }
         .buttonStyle(.amuxRow)
         .disabled(model.machine == nil)
-        .accessibilityLabel("Directory")
+        .accessibilityLabel("Folder")
         .identified(
-            "new-agent.directory", label: "Directory",
+            "new-agent.directory", label: "Folder",
             value: model.directory, enabled: model.machine != nil)
+    }
+
+    private struct Choosing: Identifiable {
+        let walk: FolderWalk
+        var id: ObjectIdentifier { ObjectIdentifier(walk) }
+    }
+
+    /// A folder its device listed is let go of from its row.
+    private func menu(_ folder: FolderChoice) -> AnyView? {
+        let listed = model.repositories + model.recent + model.history
+        guard let directory = listed.first(where: { $0.path == folder.path }) else { return nil }
+        return AnyView(FolderMenu(folder: directory, pinned: model.isPinned(folder.path), actions: actions))
     }
 
     /// The other directories this machine was used in recently, then its
@@ -255,8 +277,8 @@ public struct NewAgent: View {
     // MARK: - What runs there
 
     /// Which agent, and the model, effort, permission and mode it starts
-    /// with, from what the host says that agent offers, and the
-    /// new-worktree switch. The agent heads the group because it decides what
+    /// with, from what the host says that agent offers. The agent heads the
+    /// group because it decides what
     /// the rows under it offer.
     private var agent: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -268,8 +290,6 @@ public struct NewAgent: View {
                         rule
                         picker
                     }
-                    rule
-                    worktree
                 }
             }
             if let chosen = model.chosenAgent, chosen.signedIn == false {
@@ -411,10 +431,10 @@ public struct NewAgent: View {
     private var worktree: some View {
         Toggle(isOn: Binding(get: { model.newWorktree }, set: { model.newWorktree = $0 })) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("New worktree")
+                Text("New workspace")
                     .designFont(.body, design)
                     .foregroundStyle(design.ink.color)
-                Text("A worktree of its own, made from the directory’s repository")
+                Text("A worktree of its own, made from the folder’s repository")
                     .designFont(.detail, design)
                     .foregroundStyle(design.inkMuted.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -422,12 +442,12 @@ public struct NewAgent: View {
         }
         .tint(design.accent.color)
         .oneSwitch(
-            String(localized: "New worktree, A worktree of its own, made from the directory’s repository"),
+            String(localized: "New workspace, A worktree of its own, made from the folder’s repository"),
             isOn: Binding(get: { model.newWorktree }, set: { model.newWorktree = $0 }))
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(minHeight: 44)
-        .identified("new-agent.worktree", label: "New worktree", value: model.newWorktree ? "on" : "off")
+        .identified("new-agent.worktree", label: "New workspace", value: model.newWorktree ? "on" : "off")
     }
 
     // MARK: - What it is asked first
@@ -599,236 +619,6 @@ private struct FolderMenu: View {
         } else {
             Button { actions(.remove(folder)) } label: { Label("Remove from Recent", icon: .x) }
                 .identified("new-agent.remove", label: "Remove from Recent")
-        }
-    }
-}
-
-/// The directories a machine has to offer, and a field for one it does not.
-///
-/// The typed path is under the list rather than instead of it. A machine that
-/// would not enumerate anything still runs agents, and a directory that is not
-/// a repository is an ordinary thing to want; the list is the shortcut and the
-/// field is the answer to everything it does not cover.
-public struct NewAgentDirectories: View {
-    @Environment(\.design) private var design
-    let model: NewAgentStore
-    let actions: @MainActor (NewAgentAction) -> Void
-
-    public init(model: NewAgentStore, actions: @escaping @MainActor (NewAgentAction) -> Void) {
-        self.model = model
-        self.actions = actions
-    }
-
-    public var body: some View {
-        NavigationStack {
-            ZStack {
-                Ground()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        search
-                        listing
-                        path
-                    }
-                    .padding(.horizontal, design.metrics.gutter)
-                    .padding(.vertical, 8)
-                }
-                .scrollDismissesKeyboard(.interactively)
-            }
-            .navigationTitle("Directory")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    BarButton(.check, label: String(localized: "Done"), identifier: "new-agent.browse.done") {
-                        model.browsing = false
-                    }
-                }
-            }
-        }
-        .tint(design.accentColor)
-        .accessibilityElement(children: .contain)
-        .identified("new-agent.browse", value: model.query)
-    }
-
-    /// Always in sight rather than pulled down from under the title: in a
-    /// chooser, searching is most of what is done.
-    @ViewBuilder
-    private var search: some View {
-        if model.listing != .unavailable {
-            HStack(spacing: 8) {
-                Icon(.search, size: 20)
-                    .foregroundStyle(design.inkMuted.color)
-                TextField("Search folders", text: Binding(
-                    get: { model.query },
-                    set: { typed in
-                        model.query = typed
-                        actions(.search)
-                    }))
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 40)
-            .background(Capsule().fill(design.sunken.color))
-            .identified("new-agent.search", label: "Search folders", value: model.query)
-        }
-    }
-
-    /// The host's repositories first, as its person chose and ordered them,
-    /// then where its agents worked lately; a search lists what matches
-    /// either in their place.
-    @ViewBuilder
-    private var listing: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if model.searching {
-                if !model.found.isEmpty {
-                    SectionHead(title: "Found")
-                    RowGroup(items: model.found) { repository in
-                        row(repository, recent: false)
-                    }
-                } else if model.listing != .asking {
-                    Explain("No matching folders on this device.")
-                        .identified("new-agent.browse.none")
-                }
-            } else {
-                if !model.repositories.isEmpty {
-                    SectionHead(title: "Repositories")
-                    RowGroup(items: model.repositories) { repository in
-                        row(repository, recent: false)
-                    }
-                }
-                if !model.recent.isEmpty {
-                    SectionHead(title: "Recent")
-                    RowGroup(items: model.recent) { repository in
-                        row(repository, recent: true)
-                    }
-                }
-                if !model.history.isEmpty {
-                    SectionHead(title: "Used outside amux")
-                    RowGroup(items: model.history) { repository in
-                        row(repository, recent: true)
-                    }
-                }
-                if model.listing == .ready && model.repositories.isEmpty && model.recent.isEmpty
-                    && model.history.isEmpty
-                {
-                    Explain("Nothing has started on this device yet. Type a path below.")
-                        .identified("new-agent.browse.none")
-                }
-            }
-            switch model.listing {
-            case .asking:
-                Explain("Reading this device’s repositories…")
-                    .identified("new-agent.browse.reading")
-            case .unavailable:
-                Explain("This device could not list its repositories.")
-                    .identified("new-agent.browse.unavailable")
-            case .none, .ready:
-                EmptyView()
-            }
-        }
-    }
-
-    private func row(_ repository: Directory, recent: Bool) -> some View {
-        HStack(spacing: 0) {
-            choice(repository, recent: recent)
-            pin(repository)
-        }
-    }
-
-    private func choice(_ repository: Directory, recent: Bool) -> some View {
-        Button {
-            model.choose(directory: repository.path)
-            model.browsing = false
-        } label: {
-            HStack(spacing: 11) {
-                Icon(recent ? .clock : .folder, size: 18)
-                    .foregroundStyle(design.inkFaint.color)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(repository.name)
-                        .designFont(.identifier, design)
-                        .foregroundStyle(design.ink.color)
-                    Text(PlaceNames.path(repository.path))
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkFaint.color)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                }
-                Spacer(minLength: 6)
-                if model.directory == repository.path {
-                    Icon(.check, size: 16)
-                        .foregroundStyle(design.accent.color)
-                }
-            }
-            .padding(.leading, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.amuxRow)
-        .contextMenu {
-            FolderMenu(folder: repository, pinned: model.isPinned(repository.path), actions: actions)
-        }
-        .accessibilityLabel(repository.path)
-        .identified(
-            "new-agent.repository.\(repository.name)", label: repository.path,
-            value: model.directory == repository.path ? "chosen" : "")
-    }
-
-    /// Keeps the folder among the machine's repositories, or lets it go: a
-    /// filled pin for one kept.
-    private func pin(_ repository: Directory) -> some View {
-        let pinned = model.isPinned(repository.path)
-        return Button {
-            actions(.pin(repository, !pinned))
-        } label: {
-            Icon(.pin, size: 18, solid: pinned)
-                .foregroundStyle(pinned ? design.accent.color : design.inkFaint.color)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(pinned ? "Remove from Repositories" : "Keep in Repositories")
-        .identified("new-agent.pin.\(repository.name)", value: pinned ? "pinned" : "")
-    }
-
-    /// A path typed by hand, for a directory the machine did not list. The
-    /// machine has the last word on whether it exists — this phone has no way
-    /// to know — so it is taken as written and the refusal, if there is one,
-    /// comes back from the machine in its own words.
-    private var path: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHead(title: "Or a path")
-            HStack(spacing: 8) {
-                TextField("~/somewhere/else", text: Binding(
-                    get: { model.typed }, set: { model.typed = $0 }))
-                    .designFont(.mono, design)
-                    .foregroundStyle(design.ink.color)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background {
-                        RoundedRectangle(
-                            cornerRadius: design.metrics.controlRadius, style: .continuous)
-                            .fill(design.sunken.color)
-                    }
-                    .identified("new-agent.typed", label: "Or a path", value: model.typed)
-                Button {
-                    model.choose(directory: model.typedPath)
-                    model.browsing = false
-                } label: {
-                    ActionLabel("Use", kind: .outline)
-                }
-                .buttonStyle(.amuxControl)
-                .disabled(model.typedPath.isEmpty)
-                .identified(
-                    "new-agent.typed.use", label: "Use This Path",
-                    enabled: !model.typedPath.isEmpty)
-            }
         }
     }
 }

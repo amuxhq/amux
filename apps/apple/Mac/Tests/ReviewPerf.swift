@@ -18,6 +18,7 @@ import XCTest
 /// 4. Scrollbar thumb scrubbing across the whole diff
 /// 5. Large scrollbar jumps (0% -> 50% -> 95% -> 10%)
 /// 6. Folding and unfolding a file once the full diff is loaded
+/// 7. Opening a file of 20,000 lines, and scrolling and jumping through it
 ///
 /// Runs only when `AMUX_REVIEW_PERF` names an output folder where `report.md`
 /// and `samples.json` are written:
@@ -60,9 +61,6 @@ final class ReviewPerf: XCTestCase {
         let script = try Self.agentScript()
         let daemon = try ScratchDaemon(
             extra: """
-                [experiments]
-                enabled = ["reviews"]
-
                 [agents.reviewer]
                 name = "Reviewer"
                 command = "\(ScratchDaemon.fakeAcp.path)"
@@ -110,10 +108,11 @@ final class ReviewPerf: XCTestCase {
             return nil
         }.first
 
-        // 2. Warm reopen (close & reopen inspector tab, 3 samples).
+        // 2. Warm reopen (close & reopen its tab, 3 samples).
         let warmRuns = Int(env["AMUX_REVIEW_PERF_SAMPLES"] ?? "") ?? 3
         for _ in 0..<warmRuns {
-            model.place.toolsOpen = false
+            model.place.close(.review)
+            model.chat?.closeReviewPage()
             try await until("review closed") { model.chat?.reviewPage == nil }
             try await quiet(meter)
             try await measureOpen(name: "open review (warm)", model: model, meter: meter, recordStats: false)
@@ -160,6 +159,11 @@ final class ReviewPerf: XCTestCase {
         if let firstPath {
             try await measureToggleFold(firstPath, model: model, meter: meter, repeats: 5)
         }
+
+        // 8. A file of 20,000 lines, read whole.
+        try await measureLongFile(
+            repoDir.deletingLastPathComponent().appending(path: "long.rs"), model: model, window: stage.window,
+            meter: meter)
 
         // Report + JSON output.
         let reportText = Self.formatReport(samples: samples, header: header, rows: totalRows, docHeight: docHeight, viewHeight: viewHeight)
@@ -253,6 +257,51 @@ final class ReviewPerf: XCTestCase {
         add(name, "frames over 16.7ms", "count", Double(span.over))
         add(name, "hitches (>50ms)", "count", Double(span.hitches))
         add(name, "distance scrolled", "pt", Double(moved))
+    }
+
+    private func measureLongFile(
+        _ url: URL, model: AppModel, window: NSWindow, meter: MainThreadMeter
+    ) async throws {
+        let text = (0..<2500).map { at in
+            """
+            /// Adds what worker \(at) counted to what came before it.
+            pub fn step_\(at)(input: usize, label: &'static str) -> usize {
+                let base = input.saturating_add(\(at));
+                if label.is_empty() {
+                    return base;
+                }
+                base.wrapping_mul(31)
+            }
+            """
+        }.joined(separator: "\n")
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        func shown() -> NSScrollView? {
+            guard let scroll = Self.findReviewScrollView(in: window, excluding: model.feed),
+                let words = scroll.documentView as? NSTextView, words.string.utf16.count > 400_000
+            else { return nil }
+            return scroll
+        }
+        try await quiet(meter)
+        let drawn = FirstFrame { shown() != nil }
+        meter.start()
+        let began = MainThreadMeter.now
+        let link = FileLink(path: url.path, line: nil, lastLine: nil)
+        model.openFile(link)
+        try await until("the long file", within: 60) { drawn.at != nil }
+        try await quiet(meter)
+        let span = meter.stop()
+        drawn.stop()
+        let name = "long file: open"
+        add(name, "time to text", "ms", ((drawn.at ?? began) - began) * 1000)
+        add(name, "longest main-thread stretch", "ms", span.longest * 1000)
+        add(name, "main-thread busy", "ms", span.allBusy * 1000)
+        let scroll = try XCTUnwrap(shown())
+        let before = samples.count
+        try await measureSmoothScroll(scroll, meter: meter, ticks: 120, step: 350)
+        try await measureJumps(scroll, meter: meter)
+        samples = samples.prefix(before) + samples.dropFirst(before).map {
+            BenchSample(case: "long file: \($0.case)", metric: $0.metric, unit: $0.unit, value: $0.value)
+        }
     }
 
     private func measureScrub(_ scroll: NSScrollView, meter: MainThreadMeter) async throws {
@@ -370,7 +419,7 @@ final class ReviewPerf: XCTestCase {
             let drawn = FirstFrame { review.page.rows.count != beforeCount }
             meter.start()
             let began = MainThreadMeter.now
-            review.toggleFile(path)
+            review.fold(path, true)
             try await until("fold toggled", within: 30) { drawn.at != nil }
             try await quiet(meter)
             let span = meter.stop()
@@ -382,7 +431,7 @@ final class ReviewPerf: XCTestCase {
             add(name, "main-thread busy", "ms", span.allBusy * 1000)
             // Restore state before next sample.
             let restoreCount = review.page.rows.count
-            review.toggleFile(path)
+            review.fold(path, false)
             try await until("fold restored", within: 30) { review.page.rows.count != restoreCount }
             try await quiet(meter)
         }

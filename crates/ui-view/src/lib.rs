@@ -24,6 +24,8 @@ mod devices;
 mod feed;
 mod file_link;
 mod file_page;
+mod files;
+mod find;
 mod fleet;
 mod form;
 mod inputs;
@@ -35,10 +37,13 @@ mod page_file;
 mod pairing;
 mod preview;
 mod repository;
+mod review_find;
 mod review_page;
+mod review_rows;
 mod rows;
 mod run;
 mod saved_file;
+mod scopes;
 mod segments;
 mod settings;
 mod status;
@@ -79,7 +84,9 @@ pub use feed::{
     feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
 };
 pub use file_link::{FileLink, file_path};
-pub use file_page::{FileBody, FilePage, file_page};
+pub use file_page::{DrawnAs, FileBody, FilePage, drawn_as, file_page};
+pub use files::*;
+pub use find::{FoundName, FoundRun, MOST_NAMES, Names, found_line};
 pub use fleet::{
     ChildStanding, ExitCause, FamilyChild, FamilyHeader, FleetCard, FleetFilter, FleetOnly,
     FleetRow, FleetSection, FleetView, LastStep, Offline, Reach, RowState, SecondLine, SectionKind,
@@ -112,7 +119,9 @@ pub use preview::{
     typed_address,
 };
 pub use repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};
+pub use review_find::{ReviewFound, ReviewFoundDefinition, ReviewFoundFile, ReviewFoundLine};
 pub use review_page::*;
+pub use review_rows::lines_to_show;
 pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
@@ -123,6 +132,7 @@ pub use run::{
     Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open, toggle_run,
 };
 pub use saved_file::saved_file_name;
+pub use scopes::{CodeScope, code_scopes, scope_at};
 pub use segments::{
     AttachmentView, ProsePart, Segment, SentReviewRef, THUMBNAIL_SIZE_LIMIT, prose_parts, segments,
 };

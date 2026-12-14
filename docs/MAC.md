@@ -74,11 +74,10 @@ panel, repository tiles, rows, tabs, chips, cards).
   shows it in Finder (⌥⌘R) when the folder is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
 - **The tool window** opens on the tools the agent has (`ToolsPage`), each
-  with what it is for: Review, Terminal and Browser.
+  with what it is for: Review, Files, Terminal and Browser.
   The last two say what they need where the agent's device offers none.
   Nothing opens until it is picked. Each tool opens in a tab, and every tab closes,
-  Review's included; the file last opened from the chat and each page have
-  one too.
+  Review's included; each page has one too.
 - **At full width** (⇧⌥⌘I, or the button beside the toggle) the tool window
   takes the chat's room and the sidebar stays as it was. It is each chat's
   own (`Place.toolsWide`) and ends when the tool window shuts. It never
@@ -100,8 +99,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   its chat (`MacChat`), and the chat stays open for as long as it has tabs
   (`StoreBundle.keeps`), past the six chats and the five minutes one without
   any is kept for. The review keeps its rows laid out and scrolled, the
-  lines picked and the comment being written (`ReviewReading`); a file keeps
-  the reader's place (`FileReading`); a page keeps its web view; a terminal
+  lines picked and the comment being written (`ReviewReading`); a Files tab
+  keeps its file, the reader's place in it and what its list is searched for
+  (`FilesTab`); a page keeps its web view; a terminal
   keeps its last screen. Closing them with the pane that draws them opened
   the review anew, and dropped a comment half written, on every switch.
 - **Each terminal has a tab**, called what its terminal is. It turns while a
@@ -234,8 +234,11 @@ panel, repository tiles, rows, tabs, chips, cards).
   hold it. The folders of a device out of reach are shown but cannot be
   picked. The arrows, Return and Escape do what the pointer does, and a pin
   and a cross on each row under the pointer keep a folder among its device's
-  repositories or take it off the list. `PlaceIndex` works out what is
-  listed. With a single device the column of devices is left out.
+  repositories or take it off the list. Return takes a repository and opens
+  any other folder, Tab looks inside either, and Browse starts from the
+  device's home. What is offered is worked out once for every client, by each
+  device's look through its files ([FILES.md](FILES.md)); `FolderWalk` holds
+  where the person has got to in it. With a single device the column of devices is left out.
   Return starts the agent with the message as its first prompt and opens
   its chat at once ([Starting an agent](CLIENT.md#starting-an-agent)): the
   composer stays where it is while the shelf and the heading fade. The page is then empty for the next agent, on the same device and
@@ -308,7 +311,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   edge uncovers them (`Uncovered`), under Reduce Motion too, where SwiftUI's
   own move would fade them in over the chat.
 - **The chosen editor** (`FolderApps`) is the app the card's button, ⌘O and
-  the file pane open things in: one picked from the editors on this Mac that
+  the Files tab open things in: one picked from the editors on this Mac that
   open folders, remembered; before that the first found, or Finder. Editors
   are found by their bundle identifiers, since any app may claim to open a
   folder, and drawn with their own icons.
@@ -378,57 +381,55 @@ panel, repository tiles, rows, tabs, chips, cards).
   host, with the person's comments placed on their lines. Its bar switches
   between All changes and Since your last review once a round has been sent
   (with one view, it names what is compared, "Since main"), shows the
-  counts, and its ⋯ menu refreshes, discards the drafts or starts the
-  review over, the last two after asking. The page's banners sit above the
-  files; each file follows under a sticky head that folds it, its hunks
-  under the definitions they sit in, gaps that load more lines, and the
-  comments where they are placed, a draft in the accent, a sent one with
-  its round, an outdated one folded. Long lines wrap rather than being cut,
-  hanging under their own indent; an added or removed line takes its tint
-  across the numbers, with a bar of its colour down the edge, and the words
-  an edited line changed are marked more strongly. A click picks a line and
+  counts and how many files are read, and its ⋯ menu goes to the next change
+  or file, discards the drafts or starts the review over, the last two after
+  asking. The page's banners sit above the files. Each file follows under a
+  head that stays while it is read: it folds the file, names the function at
+  the top of the page, opens the whole file in Files at the line being read,
+  and has the tick that marks it read. Between changes a break says how many
+  lines it hides and whose function they are in, and shows twenty more
+  either way or the whole function; lines just shown are tinted for a
+  moment. Comments sit where they are placed, a draft in the accent, a sent
+  one with its round, an outdated one folded. Long lines wrap rather than
+  being cut, hanging under their own indent; an added or removed line takes
+  its tint across the numbers, and the words an edited line changed are
+  marked more strongly. A click picks a line and opens a comment on it;
   Shift-click or a drag takes in more, within one file, the list running
   under a pointer held at its top or bottom edge; the arrow keys move and
   Shift with them takes in more, and Return opens a comment on what is
   picked. Comments are saved on the agent's host as they are written, and
   the composer shows a review chip while drafts wait: the next send carries
   them, the chip opens the review, and its ✕ discards them after
-  asking. A review sent into the chat is a chip that opens that round as a
+  asking. At full width, where the composer is out of sight, a bar at the
+  foot leads back to it. A review sent into the chat is a chip that opens that round as a
   sheet: its whole diff, from the round's base to its snapshot, every file
   open (a lockfile or generated file too), with the comments it sent on
   their lines; a message whose comments were edited before the agent took
-  it closed no round, and its chip shows the text it sent. Where the agent's host does not run the
-  reviews experiment, the page says reviews are not offered there. In a window too narrow for all three columns
+  it closed no round, and its chip shows the text it sent. In a window too narrow for all three columns
   the tool window gives way to its narrowest, then the sidebar steps aside
   while it is open. The window's least width fits the rail and a readable
   chat, and the narrowest tool window while it is open, so without the
   tools the window takes half of a 13-inch screen. It first opens at
   1280×820, and keeps the columns' widths across launches. It is the app's
   one window: no New Window or tabs, and ⌘N reopens it when closed.
-- **The review's files** are listed beside it by folder, in the page's
-  order (`ReviewFileList`), from the button that counts them on its bar: a
-  column where the pane has 800 points or more, unless the person hid it,
-  and narrower a list over the code that closes once a file is picked or the
-  press is elsewhere. The row lit is the file being read (`FollowedFile`),
-  and stays on one the person picked until they scroll, since a short file
-  near the end cannot reach the top. A review of one file has no list.
-- **A file the agent named** has a dotted underline in the chat and opens in
-  the tool window (`FilePane`), on the line it named: code numbered and
-  coloured, markdown as prose (even from a link to a line) with a switch to
-  its source, where the line is marked, pictures as
-  pictures. The name in a step that read or changed a file opens it too. The
-  file is read off the agent's host when it opens and when the person asks
-  for it again; nothing is kept. When the agent runs on this Mac, a button
-  opens a text file in the chosen editor. With none, it opens in its own app
-  if that app edits text, and in the Mac's
-  text editor if not, since a script's own app may be a terminal that would
-  run it; any other file is shown in Finder. Code is one text view
-  (`NumberedLines` draws the numbers), so a selection runs across lines.
+- **The review's map** (`ReviewMapPane`) lists the files by folder, in the
+  page's order, each opening to the functions the change touches in it; its
+  field, ⌘F, finds files, functions and changed lines. It is a column where
+  the pane has 800 points or more, unless the person hid it, and narrower a
+  list over the code that closes once something in it is picked or the press
+  is elsewhere. The row lit is the file being read, which lists its functions
+  once the page rests (`FollowedFile`): opening each file passed would move the
+  list about and cost the scroll its frames. It stays on one the person picked
+  until they scroll, since a short file near the end cannot reach the top.
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Expand Tools or Show Chat (⇧⌥⌘I),
   Agents (⌘1) and Devices (⌘2) in View;
-  Find (⌘F) in Edit; Back and Forward (⌘[, ⌘]), Next and Previous Agent
-  (⌥⌘↓, ⌥⌘↑) and Previous and Next Message (⌃⌘↑, ⌃⌘↓) in Go; the open agent's menu as Agent; and amux Help, which
+  Larger Text, Smaller Text and Actual Size (⌘+, ⌘−, ⌘0), Go to File… (⌘P)
+  and the moves through a review there too;
+  Find (⌘F) in Edit, which searches the review or the files showing, else the
+  agents; Back and Forward (⌘[, ⌘]), Next and Previous Agent (⌥⌘↓, ⌥⌘↑) and
+  Previous and Next Message (⌃⌘↑, ⌃⌘↓) in Go; the open agent's menu as Agent;
+  and amux Help, which
   opens the guide at amux.sh/docs.
 
 **Repository tiles** come from the runtime, the same on every client: the
@@ -577,6 +578,36 @@ view that reads one row redraws when that row moves. New Agent reads the shared
 the Mac — listing the devices' folders, asking what it offers, starting the
 agent — sent through the `StoreBundle`. The storybook answers each of them
 with one that holds still.
+
+## Files
+
+The Files tab looks through the folder an agent works in ([FILES.md](FILES.md)),
+and a device's page looks through the device's own files with the same pane
+(`FilesPane`). Every tab of an agent shares one `FilesModel`, so a folder open
+in one's tree is open in the others'; a `FilesTab` is the file one of them
+shows. What can be done there depends on whose files they are and is handed in
+as a `FilesContext`: lines go into an agent's message, a changed file leads to
+its review, a file on this Mac opens in the chosen editor and shows in Finder,
+another device's is saved as a copy, and a device's folders start an agent.
+
+With no file picked the folders fill the pane. With one they have a column of
+their own in a pane of 760 points or more, unless the person hid it, and float
+over the file otherwise. The folders, what a search finds and the review's map
+are one AppKit list, `DrawnList`, which draws its rows itself: a tree can be
+thousands of rows, and is laid out again with each letter typed. ⌘P opens the
+search over the window for the open chat's files (`FilesSearch`); Return opens
+what it finds in the Files tab, and with ⌘ in a tab of its own.
+
+A file the agent named has a dotted underline in the chat, and opens on the
+line it named. Code is one text view, so a selection runs across lines, and
+`NumberedLines` draws the numbers and the bars beside changed lines; pressing
+the numbers picks lines. A text file with no editor chosen opens in its own
+app if that app edits text, and in the Mac's text editor if not, since a
+script's own app may be a terminal that would run it.
+
+**Code is one size** in Files, Review and terminals (`CodeSize`), kept in the
+app's defaults. It is not the system's text size, which chat, lists and
+controls follow. In a browser tab the same keys zoom the page.
 
 ## Setting up
 

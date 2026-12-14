@@ -542,7 +542,6 @@ async fn several_switches_in_a_row_want_one_restart_once_they_stay_put() {
         [
             ("workspaces", true, true),
             ("suspension", true, true),
-            ("reviews", false, false),
             ("tunnels", false, false),
             ("terminals", false, false),
         ]
@@ -585,7 +584,6 @@ async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
         [
             ("workspaces", false, false),
             ("suspension", false, false),
-            ("reviews", false, false),
             ("tunnels", false, false),
             ("terminals", false, false),
         ]
@@ -612,7 +610,6 @@ async fn a_switch_flipped_back_or_an_unknown_name_wants_no_restart() {
         [
             ("workspaces", false, false),
             ("suspension", false, false),
-            ("reviews", false, false),
             ("tunnels", false, false),
             ("terminals", false, false),
         ]
@@ -673,7 +670,6 @@ async fn a_running_experiments_own_settings_want_a_restart_as_its_module_reads_t
             == [
                 ("workspaces", false, false),
                 ("suspension", true, true),
-                ("reviews", false, false),
                 ("tunnels", false, false),
                 ("terminals", false, false),
             ])

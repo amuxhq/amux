@@ -1,5 +1,6 @@
 import AmuxPreview
 import AmuxValues
+import AmuxWords
 import Foundation
 import Observation
 
@@ -60,6 +61,12 @@ public final class StoreBundle {
     @ObservationIgnored private let opener: (@MainActor (AgentKey) throws(RuntimeFailure) -> OpenChat)?
     /// Acts on an agent; the profile's unless a test hands one in.
     @ObservationIgnored private let acting: (@MainActor (AgentAct, AgentKey) async -> Result<Nothing, RuntimeFailure>)?
+    /// Opens a look through a device's files; the profile's unless a test
+    /// hands one in.
+    @ObservationIgnored private let looking: (@MainActor (FilesPlace, @escaping @MainActor (FilesDelta) -> Void) -> FilesSource)?
+    /// The looks something still shows, so two pages of one agent's files
+    /// share one.
+    @ObservationIgnored private var looks: [FilesPlace: Shown<FilesModel>] = [:]
     /// Says what deleting an agent does to its workspace; the profile's
     /// unless a test hands one in.
     @ObservationIgnored private let warning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)?
@@ -94,7 +101,8 @@ public final class StoreBundle {
         sessionRetention: Duration = StoreBundle.sessionRetention,
         opener: (@MainActor (AgentKey) throws(RuntimeFailure) -> OpenChat)? = nil,
         acting: (@MainActor (AgentAct, AgentKey) async -> Result<Nothing, RuntimeFailure>)? = nil,
-        warning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)? = nil
+        warning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)? = nil,
+        looking: (@MainActor (FilesPlace, @escaping @MainActor (FilesDelta) -> Void) -> FilesSource)? = nil
     ) {
         self.account = account
         self.now = clock
@@ -102,6 +110,7 @@ public final class StoreBundle {
         self.opener = opener
         self.acting = acting
         self.warning = warning
+        self.looking = looking
         self.fleet = FleetStore(now: clock())
         self.hosts = HostsStore(clock: clock)
         self.pairing = PairingStore()
@@ -209,8 +218,8 @@ public final class StoreBundle {
             askOffers(on: machine)
             // The host's entry carries its folders: a pin, or an agent made
             // somewhere new, moves them.
-            if delta.hosts != nil, !listsEveryFolder, !newAgent.searchesTheMachine {
-                listDirectories(on: machine, matching: "", quietly: true)
+            if delta.hosts != nil, !listsEveryFolder {
+                listDirectories(on: machine, quietly: true)
             }
         }
         if delta.hosts != nil, listsEveryFolder { listEveryFolder() }
@@ -416,6 +425,33 @@ public final class StoreBundle {
         viewed.removeAll()
     }
 
+    // MARK: - Files
+
+    /// A look through the files at `place`, shared by everything that shows
+    /// them and open while something does; nil while nothing runs for this
+    /// account.
+    public func files(_ place: FilesPlace) -> FilesModel? {
+        if let shown = looks[place]?.value { return shown }
+        looks = looks.filter { $0.value.value != nil }
+        let heard = Shown<FilesModel>(nil)
+        let source: FilesSource
+        if let looking {
+            source = looking(place) { heard.value?.apply($0) }
+        } else {
+            guard let profile else { return nil }
+            source = switch place {
+            case .agent(let agent):
+                profile.files(hostId: agent.host, agent: agent) { heard.value?.apply($0) }
+            case .device(let host):
+                profile.files(hostId: host.bytes, agent: nil) { heard.value?.apply($0) }
+            }
+        }
+        let model = FilesModel(source: source)
+        heard.value = model
+        looks[place] = Shown(model)
+        return model
+    }
+
     // MARK: - Pairing
 
     /// Asks a device on the list to pair.
@@ -528,7 +564,7 @@ public final class StoreBundle {
         newAgent.remember(fleet.rows)
         guard let host else { return }
         newAgent.machineOffers(hosts.host(host)?.providers ?? [])
-        listDirectories(on: host, matching: "")
+        listDirectories(on: host)
         askOffers(on: host)
     }
 
@@ -536,7 +572,7 @@ public final class StoreBundle {
         guard newAgent.machine != host else { return }
         newAgent.point(at: host)
         newAgent.machineOffers(hosts.host(host)?.providers ?? [])
-        listDirectories(on: host, matching: "", quietly: newAgent.listing != .none)
+        listDirectories(on: host, quietly: newAgent.listing != .none)
         askOffers(on: host)
     }
 
@@ -586,7 +622,7 @@ public final class StoreBundle {
     private func took(_ change: Result<Nothing, RuntimeFailure>, on host: HostId) {
         guard case .failure(let failure) = change else { return }
         newAgent.foldersRefused(failure.description)
-        listDirectories(on: host, matching: "", quietly: true)
+        listDirectories(on: host, quietly: true)
     }
 
     /// Lists the folders of every device, for a chooser that offers them
@@ -595,18 +631,13 @@ public final class StoreBundle {
         listsEveryFolder = true
         for host in [hosts.local].compactMap({ $0 }) + hosts.hosts {
             guard let id = host.id else { continue }
-            listDirectories(on: id, matching: "", quietly: true)
+            listDirectories(on: id, quietly: true)
         }
-    }
-
-    public func searchDirectories() {
-        guard newAgent.searchesTheMachine, let host = newAgent.machine else { return }
-        listDirectories(on: host, matching: newAgent.query)
     }
 
     /// Lists the host's folders. Quietly keeps what is shown until the
     /// answer, for a list moved under a chooser already open.
-    private func listDirectories(on host: HostId, matching query: String, quietly: Bool = false) {
+    private func listDirectories(on host: HostId, quietly: Bool = false) {
         let asked = newAgent.asking(host, quietly: quietly)
         guard let profile else {
             newAgent.listed(.failure(RuntimeFailure("nothing is running")), asked: asked)
@@ -614,7 +645,7 @@ public final class StoreBundle {
         }
         Task {
             let listed = await profile.directories(
-                hostId: host.bytes, query: query, limit: NewAgentStore.limit)
+                hostId: host.bytes, query: "", limit: NewAgentStore.limit)
             newAgent.listed(listed, asked: asked)
         }
     }
@@ -763,4 +794,18 @@ public final class StoreBundle {
         guard let profile else { return .failure(RuntimeFailure("nothing is running")) }
         return await profile.dump(reason: reason).map { URL(fileURLWithPath: $0) }
     }
+}
+
+/// Whose files are looked through: an agent's folder, with its changes
+/// marked, or a device's own.
+public enum FilesPlace: Hashable, Sendable {
+    case agent(AgentKey)
+    case device(HostId)
+}
+
+/// Something held for as long as somebody else holds it.
+@MainActor
+private final class Shown<Value: AnyObject> {
+    weak var value: Value?
+    init(_ value: Value?) { self.value = value }
 }

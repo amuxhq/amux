@@ -467,14 +467,22 @@ pub(super) fn send<D: Driver>(journey: &mut D, text: &str) -> Result<(), String>
     journey.tap("chat.send")
 }
 
-/// Waits for the fleet with the agent's row on it.
+/// Waits for the fleet with the agent's row on it. An agent at work stands at
+/// the list's end, which can be past the screen's.
 pub(super) fn back_to_row<D: Driver>(
     journey: &mut D,
     agent: &str,
     left: impl Fn(&Drawn) -> bool,
 ) -> Result<(), String> {
     let row = format!("home.row.{agent}");
-    journey.wait(|drawn| left(drawn) && drawn.has(&row), "the fleet")?;
+    let drawn = journey.wait(
+        |drawn| left(drawn) && drawn.iter().any(|(name, _)| name.starts_with("home.row.")),
+        "the fleet",
+    )?;
+    if !drawn.has(&row) {
+        journey.app(json!({"kind": "scroll", "direction": "bottom"}))?;
+        journey.wait_for(&[&row])?;
+    }
     Ok(())
 }
 
@@ -1696,8 +1704,16 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
         "the chat again, the review's chip in the composer",
     )?;
 
-    // Read with the keyboard down: the draft keeps its text and both chips.
-    reopen(journey, &reviewer, |drawn| labelled(drawn, "Pasted text"))?;
+    // The message was written over the review, which going back returns to,
+    // and the chat is under that. Read there with the keyboard down: the
+    // draft keeps its text and both chips.
+    journey.back()?;
+    journey.wait(|drawn| drawn.has("review.done"), "the review again")?;
+    journey.back()?;
+    journey.wait(
+        |drawn| drawn.has("chat.field") && labelled(drawn, "Pasted text"),
+        "the chat again",
+    )?;
     journey.screen("composer-tokens", &[])?;
     journey.wait(
         |drawn| drawn.enabled("chat.send"),

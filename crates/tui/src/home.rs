@@ -33,7 +33,7 @@ use crate::clipboard::{Clip, ClipboardContent};
 use crate::devices::{Devices, DevicesAct};
 use crate::editor::Editor;
 use crate::pair::{PairAct, PairNews, PairWindow, Pressed};
-use crate::setup::{Item as Setting, Pick, Picker, Setup};
+use crate::setup::{FolderPick, FolderPicker, Item as Setting, Pick, Picker, Setup};
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
 use crate::usage_screen::{self, USAGE_KEY};
@@ -215,6 +215,8 @@ pub struct Draft {
     pub setup: Option<Setup>,
     /// A setting being chosen, in a flyover over its place on the edge.
     picker: Option<Picker>,
+    /// The folder being chosen, in a panel over its place.
+    folder: Option<FolderPicker>,
     /// The flyover as last drawn, for clicks.
     flyover: crate::setup::Flyover,
     /// Ctrl+S was pressed: the next letter names a setting.
@@ -228,6 +230,16 @@ pub struct Draft {
     /// Why the last start failed, shown above the composer until the next
     /// start.
     error: Option<String>,
+}
+
+impl Draft {
+    /// The keys of the panel open over the composer.
+    fn flyover_hints(&self) -> Option<Vec<(&'static str, &'static str)>> {
+        match &self.folder {
+            Some(folder) => Some(folder.hints()),
+            None => self.picker.as_ref().map(Picker::hints),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -423,6 +435,7 @@ impl Home {
     pub fn new_agent(&mut self, setup: Setup) {
         self.draft.setup = Some(setup);
         self.draft.picker = None;
+        self.draft.folder = None;
         self.draft.prefix = false;
         self.open_draft();
     }
@@ -439,6 +452,7 @@ impl Home {
     fn leave_draft(&mut self) {
         self.draft.open = false;
         self.draft.picker = None;
+        self.draft.folder = None;
         if self.draft.editor.is_empty() {
             self.draft.setup = None;
         }
@@ -632,7 +646,10 @@ impl Home {
     /// and a filter are one line.
     pub fn paste(&mut self, pasted: &str) {
         if self.draft.open && !self.draft.starting {
-            self.draft.editor.paste(pasted);
+            match &mut self.draft.folder {
+                Some(folder) => folder.paste(pasted),
+                None => self.draft.editor.paste(pasted),
+            }
             return;
         }
         let one_line = pasted
@@ -1180,6 +1197,10 @@ impl Home {
             }
             return vec![];
         }
+        if let Some(picker) = &mut self.draft.folder {
+            let pick = picker.key(key);
+            return self.folder_pick(pick);
+        }
         if let Some(picker) = &mut self.draft.picker {
             match picker.key(key) {
                 Pick::None => {}
@@ -1191,17 +1212,7 @@ impl Home {
                         setup.fill_folder();
                     }
                     self.draft.picker = None;
-                }
-                // The list stays open: the host's entry, once it says the
-                // change, takes the folder out of it.
-                Pick::Remove { folder, pinned } => {
-                    if let Some(setup) = &self.draft.setup {
-                        return vec![FleetEffect::RemoveFolder {
-                            host: setup.host.clone(),
-                            folder,
-                            pinned,
-                        }];
-                    }
+                    self.draft.folder = None;
                 }
             }
             return vec![];
@@ -1269,6 +1280,46 @@ impl Home {
         vec![]
     }
 
+    /// What was done in the folder panel. Taking one off the list leaves it
+    /// open: the host's entry, once it says the change, takes it out.
+    fn folder_pick(&mut self, pick: FolderPick) -> Vec<FleetEffect> {
+        match pick {
+            FolderPick::None => {}
+            FolderPick::Close => self.draft.folder = None,
+            FolderPick::Take(folder) => {
+                if let Some(setup) = &mut self.draft.setup {
+                    setup.take_folder(folder);
+                }
+                self.draft.folder = None;
+            }
+            FolderPick::Remove { folder, pinned } => {
+                if let Some(setup) = &self.draft.setup {
+                    return vec![FleetEffect::RemoveFolder {
+                        host: setup.host.clone(),
+                        folder,
+                        pinned,
+                    }];
+                }
+            }
+        }
+        vec![]
+    }
+
+    /// What the folder panel's folders are asked for by, while it is open:
+    /// the device, the words typed and the folder walked to.
+    pub fn choosing_folder(&self) -> Option<(&[u8], &str, Option<&str>)> {
+        let picker = self.draft.folder.as_ref().filter(|_| self.draft.open)?;
+        let (words, inside) = picker.asks();
+        Some((&self.draft.setup.as_ref()?.host, words, inside))
+    }
+
+    /// The folders found for the panel.
+    pub fn take_choices(&mut self, choices: ui_view::FolderChoices) {
+        if let Some(picker) = &mut self.draft.folder {
+            picker.take(choices);
+        }
+    }
+
     /// A setting from the edge or Ctrl+S: its picker, or for the worktree,
     /// on or off at once.
     fn open_setting(&mut self, fleet: &FleetState, item: Setting) {
@@ -1292,6 +1343,11 @@ impl Home {
             self.draft.picker = Some(Picker::text(Setting::Name, "Name", &name));
             return;
         }
+        if item == Setting::Folder {
+            let device = crate::setup::host_name(fleet, &setup.host);
+            self.draft.folder = Some(FolderPicker::new(device));
+            return;
+        }
         let title = match item {
             Setting::Name => "Name",
             Setting::Kind => "Agent",
@@ -1301,7 +1357,7 @@ impl Home {
             Setting::Mode => "Mode",
             Setting::Folder => "Folder",
             Setting::Host => "Device",
-            Setting::Worktree => "Worktree",
+            Setting::Worktree => "Workspace",
         };
         let choices = setup.choices(item, fleet);
         let typed = setup.takes_typed(item);
@@ -1359,6 +1415,17 @@ impl Home {
         // A flyover is open: a click on a choice picks it, anywhere else
         // closes it.
         if self.draft.open
+            && let Some(picker) = &mut self.draft.folder
+            && let MouseEventKind::Down(MouseButton::Left) = event.kind
+        {
+            let pick = match self.draft.flyover.choice_at(x, y) {
+                Some(at) => picker.click(at),
+                None if self.draft.flyover.covers(x, y) => FolderPick::None,
+                None => FolderPick::Close,
+            };
+            return self.folder_pick(pick);
+        }
+        if self.draft.open
             && self.draft.picker.is_some()
             && let MouseEventKind::Down(MouseButton::Left) = event.kind
         {
@@ -1375,6 +1442,7 @@ impl Home {
                         setup.fill_folder();
                     }
                     self.draft.picker = None;
+                    self.draft.folder = None;
                 }
                 Some(Pick::Close) => self.draft.picker = None,
                 _ => {}
@@ -1479,7 +1547,7 @@ impl Home {
             }
             box_top = Some(laid.len());
             cursor = at
-                .filter(|_| self.draft.picker.is_none())
+                .filter(|_| self.draft.picker.is_none() && self.draft.folder.is_none())
                 .map(|(col, row)| (col, laid.len() + row));
             laid.extend(composer);
         } else {
@@ -1544,19 +1612,25 @@ impl Home {
         }
         // A setting being chosen: its flyover rises from the setting's place
         // on the edge, over the box. Effort lives in the model's words.
-        if let (Some(picker), Some(top)) = (&self.draft.picker, box_top) {
-            let item = match picker.item {
-                Setting::Effort => Setting::Model,
-                item => item,
-            };
+        let choosing = match (&self.draft.folder, &self.draft.picker) {
+            (Some(_), _) => Some(Setting::Folder),
+            (None, Some(picker)) if picker.item == Setting::Effort => Some(Setting::Model),
+            (None, picker) => picker.as_ref().map(|picker| picker.item),
+        };
+        if let (Some(item), Some(top)) = (choosing, box_top) {
             let anchor = self
                 .spots
                 .iter()
                 .find(|spot| matches!(&spot.hit, Hit::Setting(at) if *at == item))
                 .map_or(area.x + MARGIN as u16, |spot| spot.x.0);
             let above = area.y + top as u16;
-            self.draft.flyover =
-                crate::setup::draw_flyover(paint, picker, anchor, above, area, theme);
+            self.draft.flyover = match (&self.draft.folder, &self.draft.picker) {
+                (Some(folder), _) => folder.draw(paint, anchor, above, area, theme),
+                (None, Some(picker)) => {
+                    crate::setup::draw_flyover(paint, picker, anchor, above, area, theme)
+                }
+                (None, None) => crate::setup::Flyover::default(),
+            };
             if let Some(at) = self.draft.flyover.cursor {
                 paint.set_cursor_position(at);
             }
@@ -2258,15 +2332,15 @@ impl Home {
                 push(&mut line, "starting the agent…", theme.muted(), width);
                 return (Laid::plain(line), None);
             }
-            None if self.draft.open => match (&self.draft.picker, self.draft.prefix) {
-                (Some(picker), _) => picker
-                    .hints()
+            None if self.draft.open => match (self.draft.flyover_hints(), self.draft.prefix) {
+                (Some(hints), _) => hints
                     .into_iter()
                     .map(|(keys, action)| {
                         let code = match keys {
                             "enter" => KeyCode::Enter,
                             "esc" => KeyCode::Esc,
                             "tab" => KeyCode::Tab,
+                            "←" => KeyCode::Left,
                             "ctrl+x" => {
                                 let remove =
                                     KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
@@ -2295,7 +2369,7 @@ impl Home {
                         ("p", permission, Setting::Permission),
                         ("d", "folder", Setting::Folder),
                         ("h", "device", Setting::Host),
-                        ("w", "worktree", Setting::Worktree),
+                        ("w", "workspace", Setting::Worktree),
                     ]
                     .into_iter()
                     .filter(|(_, _, item)| offers(*item))

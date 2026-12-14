@@ -138,7 +138,7 @@ final class TerminalWalk: XCTestCase {
     /// closed behind the others ends its terminal.
     func testTabsStayAsTheyWereLeftBehindOtherTabsAndChats() async throws {
         let (model, _, folder) = try await attached(
-            experiments: ["terminals", "reviews"], saying: ["The folder is ready."])
+            experiments: ["terminals"], saying: ["The folder is ready."])
         defer { unsetenv("AMUX_CONFIG") }
         let lines = (1...200).map { "let value\($0) = \($0)" }
         let source = folder.appending(path: "values.swift")
@@ -272,6 +272,56 @@ final class TerminalWalk: XCTestCase {
         try await until("its tabs gone") { model.place.tabs(of: agent).isEmpty }
         XCTAssertNil(chat.reviewPage)
         XCTAssertTrue(chat.terminalTabs.isEmpty)
+    }
+
+    /// An agent's files, off its device: the folders and what it changed in
+    /// them, a file found by its text and read at the line, and where that
+    /// is put into the message.
+    func testAnAgentsFilesAreListedSearchedAndRead() async throws {
+        let (model, _, folder) = try await attached(experiments: [], saying: ["The folder is ready."])
+        defer { unsetenv("AMUX_CONFIG") }
+        let source = folder.appending(path: "relay/src/link.rs")
+        try FileManager.default.createDirectory(
+            at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let lines = (1...80).map { "fn step_\($0)() {}" }
+        try lines.joined(separator: "\n").write(to: source, atomically: true, encoding: .utf8)
+        let git = ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-C", folder.path]
+        let binary = URL(filePath: "/usr/bin/git")
+        ScratchDaemon.run(binary, git + ["init", "-q", "-b", "main"], environment: [:])
+        ScratchDaemon.run(binary, git + ["add", "."], environment: [:])
+        ScratchDaemon.run(binary, git + ["commit", "-q", "-m", "Begin"], environment: [:])
+        try (lines.prefix(60) + ["fn settled() {}"] + lines.suffix(20)).joined(separator: "\n")
+            .write(to: source, atomically: true, encoding: .utf8)
+        let stage = Stage(AppWindow(model: model), size: CGSize(width: 1280, height: 760))
+        defer { stage.close() }
+        try await start("helper", in: folder, model)
+        let chat = try XCTUnwrap(model.chat)
+
+        model.openFiles()
+        guard case .files(let id)? = model.place.tab else { return XCTFail("no tab of files") }
+        let tab = try XCTUnwrap(chat.filesTabs[id])
+        func row(_ name: String) -> FolderRow? { tab.model.tree?.rows.first { $0.name == name } }
+        // A folder that holds only another is one row with it, and is named
+        // as the device names it: the scratch one is behind a link.
+        try await until("the folders") { row("relay/src") != nil }
+        tab.look(try XCTUnwrap(row("relay/src")).path)
+        try await until("what the agent changed") { row("link.rs")?.changed?.added == 1 }
+        try await stage.keep("mac-files-folders")
+
+        tab.words = "settled"
+        tab.model.search("settled")
+        try await until("the line found") { tab.model.found?.text.first?.lines.first?.line == 61 }
+        model.openFile(FileLink(path: source.path, line: 61, lastLine: nil))
+        try await until("the file") { tab.file?.page != nil }
+        XCTAssertEqual(tab.file?.picked, 61...61)
+        XCTAssertEqual(model.place.tabs, [.files(id)], "in the tab there was")
+        try await settle()
+        try await stage.keep("mac-files-file")
+
+        let page = try XCTUnwrap(tab.file?.page)
+        XCTAssertEqual(page.crumbs.last?.name, "link.rs")
+        model.addToMessage(page, 61...61)
+        XCTAssertEqual(chat.message.words.hasSuffix("relay/src/link.rs:61 "), true, chat.message.words)
     }
 
     /// Lets what was just asked for be drawn, and nothing more.

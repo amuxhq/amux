@@ -182,6 +182,12 @@ impl ScreenSelection {
         }
     }
 
+    /// The first and last of the screen's rows it reaches.
+    pub fn rows(&self) -> (u16, u16) {
+        let (start, end) = self.bounds();
+        (start.1, end.1)
+    }
+
     /// The characters selected on one row, each with its column and width:
     /// a wide character counts when any of its cells is covered.
     fn on_row<'a>(&self, cells: &'a ScreenCells, y: u16) -> Vec<(u16, u16, &'a str)> {
@@ -207,14 +213,14 @@ impl ScreenSelection {
         out
     }
 
-    fn rows(&self, cells: &ScreenCells) -> std::ops::RangeInclusive<u16> {
+    fn rows_on(&self, cells: &ScreenCells) -> std::ops::RangeInclusive<u16> {
         let (start, end) = self.bounds();
         start.1..=end.1.min(cells.rect.bottom().saturating_sub(1))
     }
 
     /// Lights the selected words in the frame just drawn.
     pub fn paint(&self, buffer: &mut Buffer, cells: &ScreenCells, style: Style) {
-        for y in self.rows(cells) {
+        for y in self.rows_on(cells) {
             let on_row = self.on_row(cells, y);
             let ink = || {
                 on_row
@@ -232,7 +238,7 @@ impl ScreenSelection {
 
     pub fn text(&self, cells: &ScreenCells) -> String {
         let pieces: Vec<Piece> = self
-            .rows(cells)
+            .rows_on(cells)
             .map(|y| {
                 let row: String = self
                     .on_row(cells, y)

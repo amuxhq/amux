@@ -1343,7 +1343,7 @@ struct RepositoryTileView: View {
                     .frame(width: size, height: size)
                     .background(shape.fill(ProviderMarkView.color(repository.colour)))
             } else {
-                Icon(native ? .agent : .folder, size: (size * 0.5) * 1.3)
+                Icon(native ? .agent : .folder, size: (size * 0.5) * 1.3, fixed: true)
                     .foregroundStyle(design.inkMuted.color)
                     .frame(width: size, height: size)
                     .background(shape.fill(design.sunken.color))

@@ -83,10 +83,16 @@ import sh.amux.features.AccountSheetTags
 import sh.amux.features.AskReviewTags
 import sh.amux.features.ChatRowTags
 import sh.amux.features.FileTags
+import sh.amux.features.FilesTags
+import sh.amux.core.runtime.FilesOf
+import sh.amux.core.runtime.FilesSource
+import sh.amux.testsupport.FilesStory
 import sh.amux.testsupport.ScriptedChat
+import sh.amux.testsupport.ScriptedFiles
 import sh.amux.uiview.CallPhase
 import sh.amux.uiview.ExploreVerb
 import sh.amux.uiview.FileBody
+import sh.amux.uiview.FileCrumb
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FilePage
 import sh.amux.uiview.InlineRun
@@ -730,13 +736,19 @@ class ShellTest {
             text = "wire", strong = false, emphasis = false, strikethrough = false, code = false,
             file = FileLink(path = "/app/docs/WIRE.md"),
         )
-        chat.filePages = mapOf(
-            "docs/README.md" to FilePage(
-                path = "/app/docs/README.md", name = "README.md", size = 4uL, cut = false,
-                body = FileBody.Prose(Markdown(source = "[wire](WIRE.md)", blocks = listOf(ProseBlock.Paragraph(listOf(wire))))),
-            ),
-            "/app/docs/WIRE.md" to FilePage(
-                path = "/app/docs/WIRE.md", name = "WIRE.md", size = 4uL, cut = false, body = FileBody.Text("The wire"),
+        fun page(name: String, body: FileBody) = FilePage(
+            path = "/app/docs/$name", name = name, place = "docs/$name",
+            crumbs = listOf(FileCrumb("app", "/app"), FileCrumb("docs", "/app/docs"), FileCrumb(name, "/app/docs/$name")),
+            scopes = emptyList(), size = 4uL, cut = false, body = body,
+        )
+        val files = ScriptedFiles(
+            root = "/app",
+            pages = mapOf(
+                "docs/README.md" to page(
+                    "README.md",
+                    FileBody.Prose(Markdown(source = "[wire](WIRE.md)", blocks = listOf(ProseBlock.Paragraph(listOf(wire))))),
+                ),
+                "/app/docs/WIRE.md" to page("WIRE.md", FileBody.Text("The wire")),
             ),
         )
         val stores = StoreBundle(
@@ -744,6 +756,7 @@ class ShellTest {
             scope = shellScope,
             chatBridge = FakeShellChatBridge(),
             opener = { chat },
+            filesOpener = { files },
         )
         stores.hosts.show(listOf(desk))
         router.push(Route.Conversation(agentKey))
@@ -761,21 +774,55 @@ class ShellTest {
         val before = composeRule.onNode(step, useUnmergedTree = true).getUnclippedBoundsInRoot().top
         composeRule.onNode(step, useUnmergedTree = true).performTouchInput { click() }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("/app/docs/README.md").assertIsDisplayed()
+        composeRule.onNodeWithTag(FilesTags.crumb("README.md")).assertIsDisplayed()
 
         // A file it links to opens over it.
         composeRule.onNodeWithText("wire").performFirstLinkClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("The wire", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals(listOf("docs/README.md", "/app/docs/WIRE.md"), chat.filesRead.map { it.path })
+        assertEquals(listOf("docs/README.md", "/app/docs/WIRE.md"), files.filesRead.map { it.path })
 
         composeRule.onNodeWithTag(FileTags.BACK).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("/app/docs/README.md").assertIsDisplayed()
+        composeRule.onNodeWithTag(FilesTags.crumb("README.md")).assertIsDisplayed()
         composeRule.onNodeWithTag(FileTags.BACK).performClick()
         composeRule.waitForIdle()
         assertEquals(before, composeRule.onNode(step, useUnmergedTree = true).getUnclippedBoundsInRoot().top)
         assertFalse(chat.closed)
+    }
+
+    /** A device's files open from its page, go folder by folder, and start an agent where they are. */
+    @Test
+    fun aDevicesFilesOpenFromItsPageAndStartAnAgentInAFolder() {
+        val router = Router()
+        val accounts = AccountRegistry(makeStores = { StoreBundle(account = it, scope = shellScope) })
+        val (hostId, desk) = sampleDeskHost("cccccccc-1111-2222-3333-444444444444")
+        val files = ScriptedFiles(root = FilesStory.home.asked)
+        val opened = mutableListOf<FilesOf>()
+        val stores = StoreBundle(
+            account = AccountId("signed-out"),
+            scope = shellScope,
+            chatBridge = FakeShellChatBridge(),
+            filesOpener = { opened += it; files },
+        )
+        stores.hosts.show(listOf(desk))
+        router.push(Route.Host(hostId))
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                Shell(router = router, accounts = accounts, stores = stores, deviceName = "Pixel 9")
+            }
+        }
+        composeRule.onNodeWithTag(HostPageTags.BROWSE).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(FilesOf(hostId.bytes)), opened)
+        assertEquals(listOf(FilesStory.home.asked), files.browsed)
+        composeRule.onNodeWithTag(FilesTags.MORE).performClick()
+        composeRule.onNodeWithTag(FilesTags.NEW_AGENT).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
+        val starting = router.snapshot.topRoute as Route.NewAgent
+        assertEquals(hostId, starting.host)
+        assertEquals(FilesStory.home.path, starting.folder?.path)
     }
 
     @Test
@@ -927,7 +974,9 @@ class ShellTest {
             override suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue> =
                 Result.success(Catalogue(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null))
 
-            override suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories> =
+            override suspend fun openFiles(host: HostId): Result<FilesSource> = Result.success(ScriptedFiles())
+
+            override suspend fun directories(host: HostId): Result<Directories> =
                 Result.success(
                     Directories(
                         repositories = listOf(Directory("/Users/ada/source/amux", "amux", null)),
@@ -987,14 +1036,14 @@ class ShellTest {
         assertEquals(1, createdRequests.size)
         assertEquals("/Users/ada/source/amux", createdRequests.single().folder)
         assertEquals(Route.Conversation(createdKey), router.snapshot.topRoute)
-        assertFalse(Route.NewAgent in router.snapshot.currentStack)
+        assertFalse(router.snapshot.currentStack.any { it is Route.NewAgent })
         composeRule.onNodeWithTag(TestTags.SCREEN_CHAT).assertIsDisplayed()
 
         composeRule.runOnIdle {
             answer.complete(Result.success(StartOutcome.Refused(createdKey, "desk is full", createdRequests.single())))
         }
         composeRule.waitForIdle()
-        assertEquals(listOf<Route>(Route.NewAgent), router.snapshot.currentStack)
+        assertEquals(listOf<Route>(Route.NewAgent()), router.snapshot.currentStack)
         assertNull("the refused agent's chat is gone", stores.leaseCached(createdKey))
         composeRule.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
         composeRule.onNodeWithText("desk is full", substring = true).assertExists()
@@ -1562,7 +1611,5 @@ class ShellTest {
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
             Result.success(BlobRef(ByteKey.of(1), name, mime, data.size.toULong()))
         override fun blob(hash: ByteKey): ByteArray? = null
-        override suspend fun readFile(link: FileLink): Result<FilePage> =
-            Result.failure(RuntimeFailure("no files"))
     }
 }

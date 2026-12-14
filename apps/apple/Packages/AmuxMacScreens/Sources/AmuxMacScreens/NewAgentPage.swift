@@ -21,7 +21,11 @@ public protocol NewAgentSurface: DraftSurface {
     /// The device and the folder on it the agent starts in.
     var machine: [UInt8]? { get }
     var directory: String { get }
-    func choose(directory: String, on host: [UInt8])
+    /// `inRepository` is nil where nobody has said.
+    func choose(directory: String, inRepository: Bool?, on host: [UInt8])
+    /// Choosing a folder on a device, for as long as the picker is open;
+    /// nil while amux isn't running.
+    func walk(on host: [UInt8]) -> FolderWalk?
     /// The chosen device's reach as the host list says it now.
     func reached(_ online: Bool)
     /// Pins a folder among a device's repositories, or unpins it.
@@ -45,6 +49,8 @@ public protocol NewAgentSurface: DraftSurface {
     func preview(provider: String) -> SettingsView?
     func choose(_ pick: NewAgentPick)
     var newWorktree: Bool { get set }
+    /// The folder can have a workspace of its own made from it.
+    var offersWorkspace: Bool { get }
     /// Why the last file offered was not attached.
     var refusal: String? { get }
 
@@ -140,7 +146,7 @@ public struct NewAgentPage: View {
 
     private func start(in folder: URL) -> Bool {
         guard let mac = surface.places.first(where: \.host.local) else { return false }
-        surface.choose(directory: folder.path, on: mac.host.hostId)
+        surface.choose(directory: folder.path, inRepository: nil, on: mac.host.hostId)
         return true
     }
 
@@ -195,7 +201,7 @@ public struct NewAgentPage: View {
             topLeadingRadius: Radius.composer - 2, topTrailingRadius: Radius.composer - 2, style: .continuous)
         return HStack(spacing: 2) {
             placeChip
-            worktreeToggle
+            if surface.offersWorkspace { worktreeToggle }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 5)

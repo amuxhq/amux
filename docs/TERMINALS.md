@@ -144,9 +144,10 @@ colour is held to a contrast of 3:1 as it is drawn, so one a program chose for
 another background stays legible. Box-drawing characters, blocks and powerline
 separators are drawn as shapes, so they meet at any size.
 
-**Text size** is one per device, remembered, and the same in every terminal:
-it fits a person's eyes and that screen, not what one shell runs, so it is
-neither kept per terminal nor sent to the other devices.
+**Text size** is the one [code is drawn at](FILES.md#the-size-of-code) in
+Files and Review too, kept per device: it fits a person's eyes and that
+screen, not what one shell runs, so it is neither kept per terminal nor sent
+to the other devices.
 
 ## Rejected
 

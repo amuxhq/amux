@@ -673,6 +673,12 @@ pub(super) fn clear_quarantine(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) const ASKS_FOR_FOLDERS: bool = false;
+
+pub(super) fn is_kept_by_the_system(_error: &io::Error) -> bool {
+    false
+}
+
 pub(super) fn is_executable(path: &Path, meta: &Metadata) -> bool {
     meta.is_file() && crate::paths::windows::runs_by_extension(path)
 }

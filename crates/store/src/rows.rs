@@ -28,7 +28,8 @@ macro_rules! agent_columns {
          parent_id, lifecycle, exit_cause, exit_detail, status, title, snapshot, ingest_cursor, \
          next_revision, source_cursor, source_generation, complete_from_order, exhausted, owes_report, \
          created_at_ms, incarnation, descendants, filing, filed_at_ms, name_given, native, experimental, \
-         parent_incarnation, exit_code, exit_signal, started_by_host, started_by_id, unseen_turn, unseen_failed"
+         parent_incarnation, exit_code, exit_signal, started_by_host, started_by_id, unseen_turn, unseen_failed, \
+         review"
     };
 }
 
@@ -117,7 +118,7 @@ macro_rules! agent_upsert_sql {
             agent_columns!(),
             ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
              ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, \
-             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36) \
+             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37) \
              ON CONFLICT (origin_host, agent_id) DO UPDATE SET ",
             $update
         )
@@ -129,11 +130,12 @@ macro_rules! agent_upsert_sql {
 #[derive(Clone, Copy)]
 pub(crate) enum AgentUpdate {
     /// Own row registry write: takes registry columns, resets phase to
-    /// starting (`?37`) and `owes_report = 1` when `incarnation` rises, and
+    /// starting (`?38`) and `owes_report = 1` when `incarnation` rises, and
     /// only ever raises `parent_incarnation`.
     RegistryOwn,
     /// Replica row registry/inventory write: takes registry columns, origin's
-    /// `parent_incarnation`, `status`, `descendants`, and `experimental`.
+    /// `parent_incarnation`, `status`, `descendants`, `experimental` and
+    /// `review`.
     RegistryReplica,
     /// Own host agent commit: envelope, exit cause, cursors, `owes_report`.
     Committed,
@@ -153,7 +155,7 @@ impl AgentUpdate {
             Self::RegistryOwn => agent_upsert_sql!(concat!(
                 registry_set!(),
                 ", status = CASE WHEN excluded.incarnation > agents.incarnation \
-                   THEN ?37 ELSE agents.status END, \
+                   THEN ?38 ELSE agents.status END, \
                  owes_report = CASE WHEN excluded.incarnation > agents.incarnation \
                    THEN 1 ELSE agents.owes_report END, \
                  parent_incarnation = MAX(agents.parent_incarnation, excluded.parent_incarnation)"
@@ -163,7 +165,7 @@ impl AgentUpdate {
                 ", parent_incarnation = excluded.parent_incarnation, \
                  status = excluded.status, descendants = excluded.descendants, \
                  experimental = excluded.experimental, unseen_turn = excluded.unseen_turn, \
-                 unseen_failed = excluded.unseen_failed"
+                 unseen_failed = excluded.unseen_failed, review = excluded.review"
             )),
             Self::Committed => agent_upsert_sql!(
                 "exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
@@ -202,11 +204,12 @@ impl AgentUpdate {
     }
 }
 
-/// An agents row with its status, snapshot, native and experimental
-/// columns still encoded.
+/// An agents row with its status, snapshot, native, experimental and
+/// review columns still encoded.
 type RawAgent = (
     AgentRow,
     Vec<u8>,
+    Option<Vec<u8>>,
     Option<Vec<u8>>,
     Option<Vec<u8>>,
     Option<Vec<u8>>,
@@ -283,6 +286,7 @@ fn agent_row(row: &Row<'_>) -> rusqlite::Result<RawAgent> {
             name_given: row.get(26)?,
             native: None,
             experimental: Default::default(),
+            review: None,
             parent_incarnation: row.get(29)?,
             started_by: started_by_id
                 .map(|agent| AgentKey::new(started_by_host.unwrap_or_default(), agent)),
@@ -293,12 +297,13 @@ fn agent_row(row: &Row<'_>) -> rusqlite::Result<RawAgent> {
         row.get(13)?,
         row.get(27)?,
         row.get(28)?,
+        row.get(36)?,
     ))
 }
 
 /// Decodes the message columns `agent_row` leaves as bytes.
 fn finish_agent(
-    (mut row, status, snapshot, native, experimental): RawAgent,
+    (mut row, status, snapshot, native, experimental, review): RawAgent,
 ) -> Result<AgentRow, StoreError> {
     let corrupt = |error: prost::DecodeError| StoreError::Corrupt(error.to_string());
     row.status = wire::AgentStatus::decode(status.as_slice()).map_err(corrupt)?;
@@ -311,6 +316,10 @@ fn finish_agent(
         .transpose()
         .map_err(corrupt)?;
     row.experimental = decode_experimental(experimental.as_deref()).map_err(corrupt)?;
+    row.review = review
+        .map(|bytes| wire::AgentReview::decode(bytes.as_slice()))
+        .transpose()
+        .map_err(corrupt)?;
     Ok(row)
 }
 
@@ -440,9 +449,6 @@ pub(crate) struct Rows<'a> {
     /// The `suspension/1` experiment's table is there: a row removed takes
     /// its run with it.
     pub(crate) suspension_1: bool,
-    /// The `reviews/1` experiment's tables are there: a row removed takes
-    /// its review with it.
-    pub(crate) reviews_1: bool,
 }
 
 impl Rows<'_> {
@@ -610,6 +616,25 @@ impl Rows<'_> {
         Ok(changed > 0)
     }
 
+    /// Targeted single-column update of `review`; false when absent.
+    pub(crate) fn set_review(
+        &self,
+        agent: &AgentKey,
+        review: Option<&wire::AgentReview>,
+    ) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE agents SET review = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![
+                agent.host,
+                agent.agent,
+                review.map(|review| review.encode_to_vec())
+            ])?;
+        Ok(changed > 0)
+    }
+
     /// Targeted read-modify-write of ONLY the `status` column; false when absent.
     pub(crate) fn update_status(
         &self,
@@ -705,6 +730,7 @@ impl Rows<'_> {
                     row.started_by.as_ref().map(|agent| &agent.agent),
                     signed(row.unseen_turn),
                     row.unseen_failed,
+                    row.review.as_ref().map(|review| review.encode_to_vec()),
                 ]
                 .iter()
                 .copied()
@@ -781,7 +807,7 @@ impl Rows<'_> {
         if self.suspension_1 && self.is_own(agent) {
             self.put_run_start(&agent.agent, None)?;
         }
-        if self.reviews_1 && self.is_own(agent) {
+        if self.is_own(agent) {
             crate::reviews::remove_agent(self, &agent.agent)?;
         }
         self.remove_notifications(&agent.agent)

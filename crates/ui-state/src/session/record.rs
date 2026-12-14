@@ -285,12 +285,20 @@ fn attachment(held: Attachment, hashes: &mut Hashes) -> Attachment {
                 ..Default::default()
             }),
         }),
-        // What an attachment draws as can come from an experiment's entry
-        // (a sent review is text with an entry beside it), so the entries
-        // are kept for the record to draw alike. An attachment's entry
-        // names ids and commits, never what anybody wrote, so the record
-        // still holds no text, name or path.
-        experimental: held.experimental,
+        // A sent review draws as one by this, so it is kept without the
+        // paths its comments are on, as no experiment's entry is.
+        review: held.review.map(|review| wire::SentReview {
+            comments: review
+                .comments
+                .into_iter()
+                .map(|comment| wire::SentReviewComment {
+                    anchor: None,
+                    ..comment
+                })
+                .collect(),
+            ..review
+        }),
+        experimental: Default::default(),
     }
 }
 
@@ -480,6 +488,8 @@ fn agent(agent: Agent) -> Agent {
         status: agent.status.map(|held| Box::new(status(*held))),
         // An experiment's entry may name folders; none is kept.
         experimental: Default::default(),
+        // Ids and counts alone.
+        review: agent.review,
         parent_incarnation: agent.parent_incarnation,
         started_by: agent.started_by,
         unseen_turn: agent.unseen_turn,
@@ -534,20 +544,20 @@ fn blob(held: ClientBlob, hashes: &mut Hashes) -> ClientBlob {
 
 #[cfg(test)]
 mod tests {
-    use wire::experimental::{SENT_REVIEW, SentReview};
+    use wire::SentReview;
 
     use super::*;
 
-    /// A sent review is text with an entry beside it: the record empties
-    /// the text and keeps the entry, so it still draws as a review.
+    /// A sent review is text with what it sends beside it: the record
+    /// empties the text and keeps the rest, so it still draws as a review.
     #[test]
-    fn a_recorded_attachment_keeps_its_experimental_map() {
+    fn a_recorded_sent_review_is_still_one() {
         let sent = SentReview {
             review_id: b"review".to_vec(),
             round: 1,
             snapshot: "4f2a".into(),
             base_commit: "9c1e".into(),
-            comments: vec![wire::experimental::ReviewSentComment {
+            comments: vec![wire::SentReviewComment {
                 id: b"first".to_vec(),
                 revision: 1,
                 anchor: None,
@@ -560,7 +570,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        SENT_REVIEW.put(&mut held.experimental, &sent);
+        held.review = Some(sent.clone());
         let item = Item {
             key: "said".into(),
             text: "Have a look.".into(),
@@ -590,7 +600,6 @@ mod tests {
             Some(attachment::Of::Text(Default::default())),
             "its text is emptied"
         );
-        assert_eq!(attachment.experimental, held.experimental);
-        assert_eq!(SENT_REVIEW.get(&attachment.experimental), Some(sent));
+        assert_eq!(attachment.review, Some(sent));
     }
 }

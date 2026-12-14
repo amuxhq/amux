@@ -1586,7 +1586,14 @@ async fn home_offers_a_trial_only_to_an_account_that_never_had_pro() {
     })
     .await
     .unwrap();
-    assert_eq!(trial(&net).await, 0, "its Pro ended: no second trial");
+    // The desk reads what trial is left after its credential, in the
+    // background, so its new tier can show a moment before this does.
+    until("the trial to be gone for good, its Pro ended", || async {
+        let days = trial(&net).await;
+        (days == 0).then_some(()).ok_or(format!("{days} days"))
+    })
+    .await
+    .unwrap();
     net.shutdown().await.unwrap();
 }
 

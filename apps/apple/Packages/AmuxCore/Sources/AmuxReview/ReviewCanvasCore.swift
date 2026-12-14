@@ -39,57 +39,29 @@ public enum ReviewColorBlend {
 
 // MARK: - Zero-Allocation Monospace Glyph Table
 
-/// Precomputed monospace glyphs (`'0'...'9'`, `'+'`, `'−'`, `'⋯'`) and baseline
-/// offsets for a given `CTFont` so line numbers and gutter marks render with
-/// zero heap allocations on both macOS and iOS.
-@MainActor
+/// The digits of a monospaced face, looked up once, so a page of line
+/// numbers draws with no allocation for each.
 public final class ReviewGlyphTable {
-    public let monoCTFont: CTFont
-    public let monoAdvance: CGFloat
-    public let codeBaselineOffset: CGFloat
-    public let hunkBaselineOffset: CGFloat
-    public let digitGlyphs: [CGGlyph]
-    public let plusGlyph: CGGlyph
-    public let minusGlyph: CGGlyph
-    public let ellipsisGlyph: CGGlyph
+    public let font: CTFont
+    private let advance: CGFloat
+    private let digits: [CGGlyph]
 
-    public init(monoFont: CTFont, codeHeight: CGFloat, hunkHeight: CGFloat) {
-        self.monoCTFont = monoFont
-        let asc = CTFontGetAscent(monoFont)
-        let desc = CTFontGetDescent(monoFont)
-        self.codeBaselineOffset = Self.baseline(in: codeHeight, ascent: asc, descent: desc)
-        self.hunkBaselineOffset = Self.baseline(in: hunkHeight, ascent: asc, descent: desc)
-
+    /// `font` is the face the numbers are drawn in.
+    public init(font: CTFont) {
+        self.font = font
         var digits = [CGGlyph](repeating: 0, count: 10)
-        var chars: [UniChar] = (0..<10).map { UniChar(0x30 + $0) }
-        CTFontGetGlyphsForCharacters(monoFont, &chars, &digits, 10)
-        self.digitGlyphs = digits
-
-        var adv = CGSize.zero
+        var characters: [UniChar] = (0..<10).map { UniChar(0x30 + $0) }
+        CTFontGetGlyphsForCharacters(font, &characters, &digits, 10)
+        self.digits = digits
+        var size = CGSize.zero
         var zero = digits[0]
-        CTFontGetAdvancesForGlyphs(monoFont, .horizontal, &zero, &adv, 1)
-        self.monoAdvance = adv.width > 0 ? adv.width : 7.0
+        CTFontGetAdvancesForGlyphs(font, .horizontal, &zero, &size, 1)
+        advance = size.width > 0 ? size.width : 7
+    }
 
-        var ch: UniChar = 0x2B // '+'
-        var g: CGGlyph = 0
-        CTFontGetGlyphsForCharacters(monoFont, &ch, &g, 1)
-        self.plusGlyph = g
-
-        ch = 0x2212 // '−'
-        g = 0
-        if !CTFontGetGlyphsForCharacters(monoFont, &ch, &g, 1) || g == 0 {
-            ch = 0x2D // ASCII '-' fallback
-            CTFontGetGlyphsForCharacters(monoFont, &ch, &g, 1)
-        }
-        self.minusGlyph = g
-
-        ch = 0x22EF // '⋯'
-        g = 0
-        if !CTFontGetGlyphsForCharacters(monoFont, &ch, &g, 1) || g == 0 {
-            ch = 0x2026 // '…' fallback
-            CTFontGetGlyphsForCharacters(monoFont, &ch, &g, 1)
-        }
-        self.ellipsisGlyph = g
+    /// Where text set in `font` stands in a row `height` tall.
+    public static func baseline(in height: CGFloat, font: CTFont) -> CGFloat {
+        baseline(in: height, ascent: CTFontGetAscent(font), descent: CTFontGetDescent(font))
     }
 
     public static func baseline(in height: CGFloat, ascent: CGFloat, descent: CGFloat) -> CGFloat {
@@ -107,11 +79,11 @@ public final class ReviewGlyphTable {
         withUnsafeMutablePointer(to: &glyphs) { ptr in
             ptr.withMemoryRebound(to: CGGlyph.self, capacity: 8) { buf in
                 if v == 0 {
-                    buf[0] = digitGlyphs[0]
+                    buf[0] = digits[0]
                     count = 1
                 } else {
                     while v > 0 && count < 8 {
-                        buf[count] = digitGlyphs[Int(v % 10)]
+                        buf[count] = digits[Int(v % 10)]
                         v /= 10
                         count += 1
                     }
@@ -126,7 +98,7 @@ public final class ReviewGlyphTable {
                     }
                 }
 
-                let adv = monoAdvance
+                let adv = advance
                 let startX = rightEdge - CGFloat(count) * adv
                 var positions: (CGPoint, CGPoint, CGPoint, CGPoint, CGPoint, CGPoint, CGPoint, CGPoint) = (
                     .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero
@@ -139,26 +111,11 @@ public final class ReviewGlyphTable {
                         }
                         ctx.setFillColor(color)
                         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                        CTFontDrawGlyphs(monoCTFont, buf, pBuf, count, ctx)
+                        CTFontDrawGlyphs(font, buf, pBuf, count, ctx)
                     }
                 }
             }
         }
-    }
-
-    public func drawGlyph(_ glyph: CGGlyph, x: CGFloat, baselineY: CGFloat, color: CGColor, in ctx: CGContext) {
-        var g = glyph
-        // The position goes through the text matrix, which turns it over.
-        var pt = CGPoint(x: x, y: -baselineY)
-        ctx.setFillColor(color)
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        CTFontDrawGlyphs(monoCTFont, &g, &pt, 1, ctx)
-    }
-
-    public func drawCenteredGlyph(
-        _ glyph: CGGlyph, centerX: CGFloat, baselineY: CGFloat, color: CGColor, in ctx: CGContext
-    ) {
-        drawGlyph(glyph, x: centerX - monoAdvance * 0.5, baselineY: baselineY, color: color, in: ctx)
     }
 }
 
@@ -174,76 +131,77 @@ public struct ReviewChangedSpan: Sendable {
     }
 }
 
-public struct ReviewCachedCodeLine {
-    public let ctLine: CTLine
-    public let lineWidth: CGFloat
-    public let indentCols: Int
-    public let changedSpans: [ReviewChangedSpan]
+/// One row of a line of code, ready to draw: where it starts, in columns,
+/// its glyphs, and where on it the changed words are.
+public struct ReviewCodeRow {
+    public let start: Int
+    public let line: CTLine
+    public let changed: [ReviewChangedSpan]
 }
 
-/// Bounded CoreText `CTLine` cache for syntax-highlighted code lines and hunk
-/// headers, shared by macOS and iOS. Uses pure CoreText attributes (`CTFont` +
-/// `CGColor`) so it requires neither AppKit nor UIKit.
+/// Bounded cache of the laid out code of the lines on screen, shared by
+/// macOS and iOS. It holds CoreText attributes alone, so it needs neither
+/// AppKit nor UIKit.
 @MainActor
 public final class ReviewLineCache {
     private struct Key: Hashable {
         let key: String
         let sectionRevision: UInt64
+        let dropping: Int
+    }
+
+    /// How code is set: what it was laid out for is dropped when any of it
+    /// changes.
+    public struct Style: Equatable {
+        public let font: CTFont
+        public let page: CodeWrap.Page
+        public let dark: Bool
+        public let text: CGColor
+        public let syntax: [TokenKind: CGColor]
+
+        public init(font: CTFont, page: CodeWrap.Page, dark: Bool, text: CGColor, syntax: [TokenKind: CGColor]) {
+            self.font = font
+            self.page = page
+            self.dark = dark
+            self.text = text
+            self.syntax = syntax
+        }
+
+        public static func == (a: Style, b: Style) -> Bool {
+            a.dark == b.dark && a.page == b.page && CFEqual(a.font, b.font)
+        }
     }
 
     private static let fontKey = NSAttributedString.Key(rawValue: kCTFontAttributeName as String)
     private static let colorKey = NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String)
+    private static let paragraphKey = NSAttributedString.Key(rawValue: kCTParagraphStyleAttributeName as String)
     private static let capacity = 1024
-    private static let hunkCapacity = 256
 
-    private var entries: [Key: ReviewCachedCodeLine] = [:]
+    private var entries: [Key: [ReviewCodeRow]] = [:]
     private var order: [Key] = []
-    private var hunks: [Key: (CTLine, CGFloat)] = [:]
-    private var styleKey: String = ""
+    private var style: Style?
 
     public init() {}
 
     public func clear() {
         entries.removeAll(keepingCapacity: true)
         order.removeAll(keepingCapacity: true)
-        hunks.removeAll(keepingCapacity: true)
     }
 
-    public func syncStyle(_ key: String) {
-        guard styleKey != key else { return }
-        styleKey = key
+    public func set(_ style: Style) {
+        guard self.style != style else { return }
+        self.style = style
         clear()
     }
 
-    public func hunkLine(
-        for key: String, sectionRevision: UInt64, hunk: ReviewHunkHead,
-        emptyText: String? = nil, font: CTFont, color: CGColor
-    ) -> (CTLine, CGFloat) {
-        let ck = Key(key: key, sectionRevision: sectionRevision)
-        if let hit = hunks[ck] { return hit }
-        let text = hunk.scope.isEmpty
-            ? (emptyText ?? ChatWords.reviewLines(start: hunk.newStart, end: hunk.newStart))
-            : hunk.scope.joined(separator: " \u{203A} ")
-        let ct = CTLineCreateWithAttributedString(
-            NSAttributedString(string: text, attributes: [Self.fontKey: font, Self.colorKey: color]))
-        let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-        if hunks.count >= Self.hunkCapacity {
-            hunks.removeAll(keepingCapacity: true)
-        }
-        hunks[ck] = (ct, w)
-        return (ct, w)
-    }
-
-    public func codeLine(
-        for key: String, sectionRevision: UInt64, code: ReviewCodeLine,
-        font: CTFont, defaultColor: CGColor, syntaxColors: [TokenKind: CGColor],
-        stripLeadingIndent: Bool = false
-    ) -> ReviewCachedCodeLine {
-        let ck = Key(key: key, sectionRevision: sectionRevision)
+    /// The rows `code` is drawn on, `dropping` columns of its indentation.
+    public func rows(
+        for key: String, sectionRevision: UInt64, code: ReviewCodeLine, dropping: Int = 0
+    ) -> [ReviewCodeRow] {
+        guard let style else { return [] }
+        let ck = Key(key: key, sectionRevision: sectionRevision, dropping: dropping)
         if let hit = entries[ck] { return hit }
-        let built = Self.build(
-            code, font: font, defaultColor: defaultColor, syntaxColors: syntaxColors,
-            stripLeadingIndent: stripLeadingIndent)
+        let built = Self.build(code, style: style, dropping: dropping)
         if entries.count >= Self.capacity, !order.isEmpty {
             let drop = Self.capacity / 4
             for old in order.prefix(drop) { entries.removeValue(forKey: old) }
@@ -254,45 +212,16 @@ public final class ReviewLineCache {
         return built
     }
 
-    private static func build(
-        _ line: ReviewCodeLine, font: CTFont, defaultColor: CGColor,
-        syntaxColors: [TokenKind: CGColor], stripLeadingIndent: Bool
-    ) -> ReviewCachedCodeLine {
-        let raw = line.text
-        var indentBytes = 0
-        var indentCols = 0
-        var idx = raw.utf8.startIndex
-        while idx < raw.utf8.endIndex {
-            let byte = raw.utf8[idx]
-            if byte == 0x20 { // ' '
-                indentBytes += 1
-                indentCols += 1
-                raw.utf8.formIndex(after: &idx)
-            } else if byte == 0x09 { // '\t'
-                indentBytes += 1
-                indentCols += 4
-                raw.utf8.formIndex(after: &idx)
-            } else {
-                break
-            }
-        }
+    private static func build(_ line: ReviewCodeLine, style: Style, dropping: Int) -> [ReviewCodeRow] {
+        let wrap = CodeWrap(line.text, on: style.page, dropping: dropping)
+        let skipBytes = CodeWrap.leading(line.text).bytes
+        let text = String(Substring(line.text.utf8.dropFirst(skipBytes)))
+        guard !text.isEmpty else { return [] }
+        var attributes: [NSAttributedString.Key: Any] = [fontKey: style.font, colorKey: style.text]
+        if text.utf8.contains(0x09) { attributes[paragraphKey] = tabs(every: style.font) }
 
-        let skipBytes = stripLeadingIndent ? indentBytes : 0
-        let text: String
-        if stripLeadingIndent {
-            text = String(raw[idx...])
-        } else {
-            text = raw.isEmpty ? " " : raw
-        }
-        let baseAttrs: [NSAttributedString.Key: Any] = [Self.fontKey: font, Self.colorKey: defaultColor]
-
-        if line.runs.isEmpty || text.isEmpty {
-            let ct = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: baseAttrs))
-            let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-            return ReviewCachedCodeLine(ctLine: ct, lineWidth: w, indentCols: indentCols, changedSpans: [])
-        }
-
-        let attr = NSMutableAttributedString(string: text, attributes: baseAttrs)
+        let attr = NSMutableAttributedString(string: text, attributes: attributes)
+        let syntaxColors = style.syntax
         var changedRanges: [(Int, Int)] = []
 
         if text.utf8.count == text.utf16.count {
@@ -356,20 +285,43 @@ public final class ReviewLineCache {
             }
         }
 
-        let ct = CTLineCreateWithAttributedString(attr)
-        let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-        var spans: [ReviewChangedSpan] = []
-        if !changedRanges.isEmpty {
-            spans.reserveCapacity(changedRanges.count)
-            for (s, e) in changedRanges {
-                let x0 = CTLineGetOffsetForStringIndex(ct, s, nil)
-                let x1 = CTLineGetOffsetForStringIndex(ct, e, nil)
-                if x1 > x0 {
-                    spans.append(ReviewChangedSpan(x: x0, width: x1 - x0))
-                }
+        return wrap.rows.indices.map { index in
+            let row = wrap.rows[index]
+            let piece = wrap.rows.count == 1
+                ? attr : attr.attributedSubstring(from: NSRange(location: row.lowerBound, length: row.count))
+            let ct = CTLineCreateWithAttributedString(piece)
+            let spans = changedRanges.compactMap { start, end -> ReviewChangedSpan? in
+                let from = max(start, row.lowerBound), to = min(end, row.upperBound)
+                guard to > from else { return nil }
+                let x0 = CTLineGetOffsetForStringIndex(ct, from - row.lowerBound, nil)
+                let x1 = CTLineGetOffsetForStringIndex(ct, to - row.lowerBound, nil)
+                return x1 > x0 ? ReviewChangedSpan(x: x0, width: x1 - x0) : nil
+            }
+            return ReviewCodeRow(start: wrap.start(ofRow: index), line: ct, changed: spans)
+        }
+    }
+
+    /// A tab inside a line goes to the next four columns, as the wrapping
+    /// counts it.
+    private static func tabs(every font: CTFont) -> CTParagraphStyle {
+        var zero: UniChar = 0x30
+        var glyph: CGGlyph = 0
+        CTFontGetGlyphsForCharacters(font, &zero, &glyph, 1)
+        var size = CGSize.zero
+        CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &size, 1)
+        var interval = size.width * CGFloat(CodeWrap.tab)
+        var stops = [] as CFArray
+        return withUnsafeBytes(of: &interval) { interval in
+            withUnsafeBytes(of: &stops) { stops in
+                let settings = [
+                    CTParagraphStyleSetting(
+                        spec: .tabStops, valueSize: MemoryLayout<CFArray>.size, value: stops.baseAddress!),
+                    CTParagraphStyleSetting(
+                        spec: .defaultTabInterval, valueSize: MemoryLayout<CGFloat>.size, value: interval.baseAddress!),
+                ]
+                return CTParagraphStyleCreate(settings, settings.count)
             }
         }
-        return ReviewCachedCodeLine(ctLine: ct, lineWidth: w, indentCols: indentCols, changedSpans: spans)
     }
 }
 
@@ -483,9 +435,14 @@ public struct ReviewSectionIndex {
         public var rows: [ReviewRow]
         public var localTops: [CGFloat]
         public var localHeights: [CGFloat]
+        /// The columns of indentation left out of each row's code; empty
+        /// when none is.
+        public var dropped: [Int]
         public var writerAfterLocal: Int?
         public var writerTop: CGFloat
         public var writerHeight: CGFloat
+
+        public func dropping(_ local: Int) -> Int { dropped.isEmpty ? 0 : dropped[local] }
 
         public var bottom: CGFloat { top + height }
         public var headHeight: CGFloat { localHeights.first ?? 34 }
@@ -493,6 +450,11 @@ public struct ReviewSectionIndex {
         public var fileHead: ReviewFileHead? {
             if case .file(let head) = rows.first?.of { return head }
             return nil
+        }
+        /// Its lines are still on their way.
+        public var isLoading: Bool {
+            guard rows.count > 1, case .loading = rows[1].of else { return false }
+            return true
         }
     }
 
@@ -526,9 +488,20 @@ public struct ReviewSectionIndex {
     public private(set) var totalHeight: CGFloat = 0
     private var measuredHeights: [String: CGFloat] = [:]
 
-    public init(defaultWriterHeight: CGFloat = 112, bottomPadding: CGFloat = 12) {
+    /// Leaves out of the code the indentation that all the lines between
+    /// two breaks share, for a page too narrow to spend it.
+    private let dropsSharedIndent: Bool
+
+    /// A row's height: its measured one where it has one, and the columns
+    /// of its indentation left out.
+    public typealias RowHeight = (_ row: ReviewRow, _ measured: CGFloat?, _ dropping: Int) -> CGFloat
+
+    public init(
+        defaultWriterHeight: CGFloat = 112, bottomPadding: CGFloat = 12, dropsSharedIndent: Bool = false
+    ) {
         self.writerHeight = defaultWriterHeight
         self.bottomPadding = bottomPadding
+        self.dropsSharedIndent = dropsSharedIndent
     }
 
     public func measuredHeight(forKey key: String) -> CGFloat? {
@@ -555,7 +528,7 @@ public struct ReviewSectionIndex {
         showAbove: Bool = false,
         writerAfterGlobal: Int? = nil,
         forceRebuildAll: Bool = false,
-        heightForRow: (ReviewRow, CGFloat?) -> CGFloat
+        heightForRow: RowHeight
     ) -> Bool {
         self.showAbove = showAbove
         self.writerAfterGlobal = writerAfterGlobal
@@ -628,7 +601,7 @@ public struct ReviewSectionIndex {
         return anyChanged
     }
 
-    public mutating func rebuildAll(heightForRow: (ReviewRow, CGFloat?) -> CGFloat) {
+    public mutating func rebuildAll(heightForRow: RowHeight) {
         var y: CGFloat = showAbove ? aboveHeight : 0
         for i in sections.indices {
             let old = sections[i]
@@ -664,7 +637,7 @@ public struct ReviewSectionIndex {
         forKey key: String,
         inSection sectionIndex: Int,
         minimum: CGFloat = 20,
-        heightForRow: (ReviewRow, CGFloat?) -> CGFloat
+        heightForRow: RowHeight
     ) -> ReviewHeightUpdate {
         let clamped = max(minimum, ceil(height))
         if let existing = measuredHeights[key], abs(existing - clamped) < 0.5 {
@@ -690,7 +663,7 @@ public struct ReviewSectionIndex {
     /// Records the measured height of the inline writer (Mac).
     @discardableResult
     public mutating func setWriterHeight(
-        _ height: CGFloat, heightForRow: (ReviewRow, CGFloat?) -> CGFloat
+        _ height: CGFloat, heightForRow: RowHeight
     ) -> Bool {
         let clamped = max(44, ceil(height))
         guard abs(writerHeight - clamped) >= 0.5 else { return false }
@@ -721,6 +694,14 @@ public struct ReviewSectionIndex {
             fileHeadKey: headKey,
             deltaY: viewportMinY - rowTop,
             oldTop: rowTop)
+    }
+
+    /// An anchor on one row, for a change to the page that must not move it:
+    /// lines opened above it grow the page upwards.
+    public func captureAnchor(ofKey key: String, atViewportMinY viewportMinY: CGFloat) -> ReviewScrollAnchor? {
+        rowTop(forKey: key).map {
+            ReviewScrollAnchor(rowKey: key, fileHeadKey: nil, deltaY: viewportMinY - $0, oldTop: $0)
+        }
     }
 
     /// Resolves a previously captured [`ReviewScrollAnchor`] against the updated
@@ -836,6 +817,68 @@ public struct ReviewSectionIndex {
             }
         }
         return sections[min(lo, sections.count - 1)].path
+    }
+
+    /// The line being read: the first line of code at or under `y`, in the
+    /// file that is at `y`.
+    public func lineRead(atY y: CGFloat) -> (file: ReviewFileHead, line: ReviewCodeLine)? {
+        guard let index = sectionIndex(containing: max(0, y)) else { return nil }
+        let section = sections[index]
+        guard let file = section.fileHead else { return nil }
+        for row in section.rows[firstRowIndex(in: section, endingAfter: y - section.top)...] {
+            if case .line(let line) = row.of { return (file, line) }
+        }
+        return nil
+    }
+
+    /// The line of the file as it now is to open all of it at, coming from
+    /// `y`: the line being read, or after lines the change removed the next
+    /// one still there. Nil where `y` is in another file.
+    public func lineLeft(atY y: CGFloat, in path: String) -> UInt32? {
+        guard let index = sectionIndex(containing: max(0, y)), sections[index].path == path else { return nil }
+        let section = sections[index]
+        for row in section.rows[firstRowIndex(in: section, endingAfter: y - section.top)...] {
+            if case .line(let line) = row.of, let number = line.newLine { return number }
+        }
+        return nil
+    }
+
+    /// The first changed line of the run of them after `y`, or of the last
+    /// one before it.
+    public func change(after y: CGFloat, forward: Bool) -> (key: String, top: CGFloat)? {
+        guard let from = firstSectionIndex(endingAfter: y) ?? (forward ? nil : sections.indices.last) else { return nil }
+        for index in forward ? Array(from..<sections.count) : Array((0...from).reversed()) {
+            let section = sections[index]
+            var found: (key: String, top: CGFloat)?
+            var inside = false
+            for (local, row) in section.rows.enumerated() {
+                guard case .line(let line) = row.of, line.kind != .context else {
+                    if case .comment = row.of { continue }
+                    inside = false
+                    continue
+                }
+                defer { inside = true }
+                guard !inside else { continue }
+                let top = section.top + section.localTops[local]
+                if forward, top > y + 1 { return (row.key, top) }
+                if !forward, top < y - 1 { found = (row.key, top) }
+            }
+            if let found { return found }
+        }
+        return nil
+    }
+
+    /// The most digits a line's number has.
+    public var numberDigits: Int {
+        var most: UInt32 = 0
+        for section in sections {
+            for row in section.rows.reversed() {
+                guard case .line(let line) = row.of else { continue }
+                most = max(most, line.newLine ?? 0, line.oldLine ?? 0)
+                break
+            }
+        }
+        return String(most).count
     }
 
     public func sectionTop(forKey fileKey: String) -> CGFloat? {
@@ -996,7 +1039,7 @@ public struct ReviewSectionIndex {
         _ snap: ReviewSectionInput,
         top: CGFloat,
         writerAfterLocal: Int?,
-        heightForRow: (ReviewRow, CGFloat?) -> CGFloat
+        heightForRow: RowHeight
     ) -> Section {
         var localTops: [CGFloat] = []
         var localHeights: [CGFloat] = []
@@ -1004,9 +1047,10 @@ public struct ReviewSectionIndex {
         localHeights.reserveCapacity(snap.rows.count)
         var y: CGFloat = 0
         var writerTop: CGFloat = 0
+        let dropped = dropsSharedIndent ? Self.sharedIndents(snap.rows) : []
         for i in snap.rows.indices {
             let row = snap.rows[i]
-            let h = heightForRow(row, measuredHeights[row.key])
+            let h = heightForRow(row, measuredHeights[row.key], dropped.isEmpty ? 0 : dropped[i])
             localTops.append(y)
             localHeights.append(h)
             y += h
@@ -1024,13 +1068,42 @@ public struct ReviewSectionIndex {
             rows: snap.rows,
             localTops: localTops,
             localHeights: localHeights,
+            dropped: dropped,
             writerAfterLocal: writerAfterLocal,
             writerTop: writerTop,
             writerHeight: writerAfterLocal != nil ? writerHeight : 0)
     }
 
+    /// For each row, the indentation every line it is shown with shares: the
+    /// lines from one break to the next. Empty when no run shares any.
+    static func sharedIndents(_ rows: [ReviewRow]) -> [Int] {
+        var dropped = [Int](repeating: 0, count: rows.count)
+        var any = false
+        var start = 0
+        var least = Int.max
+        func close(_ end: Int) {
+            if least > 0, least < .max {
+                any = true
+                for i in start..<end { dropped[i] = least }
+            }
+            start = end
+            least = .max
+        }
+        for (i, row) in rows.enumerated() {
+            switch row.of {
+            case .line(let line):
+                let (columns, bytes) = CodeWrap.leading(line.text)
+                if bytes < line.text.utf8.count { least = min(least, columns) }
+            case .break: close(i)
+            default: break
+            }
+        }
+        close(rows.count)
+        return any ? dropped : []
+    }
+
     private mutating func reflowSection(
-        _ sectionIndex: Int, heightForRow: (ReviewRow, CGFloat?) -> CGFloat
+        _ sectionIndex: Int, heightForRow: RowHeight
     ) {
         let old = sections[sectionIndex]
         let snap = ReviewSectionInput(

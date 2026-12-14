@@ -27,15 +27,17 @@ chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.overview |  | background | 44,668,346,162
-chat.overview.branch | On desk | work | 44,677,346,60
+chat.overview |  | background | 44,624,346,206
+chat.overview.branch | On desk | work | 44,633,346,60
+chat.overview.files | Files |  | 44,693,346,44
 chat.overview.job.0 | scripts/nightly |  | 44,778,346,44
 chat.overview.job.0.age.volatile | <volatile>
 chat.overview.job.0.stop | Stop scripts/nightly? |  | 334,784,38,32
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | tour
- | work, On desk |  | 44,677,346,60
+ | work, On desk |  | 44,633,346,60
+ | Files |  | 44,693,346,44
  | Background, 1 |  | 62,745,310,32
  | Worked for <t> | folded | 16,-39,370,44
  | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,20,370,47

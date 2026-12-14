@@ -257,6 +257,20 @@ class Profile internal constructor(
         }
     }
 
+    /** Looks through the files of an agent, or of a device. */
+    @Throws(RuntimeFailure::class)
+    suspend fun openFiles(of: FilesOf): Files = try {
+        loop.runOnCore(dispose = Files::close) {
+            val live = lock.withLock { if (open) handle else null }
+                ?: throw RuntimeFailure(Bridge.STOPPED_REASON)
+            Files(handle = live.openFiles(hostId = of.host, agent = of.agent), loop = loop)
+        }
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        throw RuntimeFailure(t.failureDescription)
+    }
+
     // --- Internal act helpers ----------------------------------------------
 
     private suspend fun ticketed(start: (AmuxProfile) -> ULong): ActResult = try {

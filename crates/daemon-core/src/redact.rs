@@ -675,12 +675,12 @@ mod tests {
                         end: 4,
                     },
                     text: format!("rename the {word} key"),
-                    snippet: vec![wire::experimental::ReviewLine {
+                    snippet: vec![wire::ReviewLine {
                         text: format!("let key = \"{word}\";"),
                         new_line: 3,
                         ..Default::default()
                     }],
-                    scope: vec![wire::experimental::ReviewDefinition {
+                    scope: vec![wire::ReviewDefinition {
                         label: format!("fn {word}"),
                         ..Default::default()
                     }],
@@ -698,8 +698,7 @@ mod tests {
         assert_eq!(redacted, write("REMOVED"), "every id and number is kept");
         let names = redactor.names.borrow();
         assert!(
-            names.contains("amux.experimental.ReviewLine")
-                && names.contains("amux.experimental.ReviewDefinition"),
+            names.contains("amux.v1.ReviewLine") && names.contains("amux.v1.ReviewDefinition"),
             "the snippet and the scope went through as their messages: {names:?}"
         );
         let fields = redactor.fields.borrow();

@@ -57,6 +57,9 @@ import sh.amux.core.runtime.Bridge
 import sh.amux.core.runtime.HostId
 import sh.amux.words.online
 import sh.amux.core.runtime.ChatModel
+import sh.amux.core.runtime.FileRead
+import sh.amux.core.runtime.FilesOf
+import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.failureDescription
 import sh.amux.features.BrowserAction
@@ -96,6 +99,7 @@ internal fun BrowserRoute(
     val session = remember(agent, opening) {
         PreviewSession(
             context = context,
+            agent = agent,
             opening = opening,
             target = stores.previewTarget(agent),
             device = row?.hostName.orEmpty(),
@@ -173,6 +177,7 @@ private const val PAGE_READ_MS: Long = 60_000
 @SuppressLint("SetJavaScriptEnabled")
 internal class PreviewSession(
     private val context: Context,
+    private val agent: AgentKey,
     private val opening: BrowserOpening,
     private val target: PreviewTarget?,
     private val device: String,
@@ -272,7 +277,7 @@ internal class PreviewSession(
         forgetGoneWorkspaces()
         when (opening) {
             is BrowserOpening.Address -> go(opening.url)
-            is BrowserOpening.Page -> go(Bridge.pageUrl(PAGE_BASE, pagePath(opening.link, folder, model)))
+            is BrowserOpening.Page -> go(Bridge.pageUrl(PAGE_BASE, pagePath(opening.link, folder)))
         }
     }
 
@@ -281,10 +286,19 @@ internal class PreviewSession(
      * the agent's folder, or, where that leaves it relative (a path from
      * the home), the path the device says it is at.
      */
-    private suspend fun pagePath(link: FileLink, folder: String, model: ChatModel): String {
+    private suspend fun pagePath(link: FileLink, folder: String): String {
         val joined = Bridge.filePath(folder, link.path)
         if (joined.startsWith("/") || WINDOWS_ROOT.containsMatchIn(joined)) return joined
-        return model.readFile(link).getOrNull()?.path ?: joined
+        val files = try {
+            stores.acquireFiles(FilesOf(agent))
+        } catch (_: RuntimeFailure) {
+            return joined
+        }
+        return try {
+            (files.model.read(link) as? FileRead.Page)?.page?.path ?: joined
+        } finally {
+            files.release()
+        }
     }
 
     /**

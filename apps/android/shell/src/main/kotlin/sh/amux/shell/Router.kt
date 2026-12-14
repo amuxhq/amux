@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import sh.amux.core.runtime.PairingInvitation
+import sh.amux.uistate.AgentKey
 
 /** Optional observer notified when pushed routes leave their back stack. */
 interface RouteListener {
@@ -113,6 +114,22 @@ class Router(
         }
         listener?.onRouteLeft(removed)
         return true
+    }
+
+    /** Goes back to [route] where it is under the pages on the active stack, else pushes it. */
+    fun returnTo(route: Route) {
+        if (route !in _state.value.currentStack) return push(route)
+        while (_state.value.topRoute != route) pop()
+    }
+
+    /**
+     * Leaves [agent]'s chat, settled or deleted there, and every page of the agent's that the chat stands
+     * over. Nothing when the chat is no longer the page on top.
+     */
+    fun leave(agent: AgentKey) {
+        val top = _state.value.topRoute
+        if (top !is Route.Conversation || top.agent != agent) return
+        while (_state.value.topRoute?.ofAgent == agent) pop()
     }
 
     /**

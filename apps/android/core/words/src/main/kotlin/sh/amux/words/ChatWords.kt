@@ -45,10 +45,10 @@ import sh.amux.uiview.ReviewBanner
 import sh.amux.uiview.ReviewChip
 import sh.amux.uiview.ReviewCommentAt
 import sh.amux.uiview.ReviewCommentState
-import sh.amux.uiview.ReviewContextAsk
 import sh.amux.uiview.ReviewEmpty
 import sh.amux.uiview.ReviewFileFlag
-import sh.amux.uiview.ReviewGap
+import sh.amux.uiview.ReviewBreak
+import sh.amux.uiview.ReviewWholeOf
 import sh.amux.uiview.ReviewHeader
 import sh.amux.uiview.ReviewNoLines
 import sh.amux.appvalues.ReviewOutcome
@@ -869,14 +869,6 @@ object ChatWords {
     /** What an agent's changes are counted against: `"Since main"`, or `"Uncommitted"` with no base branch. */
     private fun against(base: String): String = if (base.isEmpty()) "Uncommitted" else "Since $base"
 
-    /** `"3 files · +12 −4 · 2 drafts · 1 sent"`: the view's counts and the review's comments. */
-    fun reviewCounts(header: ReviewHeader): String {
-        val parts = mutableListOf(files(header.files.toInt()), "+${header.added} \u2212${header.removed}")
-        if (header.drafts > 0u) parts += if (header.drafts == 1u) "1 draft" else "${header.drafts} drafts"
-        if (header.sent > 0u) parts += "${header.sent} sent"
-        return parts.joinToString(" · ")
-    }
-
     /** Said above the files. */
     fun reviewBanner(banner: ReviewBanner): String = when (banner) {
         ReviewBanner.ChangedSinceYouStarted ->
@@ -889,14 +881,12 @@ object ChatWords {
         }
         ReviewBanner.MergeUnderway ->
             "A merge or rebase was under way, so conflicted files hold their markers."
-        ReviewBanner.NotOffered ->
-            "This agent\u2019s computer doesn\u2019t offer reviews. Its reviews experiment is off, or its amux is older than reviews."
         ReviewBanner.NotARepository -> "This agent\u2019s folder isn\u2019t a git repository, so it has no review."
         ReviewBanner.RoundGone ->
-            "The round\u2019s snapshot is gone from the agent\u2019s computer. Its comments show with the code saved with them."
+            "The round\u2019s snapshot is gone from the agent\u2019s device. Its comments show with the code saved with them."
         is ReviewBanner.SnapshotFailed -> "Couldn\u2019t take a snapshot of the working tree: ${banner.message}"
         ReviewBanner.Unreachable ->
-            "This agent\u2019s computer can\u2019t be reached. What was loaded still reads, but comments can\u2019t be saved until it\u2019s back."
+            "This agent\u2019s device can\u2019t be reached. What was loaded still reads, but comments can\u2019t be saved until it\u2019s back."
     }
 
     /** What a banner offers to do about it, when anything. */
@@ -946,29 +936,49 @@ object ChatWords {
     fun reviewLines(start: Int, end: Int): String =
         if (start == end) "Line $start" else "Lines $start\u2013$end"
 
-    /** What a gap holds: `"12 hidden lines"`, or after the file's last hunk, `"The rest of the file"`. */
-    fun reviewGap(gap: ReviewGap): String {
-        val hidden = gap.hidden ?: return "The rest of the file"
-        return if (hidden == 1u) "1 hidden line" else "$hidden hidden lines"
-    }
-
-    /** What one of a gap's asks loads: `"Up to fn open"`, `"Down to the end of fn open"`, or `"20 lines up"`. */
-    fun reviewMore(ask: ReviewContextAsk, up: Boolean): String {
-        val count = if (ask.end >= ask.start) (ask.end - ask.start + 1u).toInt() else 0
-        val label = ask.definition
-        return when {
-            label != null && up -> "Up to $label"
-            label != null -> "Down to the end of $label"
-            up -> "${lines(count)} up"
-            else -> "${lines(count)} down"
-        }
-    }
-
     /**
-     * The foot of a page holding drafts, which goes back to the chat whose
-     * next message sends them: `"Done · 3 drafts"`.
+     * What a break says: where the code beside it sits, when the reader can
+     * no longer see that, or how much it hides.
      */
-    fun reviewDone(drafts: Int): String = if (drafts == 1) "Done · 1 draft" else "Done · $drafts drafts"
+    fun reviewBreak(of: ReviewBreak): String = of.scope.lastOrNull() ?: lines(of.hidden.toInt())
+
+    /** All of a short break at once. */
+    fun reviewShow(hidden: Int): String = "Show ${lines(hidden)}"
+
+    fun reviewWhole(of: ReviewWholeOf): String = when (of) {
+        ReviewWholeOf.FUNCTION -> "Whole function"
+        ReviewWholeOf.TYPE -> "Whole type"
+        ReviewWholeOf.VALUE -> "Whole value"
+    }
+
+    /** Below the code above a break, and above the code below it. */
+    const val REVIEW_MORE_BELOW: String = "Show more below"
+    const val REVIEW_MORE_ABOVE: String = "Show more above"
+
+    /** On a file more lines were opened in. */
+    const val REVIEW_ONLY_CHANGES: String = "Show only the changes"
+    const val REVIEW_WHOLE_FILE: String = "Open the whole file"
+    const val REVIEW_MARK_READ: String = "Mark as read"
+    const val REVIEW_MARK_UNREAD: String = "Mark as unread"
+
+    /** `"2 of 9 read"`. */
+    fun reviewRead(header: ReviewHeader): String = "${header.read} of ${header.files} read"
+
+    /** `"9 files since main"`, `"2 files uncommitted"`: what the map of the changes is of. */
+    fun reviewMap(header: ReviewHeader): String =
+        "${files(header.files.toInt())} ${reviewAgainst(header).replaceFirstChar(Char::lowercase)}"
+
+    const val REVIEW_MAP: String = "Changes"
+    const val REVIEW_SEARCH: String = "Search the changes"
+    const val REVIEW_NOTHING_FOUND: String = "Nothing in this change matches."
+    const val REVIEW_FOUND_FILES: String = "Files"
+    const val REVIEW_FOUND_DEFINITIONS: String = "Functions and types"
+    const val REVIEW_FOUND_LINES: String = "In the changes"
+
+    const val REVIEW_COMMENT: String = "Comment"
+
+    /** From a page holding drafts to the message that sends them. */
+    const val REVIEW_WRITE_MESSAGE: String = "Write Message"
 
     /** A selection nothing can be written on: across files, or with no line. */
     const val REVIEW_ONE_FILE: String = "Select lines in one file"
@@ -985,13 +995,13 @@ object ChatWords {
     /** A sent review's round, as its sheet is titled: `"Round 2"`. */
     fun reviewRound(number: Int): String = "Round $number"
 
-    /** Above a sent review's text, when the agent's computer no longer holds its round. */
+    /** Above a sent review's text, when the agent's device no longer holds its round. */
     const val REVIEW_ROUND_GONE: String =
-        "The agent\u2019s computer no longer holds this round, so this is what the agent read."
+        "The agent\u2019s device no longer holds this round, so this is what the agent read."
 
-    /** Above a sent review's text, when the agent's computer can't be reached and none of its round was loaded. */
+    /** Above a sent review's text, when the agent's device can't be reached and none of its round was loaded. */
     const val REVIEW_ROUND_UNREACHABLE: String =
-        "The agent\u2019s computer can\u2019t be reached and none of this round was loaded, so this is what the agent read."
+        "The agent\u2019s device can\u2019t be reached and none of this round was loaded, so this is what the agent read."
 
     /** From a sent review's round to the review as it is now. */
     const val REVIEW_OPEN_REVIEW: String = "Open the Review"
@@ -1002,9 +1012,9 @@ object ChatWords {
      */
     fun reviewNotice(outcome: ReviewOutcome?): String? = when (outcome) {
         ReviewOutcome.Done, ReviewOutcome.Unavailable -> null
-        ReviewOutcome.Unreachable -> "This agent\u2019s computer can\u2019t be reached, so nothing changed."
+        ReviewOutcome.Unreachable -> "This agent\u2019s device can\u2019t be reached, so nothing changed."
         ReviewOutcome.NotConfirmed ->
-            "The connection dropped before the agent\u2019s computer answered. The page shows what it says next."
+            "The connection dropped before the agent\u2019s device answered. The page shows what it says next."
         is ReviewOutcome.Failed -> outcome.v1
         null -> "This chat is closed."
     }

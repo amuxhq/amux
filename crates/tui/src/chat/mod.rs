@@ -11,17 +11,19 @@ pub mod changes;
 pub mod commands;
 pub mod composer;
 pub mod feed;
-pub mod file;
+pub mod files;
 pub mod layout;
 pub mod pane;
 pub mod review;
 pub mod rows;
 pub mod selection;
 pub mod thumbs;
+pub mod tool;
 
 mod draw;
 mod input;
 mod pointer;
+mod tools;
 mod words;
 
 use std::collections::{HashMap, HashSet};
@@ -52,7 +54,6 @@ use self::layout::{Anchor, Frame, Laid};
 use self::selection::{FeedSelection, Point, ScreenCells, ScreenSelection};
 use crate::clipboard::{Clip, ClipboardContent};
 use crate::editor::Editor;
-use crate::markdown::LinkTo;
 use crate::theme::Theme;
 use crate::wheel::Direction;
 
@@ -60,9 +61,9 @@ use crate::wheel::Direction;
 /// within these widths.
 const PANE_MIN: usize = 36;
 const PANE_MAX: usize = 56;
-/// The narrowest a file opens beside the chat: its line numbers and eighty
-/// columns would be best, and half of a common terminal has to do.
-const FILE_MIN: usize = 50;
+/// The narrowest a tool opens beside the chat: a file's line numbers and
+/// eighty columns would be best, and half of a common terminal has to do.
+const TOOL_MIN: usize = 50;
 /// The narrowest the chat gets beside the pane; narrower, the pane lies
 /// over the feed instead.
 const CHAT_MIN: usize = 60;
@@ -134,8 +135,11 @@ pub enum ChatEffect {
     },
     /// Open the working tree's diff on the review page.
     Review,
-    /// The review page, at this changed file.
-    ReviewAt(String),
+    /// The review page, at this changed file and the line of it being read.
+    ReviewAt {
+        path: String,
+        line: Option<u32>,
+    },
     /// Open the agent's review again; `refresh` takes a new snapshot even
     /// with drafts, moving them onto it.
     ReviewOpen {
@@ -144,10 +148,15 @@ pub enum ChatEffect {
     /// Make these edits to the agent's review, all or none, and open it
     /// again afterwards when `reopen` says.
     ReviewEdit {
-        edits: Vec<wire::experimental::ReviewEdit>,
+        edits: Vec<wire::ReviewEdit>,
         reopen: bool,
     },
-    /// Read these lines for more context on the review page.
+    /// Mark a file of the change read, or not.
+    ReviewMark {
+        path: String,
+        read: bool,
+    },
+    /// Read these lines out of a break on the review page.
     ReviewContext(ui_view::ReviewContextAsk),
     /// A prompt that carries the review's drafts, which the agent's host
     /// marks sent when it accepts the message.
@@ -157,8 +166,18 @@ pub enum ChatEffect {
     },
     /// Open a link from the agent's text in the person's browser.
     OpenUrl(String),
-    /// Read a file off the agent's host, for the pane beside the chat.
-    ReadFile(ui_view::FileLink),
+    /// Look through the files of the agent's folder.
+    OpenFiles,
+    /// Ask something of the files of the agent's device.
+    Files(files::FilesAsk),
+    /// Read a file off the agent's device; `from_top` when the link is from
+    /// the top of the agent's repository, as a review names its files.
+    ReadFile {
+        link: ui_view::FileLink,
+        from_top: bool,
+    },
+    /// Put this reference to a file in the message.
+    AddToMessage(String),
     /// Open a picture read off the agent's host in the app the system picks
     /// for it.
     OpenBytes {
@@ -197,7 +216,7 @@ pub enum ChatEffect {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Selection {
     Feed(FeedSelection),
-    /// In the side pane or on the review page.
+    /// In the side pane or a tool.
     Screen(ScreenSelection),
 }
 
@@ -210,10 +229,8 @@ enum Pressed {
     },
     /// The side pane, on this item if on one.
     Pane(Option<pane::PaneItem>),
-    /// The file beside the chat, on this link in it if on one.
-    File(Option<LinkTo>),
-    /// The review page's stream.
-    Stream(Rect),
+    /// A tool, whose page's text is in this rect.
+    Tool(Rect),
 }
 
 /// The left button held down.
@@ -273,6 +290,8 @@ pub struct PanelEntry {
 /// A control in the chat's header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HeaderControl {
+    /// The folder the agent works in.
+    Files,
     Diff,
     Home,
 }
@@ -306,10 +325,23 @@ pub struct ChatView {
     /// The review page of the agent's review, kept while the chat is open
     /// so returning to it draws at once.
     pub review_page: Option<review::Page>,
-    pub review_page_open: bool,
-    /// A sent review's round, over the chat and its review page while
-    /// open, with the review it names.
+    /// A sent review's round while it is open, with the review it names.
     pub round: Option<(ui_view::SentReviewRef, review::Page)>,
+    /// The agent's files, kept while the chat is open so a look goes on
+    /// where the last one ended.
+    pub files: Option<files::FilesPane>,
+    /// The tool open over or beside the chat.
+    tool: Option<tool::Tool>,
+    /// It has the whole width under the header rather than the chat's side.
+    tool_full: bool,
+    /// It has the keys rather than the composer.
+    tool_keys: bool,
+    /// As last drawn: the terminal has room for it beside the chat, and it
+    /// covers the composer.
+    tool_fits: bool,
+    tool_covers: bool,
+    /// What a paste into a tool's field asks of the files.
+    owed_ask: Option<files::FilesAsk>,
     /// The window asking before the review chip's drafts are discarded.
     discard_ask: Option<review::Asking>,
     /// The review chip on the composer's edge on the last frame: its row,
@@ -357,7 +389,7 @@ pub struct ChatView {
     edge: Option<isize>,
     /// The side pane's list, where a drag selects text.
     pane_body: Option<Rect>,
-    /// What the side pane's list or the review page last drew.
+    /// What the side pane's list or the tool last drew.
     screen_cells: Option<ScreenCells>,
     /// The which-key panel's entries while it shows; the app sets them
     /// before each frame.
@@ -371,11 +403,6 @@ pub struct ChatView {
     /// A page down moved the feed: the next frame keeps the lines the pin
     /// would cover below it, so paging skips none.
     paged: bool,
-    /// The file open beside the chat, in the overview's place while it is.
-    pub file: Option<file::FilePane>,
-    /// The file's links and its close control, where they were drawn: a
-    /// link, or none for the control.
-    file_spots: Vec<(u16, (u16, u16), Option<LinkTo>)>,
     /// The overview pane: the row above the composer, unfolded. Whether it
     /// shows is the client's layout, kept across chats by the app.
     pub pane_open: bool,
@@ -493,8 +520,14 @@ impl ChatView {
             ask: AskUi::default(),
             tray: None,
             review_page: None,
-            review_page_open: false,
             round: None,
+            files: None,
+            tool: None,
+            tool_full: false,
+            tool_keys: false,
+            tool_fits: true,
+            tool_covers: false,
+            owed_ask: None,
             discard_ask: None,
             chip_spot: None,
             review_sent: None,
@@ -520,8 +553,6 @@ impl ChatView {
             panel_spots: Vec::new(),
             pin_spot: None,
             paged: false,
-            file: None,
-            file_spots: Vec::new(),
             pane_open: false,
             pane_keys: false,
             pane_focus: None,
@@ -690,13 +721,18 @@ impl ChatView {
     }
 
     pub fn field_text(&self, state: &SessionState) -> bool {
-        if self.round.is_some() {
-            return false;
+        if self.tool_has_keys() {
+            return match self.tool {
+                Some(tool::Tool::Files) => {
+                    self.files.as_ref().is_some_and(files::FilesPane::editing)
+                }
+                Some(tool::Tool::Review) => {
+                    self.review_page.as_ref().is_some_and(review::Page::editing)
+                }
+                _ => (self.round.as_ref()).is_some_and(|(_, page)| page.editing()),
+            };
         }
-        if self.review_page_open {
-            return self.review_page.as_ref().is_some_and(review::Page::editing);
-        }
-        if self.file_has_keys() || (self.pane_open && self.pane_keys) {
+        if self.pane_open && self.pane_keys {
             return false;
         }
         if let Some(card) = self.card_takes_keys(state) {
@@ -710,25 +746,17 @@ impl ChatView {
     /// answer among them, types it.
     pub fn opens_help(&self, state: &SessionState, key: KeyEvent) -> bool {
         key.code == KeyCode::Char('?')
-            && self.round.is_none()
-            && !self.review_page_open
+            && !self.tool_has_keys()
             && self.live_card(state).is_none()
             && self.tray.is_none()
-            && !self.file_has_keys()
             && self.editor.is_empty()
     }
 
     /// Ctrl+C on a field with text: clears it as a kill. Only the field
     /// with the keys: a draft hidden behind a card stays.
     pub fn kill_field(&mut self, state: &SessionState) -> bool {
-        if self.round.is_some() {
-            return false;
-        }
-        if self.review_page_open {
-            return self
-                .review_page
-                .as_mut()
-                .is_some_and(review::Page::kill_field);
+        if self.tool_has_keys() {
+            return self.kill_in_tool();
         }
         if let Some(card) = self.card_takes_keys(state) {
             return self.ask.in_box_note(&card) && self.ask.kill_box_note();
@@ -739,14 +767,8 @@ impl ChatView {
     /// A bracketed paste goes to the field with the keys, and nowhere when
     /// none has them.
     pub fn paste_text(&mut self, state: &SessionState, text: &str) {
-        if self.round.is_some() {
-            return;
-        }
-        if self.review_page_open {
-            if let Some(page) = &mut self.review_page {
-                page.paste(text);
-            }
-            return;
+        if self.tool_has_keys() {
+            return self.paste_to_tool(text);
         }
         if let Some(card) = self.card_takes_keys(state) {
             self.ask.sync(&card);
@@ -778,7 +800,7 @@ impl ChatView {
     /// Never on every frame.
     pub fn wants_changes(&mut self, state: &SessionState) -> bool {
         if !self.pane_open
-            || self.file.is_some()
+            || self.tool.is_some()
             || !matches!(state.composer(), Composer::Send | Composer::Resume)
             || !ui_view::lists_changes(state)
         {
@@ -790,16 +812,6 @@ impl ChatView {
         }
         self.changes_asked = totals;
         true
-    }
-
-    /// Opens a file beside the chat with the keys.
-    pub(super) fn open_file(&mut self, link: ui_view::FileLink) -> Vec<ChatEffect> {
-        self.file = Some(file::FilePane::open(link.clone()));
-        vec![ChatEffect::ReadFile(link)]
-    }
-
-    fn file_has_keys(&self) -> bool {
-        self.file.as_ref().is_some_and(|file| file.keys)
     }
 
     /// Opens or folds a finished turn, or the running turn's earlier work.
@@ -907,23 +919,6 @@ impl ChatView {
     /// The files still on their way into the draft.
     pub fn attaching(&self) -> &[String] {
         &self.attaching
-    }
-
-    /// The agent's review page, made when first wanted, shown at the file
-    /// `at` when one is named.
-    pub fn open_review_page(&mut self, at: Option<&str>) -> &mut review::Page {
-        self.review_page_open = true;
-        let page = self.review_page.get_or_insert_with(review::Page::new);
-        if let Some(path) = at {
-            page.show_file(path);
-        }
-        page
-    }
-
-    /// A sent review's round over the chat, while it is read from the
-    /// agent's host.
-    pub fn open_round(&mut self, review: &ui_view::SentReviewRef) {
-        self.round = Some((review.clone(), review::Page::round(review.round)));
     }
 
     /// The round `review` names, read: shown when it is still the one

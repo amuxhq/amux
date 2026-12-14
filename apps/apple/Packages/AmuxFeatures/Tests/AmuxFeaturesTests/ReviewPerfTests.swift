@@ -61,7 +61,7 @@ final class ReviewPerfTests: XCTestCase {
         let window = UIWindow(frame: CGRect(origin: .zero, size: Self.phoneSize))
         let host = UIHostingController(
             rootView: NavigationStack {
-                ReviewScreen(session: session, done: {})
+                ReviewScreen(session: session, actions: ReviewActions())
             }
             .environment(\.design, .app))
         window.rootViewController = host
@@ -146,13 +146,13 @@ final class ReviewPerfTests: XCTestCase {
         var foldTimes: [Double] = []
         for _ in 0..<5 {
             let t0 = CACurrentMediaTime()
-            session.toggleFile(firstPath)
+            session.fold(firstPath, !source.folded.contains(firstPath))
             Self.flushFrame(window)
             foldTimes.append((CACurrentMediaTime() - t0) * 1000)
         }
         // Leave file 0 unfolded for selection test.
         if source.folded.contains(firstPath) {
-            session.toggleFile(firstPath)
+            session.fold(firstPath, false)
             Self.flushFrame(window)
         }
         let foldHitches = foldTimes.filter { $0 > 50.0 }.count
@@ -177,35 +177,31 @@ final class ReviewPerfTests: XCTestCase {
         record("selection tap/extend (20x)", "frame time", selTimes, "ms")
         record("selection tap/extend (20x)", "hitches (>50ms)", [Double(selHitches)], "count")
 
-        // 6. Files menu open + pick file jump (5x across the 120-file diff).
-        let filesButton = try XCTUnwrap(
-            Self.findControl(identifier: "review.files", in: window),
-            "could not locate review.files menu button")
-        let targetIndices = [60, 114, 12, 90, 0]
+        // 6. The map of all 120 files, and going to one from it (5x).
+        let feed = try XCTUnwrap(scroll as? ReviewFeedView)
+        var mapTimes: [Double] = []
         var fileJumpTimes: [Double] = []
-        var menuOpenTimes: [Double] = []
-        var previousOffset = scroll.contentOffset.y
-        for idx in targetIndices {
+        for idx in [60, 114, 12, 90, 0] {
             let path = String(format: "crates/module_%02d/src/file_%03d.rs", idx / 6, idx)
             let tOpen = CACurrentMediaTime()
-            let actions = Self.resolveMenuActions(from: filesButton)
-            menuOpenTimes.append((CACurrentMediaTime() - tOpen) * 1000)
+            let map = UIWindow(frame: window.frame)
+            map.rootViewController = UIHostingController(
+                rootView: ReviewMapSheet(session: session, reading: path) { _ in }.environment(\.design, .app))
+            map.isHidden = false
+            Self.flushFrame(map)
+            mapTimes.append((CACurrentMediaTime() - tOpen) * 1000)
+            map.isHidden = true
 
-            let action = try XCTUnwrap(
-                actions.first(where: { $0.title == path }),
-                "missing menu item for \(path) (got \(actions.count) items)")
+            let previous = scroll.contentOffset.y
             let tJump = CACurrentMediaTime()
-            action.performWithSender(nil, target: nil)
+            feed.go(to: "f/\(path)")
             Self.flushFrame(window)
             fileJumpTimes.append((CACurrentMediaTime() - tJump) * 1000)
-            let nextOffset = scroll.contentOffset.y
-            XCTAssertNotEqual(nextOffset, previousOffset, "expected scroll offset to jump for \(path)")
-            previousOffset = nextOffset
+            XCTAssertNotEqual(scroll.contentOffset.y, previous, "expected the page to go to \(path)")
         }
-        let fileJumpHitches = fileJumpTimes.filter { $0 > 50.0 }.count
-        record("files menu resolve (5x)", "build time", menuOpenTimes, "ms")
-        record("file selector jump (5x)", "frame time", fileJumpTimes, "ms")
-        record("file selector jump (5x)", "hitches (>50ms)", [Double(fileJumpHitches)], "count")
+        record("map of the change (5x)", "time to drawn", mapTimes, "ms")
+        record("going to a file (5x)", "frame time", fileJumpTimes, "ms")
+        record("going to a file (5x)", "hitches (>50ms)", [Double(fileJumpTimes.filter { $0 > 50.0 }.count)], "count")
 
         // Render Markdown report.
         var md = """
@@ -262,28 +258,6 @@ final class ReviewPerfTests: XCTestCase {
         return found.max(by: { $0.contentSize.height < $1.contentSize.height })
     }
 
-    private static func findControl(identifier: String, in root: UIView) -> UIButton? {
-        if let btn = root as? UIButton, btn.accessibilityIdentifier == identifier {
-            return btn
-        }
-        for sub in root.subviews {
-            if let found = findControl(identifier: identifier, in: sub) {
-                return found
-            }
-        }
-        return nil
-    }
-
-    /// Resolves a `UIButton`'s menu actions, supporting both eager `UIAction`
-    /// children and lazy `UIDeferredMenuElement` providers.
-    private static func resolveMenuActions(from button: UIButton) -> [UIAction] {
-        if let provider = button as? MenuPresentingButton, let elements = provider.resolveMenuElements?() {
-            return elements.compactMap { $0 as? UIAction }
-        }
-        guard let menu = button.menu else { return [] }
-        return menu.children.compactMap { $0 as? UIAction }
-    }
-
     // MARK: - Deterministic 120-File Workload
 
     private struct Workload {
@@ -324,25 +298,19 @@ final class ReviewPerfTests: XCTestCase {
                     language: "rust",
                     flags: folded ? [.generated] : [],
                     folded: folded,
+                    read: false,
+                    opened: false,
                     changedSinceLast: f % 4 == 0,
                     inChange: true,
                     comments: f % 20 == 0 ? 1 : 0,
-                    outline: [])))
+                    outline: [],
+                    scopes: [])))
 
             var fileRows: [ReviewRow] = [headRow]
             fileRows.reserveCapacity(170)
 
             for h in 0..<3 {
                 let start = UInt32(h * 60 + 1)
-                fileRows.append(ReviewRow(
-                    key: "h/\(path)/\(h)",
-                    of: .hunk(ReviewHunkHead(
-                        path: path,
-                        oldCommit: "bbbb",
-                        oldStart: start,
-                        newStart: start,
-                        scope: ["impl Engine\(f)", "fn process_batch_\(h)"]))))
-
                 for l in 0..<52 {
                     let lineNo = start + UInt32(l)
                     let kind: LineKind
@@ -383,11 +351,9 @@ final class ReviewPerfTests: XCTestCase {
                 if h < 2 {
                     fileRows.append(ReviewRow(
                         key: "g/\(path)/\(h)",
-                        of: .gap(ReviewGap(
-                            path: path,
-                            hidden: 24,
-                            up: ReviewContextAsk(path: path, commit: "5555", start: start + 52, end: start + 60, definition: nil),
-                            down: nil,
+                        of: .break(ReviewBreak(
+                            path: path, hidden: 24, scope: ["impl Engine\(f)", "fn process_batch_\(h)"], all: nil, whole: nil,
+                            up: ReviewLines(start: start + 52, end: start + 60, hold: "l/\(path)/\(h)/51"), down: nil,
                             loading: false))))
                 }
             }
@@ -412,6 +378,7 @@ final class ReviewPerfTests: XCTestCase {
             files: UInt32(files),
             added: totalAdded,
             removed: totalRemoved,
+            read: 0,
             drafts: 0,
             sent: 0,
             discardDrafts: false,
@@ -429,85 +396,6 @@ final class ReviewPerfTests: XCTestCase {
 }
 
 // MARK: - Benchmark Support
-
-@MainActor
-private final class IOSMainThreadMeter {
-    struct Span {
-        let longest: Double
-        let allBusy: Double
-        let missed: Double
-        let over16: Int
-        let hitches: Int
-    }
-
-    static var now: Double { CACurrentMediaTime() }
-
-    private var observer: CFRunLoopObserver?
-    private var active = false
-    private var turnStart: Double?
-    private var longest: Double = 0
-    private var allBusy: Double = 0
-    private var missed: Double = 0
-    private var over16 = 0
-    private var hitches = 0
-
-    func start() {
-        longest = 0
-        allBusy = 0
-        missed = 0
-        over16 = 0
-        hitches = 0
-        active = true
-        turnStart = Self.now
-        if observer == nil {
-            let activities: CFRunLoopActivity = [.beforeWaiting, .afterWaiting, .entry]
-            let obs = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, activities.rawValue, true, 0) {
-                [weak self] _, activity in
-                guard let self, self.active else { return }
-                let t = Self.now
-                if activity == .beforeWaiting {
-                    if let s = self.turnStart {
-                        let dur = max(0, t - s)
-                        self.allBusy += dur
-                        if dur > self.longest { self.longest = dur }
-                        if dur > 0.0167 {
-                            self.over16 += 1
-                            self.missed += dur - 0.0167
-                        }
-                        if dur > 0.050 {
-                            self.hitches += 1
-                        }
-                        self.turnStart = nil
-                    }
-                } else {
-                    self.turnStart = t
-                }
-            }
-            observer = obs
-            if let obs { CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes) }
-        }
-    }
-
-    func stop() -> Span {
-        if active, let s = turnStart {
-            let dur = max(0, Self.now - s)
-            allBusy += dur
-            if dur > longest { longest = dur }
-            if dur > 0.0167 {
-                over16 += 1
-                missed += dur - 0.0167
-            }
-            if dur > 0.050 { hitches += 1 }
-        }
-        active = false
-        turnStart = nil
-        if let obs = observer {
-            CFRunLoopRemoveObserver(CFRunLoopGetMain(), obs, .commonModes)
-            observer = nil
-        }
-        return Span(longest: longest, allBusy: allBusy, missed: missed, over16: over16, hitches: hitches)
-    }
-}
 
 final class PerfReviewSource: ChatSource, @unchecked Sendable {
     var page: ReviewPage
@@ -528,22 +416,11 @@ final class PerfReviewSource: ChatSource, @unchecked Sendable {
     func reviewPage() -> ReviewPage? { page }
 
     func chooseInReview(_ choice: ReviewChoice) {
-        guard case .toggleFile(let path) = choice, let full = allFileRows[path], let first = full.first,
+        guard case .fold(let path, let nowFolded) = choice, let full = allFileRows[path], let first = full.first,
               case .file(var head) = first.of
         else { return }
-        let nowFolded: Bool
-        if folded.contains(path) {
-            folded.remove(path)
-            nowFolded = false
-        } else {
-            folded.insert(path)
-            nowFolded = true
-        }
-        head = ReviewFileHead(
-            path: head.path, oldPath: head.oldPath, status: head.status, added: head.added, removed: head.removed,
-            binary: head.binary, language: head.language, flags: head.flags, folded: nowFolded,
-            changedSinceLast: head.changedSinceLast, inChange: head.inChange, comments: head.comments,
-            outline: head.outline)
+        if nowFolded { folded.insert(path) } else { folded.remove(path) }
+        head.folded = nowFolded
         let newHead = ReviewRow(key: first.key, of: .file(head))
         let rows = nowFolded ? [newHead] : ([newHead] + Array(full.dropFirst()))
         let patch = ReviewPagePatch(
@@ -562,7 +439,6 @@ final class PerfReviewSource: ChatSource, @unchecked Sendable {
 
     func openReview(baseBranch: String?, refresh: Bool) async -> ReviewOutcome? { .done }
     func reviewFiles(_ paths: [String]) async -> ReviewOutcome? { .done }
-    func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome? { .done }
     func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? { .done }
     func closeReview() {}
     func openTerminal(_ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool) async -> TerminalOutcome? { nil }
@@ -596,5 +472,4 @@ final class PerfReviewSource: ChatSource, @unchecked Sendable {
         .failure(RuntimeFailure("no blobs"))
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
 }

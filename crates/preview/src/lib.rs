@@ -165,9 +165,9 @@ mod tests {
             })),
             ..Default::default()
         };
-        let mut sent = wire::experimental::SentReview {
+        let mut sent = wire::SentReview {
             comments: [b"a", b"b"]
-                .map(|id| wire::experimental::ReviewSentComment {
+                .map(|id| wire::SentReviewComment {
                     id: id.to_vec(),
                     revision: 1,
                     anchor: None,
@@ -175,14 +175,14 @@ mod tests {
                 .to_vec(),
             ..Default::default()
         };
-        wire::experimental::SENT_REVIEW.put(&mut review.experimental, &sent);
+        review.review = Some(sent.clone());
         let text = attachments::PLACEHOLDER.to_string();
         assert_eq!(
             said_line(&text, std::slice::from_ref(&review)).as_deref(),
             Some("Review · 2 comments")
         );
         sent.comments.truncate(1);
-        wire::experimental::SENT_REVIEW.put(&mut review.experimental, &sent);
+        review.review = Some(sent.clone());
         assert_eq!(
             said_line(&text, &[review]).as_deref(),
             Some("Review · 1 comment")

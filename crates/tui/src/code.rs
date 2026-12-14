@@ -4,7 +4,9 @@
 
 use ratatui::style::Style;
 use ui_view::{CodeRun, PatchHunk};
+use unicode_segmentation::UnicodeSegmentation as _;
 
+use crate::text;
 use crate::theme::Theme;
 
 /// A line of code as styled runs.
@@ -56,6 +58,94 @@ pub(crate) fn diff_runs(runs: &[CodeRun], line: Style, theme: Theme) -> Runs {
         .collect()
 }
 
+/// A line of code folded to `room` columns: each line after the first holds
+/// what is left, to be set under the line's own indentation, whose width
+/// comes first. It folds after a space where there is one far enough along.
+pub(crate) fn wrapped(runs: Runs, room: usize) -> (usize, Vec<Runs>) {
+    let room = room.max(1);
+    let width: usize = runs.iter().map(|(words, _)| text::str_width(words)).sum();
+    if width <= room {
+        return (0, vec![runs]);
+    }
+    let blank = |(words, _): &(String, Style)| words.len() - words.trim_start_matches(' ').len();
+    let mut indent = 0;
+    for run in &runs {
+        indent += blank(run);
+        if blank(run) < run.0.len() {
+            break;
+        }
+    }
+    // Deep in its nesting a line would be left no room to fold into.
+    let indent = indent.min(room / 2);
+    let mut lines: Vec<Runs> = vec![Vec::new()];
+    let mut used = 0;
+    // Where the line being filled could fold: past its last space, as a run
+    // of it and a place in that run.
+    let mut fold: Option<(usize, usize)> = None;
+    for (words, style) in runs {
+        for grapheme in words.graphemes(true) {
+            let wide = text::str_width(grapheme);
+            let most = if lines.len() == 1 {
+                room
+            } else {
+                room - indent
+            };
+            if used + wide > most && used > 0 {
+                let line = lines.last_mut().expect("there is always one");
+                let mut rest = Runs::new();
+                if let Some((run, at)) = fold.take() {
+                    rest = line.split_off(run + 1);
+                    let (words, style) = &mut line[run];
+                    let after = words.split_off(at);
+                    if !after.is_empty() {
+                        rest.insert(0, (after, *style));
+                    }
+                }
+                used = rest.iter().map(|(words, _)| text::str_width(words)).sum();
+                lines.push(rest);
+            }
+            let first = lines.len() == 1;
+            let most = if first { room } else { room - indent };
+            let line = lines.last_mut().expect("there is always one");
+            match line.last_mut() {
+                Some((held, ink)) if *ink == style => held.push_str(grapheme),
+                _ => line.push((grapheme.to_owned(), style)),
+            }
+            used += wide;
+            if grapheme == " " && used > most / 2 {
+                let run = line.len() - 1;
+                fold = Some((run, line[run].0.len()));
+            }
+        }
+    }
+    (indent, lines)
+}
+
+/// A line's runs with each tab widened to the next stop, counted across
+/// them.
+pub(crate) fn widened(mut runs: Runs) -> Runs {
+    let mut column = 0;
+    for (words, _) in &mut runs {
+        if !words.contains('\t') {
+            column += text::str_width(words);
+            continue;
+        }
+        let mut wide = String::with_capacity(words.len() + text::TAB_STOP);
+        for grapheme in words.graphemes(true) {
+            if grapheme == "\t" {
+                let to = (column / text::TAB_STOP + 1) * text::TAB_STOP;
+                wide.extend(std::iter::repeat_n(' ', to - column));
+                column = to;
+            } else {
+                wide.push_str(grapheme);
+                column += text::str_width(grapheme);
+            }
+        }
+        *words = wide;
+    }
+    runs
+}
+
 #[cfg(test)]
 mod tests {
     use ratatui::text::Line;
@@ -68,6 +158,32 @@ mod tests {
             .iter()
             .find(|span| span.content.trim_end() == text)
             .map(|span| span.style)
+    }
+
+    #[test]
+    fn a_long_line_folds_at_a_space_under_its_own_indentation() {
+        let plain = Style::default();
+        let fold = |words: &str, room| {
+            let (indent, lines) = wrapped(vec![(words.to_owned(), plain)], room);
+            let lines = (lines.into_iter())
+                .map(|line| line.into_iter().map(|(words, _)| words).collect::<String>());
+            (indent, lines.collect::<Vec<_>>())
+        };
+        assert_eq!(
+            fold("    let a = b;", 20),
+            (0, vec!["    let a = b;".into()])
+        );
+        assert_eq!(
+            fold("    let name = other.thing();", 18),
+            (4, vec!["    let name = ".into(), "other.thing();".into()])
+        );
+        // With no space far enough along, it is cut at the edge.
+        assert_eq!(
+            fold("abcdefghij", 4),
+            (0, vec!["abcd".into(), "efgh".into(), "ij".into()])
+        );
+        let deep = format!("{}word", " ".repeat(30));
+        assert_eq!(fold(&deep, 20).0, 10);
     }
 
     #[test]

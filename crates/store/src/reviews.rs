@@ -1,7 +1,6 @@
-//! The reviews experiment's tables (`reviews/1`), each named with the
-//! prefix `exp_reviews_1_`: a review of each own agent's working tree, the
-//! snapshots it took, the rounds sent and the comments. Made and dropped
-//! with the experiment by [`crate::experiments`], never by a migration.
+//! Reviews: a person's review of each own agent's working tree, the
+//! snapshots it took, the rounds sent, the comments, and the files marked
+//! read.
 //!
 //! A review is read whole with [`Sqlite::review`] and changed only inside
 //! [`Sqlite::write_review`], one transaction for every change a write
@@ -12,64 +11,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{OptionalExtension as _, TransactionBehavior, params};
-use wire::experimental::{ReviewDefinition, ReviewLine};
+use wire::{ReviewDefinition, ReviewLine};
 
 use crate::rows::Rows;
 use crate::{AgentKey, AgentRow, Sqlite, StoreError};
-
-/// The SQL that makes the experiment's tables, run each time a store opens
-/// with the experiment on.
-pub const SCHEMA: &str = r#"
-CREATE TABLE IF NOT EXISTS exp_reviews_1_reviews (
-  id          BLOB    NOT NULL PRIMARY KEY, -- made when the review began; a review started over has a new one
-  agent_id    BLOB    NOT NULL UNIQUE,      -- one of this host's own agents, which has one review at most
-  base_branch TEXT    NOT NULL,             -- the branch its changes are compared with
-  began_at    TEXT    NOT NULL,             -- the commit HEAD was at when it began; empty before the first commit
-  common_dir  TEXT    NOT NULL,             -- the repository's common git directory
-  created_ms  INTEGER NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS exp_reviews_1_snapshots (
-  review_id BLOB    NOT NULL,
-  snapshot  TEXT    NOT NULL,               -- the snapshot's commit
-  base_commit TEXT  NOT NULL,               -- the commit its all changes run from, as found when it was taken
-  base_name TEXT    NOT NULL,               -- the base branch as a summary names it, found with base_commit
-  taken_ms  INTEGER NOT NULL,
-  omitted   BLOB    NOT NULL,               -- the paths left out for their size, each ended by a NUL
-  merging   INTEGER NOT NULL,               -- a merge or rebase was under way when it was taken
-  PRIMARY KEY (review_id, snapshot)
-) STRICT;
-CREATE TABLE IF NOT EXISTS exp_reviews_1_bases (
-  review_id   BLOB NOT NULL,
-  snapshot    TEXT NOT NULL,                -- a snapshot the review keeps
-  base_commit TEXT NOT NULL,                -- a commit a summary showed it against, its current base among them
-  PRIMARY KEY (review_id, snapshot, base_commit)
-) STRICT;
-CREATE TABLE IF NOT EXISTS exp_reviews_1_rounds (
-  review_id   BLOB    NOT NULL,
-  n           INTEGER NOT NULL,             -- from 1, in the order the agent took them
-  snapshot    TEXT    NOT NULL,             -- the snapshot the sent text was written on
-  base_commit TEXT    NOT NULL,             -- the commit that snapshot was shown against then
-  input_id    BLOB    NOT NULL,             -- the input the agent took that closed it
-  sent_ms     INTEGER NOT NULL,
-  PRIMARY KEY (review_id, n)
-) STRICT;
-CREATE TABLE IF NOT EXISTS exp_reviews_1_comments (
-  id            BLOB    NOT NULL PRIMARY KEY, -- made by the client that wrote it
-  review_id     BLOB    NOT NULL,
-  anchor_commit TEXT    NOT NULL,             -- the commit that holds the lines
-  path          TEXT    NOT NULL,             -- from the repository's top folder
-  start_line    INTEGER NOT NULL,             -- from 1, both ends included; zero to zero is the whole file
-  end_line      INTEGER NOT NULL,
-  text          TEXT    NOT NULL,
-  snippet       BLOB    NOT NULL,             -- amux.experimental.ReviewLine, each length-delimited
-  scope         BLOB    NOT NULL,             -- amux.experimental.ReviewDefinition, each length-delimited
-  round         INTEGER,                      -- the round it was sent in; NULL while a draft
-  revision      INTEGER NOT NULL,             -- from 1, up by one each time a person puts it
-  sent_revision INTEGER,                      -- the revision the agent took it at; NULL while a draft
-  updated_ms    INTEGER NOT NULL
-) STRICT;
-CREATE INDEX IF NOT EXISTS exp_reviews_1_comments_by_review ON exp_reviews_1_comments (review_id);
-"#;
 
 /// An own agent's review, read whole.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +34,10 @@ pub struct Review {
     pub rounds: Vec<Round>,
     /// In the order they were first written.
     pub comments: Vec<Comment>,
+    /// The files marked read, by path, each with the object id its content
+    /// has in the latest snapshot; empty for one that snapshot does not
+    /// hold.
+    pub read_files: BTreeMap<String, String>,
 }
 
 /// A snapshot a review took.
@@ -216,27 +165,20 @@ impl Review {
 }
 
 impl Sqlite {
-    /// The own agent `agent`'s review; none without one, and none with the
-    /// experiment off.
+    /// The own agent `agent`'s review; none without one.
     pub fn review(&self, agent: &[u8]) -> Result<Option<Review>, StoreError> {
-        if !self.reviews_1 {
-            return Ok(None);
-        }
         self.read(|rows| read_review(rows, agent))
     }
 
     /// The latest snapshot of each own agent's review that has taken one,
-    /// by agent id; none with the experiment off.
+    /// by agent id.
     pub fn latest_snapshots(&self) -> Result<Vec<(Vec<u8>, Taken)>, StoreError> {
-        if !self.reviews_1 {
-            return Ok(Vec::new());
-        }
         self.read(|rows| {
             let mut statement = rows.conn.prepare_cached(
                 "SELECT r.agent_id, s.snapshot, s.base_commit, s.base_name, s.taken_ms, s.omitted, \
-                 s.merging FROM exp_reviews_1_reviews r JOIN exp_reviews_1_snapshots s \
+                 s.merging FROM reviews r JOIN review_snapshots s \
                  ON s.review_id = r.id \
-                 WHERE s.rowid = (SELECT max(rowid) FROM exp_reviews_1_snapshots \
+                 WHERE s.rowid = (SELECT max(rowid) FROM review_snapshots \
                                   WHERE review_id = r.id) \
                  ORDER BY r.agent_id",
             )?;
@@ -254,17 +196,13 @@ impl Sqlite {
 
     /// Runs `write` over the own agent `agent`'s review in one transaction:
     /// committed when it returns its value, rolled back whole when it
-    /// returns an error. Refused with [`StoreError::ExperimentOff`] while
-    /// the experiment is off, and with [`StoreError::NotOwn`] for another
+    /// returns an error. Refused with [`StoreError::NotOwn`] for another
     /// host's agent.
     pub fn write_review<T, E: From<StoreError>>(
         &mut self,
         agent: &AgentKey,
         write: impl FnOnce(&ReviewWriter<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        if !self.reviews_1 {
-            return Err(StoreError::ExperimentOff(crate::experiments::REVIEWS_1.version).into());
-        }
         if !self.is_own(agent) {
             return Err(StoreError::NotOwn.into());
         }
@@ -276,7 +214,6 @@ impl Sqlite {
             conn: &tx,
             own_host: &self.own_host,
             suspension_1: self.suspension_1,
-            reviews_1: self.reviews_1,
         };
         let value = write(&ReviewWriter::new(&rows, agent))?;
         tx.commit().map_err(StoreError::from)?;
@@ -309,10 +246,9 @@ impl ReviewWriter<'_> {
         self.rows.agent(self.agent)
     }
 
-    /// Writes the agent's row's experimental map whole; false without a
-    /// row.
-    pub fn set_experimental(&self, map: &BTreeMap<String, Vec<u8>>) -> Result<bool, StoreError> {
-        self.rows.set_experimental(self.agent, map)
+    /// Writes what the agent's row says of the review; false without a row.
+    pub fn set_row(&self, review: Option<&wire::AgentReview>) -> Result<bool, StoreError> {
+        self.rows.set_review(self.agent, review)
     }
 
     /// Begins the agent's review, with nothing in it yet.
@@ -325,7 +261,7 @@ impl ReviewWriter<'_> {
         created_ms: i64,
     ) -> Result<(), StoreError> {
         self.rows.conn.execute(
-            "INSERT INTO exp_reviews_1_reviews \
+            "INSERT INTO reviews \
              (id, agent_id, base_branch, began_at, common_dir, created_ms) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
@@ -343,7 +279,7 @@ impl ReviewWriter<'_> {
     /// Compares the review with `base_branch` from now on.
     pub fn set_base(&self, review: &[u8], base_branch: &str) -> Result<(), StoreError> {
         self.rows.conn.execute(
-            "UPDATE exp_reviews_1_reviews SET base_branch = ?2 WHERE id = ?1",
+            "UPDATE reviews SET base_branch = ?2 WHERE id = ?1",
             params![review, base_branch],
         )?;
         Ok(())
@@ -354,11 +290,11 @@ impl ReviewWriter<'_> {
     /// the bases it was shown against.
     pub fn add_snapshot(&self, review: &[u8], taken: &Taken) -> Result<(), StoreError> {
         self.rows.conn.execute(
-            "DELETE FROM exp_reviews_1_snapshots WHERE review_id = ?1 AND snapshot = ?2",
+            "DELETE FROM review_snapshots WHERE review_id = ?1 AND snapshot = ?2",
             params![review, taken.commit],
         )?;
         self.rows.conn.execute(
-            "INSERT INTO exp_reviews_1_snapshots \
+            "INSERT INTO review_snapshots \
              (review_id, snapshot, base_commit, base_name, taken_ms, omitted, merging) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
@@ -385,7 +321,7 @@ impl ReviewWriter<'_> {
         base_name: &str,
     ) -> Result<(), StoreError> {
         self.rows.conn.execute(
-            "UPDATE exp_reviews_1_snapshots SET base_commit = ?3, base_name = ?4 \
+            "UPDATE review_snapshots SET base_commit = ?3, base_name = ?4 \
              WHERE review_id = ?1 AND snapshot = ?2",
             params![review, snapshot, base_commit, base_name],
         )?;
@@ -394,7 +330,7 @@ impl ReviewWriter<'_> {
 
     fn add_base(&self, review: &[u8], snapshot: &str, base_commit: &str) -> Result<(), StoreError> {
         self.rows.conn.execute(
-            "INSERT OR IGNORE INTO exp_reviews_1_bases (review_id, snapshot, base_commit) \
+            "INSERT OR IGNORE INTO review_bases (review_id, snapshot, base_commit) \
              VALUES (?1, ?2, ?3)",
             params![review, snapshot, base_commit],
         )?;
@@ -406,11 +342,11 @@ impl ReviewWriter<'_> {
         let held = self
             .rows
             .conn
-            .prepare_cached("SELECT snapshot FROM exp_reviews_1_snapshots WHERE review_id = ?1")?
+            .prepare_cached("SELECT snapshot FROM review_snapshots WHERE review_id = ?1")?
             .query_map(params![review], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         for commit in held.iter().filter(|commit| !kept.contains(*commit)) {
-            for table in ["exp_reviews_1_snapshots", "exp_reviews_1_bases"] {
+            for table in ["review_snapshots", "review_bases"] {
                 self.rows.conn.execute(
                     &format!("DELETE FROM {table} WHERE review_id = ?1 AND snapshot = ?2"),
                     params![review, commit],
@@ -424,7 +360,7 @@ impl ReviewWriter<'_> {
     /// changed in place.
     pub fn put_comment(&self, review: &[u8], comment: &Comment) -> Result<(), StoreError> {
         self.rows.conn.execute(
-            "INSERT INTO exp_reviews_1_comments \
+            "INSERT INTO review_comments \
              (id, review_id, anchor_commit, path, start_line, end_line, text, snippet, scope, \
               round, revision, sent_revision, updated_ms) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
@@ -459,7 +395,7 @@ impl ReviewWriter<'_> {
         Ok(self
             .rows
             .conn
-            .prepare_cached("SELECT review_id FROM exp_reviews_1_comments WHERE id = ?1")?
+            .prepare_cached("SELECT review_id FROM review_comments WHERE id = ?1")?
             .query_row(params![comment], |row| row.get(0))
             .optional()?)
     }
@@ -468,7 +404,7 @@ impl ReviewWriter<'_> {
     /// review holds none by that id.
     pub fn delete_comment(&self, review: &[u8], comment: &[u8]) -> Result<bool, StoreError> {
         let deleted = self.rows.conn.execute(
-            "DELETE FROM exp_reviews_1_comments WHERE review_id = ?1 AND id = ?2",
+            "DELETE FROM review_comments WHERE review_id = ?1 AND id = ?2",
             params![review, comment],
         )?;
         Ok(deleted > 0)
@@ -478,7 +414,7 @@ impl ReviewWriter<'_> {
     /// many went.
     pub fn discard_drafts(&self, review: &[u8]) -> Result<usize, StoreError> {
         Ok(self.rows.conn.execute(
-            "DELETE FROM exp_reviews_1_comments WHERE review_id = ?1 AND round IS NULL",
+            "DELETE FROM review_comments WHERE review_id = ?1 AND round IS NULL",
             params![review],
         )?)
     }
@@ -486,7 +422,7 @@ impl ReviewWriter<'_> {
     /// Records a round the review sent.
     pub fn add_round(&self, review: &[u8], round: &Round) -> Result<(), StoreError> {
         self.rows.conn.execute(
-            "INSERT INTO exp_reviews_1_rounds \
+            "INSERT INTO review_rounds \
              (review_id, n, snapshot, base_commit, input_id, sent_ms) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
@@ -501,30 +437,51 @@ impl ReviewWriter<'_> {
         Ok(())
     }
 
+    /// Marks `path` read at `content`, or unread with none.
+    pub fn mark_file(
+        &self,
+        review: &[u8],
+        path: &str,
+        content: Option<&str>,
+    ) -> Result<(), StoreError> {
+        match content {
+            Some(content) => self.rows.conn.execute(
+                "INSERT INTO review_read_files (review_id, path, content) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (review_id, path) DO UPDATE SET content = excluded.content",
+                params![review, path, content],
+            )?,
+            None => self.rows.conn.execute(
+                "DELETE FROM review_read_files WHERE review_id = ?1 AND path = ?2",
+                params![review, path],
+            )?,
+        };
+        Ok(())
+    }
+
     /// Removes the review and everything in it.
     pub fn remove(&self) -> Result<(), StoreError> {
         remove_agent(self.rows, &self.agent.agent)
     }
 }
 
-/// Removes what the experiment's tables hold of the own agent `agent`, as
-/// its row is removed.
+/// Removes the own agent `agent`'s review, as its row is removed.
 pub(crate) fn remove_agent(rows: &Rows<'_>, agent: &[u8]) -> Result<(), StoreError> {
     let Some(review) = review_id(rows, agent)? else {
         return Ok(());
     };
     for table in [
-        "exp_reviews_1_comments",
-        "exp_reviews_1_rounds",
-        "exp_reviews_1_snapshots",
-        "exp_reviews_1_bases",
+        "review_comments",
+        "review_rounds",
+        "review_snapshots",
+        "review_bases",
+        "review_read_files",
     ] {
         rows.conn
             .prepare_cached(&format!("DELETE FROM {table} WHERE review_id = ?1"))?
             .execute(params![review])?;
     }
     rows.conn
-        .prepare_cached("DELETE FROM exp_reviews_1_reviews WHERE id = ?1")?
+        .prepare_cached("DELETE FROM reviews WHERE id = ?1")?
         .execute(params![review])?;
     Ok(())
 }
@@ -532,7 +489,7 @@ pub(crate) fn remove_agent(rows: &Rows<'_>, agent: &[u8]) -> Result<(), StoreErr
 fn review_id(rows: &Rows<'_>, agent: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
     Ok(rows
         .conn
-        .prepare_cached("SELECT id FROM exp_reviews_1_reviews WHERE agent_id = ?1")?
+        .prepare_cached("SELECT id FROM reviews WHERE agent_id = ?1")?
         .query_row(params![agent], |row| row.get(0))
         .optional()?)
 }
@@ -542,7 +499,7 @@ fn read_review(rows: &Rows<'_>, agent: &[u8]) -> Result<Option<Review>, StoreErr
         .conn
         .prepare_cached(
             "SELECT id, base_branch, began_at, common_dir, created_ms \
-             FROM exp_reviews_1_reviews WHERE agent_id = ?1",
+             FROM reviews WHERE agent_id = ?1",
         )?
         .query_row(params![agent], |row| {
             Ok(Review {
@@ -555,6 +512,7 @@ fn read_review(rows: &Rows<'_>, agent: &[u8]) -> Result<Option<Review>, StoreErr
                 snapshots: Vec::new(),
                 rounds: Vec::new(),
                 comments: Vec::new(),
+                read_files: BTreeMap::new(),
             })
         })
         .optional()?
@@ -565,7 +523,7 @@ fn read_review(rows: &Rows<'_>, agent: &[u8]) -> Result<Option<Review>, StoreErr
         .conn
         .prepare_cached(
             "SELECT snapshot, base_commit, base_name, taken_ms, omitted, merging \
-             FROM exp_reviews_1_snapshots WHERE review_id = ?1 ORDER BY rowid",
+             FROM review_snapshots WHERE review_id = ?1 ORDER BY rowid",
         )?
         .query_map(params![review.id], |row| taken(row, 0))?
         .collect::<Result<_, _>>()?;
@@ -575,7 +533,7 @@ fn read_review(rows: &Rows<'_>, agent: &[u8]) -> Result<Option<Review>, StoreErr
     review.rounds = rows
         .conn
         .prepare_cached(
-            "SELECT n, snapshot, base_commit, input_id, sent_ms FROM exp_reviews_1_rounds \
+            "SELECT n, snapshot, base_commit, input_id, sent_ms FROM review_rounds \
              WHERE review_id = ?1 ORDER BY n",
         )?
         .query_map(params![review.id], |row| {
@@ -588,11 +546,16 @@ fn read_review(rows: &Rows<'_>, agent: &[u8]) -> Result<Option<Review>, StoreErr
             })
         })?
         .collect::<Result<_, _>>()?;
+    review.read_files = rows
+        .conn
+        .prepare_cached("SELECT path, content FROM review_read_files WHERE review_id = ?1")?
+        .query_map(params![review.id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
     let comments = rows
         .conn
         .prepare_cached(
             "SELECT id, anchor_commit, path, start_line, end_line, text, snippet, scope, round, \
-             revision, sent_revision, updated_ms FROM exp_reviews_1_comments \
+             revision, sent_revision, updated_ms FROM review_comments \
              WHERE review_id = ?1 ORDER BY rowid",
         )?
         .query_map(params![review.id], |row| {
@@ -637,7 +600,7 @@ fn bases(rows: &Rows<'_>, review: &[u8], snapshot: &str) -> Result<Vec<String>, 
     Ok(rows
         .conn
         .prepare_cached(
-            "SELECT base_commit FROM exp_reviews_1_bases WHERE review_id = ?1 AND snapshot = ?2 \
+            "SELECT base_commit FROM review_bases WHERE review_id = ?1 AND snapshot = ?2 \
              ORDER BY rowid",
         )?
         .query_map(params![review, snapshot], |row| row.get(0))?

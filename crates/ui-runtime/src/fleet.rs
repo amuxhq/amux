@@ -70,7 +70,7 @@ fn never_left(error: &RpcError) -> bool {
 
 /// An agent's key as the address of its host's services: its host and its
 /// id, held together.
-struct Keyed<'a>(&'a AgentKey);
+pub(crate) struct Keyed<'a>(pub(crate) &'a AgentKey);
 
 impl AgentAddress for Keyed<'_> {
     fn host_id(&self) -> &[u8] {
@@ -124,8 +124,8 @@ impl Drop for Slot {
     }
 }
 
-struct Model {
-    state: FleetState,
+pub(crate) struct Model {
+    pub(crate) state: FleetState,
     trace: Ring<FleetState, FleetMsg>,
     changed: BTreeSet<AgentKey>,
     /// A host was listed, changed or removed since the last take.
@@ -150,7 +150,7 @@ pub(crate) struct Inner {
 }
 
 impl Inner {
-    fn model(&self) -> MutexGuard<'_, Model> {
+    pub(crate) fn model(&self) -> MutexGuard<'_, Model> {
         self.model
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())

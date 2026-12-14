@@ -1,6 +1,6 @@
 //! One agent's review, as a client's review page reads and edits it: the
-//! review experiment's calls to the agent's host, what they fetched, and
-//! the agent's row followed so the page changes when the review does.
+//! calls to the agent's host, what they fetched, and the agent's row followed
+//! so the page changes when the review does.
 //!
 //! Every read names commits, and a commit's content never changes, so what
 //! was fetched is kept, keyed by the request that read it ([`Comparison`]
@@ -20,11 +20,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use client::RpcError;
 use prost::Message as _;
 use tokio::sync::watch;
-use wire::ErrorCode;
-use wire::experimental::{
-    REVIEW_ROW, ReviewAnchor, ReviewComparedLines, ReviewEdit, ReviewFileDiff, ReviewFileRequest,
-    ReviewGetFilesRequest, ReviewLine, ReviewLineRange, ReviewPlacement, ReviewRound, ReviewSide,
-    ReviewSummary, ReviewView, ReviewerComment, review_placement,
+use wire::{
+    ErrorCode, GetReviewFilesRequest, ReviewAnchor, ReviewComment, ReviewComparedLines, ReviewEdit,
+    ReviewFileDiff, ReviewFileRequest, ReviewLine, ReviewLineRange, ReviewPlacement, ReviewRound,
+    ReviewSummary, ReviewView, review_placement,
 };
 
 use crate::Session;
@@ -43,54 +42,29 @@ pub const BATCH_FILES: usize = 64;
 /// few large changes' worth of highlighted files. Reasoned, not measured.
 pub const CACHE_BYTES: usize = 32 << 20;
 
-/// Why the review page has nothing of the host's to show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unavailable {
-    /// The agent's host does not run reviews: the experiment is off there,
-    /// or its build predates them.
-    NotOffered,
-    /// The agent's folder is not a repository, so it has no review.
-    NotARepository,
-}
-
-impl std::fmt::Display for Unavailable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Unavailable::NotOffered => "reviews are not offered on this agent's host",
-            Unavailable::NotARepository => "the agent's folder is not a repository",
-        })
-    }
-}
-
 /// Why a review call did not give its answer.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ReviewError {
-    #[error("{0}")]
-    Unavailable(Unavailable),
+    /// The agent's folder is not a repository, so it has no review.
+    #[error("the agent's folder is not a repository")]
+    NotARepository,
     /// The call failed: [`RpcError::not_sent`] says when the host could not
     /// be reached, and [`RpcError::uncertain`] when an edit may have landed.
     #[error(transparent)]
-    Rpc(RpcError),
+    Rpc(#[from] RpcError),
 }
 
 impl ReviewError {
-    /// The error of a call to the review service: a host that does not
-    /// serve it answers unimplemented.
-    fn of(error: RpcError) -> ReviewError {
-        match error.code() {
-            Some(ErrorCode::Unimplemented) => ReviewError::Unavailable(Unavailable::NotOffered),
-            _ => ReviewError::Rpc(error),
-        }
-    }
-
-    /// The error of an Open, which answers a failed precondition of its own
+    /// The error of an open, which answers a failed precondition of its own
     /// for a folder that is not a repository. A call that never reached the
     /// host says so with a reason, and is not that.
     fn of_open(error: RpcError) -> ReviewError {
-        if error.code() == Some(ErrorCode::FailedPrecondition) && error.not_sent().is_none() {
-            return ReviewError::Unavailable(Unavailable::NotARepository);
+        match error.code() {
+            Some(ErrorCode::FailedPrecondition) if error.not_sent().is_none() => {
+                ReviewError::NotARepository
+            }
+            _ => ReviewError::Rpc(error),
         }
-        ReviewError::of(error)
     }
 }
 
@@ -123,7 +97,7 @@ pub struct RowMark {
 impl RowMark {
     /// The mark of `row`; none for a row without the review's entry.
     pub fn of(row: &wire::Agent) -> Option<RowMark> {
-        let entry = REVIEW_ROW.get(&row.experimental)?;
+        let entry = row.review.clone()?;
         Some(RowMark {
             review_id: entry.review_id,
             counter: entry.counter,
@@ -215,8 +189,8 @@ impl Comparison {
 
     /// The GetFiles request reading `files` of this comparison; with
     /// `list`, also every file it changed.
-    fn request(&self, files: Vec<ReviewFileRequest>, list: bool) -> ReviewGetFilesRequest {
-        ReviewGetFilesRequest {
+    fn request(&self, files: Vec<ReviewFileRequest>, list: bool) -> GetReviewFilesRequest {
+        GetReviewFilesRequest {
             snapshot: self.snapshot.clone(),
             view: self.view as i32,
             files,
@@ -224,7 +198,7 @@ impl Comparison {
             list,
             base: self.base.clone(),
             from_base: self.from_base.clone(),
-            ..ReviewGetFilesRequest::default()
+            ..GetReviewFilesRequest::default()
         }
     }
 }
@@ -268,12 +242,18 @@ pub struct Review {
 struct State {
     /// The summary the page shows.
     shown: Option<Arc<ReviewSummary>>,
-    unavailable: Option<Unavailable>,
+    not_a_repository: bool,
     /// The page asked for the review: from then on a change to it is read.
     opened: bool,
     /// The review and its counter as last followed: `None` until a row is
     /// followed, `Some(None)` for a row without the entry.
     seen: Option<Option<(Vec<u8>, u64)>>,
+    /// Files the person is marking read (true) or unread, until the host has
+    /// answered, each with the number of the call doing it: the page shows
+    /// them so meanwhile, whatever other answers say.
+    marking: BTreeMap<String, (bool, u64)>,
+    /// How many marks were made.
+    marks: u64,
     /// What this page fetched, held apart from the process's cache so a
     /// page larger than that cache never loses what it shows and asks for
     /// it again. Kept while the shown summary names its commits.
@@ -283,6 +263,14 @@ struct State {
 }
 
 impl State {
+    /// `summary` with the marks still on their way to the host.
+    fn marked(&self, mut summary: ReviewSummary) -> ReviewSummary {
+        for (path, (read, _)) in &self.marking {
+            mark_read(&mut summary, path, *read);
+        }
+        summary
+    }
+
     /// Drops what the page fetched of commits the shown summary no longer
     /// names: its snapshot, its base commit, and its rounds'.
     fn prune(&mut self) {
@@ -363,9 +351,10 @@ impl Review {
         self.state().shown.clone()
     }
 
-    /// Why the review has nothing to show, when the host said so last.
-    pub fn unavailable(&self) -> Option<Unavailable> {
-        self.state().unavailable
+    /// Whether the host last said the agent's folder is not a repository, so
+    /// there is nothing to show.
+    pub fn not_a_repository(&self) -> bool {
+        self.state().not_a_repository
     }
 
     /// Opens the review as a person does, at the agent's host, which begins
@@ -464,8 +453,56 @@ impl Review {
     pub async fn edit(&self, edits: Vec<ReviewEdit>) -> Result<Arc<ReviewSummary>, ReviewError> {
         let _call = self.calls.lock().await;
         let answer = self.reviews.edit(edits).await;
-        let summary = self.answered(answer.map_err(ReviewError::of))?;
+        let summary = self.answered(answer.map_err(ReviewError::Rpc))?;
         Ok(self.show(summary, Taking::Edit))
+    }
+
+    /// Marks `path` read, or unread, at the content the page shows. The page
+    /// shows it at once, and takes it back if the host refuses or cannot be
+    /// reached.
+    pub async fn mark(&self, path: &str, read: bool) -> Result<(), ReviewError> {
+        let (snapshot, call) = {
+            let mut state = self.state();
+            let Some(shown) = state.shown.clone() else {
+                return Ok(());
+            };
+            state.marks += 1;
+            let call = state.marks;
+            state.marking.insert(path.to_owned(), (read, call));
+            state.shown = Some(Arc::new(state.marked(ReviewSummary::clone(&shown))));
+            (shown.snapshot.clone(), call)
+        };
+        self.notify();
+        let mark = wire::ReviewMarkFile {
+            path: path.to_owned(),
+            snapshot,
+            read,
+        };
+        let edit = ReviewEdit {
+            of: Some(wire::review_edit::Of::Mark(mark)),
+        };
+        let answer = self.edit(vec![edit]).await;
+        {
+            let mut state = self.state();
+            if state
+                .marking
+                .get(path)
+                .is_some_and(|(_, last)| *last == call)
+            {
+                state.marking.remove(path);
+                if answer.is_err()
+                    && let Some(shown) = &state.shown
+                {
+                    let mut back = ReviewSummary::clone(shown);
+                    mark_read(&mut back, path, !read);
+                    state.shown = Some(Arc::new(back));
+                }
+            }
+        }
+        if answer.is_err() {
+            self.notify();
+        }
+        answer.map(drop)
     }
 
     /// Follows the agent's row, as every client receives it: once the page
@@ -557,13 +594,13 @@ impl Review {
                 .reviews
                 .get_files(comparison.request(requests, false))
                 .await;
-            let mut stream = self.answered(stream.map_err(ReviewError::of))?;
+            let mut stream = self.answered(stream.map_err(ReviewError::Rpc))?;
             let mut landed = 0;
             while let Some(chunk) = self.answered(
                 stream
                     .message()
                     .await
-                    .map_err(|status| ReviewError::of(RpcError::from(status))),
+                    .map_err(|status| ReviewError::Rpc(RpcError::from(status))),
             )? {
                 let mut chunk_landed = 0;
                 for file in chunk.files {
@@ -620,6 +657,11 @@ impl Review {
             .collect()
     }
 
+    /// The body of `path` in `comparison`, when this page fetched it.
+    pub fn file_held(&self, comparison: &Comparison, path: &str) -> Option<Arc<ReviewFileDiff>> {
+        self.file(&FileKey::new(comparison, path))
+    }
+
     /// Every file `comparison` changed, as the host lists them; with the
     /// host out of reach, the list this process read before.
     pub async fn list(
@@ -633,7 +675,7 @@ impl Review {
             .reviews
             .get_files(comparison.request(Vec::new(), true))
             .await
-            .map_err(ReviewError::of);
+            .map_err(ReviewError::Rpc);
         let listed: Arc<[wire::ChangedFile]> = match self.answered(stream) {
             Ok(mut stream) => {
                 let mut changed = Vec::new();
@@ -641,7 +683,7 @@ impl Review {
                     stream
                         .message()
                         .await
-                        .map_err(|status| ReviewError::of(RpcError::from(status))),
+                        .map_err(|status| ReviewError::Rpc(RpcError::from(status))),
                 ) {
                     Ok(chunk) => chunk,
                     Err(error) => {
@@ -671,48 +713,32 @@ impl Review {
         Ok(listed)
     }
 
-    /// More lines of `path` around a change in `comparison`, read from
-    /// `commit` (its snapshot, or for lines on a hunk's removed side the
-    /// commit it compares against), each numbered as a line of that commit.
+    /// More lines of `path` as the snapshot of `comparison` holds them.
     pub async fn context(
         &self,
         comparison: &Comparison,
-        commit: &str,
         path: &str,
         lines: ReviewLineRange,
     ) -> Result<Arc<[ReviewLine]>, ReviewError> {
-        let key = ContextKey::new(commit, path, lines);
-        if let Some(held) = self.context_held(commit, path, lines) {
+        let key = ContextKey::new(&comparison.snapshot, path, lines);
+        if let Some(held) = self.context_held(&comparison.snapshot, path, lines) {
             return Ok(held);
         }
-        // The host reads context only from a side of the comparison it
-        // checked, so the commit is named as one of them.
-        let side = if commit == comparison.snapshot {
-            ReviewSide::Snapshot
-        } else if commit == comparison.from {
-            ReviewSide::Compared
-        } else {
-            return Err(ReviewError::Rpc(RpcError::Refused(wire::Error::new(
-                ErrorCode::InvalidArgument,
-                "more context is read from the snapshot or the commit it is compared against",
-            ))));
-        };
         let request = ReviewFileRequest {
             path: path.to_owned(),
             context: vec![lines],
-            context_side: side as i32,
         };
         let stream = self
             .reviews
             .get_files(comparison.request(vec![request], false))
             .await;
-        let mut stream = self.answered(stream.map_err(ReviewError::of))?;
+        let mut stream = self.answered(stream.map_err(ReviewError::Rpc))?;
         let mut found = None;
         while let Some(chunk) = self.answered(
             stream
                 .message()
                 .await
-                .map_err(|status| ReviewError::of(RpcError::from(status))),
+                .map_err(|status| ReviewError::Rpc(RpcError::from(status))),
         )? {
             if let Some(file) = chunk.files.into_iter().find(|file| file.path == path) {
                 found = Some(file);
@@ -805,11 +831,10 @@ impl Review {
         }
         let state = ui_view::ReviewPageState {
             notices: notices.clone(),
-            toggled_files: round
+            folds: round
                 .files
                 .iter()
-                .filter(|file| file.flags().next().is_some())
-                .map(|file| file.path.clone())
+                .map(|file| (file.path.clone(), false))
                 .collect(),
             ..ui_view::ReviewPageState::default()
         };
@@ -846,18 +871,15 @@ impl Review {
         self.state().files.insert(key, file);
     }
 
-    /// The answer of a call, noting when it says the review is not there to
-    /// be had, and that it is once it is.
+    /// The answer of a call, noting when it says there is no review to be had,
+    /// and that there is once there is.
     fn answered<T>(&self, answer: Result<T, ReviewError>) -> Result<T, ReviewError> {
-        let unavailable = match &answer {
-            Ok(_) => None,
-            Err(ReviewError::Unavailable(why)) => Some(*why),
+        let gone = match &answer {
+            Ok(_) => false,
+            Err(ReviewError::NotARepository) => true,
             Err(_) => return answer,
         };
-        let changed = {
-            let mut state = self.state();
-            std::mem::replace(&mut state.unavailable, unavailable) != unavailable
-        };
+        let changed = std::mem::replace(&mut self.state().not_a_repository, gone) != gone;
         if changed {
             self.notify();
         }
@@ -869,6 +891,7 @@ impl Review {
     fn show(&self, summary: ReviewSummary, taking: Taking) -> Arc<ReviewSummary> {
         let shown = {
             let mut state = self.state();
+            let summary = state.marked(summary);
             let held = state
                 .shown
                 .clone()
@@ -934,7 +957,7 @@ fn hydrate_from_cache(state: &mut State, cache: &ReviewCache) {
 /// comment the page already held keeps where it sat, and any other sits on
 /// the lines it was written on, of the snapshot or of a commit compared
 /// against, or on its file.
-fn seated_on(held: &ReviewSummary, comments: Vec<ReviewerComment>) -> Vec<ReviewerComment> {
+fn seated_on(held: &ReviewSummary, comments: Vec<ReviewComment>) -> Vec<ReviewComment> {
     comments
         .into_iter()
         .map(|mut comment| {
@@ -983,12 +1006,19 @@ fn written_on(anchor: &ReviewAnchor, placed: Option<&str>, snapshot: &str) -> Re
 
 /// The file the host placed `comment` in, as the snapshot it placed it on
 /// names it; none when it could not tell.
-fn placed_in(comment: &ReviewerComment) -> Option<&str> {
+fn placed_in(comment: &ReviewComment) -> Option<&str> {
     comment
         .placement
         .as_ref()
         .map(|placement| placement.path.as_str())
         .filter(|path| !path.is_empty())
+}
+
+fn mark_read(summary: &mut ReviewSummary, path: &str, read: bool) {
+    summary.read_files.retain(|held| held != path);
+    if read {
+        summary.read_files.push(path.to_owned());
+    }
 }
 
 /// The round of `summary`, the review as its host holds it now, that the
@@ -1015,11 +1045,11 @@ pub fn round_of(
         .position(|round| round.input_id == input_id)?;
     let round = &summary.rounds[at];
     let number = u32::try_from(at + 1).ok()?;
-    let comments: Vec<ReviewerComment> = summary
+    let comments: Vec<ReviewComment> = summary
         .comments
         .iter()
         .filter(|comment| comment.round == Some(number))
-        .map(|comment| ReviewerComment {
+        .map(|comment| ReviewComment {
             // Where it sits on a later snapshot is not where it was sent.
             placement: comment
                 .anchor

@@ -1,6 +1,6 @@
 # Reviews
 
-*For developers changing how a person reviews an agent's changes: the reviews experiment's service on the agent's host, its snapshots, comments and rounds, what the agent is sent, and the review page every client draws.*
+*For developers changing how a person reviews an agent's changes: the service on the agent's host, its snapshots, comments, rounds and read marks, what the agent is sent, and the review page every client draws.*
 
 A person reviews an agent's changes the way a pull request is reviewed, but
 round by round on a working tree that keeps moving: open the review, comment
@@ -9,14 +9,8 @@ look again at what changed since. The review lives on the agent's host, so
 every client shows the same comments, and a client already holding what it
 fetched can read it with the host asleep.
 
-It is the reviews experiment, `reviews`, at version `reviews/1`. Its
-service, entries, tables and files keep none of amux's promises
-([experiments](WIRE.md#experiments)); its service is the first experimental
-service ([experimental services](WIRE.md#experimental-services)). With the
-experiment off at an agent's host there is no review page: every client
-opens it on a banner saying reviews are not offered there, and the terminal's
-overview still lists the changed files from `ReviewService.GetChanges`, which is
-`amux.v1` and always on ([changes](WIRE.md#changes)).
+Its calls are `amux.v1`'s `ReviewService`, beside `GetChanges`, which answers
+what an agent changed without keeping anything ([changes](WIRE.md#changes)).
 
 A review never touches the person's repository. Its snapshots are commits of
 the working tree kept in a git object store of the agent's own, outside the
@@ -27,22 +21,21 @@ repository, and every git call it makes runs with one pinned configuration
 
 | Concern | Where |
 | --- | --- |
-| The service and its messages (`Reviews1`: `Open`, `GetFiles`, `Edit`; the row and attachment entries) | [`crates/wire/proto/amux/experimental/reviews.proto`](../crates/wire/proto/amux/experimental/reviews.proto) |
-| The experiment's name and version | [`crates/settings/src/experiments.rs`](../crates/settings/src/experiments.rs) |
-| Mounting the service and who may call it | [`crates/node/src/api/host/reviews.rs`](../crates/node/src/api/host/reviews.rs) |
-| `Open` and `Edit`, the base, the summary | [`crates/node/src/reviews/mod.rs`](../crates/node/src/reviews/mod.rs) |
-| `GetFiles`: hunks, colouring, scopes, outlines, more context, snippets | [`crates/node/src/reviews/files.rs`](../crates/node/src/reviews/files.rs) |
+| The service (`OpenReview`, `GetReviewFiles`, `EditReview`) | [`proto/amux/v1/review_service.proto`](../proto/amux/v1/review_service.proto) |
+| What a review puts on its agent's row and in a message (`AgentReview`, `SentReview`) | [`proto/amux/v1/review.proto`](../proto/amux/v1/review.proto) |
+| Who may call it | [`crates/node/src/api/host/reviews.rs`](../crates/node/src/api/host/reviews.rs) |
+| Opening and editing, the base, the summary, read marks | [`crates/node/src/reviews/mod.rs`](../crates/node/src/reviews/mod.rs) |
+| File bodies: how far a hunk reaches, colouring, definitions, outlines, more lines, snippets | [`crates/node/src/reviews/files.rs`](../crates/node/src/reviews/files.rs) |
 | Where comments sit on a later snapshot | [`crates/node/src/reviews/place.rs`](../crates/node/src/reviews/place.rs) |
-| Removing the snapshot stores with the experiment off | [`crates/node/src/reviews/cleanup.rs`](../crates/node/src/reviews/cleanup.rs) |
 | Snapshots, the snapshot store, comparisons, the pinned git configuration | [`crates/git-facts/src/snapshot.rs`](../crates/git-facts/src/snapshot.rs), [`objects.rs`](../crates/git-facts/src/objects.rs), [`compare.rs`](../crates/git-facts/src/compare.rs), `CONFIG` and `DIFF_OPTIONS` in [`lib.rs`](../crates/git-facts/src/lib.rs) |
 | The review's writes, its entry on the agent's row, rounds closing at ingest, the turn-end check | [`crates/daemon-core/src/reviews.rs`](../crates/daemon-core/src/reviews.rs) |
-| The tables (`exp_reviews_1_*`) | [`crates/store/src/reviews.rs`](../crates/store/src/reviews.rs) ([experiment tables](JOURNAL_AND_STORE.md#experiment-tables)) |
+| The tables (`reviews`, `review_*`) | [`crates/store/src/reviews.rs`](../crates/store/src/reviews.rs) |
 | The text the agent reads, and the sent review's attachment | [`crates/attachments/src/sent_review.rs`](../crates/attachments/src/sent_review.rs) ([sent reviews](ATTACHMENTS.md#sent-reviews)) |
 | The calls, addressed to the agent's host | `AgentReviews` in [`crates/client/src/reviews.rs`](../crates/client/src/reviews.rs), from `Agent::reviews()` |
 | Fetching, caching and following the row | `ui_runtime::review::Review` in [`crates/ui-runtime/src/review.rs`](../crates/ui-runtime/src/review.rs) ([the client](CLIENT.md#the-drivers)) |
-| The page as rows, changed words, the chip | `review_page`, `anchor` and `review_chip` in [`crates/ui-view/src/review_page.rs`](../crates/ui-view/src/review_page.rs), [`changed_words.rs`](../crates/ui-view/src/changed_words.rs) |
+| The page as rows, what a break offers, what search finds, changed words, the chip | `review_page`, `anchor` and `review_chip` in [`crates/ui-view/src/review_page.rs`](../crates/ui-view/src/review_page.rs), [`review_rows.rs`](../crates/ui-view/src/review_rows.rs), [`review_find.rs`](../crates/ui-view/src/review_find.rs), [`scopes.rs`](../crates/ui-view/src/scopes.rs), [`changed_words.rs`](../crates/ui-view/src/changed_words.rs) |
 | The apps' page | `app_runtime::ReviewSession` ([`crates/app-runtime/src/review.rs`](../crates/app-runtime/src/review.rs)), the review types in [`crates/app-values/src/lib.rs`](../crates/app-values/src/lib.rs), answered on `app_bridge::AmuxChat` ([`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs)) via UniFFI ([embedding](EMBEDDED.md)), Swift's `ReviewSession` in `AmuxCore` |
-| Drawing it | the terminal's [`crates/tui/src/chat/review.rs`](../crates/tui/src/chat/review.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` and virtualized `ReviewFeedView` ([`ReviewScrollView.swift`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/ReviewScrollView.swift), [Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
+| Drawing it | the terminal's [`crates/tui/src/chat/review/`](../crates/tui/src/chat/review/draw.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` and virtualized `ReviewFeedView` ([`ReviewScrollView.swift`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/ReviewScrollView.swift), [Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
 | Caps and their reasons | [parameters](PARAMETERS.md) |
 
 ## What a review is
@@ -54,13 +47,13 @@ the commit HEAD was at when it began, and the repository's common git
 directory; the snapshots it keeps, each with the base commit its all changes
 run from and every other base it has been shown against; the rounds sent,
 each with the snapshot and base commit its text was written on and the
-input that closed it; and the comments. Two agents
+input that closed it; the comments; and the files marked read. Two agents
 sharing a folder each have a review of their own of the same tree. A
 review's rows go with its agent, in the store's `remove_agent`.
 
 The loop, as the host answers it:
 
-1. **A person opens it** (`Open`). The first look begins the review, picks
+1. **A person opens it** (`OpenReview`). The first look begins the review, picks
    its base (below) and takes a snapshot. A later look takes a new snapshot
    when the tree has moved since the latest one and no drafts wait. With
    drafts waiting the review stays on their snapshot and says the tree
@@ -69,17 +62,18 @@ The loop, as the host answers it:
    `ReviewSummary`: the files changed, the rounds, every comment placed on
    the snapshot, whether a merge was under way, and what the agent's
    command needs (the store's folder, the repository's top folder and the
-   snapshot's index). No file bodies: those come with `GetFiles`, so the
-   page draws before the slow work.
-2. **A client reads it without changing it** (`Open` with `read_only`): it
+   snapshot's index). No file bodies: those come with `GetReviewFiles`, so
+   the page draws before the slow work.
+2. **A client reads it without changing it** (`OpenReview` with `read_only`): it
    never begins a review, takes a snapshot or picks a base, and waits for
    no other call. Following the agent's row and building a message both
    read this way, so a send never moves the review it is sending.
-3. **The page fetches file bodies** (`GetFiles`) for one comparison the
+3. **The page fetches file bodies** (`GetReviewFiles`) for one comparison the
    review handed out, in batches ([below](#file-bodies)).
-4. **The person comments** (`Edit`): put a comment by its id, delete one,
-   discard every draft, or start over, which deletes the review and its
-   snapshot store so the next look is a first look. An edit is all of its
+4. **The person comments and marks files read** (`EditReview`): put a
+   comment by its id, delete one, discard every draft, mark a file read or
+   unread ([below](#read-marks)), or start over, which deletes the review and
+   its snapshot store so the next look is a first look. An edit is all of its
    changes or none.
 5. **The person sends.** The client builds a sent review from the drafts
    and sends it with the person's message; the round closes when the agent
@@ -97,7 +91,7 @@ stands, so an open that read the agent's row before the delete and takes
 its turn after it finds the directory gone and answers `NOT_FOUND`.
 
 **The base** is found only when a person opens the review, by the rule
-`GetChanges` uses: the base branch the `Open` names, else the one the
+`GetChanges` uses: the base branch `OpenReview` names, else the one the
 agent's worktree was made from, else the repository's default branch, and
 all changes run from where the branch left it: the last commit it shares
 with the base branch here or with origin's of the same name, whichever is
@@ -218,9 +212,7 @@ answering after the review was started over makes no index and leaves the
 folder gone.
 
 **Lifetime.** The `review` folder goes with the agent's directory, when the
-review is started over, and when the daemon next opens the profile with the
-experiment off, never following a link in its place
-([experiment tables](JOURNAL_AND_STORE.md#experiment-tables)). No dump
+review is started over. No dump
 includes it, and the core's record of a review write keeps no comment words,
 snippet or path.
 
@@ -313,16 +305,16 @@ snapshot) and answers `INVALID_ARGUMENT` otherwise, `NOT_FOUND` for a
 snapshot it no longer keeps, and `DATA_LOSS` for one whose commits can no
 longer be read. So a request answers the same whatever the
 review's base becomes later, and a client keys what it fetched by the
-request. With `list`, `GetFiles` also answers the comparison's file list,
+request. With `list`, `GetReviewFiles` also answers the comparison's file list,
 which is how a past round's whole diff is listed, since no summary lists it.
 
 ### File bodies
 
-`GetFiles` answers, for each file asked for that fits, its hunks with three
-lines of context, each line coloured, each hunk's **scope** (the chain of
-definitions its changed lines sit in), the file's **outline** (the
-definitions the change touches) and any **more context** asked for
-([`files.rs`](../crates/node/src/reviews/files.rs)):
+`GetReviewFiles` answers, for each file asked for that fits, its hunks with
+their lines coloured, how many lines the file has, every **definition** the
+snapshot's file holds, the file's **outline** (the definitions the change
+touches, each with its own lines added and removed) and any **more lines**
+asked for ([`files.rs`](../crates/node/src/reviews/files.rs)):
 
 - Lines are coloured from each side's whole file, never from the hunk alone,
   by the pure-Rust [`highlight`](HIGHLIGHTING.md) crate. Highlighting and
@@ -331,30 +323,49 @@ definitions the change touches) and any **more context** asked for
   run buffer (`Box<[ReviewRun]>` + `Box<[u32]>` line offsets) keyed by object id
   in a 64 MiB LRU cache across every review the process serves. A file too
   large to show is never coloured.
-- A hunk's scope comes from its changed lines, not its context lines, which
-  often reach into the definition before: its added lines, or for a hunk
-  that only removes, its removed lines. The outline merges the definitions
-  the added lines touch on the snapshot with those the removed lines touch
-  on the compared commit, so a deleted function still shows. Each
-  definition says which of the two commits its lines are numbered in
-  (`ReviewSide`), so "more context up to the definition" reads the right
-  lines.
-- More context is read from the side of the comparison asked for
-  (`context_side`: the snapshot, or for lines on a hunk's removed side the
-  commit it is compared against, where a renamed file has its old path), at
-  most 2,000 lines per file in one answer. A request names a side, never a
-  commit, so nothing is read from outside the comparison the host checked;
-  one asking for context without a side is `INVALID_ARGUMENT` before any git
-  call.
-- `GetFiles` is server-streaming (`stream ReviewGetFilesResponse`): one
-  request accepts at most 64 files and streams chunks of up to 8 MiB encoded
-  each, flushing the first 2 files immediately for fast first paint and then
-  chunks of up to 8 files as they finish. Blobs are read in one batch and
-  highlighted on demand in requested file order; if the client cancels or
-  drops the stream (for example when scrubbing to another section of a large
-  diff), the host stops immediately without touching remaining blobs while
-  retaining any already-cached files. A client asks 16 files at a time, those
-  on screen first.
+- **How far a hunk reaches** is decided here, so every client first shows the
+  same lines. Git's hunks have three lines of context. Each is then stretched
+  where stopping there would leave the reader a small nuisance: up to the
+  start of the function its first lines are in, and down to the end of the
+  definition its last change is in, when either is within ten lines; and two
+  hunks that would leave fewer than ten lines between them are one. So a break
+  always hides at least ten lines, and the reader is never asked to open three.
+- The outline merges the definitions the added lines touch on the snapshot
+  with those the removed lines touch on the compared commit, so a deleted
+  function still shows, and an entry says which of the two its lines are
+  numbered in (`ReviewSide`).
+- More lines are read from the snapshot, at most 2,000 of a file in one
+  answer. Breaks hide lines the two sides share, so there is only one side to
+  ask for.
+- The answer is streamed: one request accepts at most 64 files and streams
+  chunks of up to 8 MiB encoded each, flushing the first 2 files immediately
+  for fast first paint and then chunks of up to 8 files as they finish. Blobs
+  are read in one batch and highlighted on demand in requested file order; if
+  the client cancels or drops the stream (for example when scrubbing to
+  another section of a large diff), the host stops immediately without
+  touching remaining blobs while retaining any already-cached files. A client
+  asks 16 files at a time, those on screen first, and a file that starts
+  folded for its flags only once it is opened.
+
+### Showing more lines
+
+Between two hunks, above the first and below the last, the page has a
+**break** (`ReviewBreak`): how many lines it hides, the definitions around
+the code beside it when their first line is among the hidden ones, and what it
+offers. The rules are the view layer's (`review_rows.rs`), so every client
+offers the same:
+
+| Hidden | Offers |
+| --- | --- |
+| 20 lines or fewer | all of them, and nothing else |
+| more | 20 lines after the code above and 20 before the code below, each stopping where the function that code is in ends or starts; and the whole of the function, type or value the code beside it is in, when part of that is hidden and it is no longer than 400 lines |
+
+An offer that would leave fewer than ten lines hidden takes them too, and its
+words say how many it shows. Each offer names the row to hold (`hold`): the
+code the reader had beside the break, which stays where it was on screen while
+the lines open above or below it. Lines asked for are drawn as any context
+line and can be commented on; "Show Only the Changes" on the file's menu puts
+them away again (`ReviewChoice::OnlyChanges`).
 
 ## Comments and where they sit
 
@@ -393,12 +404,35 @@ the summary says how many moved.
 Each put raises the comment's **revision**. A sent comment can still be
 edited or deleted; the chat keeps what was sent.
 
+## Read marks
+
+A person marks a file read as they go down a large change, and every client
+of theirs shows it read. The host keeps each mark as the file's path and the
+object id its content had in the snapshot it was read at
+(`review_read_files`), so a mark is on what was read and not on a name:
+
+- `ReviewSummary.read_files` lists only the marks whose content the snapshot
+  still holds. A later snapshot that changed the file takes the mark off it,
+  and one that did not keeps it. When a snapshot is taken the marks it no
+  longer agrees with are dropped from the store.
+- A mark names the snapshot the person was looking at
+  (`ReviewMarkFile.snapshot`). Made from a page still on an older snapshot, it
+  counts only when the file is the same in both.
+- A deleted file can be marked: its content is none.
+
+A mark changes the review like a comment does: it raises the counter on the
+agent's row, which is how a phone hears of a file read at the desk. It folds
+the file, and reading on goes to the next one; opening a read file leaves the
+mark. The page counts the files read of those the view lists, in its header.
+A client draws the mark at once and puts it back if the host refuses it
+(`Review::mark`). Nothing is sent to the agent.
+
 ## Rounds
 
 A send carries the drafts as a **sent review**: a `text` attachment named
 `review` that the client builds from what a read-only open answered
 (`attachments::sent_review::attachment`), with an entry,
-`Attachment.experimental["reviews/1"]`, a `SentReview` naming the review,
+`Attachment.sent_review`, a `SentReview` naming the review,
 the snapshot the text's lines are on and the base commit it was shown
 against, the round the client expects, and exactly the comments it sends,
 each with the revision and anchor the text was written from
@@ -464,10 +498,10 @@ commit 9c1e…"), and so does one whose lines are no longer on the snapshot.
 The agent is told the code, not only a line number, because the easy mistake
 is to read today's file at "line 42".
 
-## The row entry
+## What the row says
 
 The review tells every client what it holds through the agent's row:
-`Agent.experimental["reviews/1"]`, a `ReviewRowEntry` with the number of
+`Agent.review`, an `AgentReview` with the number of
 drafts, a counter, whether the tree has moved since the latest snapshot, and
 the review's id. Every write to the review is one store transaction, one rise
 of the counter and one row published; the turn-end check changes only
@@ -478,33 +512,29 @@ counts afresh, so a client compares id and counter together (`RowMark`):
 - only `moved`: the page says the tree changed under its snapshot, and
   nothing on it changes.
 
-The composer's chip is the entry's draft count, and says the drafts were
+The composer's chip is that draft count, and says the drafts were
 written on older code while `moved` is set. No client polls.
 
 ## Who may call
 
-`Reviews1` is a host service answered by the agent's own host:
+The review's calls are answered by the agent's own host:
 
-- only while that host runs the experiment, fixed when the daemon starts;
-  otherwise it is not mounted and answers `UNIMPLEMENTED`, which a client
-  reads as "not offered there";
-- only for a person: it is never mounted on an agent's tools socket, and an
-  agent's call carried from a paired host is refused `PERMISSION_DENIED`,
-  even for its own children, since a review is a person's and an agent reads
-  what it is sent;
+- only for a person: an agent is refused `PERMISSION_DENIED`, on its own
+  host's tools socket and carried from a paired one, even for its own
+  children, since a review is a person's and an agent reads what it is sent
+  (an agent may still ask `GetChanges` about its direct children);
 - only for the host's own agents: a copy of another host's agent is
   `NOT_FOUND`, naming that host;
 - never for a provider's subagent, which works in its parent's folder, so
   its changes are in its parent's review, and has no directory of its own
-  to keep one in: `UNIMPLEMENTED`, as for a review not offered. No client
+  to keep one in: `FAILED_PRECONDITION`. No client
   asks for one: the terminal answers its review key in a subagent's chat
   with a notice, and the apps show a subagent no changes to review.
 
-Any node carries a call to it unread, so the phone, whose runtime runs no
-experiment, reaches a desk's review. The other statuses a client acts on:
-`FAILED_PRECONDITION` from `Open` when the agent's folder is gone or is not a
-repository (and from `Edit` or `GetFiles` before a review has been opened);
-`DATA_LOSS` from `Open` or `GetFiles` when a commit the review needs can no
+The other statuses a client acts on:
+`FAILED_PRECONDITION` from `OpenReview` when the agent's folder is gone or is not a
+repository (and from the other two before a review has been opened);
+`DATA_LOSS` from `OpenReview` or `GetReviewFiles` when a commit the review needs can no
 longer be read, which starting over clears (a client shows a past round's
 comments with the code stored with them instead); `INTERNAL` when git itself
 fails; `RESOURCE_EXHAUSTED` for every cap on what a review
@@ -524,7 +554,7 @@ Mac and the iPhone exactly as the rows are placed:
   apart from that, by the open page for as long as it shows it, so eviction
   never blanks a page. When opening or switching views, any files already in
   the process-wide cache are hydrated synchronously before the first render
-  so warm reopens require no `GetFiles` round-trip. A review already loaded
+  so warm reopens need no round trip. A review already loaded
   reads with its host asleep; only edits need the host. **The page never
   changes under its reader**: a summary read again because the review changed
   is taken only while it describes the snapshot the page shows; one that
@@ -532,16 +562,21 @@ Mac and the iPhone exactly as the rows are placed:
   refreshes or opens it again. The page then stays as it was until the files
   it had loaded are loaded of the new snapshot, and changes in one go.
 - **`ui_view::review_page`** turns the summary, the fetched bodies, the
-  extra lines and the person's own choices (the view, folded files, notices)
-  into a header, banners and rows: file heads with their flags and outline,
-  hunk heads with their scope, lines with their colouring (stored as compact
-  byte-length `ReviewRun` slices over `line.text`) and changed words, gaps
-  that load more lines, and comments where they are placed.
+  extra lines and the person's own choices (the view, folded files, the lines
+  asked for, notices)
+  into a header, banners and rows: file heads with their flags, outline and
+  whether they are read, lines with their colouring (stored as compact
+  byte-length `ReviewRun` slices over `line.text`), the definitions they sit
+  in and their changed words, breaks that show more lines, and comments where
+  they are placed. A row's key names what it is (a file, a line by its
+  numbers on both sides, a break, a comment), so a client holds the row under
+  the reader while others come and go above it.
   `ReviewPageComposer` caches each file's composed rows and emits incremental
   per-file `ReviewPagePatch` updates when batches land, files fold/unfold, or
   comments change. It lists the files still to fetch, which a client asks for
   in batches. Generated files, lock files, vendored code and large changes
-  start folded, except on a past round's page, which opens every file.
+  start folded, as do files marked read, except on a past round's page, which
+  opens every file.
   `anchor` turns a selection of rows into the commit and lines a comment is
   on. **Changed words** within an edited line are worked out here
   (`changed_words`): each removed line is paired with the added line most
@@ -554,6 +589,9 @@ Mac and the iPhone exactly as the rows are placed:
   incremental `ReviewPagePatch` deltas on batches, folds, and edits; clients
   can also call `prioritize_review_files` to preempt background fetching for
   files currently visible in the viewport.
+  - Search in a review (`ReviewSession::find`) looks through the change's file
+    names, the functions and types it touches and its changed lines, among the
+    files fetched, without asking the host.
   - **Mac** keeps the session open for as long as the review has its tab, and
     opens it again each time it comes on screen, except under a comment
     being written. It (`ReviewScrollView.swift`, `ReviewFiles.swift`) uses virtualized
@@ -561,14 +599,14 @@ Mac and the iPhone exactly as the rows are placed:
     opaque `CALayer` canvases (`RGBA8Uint` with pre-blended washes, avoiding
     AppKit's tiled `NSViewBackingLayer` / `ARGB16F` software compositing on
     wide Retina XDR panes), CoreText glyph/line caching, a pinned sticky file
-    header, and SwiftUI hosting only for visible interactive rows (gaps,
+    header, and SwiftUI hosting only for visible interactive rows (breaks,
     comments, and the comment writer).
   - **iOS** (`Leaves/ReviewScrollView.swift`, `ReviewScreen.swift`) uses the
     same virtualized `UIScrollView` + O(log F) `IOSReviewLayoutIndex` + pinned
     sticky header architecture, its code drawn by CoreText in 8-bit opaque
     `CALayer` strips 128 points tall that stay where they are in the document,
     so a scroll draws only the strips it uncovers; with `UIHostingController` only for visible `above`
-    content, gaps, and comments, plus viewport-prioritized fetching.
+    content, breaks, and comments, plus viewport-prioritized fetching.
   - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `ReviewSession.kt`) uses
     an O(F) `ReviewSectionIndex` driving sectioned Compose `LazyColumn`
     `stickyHeader` + `items(count = ...)` intervals (~F intervals instead of N
@@ -576,11 +614,15 @@ Mac and the iPhone exactly as the rows are placed:
     code rows with native `drawBehind` gutter drawing and precomputed syntax
     `SpanStyle` tables, O(F) single-file patch splicing with lazy row maps, and
     viewport-prioritized fetching.
+- **Colour means one thing.** Green and red say what was added and removed,
+  and nothing else on the page is either; blue marks only what the person did:
+  the lines they picked, the comment they wrote, the words they searched for.
+  Everything else, the page's own words and controls included, is in the text
+  colours.
 - **What each client draws** is on its own page: the terminal's keys and
   layout ([terminal](TERMINAL.md#the-review-page)), the Mac's tool window
   ([Mac](MAC.md#the-main-window)), and the iPhone's line selection
-  ([iPhone](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)). The
-  terminal draws a file's outline under its head; the apps do not yet.
+  ([iPhone](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)).
 
 ## Rejected alternatives
 
@@ -588,9 +630,8 @@ Mac and the iPhone exactly as the rows are placed:
 branch's tip makes amux's own test for "this branch has no commits of its
 own" count the branch as merged and delete it with its workspace; refs are
 shared by every store using the repository, so one store's cleanup deletes
-another's; untracked files, secrets among them, enter the repository, and
-`push --mirror` sends them; and refs strand when the experiment is switched
-off. A store in the agent's directory has none of these, and its cleanup is
+another's; and untracked files, secrets among them, enter the repository, and
+`push --mirror` sends them. A store in the agent's directory has none of these, and its cleanup is
 removing a folder.
 
 **Writing snapshot objects into the repository's object directory**, or
@@ -633,7 +674,7 @@ a crash made permanent.
 refresh; snippets and placements live where the snapshots are, and a draft
 written on the phone is there on the desk.
 
-**A `Check` call** to ask whether the review changed. The entry on the row
+**A `Check` call** to ask whether the review changed. What is on the row
 every client already receives answers it without polling.
 
 **Ending a review automatically** when the tree equals the base branch's
@@ -641,20 +682,31 @@ tip. It would end a live review on the base branch as soon as the agent
 commits, and miss squash merges and rebases once anything else is on the
 base. A review ends when the person starts it over or the agent goes.
 
-**An approval state, viewed marks on files, or a review per workspace.**
-Done is the work landing; viewed marks, if they come back, can live on the
-client keyed by review, path and content; and a review belongs to one agent.
+**An approval state, or a review per workspace.** Done is the work landing,
+and a review belongs to one agent.
+
+**Read marks kept on the client.** A large change is often begun at a desk and
+finished on a phone, which is when knowing what was read matters most.
+
+**Letting each client decide how much context to show.** They would disagree
+about what is on the page, and a comment would sit on a line one of them
+hides. The host has the whole file and its definitions, so it decides what is
+first shown, and the view layer decides what more is offered.
+
+**Opening a break by dragging, or revealing it all with one press whatever its
+size.** Neither says beforehand how much is coming, and a few hundred lines
+opening at once loses the reader's place.
 
 ## Tests
 
 | What | Where | Run |
 | --- | --- | --- |
 | Snapshots: nothing in `.git` changes taking, asking or dropping; nothing fetched in a partial clone; same-second edits; untracked secrets only in the store; submodules, links, embedded repositories, large and unreadable files, too many paths, merges and rebases, LFS without LFS; kept snapshots stay readable, and what only dropped ones held goes, packed or loose; every call under a hostile git configuration | [`crates/git-facts/tests/snapshot.rs`](../crates/git-facts/tests/snapshot.rs), [`compare.rs`](../crates/git-facts/tests/compare.rs) | `just test-crate git-facts` |
-| `Open` and `Edit` in memory: first and later looks, drafts holding the page, refresh moving drafts, placements (moved, outdated, file, compared, renamed, changed near), discarding and starting over, two agents in one folder, the base on a branch with no upstream, since-last after a merge, kept snapshots, two opens at once, the row entry and its counter, read-only opens, a rewritten base branch, the agent's command truthful and writing nothing, rounds closing exactly the named drafts when the agent takes the prompt, on the snapshot the text names through refreshes while it waits, the experiment switched off, deleting the agent while a snapshot is taken, and a dump holding nothing of a review | [`crates/node/tests/reviews.rs`](../crates/node/tests/reviews.rs) | `just test-crate node` |
-| `GetFiles`: colouring from whole files, scopes and outlines on either side, more context, since-last limits, caps, the object-id cache, snippets | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |
-| A person on a paired host reviewing through the carrier, the copy following the entry, deletion removing rows, folder and copy; agents, tools sockets, copies and hosts without the experiment refused | `spec_reviews` in [`crates/net-harness/tests/`](../crates/net-harness/tests/) | `scripts/buck2 run //crates/net-harness:integration -- ^spec_reviews::` |
-| The page as rows, compared comments, a removed-only hunk, the trailing gap; changed words | [`crates/ui-view/tests/reviews.rs`](../crates/ui-view/tests/reviews.rs) and its golden, `changed_words.rs` | `just test-crate ui-view` |
+| Opening and editing in memory: first and later looks, drafts holding the page, refresh moving drafts, placements (moved, outdated, file, compared, renamed, changed near), discarding and starting over, two agents in one folder, the base on a branch with no upstream, since-last after a merge, kept snapshots, two opens at once, the row entry and its counter, read-only opens, a rewritten base branch, the agent's command truthful and writing nothing, rounds closing exactly the named drafts when the agent takes the prompt, on the snapshot the text names through refreshes while it waits, read marks kept and cleared by content, deleting the agent while a snapshot is taken, and a dump holding nothing of a review | [`crates/node/tests/reviews.rs`](../crates/node/tests/reviews.rs) | `just test-crate node` |
+| File bodies: colouring from whole files, how far hunks reach, definitions and outlines on either side, more lines, since-last limits, caps, the object-id cache, snippets | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |
+| A person on a paired host reviewing through the carrier, the copy following the review, two clients agreeing on what is read, deletion removing rows, folder and copy; agents and copies refused | `spec_reviews` in [`crates/net-harness/tests/`](../crates/net-harness/tests/) | `scripts/buck2 run //crates/net-harness:integration -- ^spec_reviews::` |
+| The page as rows, compared comments, every rule for showing more lines, searching it; changed words | [`crates/ui-view/tests/reviews.rs`](../crates/ui-view/tests/reviews.rs) and its golden, `changed_words.rs` | `just test-crate ui-view` |
 | Fetching, caching, following the row, rounds found by the input that closed them | [`crates/ui-runtime/tests/review.rs`](../crates/ui-runtime/tests/review.rs) | `just test-crate ui-runtime` |
 | The sent review's text and entry, and body escaping | [`crates/attachments/tests/attachments.rs`](../crates/attachments/tests/attachments.rs) | `just test-crate attachments` |
-| The terminal's page and keys; the `attachment-or-review` journey on the terminal and the phone | `crates/tui/src/tests.rs`, [`journeys/`](../journeys/manifest.json) | `just test-tui`, `just journey terminal attachment-or-review`, `just ios journey attachment-or-review` |
+| The terminal's page and keys; the `attachment-or-review` journey on the terminal and the phone | `crates/tui/src/tests/review_page.rs`, [`journeys/`](../journeys/manifest.json) | `just test-tui`, `just journey terminal attachment-or-review`, `just ios journey attachment-or-review` |
 | A real Claude and Codex reading a sent review: each quotes the code exactly and runs the command, Codex inside its read-only sandbox | the `review_attachment` scenario | `just live claude review_attachment`, `just live codex review_attachment` |

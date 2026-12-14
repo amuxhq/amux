@@ -122,7 +122,7 @@ private fun homeActions(
             coroutineScope.launch { stores.delete(action.agent, action.discardingChanges) }
         }
         HomeAction.ShowSettled -> router.push(Route.Settled)
-        HomeAction.NewAgent -> router.push(Route.NewAgent)
+        HomeAction.NewAgent -> router.push(Route.NewAgent())
         HomeAction.OpenAccountMenu -> router.openAccountSheet()
         is HomeAction.SwitchAccount -> {
             router.dismissAccountSheet()

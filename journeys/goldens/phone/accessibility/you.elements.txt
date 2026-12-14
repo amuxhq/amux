@@ -21,7 +21,7 @@ you.close | Close |  | 342,82,40,36
  | New Agent |  | 319,791,62,62
  | Get notified, When an agent needs you, Turn On |  | 16,229,326,86
  | Dismiss |  | 342,242,44,60
- | decision-claude, Idle, The deploy check passed., work, <age> |  | 0,323,402,200
+ | decision-claude, Idle, The deploy check passed., work |  | 0,323,402,200
  | Agents |  | 16,124,176,66
  | Switch account |  | 21,66,33,36
  | All |  | 16,225,123,36
@@ -41,7 +41,7 @@ you.close | Close |  | 342,82,40,36
  | Dark |  | 118,612,84,68
  | System |  | 202,612,120,68
  | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,691,342,160
- | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. | 0 | 30,870,342,243
+ | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | 0 | 30,870,342,243
  | Notifications, Off |  | 16,1123,370,119
  | Name, <device> |  | 16,1242,370,119
  | Fingerprint, <key> |  | 14,1374,374,224

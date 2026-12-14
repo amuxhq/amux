@@ -12,7 +12,6 @@ use super::{
     ChatEffect, ChatView, HeaderControl, Press, Pressed, Selection, composer, line_places, pane,
     review, wheel_lines,
 };
-use crate::markdown::LinkTo;
 use crate::theme::Theme;
 use crate::wheel::Direction;
 
@@ -38,34 +37,6 @@ impl ChatView {
             }
             MouseEventKind::Up(MouseButton::Left) => return self.release(state, theme),
             _ => {}
-        }
-        let shown = match &mut self.round {
-            Some((_, page)) => Some(page),
-            None if self.review_page_open => self.review_page.as_mut(),
-            None => None,
-        };
-        if let Some(page) = shown {
-            match event.kind {
-                MouseEventKind::ScrollUp => {
-                    self.selection = None;
-                    page.scroll_by(-wheel_lines(Direction::Up));
-                }
-                MouseEventKind::ScrollDown => {
-                    self.selection = None;
-                    page.scroll_by(wheel_lines(Direction::Down));
-                }
-                MouseEventKind::Down(MouseButton::Left) => {
-                    self.selection = None;
-                    self.copied = false;
-                    page.click(event.column, event.row);
-                    let rect = page.stream_area();
-                    if rect.contains(Position::new(event.column, event.row)) {
-                        self.press = Some(Press::new(event, Pressed::Stream(rect)));
-                    }
-                }
-                _ => {}
-            }
-            return vec![];
         }
         // The commands' flyover: a click on a command fills it in; one
         // elsewhere goes on as usual.
@@ -100,6 +71,18 @@ impl ChatView {
             .iter()
             .find(|(y, (from, to), _)| *y == event.row && (*from..*to).contains(&event.column))
             .map(|(_, _, control)| *control);
+        // At full size the tool is all there is but the header and the keys.
+        if self.tool.is_some()
+            && self.tool_covers
+            && control.is_none()
+            && !self.hint_spots.iter().any(|(row, (from, to), _)| {
+                *row == event.row && (*from..*to).contains(&event.column)
+            })
+        {
+            self.hover = None;
+            self.tool_mouse(event);
+            return vec![];
+        }
         match event.kind {
             MouseEventKind::Moved => {
                 self.hover = control;
@@ -123,8 +106,8 @@ impl ChatView {
             // leaves the keys where they are.
             MouseEventKind::ScrollUp if self.over_pane(event) => {
                 self.selection = None;
-                if let Some(file) = &mut self.file {
-                    file.scroll_by(-wheel_lines(Direction::Up));
+                if self.tool.is_some() {
+                    self.tool_mouse(event);
                     return vec![];
                 }
                 self.pane_scroll = self
@@ -134,8 +117,8 @@ impl ChatView {
             }
             MouseEventKind::ScrollDown if self.over_pane(event) => {
                 self.selection = None;
-                if let Some(file) = &mut self.file {
-                    file.scroll_by(wheel_lines(Direction::Down));
+                if self.tool.is_some() {
+                    self.tool_mouse(event);
                     return vec![];
                 }
                 self.pane_scroll += crate::wheel::lines(Direction::Down);
@@ -163,6 +146,7 @@ impl ChatView {
                 match control {
                     Some(HeaderControl::Diff) => return vec![ChatEffect::Review],
                     Some(HeaderControl::Home) => return vec![ChatEffect::Home],
+                    Some(HeaderControl::Files) => return vec![ChatEffect::OpenFiles],
                     None => {}
                 }
                 let (x, y) = (event.column, event.row);
@@ -189,10 +173,8 @@ impl ChatView {
                     .map(|(_, _, spot)| *spot)
                     && let Some(card) = self.card_takes_keys(state)
                 {
-                    // What is typed next answers the ask, not the file.
-                    if let Some(file) = &mut self.file {
-                        file.keys = false;
-                    }
+                    // What is typed next answers the ask, not the tool.
+                    self.tool_keys = false;
                     self.ask.sync(&card);
                     let action = self.ask.box_click(&card, spot);
                     return self.ask_effects(state, &card, action);
@@ -220,17 +202,8 @@ impl ChatView {
                     }
                     return vec![];
                 }
-                if self.file.is_some() && self.over_pane(event) {
-                    let spot = self
-                        .file_spots
-                        .iter()
-                        .find(|(row, cols, _)| on(*row, *cols))
-                        .map(|(_, _, link)| link.clone());
-                    if let Some(None) = spot {
-                        self.file = None;
-                        return vec![];
-                    }
-                    self.press = Some(Press::new(event, Pressed::File(spot.flatten())));
+                if self.tool.is_some() && self.over_pane(event) {
+                    self.tool_mouse(event);
                     return vec![];
                 }
                 // A click anywhere else in the pane gives it the keys.
@@ -300,10 +273,7 @@ impl ChatView {
                     && (spot.y..spot.y + spot.rows).contains(&y)
                     && x >= spot.x.saturating_sub(2)
                 {
-                    self.pane_keys = false;
-                    if let Some(file) = &mut self.file {
-                        file.keys = false;
-                    }
+                    self.keys_to_composer();
                     let row = usize::from(y - spot.y) + spot.skip;
                     let col = usize::from(x.saturating_sub(spot.x));
                     let at = composer::cursor_at(&self.editor, spot.wrap, row, col);
@@ -321,6 +291,28 @@ impl ChatView {
             _ => {}
         }
         vec![]
+    }
+
+    /// The wheel or the button over a tool: a press acts on the release, as
+    /// a drag from there selects.
+    fn tool_mouse(&mut self, event: MouseEvent) {
+        let at = (event.column, event.row);
+        match event.kind {
+            MouseEventKind::ScrollUp => {
+                self.selection = None;
+                self.tool_wheel(at, -wheel_lines(Direction::Up));
+            }
+            MouseEventKind::ScrollDown => {
+                self.selection = None;
+                self.tool_wheel(at, wheel_lines(Direction::Down));
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.selection = None;
+                self.copied = false;
+                self.press = Some(Press::new(event, Pressed::Tool(self.tool_area())));
+            }
+            _ => {}
+        }
     }
 
     /// The feed's place under a screen cell, when a row is drawn there.
@@ -395,9 +387,9 @@ impl ChatView {
                     self.selection = Some(Selection::Feed(FeedSelection { anchor, head }));
                 }
             }
-            Pressed::Pane(_) | Pressed::File(_) | Pressed::Stream(_) => {
+            Pressed::Pane(_) | Pressed::Tool(_) => {
                 let rect = match &press.pressed {
-                    Pressed::Stream(rect) => Some(*rect),
+                    Pressed::Tool(rect) => Some(*rect),
                     _ => self.pane_body,
                 };
                 let Some(rect) = rect.filter(|rect| rect.contains(Position::new(at.0, at.1)))
@@ -433,15 +425,8 @@ impl ChatView {
                     self.focus_pane();
                     vec![]
                 }
-                Pressed::File(Some(LinkTo::Url(url))) => vec![ChatEffect::OpenUrl(url)],
-                Pressed::File(Some(LinkTo::File(link))) => self.open_file(link),
-                Pressed::File(None) => {
-                    if let Some(file) = &mut self.file {
-                        file.keys = true;
-                    }
-                    vec![]
-                }
-                Pressed::Feed { .. } | Pressed::Stream(_) => vec![],
+                Pressed::Tool(_) => self.tool_click(press.at),
+                Pressed::Feed { .. } => vec![],
             };
         }
         let words = self.selected_words(state, theme);
@@ -464,7 +449,7 @@ impl ChatView {
         {
             self.clear_selection();
         }
-        if matches!(&self.press, Some(Press { pressed: Pressed::Stream(rect), .. }) if *rect != cells.rect)
+        if matches!(&self.press, Some(Press { pressed: Pressed::Tool(rect), .. }) if *rect != cells.rect)
         {
             self.press = None;
         }

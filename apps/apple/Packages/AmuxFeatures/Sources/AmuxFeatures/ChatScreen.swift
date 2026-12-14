@@ -126,6 +126,8 @@ public enum ChatAction: Equatable, Sendable {
     case openWeb(URL)
     /// A web link opened as a preview as it is written, from its menu.
     case openAsPreview(URL)
+    /// The agent's folder, from the overview.
+    case files
     /// The agent's uncommitted changes, from the header's changes chip.
     case review
     /// The workspace's terminals, from the header's menu, or one of them
@@ -179,6 +181,7 @@ public struct ChatScreen: View {
     let family: FamilyHeader?
     let deleteWarning: DeleteWarningAsk
     let actions: (ChatAction) -> Void
+    private let writing: Bool
     /// Where a photo or file picked for the draft goes in: at the caret.
     let field: DraftFieldHandle
     @State private var showing: ChatOverlay?
@@ -209,10 +212,11 @@ public struct ChatScreen: View {
     private var trailingWidth: CGFloat { (model.changes == nil ? 0 : changesWidth) + moreWidth }
     @State private var headerHeight: CGFloat = 0
 
+    /// `writing` opens with the keyboard up, to write the message.
     public init(
         model: ChatModel, subject: ChatSubject, family: FamilyHeader? = nil,
         showing: ChatOverlay? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
-        actions: @escaping (ChatAction) -> Void
+        writing: Bool = false, actions: @escaping (ChatAction) -> Void
     ) {
         self.model = model
         self.subject = subject
@@ -220,6 +224,7 @@ public struct ChatScreen: View {
         self.deleteWarning = deleteWarning ?? DeleteWords.unasked
         self.actions = actions
         self.field = field ?? DraftFieldHandle()
+        self.writing = writing
         _showing = State(initialValue: showing)
     }
 
@@ -291,7 +296,7 @@ public struct ChatScreen: View {
                 model: model, subject: subject,
                 descendants: descendants, showing: $showing, putDown: putDown,
                 askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
-                deleteWarning: deleteWarning, field: field, actions: actions)
+                deleteWarning: deleteWarning, field: field, writing: writing, actions: actions)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { standingHeight = $0 }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
@@ -357,6 +362,7 @@ public struct ChatScreen: View {
                 closeOverview()
                 switch action {
                 case .review: actions(.review)
+                case .files: actions(.files)
                 case .open(let agent): actions(.open(agent))
                 case .terminal(let id): actions(.terminal(id))
                 }
@@ -812,17 +818,19 @@ public struct ChatStanding: View {
     /// Whether the keyboard is up on the draft. Plain state rather than
     /// SwiftUI's focus: the field is a UIKit view, which takes and gives up
     /// the keys itself and says so.
-    @State private var focused = false
+    @State private var focused: Bool
 
+    /// `writing` opens with the message's field taking the keyboard.
     public init(
         model: ChatModel, subject: ChatSubject,
         descendants: Int = 0, showing: Binding<ChatOverlay?> = .constant(nil), putDown: Int = 0,
         askRoom: CGFloat? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
-        actions: @escaping (ChatAction) -> Void = { _ in }
+        writing: Bool = false, actions: @escaping (ChatAction) -> Void = { _ in }
     ) {
         self.model = model
         self.subject = subject
         self.descendants = descendants
+        _focused = State(initialValue: writing)
         _showing = showing
         self.putDown = putDown
         self.askRoom = askRoom

@@ -25,7 +25,7 @@ you.close | Close |  | 342,82,40,36
  | New Agent |  | 319,791,62,62
  | Get notified, When an agent needs you, Turn On |  | 16,202,326,60
  | Dismiss |  | 342,202,44,60
- | desk-work, desk is offline, Reached through the relay., work, <age> |  | 0,270,402,89
+ | desk-work, desk is offline, Reached through the relay., work |  | 0,270,402,89
  | Agents |  | 16,126,118,44
  | Switch account | ada | 20,66,36,36
  | All |  | 16,198,123,36
@@ -50,7 +50,7 @@ you.close | Close |  | 342,82,40,36
  | Dark |  | 257,543,49,47
  | System |  | 305,543,65,47
  | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,602,342,56
- | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. | 0 | 30,676,342,56
+ | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | 0 | 30,676,342,56
  | Notifications, Off |  | 16,742,370,47
  | Name, <device> |  | 16,789,370,47
  | Fingerprint, <key> |  | 14,848,344,76

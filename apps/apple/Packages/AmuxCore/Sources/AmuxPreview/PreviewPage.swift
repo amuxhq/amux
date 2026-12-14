@@ -146,6 +146,13 @@ import WebKit
         }
     }
 
+    /// Shows the page larger or smaller, its words and pictures alike, or
+    /// with neither at its own size.
+    public func zoom(larger: Bool?) {
+        guard let webView else { return }
+        webView.pageZoom = larger.map { min(3, max(0.5, webView.pageZoom * ($0 ? 1.1 : 1 / 1.1))) } ?? 1
+    }
+
     public func goBack() { webView?.goBack() }
     public func goForward() { webView?.goForward() }
 

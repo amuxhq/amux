@@ -6,7 +6,6 @@ import sh.amux.wire.ByteKey
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -29,7 +28,11 @@ import sh.amux.appvalues.Directories
 import sh.amux.appvalues.Directory
 import sh.amux.wire.Filing
 import sh.amux.uiview.FleetCard
+import sh.amux.uiview.FilesDelta
+import sh.amux.uiview.FilesProblem
 import sh.amux.uiview.FleetRow
+import sh.amux.uiview.FolderChoice
+import sh.amux.uiview.FolderChoices
 import sh.amux.appvalues.Capabilities
 import sh.amux.appvalues.HostProvider
 import sh.amux.appvalues.HostView
@@ -40,9 +43,9 @@ import sh.amux.wire.OfferedMode
 import sh.amux.wire.OfferedModel
 import sh.amux.wire.OfferedPermission
 import sh.amux.uiview.Offline
-import sh.amux.wire.Platform
 import sh.amux.uiview.Reach
 import sh.amux.wire.RouteKind
+import sh.amux.uiview.Repository
 import sh.amux.uiview.RowState
 import sh.amux.uiview.SecondLine
 import sh.amux.appvalues.StartOutcome
@@ -145,15 +148,13 @@ class NewAgentStoreTest {
         newAgent = null,
     )
 
+    private val relay = Repository(key = "amuxhq/relay", name = "relay", mark = "ry", tint = 1u, colour = 0x3B7DDDu)
+
     private val sampleDirectories = Directories(
         recent = listOf(Directory(path = "/src/scratch", name = "scratch", lastUsedMs = 1)),
         repositories = listOf(
             Directory(path = "/src/web", name = "web"),
-            Directory(path = "/src/relay", name = "relay", lastUsedMs = 2),
-        ),
-        history = listOf(
-            Directory(path = "/src/notes", name = "notes"),
-            Directory(path = "/src/scratch", name = "scratch"),
+            Directory(path = "/src/relay", name = "relay", repository = relay, lastUsedMs = 2),
         ),
     )
 
@@ -224,8 +225,8 @@ class NewAgentStoreTest {
     private class FakeNewAgentSource : NewAgentSource {
         var catalogueHandler: suspend (HostId, String) -> Result<Catalogue> =
             { _, _ -> Result.failure(RuntimeFailure("no catalogue")) }
-        var directoriesHandler: suspend (HostId, String, Int) -> Result<Directories> =
-            { _, _, _ -> Result.failure(RuntimeFailure("no directories")) }
+        var directoriesHandler: suspend (HostId) -> Result<Directories> =
+            { Result.failure(RuntimeFailure("no directories")) }
         var pinHandler: suspend (HostId, String, Boolean) -> Result<Unit> =
             { _, _, _ -> Result.success(Unit) }
         var startHandler: (NewAgent) -> Result<AgentKey> =
@@ -233,17 +234,22 @@ class NewAgentStoreTest {
         var answerHandler: suspend (AgentKey) -> Result<StartOutcome> =
             { agent -> Result.success(StartOutcome.Started(agent)) }
 
-        val directoryQueries = mutableListOf<Triple<HostId, String, Int>>()
+        var directoriesAsked = 0
+        val looks = mutableListOf<ScriptedLook>()
+        var filesFailure: RuntimeFailure? = null
         val pinCalls = mutableListOf<Triple<HostId, String, Boolean>>()
         val startRequests = mutableListOf<NewAgent>()
 
         override suspend fun hostCatalogue(host: HostId, provider: String): Result<Catalogue> =
             catalogueHandler(host, provider)
 
-        override suspend fun directories(host: HostId, query: String, limit: Int): Result<Directories> {
-            directoryQueries.add(Triple(host, query, limit))
-            return directoriesHandler(host, query, limit)
+        override suspend fun directories(host: HostId): Result<Directories> {
+            directoriesAsked += 1
+            return directoriesHandler(host)
         }
+
+        override suspend fun openFiles(host: HostId): Result<FilesSource> =
+            filesFailure?.let { Result.failure(it) } ?: Result.success(ScriptedLook().also(looks::add))
 
         override suspend fun pinFolder(host: HostId, path: String, pinned: Boolean): Result<Unit> {
             pinCalls.add(Triple(host, path, pinned))
@@ -265,7 +271,7 @@ class NewAgentStoreTest {
     @Test
     fun autoSelectsFirstReadyHostPrefillsRecentDirectoryAndDeduplicatesLists() = runTest {
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, provider ->
                 when (provider) {
                     "claude" -> Result.success(claudeCatalogue)
@@ -291,7 +297,7 @@ class NewAgentStoreTest {
         assertEquals("/src/relay", s.directory)
         assertEquals(listOf("web", "relay"), s.repositories.map { it.name })
         assertEquals(listOf("scratch"), s.recent.map { it.name })
-        assertEquals(listOf("notes"), s.history.map { it.name })
+        assertTrue("the folder it starts in is a repository's", s.inRepository)
         assertEquals("", s.name)
         assertNull(s.nameProblem)
         assertTrue(s.ready)
@@ -315,7 +321,7 @@ class NewAgentStoreTest {
     @Test
     fun realBridgeAppliesNewAgentSettingsAndPickRulesAndOnlyCodexCarriesMode() = runTest {
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, provider ->
                 if (provider == "codex") Result.success(codexCatalogue) else Result.success(claudeCatalogue)
             }
@@ -382,7 +388,7 @@ class NewAgentStoreTest {
     @Test
     fun liveNameValidationUsesRealBridgeAndBlocksInvalidNames() = runTest {
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
         }
         val store = NewAgentStore(source = source, scope = this)
@@ -429,7 +435,7 @@ class NewAgentStoreTest {
         )
 
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { host, _, _ ->
+            directoriesHandler = { host ->
                 if (host == deskId) staleDirs.await() else Result.success(studioDirs)
             }
             catalogueHandler = { host, _ ->
@@ -460,21 +466,19 @@ class NewAgentStoreTest {
 
     /** The host's own folders: [sampleDirectories] with whatever it has pinned among the repositories. */
     private fun hostListing(pinned: Set<String>): Directories {
-        val all = (sampleDirectories.repositories + sampleDirectories.recent + sampleDirectories.history.orEmpty())
-            .distinctBy { it.path }
+        val all = sampleDirectories.repositories + sampleDirectories.recent
         return Directories(
             recent = sampleDirectories.recent.filter { it.path !in pinned },
             repositories = all.filter { it.path in pinned },
-            history = sampleDirectories.history.orEmpty().filter { it.path !in pinned },
         )
     }
 
     @Test
-    fun folderPinningMovesAtOnceAndARefusalSettlesOnTheHostsListing() = runTest {
+    fun aFolderIsKeptOrNotAsTheHostSaysAndARefusalSaysWhy() = runTest {
         var failNextPin = false
         val hostPinned = mutableSetOf("/src/web", "/src/relay")
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(hostListing(hostPinned)) }
+            directoriesHandler = { _ -> Result.success(hostListing(hostPinned)) }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
             pinHandler = { _, path, pinned ->
                 if (failNextPin) {
@@ -489,30 +493,28 @@ class NewAgentStoreTest {
         store.open(hosts = listOf(hostView(deskId, "desk")))
         advanceUntilIdle()
 
-        val notes = Directory(path = "/src/notes", name = "notes")
-        assertFalse(store.snapshot.isPinned(notes.path))
-        store.pinFolder(notes, pinned = true)
-        assertTrue(store.snapshot.isPinned(notes.path))
-        assertTrue(store.snapshot.history.none { it.path == notes.path })
+        val scratch = "/src/scratch"
+        assertFalse(store.snapshot.isPinned(scratch))
+        store.pinFolder(scratch, pinned = true)
         advanceUntilIdle()
-        assertEquals(listOf(Triple(deskId, "/src/notes", true)), source.pinCalls)
+        assertTrue(store.snapshot.isPinned(scratch))
+        assertTrue(store.snapshot.recent.isEmpty())
+        assertEquals(listOf(Triple(deskId, scratch, true)), source.pinCalls)
 
-        // A refused unpin says why, and the host's listing puts the folder back.
         failNextPin = true
-        store.pinFolder(notes, pinned = false)
-        assertFalse(store.snapshot.isPinned(notes.path))
+        store.pinFolder(scratch, pinned = false)
         advanceUntilIdle()
-        assertTrue(store.snapshot.isPinned(notes.path))
+        assertTrue(store.snapshot.isPinned(scratch))
         assertEquals("disk read-only", store.snapshot.failure)
         store.close()
     }
 
     @Test
-    fun aFolderTakenOffTheListGoesAtOnceAndComesBackIfTheHostRefuses() = runTest {
+    fun aFolderIsTakenOffTheListAndStaysIfTheHostRefuses() = runTest {
         var recent = listOf("app", "notes").map { Directory(path = "/src/$it", name = it) }
         var refuses = false
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ ->
+            directoriesHandler = { _ ->
                 Result.success(Directories(recent = recent, repositories = emptyList()))
             }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
@@ -535,15 +537,14 @@ class NewAgentStoreTest {
         val (app, notes) = recent
 
         refuses = true
-        store.removeFolder(notes)
-        assertEquals(listOf(app), store.snapshot.recent)
+        store.removeFolder(notes.path)
         advanceUntilIdle()
         assertEquals(listOf(app, notes), store.snapshot.recent)
         assertEquals("disk read-only", store.snapshot.failure)
 
         refuses = false
-        store.removeFolder(notes)
-        store.removeFolder(app)
+        store.removeFolder(notes.path)
+        store.removeFolder(app.path)
         advanceUntilIdle()
         assertEquals(emptyList<Directory>(), recent)
         store.open(
@@ -561,7 +562,7 @@ class NewAgentStoreTest {
         val held = CompletableDeferred<Unit>()
         val source = FakeNewAgentSource().apply {
             // Each listing is what the host held when it was asked for.
-            directoriesHandler = { _, _, _ ->
+            directoriesHandler = { _ ->
                 val asked = hostListing(hostPinned.toSet())
                 held.await()
                 Result.success(asked)
@@ -575,123 +576,105 @@ class NewAgentStoreTest {
         val store = NewAgentStore(source = source, scope = this)
         store.open(hosts = listOf(hostView(deskId, "desk")))
         runCurrent()
-        assertEquals(1, source.directoryQueries.size)
+        assertEquals(1, source.directoriesAsked)
 
-        val notes = Directory(path = "/src/notes", name = "notes")
-        store.pinFolder(notes, pinned = true)
+        store.pinFolder("/src/scratch", pinned = true)
         runCurrent()
         held.complete(Unit)
         advanceUntilIdle()
 
-        assertTrue("the listing from before the pin must not unpin it", store.snapshot.isPinned(notes.path))
-        assertEquals("the host is asked again once the pin lands", 2, source.directoryQueries.size)
+        assertTrue("the listing from before the pin must not unpin it", store.snapshot.isPinned("/src/scratch"))
+        assertEquals("the host is asked again once the pin lands", 2, source.directoriesAsked)
         assertEquals(ListingState.Ready, store.snapshot.listing)
         store.close()
     }
 
+    /** With a host that lists nothing, the folder the last agent worked in there is still the one offered. */
     @Test
-    fun aPinRefusedDuringASearchStaysRefusedWhenTheSearchClears() = runTest {
-        val filler = List(NewAgentStore.DIRECTORY_LIMIT) { i ->
-            Directory(path = "/src/repo-$i", name = "repo-$i")
-        }
-        val notes = Directory(path = "/src/notes", name = "notes")
-        val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, query, _ ->
-                if (query.isEmpty()) {
-                    Result.success(Directories(recent = filler, repositories = emptyList()))
-                } else {
-                    Result.success(Directories(recent = listOf(notes), repositories = emptyList()))
-                }
-            }
-            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
-            pinHandler = { _, _, _ -> Result.failure(RuntimeFailure("disk read-only")) }
-        }
-        val store = NewAgentStore(source = source, scope = this)
-        store.open(hosts = listOf(hostView(deskId, "desk")))
-        advanceUntilIdle()
-        store.updateQuery("notes")
-        advanceUntilIdle()
-        assertTrue(store.snapshot.searchesTheMachine)
-
-        store.pinFolder(notes, pinned = true)
-        assertTrue(store.snapshot.isPinned(notes.path))
-        advanceUntilIdle()
-        assertFalse(store.snapshot.isPinned(notes.path))
-        assertEquals("disk read-only", store.snapshot.failure)
-
-        store.updateQuery("")
-        advanceUntilIdle()
-        assertFalse("clearing the search must not bring the refused pin back", store.snapshot.isPinned(notes.path))
-        store.close()
-    }
-
-    @Test
-    fun cappedListingDebouncesRemoteSearchAndFallbackWorksWhenUnavailable() = runTest {
-        val cappedRepos = List(NewAgentStore.DIRECTORY_LIMIT) { i ->
-            Directory(path = "/src/repo-$i", name = "repo-$i")
-        }
-        val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, query, _ ->
-                if (query.isEmpty()) {
-                    Result.success(Directories(recent = emptyList(), repositories = cappedRepos))
-                } else {
-                    Result.success(
-                        Directories(
-                            recent = emptyList(),
-                            repositories = listOf(Directory(path = "/src/match-$query", name = "match-$query")),
-                        ),
-                    )
-                }
-            }
-            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
-        }
-        val store = NewAgentStore(source = source, scope = this, searchDebounceMs = 200L)
-        store.open(hosts = listOf(hostView(deskId, "desk")))
-        advanceUntilIdle()
-        assertTrue(store.snapshot.capped)
-
-        // Rapid typing cancels earlier search and only queries final text after debounce.
-        store.updateQuery("a")
-        advanceTimeBy(100L)
-        store.updateQuery("amux")
-        advanceTimeBy(199L)
-        assertEquals(1, source.directoryQueries.size)
-        advanceTimeBy(2L)
-        advanceUntilIdle()
-        assertEquals(2, source.directoryQueries.size)
-        assertEquals("amux", source.directoryQueries.last().second)
-        assertEquals(listOf("match-amux"), store.snapshot.repositories.map { it.name })
-
-        // Typed path fallback works even when listing is unavailable.
-        val failingSource = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.failure(RuntimeFailure("offline")) }
-            catalogueHandler = { _, _ -> Result.failure(RuntimeFailure("offline")) }
-        }
-        val fallbackStore = NewAgentStore(source = failingSource, scope = this)
-        fallbackStore.open(
+    fun aHostThatListsNothingStillStartsWhereTheLastAgentDid() = runTest {
+        val store = NewAgentStore(source = FakeNewAgentSource(), scope = this)
+        store.open(
             hosts = listOf(hostView(deskId, "desk")),
             rows = listOf(fleetRow(deskId, "agent-1", "/Users/ada/work/api", kind = Kind.CODEX, phaseSinceMs = 5000L)),
         )
         advanceUntilIdle()
-        assertEquals(ListingState.Unavailable, fallbackStore.snapshot.listing)
-        assertEquals("codex", fallbackStore.snapshot.provider)
-        assertEquals("/Users/ada/work/api", fallbackStore.snapshot.directory)
-
-        fallbackStore.updateTypedPath("  ~/custom/path  ")
-        fallbackStore.useTypedPath()
-        assertEquals("~/custom/path", fallbackStore.snapshot.directory)
-        assertFalse(fallbackStore.snapshot.browsing)
-
+        assertEquals(ListingState.Unavailable, store.snapshot.listing)
+        assertEquals("codex", store.snapshot.provider)
+        assertEquals("/Users/ada/work/api", store.snapshot.directory)
         store.close()
-        fallbackStore.close()
     }
+
+    @Test
+    fun theFolderIsFoundByWordsOrWalkedToAndTakenWithWhatItIs() = runTest {
+        val source = FakeNewAgentSource().apply {
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
+            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
+            startHandler = { Result.success(AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)) }
+        }
+        val store = NewAgentStore(source = source, scope = this)
+        store.open(hosts = listOf(hostView(deskId, "desk")))
+        advanceUntilIdle()
+        store.setNewWorktree(true)
+        store.setBrowsing(true)
+        advanceUntilIdle()
+        val look = source.looks.single()
+        look.tell(FilesDelta(folders = emptyList(), marks = emptyList(), choices = choices("notes")))
+        assertEquals(listOf("notes"), store.snapshot.choices?.recent?.map { it.path })
+
+        store.searchFolders("~/no")
+        assertEquals("~/no", store.snapshot.folderWords)
+        // Walking into a folder puts away what was typed to reach it.
+        store.walkTo("/home/ada")
+        assertEquals("", store.snapshot.folderWords)
+        store.walkTo(null)
+        assertEquals(listOf("" to null, "~/no" to null, "" to "/home/ada", "" to null), look.chosen)
+
+        store.chooseDirectory("/home/ada/notes", inRepository = false)
+        assertFalse(store.snapshot.browsing)
+        assertNull(store.snapshot.choices)
+        assertTrue(look.closed)
+        assertEquals("/home/ada/notes", store.snapshot.request?.folder)
+        assertFalse("there is no repository to make a workspace from", store.snapshot.request!!.newWorktree)
+
+        store.chooseDirectory("/src/relay", inRepository = true)
+        assertTrue(store.snapshot.request!!.newWorktree)
+        store.close()
+    }
+
+    @Test
+    fun aDeviceWhoseFilesCannotBeOpenedSaysWhyAndCanBeAskedAgain() = runTest {
+        val source = FakeNewAgentSource().apply {
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
+            filesFailure = RuntimeFailure("nothing is running")
+        }
+        val store = NewAgentStore(source = source, scope = this)
+        store.open(hosts = listOf(hostView(deskId, "desk")))
+        store.setBrowsing(true)
+        advanceUntilIdle()
+        assertEquals(FilesProblem.Failed("nothing is running"), store.snapshot.choices?.problem)
+
+        // Asked again, the files are opened again.
+        source.filesFailure = null
+        store.searchFolders("")
+        advanceUntilIdle()
+        assertEquals(listOf("" to null), source.looks.single().chosen)
+        store.close()
+    }
+
+    private fun choices(recent: String) = FolderChoices(
+        words = "", inside = null, above = null, folders = emptyList(),
+        recent = listOf(
+            FolderChoice(path = recent, shown = recent, name = emptyList(), takes = true, inRepository = false, mark = null),
+        ),
+        take = null, missing = null, problem = null, loading = false,
+    )
 
     @Test
     fun aStartIsNotMadeTwiceAndARefusalKeepsTheMessageAndSaysWhyUntilTheHostIsBack() = runTest {
         val key = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
         val attached = HeldFile(hash = ByteKey(byteArrayOf(7)), bytes = byteArrayOf(1, 2))
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
             startHandler = { Result.success(key) }
         }
@@ -744,60 +727,10 @@ class NewAgentStoreTest {
     }
 
     @Test
-    fun cappedHostContinuesRemoteSearchAcrossShortResultsAndRestoresUnfilteredOnClear() = runTest {
-        val cappedRepos = List(NewAgentStore.DIRECTORY_LIMIT) { i ->
-            Directory(path = "/src/repo-$i", name = "repo-$i")
-        }
-        val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, query, _ ->
-                if (query.isEmpty()) {
-                    Result.success(Directories(recent = emptyList(), repositories = cappedRepos))
-                } else {
-                    Result.success(
-                        Directories(
-                            recent = emptyList(),
-                            repositories = listOf(Directory(path = "/src/match-$query", name = "match-$query")),
-                        ),
-                    )
-                }
-            }
-            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
-        }
-        val store = NewAgentStore(source = source, scope = this, searchDebounceMs = 100L)
-        store.open(hosts = listOf(hostView(deskId, "desk")))
-        advanceUntilIdle()
-        assertTrue(store.snapshot.capped)
-        assertEquals(NewAgentStore.DIRECTORY_LIMIT, store.snapshot.repositories.size)
-
-        // First search returns < 200 matches; capped must remain true.
-        store.updateQuery("amux")
-        advanceTimeBy(101L)
-        advanceUntilIdle()
-        assertEquals(listOf("match-amux"), store.snapshot.repositories.map { it.name })
-        assertTrue(store.snapshot.capped)
-        assertTrue(store.snapshot.searchesTheMachine)
-
-        // Second search must still query the host remotely.
-        store.updateQuery("other")
-        advanceTimeBy(101L)
-        advanceUntilIdle()
-        assertEquals(listOf("match-other"), store.snapshot.repositories.map { it.name })
-        assertEquals(listOf("", "amux", "other"), source.directoryQueries.map { it.second })
-
-        // Clearing query restores the full cached unfiltered listing.
-        store.updateQuery("")
-        advanceUntilIdle()
-        assertEquals(NewAgentStore.DIRECTORY_LIMIT, store.snapshot.repositories.size)
-        assertEquals("repo-0", store.snapshot.repositories.first().name)
-        assertTrue(store.snapshot.capped)
-        store.close()
-    }
-
-    @Test
     fun offlineToOnlineTransitionReloadsMissingDirectoriesAndCatalogues() = runTest {
         var online = false
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ ->
+            directoriesHandler = { _ ->
                 if (online) Result.success(sampleDirectories) else Result.failure(RuntimeFailure("offline"))
             }
             catalogueHandler = { _, provider ->
@@ -835,7 +768,7 @@ class NewAgentStoreTest {
     @Test
     fun editingProviderSettingsLocksProviderAgainstSubsequentFleetUpdates() = runTest {
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, provider ->
                 if (provider == "codex") Result.success(codexCatalogue) else Result.success(claudeCatalogue)
             }
@@ -859,51 +792,11 @@ class NewAgentStoreTest {
     }
 
     @Test
-    fun aRefusedPinAmongSeveralSettlesOnlyWhereTheHostKeptIt() = runTest {
-        val firstGate = CompletableDeferred<Result<Unit>>()
-        val secondGate = CompletableDeferred<Result<Unit>>()
-        val hostPinned = mutableSetOf("/src/web", "/src/relay")
-        val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(hostListing(hostPinned)) }
-            catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
-            pinHandler = { _, path, _ ->
-                val answer = if (path == "/src/notes") firstGate.await() else secondGate.await()
-                if (answer.isSuccess) hostPinned.add(path)
-                answer
-            }
-        }
-        val store = NewAgentStore(source = source, scope = this)
-        store.open(hosts = listOf(hostView(deskId, "desk")))
-        advanceUntilIdle()
-
-        val notes = Directory(path = "/src/notes", name = "notes")
-        val scratch = Directory(path = "/src/scratch", name = "scratch")
-
-        store.pinFolder(notes, pinned = true)
-        store.pinFolder(scratch, pinned = true)
-        runCurrent()
-        assertTrue(store.snapshot.isPinned("/src/notes"))
-        assertTrue(store.snapshot.isPinned("/src/scratch"))
-
-        // Second pin succeeds, then first pin is refused.
-        secondGate.complete(Result.success(Unit))
-        runCurrent()
-        firstGate.complete(Result.failure(RuntimeFailure("notes read-only")))
-        advanceUntilIdle()
-
-        assertFalse(store.snapshot.isPinned("/src/notes"))
-        assertTrue(store.snapshot.isPinned("/src/scratch"))
-        assertTrue(store.snapshot.history.any { it.path == "/src/notes" })
-        assertEquals("notes read-only", store.snapshot.failure)
-        store.close()
-    }
-
-    @Test
     fun closeCancelsInFlightRequestsWithoutWritingUnavailableState() = runTest {
         val dirsGate = CompletableDeferred<Result<Directories>>()
         val catGate = CompletableDeferred<Result<Catalogue>>()
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> dirsGate.await() }
+            directoriesHandler = { _ -> dirsGate.await() }
             catalogueHandler = { _, _ -> catGate.await() }
         }
         val store = NewAgentStore(source = source, scope = this)
@@ -958,7 +851,7 @@ class NewAgentStoreTest {
     fun theAgentIsStartedWithItsFirstMessageAndOnlyTheFilesItStillNames() = runTest {
         val key = AgentKey(host = deskId.bytes, agent = HostId(agentUuid).bytes)
         val source = FakeNewAgentSource().apply {
-            directoriesHandler = { _, _, _ -> Result.success(sampleDirectories) }
+            directoriesHandler = { _ -> Result.success(sampleDirectories) }
             catalogueHandler = { _, _ -> Result.success(claudeCatalogue) }
             startHandler = { Result.success(key) }
         }

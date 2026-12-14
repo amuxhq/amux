@@ -1,4 +1,5 @@
 import AmuxFeed
+import AmuxFixtures
 import AmuxMacScreens
 import AmuxValues
 import AmuxWords
@@ -307,21 +308,19 @@ final class StillChat: ChatSurface {
     /// The agent's review page a story shows, and the chip its drafts put
     /// in the composer.
     var page: StillReviewPage?
-    /// The files a story's host has, by the path a link names.
-    var hostFiles: [String: FilePage] = [:]
-    private(set) var file: OpenFile?
-    func open(file link: FileLink) {
-        let files = hostFiles
-        file = OpenFile(link) { link in
-            guard var page = files[link.path] else { return .failed("there is no file at \(link.path)") }
-            page.line = link.line
-            page.lastLine = link.lastLine
-            return .page(page)
-        }
-    }
-    func closeFile() { file = nil }
+    /// The Files tabs open beside it.
+    var filesTabs: [UUID: FilesTab] = [:]
+    /// The agent's files, which every tab of them looks through.
+    @ObservationIgnored lazy var folders: FilesModel = look.model()
+    @ObservationIgnored var look = StillLook.relay()
 
-    let fileReading = FileReading()
+    /// A Files tab on `link`, or on the folders.
+    func openFiles(_ link: FileLink? = nil, in id: UUID = UUID()) -> UUID {
+        let tab = FilesTab(folders)
+        if let link { tab.open(link) }
+        filesTabs[id] = tab
+        return id
+    }
 
     var reviewPage: (any ReviewPageSurface)? { page }
     func openReviewPage() {}
@@ -376,9 +375,27 @@ final class StillReviewPage: ReviewPageSurface {
     }
 
     func refresh() {}
-    func moreContext(_ ask: ReviewContextAsk) {}
+    func open(_ lines: ReviewLines, of path: String) {}
     func show(_ view: ReviewView) {}
-    func toggleFile(_ path: String) {}
+    func fold(_ path: String, _ folded: Bool) { change(path) { $0.folded = folded } }
+    func onlyChanges(_ path: String) {}
+
+    func mark(_ path: String, read: Bool) -> String? {
+        change(path) { $0.read = read }
+        let heads = page.rows.compactMap { if case .file(let head) = $0.of { head } else { nil } }
+        page.header?.read = UInt32(heads.filter(\.read).count)
+        guard read, let at = heads.firstIndex(where: { $0.path == path }) else { return nil }
+        return heads[(at + 1)...].first { !$0.read }?.path
+    }
+
+    private func change(_ path: String, _ change: (inout ReviewFileHead) -> Void) {
+        guard let at = page.rows.firstIndex(where: { $0.key == "f/\(path)" }), case .file(var head) = page.rows[at].of
+        else { return }
+        change(&head)
+        page.rows[at].of = .file(head)
+    }
+
+    func find(_ words: String) -> ReviewFound? { words.isEmpty ? nil : StillReview.found(words, in: page) }
     func toggleComment(_ id: [UInt8]) {}
 
     func select(_ row: Int) {

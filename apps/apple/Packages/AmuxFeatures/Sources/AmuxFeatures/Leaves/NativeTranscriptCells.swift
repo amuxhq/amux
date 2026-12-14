@@ -51,17 +51,20 @@ final class IOSFeedTheme {
         let designName: String
         let bodySize: CGFloat
         let dynamicTypeSize: DynamicTypeSize
+        let scale: CGFloat
     }
 
     private static var cache: [Key: IOSFeedTheme] = [:]
 
-    static func of(design: Design, dynamicTypeSize: DynamicTypeSize) -> IOSFeedTheme {
+    /// `scale` makes the words larger or smaller than the reader's text size
+    /// has them: a prose file follows the size of their code.
+    static func of(design: Design, dynamicTypeSize: DynamicTypeSize, scale: CGFloat = 1) -> IOSFeedTheme {
         let key = Key(
             designName: design.name,
             bodySize: design.type.bodySize,
-            dynamicTypeSize: dynamicTypeSize)
+            dynamicTypeSize: dynamicTypeSize, scale: scale)
         if let existing = cache[key] { return existing }
-        let theme = IOSFeedTheme(design: design, dynamicTypeSize: dynamicTypeSize)
+        let theme = IOSFeedTheme(design: design, dynamicTypeSize: dynamicTypeSize, scale: scale)
         cache[key] = theme
         return theme
     }
@@ -100,8 +103,9 @@ final class IOSFeedTheme {
     let proseTheme: NativeProseTheme
     let mutedProseTheme: NativeProseTheme
 
-    private init(design: Design, dynamicTypeSize: DynamicTypeSize) {
+    private init(design: Design, dynamicTypeSize: DynamicTypeSize, scale: CGFloat) {
         BundledFonts.register()
+        func sized(_ font: UIFont) -> UIFont { scale == 1 ? font : font.withSize(font.pointSize * scale) }
         self.design = design
         self.dynamicTypeSize = dynamicTypeSize
         self.isAccessibilitySize = dynamicTypeSize.isAccessibilitySize
@@ -110,7 +114,7 @@ final class IOSFeedTheme {
         self.controlRadius = design.metrics.controlRadius
 
         func scaled(_ role: Design.Role, italic: Bool = false) -> UIFont {
-            design.uiFont(role, at: dynamicTypeSize, italic: italic)
+            sized(design.uiFont(role, at: dynamicTypeSize, italic: italic))
         }
 
         self.bodyFont = scaled(.body)
@@ -128,13 +132,13 @@ final class IOSFeedTheme {
         // block of code is.
         let body = design.spec(.body)
         let traits = UITraitCollection(preferredContentSizeCategory: Design.category(dynamicTypeSize))
-        let inlineCodeFont = UIFontMetrics(forTextStyle: Design.style(body.relativeTo)).scaledFont(
+        let inlineCodeFont = sized(UIFontMetrics(forTextStyle: Design.style(body.relativeTo)).scaledFont(
             for: Faces.font(family: design.faces.mono, size: design.spec(.mono).size, weight: .regular, italic: false),
-            compatibleWith: traits)
+            compatibleWith: traits))
 
         func scaledHeading(size: CGFloat, style: UIFont.TextStyle) -> UIFont {
             let base = Faces.font(family: design.faces.display, size: size, weight: .semibold, italic: false)
-            return UIFontMetrics(forTextStyle: style).scaledFont(for: base, compatibleWith: traits)
+            return sized(UIFontMetrics(forTextStyle: style).scaledFont(for: base, compatibleWith: traits))
         }
         self.heading1Font = scaledHeading(size: 21, style: .title3)
         self.heading2Font = scaledHeading(size: 18, style: .headline)
@@ -4087,7 +4091,6 @@ private final class PreviewChatSource: ChatSource, @unchecked Sendable {
             blobBytes(BlobRef(hash: hash, name: "", mime: "", size: 0))
         }
     }
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
 }
 
 /// Renders one `Row` through the exact native UIKit feed cell used in

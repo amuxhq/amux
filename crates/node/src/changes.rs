@@ -106,7 +106,7 @@ impl ProfileRuntime {
         base: Option<get_changes_request::Base>,
     ) -> Result<GetChangesResponse, ChangesError> {
         let row = self.own_row(agent).await?;
-        self.changes_of(&row, base).await
+        self.changes_of(&row, base, &[]).await
     }
 
     /// [`ProfileRuntime::changes`] for the row already found.
@@ -114,6 +114,7 @@ impl ProfileRuntime {
         &self,
         row: &AgentRow,
         base: Option<get_changes_request::Base>,
+        lines_of: &[String],
     ) -> Result<GetChangesResponse, ChangesError> {
         let base = match base {
             Some(get_changes_request::Base::Head(_)) => Base::Head,
@@ -126,12 +127,15 @@ impl ProfileRuntime {
             },
         };
         let folder = PathBuf::from(&row.folder);
-        let changes = git_facts::changes(&folder, &base).await?;
+        let mut changes = git_facts::changes(&folder, &base, lines_of).await?;
         let files = tokio::task::spawn_blocking(move || {
             changes
                 .files
                 .into_iter()
-                .map(|file| changed_file(&changes.root, file))
+                .map(|file| {
+                    let lines = changes.lines.remove(&file.path).unwrap_or_default();
+                    changed_file(&changes.root, file, lines)
+                })
                 .collect()
         })
         .await
@@ -251,7 +255,11 @@ fn family(rows: &[AgentRow], agent: &AgentKey) -> BTreeSet<AgentKey> {
 
 /// One file as the wire says it, its language picked by the one rule every
 /// client colours code by.
-fn changed_file(root: &Path, file: git_facts::ChangedFile) -> ChangedFile {
+fn changed_file(
+    root: &Path,
+    file: git_facts::ChangedFile,
+    lines: Vec<git_facts::ChangedLines>,
+) -> ChangedFile {
     let status = match file.status {
         git_facts::Status::Changed => FileStatus::Changed,
         git_facts::Status::Created => FileStatus::Created,
@@ -285,6 +293,14 @@ fn changed_file(root: &Path, file: git_facts::ChangedFile) -> ChangedFile {
         binary: file.binary,
         language,
         flags,
+        changes: lines
+            .into_iter()
+            .map(|lines| wire::ChangedLines {
+                start: lines.start,
+                count: lines.count,
+                removed: lines.removed,
+            })
+            .collect(),
     }
 }
 
@@ -350,7 +366,7 @@ mod tests {
         std::thread::spawn(move || {
             let languages: Vec<_> = ["run", "outside", "waits"]
                 .into_iter()
-                .map(|path| changed_file(&root, created(path)).language)
+                .map(|path| changed_file(&root, created(path), Vec::new()).language)
                 .collect();
             let _ = sent.send(languages);
         });
@@ -452,7 +468,8 @@ mod tests {
             binary: false,
             flags: git_facts::Flags::default(),
         };
-        let language = |path: &str, status| changed_file(dir.path(), file(path, status)).language;
+        let language =
+            |path: &str, status| changed_file(dir.path(), file(path, status), Vec::new()).language;
         assert_eq!(language("src/main.rs", git_facts::Status::Changed), "rust");
         assert_eq!(language("deploy", git_facts::Status::Created), "bash");
         assert_eq!(language("notes", git_facts::Status::Changed), "");

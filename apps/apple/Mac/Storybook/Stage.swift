@@ -53,7 +53,7 @@ extension NSWindow {
             switch story.window {
             case .main: story.size ?? CGSize(width: size.points.width, height: story.height ?? size.points.height)
             case .settings: Self.settingsSize
-            case .sheet: Self.sheetSize
+            case .sheet: story.size ?? Self.sheetSize
             case .setup: SetupWindowSize.size
             }
         setContentSize(

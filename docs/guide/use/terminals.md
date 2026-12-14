@@ -77,8 +77,9 @@ change the text size, and drag to scroll.
 ## Change the text size
 
 On the Mac, press ⌘+ or ⌘- in a terminal, and ⌘0 for the usual size. On a
-phone, pinch. The size applies to every terminal on that device and is
-remembered; your other devices keep their own.
+phone, pinch. The size applies to every terminal on that device, and to the
+code in [Files](files.md) and [Review](reviews.md). It is remembered; your
+other devices keep their own.
 
 ## Send output to your agent
 

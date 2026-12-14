@@ -1,57 +1,35 @@
-//! The reviews experiment's service, Reviews1: a person's review of one of
-//! this host's agents' changes.
+//! ReviewService: what changed in this host's agents' working trees, and a
+//! person's review of one's changes.
 //!
-//! Mounted only while this host runs the experiment, so a host without it
-//! answers every call "unimplemented", as it answers any service it does
-//! not serve, and a client reads that as the review not being offered
-//! there. Never mounted on an agent's tools socket, and an agent's call
-//! that arrives another way (carried from a paired host) is refused:
-//! reviews are written by people, and an agent reads what it is sent.
 //! Answered only for this host's own agents, whose working trees and
 //! snapshots are here: a copy of another host's agent is not found,
-//! naming the host that runs it. A provider's subagent is not offered a
-//! review: its changes are in its parent's.
+//! naming the host that runs it. A person may ask what changed of any
+//! agent, and an agent of its own children. The review's calls are a
+//! person's alone, whichever way an agent's call comes: reviews are
+//! written by people, and an agent reads what it is sent. A provider's
+//! subagent has none: its changes are in its parent's.
 
 use std::sync::{Arc, Weak};
 
 use store::AgentRow;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
-use wire::ErrorCode;
-use wire::experimental::reviews1_server::Reviews1;
-use wire::experimental::{
-    ReviewEditRequest, ReviewGetFilesRequest, ReviewGetFilesResponse, ReviewOpenRequest,
-    ReviewSummary,
+use wire::review_service_server::ReviewService;
+use wire::{
+    EditReviewRequest, EditReviewResponse, ErrorCode, GetChangesRequest, GetChangesResponse,
+    GetReviewFilesRequest, GetReviewFilesResponse, OpenReviewRequest, OpenReviewResponse,
 };
 
-use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
 use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 
-/// Mounts Reviews1 for `entry`: a person's entries and links, while this
-/// host runs the experiment. Whether it does is fixed when the daemon
-/// starts, before any entry is served.
-pub(in crate::api) fn mount(
-    routes: &mut RoutesBuilder,
-    runtime: &Weak<ProfileRuntime>,
-    entry: Entry,
-) {
-    match entry {
-        Entry::Profile | Entry::Phone | Entry::Link => {}
-        Entry::Tools(_) => return,
-    }
-    let on = runtime.upgrade().is_some_and(|runtime| {
-        runtime
-            .launch()
-            .experiments
-            .is_on(&settings::experiments::REVIEWS)
-    });
-    if on {
-        routes.add_service(for_a_caller(wire::experimental::reviews1_server(Reviews {
-            runtime: runtime.clone(),
-        })));
-    }
+/// Mounts ReviewService: on every entry, since who may make each of its
+/// calls is the same wherever the call came in.
+pub(in crate::api) fn mount(routes: &mut RoutesBuilder, runtime: &Weak<ProfileRuntime>) {
+    routes.add_service(for_a_caller(wire::review_service_server(Reviews {
+        runtime: runtime.clone(),
+    })));
 }
 
 #[derive(Clone)]
@@ -60,8 +38,8 @@ struct Reviews {
 }
 
 /// What a call is answered with: the runtime, the own agent's row the
-/// call names, the request, and the person calling.
-type Asked<T> = (Arc<ProfileRuntime>, AgentRow, T, Caller);
+/// call names, and the request.
+type Asked<T> = (Arc<ProfileRuntime>, AgentRow, T);
 
 impl Reviews {
     /// `request` as a person asks it of one of this host's own agents,
@@ -72,8 +50,7 @@ impl Reviews {
         request: Request<T>,
         agent: impl FnOnce(&T) -> &[u8],
     ) -> Result<Asked<T>, Status> {
-        let caller = Caller::of(&request)?;
-        if let Caller::Agent { .. } = caller {
+        if let Caller::Agent { .. } = Caller::of(&request)? {
             return Err(status(wire_error(
                 ErrorCode::PermissionDenied,
                 "reviews are written by people",
@@ -91,55 +68,64 @@ impl Reviews {
         // under its id, which would strand the review's rows.
         if row.native.is_some() {
             return Err(status(wire_error(
-                ErrorCode::Unimplemented,
+                ErrorCode::FailedPrecondition,
                 "a provider's subagent works in its parent's folder, so its changes are in its parent's review",
             )));
         }
-        Ok((runtime, row, request, caller))
+        Ok((runtime, row, request))
     }
 }
 
 #[tonic::async_trait]
-impl Reviews1 for Reviews {
-    async fn open(
+impl ReviewService for Reviews {
+    async fn get_changes(
         &self,
-        request: Request<ReviewOpenRequest>,
-    ) -> Result<Response<ReviewSummary>, Status> {
-        let (runtime, row, request, caller) = self
-            .asked(request, |request| request.agent_id.as_slice())
-            .await?;
-        crate::reviews::open(&runtime, row, request, &caller)
+        request: Request<GetChangesRequest>,
+    ) -> Result<Response<GetChangesResponse>, Status> {
+        let caller = Caller::of(&request)?;
+        let runtime = upgrade(&self.runtime)?;
+        super::changes::get_changes(&runtime, request.into_inner(), &caller)
             .await
             .map(Response::new)
     }
 
-    type GetFilesStream = EventStream<ReviewGetFilesResponse>;
-
-    async fn get_files(
+    async fn open_review(
         &self,
-        request: Request<ReviewGetFilesRequest>,
-    ) -> Result<Response<Self::GetFilesStream>, Status> {
-        let (runtime, row, request, caller) = self
+        request: Request<OpenReviewRequest>,
+    ) -> Result<Response<OpenReviewResponse>, Status> {
+        let (runtime, row, request) = self
             .asked(request, |request| request.agent_id.as_slice())
             .await?;
-        let rx = crate::reviews::files::get_files(&runtime, row, request, &caller).await?;
-        let stream: Self::GetFilesStream =
-            Box::pin(futures_util::stream::unfold(rx, |mut rx| async move {
-                rx.recv().await.map(|item| (item, rx))
-            }));
-        Ok(Response::new(stream))
+        let review = crate::reviews::open(&runtime, row, request).await?;
+        Ok(Response::new(OpenReviewResponse {
+            review: Some(review),
+        }))
     }
 
-    async fn edit(
+    type GetReviewFilesStream = EventStream<GetReviewFilesResponse>;
+
+    async fn get_review_files(
         &self,
-        request: Request<ReviewEditRequest>,
-    ) -> Result<Response<ReviewSummary>, Status> {
-        let (runtime, row, request, caller) = self
+        request: Request<GetReviewFilesRequest>,
+    ) -> Result<Response<Self::GetReviewFilesStream>, Status> {
+        let (runtime, row, request) = self
             .asked(request, |request| request.agent_id.as_slice())
             .await?;
-        crate::reviews::edit(&runtime, row, request, &caller)
-            .await
-            .map(Response::new)
+        let rx = crate::reviews::files::get_files(&runtime, row, request).await?;
+        Ok(super::files::streamed(rx))
+    }
+
+    async fn edit_review(
+        &self,
+        request: Request<EditReviewRequest>,
+    ) -> Result<Response<EditReviewResponse>, Status> {
+        let (runtime, row, request) = self
+            .asked(request, |request| request.agent_id.as_slice())
+            .await?;
+        let review = crate::reviews::edit(&runtime, row, request).await?;
+        Ok(Response::new(EditReviewResponse {
+            review: Some(review),
+        }))
     }
 }
 
@@ -148,7 +134,7 @@ mod tests {
     use std::sync::Arc;
 
     use store::AgentKey;
-    use wire::experimental::reviews1_client;
+    use wire::review_service_client;
 
     use super::*;
     use crate::api::testing::{Calling, Served, served_as};
@@ -169,8 +155,7 @@ mod tests {
     }
 
     impl Host {
-        /// The host, running the reviews experiment when `reviews`.
-        async fn start(reviews: bool) -> Self {
+        async fn start() -> Self {
             let root = tempfile::tempdir().unwrap();
             let work = root.path().join("work");
             std::fs::create_dir_all(&work).unwrap();
@@ -247,16 +232,12 @@ mod tests {
                 .unwrap();
             drop(store);
 
-            let mut launch = crate::Launch {
+            let launch = crate::Launch {
                 install_path: "/nonexistent/amux".into(),
                 step_budget: daemon_core::StepBudget::UNLIMITED,
                 agent_step_budget_micros: daemon_core::StepBudget::UNLIMITED.micros,
                 ..crate::Launch::default()
             };
-            if reviews {
-                launch.experiments =
-                    settings::experiments::Enabled::of(&[&settings::experiments::REVIEWS]);
-            }
             let daemon = crate::start(
                 crate::StartOptions {
                     settings: Default::default(),
@@ -309,24 +290,24 @@ mod tests {
             calling: Calling,
             agent: AgentId,
         ) -> [Result<(), Status>; 3] {
-            let mut client = reviews1_client(served_as(&self.runtime, served, calling));
+            let mut client = review_service_client(served_as(&self.runtime, served, calling));
             let agent_id = agent.as_bytes().to_vec();
             let open = client
-                .open(ReviewOpenRequest {
+                .open_review(OpenReviewRequest {
                     agent_id: agent_id.clone(),
                     ..Default::default()
                 })
                 .await
                 .map(drop);
             let files = client
-                .get_files(ReviewGetFilesRequest {
+                .get_review_files(GetReviewFilesRequest {
                     agent_id: agent_id.clone(),
                     ..Default::default()
                 })
                 .await
                 .map(drop);
             let edit = client
-                .edit(ReviewEditRequest {
+                .edit_review(EditReviewRequest {
                     agent_id,
                     ..Default::default()
                 })
@@ -361,20 +342,6 @@ mod tests {
             ]
         }
 
-        /// What an entry answers a call to a service it does not serve: the
-        /// peer service, which only a link serves, asked on the profile's
-        /// socket.
-        async fn unserved(&self) -> (tonic::Code, String) {
-            let calling = Calling::PersonHere(analytics::Client::Terminal);
-            let mut peer =
-                wire::peer_service_client(served_as(&self.runtime, Served::Profile, calling));
-            let refused = peer
-                .fetch_blob(wire::FetchBlobRequest::default())
-                .await
-                .unwrap_err();
-            (refused.code(), refused.message().to_owned())
-        }
-
         /// The agent `own`, calling on its tools socket.
         fn own_agent(&self) -> Calling {
             Calling::Agent {
@@ -392,45 +359,9 @@ mod tests {
         answer.as_ref().err().map(Status::code)
     }
 
-    /// The code and words `answer` was refused with.
-    fn refusal(answer: &Result<(), Status>) -> Option<(tonic::Code, String)> {
-        answer
-            .as_ref()
-            .err()
-            .map(|refused| (refused.code(), refused.message().to_owned()))
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn with_the_experiment_off_every_call_is_unimplemented() {
-        let host = Host::start(false).await;
-        let unserved = host.unserved().await;
-        assert_eq!(unserved.0, tonic::Code::Unimplemented);
-        for (served, calling) in host.people() {
-            for answer in host.every_call(served, calling.clone(), host.own).await {
-                assert_eq!(
-                    refusal(&answer).as_ref(),
-                    Some(&unserved),
-                    "{served:?} {calling:?}"
-                );
-            }
-        }
-        host.stop().await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn on_an_agents_tools_socket_every_call_is_unimplemented() {
-        let host = Host::start(true).await;
-        let unserved = host.unserved().await;
-        let tools = Served::Tools(host.own);
-        for answer in host.every_call(tools, host.own_agent(), host.own).await {
-            assert_eq!(refusal(&answer).as_ref(), Some(&unserved));
-        }
-        host.stop().await;
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn an_agent_is_refused_wherever_its_call_arrives() {
-        let host = Host::start(true).await;
+        let host = Host::start().await;
         let afar = Calling::Agent {
             host: host.paired,
             agent: AgentId::new_v4(),
@@ -443,6 +374,7 @@ mod tests {
             (Served::Link, afar),
             (Served::Profile, host.own_agent()),
             (Served::Phone, host.own_agent()),
+            (Served::Tools(host.own), host.own_agent()),
         ] {
             for answer in host.every_call(served, calling.clone(), host.own).await {
                 let refused = answer.unwrap_err();
@@ -462,25 +394,22 @@ mod tests {
     }
 
     /// A person on every entry gets past the service's own refusals to the
-    /// review itself, which answers otherwise than a host that does not
-    /// serve the service.
+    /// review itself.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_person_reaches_the_review_on_every_entry() {
-        let host = Host::start(true).await;
-        let unserved = host.unserved().await;
+        let host = Host::start().await;
         for (served, calling) in host.people() {
             let answer = host.open(served, calling.clone(), host.own).await;
             assert!(
                 !matches!(
                     code(&answer),
-                    Some(tonic::Code::PermissionDenied | tonic::Code::NotFound)
+                    Some(
+                        tonic::Code::PermissionDenied
+                            | tonic::Code::NotFound
+                            | tonic::Code::Unimplemented
+                    )
                 ),
                 "{served:?} {calling:?}: {answer:?}"
-            );
-            assert_ne!(
-                refusal(&answer).as_ref(),
-                Some(&unserved),
-                "{served:?} {calling:?} is answered as if nothing served reviews"
             );
         }
         host.stop().await;
@@ -489,10 +418,10 @@ mod tests {
     /// A provider's subagent works in its parent's folder, so its changes
     /// are in its parent's review; and it has no directory of its own for a
     /// review to be kept in. Every call is refused before any review is
-    /// begun, as one not offered, naming why.
+    /// begun, naming why.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_providers_subagent_is_not_offered_a_review() {
-        let host = Host::start(true).await;
+    async fn a_providers_subagent_has_no_review_of_its_own() {
+        let host = Host::start().await;
         // A repository, so nothing but the refusal stops a review.
         let made = std::process::Command::new("git")
             .args(["init", "-q"])
@@ -505,7 +434,7 @@ mod tests {
                 let refused = answer.unwrap_err();
                 assert_eq!(
                     refused.code(),
-                    tonic::Code::Unimplemented,
+                    tonic::Code::FailedPrecondition,
                     "{served:?} {calling:?}: {refused:?}"
                 );
                 assert!(
@@ -527,7 +456,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_copy_is_not_found_and_names_the_host_that_runs_it() {
-        let host = Host::start(true).await;
+        let host = Host::start().await;
         for (served, calling) in host.people() {
             for answer in host.every_call(served, calling.clone(), host.away).await {
                 let refused = answer.unwrap_err();

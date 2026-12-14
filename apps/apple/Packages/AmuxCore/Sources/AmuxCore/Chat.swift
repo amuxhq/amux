@@ -169,8 +169,13 @@ public final class Chat: ChatSource, @unchecked Sendable {
         Bridge.expectReviewOutcome(await ticketed { $0.reviewFiles(paths: paths) }).answer
     }
 
-    public func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome? {
-        Bridge.expectReviewOutcome(await ticketed { $0.reviewContext(ask: ask) }).answer
+    public func reviewLines(_ path: String, _ lines: ReviewLines) async -> ReviewOutcome? {
+        Bridge.expectReviewOutcome(
+            await ticketed { $0.reviewLines(path: path, start: lines.start, end: lines.end) }).answer
+    }
+
+    public func findInReview(_ words: String) -> ReviewFound? {
+        call(nil) { $0.findInReview(words: words) }
     }
 
     public func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? {
@@ -277,10 +282,6 @@ public final class Chat: ChatSource, @unchecked Sendable {
     /// on the agent's device.
     public func pageFile(_ path: String) async -> Result<PageFile, RuntimeFailure> {
         Bridge.expectPageFile(await ticketed { $0.pageFile(path: path) })
-    }
-
-    public func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {
-        Bridge.expectFile(await ticketed { $0.readFile(link: link) })
     }
 
     public func attachmentRefusal(name: String, mime: String, size: Int) -> String? {

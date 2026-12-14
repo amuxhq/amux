@@ -1,5 +1,7 @@
+import AmuxFixtures
 import AmuxMacScreens
 import AmuxValues
+import AmuxWords
 import Foundation
 import Observation
 
@@ -32,10 +34,15 @@ final class StillNewAgent: NewAgentSurface {
     }
 
     func reached(_ online: Bool) {}
-    func choose(directory: String, on host: [UInt8]) {
+    func choose(directory: String, inRepository: Bool?, on host: [UInt8]) {
         machine = host
         self.directory = directory
     }
+    /// The folders of the device its picker looks through.
+    @ObservationIgnored var look = StillLook.places(home: NSHomeDirectory(), mark: Stories.repository)
+    @ObservationIgnored private lazy var walking = FolderWalk(look.model())
+    func walk(on host: [UInt8]) -> FolderWalk? { walking }
+    var offersWorkspace: Bool { places.flatMap { $0.repositories + $0.recent + $0.history }.contains { $0.path == directory && $0.repository != nil } }
     func pin(_ directory: Directory, _ on: Bool, on host: [UInt8]) {}
     func remove(_ directory: Directory, on host: [UInt8]) {}
 

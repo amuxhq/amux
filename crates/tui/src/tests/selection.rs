@@ -253,6 +253,7 @@ fn the_review_page_copies_code_without_its_gutter() {
     let state = chat(replies(1, 3));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     open_review(&mut view);
+    view.open_review_page(Some(("src/flags.rs", None)));
     let drawn = rows(&mut view, &state);
     let row = drawn
         .iter()
@@ -268,10 +269,10 @@ fn the_review_page_copies_code_without_its_gutter() {
     // From the left edge: the line's own indentation, not its number or
     // its sign.
     assert_eq!(copied(&effects), format!("    {REVIEW_CODE}"));
-    assert!(view.review_page_open);
+    assert!(view.tool().is_some());
     view.key(&state, key(KeyCode::Esc), theme());
     assert!(
-        view.review_page_open,
+        view.tool().is_some(),
         "esc let go of the selection, not the page"
     );
 }
@@ -480,7 +481,7 @@ fn a_click_on_a_side_pane_item_opens_it_on_release() {
     );
     assert!(matches!(
         view.mouse(&state, mouse(MouseEventKind::Up(left), at), theme()).as_slice(),
-        [ChatEffect::ReviewAt(path)] if path == "notes.md"
+        [ChatEffect::ReviewAt { path, line: None }] if path == "notes.md"
     ));
 }
 
@@ -508,6 +509,7 @@ fn a_shorter_terminal_lets_a_review_selection_go_without_a_crash() {
     let state = chat(replies(1, 3));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     open_review(&mut view);
+    view.open_review_page(Some(("src/flags.rs", None)));
     let drawn = rows(&mut view, &state);
     let (x, y) = find(&drawn, REVIEW_CODE);
     drag(&mut view, &state, (x, y), (x + 4, y));

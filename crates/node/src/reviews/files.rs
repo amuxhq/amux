@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use futures_util::StreamExt as _;
-use git_facts::compare::{self, CompareError, DiffLine, FileHunks, LineKind, Shown};
+use git_facts::compare::{self, DiffLine, FileHunks, LineKind, Shown};
 use git_facts::objects::ObjectStore;
 use highlight::{Definitions, Language, TokenKind};
 use prost::Message as _;
@@ -38,14 +38,12 @@ use store::AgentRow;
 use store::reviews::{Review, Taken};
 use tokio::sync::mpsc;
 use tonic::Status;
-use wire::ErrorCode;
-use wire::experimental::{
-    ReviewAnchor, ReviewDefinition, ReviewFileDiff, ReviewFileRequest, ReviewGetFilesRequest,
-    ReviewGetFilesResponse, ReviewHunk, ReviewLine, ReviewLineKind, ReviewRun, ReviewSide,
-    ReviewTokenKind, ReviewView,
+use wire::{
+    ErrorCode, GetReviewFilesRequest, GetReviewFilesResponse, ReviewAnchor, ReviewDefinition,
+    ReviewFileDiff, ReviewFileRequest, ReviewHunk, ReviewLine, ReviewLineKind, ReviewOutlineEntry,
+    ReviewRun, ReviewSide, ReviewTokenKind, ReviewView,
 };
 
-use crate::api::Caller;
 use crate::grpc::{status, wire_error};
 use crate::runtime::{AgentId, ProfileRuntime};
 
@@ -81,9 +79,9 @@ pub(crate) const MOST_SNIPPET_LINE_BYTES: usize = 256;
 /// What the marker standing for a snippet's elided middle says.
 const ELIDED: &str = "…";
 
-/// Bytes of highlighting and definitions kept by object id, across every
-/// review this process serves. A 5,000-line file's runs and definitions
-/// take a few hundred kilobytes, so this keeps a large change's files and
+/// Bytes of text, highlighting and definitions kept by object id, across
+/// every review this process serves. A 5,000-line file takes under a
+/// megabyte, so this keeps a large change's files and
 /// those of its earlier rounds.
 pub(crate) const CACHE_BYTES: usize = 64 << 20;
 
@@ -102,31 +100,19 @@ const HIGHLIGHTED_AT_ONCE: usize = 4;
 /// holding every line of both sides: what a snippet is cut from.
 const WHOLE_FILE: u32 = 1 << 24;
 
-/// Reviews1.GetFiles: streams the files `caller` asks for of a comparison the
+/// ReviewService.GetReviewFiles: streams the files asked for of a comparison the
 /// review of `row`'s agent handed out, in requested order as highlighting
 /// completes. Validation and git diff errors return before the stream starts;
 /// dropping the receiver cancels any remaining highlight work.
 pub(crate) async fn get_files(
     runtime: &Arc<ProfileRuntime>,
     row: AgentRow,
-    mut request: ReviewGetFilesRequest,
-    _caller: &Caller,
-) -> Result<mpsc::Receiver<Result<ReviewGetFilesResponse, Status>>, Status> {
+    mut request: GetReviewFilesRequest,
+) -> Result<mpsc::Receiver<Result<GetReviewFilesResponse, Status>>, Status> {
     let asked: Vec<ReviewFileRequest> = std::mem::take(&mut request.files)
         .into_iter()
         .take(MOST_FILES)
         .collect();
-    // More context is read from a side of the comparison, never from a
-    // commit the request names apart from it.
-    if asked
-        .iter()
-        .any(|file| !file.context.is_empty() && file.context_side() == ReviewSide::Unspecified)
-    {
-        return Err(refused(
-            ErrorCode::InvalidArgument,
-            "more context names the side of the comparison it is read from",
-        ));
-    }
     let repo = Repo::of(runtime, &row)?;
     let review = review_of(runtime, &row).await?;
     let view = request.view();
@@ -185,7 +171,7 @@ pub(crate) async fn get_files(
     // Every whole file the answer colours from, collected in requested file
     // order so the first visible files are highlighted and streamed first.
     let mut wanted: Vec<(String, String)> = Vec::new();
-    let mut context_blobs: HashMap<String, (String, Option<String>, String)> = HashMap::new();
+    let mut context_blobs: HashMap<String, String> = HashMap::new();
     for file in &asked {
         let is_shown = shown.iter().any(|path| path == &file.path);
         if !is_shown {
@@ -202,34 +188,21 @@ pub(crate) async fn get_files(
             }
         }
         if !file.context.is_empty() {
-            let at = diffed.get(&file.path);
-            let (commit, blob, path) = match file.context_side() {
-                ReviewSide::Compared => (
-                    from.clone(),
-                    at.and_then(|file| file.old_blob.clone()),
-                    at.map_or(file.path.as_str(), old_path).to_owned(),
-                ),
-                _ => (
-                    snapshot.clone(),
-                    at.and_then(|file| file.new_blob.clone()),
-                    file.path.clone(),
-                ),
+            let blob = match diffed.get(&file.path) {
+                Some(hunks) => hunks.new_blob.clone(),
+                None => blob_at(&repo, &snapshot, &file.path).await?,
             };
-            let blob = match blob {
-                Some(blob) => Some(blob),
-                None => blob_at(&repo, &commit, &path).await?,
-            };
-            if let Some(blob) = &blob {
-                wanted.push((blob.clone(), path.clone()));
+            if let Some(blob) = blob {
+                wanted.push((blob.clone(), file.path.clone()));
+                context_blobs.insert(file.path.clone(), blob);
             }
-            context_blobs.insert(file.path.clone(), (commit, blob, path));
         }
     }
 
     let (tx, rx) = mpsc::channel(8);
     if asked.is_empty() {
         let _ = tx
-            .send(Ok(ReviewGetFilesResponse {
+            .send(Ok(GetReviewFilesResponse {
                 files: Vec::new(),
                 changed,
             }))
@@ -241,7 +214,6 @@ pub(crate) async fn get_files(
         stream_files(
             tx,
             repo,
-            from,
             asked,
             shown,
             diffed,
@@ -259,13 +231,12 @@ pub(crate) async fn get_files(
 /// chunks while respecting [`MOST_BYTES`] and client cancellation.
 #[allow(clippy::too_many_arguments)]
 async fn stream_files(
-    tx: mpsc::Sender<Result<ReviewGetFilesResponse, Status>>,
+    tx: mpsc::Sender<Result<GetReviewFilesResponse, Status>>,
     repo: Repo,
-    from: String,
     asked: Vec<ReviewFileRequest>,
     shown: Vec<String>,
     diffed: HashMap<String, FileHunks>,
-    context_blobs: HashMap<String, (String, Option<String>, String)>,
+    context_blobs: HashMap<String, String>,
     wanted: Vec<(String, String)>,
     changed: Vec<wire::ChangedFile>,
 ) {
@@ -308,7 +279,7 @@ async fn stream_files(
         }
     }
 
-    let mut chunk = ReviewGetFilesResponse {
+    let mut chunk = GetReviewFilesResponse {
         files: Vec::new(),
         changed,
     };
@@ -328,8 +299,8 @@ async fn stream_files(
                 blobs.extend(hunks.old_blob.as_ref().map(|blob| (blob, old_path(hunks))));
                 blobs.extend(hunks.new_blob.as_ref().map(|blob| (blob, &*hunks.path)));
             }
-            if let Some((_, Some(blob), path)) = context_blobs.get(&file.path) {
-                blobs.push((blob, path));
+            if let Some(blob) = context_blobs.get(&file.path) {
+                blobs.push((blob, &*file.path));
             }
         }
         let mut work = Vec::with_capacity(blobs.len());
@@ -390,22 +361,12 @@ async fn stream_files(
         };
         if shown_set.contains(file.path.as_str()) {
             if let Some(hunks) = diffed.get(&file.path) {
-                fill(&mut diff, &from, hunks, &found);
+                fill(&mut diff, hunks, &found);
             }
-            if let Some((commit, blob, path)) = context_blobs.get(&file.path) {
-                let body = blob.as_ref().and_then(|blob| found.get(blob, path));
-                let res = tokio::select! {
-                    biased;
-                    () = tx.closed() => return,
-                    res = context(&repo, file, commit, path, body) => res,
-                };
-                match res {
-                    Ok(lines) => diff.context = lines,
-                    Err(status) => {
-                        let _ = tx.send(Err(status)).await;
-                        return;
-                    }
-                }
+            if let Some(blob) = context_blobs.get(&file.path)
+                && let Some(body) = found.get(blob, &file.path)
+            {
+                diff.context = context(&file.context, &body);
             }
         }
 
@@ -451,7 +412,7 @@ type SinceLast<'a> = (Shown<'a>, Shown<'a>);
 fn comparison<'a>(
     review: &'a Review,
     view: ReviewView,
-    request: &'a ReviewGetFilesRequest,
+    request: &'a GetReviewFilesRequest,
 ) -> Result<(&'a Taken, Option<SinceLast<'a>>), Status> {
     let (from, snapshot) = (request.from.as_str(), request.snapshot.as_str());
     let Some(taken) = review.snapshot(snapshot) else {
@@ -666,28 +627,9 @@ async fn cut(
             }
         }
         // The file is the same on both sides: every line is context.
-        None => compare::lines(
-            &repo.cwd,
-            &repo.store,
-            &anchor.commit,
-            &anchor.path,
-            &[compare::LineRange::new(first, end)],
-        )
-        .await
-        .map_err(super::compare_refused)?
-        .unwrap_or_default()
-        .into_iter()
-        .map(|line| {
-            let runs = runs_of(Some(side.as_ref()), line.number, &line.text);
-            ReviewLine {
-                kind: ReviewLineKind::Context as i32,
-                old_line: line.number,
-                new_line: line.number,
-                text: line.text,
-                runs,
-            }
-        })
-        .collect(),
+        None => (first..=end)
+            .map_while(|number| context_line(side.as_ref(), number, number))
+            .collect(),
     };
     if snippet.len() > MOST_SNIPPET_LINES {
         let tail = snippet.split_off(snippet.len() - (MOST_SNIPPET_LINES - 1) / 2);
@@ -778,37 +720,10 @@ async fn review_of(runtime: &ProfileRuntime, row: &AgentRow) -> Result<Review, S
 /// The object id of the file `path` at `commit`, None where the commit has
 /// no file there.
 async fn blob_at(repo: &Repo, commit: &str, path: &str) -> Result<Option<String>, Status> {
-    // The commit's tree lists the path's mode, type and id, from the
-    // repository's top whatever folder git runs in.
-    let output = repo
-        .store
-        .reading(
-            &repo.cwd,
-            &[
-                "--literal-pathspecs",
-                "ls-tree",
-                "-z",
-                "--full-tree",
-                commit,
-                "--",
-                path,
-            ],
-        )
-        .output()
+    compare::files_at(&repo.cwd, &repo.store, commit, &[path])
         .await
-        .map_err(|error| refused(ErrorCode::Internal, format!("running git: {error}")))?;
-    if !output.status.success() {
-        return Err(super::compare_refused(CompareError::Missing(
-            commit.to_owned(),
-        )));
-    }
-    let listed = String::from_utf8_lossy(&output.stdout);
-    Ok(listed.split('\0').find_map(|entry| {
-        let (info, listed_path) = entry.split_once('\t')?;
-        let mut info = info.split(' ');
-        let (_mode, kind, id) = (info.next()?, info.next()?, info.next()?);
-        (kind == "blob" && listed_path == path).then(|| id.to_owned())
-    }))
+        .map(|mut held| held.remove(path))
+        .map_err(super::compare_refused)
 }
 
 fn refused(code: ErrorCode, message: impl Into<String>) -> Status {
@@ -821,7 +736,7 @@ fn old_path(file: &FileHunks) -> &str {
 
 /// One file's hunks, each line with its runs and each hunk with where its
 /// changes sit, and the outline of what its changes touch on either side.
-fn fill(diff: &mut ReviewFileDiff, from: &str, file: &FileHunks, bodies: &Bodies) {
+fn fill(diff: &mut ReviewFileDiff, file: &FileHunks, bodies: &Bodies) {
     if file.binary {
         return;
     }
@@ -837,74 +752,212 @@ fn fill(diff: &mut ReviewFileDiff, from: &str, file: &FileHunks, bodies: &Bodies
     if unshown(&old) || unshown(&new) {
         return;
     }
-    let definitions = |body: &Option<Arc<Body>>| match body.as_deref() {
-        Some(Body::Code { definitions, .. }) => Some(definitions.clone()),
-        _ => None,
+    let none = Definitions::default();
+    let definitions = |body: &'_ Option<Arc<Body>>| match body.as_deref() {
+        Some(Body::Code { definitions, .. }) => definitions.clone(),
+        _ => none.clone(),
     };
     let (old_definitions, new_definitions) = (definitions(&old), definitions(&new));
+    let total = new.as_deref().map_or(0, Body::lines);
     let mut added = Vec::new();
     let mut removed = Vec::new();
-    for hunk in &file.hunks {
-        let lines: Vec<ReviewLine> = hunk
-            .lines
-            .iter()
-            .map(|line| {
-                let body = match line.kind {
-                    LineKind::Removed => old.as_deref(),
-                    _ => new.as_deref(),
-                };
-                review_line(line, body)
-            })
-            .collect();
-        let hunk_added = spans(&hunk.lines, LineKind::Added, |line| line.new_line);
-        let hunk_removed = spans(&hunk.lines, LineKind::Removed, |line| line.old_line);
-        // Where the changed lines sit: the added ones, or for a hunk that
-        // only removes, the removed ones in the file they were removed from.
-        let scope = match (hunk_added.first(), hunk_added.last()) {
-            (Some(first), Some(last)) => new_definitions.as_ref().map(|defs| {
-                chain(
-                    &defs.enclosing(highlight::LineRange::new(first.start, last.end)),
-                    ReviewSide::Snapshot,
-                )
-            }),
-            _ => match (hunk_removed.first(), hunk_removed.last()) {
-                (Some(first), Some(last)) => old_definitions.as_ref().map(|defs| {
-                    chain(
-                        &defs.enclosing(highlight::LineRange::new(first.start, last.end)),
-                        ReviewSide::Compared,
-                    )
-                }),
-                _ => None,
-            },
+    for stretch in stretches(&file.hunks, &new_definitions, total) {
+        let changed = || stretch.hunks.iter().flat_map(|hunk| &hunk.lines);
+        added.extend(spans(changed(), LineKind::Added, |line| line.new_line));
+        removed.extend(spans(changed(), LineKind::Removed, |line| line.old_line));
+        let lines = stretch.lines(old.as_deref(), new.as_deref());
+        let first = |number: fn(&ReviewLine) -> u32, start: u32| {
+            lines
+                .first()
+                .map(number)
+                .filter(|line| *line > 0)
+                .unwrap_or(start)
         };
-        added.extend(hunk_added);
-        removed.extend(hunk_removed);
         diff.hunks.push(ReviewHunk {
-            old_commit: from.to_owned(),
-            old_start: hunk.old_start,
-            new_start: hunk.new_start,
-            scope: scope.unwrap_or_default(),
+            old_start: first(|line| line.old_line, stretch.hunks[0].old_start),
+            new_start: first(|line| line.new_line, stretch.hunks[0].new_start),
             lines,
         });
     }
-    diff.outline = outline(
-        new_definitions
-            .map(|defs| defs.outline(&added))
-            .unwrap_or_default(),
-        old_definitions
-            .map(|defs| defs.outline(&removed))
-            .unwrap_or_default(),
-    );
+    diff.outline = outline(&new_definitions, &added, &old_definitions, &removed);
+    diff.definitions = new_definitions
+        .all()
+        .iter()
+        .map(|definition| review_definition(definition, definition.parent, ReviewSide::Snapshot))
+        .collect();
+    diff.lines = total;
+}
+
+/// How near its function's start or its definition's end a change is shown
+/// from or to there, and the fewest lines worth hiding: a break that hid
+/// fewer would take more of the page than the lines do.
+const NEAR: u32 = 10;
+
+/// One unbroken stretch of a file as the page first shows it: the hunks in
+/// it, and the lines of the snapshot from `start` to `end`, the unchanged
+/// ones around and between the hunks among them.
+struct Stretch<'a> {
+    hunks: &'a [compare::Hunk],
+    start: u32,
+    end: u32,
+}
+
+/// The stretches `hunks`, in order, are shown in, in a file of `total`
+/// lines holding `definitions`. Each hunk starts where the function its
+/// first lines are in starts, and ends where its last change's definition
+/// ends, when that is within [`NEAR`] lines; and where fewer than [`NEAR`]
+/// lines would stay hidden, between two hunks or at either end of the file,
+/// they are shown too.
+fn stretches<'a>(
+    hunks: &'a [compare::Hunk],
+    definitions: &Definitions,
+    total: u32,
+) -> Vec<Stretch<'a>> {
+    let innermost = |line: u32| {
+        definitions
+            .enclosing(highlight::LineRange::line(line))
+            .last()
+            .copied()
+    };
+    let mut stretches: Vec<Stretch<'a>> = Vec::with_capacity(hunks.len());
+    let mut begun = 0;
+    for (index, hunk) in hunks.iter().enumerate() {
+        let (top, bottom) = (first_new(hunk), first_new(hunk) + hunk.new_count - 1);
+        let (first, last) = changed_lines(hunk);
+        let (mut start, mut end) = (top, bottom);
+        for definition in [innermost(top), innermost(first)].into_iter().flatten() {
+            // With its comment, or without one too long to be near.
+            let begins = [definition.lines.start, definition.named]
+                .into_iter()
+                .find(|begins| top.saturating_sub(*begins) <= NEAR);
+            if let Some(begins) = begins
+                && is_function(definition.kind)
+            {
+                start = start.min(begins);
+            }
+        }
+        if let Some(definition) = innermost(last)
+            && definition.lines.end.saturating_sub(bottom) <= NEAR
+        {
+            end = end.max(definition.lines.end);
+        }
+        if start <= NEAR {
+            start = 1;
+        }
+        if total.saturating_sub(end) < NEAR {
+            end = total.max(end);
+        }
+        match stretches.last_mut() {
+            Some(above) if start <= above.end.saturating_add(NEAR) => {
+                above.end = above.end.max(end);
+                above.hunks = &hunks[begun..=index];
+            }
+            _ => {
+                begun = index;
+                stretches.push(Stretch {
+                    hunks: &hunks[index..=index],
+                    start,
+                    end,
+                });
+            }
+        }
+    }
+    stretches
+}
+
+fn is_function(kind: highlight::DefinitionKind) -> bool {
+    use highlight::DefinitionKind::{Constructor, Function, Method};
+    matches!(kind, Function | Method | Constructor)
+}
+
+/// The first line of each side of `hunk`: where its lines start, or for a
+/// side it has none on, which git numbers by the line before, where they
+/// would.
+fn first_new(hunk: &compare::Hunk) -> u32 {
+    hunk.new_start + u32::from(hunk.new_count == 0)
+}
+
+fn first_old(hunk: &compare::Hunk) -> u32 {
+    hunk.old_start + u32::from(hunk.old_count == 0)
+}
+
+/// The first and last lines of the snapshot `hunk` changed; where it only
+/// removed lines, the line that now stands in their place.
+fn changed_lines(hunk: &compare::Hunk) -> (u32, u32) {
+    let mut at = first_new(hunk);
+    let last = at + hunk.new_count - 1;
+    let mut changed: Option<(u32, u32)> = None;
+    for line in &hunk.lines {
+        if line.kind != LineKind::Context {
+            let here = at.min(last);
+            changed = Some((changed.map_or(here, |(first, _)| first), here));
+        }
+        at += u32::from(line.kind != LineKind::Removed);
+    }
+    changed.unwrap_or((first_new(hunk), last))
+}
+
+impl Stretch<'_> {
+    /// Its lines: the hunks' own, and the unchanged ones around them, which
+    /// the snapshot's whole file `new` holds.
+    fn lines(&self, old: Option<&Body>, new: Option<&Body>) -> Vec<ReviewLine> {
+        let mut lines = Vec::new();
+        let unchanged = |lines: &mut Vec<ReviewLine>, from: u32, to: u32, shift: Option<i64>| {
+            let Some(new) = new else { return };
+            lines.extend((from..=to).map_while(|number| {
+                let old = shift
+                    .and_then(|shift| u32::try_from(i64::from(number) + shift).ok())
+                    .unwrap_or(0);
+                context_line(new, old, number)
+            }));
+        };
+        let mut next = self.start;
+        let mut below: Option<i64> = None;
+        for hunk in self.hunks {
+            // How far apart the two sides' numbers are just above this
+            // hunk. Since the last round some changes between two hunks are
+            // not the agent's and so not shown, and the numbers they leave
+            // disagree: the lines between are then numbered on the snapshot
+            // alone.
+            let above = i64::from(first_old(hunk)) - i64::from(first_new(hunk));
+            let shift = Some(above).filter(|above| below.is_none_or(|below| below == *above));
+            unchanged(&mut lines, next, first_new(hunk) - 1, shift);
+            next = first_new(hunk) + hunk.new_count;
+            lines.extend(hunk.lines.iter().map(|line| {
+                let body = match line.kind {
+                    LineKind::Removed => old,
+                    _ => new,
+                };
+                review_line(line, body)
+            }));
+            below = Some(above + i64::from(hunk.old_count) - i64::from(hunk.new_count));
+        }
+        unchanged(&mut lines, next, self.end, below);
+        lines
+    }
+}
+
+/// Line `number` of the snapshot's whole file `body`, unchanged from line
+/// `old`; none past the file's end.
+fn context_line(body: &Body, old: u32, number: u32) -> Option<ReviewLine> {
+    let text = body.text(number)?;
+    Some(ReviewLine {
+        kind: ReviewLineKind::Context as i32,
+        old_line: old,
+        new_line: number,
+        text: text.to_owned(),
+        runs: runs_of(Some(body), number, text),
+    })
 }
 
 /// The runs of consecutive `kind` lines in a hunk, numbered by `number`.
-fn spans(
-    lines: &[DiffLine],
+fn spans<'a>(
+    lines: impl Iterator<Item = &'a DiffLine>,
     kind: LineKind,
     number: impl Fn(&DiffLine) -> u32,
 ) -> Vec<highlight::LineRange> {
     let mut spans: Vec<highlight::LineRange> = Vec::new();
-    for line in lines.iter().filter(|line| line.kind == kind) {
+    for line in lines.filter(|line| line.kind == kind) {
         let at = number(line);
         match spans.last_mut() {
             Some(span) if span.end + 1 == at => span.end = at,
@@ -914,45 +967,118 @@ fn spans(
     spans
 }
 
-/// One outline from the definitions the added lines touch and those the
-/// removed lines touch: the new side's, then each of the old side's not
-/// already there under the same parent, such as a function deleted whole.
-/// A definition found only on the old side keeps its lines there, and says
-/// so.
+/// The definitions the change touches, each with its own lines added and
+/// removed, in the order the snapshot holds them, parents before their
+/// children: those the lines `added` fall in, and those the lines `removed`
+/// fell in. One the removed lines touched that the snapshot still holds
+/// under the same parents is the snapshot's; one it does not, such as a
+/// function deleted whole, keeps its lines where it was, says so, and
+/// follows what its parent still holds.
 fn outline(
-    new: Vec<highlight::Definition>,
-    old: Vec<highlight::Definition>,
-) -> Vec<ReviewDefinition> {
-    let snapshot_side = new.len();
-    let mut merged = new;
-    let mut at = Vec::with_capacity(old.len());
-    for definition in old {
-        let parent = definition.parent.and_then(|parent| at[parent]);
-        let same = merged.iter().position(|kept| {
-            kept.kind == definition.kind && kept.label == definition.label && kept.parent == parent
-        });
-        at.push(Some(match same {
-            Some(index) => index,
-            None => {
-                merged.push(highlight::Definition {
-                    parent,
-                    ..definition
-                });
-                merged.len() - 1
-            }
-        }));
+    new: &Definitions,
+    added: &[highlight::LineRange],
+    old: &Definitions,
+    removed: &[highlight::LineRange],
+) -> Vec<ReviewOutlineEntry> {
+    let within = |lines: highlight::LineRange, changed: &[highlight::LineRange]| -> u32 {
+        changed
+            .iter()
+            .filter(|span| span.overlaps(lines))
+            .map(|span| span.end.min(lines.end) - span.start.max(lines.start) + 1)
+            .sum()
+    };
+    // Each old definition's place among the snapshot's, or none.
+    let mut kept: Vec<Option<usize>> = Vec::with_capacity(old.all().len());
+    let mut taken = vec![false; new.all().len()];
+    for definition in old.all() {
+        let parent = definition.parent.map(|parent| kept[parent]);
+        let same = match parent {
+            // Its parent is gone, and it with it.
+            Some(None) => None,
+            _ => new.all().iter().enumerate().position(|(index, now)| {
+                !taken[index]
+                    && now.kind == definition.kind
+                    && now.label == definition.label
+                    && now.parent == parent.flatten()
+            }),
+        };
+        if let Some(same) = same {
+            taken[same] = true;
+        }
+        kept.push(same);
     }
-    merged
+    let mut counts: Vec<(u32, u32)> = new
+        .all()
         .iter()
-        .enumerate()
-        .map(|(index, definition)| {
-            let side = match index < snapshot_side {
-                true => ReviewSide::Snapshot,
-                false => ReviewSide::Compared,
+        .map(|definition| (within(definition.lines, added), 0))
+        .collect();
+    let mut gone: Vec<(usize, u32)> = Vec::new();
+    for (index, definition) in old.all().iter().enumerate() {
+        let lines = within(definition.lines, removed);
+        match kept[index] {
+            Some(now) => counts[now].1 += lines,
+            None if lines > 0 => gone.push((index, lines)),
+            None => {}
+        }
+    }
+    let mut entries: Vec<ReviewOutlineEntry> = Vec::new();
+    let mut at: Vec<Option<usize>> = vec![None; new.all().len()];
+    let mut gone_at: HashMap<usize, usize> = HashMap::new();
+    let mut gone_under = |entries: &mut Vec<ReviewOutlineEntry>, under: Option<(usize, usize)>| {
+        for (index, lines) in &gone {
+            let definition = &old.all()[*index];
+            if gone_at.contains_key(index) {
+                continue;
+            }
+            let parent = match definition.parent {
+                None if under.is_none() => None,
+                None => continue,
+                Some(parent) => match (gone_at.get(&parent), kept[parent], under) {
+                    (Some(entry), _, _) => Some(*entry),
+                    (None, Some(now), Some((held, entry))) if now == held => Some(entry),
+                    _ => continue,
+                },
             };
-            review_definition(definition, definition.parent, side)
-        })
-        .collect()
+            gone_at.insert(*index, entries.len());
+            entries.push(ReviewOutlineEntry {
+                definition: Some(review_definition(definition, parent, ReviewSide::Compared)),
+                added: 0,
+                removed: *lines,
+            });
+        }
+    };
+    // Definitions in the order they start come out parents first, and each
+    // one's children before its next sibling, so what a parent lost is put
+    // after the last of them.
+    let mut open: Vec<usize> = Vec::new();
+    for (index, definition) in new.all().iter().enumerate() {
+        while let Some(last) = open.last().copied()
+            && Some(last) != definition.parent
+        {
+            open.pop();
+            if let Some(entry) = at[last] {
+                gone_under(&mut entries, Some((last, entry)));
+            }
+        }
+        open.push(index);
+        let (added, removed) = counts[index];
+        if added + removed > 0 {
+            at[index] = Some(entries.len());
+            let parent = definition.parent.and_then(|parent| at[parent]);
+            entries.push(ReviewOutlineEntry {
+                definition: Some(review_definition(definition, parent, ReviewSide::Snapshot)),
+                added,
+                removed,
+            });
+        }
+    }
+    for last in open.into_iter().rev() {
+        if let Some(entry) = at[last] {
+            gone_under(&mut entries, Some((last, entry)));
+        }
+    }
+    gone_under(&mut entries, None);
+    entries
 }
 
 /// A chain of definitions on `side`, outermost first, as the protocol lists
@@ -1016,39 +1142,15 @@ fn runs_of(body: Option<&Body>, number: u32, text: &str) -> Vec<ReviewRun> {
     }
 }
 
-/// The context lines `file` asks for, read from `commit`, the comparison's
-/// side it names, where the file is `path`, with the runs of `body`, that
-/// file highlighted whole. A line of the snapshot is numbered as a new
-/// line, one of the commit compared against as an old line.
-async fn context(
-    repo: &Repo,
-    file: &ReviewFileRequest,
-    commit: &str,
-    path: &str,
-    body: Option<Arc<Body>>,
-) -> Result<Vec<ReviewLine>, Status> {
-    if matches!(body.as_deref(), Some(Body::Unshown)) {
-        return Ok(Vec::new());
-    }
-    let ranges = context_ranges(&file.context);
-    if ranges.is_empty() {
-        return Ok(Vec::new());
-    }
-    let read = compare::lines(&repo.cwd, &repo.store, commit, path, &ranges)
-        .await
-        .map_err(super::compare_refused)?
-        .unwrap_or_default();
-    let on_snapshot = file.context_side() != ReviewSide::Compared;
-    Ok(read
+/// The lines of the snapshot's whole file `body` that `asked` covers, each
+/// numbered there; none of a file too large to show or not text.
+fn context(asked: &[wire::ReviewLineRange], body: &Body) -> Vec<ReviewLine> {
+    context_ranges(asked)
         .into_iter()
-        .map(|line| ReviewLine {
-            kind: ReviewLineKind::Context as i32,
-            old_line: if on_snapshot { 0 } else { line.number },
-            new_line: if on_snapshot { line.number } else { 0 },
-            runs: runs_of(body.as_deref(), line.number, &line.text),
-            text: line.text,
+        .flat_map(|range| {
+            (range.start..=range.end).map_while(|number| context_line(body, 0, number))
         })
-        .collect())
+        .collect()
 }
 
 /// The ranges of more context asked for, merged where they overlap or
@@ -1056,7 +1158,7 @@ async fn context(
 /// [`MOST_CONTEXT_LINES`]: however a client splits its ask, one file's
 /// answer holds no more. Zero to zero, the whole file, reads from its
 /// start.
-fn context_ranges(asked: &[wire::experimental::ReviewLineRange]) -> Vec<compare::LineRange> {
+fn context_ranges(asked: &[wire::ReviewLineRange]) -> Vec<compare::LineRange> {
     let mut ranges: Vec<(u32, u32)> = asked
         .iter()
         .filter(|range| range.start == 0 || range.start <= range.end)
@@ -1094,6 +1196,8 @@ enum Body {
     Code {
         runs: Box<[ReviewRun]>,
         line_starts: Box<[u32]>,
+        /// Every line's text, without its ending.
+        text: Box<[Box<str>]>,
         definitions: Definitions,
     },
     /// Too large to show, or not text: nothing of it is shown.
@@ -1113,14 +1217,33 @@ impl Body {
         Some(&runs[start..end])
     }
 
+    /// How many lines it has.
+    fn lines(&self) -> u32 {
+        match self {
+            Body::Code { text, .. } => text.len() as u32,
+            Body::Unshown => 0,
+        }
+    }
+
+    /// The text of line `number`, from 1.
+    fn text(&self, number: u32) -> Option<&str> {
+        let Body::Code { text, .. } = self else {
+            return None;
+        };
+        text.get(number.checked_sub(1)? as usize).map(AsRef::as_ref)
+    }
+
     /// Roughly what it holds in memory, for the cache's bound.
     fn bytes(&self) -> usize {
         match self {
             Body::Code {
                 runs,
                 line_starts,
+                text,
                 definitions,
             } => {
+                let text: usize =
+                    size_of_val(&**text) + text.iter().map(|line| line.len()).sum::<usize>();
                 let definitions: usize = definitions
                     .all()
                     .iter()
@@ -1130,7 +1253,11 @@ impl Body {
                             + definition.label.len()
                     })
                     .sum();
-                size_of_val(&**runs) + size_of_val(&**line_starts) + definitions + size_of::<Body>()
+                size_of_val(&**runs)
+                    + size_of_val(&**line_starts)
+                    + text
+                    + definitions
+                    + size_of::<Body>()
             }
             Body::Unshown => size_of::<Body>(),
         }
@@ -1241,6 +1368,9 @@ fn highlighted(path: &str, bytes: &[u8]) -> Body {
     Body::Code {
         runs: runs.into_boxed_slice(),
         line_starts: line_starts.into_boxed_slice(),
+        text: compare::split_lines(bytes)
+            .map(|line| compare::line_text(line).into_boxed_str())
+            .collect(),
         definitions: analysis.definitions,
     }
 }
@@ -1348,6 +1478,7 @@ mod tests {
         Arc::new(Body::Code {
             runs: runs.into_boxed_slice(),
             line_starts: line_starts.into_boxed_slice(),
+            text: Box::default(),
             definitions: Definitions::default(),
         })
     }
@@ -1464,7 +1595,7 @@ mod tests {
         ReviewAnchor {
             commit: commit.to_owned(),
             path: path.to_owned(),
-            lines: Some(wire::experimental::ReviewLineRange { start, end }),
+            lines: Some(wire::ReviewLineRange { start, end }),
         }
     }
 
@@ -1572,20 +1703,131 @@ mod tests {
         let new = Definitions::of(new, Some(Language::Rust));
         let old = Definitions::of(old, Some(Language::Rust));
         let outline = outline(
-            new.outline(&[highlight::LineRange::line(2)]),
-            old.outline(&[highlight::LineRange::line(3)]),
+            &new,
+            &[highlight::LineRange::line(2)],
+            &old,
+            &[highlight::LineRange::line(3)],
         );
-        let labels: Vec<(&str, Option<u32>)> = outline
+        let entries: Vec<(&str, Option<u32>, u32, u32)> = outline
             .iter()
-            .map(|definition| (definition.label.as_str(), definition.parent))
+            .map(|entry| {
+                let definition = entry.definition.as_ref().unwrap();
+                let label = definition.label.as_str();
+                (label, definition.parent, entry.added, entry.removed)
+            })
             .collect();
         assert_eq!(
-            labels,
+            entries,
             [
-                ("impl Store", None),
-                ("fn open", Some(0)),
-                ("fn close", Some(0))
+                ("impl Store", None, 1, 1),
+                ("fn open", Some(0), 1, 0),
+                ("fn close", Some(0), 0, 1)
             ]
         );
+    }
+
+    /// `count` numbered statements, with `edited` ones changed.
+    fn statements(count: u32, edited: &[u32]) -> String {
+        (1..=count)
+            .map(|n| match edited.contains(&n) {
+                true => format!("    changed({n});\n"),
+                false => format!("    step({n});\n"),
+            })
+            .collect()
+    }
+
+    /// The first and last line of the snapshot of each stretch a page first
+    /// shows of a file that went from `before` to `after`.
+    async fn first_shown(before: &str, after: &str) -> Vec<(u32, u32)> {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, from, to) = two_commits(dir.path(), "a.rs", before, after);
+        let hunks = compare::hunks(&repo.cwd, &repo.store, &from, &to, &["a.rs"], HUNK_CONTEXT)
+            .await
+            .unwrap();
+        let wanted = [&hunks[0].old_blob, &hunks[0].new_blob]
+            .into_iter()
+            .flatten()
+            .map(|blob| (blob.clone(), "a.rs".to_owned()))
+            .collect();
+        let found = bodies(&repo, wanted).await.unwrap();
+        let mut diff = ReviewFileDiff::default();
+        fill(&mut diff, &hunks[0], &found);
+        diff.hunks
+            .iter()
+            .map(|hunk| {
+                let numbers = || {
+                    hunk.lines
+                        .iter()
+                        .map(|line| line.new_line)
+                        .filter(|n| *n > 0)
+                };
+                (numbers().min().unwrap(), numbers().max().unwrap())
+            })
+            .collect()
+    }
+
+    /// A change near the start of its function is shown from there, and one
+    /// near its end to there; one further in keeps to its few lines around.
+    #[tokio::test]
+    async fn a_change_near_either_end_of_its_function_is_shown_to_that_end() {
+        let file = |edited: &[u32]| {
+            let blank = "\n".repeat(30);
+            let body = statements(60, edited);
+            format!("{blank}fn long() {{\n{body}}}\n{blank}")
+        };
+        // The function's own lines are 31 to 92; statement n is on 31 + n.
+        for (edited, shown) in [
+            // Three lines of context reach statement 10, ten lines under the
+            // start, which is then the first line shown.
+            (13, (31, 47)),
+            (14, (42, 48)),
+            (47, (75, 81)),
+            // Context to statement 51 leaves ten to the closing brace.
+            (48, (76, 92)),
+        ] {
+            assert_eq!(
+                first_shown(&file(&[]), &file(&[edited])).await,
+                [shown],
+                "statement {edited}"
+            );
+        }
+        // Under a comment too long to show, it is shown from its own line.
+        let documented = |edited: &[u32]| {
+            let comment = "/// Words.\n".repeat(30);
+            format!("{comment}fn long() {{\n{}}}\n", statements(60, edited))
+        };
+        assert_eq!(
+            first_shown(&documented(&[]), &documented(&[13])).await,
+            [(31, 47)]
+        );
+        let short = documented(&[]).replacen(&"/// Words.\n".repeat(27), &"\n".repeat(27), 1);
+        assert_eq!(
+            first_shown(&short, &short.replace("step(10)", "changed(10)")).await,
+            [(28, 44)]
+        );
+    }
+
+    /// Fewer than ten unchanged lines are never hidden: not between two
+    /// changes, nor at either end of the file.
+    #[tokio::test]
+    async fn fewer_than_ten_lines_are_never_hidden() {
+        let text = |edited: &[u32]| statements(100, edited);
+        for (edited, shown) in [
+            // Nine lines between the two stretches, and then ten.
+            (vec![40, 56], vec![(37, 59)]),
+            (vec![40, 57], vec![(37, 43), (54, 60)]),
+            // Nine lines above the first stretch, and then ten.
+            (vec![13], vec![(1, 16)]),
+            (vec![14], vec![(11, 17)]),
+            // The same below the last.
+            (vec![88], vec![(85, 100)]),
+            (vec![87], vec![(84, 90)]),
+        ] {
+            assert_eq!(
+                first_shown(&text(&[]), &text(&edited)).await,
+                shown,
+                "{edited:?}"
+            );
+        }
     }
 }

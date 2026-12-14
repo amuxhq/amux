@@ -328,6 +328,7 @@ struct StoryApp: View {
     ///   - notifications: what Settings says of notifications; none leaves
     ///     the row out, as a build that offers none does.
     ///   - signIn: the sign-in in flight, or what it is asking.
+    ///   - opening: the pages pushed over the first agent's chat, in order.
     init(
         chatOpen: Bool = false,
         settingsOpen: Bool = false,
@@ -336,13 +337,15 @@ struct StoryApp: View {
         notifications: NotificationsSetting? = nil,
         signIn: SignInStore = SignInStore(),
         chatPhase: PhaseView = .idle,
-        _ fleet: @escaping @MainActor () -> StoryFleet.Stores = { StoryFleet.busy() }
+        _ fleet: @escaping @MainActor () -> StoryFleet.Stores = { StoryFleet.busy() },
+        opening: (AgentKey) -> [Route] = { _ in [] }
     ) {
         let invented = fleet()
         let router = Router()
         if chatOpen || reviewOpen, let first = invented.view.sections.first?.rows.first {
             router.open(.conversation(first.card.agent))
             if reviewOpen { router.open(.changes(first.card.agent)) }
+            opening(first.card.agent).forEach(router.open)
         }
         if settingsOpen { router.select(.you) }
         if newAgentOpen { router.composing = true }
@@ -353,9 +356,19 @@ struct StoryApp: View {
                 let chat = ScriptedChat(
                     rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: chatPhase),
                     strip: ScriptedChat.strip(model: "opus 4.6", totals: CatalogFixtures.changes))
-                chat.reviewOnOpening = ReviewStory.page()
-                chat.roundOnOpening = ReviewStory.round()
+                let page = StillReview.flake()
+                chat.reviewOnOpening = page
+                chat.findsInReview = { StillReview.found($0, in: page) }
+                chat.roundOnOpening = StillReview.flakeRound
                 return chat
+            },
+            looking: { place, moved in
+                let look: StillLook = switch place {
+                case .agent: .relay()
+                case .device: .places()
+                }
+                look.moved = moved
+                return look
             })
         bundle.fleet.show(invented.view, hosts: invented.hostViews)
         bundle.hosts.stopWaiting()

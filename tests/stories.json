@@ -575,6 +575,12 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "new-agent.path",
+      "shows": "A path typed for the folder a new agent starts in: the folders it leads to, and the one typed as it stands.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones show it in their own component examples and walks."
+    },
+    {
       "name": "new-agent.agents",
       "shows": "Choosing which agent a new agent is: every agent the host offers by name, Claude and Codex and the ACP agents set up there, one of them not signed in with what to do about it.",
       "clients": ["terminal"],
@@ -981,9 +987,16 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
-      "name": "review.not-offered",
-      "shows": "The review page for an agent whose computer does not run reviews: it says so, with nothing of the review to draw.",
-      "clients": ["phone", "terminal", "mac"]
+      "name": "review.loading",
+      "shows": "The review page before its first answer.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "review.offline",
+      "shows": "A review read before the device went offline, saying what is shown is from then.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "review.round",
@@ -991,28 +1004,154 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
+      "name": "review.offer",
+      "shows": "The lines hidden between two changes, with the keys that show more of them.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "review.search",
+      "shows": "Review's files searched for a word: files, changed functions and the lines it is on.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones show it in their own component examples and walks."
+    },
+    {
+      "name": "review.beside",
+      "shows": "Review beside the chat, one of its page and its files at a time.",
+      "clients": ["terminal"],
+      "why": "The phones and the Mac show it in their own component examples and walks."
+    },
+    {
+      "name": "files.tree",
+      "shows": "Files open beside a chat: the folder's tree with a folder open and what the agent changed marked.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones show it in their own component examples and walks."
+    },
+    {
+      "name": "files.full",
+      "shows": "Files with the window to itself and a search typed: the file being read, and the files and lines found.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones show it in their own component examples and walks."
+    },
+    {
+      "name": "files.offline",
+      "shows": "Files for an agent whose device cannot be reached.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones show it in their own component examples and walks."
+    },
+    {
+      "name": "files.refused",
+      "shows": "Files in a home folder, where some folders say why they have nothing to show and others are empty or still being read.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones show it in their own component examples and walks."
+    },
+    {
       "name": "file.page",
       "shows": "A file the agent named, open beside its chat on the line it named.",
+      "clients": ["terminal", "mac"],
+      "why": "The phones draw the page alone, as component examples."
+    },
+    {
+      "name": "files.floating",
+      "shows": "The folders over the file they opened, in a tool window too narrow for both.",
       "clients": ["mac"],
-      "why": "The terminal and the phone draw the page alone, as component examples."
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.markdown",
+      "shows": "A Markdown file read as prose beside the folders, with its source a press away.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.large-text",
+      "shows": "A file at the largest code size but one: long lines wrap under their own indentation.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.search",
+      "shows": "A search in the narrow tool window: files by name, then the lines in files.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.nothing-found",
+      "shows": "A search that finds nothing.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.not-text",
+      "shows": "A file that cannot be read as text, to save or show in Finder.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.gone",
+      "shows": "A file that is gone since it was named.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.loading",
+      "shows": "The folders before the device answers.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.empty",
+      "shows": "A folder with nothing in it.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "files.quick-open",
+      "shows": "Go to File over the chat, with words typed.",
+      "clients": ["mac"],
+      "why": "Only the Mac finds a file over the window."
+    },
+    {
+      "name": "files.quick-open-recent",
+      "shows": "Go to File before anything is typed: what the agent changed, then what was opened lately.",
+      "clients": ["mac"],
+      "why": "Only the Mac finds a file over the window."
+    },
+    {
+      "name": "device.files",
+      "shows": "A device's own files, opened from its page: a home folder with a repository in it.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "device.files-ask",
+      "shows": "A Mac asking on its own screen whether amux may read the folder.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
+    },
+    {
+      "name": "device.files-offline",
+      "shows": "A device's files while it cannot be reached.",
+      "clients": ["mac"],
+      "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "review.files",
       "shows": "A review of eight files with the window to itself: its files listed by folder beside the changes, and the fleet still listed.",
       "clients": ["mac"],
-      "why": "Only the Mac's review has a list of its files beside the changes."
+      "why": "Only the Mac draws a column of the change's map beside the code."
     },
     {
       "name": "review.files-hidden",
       "shows": "The same review with the list of files hidden.",
       "clients": ["mac"],
-      "why": "Only the Mac's review has a list of its files beside the changes."
+      "why": "Only the Mac draws a column of the change's map beside the code."
     },
     {
       "name": "review.files-floating",
       "shows": "The same review beside the chat, too narrow for a column: the list of files floats over it.",
       "clients": ["mac"],
-      "why": "Only the Mac's review has a list of its files beside the changes."
+      "why": "Only the Mac draws a column of the change's map beside the code."
     },
     {
       "name": "browser.page",

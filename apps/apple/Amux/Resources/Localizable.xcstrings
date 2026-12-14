@@ -181,6 +181,18 @@
         }
       }
     },
+    "%@ added" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ added"
+          }
+        }
+      }
+    },
     "%@ agents" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
       "extractionState" : "manual",
@@ -265,18 +277,6 @@
         }
       }
     },
-    "%@ could not list its repositories. Choose where its agents work, or type a path." : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ could not list its repositories. Choose where its agents work, or type a path."
-          }
-        }
-      }
-    },
     "%@ could not say what %@ offers. The agent starts with the device’s defaults." : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState" : "manual",
@@ -345,18 +345,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ done"
-          }
-        }
-      }
-    },
-    "%@ down" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ down"
           }
         }
       }
@@ -589,14 +577,14 @@
         }
       }
     },
-    "%@ hidden lines" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+    "%@ has no folder called %@." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FolderWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ hidden lines"
+            "value" : "%@ has no folder called %@."
           }
         }
       }
@@ -729,6 +717,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ is offline"
+          }
+        }
+      }
+    },
+    "%@ is offline." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is offline."
           }
         }
       }
@@ -997,6 +997,18 @@
         }
       }
     },
+    "%@ more lines" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more lines"
+          }
+        }
+      }
+    },
     "%@ need Pro" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
       "extractionState" : "manual",
@@ -1249,6 +1261,18 @@
         }
       }
     },
+    "%@ of %@ read" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of %@ read"
+          }
+        }
+      }
+    },
     "%@ of %@ tasks" : {
       "comment" : "'%@ of %@ tasks' copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatCard.swift.",
       "extractionState" : "manual",
@@ -1329,6 +1353,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ reachable"
+          }
+        }
+      }
+    },
+    "%@ removed" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ removed"
           }
         }
       }
@@ -1557,18 +1593,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ unpaired this phone. Pair again to see this chat."
-          }
-        }
-      }
-    },
-    "%@ up" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ up"
           }
         }
       }
@@ -2101,18 +2125,6 @@
         }
       }
     },
-    "1 hidden line" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 hidden line"
-          }
-        }
-      }
-    },
     "1 line" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
       "extractionState" : "manual",
@@ -2133,6 +2145,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 month free"
+          }
+        }
+      }
+    },
+    "1 more line" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 more line"
           }
         }
       }
@@ -2341,14 +2365,14 @@
         }
       }
     },
-    "A worktree of its own, made from the directory’s repository" : {
+    "A worktree of its own, made from the folder’s repository" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A worktree of its own, made from the directory’s repository"
+            "value" : "A worktree of its own, made from the folder’s repository"
           }
         }
       }
@@ -2413,18 +2437,6 @@
         }
       }
     },
-    "Add Comment" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewScreen.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Comment"
-          }
-        }
-      }
-    },
     "Add a note" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState" : "manual",
@@ -2433,6 +2445,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add a note"
+          }
+        }
+      }
+    },
+    "Add to Message" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Message"
           }
         }
       }
@@ -2577,6 +2601,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Allow access to %@ %@"
+          }
+        }
+      }
+    },
+    "Allow amux on %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow amux on %@"
           }
         }
       }
@@ -3145,18 +3181,6 @@
         }
       }
     },
-    "Binary file" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewPage.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Binary file"
-          }
-        }
-      }
-    },
     "Box %@" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in ios/Packages/AmuxTestSupport/Sources/AmuxTestSupport/Report.swift.",
       "extractionState" : "manual",
@@ -3165,6 +3189,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Box %@"
+          }
+        }
+      }
+    },
+    "Browse %@…" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse %@…"
+          }
+        }
+      }
+    },
+    "Browse Files" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse Files"
           }
         }
       }
@@ -3361,6 +3409,30 @@
         }
       }
     },
+    "Changed by this agent" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed by this agent"
+          }
+        }
+      }
+    },
+    "Changed inside" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FolderScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed inside"
+          }
+        }
+      }
+    },
     "Changed since you started. Refreshing moves your drafts to the code as it is now." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -3381,6 +3453,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Changed since your last review"
+          }
+        }
+      }
+    },
+    "Changes" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewMapSheet.swift, apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes"
           }
         }
       }
@@ -3517,6 +3601,18 @@
         }
       }
     },
+    "Comment on line %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on line %@"
+          }
+        }
+      }
+    },
     "Comment on the File" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewScreen.swift.",
       "extractionState" : "manual",
@@ -3525,6 +3621,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comment on the File"
+          }
+        }
+      }
+    },
+    "Comment on the file" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on the file"
           }
         }
       }
@@ -3697,6 +3805,18 @@
         }
       }
     },
+    "Copy" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        }
+      }
+    },
     "Copy Address" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BrowserScreen.swift.",
       "extractionState" : "manual",
@@ -3865,14 +3985,14 @@
         }
       }
     },
-    "Couldn’t open this file" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FileScreen.swift.",
+    "Couldn’t read it again. %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t open this file"
+            "value" : "Couldn’t read it again. %@"
           }
         }
       }
@@ -4249,18 +4369,6 @@
         }
       }
     },
-    "Directory" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Directory"
-          }
-        }
-      }
-    },
     "Discard" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState" : "manual",
@@ -4357,30 +4465,6 @@
         }
       }
     },
-    "Done · %@ drafts" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done · %@ drafts"
-          }
-        }
-      }
-    },
-    "Done · 1 draft" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done · 1 draft"
-          }
-        }
-      }
-    },
     "Don’t Send" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/CrashWords.swift.",
       "extractionState" : "manual",
@@ -4401,18 +4485,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Down arrow"
-          }
-        }
-      }
-    },
-    "Down to the end of %@" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Down to the end of %@"
           }
         }
       }
@@ -4521,6 +4593,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Effort"
+          }
+        }
+      }
+    },
+    "Empty" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty"
           }
         }
       }
@@ -4777,6 +4861,18 @@
         }
       }
     },
+    "Filter these folders" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter these folders"
+          }
+        }
+      }
+    },
     "Fingerprint" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
       "extractionState" : "manual",
@@ -4837,6 +4933,30 @@
         }
       }
     },
+    "Folder" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FolderPicker.swift, apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder"
+          }
+        }
+      }
+    },
+    "Folders in %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FolderWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders in %@"
+          }
+        }
+      }
+    },
     "Folds them away" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/OverviewCard.swift.",
       "extractionState" : "manual",
@@ -4885,18 +5005,6 @@
         }
       }
     },
-    "Found" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Found"
-          }
-        }
-      }
-    },
     "From" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift.",
       "extractionState" : "manual",
@@ -4917,6 +5025,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "From %@"
+          }
+        }
+      }
+    },
+    "Functions and types" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Functions and types"
           }
         }
       }
@@ -5005,14 +5125,14 @@
         }
       }
     },
-    "Goes back to the chat, where the next message sends the drafts" : {
+    "Goes to the chat, where the next message sends the comments" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewScreen.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Goes back to the chat, where the next message sends the drafts"
+            "value" : "Goes to the chat, where the next message sends the comments"
           }
         }
       }
@@ -5161,6 +5281,18 @@
         }
       }
     },
+    "Hide what changed in it" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewMapSheet.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide what changed in it"
+          }
+        }
+      }
+    },
     "Hides the earlier work" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift.",
       "extractionState" : "manual",
@@ -5181,6 +5313,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hides the turn’s work"
+          }
+        }
+      }
+    },
+    "Home" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FolderWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home"
           }
         }
       }
@@ -5289,6 +5433,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In every project, from now on"
+          }
+        }
+      }
+    },
+    "In files" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In files"
+          }
+        }
+      }
+    },
+    "In the changes" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the changes"
           }
         }
       }
@@ -5905,6 +6073,18 @@
         }
       }
     },
+    "Look in %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FolderPicker.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Look in %@"
+          }
+        }
+      }
+    },
     "Looking for more" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift.",
       "extractionState" : "manual",
@@ -6009,6 +6189,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Manage your subscription on amux.sh."
+          }
+        }
+      }
+    },
+    "Mark as read" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as read"
+          }
+        }
+      }
+    },
+    "Mark as unread" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as unread"
           }
         }
       }
@@ -6169,6 +6373,18 @@
         }
       }
     },
+    "New Agent Here" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Agent Here"
+          }
+        }
+      }
+    },
     "New Terminal" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/TerminalPage.swift.",
       "extractionState" : "manual",
@@ -6205,26 +6421,38 @@
         }
       }
     },
-    "New worktree" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+    "New file" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New worktree"
+            "value" : "New file"
           }
         }
       }
     },
-    "New worktree, A worktree of its own, made from the directory’s repository" : {
+    "New workspace" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New worktree, A worktree of its own, made from the directory’s repository"
+            "value" : "New workspace"
+          }
+        }
+      }
+    },
+    "New workspace, A worktree of its own, made from the folder’s repository" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New workspace, A worktree of its own, made from the folder’s repository"
           }
         }
       }
@@ -6349,6 +6577,30 @@
         }
       }
     },
+    "No folder you’ve used matches. Type its path, or browse." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FolderWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No folder you’ve used matches. Type its path, or browse."
+          }
+        }
+      }
+    },
+    "No folders here." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FolderWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No folders here."
+          }
+        }
+      }
+    },
     "No limits reported" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
       "extractionState" : "manual",
@@ -6369,18 +6621,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No longer part of the change"
-          }
-        }
-      }
-    },
-    "No matching folders on this device." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No matching folders on this device."
           }
         }
       }
@@ -6673,18 +6913,6 @@
         }
       }
     },
-    "Nothing has started on this device yet. Type a path below." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing has started on this device yet. Type a path below."
-          }
-        }
-      }
-    },
     "Nothing here yet. Write to the agent below to start." : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatScreen.swift.",
       "extractionState" : "manual",
@@ -6693,6 +6921,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing here yet. Write to the agent below to start."
+          }
+        }
+      }
+    },
+    "Nothing in this change matches." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing in this change matches."
+          }
+        }
+      }
+    },
+    "Nothing matches." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing matches."
           }
         }
       }
@@ -7141,6 +7393,18 @@
         }
       }
     },
+    "Open the whole file" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the whole file"
+          }
+        }
+      }
+    },
     "Open “%@”" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Leaves/TerminalGridView.swift.",
       "extractionState" : "manual",
@@ -7149,6 +7413,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open “%@”"
+          }
+        }
+      }
+    },
+    "Opened lately" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opened lately"
           }
         }
       }
@@ -7269,18 +7545,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Optional"
-          }
-        }
-      }
-    },
-    "Or a path" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Or a path"
           }
         }
       }
@@ -8001,54 +8265,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read"
-          }
-        }
-      }
-    },
-    "Read Again" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FileScreen.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Read Again"
-          }
-        }
-      }
-    },
-    "Reading the changes" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reading the changes"
-          }
-        }
-      }
-    },
-    "Reading the file" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FileScreen.swift, apps/apple/Packages/AmuxShell/Sources/AmuxShell/Shell.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reading the file"
-          }
-        }
-      }
-    },
-    "Reading this device’s repositories…" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reading this device’s repositories…"
           }
         }
       }
@@ -8785,14 +9001,50 @@
         }
       }
     },
-    "Search folders" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+    "Search files and text" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search folders"
+            "value" : "Search files and text"
+          }
+        }
+      }
+    },
+    "Search files and text in %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search files and text in %@"
+          }
+        }
+      }
+    },
+    "Search the changes" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search the changes"
+          }
+        }
+      }
+    },
+    "Search, or type a path" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/FolderPicker.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search, or type a path"
           }
         }
       }
@@ -9181,6 +9433,18 @@
         }
       }
     },
+    "Show %@ lines" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %@ lines"
+          }
+        }
+      }
+    },
     "Show %@ started by %@" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift.",
       "extractionState" : "manual",
@@ -9189,6 +9453,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show %@ started by %@"
+          }
+        }
+      }
+    },
+    "Show 1 line" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show 1 line"
+          }
+        }
+      }
+    },
+    "Show Changes" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Leaves/ReviewScrollView.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Changes"
           }
         }
       }
@@ -9229,6 +9517,30 @@
         }
       }
     },
+    "Show formatted" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show formatted"
+          }
+        }
+      }
+    },
+    "Show in Review" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Review"
+          }
+        }
+      }
+    },
     "Show keyboard" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/TerminalPage.swift.",
       "extractionState" : "manual",
@@ -9253,6 +9565,54 @@
         }
       }
     },
+    "Show more above" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more above"
+          }
+        }
+      }
+    },
+    "Show more below" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more below"
+          }
+        }
+      }
+    },
+    "Show only the changes" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show only the changes"
+          }
+        }
+      }
+    },
+    "Show source" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show source"
+          }
+        }
+      }
+    },
     "Show the whole diff" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState" : "manual",
@@ -9261,6 +9621,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show the whole diff"
+          }
+        }
+      }
+    },
+    "Show what changed in it" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ReviewMapSheet.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show what changed in it"
           }
         }
       }
@@ -10549,18 +10921,6 @@
         }
       }
     },
-    "The rest of the file" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The rest of the file"
-          }
-        }
-      }
-    },
     "The round’s snapshot is gone from the agent’s device. Its comments show with the code saved with them." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -10653,6 +11013,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Then with Pro this phone can reach %@ through the relay."
+          }
+        }
+      }
+    },
+    "There is more here than is listed." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is more here than is listed."
           }
         }
       }
@@ -10765,18 +11137,6 @@
         }
       }
     },
-    "This agent’s device doesn’t offer reviews. Its reviews experiment is off, or its amux is older than reviews." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This agent’s device doesn’t offer reviews. Its reviews experiment is off, or its amux is older than reviews."
-          }
-        }
-      }
-    },
     "This agent’s folder isn’t a git repository, so it has no review." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -10825,18 +11185,6 @@
         }
       }
     },
-    "This device could not list its repositories." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This device could not list its repositories."
-          }
-        }
-      }
-    },
     "This device is no longer on your list." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/HostPage.swift.",
       "extractionState" : "manual",
@@ -10845,6 +11193,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This device is no longer on your list."
+          }
+        }
+      }
+    },
+    "This file is gone." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is gone."
+          }
+        }
+      }
+    },
+    "This folder is gone." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is gone."
+          }
+        }
+      }
+    },
+    "This is not a file." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not a file."
+          }
+        }
+      }
+    },
+    "This is not a folder." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not a folder."
           }
         }
       }
@@ -11329,18 +11725,6 @@
         }
       }
     },
-    "Up to %@" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Up to %@"
-          }
-        }
-      }
-    },
     "Update amux for relayed connections" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/FleetStore.swift.",
       "extractionState" : "manual",
@@ -11449,18 +11833,6 @@
         }
       }
     },
-    "Use This Path" : {
-      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use This Path"
-          }
-        }
-      }
-    },
     "Use This Phone" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/TerminalPage.swift.",
       "extractionState" : "manual",
@@ -11469,6 +11841,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use This Phone"
+          }
+        }
+      }
+    },
+    "Use “%@”" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use “%@”"
           }
         }
       }
@@ -11485,14 +11869,14 @@
         }
       }
     },
-    "Used outside amux" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+    "Used on %@" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FolderWords.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Used outside amux"
+            "value" : "Used on %@"
           }
         }
       }
@@ -11917,6 +12301,42 @@
         }
       }
     },
+    "Whole function" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole function"
+          }
+        }
+      }
+    },
+    "Whole type" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole type"
+          }
+        }
+      }
+    },
+    "Whole value" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole value"
+          }
+        }
+      }
+    },
     "Windows" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
       "extractionState" : "manual",
@@ -11997,6 +12417,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Working %@"
+          }
+        }
+      }
+    },
+    "Write Message" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write Message"
           }
         }
       }
@@ -12393,6 +12825,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "amux"
+          }
+        }
+      }
+    },
+    "amux can’t read this file on %@." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "amux can’t read this file on %@."
+          }
+        }
+      }
+    },
+    "amux can’t read this folder on %@." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "amux can’t read this folder on %@."
           }
         }
       }
@@ -13449,6 +13905,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "listed folders"
+          }
+        }
+      }
+    },
+    "macOS is asking on that Mac’s own screen." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/FilesWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS is asking on that Mac’s own screen."
           }
         }
       }

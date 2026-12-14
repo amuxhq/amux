@@ -798,22 +798,24 @@ async fn a_file_the_agent_names_is_read_off_its_host() {
     std::fs::create_dir_all(folder.join("notes")).unwrap();
     std::fs::write(folder.join("notes/plan.md"), "one\ntwo\n").unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net)).await;
+    let worker = worker(&net);
+    let chat = opened(&runtime, &worker).await;
     until(&mut host, &chat, "the first turn", |chat| {
         chat.frame().caught_up && says(chat, "turn one")
     })
     .await;
+    let look = runtime.open_files(&worker.host, Some(&worker));
     // A relative path is from the agent's folder.
     let link = ui_view::FileLink::whole("notes/plan.md");
-    let page = chat.file(&link).await.unwrap();
+    let page = look.files().read(&link).await.unwrap();
     assert_eq!(page.name, "plan.md");
     assert!(
         matches!(&page.body, ui_view::FileBody::Prose { markdown } if markdown.source == "one\ntwo\n"),
         "{page:?}"
     );
-    let missing = chat.file(&ui_view::FileLink::whole("notes/none.md")).await;
-    let missing = missing.unwrap_err().to_string();
-    assert!(missing.contains("there is no file at"), "{missing}");
+    let none = ui_view::FileLink::whole("notes/none.md");
+    let missing = look.files().read(&none).await;
+    assert_eq!(missing, Err(ui_view::FilesProblem::Gone));
     net.shutdown().await.unwrap();
 }
 
@@ -1379,11 +1381,11 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
     net.shutdown().await.unwrap();
 }
 
-/// The review page through a chat, on a host that does not offer reviews:
-/// the page comes with the chat's deltas and says so, and neither an edit
-/// nor a send with the review reaches the agent.
+/// The review page through a chat whose agent works in no repository: the
+/// page comes with the chat's deltas and says so, and neither an edit nor a
+/// send with the review reaches the agent.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_review_page_on_a_host_without_reviews_says_so_and_sends_nothing() {
+async fn a_review_page_outside_a_repository_says_so_and_sends_nothing() {
     let net = Net::start(topology()).await.unwrap();
     let (runtime, mut host) = open(&net).await;
     let chat = opened(&runtime, &worker(&net)).await;
@@ -1407,14 +1409,23 @@ async fn a_review_page_on_a_host_without_reviews_says_so_and_sends_nothing() {
     })
     .await
     .expect("a delta carries the page");
-    assert_eq!(page.banners, vec![ReviewBanner::NotOffered], "{page:?}");
+    assert_eq!(page.banners, vec![ReviewBanner::NotARepository], "{page:?}");
     assert!(page.header.is_none() && page.rows.is_empty() && !page.opening);
     let open = chat.review_page().expect("the page is open");
     assert_eq!(open.anchor(0, 0), None, "no row to comment on");
-    assert_eq!(
-        chat.edit_review(vec![ReviewChange::DiscardDrafts]).await,
-        ReviewOutcome::Unavailable
-    );
+    let comment = ReviewChange::Comment {
+        anchor: ui_view::ReviewAnchor {
+            commit: "4f2a".into(),
+            path: "notes.md".into(),
+            start: 1,
+            end: 1,
+        },
+        text: "Nowhere to keep this.".into(),
+    };
+    assert!(matches!(
+        chat.edit_review(vec![comment]).await,
+        ReviewOutcome::Failed(_)
+    ));
 
     let keys = chat.keys();
     let refused = chat.send_with_review(&Draft::words("see the review")).await;
@@ -1430,6 +1441,65 @@ async fn a_review_page_on_a_host_without_reviews_says_so_and_sends_nothing() {
     );
     drop(open);
     drop(chat);
+    net.shutdown().await.unwrap();
+}
+
+/// A review page left open beside the chat: the comment sent from it stops
+/// being a draft there once the agent takes the message.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_review_page_shows_its_round_was_sent() {
+    let topology = Topology::new().host("desk").agent(
+        AgentDecl::new("worker", "desk")
+            .kind(FakeKind::Claude)
+            .cwd("project")
+            .branch("main")
+            .steps(vec![
+                text("turn one"),
+                Step::TurnEnd,
+                text("looked at it"),
+                Step::TurnEnd,
+            ])
+            .prompt("go"),
+    );
+    let net = Net::start(topology).await.unwrap();
+    let folder = net.host("desk").unwrap().work.join("project");
+    let (runtime, mut host) = open(&net).await;
+    let chat = opened(&runtime, &worker(&net)).await;
+    until(&mut host, &chat, "the first turn to end", |chat| {
+        ended(chat)
+    })
+    .await;
+    std::fs::write(folder.join("notes.md"), "one\ntwo\n").unwrap();
+    assert_eq!(chat.open_review(None, false).await, ReviewOutcome::Done);
+    let page = chat.review_page().expect("the page is open");
+    let snapshot = page.page().header.expect("a summary").snapshot;
+    let comment = ReviewChange::Comment {
+        anchor: ui_view::ReviewAnchor {
+            commit: snapshot,
+            path: "notes.md".into(),
+            start: 1,
+            end: 1,
+        },
+        text: "Say one what?".into(),
+    };
+    assert_eq!(chat.edit_review(vec![comment]).await, ReviewOutcome::Done);
+    let states = |page: &ui_view::ReviewPage| -> Vec<ui_view::ReviewCommentState> {
+        (page.rows.iter())
+            .filter_map(|row| match &row.of {
+                ui_view::ReviewRowOf::Comment(comment) => Some(comment.state),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(states(&page.page()), [ui_view::ReviewCommentState::Draft]);
+
+    chat.send_with_review(&Draft::words("one question"))
+        .await
+        .unwrap();
+    until(&mut host, &chat, "the comment sent", |_| {
+        states(&page.page()) == [ui_view::ReviewCommentState::Sent { round: 1 }]
+    })
+    .await;
     net.shutdown().await.unwrap();
 }
 

@@ -335,7 +335,7 @@ final class KeyRouting: XCTestCase {
             place.show(.review)
             let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle)])])
             var content = MainContent(profiles: [], fleet: fleet)
-            content.opened = OpenAgentBar(family: nil, file: nil, actions: AgentActions())
+            content.opened = OpenAgentBar()
             let screen = MainScreen(content: content, place: .constant(place)) {
                 Color.clear
             } inspector: {
@@ -543,7 +543,7 @@ final class KeyRouting: XCTestCase {
 
     func testThePlacePickersArrowsAndReturnPickAFolderOnAnyDevice() {
         let surface = Stories.starting()
-        let index = PlaceIndex(devices: surface.places)
+        let recent = PlacePicker.recent(surface.places)
         var done = 0
         let stage = staged(PlacePicker(surface: surface) { done += 1 }, size: CGSize(width: 560, height: 420))
         defer { close(stage) }
@@ -552,18 +552,24 @@ final class KeyRouting: XCTestCase {
         spin()
         send(stage.window, Self.return)
         spin()
-        XCTAssertEqual(surface.directory, index.recent[1].directory.path, "↓ then Return picks the second recent folder")
-        XCTAssertEqual(surface.machine, index.recent[1].host, "on the device it is on")
+        XCTAssertEqual(surface.directory, recent[1].directory.path, "↓ then Return picks the second recent folder")
+        XCTAssertEqual(surface.machine, recent[1].device.host.hostId, "on the device it is on")
         XCTAssertEqual(done, 1)
-        // Right goes across to the devices, this Mac first.
+        // Right looks in a repository rather than taking it; from there
+        // Return opens a folder until one has nothing more in it.
+        send(stage.window, Self.up)
+        spin()
         send(stage.window, Self.right)
         spin()
         send(stage.window, Self.down)
         spin()
-        send(stage.window, Self.return)
-        spin()
+        for _ in 0..<4 {
+            send(stage.window, Self.return)
+            spin()
+        }
         XCTAssertEqual(surface.machine, surface.places[0].host.hostId)
-        XCTAssertEqual(surface.directory, surface.places[0].repositories[1].path, "its second repository")
+        XCTAssertEqual(surface.directory, recent[0].directory.path + "/crates/relay/src")
+        XCTAssertEqual(done, 2)
     }
 
     private struct Key {

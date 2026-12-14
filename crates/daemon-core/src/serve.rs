@@ -859,6 +859,7 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         // Whole and undecoded: an own row's as this host's experiments
         // wrote it, a replica's as its origin sent it.
         experimental: row.experimental.clone(),
+        review: row.review.clone(),
         parent_incarnation: row.parent_incarnation,
         started_by: row.started_by.as_ref().map(|agent| AgentRef {
             host_id: agent.host.clone(),

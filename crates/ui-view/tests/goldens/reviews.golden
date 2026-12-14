@@ -1,11 +1,10 @@
 ## first look: drafts on an added line, a removed line and the whole file; flagged files folded; changed words
-header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 3 sent 0 discard true start-over true
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 3 sent 0 discard true start-over true
 banners []
 empty None fetch []
-  file src/store.rs Modified +3 -1 flags [] comments 3 outline [impl Store 5-90 @3,   fn open 30-48 @3,   fn close 66-75 @15]
+  file src/store.rs Modified +3 -1 flags [] comments 3 outline [impl Store › fn open +2 -1 at l/src/store.rs/41/0, impl Store › fn close +1 -0 at l/src/store.rs/0/71]
       comment d3 Draft File scope [] "Split this file."
-  gap hidden 39 up 30-39 to fn open down -
-  hunk -40 +40 against b0 in impl Store › fn open
+  break 39 in impl Store › fn open, whole Function of 19 30-48 holding l/src/store.rs/40/40, up 30-39 holding l/src/store.rs/40/40
       40   40 |    pub fn open(path: &Path) -> Store {
   -   41      |        let file = [open](&path)?;   ◆
       comment d2 Draft Lines { start: 41, end: 41 } scope [] "This read the path twice."
@@ -16,16 +15,14 @@ empty None fetch []
       43   44 |    }
       44   45 |
       45   46 |    /// Closes the store.
-  gap hidden 23 up 66-69 to fn close down 47-48 to fn open
-  hunk -68 +70 against b0 in impl Store › fn close
+  break 23 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/68/70, up 66-69 holding l/src/store.rs/68/70, down 47-48 holding l/src/store.rs/44/46
       68   70 |    pub fn close(self) {
   +        71 |        self.file.sync_all();
       69   72 |        drop(self.file);
       70   73 |    }
       71   74 |
-  gap hidden ? up - down 75-75 to fn close
+  break 226 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/71/74, down 75-75 holding l/src/store.rs/71/74
   file src/new.rs Added +2 -0 flags [] comments 0
-  hunk -0 +1 against b0 in 
   +         1 |//! New.
   +         2 |pub fn new() {}
   file Cargo.lock Modified +40 -12 folded flags [Lockfile] comments 0
@@ -35,12 +32,12 @@ empty None fetch []
   file src/schema.rs Modified +900 -0 folded flags [Generated] comments 0
   file data/big.json Modified +1 -1 folded flags [Large] comments 0
 
-## more context: the top filled to fn open's start, the end found, one ask waiting, a comment on lines read for context
-header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 1 sent 0 discard true start-over true
+## lines opened: the top to fn open's start, the end of fn close, some still on their way, a comment on opened lines
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 1 sent 0 discard true start-over true
 banners []
 empty None fetch ["src/new.rs"]
-  file src/store.rs Modified +3 -1 flags [] comments 1 outline [impl Store 5-90 @13,   fn open 30-48 @13,   fn close 66-75 @23]
-  gap hidden 29 up 10-29 down -
+  file src/store.rs Modified +3 -1 opened flags [] comments 1 outline [impl Store › fn open +2 -1 at l/src/store.rs/41/0, impl Store › fn close +1 -0 at l/src/store.rs/0/71]
+  break 29, up 1-29 holding l/src/store.rs/30/30
       30   30 |    // line 30   (more)
       31   31 |    // line 31   (more)
       32   32 |    // line 32   (more)
@@ -52,7 +49,6 @@ empty None fetch ["src/new.rs"]
       37   37 |    // line 37   (more)
       38   38 |    // line 38   (more)
       39   39 |    // line 39   (more)
-  hunk -40 +40 against b0 in impl Store › fn open
       40   40 |    pub fn open(path: &Path) -> Store {
   -   41      |        let file = [open](&path)?;
   +        41 |        let file = [open_with_flags](&path[, flags])?;
@@ -61,14 +57,14 @@ empty None fetch ["src/new.rs"]
       43   44 |    }
       44   45 |
       45   46 |    /// Closes the store.
-  gap hidden 23 up 66-69 to fn close down 47-48 to fn open loading
-  hunk -68 +70 against b0 in impl Store › fn close
+  break 23 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/68/70, up 66-69 holding l/src/store.rs/68/70, down 47-48 holding l/src/store.rs/44/46, loading
       68   70 |    pub fn close(self) {
   +        71 |        self.file.sync_all();
       69   72 |        drop(self.file);
       70   73 |    }
       71   74 |
       72   75 |}   (more)
+  break 225, down 76-95 holding l/src/store.rs/72/75
   file src/new.rs Added +2 -0 flags [] comments 0
   loading src/new.rs
   file Cargo.lock Modified +40 -12 folded flags [Lockfile] comments 0
@@ -78,13 +74,12 @@ empty None fetch ["src/new.rs"]
   file src/schema.rs Modified +900 -0 folded flags [Generated] comments 0
   file data/big.json Modified +1 -1 folded flags [Large] comments 0
 
-## a hunk that only removes: more context up to its compared-side definition, no gap past the file's end, a comment seated by its placed path
-header base main at b0 snapshot s2 view All against b0 views [All 1] rounds 0 files 1 +0 -3 drafts 1 sent 0 discard true start-over true
+## a hunk that only removes, to the end of the file, and a comment seated by its placed path
+header base main at b0 snapshot s2 view All against b0 views [All 1] rounds 0 files 1 read 0 +0 -3 drafts 1 sent 0 discard true start-over true
 banners []
 empty None fetch []
-  file src/gone.rs Renamed +0 -3 flags [] comments 1 outline [fn gone compared 47-53 @2]
-  gap hidden 39 up 37-39 to fn gone down -
-  hunk -50 +40 against b0 in fn gone
+  file src/gone.rs Renamed +0 -3 flags [] comments 1 outline [fn gone gone +0 -3 at l/src/gone.rs/51/0]
+  break 39, up 20-39 holding l/src/gone.rs/50/40
       50   40 |    }
   -   51      |    fn gone() {
   -   52      |        todo!()
@@ -93,72 +88,69 @@ empty None fetch []
       comment d6 Draft Lines { start: 41, end: 41 } scope [] "Keep the closing brace's comment."
 
 ## since your last review: placed, outdated, changed near, a file unchanged since, one outside the change
-header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 1] rounds 1 files 1 +1 -0 drafts 0 sent 5 discard false start-over true
+header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 1] rounds 1 files 1 read 0 +1 -0 drafts 0 sent 5 discard false start-over true
 banners []
 empty None fetch []
   file README.md Modified +0 -0 flags [] comments 1
       comment r4 Sent { round: 1 } Lines { start: 3, end: 3 } scope [] "Mention the flags."
       snippet      3    3 |Opens a store.
-  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store 5-90 @4,   fn close 66-75 @4]
+  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store › fn close +1 -0 at l/src/store.rs/0/71]
       comment r2 Sent { round: 1 } Outdated folded scope [] "Don't log the path."
       snippet +        41 |        log::debug!("{path:?}");
-  gap hidden 69 up 66-69 to fn close down -
+  break 69 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/70/70, up 66-69 holding l/src/store.rs/70/70
       comment r3 Sent { round: 1 } Lines { start: 10, end: 10 } changed-near scope ["impl Store", "fn ready"] "Is ready still right?"
       snippet      9    9 |    fn ready(&self) -> bool {
       snippet -   10      |        self.open
       snippet +        10 |        self.open [&& !self.closing]
-  hunk -70 +70 against s1 in impl Store › fn close
       70   70 |    pub fn close(self) {
   +        71 |        self.file.sync_all();
       71   72 |        drop(self.file);   ◆
       comment r1 Sent { round: 1 } Lines { start: 72, end: 72 } scope [] "Sync before drop."
       72   73 |    }
       73   74 |
-  gap hidden ? up - down 75-75 to fn close
+  break 226 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/73/74, down 75-75 holding l/src/store.rs/73/74
   file old/gone.rs Modified +0 -0 flags [] outside-the-change comments 1
       comment r5 Sent { round: 1 } Outdated folded scope [] "Is this used?"
       snippet      1    1 |pub fn gone() {}
 
 ## since your last review with the outdated comment opened
-header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 1] rounds 1 files 1 +1 -0 drafts 0 sent 5 discard false start-over true
+header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 1] rounds 1 files 1 read 0 +1 -0 drafts 0 sent 5 discard false start-over true
 banners []
 empty None fetch []
   file README.md Modified +0 -0 flags [] comments 1
       comment r4 Sent { round: 1 } Lines { start: 3, end: 3 } scope [] "Mention the flags."
       snippet      3    3 |Opens a store.
-  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store 5-90 @4,   fn close 66-75 @4]
+  file src/store.rs Modified +1 -0 flags [] changed-since comments 3 outline [impl Store › fn close +1 -0 at l/src/store.rs/0/71]
       comment r2 Sent { round: 1 } Outdated scope [] "Don't log the path."
       snippet +        41 |        log::debug!("{path:?}");
-  gap hidden 69 up 66-69 to fn close down -
+  break 69 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/70/70, up 66-69 holding l/src/store.rs/70/70
       comment r3 Sent { round: 1 } Lines { start: 10, end: 10 } changed-near scope ["impl Store", "fn ready"] "Is ready still right?"
       snippet      9    9 |    fn ready(&self) -> bool {
       snippet -   10      |        self.open
       snippet +        10 |        self.open [&& !self.closing]
-  hunk -70 +70 against s1 in impl Store › fn close
       70   70 |    pub fn close(self) {
   +        71 |        self.file.sync_all();
       71   72 |        drop(self.file);   ◆
       comment r1 Sent { round: 1 } Lines { start: 72, end: 72 } scope [] "Sync before drop."
       72   73 |    }
       73   74 |
-  gap hidden ? up - down 75-75 to fn close
+  break 226 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/73/74, down 75-75 holding l/src/store.rs/73/74
   file old/gone.rs Modified +0 -0 flags [] outside-the-change comments 1
       comment r5 Sent { round: 1 } Outdated folded scope [] "Is this used?"
       snippet      1    1 |pub fn gone() {}
 
 ## all changes, one switch away on the second look
-header base main at b0 snapshot s2 view All against b0 views [All 8, SinceLast 1] rounds 1 files 8 +957 -23 drafts 0 sent 5 discard false start-over true
+header base main at b0 snapshot s2 view All against b0 views [All 8, SinceLast 1] rounds 1 files 8 read 0 +957 -23 drafts 0 sent 5 discard false start-over true
 banners []
 empty None fetch ["README.md"]
-  file src/store.rs Modified +3 -1 flags [] changed-since comments 3 outline [impl Store 5-90 @4,   fn open 30-48 @4,   fn close 66-75 @14]
+  file src/store.rs Modified +3 -1 flags [] changed-since comments 3 outline [impl Store › fn open +2 -1 at l/src/store.rs/41/0, impl Store › fn close +1 -0 at l/src/store.rs/0/71]
       comment r2 Sent { round: 1 } Outdated folded scope [] "Don't log the path."
       snippet +        41 |        log::debug!("{path:?}");
-  gap hidden 39 up 30-39 to fn open down -
+  break 39 in impl Store › fn open, whole Function of 19 30-48 holding l/src/store.rs/40/40, up 30-39 holding l/src/store.rs/40/40
       comment r3 Sent { round: 1 } Lines { start: 10, end: 10 } changed-near scope ["impl Store", "fn ready"] "Is ready still right?"
       snippet      9    9 |    fn ready(&self) -> bool {
       snippet -   10      |        self.open
       snippet +        10 |        self.open [&& !self.closing]
-  hunk -40 +40 against b0 in impl Store › fn open
       40   40 |    pub fn open(path: &Path) -> Store {
   -   41      |        let file = [open](&path)?;
   +        41 |        let file = [open_with_flags](&path[, flags])?;
@@ -167,17 +159,15 @@ empty None fetch ["README.md"]
       43   44 |    }
       44   45 |
       45   46 |    /// Closes the store.
-  gap hidden 23 up 66-69 to fn close down 47-48 to fn open
-  hunk -68 +70 against b0 in impl Store › fn close
+  break 23 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/68/70, up 66-69 holding l/src/store.rs/68/70, down 47-48 holding l/src/store.rs/44/46
       68   70 |    pub fn close(self) {
   +        71 |        self.file.sync_all();
       69   72 |        drop(self.file);   ◆
       comment r1 Sent { round: 1 } Lines { start: 72, end: 72 } scope [] "Sync before drop."
       70   73 |    }
       71   74 |
-  gap hidden ? up - down 75-75 to fn close
+  break 226 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/71/74, down 75-75 holding l/src/store.rs/71/74
   file src/new.rs Added +2 -0 flags [] comments 0
-  hunk -0 +1 against b0 in 
   +         1 |//! New.
   +         2 |pub fn new() {}
   file Cargo.lock Modified +40 -12 folded flags [Lockfile] comments 0
@@ -195,7 +185,7 @@ empty None fetch ["README.md"]
       snippet      1    1 |pub fn gone() {}
 
 ## a round whose commits are gone: since your last review from the comments' snippets
-header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 1] rounds 1 files 1 +1 -0 drafts 0 sent 5 discard false start-over true
+header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 1] rounds 1 files 1 read 0 +1 -0 drafts 0 sent 5 discard false start-over true
 banners [RoundGone]
 empty None fetch []
   file README.md Modified +0 -0 flags [] comments 1
@@ -214,7 +204,7 @@ empty None fetch []
       snippet      1    1 |pub fn gone() {}
 
 ## drafts on an old snapshot: changed since you started, refresh
-header base main at b0 snapshot s1 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 3 sent 0 discard true start-over true
+header base main at b0 snapshot s1 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 3 sent 0 discard true start-over true
 banners [ChangedSinceYouStarted]
 empty None fetch ["src/store.rs", "src/new.rs"]
   file src/store.rs Modified +3 -1 flags [] comments 3
@@ -232,7 +222,7 @@ empty None fetch ["src/store.rs", "src/new.rs"]
   file data/big.json Modified +1 -1 folded flags [Large] comments 0
 
 ## refreshed: two drafts moved, the edited one now on its file
-header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 4 sent 0 discard true start-over true
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 4 sent 0 discard true start-over true
 banners [MovedDrafts { count: 2 }]
 empty None fetch ["src/store.rs", "src/new.rs"]
   file src/store.rs Modified +3 -1 flags [] comments 4
@@ -252,7 +242,7 @@ empty None fetch ["src/store.rs", "src/new.rs"]
   file data/big.json Modified +1 -1 folded flags [Large] comments 0
 
 ## no drafts, the agent changed code since
-header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 0 sent 0 discard false start-over true
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 0 sent 0 discard false start-over true
 banners [ChangedSince]
 empty None fetch ["src/store.rs", "src/new.rs"]
   file src/store.rs Modified +3 -1 flags [] comments 0
@@ -267,7 +257,7 @@ empty None fetch ["src/store.rs", "src/new.rs"]
   file data/big.json Modified +1 -1 folded flags [Large] comments 0
 
 ## a merge under way
-header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 0 sent 0 discard false start-over true
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 0 sent 0 discard false start-over true
 banners [MergeUnderway]
 empty None fetch ["src/store.rs", "src/new.rs"]
   file src/store.rs Modified +3 -1 flags [] comments 0
@@ -282,12 +272,12 @@ empty None fetch ["src/store.rs", "src/new.rs"]
   file data/big.json Modified +1 -1 folded flags [Large] comments 0
 
 ## nothing left to review
-header base main at b0 snapshot s2 view All against b0 views [All 0] rounds 0 files 0 +0 -0 drafts 0 sent 0 discard false start-over true
+header base main at b0 snapshot s2 view All against b0 views [All 0] rounds 0 files 0 read 0 +0 -0 drafts 0 sent 0 discard false start-over true
 banners []
 empty Some(Nothing) fetch []
 
 ## nothing changed since your last review
-header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 0] rounds 1 files 0 +0 -0 drafts 0 sent 0 discard false start-over true
+header base main at b0 snapshot s2 view SinceLast against s1 views [All 8, SinceLast 0] rounds 1 files 0 read 0 +0 -0 drafts 0 sent 0 discard false start-over true
 banners []
 empty Some(NothingSince) fetch []
 
@@ -296,24 +286,18 @@ header none opening true
 banners []
 empty None fetch []
 
-## not offered on this host
-header none opening false
-banners [NotOffered]
-empty None fetch []
-
 ## not a repository
 header none opening false
 banners [NotARepository]
 empty None fetch []
 
 ## a snapshot that failed and a host gone: what was loaded still reads
-header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 3 sent 0 discard true start-over true
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 3 sent 0 discard true start-over true
 banners [SnapshotFailed { message: "a file vanished while it was read" }, Unreachable]
 empty None fetch ["src/new.rs"]
-  file src/store.rs Modified +3 -1 flags [] comments 3 outline [impl Store 5-90 @3,   fn open 30-48 @3,   fn close 66-75 @15]
+  file src/store.rs Modified +3 -1 flags [] comments 3 outline [impl Store › fn open +2 -1 at l/src/store.rs/41/0, impl Store › fn close +1 -0 at l/src/store.rs/0/71]
       comment d3 Draft File scope [] "Split this file."
-  gap hidden 39 up 30-39 to fn open down -
-  hunk -40 +40 against b0 in impl Store › fn open
+  break 39 in impl Store › fn open, whole Function of 19 30-48 holding l/src/store.rs/40/40, up 30-39 holding l/src/store.rs/40/40
       40   40 |    pub fn open(path: &Path) -> Store {
   -   41      |        let file = [open](&path)?;   ◆
       comment d2 Draft Lines { start: 41, end: 41 } scope [] "This read the path twice."
@@ -324,14 +308,13 @@ empty None fetch ["src/new.rs"]
       43   44 |    }
       44   45 |
       45   46 |    /// Closes the store.
-  gap hidden 23 up 66-69 to fn close down 47-48 to fn open
-  hunk -68 +70 against b0 in impl Store › fn close
+  break 23 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/68/70, up 66-69 holding l/src/store.rs/68/70, down 47-48 holding l/src/store.rs/44/46
       68   70 |    pub fn close(self) {
   +        71 |        self.file.sync_all();
       69   72 |        drop(self.file);
       70   73 |    }
       71   74 |
-  gap hidden ? up - down 75-75 to fn close
+  break 226 in impl Store › fn close, whole Function of 10 66-75 holding l/src/store.rs/71/74, down 75-75 holding l/src/store.rs/71/74
   file src/new.rs Added +2 -0 flags [] comments 0
   loading src/new.rs
   file Cargo.lock Modified +40 -12 folded flags [Lockfile] comments 0
@@ -341,10 +324,10 @@ empty None fetch ["src/new.rs"]
   file src/schema.rs Modified +900 -0 folded flags [Generated] comments 0
   file data/big.json Modified +1 -1 folded flags [Large] comments 0
 
-## folds flipped: a lock file, a large and a generated file opened, an ordinary file folded
-header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 +955 -23 drafts 0 sent 0 discard false start-over true
+## a lock file, a large and a generated file opened, an ordinary file folded, which still needs its body for the map
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 0 +955 -23 drafts 0 sent 0 discard false start-over true
 banners []
-empty None fetch ["src/store.rs", "Cargo.lock", "src/schema.rs"]
+empty None fetch ["src/store.rs", "Cargo.lock", "src/schema.rs", "src/new.rs"]
   file src/store.rs Modified +3 -1 flags [] comments 0
   loading src/store.rs
   file src/new.rs Added +2 -0 folded flags [] comments 0
@@ -357,4 +340,19 @@ empty None fetch ["src/store.rs", "Cargo.lock", "src/schema.rs"]
   loading src/schema.rs
   file data/big.json Modified +1 -1 flags [Large] comments 0
   no lines data/big.json TooLarge
+
+## two files read, one of them opened again: the folded one still says what it touches
+header base main at b0 snapshot s2 view All against b0 views [All 7] rounds 0 files 7 read 2 +955 -23 drafts 3 sent 0 discard true start-over true
+banners []
+empty None fetch []
+  file src/store.rs Modified +3 -1 folded read flags [] comments 3 outline [impl Store › fn open +2 -1 at l/src/store.rs/41/0, impl Store › fn close +1 -0 at l/src/store.rs/0/71]
+  file src/new.rs Added +2 -0 read flags [] comments 0
+  +         1 |//! New.
+  +         2 |pub fn new() {}
+  file Cargo.lock Modified +40 -12 folded flags [Lockfile] comments 0
+  file assets/logo.png Modified +0 -0 binary flags [] comments 0
+  no lines assets/logo.png Binary
+  file vendor/zlib.c Modified +9 -9 folded flags [Vendored] comments 0
+  file src/schema.rs Modified +900 -0 folded flags [Generated] comments 0
+  file data/big.json Modified +1 -1 folded flags [Large] comments 0
 

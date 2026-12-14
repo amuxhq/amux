@@ -687,22 +687,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
 
     public func fetchBlob(_ hash: [UInt8]) { lock.withLock { retried.append(hash) } }
 
-    /// The files this chat's host has, by the path a link names. One that is
-    /// not here is not on the host.
-    public var hostFiles: [String: FilePage] {
-        get { lock.withLock { scriptedFiles } }
-        set { lock.withLock { scriptedFiles = newValue } }
-    }
-
-    public func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {
-        guard var page = lock.withLock({ scriptedFiles[link.path] }) else {
-            return .failure(RuntimeFailure("there is no file at \(link.path)"))
-        }
-        page.line = link.line
-        page.lastLine = link.lastLine
-        return .success(page)
-    }
-
     // MARK: - The review page
 
     /// The page opening the review shows. The script's page never composes
@@ -716,7 +700,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         get { lock.withLock { anchoring } }
         set { lock.withLock { anchoring = newValue } }
     }
-    private var scriptedFiles: [String: FilePage] = [:]
     private var scriptedReview: ReviewPage?
     private let answering: ReviewOutcome = .done
     private var anchoring: ReviewAnchor?
@@ -754,9 +737,18 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         answering
     }
 
-    public func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome? {
+    public func reviewLines(_ path: String, _ lines: ReviewLines) async -> ReviewOutcome? {
         answering
     }
+
+    /// What a search of the review finds: nothing, unless a script says.
+    public var findsInReview: (@Sendable (String) -> ReviewFound)? {
+        get { lock.withLock { finding } }
+        set { lock.withLock { finding = newValue } }
+    }
+    private var finding: (@Sendable (String) -> ReviewFound)?
+
+    public func findInReview(_ words: String) -> ReviewFound? { findsInReview?(words) }
 
     public func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? {
         lock.withLock {

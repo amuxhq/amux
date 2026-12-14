@@ -1,8 +1,7 @@
-//! The reviews experiment (`reviews/1`) in the core: the writes a review of
-//! an own agent's working tree makes to the store, each in one step that
-//! also rewrites the review's entry on the agent's row, and the check at
-//! each turn end of whether the tree has moved since the review's latest
-//! snapshot.
+//! Reviews in the core: the writes a review of an own agent's working tree
+//! makes to the store, each in one step that also rewrites what the agent's
+//! row says of it, and the check at each turn end of whether the tree has
+//! moved since the review's latest snapshot.
 //!
 //! The work that reads git (taking snapshots, comparing them) is the
 //! daemon's, off the core thread; what the core keeps is the review's rows
@@ -26,9 +25,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use store::reviews::{Anchor as StoredAnchor, Comment, Review, ReviewWriter, Round, Taken};
-use wire::experimental::{
-    REVIEW_ROW, ReviewDefinition, ReviewLine, ReviewRowEntry, SENT_REVIEW, SentReview,
-};
+use wire::{AgentReview, ReviewDefinition, ReviewLine, SentReview};
 
 use crate::ids::{AgentId, CallId, JobId};
 use crate::io::{Job as CoreJob, Output};
@@ -36,13 +33,9 @@ use crate::payload::{CallError, JobResult, Response};
 use crate::serve::answered;
 use crate::{Daemon, codec};
 
-/// The experiment version whose shapes this module reads and writes.
-pub const VERSION: &str = REVIEW_ROW.version();
-
 /// The folder in an own agent's directory that holds its review's data,
 /// written by the daemon alone: the snapshot store and an index of each
-/// snapshot. Removed with the review, and when the daemon opens the profile
-/// without the experiment.
+/// snapshot. Removed with the review.
 pub const REVIEW: &str = "review";
 /// The snapshot store, inside [`REVIEW`].
 pub const OBJECTS: &str = "objects";
@@ -121,6 +114,13 @@ pub enum Change {
     /// A refresh moved drafts onto a later snapshot: each named one that
     /// is still a draft takes its new anchor.
     DraftsMoved { drafts: Vec<MovedDraft> },
+    /// Marks the file at `path` read as `content`, the object id the latest
+    /// snapshot holds it at (empty when it holds no such file), or unread
+    /// with none.
+    Mark {
+        path: String,
+        content: Option<String>,
+    },
     /// Deletes the review: its agent has none until the next begins.
     StartOver,
     /// The agent took the input `input`, a prompt or message sending
@@ -194,8 +194,6 @@ pub struct MovedDraft {
 /// Why a write to a review was refused, every change of it unmade.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// This host does not run the experiment.
-    Off,
     /// The agent has no review to change.
     NoReview,
     /// The agent's review has begun already.
@@ -212,7 +210,7 @@ pub struct Written {
     /// keeps, so the snapshot store may drop every other.
     pub review: Option<Review>,
     /// The review's entry on its agent's row; none without a review.
-    pub entry: Option<ReviewRowEntry>,
+    pub entry: Option<AgentReview>,
     /// The round a [`Change::Sent`] closed.
     pub round: Option<u32>,
 }
@@ -228,10 +226,7 @@ pub(crate) fn sent_in<'a>(
         .filter(|item| !item.input_id.is_empty())
         .flat_map(|item| {
             item.attachments.iter().filter_map(|attachment| {
-                Some((
-                    item.input_id.as_slice(),
-                    SENT_REVIEW.get(&attachment.experimental)?,
-                ))
+                Some((item.input_id.as_slice(), attachment.review.clone()?))
             })
         })
         .collect()
@@ -251,7 +246,7 @@ fn waiting_on(row: &store::AgentRow, review: &[u8]) -> Vec<String> {
         .iter()
         .flat_map(|snapshot| &snapshot.queue)
         .flat_map(|queued| &queued.attachments)
-        .filter_map(|attachment| SENT_REVIEW.get(&attachment.experimental))
+        .filter_map(|attachment| attachment.review.clone())
         .filter(|sent| sent.review_id == review)
         .flat_map(|sent| {
             let anchors = sent
@@ -317,7 +312,7 @@ pub(crate) fn rounds_delivered(
     }
 }
 
-/// The experiment's work off the core thread: [`crate::io::Job::Review`].
+/// A review's work off the core thread: [`crate::io::Job::Review`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
     /// Tell whether the working tree at `folder` has moved since `snapshot`,
@@ -362,9 +357,6 @@ impl Daemon {
     /// own among them, learns whether its tree has moved since its latest
     /// snapshot.
     pub(crate) fn review_turn_ended(&mut self, agent: AgentId, out: &mut Vec<Output>) {
-        if !self.options.reviews {
-            return;
-        }
         let Ok(Some(ended)) = self.store.agent(&self.own_key(agent)) else {
             return;
         };
@@ -429,8 +421,8 @@ impl Daemon {
                         snapshot: snapshot.clone(),
                         moved: *moved,
                     };
-                    // A review started over or switched off since the check
-                    // was asked for has nothing to learn from it.
+                    // A review started over since the check was
+                    // asked for has nothing to learn from it.
                     if let Err(error) = self.apply_review(*agent, &[change], out) {
                         tracing::debug!(?error, "a review's moved check found no review");
                     }
@@ -452,9 +444,6 @@ impl Daemon {
         changes: &[Change],
         out: &mut Vec<Output>,
     ) -> Result<Written, CallError> {
-        if !self.options.reviews {
-            return Err(CallError::Review(Refusal::Off));
-        }
         let key = self.own_key(agent);
         let now_ms = self.timers.now_ms as i64;
         let (written, changed) = self
@@ -489,7 +478,7 @@ fn apply(
     let Some(row) = writer.row()? else {
         return Err(CallError::NoAgent);
     };
-    let before = REVIEW_ROW.get(&row.experimental);
+    let before = row.review.clone();
     let mut effect = Effect {
         moved: before.as_ref().is_some_and(|entry| entry.moved),
         ..Effect::default()
@@ -509,20 +498,15 @@ fn apply(
     } else {
         review
     };
-    let entry = review.as_ref().map(|review| ReviewRowEntry {
+    let entry = review.as_ref().map(|review| AgentReview {
         drafts: review.drafts().count() as u32,
         counter: before.as_ref().map_or(0, |entry| entry.counter) + u64::from(effect.changed),
         moved: effect.moved,
         review_id: review.id.clone(),
     });
-    let mut map = row.experimental.clone();
-    match &entry {
-        Some(entry) => REVIEW_ROW.put(&mut map, entry),
-        None => REVIEW_ROW.clear(&mut map),
-    }
-    let changed = map != row.experimental;
+    let changed = entry != row.review;
     if changed {
-        writer.set_experimental(&map)?;
+        writer.set_row(entry.as_ref())?;
     }
     Ok((
         Written {
@@ -645,6 +629,12 @@ fn apply_one(
                         ..draft.clone()
                     },
                 )?;
+                effect.changed = true;
+            }
+        }
+        Change::Mark { path, content } => {
+            if review.read_files.get(path) != content.as_ref() {
+                writer.mark_file(&review.id, path, content.as_deref())?;
                 effect.changed = true;
             }
         }

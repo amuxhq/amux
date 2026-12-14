@@ -1625,24 +1625,16 @@ impl Session {
     /// its review uses: only the host has the repository, so only it knows
     /// the branch's upstream.
     pub async fn changes(&self) -> Result<GetChangesResponse, RpcError> {
-        self.inner.agent.changes(None).await
-    }
-
-    /// The file `link` names in this conversation, read off the agent's
-    /// host as it is now.
-    pub async fn file(&self, link: &ui_view::FileLink) -> Result<ui_view::FilePage, RpcError> {
-        let path = {
-            let model = self.inner.model();
-            ui_view::file_path(&model.state.agent().folder, &link.path)
-        };
-        let read = self.inner.agent.read_file(&path).await?;
-        Ok(ui_view::file_page(link, read))
+        self.inner.agent.changes(None, Vec::new()).await
     }
 
     /// A file a page opened from the chat asked for, by its absolute path
-    /// on the agent's device: its bytes as read, cut at the call's limit.
-    pub async fn page_file(&self, path: &str) -> Result<wire::ReadFileResponse, RpcError> {
-        self.inner.agent.read_file(path).await
+    /// on the agent's device: what it really is, and its bytes.
+    pub async fn page_file(&self, path: &str) -> Result<(String, Vec<u8>), RpcError> {
+        /// The most of one a page is given: past this it is a download.
+        const MOST: usize = 64 << 20;
+        let read = crate::files::read_up_to(&self.inner.agent.files(), path, MOST).await?;
+        Ok((read.head.path, read.bytes))
     }
 
     /// Stores bytes to attach to a prompt. A picture is kept here too: the

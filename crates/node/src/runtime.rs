@@ -838,7 +838,6 @@ impl ProfileRuntime {
             budget: launch.step_budget,
             workspaces: launch.experiments.is_on(&settings::experiments::WORKSPACES),
             suspension,
-            reviews: launch.experiments.is_on(&settings::experiments::REVIEWS),
             rebooted,
         };
         let mut core = None;

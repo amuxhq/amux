@@ -54,8 +54,6 @@ import sh.amux.words.text
 import sh.amux.words.words
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FieldProblem
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilePage
 import sh.amux.uiview.FormField
 import sh.amux.uiview.FormFieldKind
 import sh.amux.uiview.FormValue
@@ -426,9 +424,6 @@ class ChatModelTest {
         override fun blob(hash: ByteKey): ByteArray? = landed[hash]
         override fun blobFailed(hash: ByteKey): Boolean = hash in failedFetches
         override fun fetchBlob(hash: ByteKey) { fetchedAgain.add(hash) }
-
-        override suspend fun readFile(link: FileLink): Result<FilePage> =
-            Result.failure(RuntimeFailure("no files"))
 
         override fun attachmentRefusal(name: String, mime: String, size: Long): String? = refusals[name]
 
@@ -1892,7 +1887,7 @@ class ChatModelTest {
 
         source.editAnswer = ReviewOutcome.Unreachable
         model.discardReviewDrafts().join()
-        assertEquals("This agent\u2019s computer can\u2019t be reached, so nothing changed.", model.snapshot.notice)
+        assertEquals("This agent\u2019s device can\u2019t be reached, so nothing changed.", model.snapshot.notice)
     }
 
     @Test

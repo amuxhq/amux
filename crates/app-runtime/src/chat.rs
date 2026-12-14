@@ -9,7 +9,7 @@ use tokio::task::JoinHandle;
 use ui_runtime::{Fleet, InputError, PageError, Session};
 use ui_state::{AgentKey, InputOutcome, InputState, InputWhat, Key, Refusal, SessionState};
 use ui_view::{
-    AskCard, Feed, FilePage, FoldState, FormValue, Overview, QuestionResponse, Row, SettingChange,
+    AskCard, Feed, FoldState, FormValue, Overview, QuestionResponse, Row, SettingChange,
     SettingsView,
 };
 use wire::{BlobRef, send_input_response};
@@ -345,18 +345,13 @@ impl Chat {
         ui_view::overview(&self.session.state())
     }
 
-    /// The file `link` names in this chat, read off the agent's host now.
-    pub async fn file(&self, link: &ui_view::FileLink) -> Result<FilePage, client::RpcError> {
-        self.session.file(link).await
-    }
-
     /// A file a page opened from the chat asked for, by its absolute path
     /// on the agent's device, typed by its name.
     pub async fn page_file(&self, path: &str) -> Result<crate::values::PageFile, client::RpcError> {
-        let read = self.session.page_file(path).await?;
+        let (path, bytes) = self.session.page_file(path).await?;
         Ok(crate::values::PageFile {
-            mime: ui_view::page_mime(&read.path),
-            bytes: read.bytes,
+            mime: ui_view::page_mime(&path),
+            bytes,
         })
     }
 
@@ -563,7 +558,7 @@ impl Chat {
                     Arc::new(self.session.reviews()),
                     self.session.changed(),
                     Arc::new(move || wire::Agent {
-                        experimental: session.state().agent().experimental.clone(),
+                        review: session.state().agent().review.clone(),
                         ..wire::Agent::default()
                     }),
                     Arc::new(move || {
@@ -1296,7 +1291,7 @@ fn provider_label(state: &SessionState) -> ProviderLabel {
 /// words, as the review's text attachment.
 fn with_review(
     draft: &Draft,
-    summary: &wire::experimental::ReviewSummary,
+    summary: &wire::ReviewSummary,
 ) -> Result<(String, Vec<wire::Attachment>), String> {
     let review = crate::review::sent_review(summary)
         .ok_or_else(|| "the review holds no drafts to send".to_owned())?;
@@ -1341,7 +1336,7 @@ fn moved_on() -> ActOutcome {
 
 #[cfg(test)]
 mod tests {
-    use wire::experimental::{REVIEW_ROW, ReviewRowEntry, ReviewSummary, ReviewerComment};
+    use wire::{AgentReview, ReviewComment, ReviewSummary};
 
     use super::*;
     use crate::values::{DraftAttachment, DraftPart};
@@ -1384,10 +1379,10 @@ mod tests {
             ..ReviewSummary::default()
         };
         assert!(with_review(&draft, &summary).is_err());
-        summary.comments.push(ReviewerComment {
+        summary.comments.push(ReviewComment {
             id: b"one".to_vec(),
             text: "Keep it.".into(),
-            ..ReviewerComment::default()
+            ..ReviewComment::default()
         });
         let (text, attachments) = with_review(&draft, &summary).unwrap();
         let placeholder = ui_view::PLACEHOLDER;
@@ -1416,13 +1411,13 @@ mod tests {
             kind: wire::Kind::Codex as i32,
             ..wire::Agent::default()
         };
-        let entry = |drafts| ReviewRowEntry {
+        let entry = |drafts| AgentReview {
             drafts,
             counter: 4,
             moved: true,
             review_id: b"review".to_vec(),
         };
-        REVIEW_ROW.put(&mut agent.experimental, &entry(3));
+        agent.review = Some(entry(3));
         let chip = frame(&SessionState::new(agent.clone(), 3), None).review_chip;
         assert_eq!(
             chip,
@@ -1431,7 +1426,7 @@ mod tests {
                 moved: true
             })
         );
-        REVIEW_ROW.put(&mut agent.experimental, &entry(0));
+        agent.review = Some(entry(0));
         assert_eq!(frame(&SessionState::new(agent, 3), None).review_chip, None);
     }
 }

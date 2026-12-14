@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -168,13 +169,17 @@ private fun roundInstead(page: ReviewPage?): String? {
 @Composable
 private fun RoundRows(page: ReviewPage) {
     val sections = remember(page.rows) { ReviewSectionIndex(page.rows) }
-    val syntax = rememberReviewSyntaxStyles()
+    val styles = rememberReviewLineStyles(digits = sections.digits)
     val folded = stringResource(R.string.review_folded)
     val addedLabel = stringResource(R.string.review_line_added)
     val removedLabel = stringResource(R.string.review_line_removed)
+    val listState = rememberLazyListState()
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(bottom = 96.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .codePinch(listState),
     ) {
         item(key = ReviewSectionIndex.TOP, contentType = "above") {
             if (page.banners.isNotEmpty()) {
@@ -192,7 +197,7 @@ private fun RoundRows(page: ReviewPage) {
                 key = { offset -> sections.rowKey(offset) },
                 contentType = { offset -> page.rows[offset].of::class },
             ) { offset ->
-                RoundBodyRow(page.rows[offset], folded, syntax, addedLabel, removedLabel)
+                RoundBodyRow(page.rows[offset], folded, styles, sections.dedent(offset), addedLabel, removedLabel)
             }
         }
         for (section in sections.sections) {
@@ -209,7 +214,8 @@ private fun RoundRows(page: ReviewPage) {
                     key = { offset -> sections.rowKey(section.bodyStartRow + offset) },
                     contentType = { offset -> page.rows[section.bodyStartRow + offset].of::class },
                 ) { offset ->
-                    RoundBodyRow(page.rows[section.bodyStartRow + offset], folded, syntax, addedLabel, removedLabel)
+                    val row = section.bodyStartRow + offset
+                    RoundBodyRow(page.rows[row], folded, styles, sections.dedent(row), addedLabel, removedLabel)
                 }
             }
         }
@@ -220,7 +226,8 @@ private fun RoundRows(page: ReviewPage) {
 private fun RoundBodyRow(
     row: ReviewRow,
     folded: String,
-    syntax: ReviewSyntaxStyles,
+    styles: ReviewLineStyles,
+    dedent: Int,
     addedLabel: String,
     removedLabel: String,
 ) {
@@ -235,13 +242,14 @@ private fun RoundBodyRow(
         )
         is ReviewRowOf.Line -> ReviewCodeLineRow(
             line = of.v1,
-            styles = syntax,
+            styles = styles,
+            dedent = dedent,
             addedLabel = addedLabel,
             removedLabel = removedLabel,
         )
-        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.v1)
+        is ReviewRowOf.Break -> ReviewBreakRow(of = of.v1, onShow = null)
         is ReviewRowOf.NoLines -> ReviewNote(text = ChatWords.reviewNoLines(of.why))
-        is ReviewRowOf.File, is ReviewRowOf.Gap, is ReviewRowOf.Loading -> Unit
+        is ReviewRowOf.File, is ReviewRowOf.Loading -> Unit
     }
 }
 

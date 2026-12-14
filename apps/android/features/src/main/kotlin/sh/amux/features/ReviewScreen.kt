@@ -1,5 +1,13 @@
 package sh.amux.features
 
+import sh.amux.uiview.ReviewLines
+import sh.amux.uiview.ReviewFound
+import sh.amux.uiview.ReviewCodeLine
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import sh.amux.wire.ByteKey
@@ -91,7 +99,6 @@ import sh.amux.design.ThumbTarget
 import sh.amux.uiview.ReviewAnchor
 import sh.amux.uiview.ReviewBanner
 import sh.amux.uiview.ReviewCommentRow
-import sh.amux.uiview.ReviewContextAsk
 import sh.amux.uiview.ReviewEmpty
 import sh.amux.uiview.ReviewFileHead
 import sh.amux.uiview.ReviewHeader
@@ -127,8 +134,8 @@ data class ReviewScreenState(
 sealed interface ReviewAction {
     data object Back : ReviewAction
 
-    /** Back to the chat, whose next message sends the drafts. */
-    data object Done : ReviewAction
+    /** Back to the chat to write the message that sends the drafts. */
+    data object WriteMessage : ReviewAction
 
     /** A new snapshot even with drafts waiting, which a plain open would leave on theirs. */
     data object Refresh : ReviewAction
@@ -138,9 +145,18 @@ sealed interface ReviewAction {
     data object DiscardDrafts : ReviewAction
     data object StartOver : ReviewAction
     data class Show(val view: ReviewView) : ReviewAction
-    data class ToggleFile(val path: String) : ReviewAction
+    data class Fold(val path: String, val folded: Boolean) : ReviewAction
+    data class MarkRead(val path: String, val read: Boolean) : ReviewAction
+
+    /** Closes the breaks opened in a file again. */
+    data class OnlyChanges(val path: String) : ReviewAction
+
+    /** The whole file as the agent has it, at [line] of it. */
+    data class OpenFile(val path: String, val line: Int?) : ReviewAction
     data class ToggleComment(val id: ByteKey) : ReviewAction
-    data class MoreContext(val ask: ReviewContextAsk) : ReviewAction
+
+    /** Lines hidden in a file's break. */
+    data class ShowLines(val path: String, val lines: ReviewLines) : ReviewAction
     data class Select(val row: Int) : ReviewAction
     data class Extend(val row: Int) : ReviewAction
     data object ClearSelection : ReviewAction
@@ -153,6 +169,18 @@ sealed interface ReviewAction {
     data class Prioritize(val paths: List<String>) : ReviewAction
 }
 
+/** A line of a file the review opens on, as from the same line of the whole file. */
+@Immutable
+data class ReviewPlace(val path: String, val line: Int?)
+
+/** Where the page is on its way to: a file's head, or the row with [key] or of [line] in it. */
+private data class Goal(val path: String, val key: String? = null, val line: Int? = null)
+
+private val GoalSaver = listSaver<Goal?, String>(
+    save = { goal -> goal?.let { listOf(it.path, it.key.orEmpty(), it.line?.toString().orEmpty()) } ?: emptyList() },
+    restore = { if (it.isEmpty()) null else Goal(it[0], it[1].ifEmpty { null }, it[2].toIntOrNull()) },
+)
+
 /** What the person is asked to confirm before it happens. */
 private enum class Asking { DiscardDrafts, StartOver }
 
@@ -160,11 +188,15 @@ private enum class Asking { DiscardDrafts, StartOver }
  * The agent's review, read and commented on with a thumb.
  *
  * Every row is the shared page's, drawn where the page puts it: a file's
- * head, which stays pinned while its file is read and folds it; where a hunk
- * sits in the code; its lines, with the words a line changed marked; gaps
- * that load more of the file around a change; and the person's comments under
- * the lines they are on, or under the file's head. Nothing is worked out
- * again here.
+ * head, which stays pinned while its file is read, names the function being
+ * read, folds the file and marks it read; its lines, with the words a line
+ * changed marked; breaks that open more of the file around a change; and the
+ * person's comments under the lines they are on, or under the file's head.
+ * Nothing is worked out again here.
+ *
+ * The list in the bar opens the map: every file by its folder with the
+ * functions and types changed in it, each a way there, and a search of the
+ * changes.
  *
  * A tap on a line selects it, a tap on another line of the same file
  * stretches the selection to it, and holding a line then dragging draws one;
@@ -172,13 +204,17 @@ private enum class Asking { DiscardDrafts, StartOver }
  * offers the comment, which is written in a sheet while the lines stay in
  * sight above it. Tapping a comment edits or deletes it. Drafts wait on the
  * agent's computer and show as a chip in the chat's composer, which sends
- * them with the next message; Done goes back there.
+ * them with the next message.
  */
 @Composable
 fun ReviewScreen(
     state: ReviewScreenState,
     onAction: (ReviewAction) -> Unit,
     modifier: Modifier = Modifier,
+    /** Where the page opens, when not at its top. */
+    place: ReviewPlace? = null,
+    /** Searches the changes by file, function and line. */
+    find: suspend (String) -> ReviewFound? = { null },
 ) {
     val colors = AmuxTheme.colors
     val page = state.page
@@ -199,7 +235,19 @@ fun ReviewScreen(
     var writingTo by rememberSaveable { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<Asking?>(null) }
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var mapOpen by rememberSaveable { mutableStateOf(false) }
+    var goal by rememberSaveable(stateSaver = GoalSaver) {
+        mutableStateOf(place?.let { Goal(it.path, line = it.line) })
+    }
+    // Where a whole file was opened from. The page opens anew on the way back
+    // from it, with none of its files' lines there yet to scroll to.
+    var leftAt by rememberSaveable(stateSaver = GoalSaver) { mutableStateOf(null) }
+    LaunchedEffect(Unit) {
+        leftAt?.let { goal = it }
+        leftAt = null
+    }
+    val opening = remember { ReviewOpening() }
 
     val sections = remember(page.rows) { ReviewSectionIndex(page.rows) }
     val selection = remember { ReviewSelectionHolder() }
@@ -208,6 +256,58 @@ fun ReviewScreen(
     // The file being read is the one whose rows the list's top shows.
     val reading by remember(sections) {
         derivedStateOf { sections.fileAt(listState.firstVisibleItemIndex) }
+    }
+
+    // A finger on the page has it: nothing on its way moves it any more.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) {
+                goal = null
+                opening.hold = null
+            }
+        }
+    }
+    // Lines opened out of a break push the rest of the file along, except for
+    // the code the person was reading beside the break. Placed before the new
+    // rows are laid out, so it never moves in between.
+    SideEffect { opening.place(page.rows, sections, listState) }
+    LaunchedEffect(page.rows) { opening.fade(page.rows) }
+
+    // A file come to from outside that has not changed since the last review
+    // is among all the changes.
+    var coming by rememberSaveable { mutableStateOf(place?.path) }
+    LaunchedEffect(page.header != null) {
+        val path = coming ?: return@LaunchedEffect
+        val header = page.header ?: return@LaunchedEffect
+        coming = null
+        val changed = sections.section(path)?.head?.changedSinceLast == true
+        if (header.view == ReviewView.SINCE_LAST && !changed) currentAction(ReviewAction.Show(ReviewView.ALL))
+    }
+
+    val headHeight = with(density) { HeadHeight.roundToPx() }
+    LaunchedEffect(goal, page.rows) {
+        val to = goal ?: return@LaunchedEffect
+        opening.hold = null
+        val section = sections.section(to.path) ?: return@LaunchedEffect
+        // Ahead of the files on the way to it.
+        if (to.path in page.toFetch) currentAction(ReviewAction.Prioritize(listOf(to.path)))
+        if (to.key == null && to.line == null) {
+            listState.scrollToItem(section.listStartIndex)
+            goal = null
+            return@LaunchedEffect
+        }
+        if (section.head.folded) {
+            currentAction(ReviewAction.Fold(to.path, folded = false))
+            return@LaunchedEffect
+        }
+        val row = if (to.key != null) sections.rowOfKey(section, to.key) else sections.rowOfLine(section, to.line ?: 0)
+        if (row != null) {
+            listState.scrollToItem(row + 1, -headHeight)
+            goal = null
+        } else {
+            // Its lines are on their way; the head says so under it.
+            listState.scrollToItem(section.listStartIndex)
+        }
     }
 
     // Prioritize streaming unfetched files that enter the viewport while scrolling.
@@ -222,7 +322,8 @@ fun ReviewScreen(
         }
     }
 
-    BackHandler(enabled = state.selected != null && !writing && editing == null) {
+    BackHandler(enabled = mapOpen) { mapOpen = false }
+    BackHandler(enabled = !mapOpen && state.selected != null && !writing && editing == null) {
         onAction(ReviewAction.ClearSelection)
     }
 
@@ -261,12 +362,26 @@ fun ReviewScreen(
         if (to != from) currentAction(ReviewAction.Extend(to))
     }
 
-    fun goToFile(path: String) {
-        val index = sections.listIndexOfFile(path) ?: return
-        if (path in page.toFetch) {
-            currentAction(ReviewAction.Prioritize(listOf(path)))
-        }
-        scope.launch { listState.scrollToItem(index) }
+    // Marked read, a file is done with: the next one not read comes up under the bar.
+    fun markRead(path: String, read: Boolean) {
+        onAction(ReviewAction.MarkRead(path, read))
+        if (read) sections.nextUnread(path)?.let { goal = Goal(it) }
+    }
+
+    if (mapOpen && header != null) {
+        ReviewMapScreen(
+            header = header,
+            heads = sections.heads,
+            reading = reading,
+            find = find,
+            onGoTo = { path, key ->
+                goal = Goal(path, key)
+                mapOpen = false
+            },
+            onClose = { mapOpen = false },
+            modifier = modifier,
+        )
+        return
     }
 
     AmuxGround(
@@ -279,14 +394,18 @@ fun ReviewScreen(
             contentColor = colors.ink,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
+                val scrolled by remember {
+                    derivedStateOf {
+                        // With no notice and one view, nothing stands over the first file, and the list starts on it.
+                        val first = listState.firstVisibleItemIndex == 1 && listState.firstVisibleItemScrollOffset == 0
+                        listState.canScrollBackward && !first
+                    }
+                }
                 ReviewTopBar(
                     header = header,
-                    heads = sections.heads,
-                    reading = { reading },
                     scrolled = scrolled,
                     onBack = { onAction(ReviewAction.Back) },
-                    onGoTo = { path -> goToFile(path) },
+                    onMap = { mapOpen = true },
                     onRefresh = { onAction(ReviewAction.Refresh) },
                     onDiscard = { asking = Asking.DiscardDrafts },
                     onStartOver = { asking = Asking.StartOver },
@@ -318,8 +437,13 @@ fun ReviewScreen(
                                 sections = sections,
                                 selection = selection,
                                 listState = listState,
+                                opening = opening,
                                 contentPadding = PaddingValues(bottom = Space.l),
-                                onAction = onAction,
+                                onAction = { action ->
+                                    if (action is ReviewAction.OpenFile) leftAt = Goal(action.path, line = action.line)
+                                    onAction(action)
+                                },
+                                onMarkRead = ::markRead,
                                 onCommentOnFile = { index -> write(index..index) },
                                 onEdit = { comment ->
                                     note = TextFieldValue(comment.text, selection = TextRange(comment.text.length))
@@ -331,7 +455,7 @@ fun ReviewScreen(
                 }
                 ReviewFoot(
                     state = state,
-                    selectionWords = state.selected?.let { commentWords(state, it) },
+                    selectionWords = state.selected?.let { selectedWords(state, it) },
                     onAction = onAction,
                     onWrite = { state.selected?.let(::write) },
                 )
@@ -414,115 +538,33 @@ fun ReviewScreen(
 // --- The bar ---------------------------------------------------------------
 
 /**
- * "Review" over what it is against and its lines ("Since main · +12 −4"),
- * then every file to jump to and the menu that refreshes and deletes.
+ * "Review" over what it is against and how much of it has been read ("Since
+ * main · 2 of 9 read"), then the map of the changes and the menu that
+ * refreshes and deletes.
  */
 @Composable
 private fun ReviewTopBar(
     header: ReviewHeader?,
-    heads: List<ReviewFileHead>,
-    reading: () -> String?,
     scrolled: Boolean,
     onBack: () -> Unit,
-    onGoTo: (String) -> Unit,
+    onMap: () -> Unit,
     onRefresh: () -> Unit,
     onDiscard: () -> Unit,
     onStartOver: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    var filesOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     AmuxTopBar(
         title = stringResource(R.string.review_title),
         scrolled = scrolled,
         onNavigate = onBack,
         navigationModifier = Modifier.testTag(ReviewTags.BACK),
-        subtitleContent = header?.let {
-            {
-                val words = "${ChatWords.reviewAgainst(it)}, ${ChatWords.reviewCounts(it)}"
-                CappedFontScale {
-                    Row(
-                        modifier = Modifier
-                            .semantics(mergeDescendants = true) { contentDescription = words }
-                            .testTag(ReviewTags.SUMMARY),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    ) {
-                        Text(
-                            text = subtitle(it),
-                            style = AmuxTheme.typography.caption,
-                            color = colors.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        DiffDeltaCounts(
-                            added = it.added.toInt(),
-                            removed = it.removed.toInt(),
-                            style = AmuxTheme.typography.caption,
-                        )
-                    }
-                }
-            }
-        },
+        subtitle = header?.let { subtitle(it) },
+        subtitleModifier = Modifier.testTag(ReviewTags.SUMMARY),
     ) {
         if (header != null) {
-            Box {
-                IconButton(
-                    onClick = { filesOpen = true },
-                    modifier = Modifier.testTag(ReviewTags.FILES),
-                ) {
-                    Icon(
-                        icon = AmuxIcon.List,
-                        contentDescription = stringResource(R.string.review_files),
-                        tint = colors.ink,
-                    )
-                }
-                DropdownMenu(
-                    expanded = filesOpen,
-                    onDismissRequest = { filesOpen = false },
-                    containerColor = colors.raised,
-                ) {
-                    if (filesOpen) {
-                        val current = reading()
-                        if (heads.size <= 12) {
-                            heads.forEach { head ->
-                                ReviewFileMenuItem(
-                                    head = head,
-                                    selected = head.path == current,
-                                    onClick = {
-                                        filesOpen = false
-                                        onGoTo(head.path)
-                                    },
-                                )
-                            }
-                        } else {
-                            val initialIndex = remember(heads, current) {
-                                current?.let { path -> heads.indexOfFirst { it.path == path }.takeIf { it >= 0 } } ?: 0
-                            }
-                            val menuListState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-                            LazyColumn(
-                                state = menuListState,
-                                modifier = Modifier
-                                    .width(280.dp)
-                                    .height(420.dp)
-                                    .testTag(ReviewTags.FILES_MENU),
-                            ) {
-                                items(count = heads.size, key = { heads[it].path }) { i ->
-                                    val head = heads[i]
-                                    ReviewFileMenuItem(
-                                        head = head,
-                                        selected = head.path == current,
-                                        onClick = {
-                                            filesOpen = false
-                                            onGoTo(head.path)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            IconButton(onClick = onMap, modifier = Modifier.testTag(ReviewTags.FILES)) {
+                Icon(AmuxIcon.List, contentDescription = ChatWords.REVIEW_MAP, tint = colors.ink)
             }
             Box {
                 IconButton(
@@ -577,43 +619,6 @@ private fun ReviewTopBar(
 }
 
 @Composable
-private fun ReviewFileMenuItem(
-    head: ReviewFileHead,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    DropdownMenuItem(
-        text = {
-            Column {
-                Text(
-                    text = head.path,
-                    style = AmuxTheme.typography.body,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.StartEllipsis,
-                )
-                val summary = remember(head) { fileSummary(head) }
-                if (summary.isNotEmpty()) {
-                    Text(
-                        text = summary,
-                        style = AmuxTheme.typography.caption,
-                        color = colors.inkMuted,
-                    )
-                }
-            }
-        },
-        trailingIcon = if (selected) {
-            { AmuxCheckMark() }
-        } else {
-            null
-        },
-        onClick = onClick,
-        modifier = Modifier.testTag(ReviewTags.filesItem(head.path)),
-    )
-}
-
-@Composable
 private fun ReviewMenuItem(
     label: String,
     icon: AmuxIcon,
@@ -632,24 +637,13 @@ private fun ReviewMenuItem(
 }
 
 /**
- * What the bar says under "Review": what the change is counted against, or
- * with the two views to switch between, which the switch already names, how
- * many files the view shows.
+ * What the bar says under "Review": what the change is counted against, which
+ * the switch between two views already names, and how much of it is read.
  */
-private fun subtitle(header: ReviewHeader): String =
-    if (header.views.size > 1) ChatWords.files(header.files.toInt()) else ChatWords.reviewAgainst(header)
-
-/** "+3 −4 · 1 comment", leaving out what is nothing. */
-internal fun fileSummary(head: ReviewFileHead): String {
-    val parts = mutableListOf<String>()
-    val delta = listOfNotNull(
-        head.added.takeIf { it > 0u }?.let { "+$it" },
-        head.removed.takeIf { it > 0u }?.let { "−$it" },
-    ).joinToString(" ")
-    if (delta.isNotEmpty()) parts += delta
-    if (head.comments > 0u) parts += ChatWords.comments(head.comments.toInt())
-    return parts.joinToString(" · ")
-}
+private fun subtitle(header: ReviewHeader): String = listOfNotNull(
+    ChatWords.reviewAgainst(header).takeIf { header.views.size < 2 },
+    ChatWords.reviewRead(header).takeIf { header.files > 0u },
+).joinToString(" · ").ifEmpty { ChatWords.files(header.files.toInt()) }
 
 // --- The page --------------------------------------------------------------
 
@@ -662,6 +656,60 @@ internal fun fileSummary(head: ReviewFileHead): String {
 private class ReviewSelectionHolder {
     var selected by mutableStateOf<IntRange?>(null)
     var anchor by mutableStateOf<ReviewAnchor?>(null)
+}
+
+/**
+ * Lines being opened out of a break: the code beside it, which stays where it
+ * is on screen while they come, and the lines themselves, marked for a moment
+ * so the eye finds what is new.
+ */
+@Stable
+private class ReviewOpening {
+    /** The row that stays, and where its top is. */
+    var hold: Pair<String, Int>? = null
+    private var path: String? = null
+    private var lines: IntRange = IntRange.EMPTY
+    private var laid: List<ReviewRow>? = null
+    private val strength = Animatable(0f)
+
+    fun ask(path: String, asked: ReviewLines, sections: ReviewSectionIndex, listState: LazyListState) {
+        this.path = path
+        lines = asked.start.toInt()..asked.end.toInt()
+        hold = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { sections.keyAt(it.index) == asked.hold }
+            ?.let { asked.hold to it.offset }
+    }
+
+    fun place(rows: List<ReviewRow>, sections: ReviewSectionIndex, listState: LazyListState) {
+        if (rows === laid) return
+        val first = laid == null
+        laid = rows
+        val (key, offset) = hold ?: return
+        if (first) return
+        val index = sections.listIndexOfRowKey(key) ?: return
+        listState.requestScrollToItem(index, -offset)
+    }
+
+    /** Marks the lines asked for once they are on the page, and lets that fade. */
+    suspend fun fade(rows: List<ReviewRow>) {
+        val path = path ?: return
+        val came = rows.any { row -> (row.of as? ReviewRowOf.Line)?.v1?.let { holds(path, it) } == true }
+        if (!came) return
+        strength.snapTo(1f)
+        this.path = path
+        strength.animateTo(0f, tween(durationMillis = 1_400, delayMillis = 300))
+        this.path = null
+    }
+
+    private fun holds(path: String, line: ReviewCodeLine): Boolean =
+        line.extra && line.path == path && line.newLine?.toInt()?.let { it in lines } == true
+
+    /** How strongly [line] is marked as new. */
+    fun freshness(line: ReviewCodeLine): Float {
+        val now = strength.value
+        val path = path ?: return 0f
+        return if (now > 0f && holds(path, line)) now else 0f
+    }
 }
 
 /**
@@ -693,12 +741,19 @@ internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
     val leadingBodyCount: Int
     val sections: List<Section>
     val heads: List<ReviewFileHead>
-    private val fileListIndex: Map<String, Int>
+    private val byPath: Map<String, Section>
+
+    /** How many digits the page's line numbers run to. */
+    val digits: Int
+
+    /** The columns each row's code is set in with all that is around it, worked out a stretch at a time. */
+    private val dedents = IntArray(rows.size) { UNKNOWN }
 
     init {
         val builtSections = ArrayList<Section>(64)
         val builtHeads = ArrayList<ReviewFileHead>(64)
-        val byPath = HashMap<String, Int>(64)
+        val byPath = HashMap<String, Section>(64)
+        var highest = 0u
         var firstFile = -1
         var i = 0
         val n = rows.size
@@ -707,23 +762,24 @@ internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
             if (of is ReviewRowOf.File) {
                 if (firstFile < 0) firstFile = i
                 var end = i + 1
-                while (end < n && rows[end].of !is ReviewRowOf.File) {
+                while (end < n) {
+                    val body = rows[end].of
+                    if (body is ReviewRowOf.File) break
+                    if (body is ReviewRowOf.Line) highest = maxOf(highest, body.v1.newLine ?: 0u, body.v1.oldLine ?: 0u)
                     end += 1
                 }
                 val head = of.v1
-                val listIdx = i + 1
-                builtSections.add(
-                    Section(
-                        path = head.path,
-                        head = head,
-                        headRow = i,
-                        bodyStartRow = i + 1,
-                        bodyCount = end - i - 1,
-                        listStartIndex = listIdx,
-                    ),
+                val section = Section(
+                    path = head.path,
+                    head = head,
+                    headRow = i,
+                    bodyStartRow = i + 1,
+                    bodyCount = end - i - 1,
+                    listStartIndex = i + 1,
                 )
+                builtSections.add(section)
                 builtHeads.add(head)
-                byPath.putIfAbsent(head.path, listIdx)
+                byPath.putIfAbsent(head.path, section)
                 i = end
             } else {
                 i += 1
@@ -732,7 +788,8 @@ internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
         leadingBodyCount = if (firstFile < 0) n else firstFile
         sections = builtSections
         heads = builtHeads
-        fileListIndex = byPath
+        this.byPath = byPath
+        digits = highest.toString().length
     }
 
     fun rowKey(rowIndex: Int): String {
@@ -740,7 +797,69 @@ internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
         return if (key == TOP) "$key#$rowIndex" else key
     }
 
-    fun listIndexOfFile(path: String): Int? = fileListIndex[path]
+    fun section(path: String): Section? = byPath[path]
+
+    /** The key of the row at [listIndex] of the list. */
+    fun keyAt(listIndex: Int): String? = rowIndexAt(listIndex)?.let { rows[it].key }
+
+    fun rowOfKey(section: Section, key: String): Int? =
+        (section.bodyStartRow until section.rowEndExclusive).firstOrNull { rows[it].key == key }
+
+    /** The row of [line] of the file as it is now, or of the next after it that is shown. */
+    fun rowOfLine(section: Section, line: Int): Int? {
+        var last: Int? = null
+        for (row in section.bodyStartRow until section.rowEndExclusive) {
+            val number = (rows[row].of as? ReviewRowOf.Line)?.v1?.newLine?.toInt() ?: continue
+            last = row
+            if (number >= line) return row
+        }
+        return last
+    }
+
+    /** The next file after [path] not read yet. */
+    fun nextUnread(path: String): String? {
+        val at = heads.indexOfFirst { it.path == path }
+        return heads.drop(at + 1).firstOrNull { !it.read && it.inChange }?.path
+    }
+
+    /** The line of [section]'s file at the top of what is on screen, as the file is now; none when it starts below. */
+    fun lineRead(section: Section, listState: LazyListState): Int? {
+        val under = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == section.listStartIndex }
+            ?.let { it.offset + it.size } ?: 0
+        for (item in listState.layoutInfo.visibleItemsInfo) {
+            if (item.offset + item.size <= under || item.index !in section.listStartIndex + 1 until section.listEndExclusive) continue
+            (rows[item.index - 1].of as? ReviewRowOf.Line)?.v1?.newLine?.let { return it.toInt() }
+        }
+        return null
+    }
+
+    /** The innermost function or type the row at [listIndex] is in, when it is a line of code. */
+    fun scopeAt(listIndex: Int): String? {
+        val line = (rowIndexAt(listIndex)?.let { rows[it].of } as? ReviewRowOf.Line)?.v1 ?: return null
+        val section = sectionIndexForListIndex(listIndex)?.let { sections[it] } ?: return null
+        return line.scope?.let { section.head.scopes.getOrNull(it.toInt()) }?.labels?.lastOrNull()
+    }
+
+    /**
+     * The columns [row]'s code is set in along with everything between the
+     * breaks around it, which reading it needs none of.
+     */
+    fun dedent(row: Int): Int {
+        if (dedents[row] != UNKNOWN) return dedents[row]
+        fun edge(at: Int) = rows[at].of.let { it is ReviewRowOf.Break || it is ReviewRowOf.File }
+        var first = row
+        while (first > 0 && !edge(first - 1)) first -= 1
+        var last = row
+        while (last < rows.lastIndex && !edge(last + 1)) last += 1
+        var least = Int.MAX_VALUE
+        for (at in first..last) {
+            val text = (rows[at].of as? ReviewRowOf.Line)?.v1?.text ?: continue
+            if (text.isNotBlank()) least = min(least, leadOf(text))
+        }
+        if (least == Int.MAX_VALUE) least = 0
+        dedents.fill(least, first, last + 1)
+        return least
+    }
 
     fun listIndexOfRowKey(key: String): Int? {
         if (key == TOP) return 0
@@ -803,6 +922,7 @@ internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
 
     companion object {
         const val TOP: String = "review.top"
+        private const val UNKNOWN = -1
     }
 }
 
@@ -813,13 +933,15 @@ private fun ReviewList(
     sections: ReviewSectionIndex,
     selection: ReviewSelectionHolder,
     listState: LazyListState,
+    opening: ReviewOpening,
     contentPadding: PaddingValues,
     onAction: (ReviewAction) -> Unit,
+    onMarkRead: (String, Boolean) -> Unit,
     onCommentOnFile: (Int) -> Unit,
     onEdit: (ReviewCommentRow) -> Unit,
 ) {
     val rows = page.rows
-    val syntax = rememberReviewSyntaxStyles()
+    val styles = rememberReviewLineStyles(digits = sections.digits)
     val addedLabel = stringResource(R.string.review_line_added)
     val removedLabel = stringResource(R.string.review_line_removed)
     val selectLabel = stringResource(R.string.review_select_line)
@@ -829,6 +951,17 @@ private fun ReviewList(
     val loadingLabel = stringResource(R.string.review_loading)
     val marksSince = page.header?.view == ReviewView.ALL
 
+    // What is read is the first line under the pinned head, which names it.
+    val reading by remember(sections, listState) {
+        derivedStateOf {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val head = visible.lastOrNull { sections.isHeadAt(it.index) && it.offset <= 0 } ?: return@derivedStateOf null
+            val line = visible.firstOrNull { it.index > head.index && it.offset + it.size > head.offset + head.size }
+            // Right under its head the file is at its top, which its folder says more about.
+            if (line == null || line.index == head.index + 1 && line.offset >= head.offset + head.size) return@derivedStateOf null
+            sections.scopeAt(line.index)?.let { head.index to it }
+        }
+    }
     val drawing = rememberSelectionDrawing(
         rows = rows,
         sections = sections,
@@ -841,6 +974,7 @@ private fun ReviewList(
         contentPadding = contentPadding,
         modifier = Modifier
             .fillMaxSize()
+            .codePinch(listState)
             .then(drawing),
     ) {
         item(key = ReviewSectionIndex.TOP, contentType = "above") {
@@ -857,7 +991,9 @@ private fun ReviewList(
                     index = offset,
                     sections = sections,
                     selection = selection,
-                    syntax = syntax,
+                    opening = opening,
+                    listState = listState,
+                    styles = styles,
                     addedLabel = addedLabel,
                     removedLabel = removedLabel,
                     selectLabel = selectLabel,
@@ -878,8 +1014,14 @@ private fun ReviewList(
                     head = head,
                     selected = selected,
                     marksSince = marksSince,
-                    onToggle = { onAction(ReviewAction.ToggleFile(head.path)) },
-                    onCommentOnFile = { onCommentOnFile(section.headRow) },
+                    scope = { reading?.takeIf { it.first == section.listStartIndex }?.second },
+                    act = ReviewHeadActions(
+                        onFold = { onAction(ReviewAction.Fold(head.path, folded = !head.folded)) },
+                        onComment = { onCommentOnFile(section.headRow) },
+                        onOpen = { onAction(ReviewAction.OpenFile(head.path, sections.lineRead(section, listState))) },
+                        onOnlyChanges = { onAction(ReviewAction.OnlyChanges(head.path)) },
+                        onRead = { onMarkRead(head.path, it) },
+                    ),
                     modifier = Modifier.testTag(ReviewTags.FILE),
                 )
             }
@@ -895,7 +1037,9 @@ private fun ReviewList(
                         index = rowIndex,
                         sections = sections,
                         selection = selection,
-                        syntax = syntax,
+                        opening = opening,
+                        listState = listState,
+                        styles = styles,
                         addedLabel = addedLabel,
                         removedLabel = removedLabel,
                         selectLabel = selectLabel,
@@ -980,7 +1124,9 @@ private fun ReviewBodyRow(
     index: Int,
     sections: ReviewSectionIndex,
     selection: ReviewSelectionHolder,
-    syntax: ReviewSyntaxStyles,
+    opening: ReviewOpening,
+    listState: LazyListState,
+    styles: ReviewLineStyles,
     addedLabel: String,
     removedLabel: String,
     selectLabel: String,
@@ -1006,13 +1152,14 @@ private fun ReviewBodyRow(
                     .testTag(ReviewTags.COMMENT),
             )
         }
-        is ReviewRowOf.Hunk -> ReviewHunkBand(hunk = of.v1)
         is ReviewRowOf.Line -> {
             val selected = selection.selected?.contains(index) == true
             ReviewCodeLineRow(
                 line = of.v1,
                 selected = selected,
-                styles = syntax,
+                styles = styles,
+                dedent = sections.dedent(index),
+                fresh = { opening.freshness(of.v1) },
                 addedLabel = addedLabel,
                 removedLabel = removedLabel,
                 modifier = Modifier
@@ -1036,7 +1183,13 @@ private fun ReviewBodyRow(
                     .testTag(ReviewTags.line(row.key)),
             )
         }
-        is ReviewRowOf.Gap -> ReviewGapRow(gap = of.v1, onLoad = { onAction(ReviewAction.MoreContext(it)) })
+        is ReviewRowOf.Break -> ReviewBreakRow(
+            of = of.v1,
+            onShow = { lines ->
+                opening.ask(of.v1.path, lines, sections, listState)
+                onAction(ReviewAction.ShowLines(of.v1.path, lines))
+            },
+        )
         is ReviewRowOf.Loading -> ReviewNote(
             text = loadingLabel,
             loading = true,
@@ -1075,6 +1228,14 @@ private fun commentWords(state: ReviewScreenState, selected: IntRange): String {
     if (anchor.start == 0u) return stringResource(R.string.review_comment_on_file)
     val lines = selected.count { state.page.rows.getOrNull(it)?.of is ReviewRowOf.Line }
     return ChatWords.commentOn(max(lines, 1))
+}
+
+/** "3 lines", the file, or why nothing can be written on what is selected. */
+@Composable
+private fun selectedWords(state: ReviewScreenState, selected: IntRange): String {
+    val anchor = state.anchor ?: return ChatWords.REVIEW_ONE_FILE
+    if (anchor.start == 0u) return stringResource(R.string.review_whole_file)
+    return ChatWords.lines(max(selected.count { state.page.rows.getOrNull(it)?.of is ReviewRowOf.Line }, 1))
 }
 
 /** A comment's id as the page's row key spells it. */
@@ -1291,98 +1452,27 @@ private fun ReviewFoot(
             )
         }
         if (state.selected != null && selectionWords != null) {
-            SelectionBar(
+            CodePickBar(
                 words = selectionWords,
-                canComment = state.canComment,
-                onCancel = { onAction(ReviewAction.ClearSelection) },
-                onComment = onWrite,
+                action = ChatWords.REVIEW_COMMENT,
+                enabled = state.canComment,
+                onClear = { onAction(ReviewAction.ClearSelection) },
+                onAct = onWrite,
+                clearLabel = stringResource(R.string.action_clear),
+                clearTag = ReviewTags.DESELECT,
+                actTag = ReviewTags.COMMENT_ON,
+                wordsTag = ReviewTags.SELECTED,
+                modifier = Modifier.padding(horizontal = AmuxTheme.metrics.gutter),
             )
         } else if (drafts > 0) {
-            val done = ChatWords.reviewDone(drafts)
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = AmuxTheme.metrics.gutter)
-                    .fillMaxWidth()
-                    .heightIn(min = ThumbTarget.MinSize)
-                    .clip(AmuxShapes.Pill)
-                    .clickable(role = Role.Button) { onAction(ReviewAction.Done) }
-                    .testTag(ReviewTags.DONE),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .background(colors.ink, AmuxShapes.Pill),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = done,
-                        style = AmuxTheme.typography.bodyEmphasis,
-                        color = colors.ground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Cancel, and the comment the selection can take, on a floating bar over the lines. */
-@Composable
-private fun SelectionBar(
-    words: String,
-    canComment: Boolean,
-    onCancel: () -> Unit,
-    onComment: () -> Unit,
-) {
-    val colors = AmuxTheme.colors
-    AmuxChrome(
-        shape = AmuxShapes.Pill,
-        modifier = Modifier
-            .padding(horizontal = AmuxTheme.metrics.gutter)
-            .fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                onClick = onCancel,
-                modifier = Modifier.testTag(ReviewTags.DESELECT),
-            ) {
-                Text(
-                    text = stringResource(R.string.action_cancel),
-                    style = AmuxTheme.typography.body,
-                    color = colors.inkMuted,
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .heightIn(min = ThumbTarget.MinSize)
-                    .clip(AmuxShapes.Pill)
-                    .clickable(enabled = canComment, role = Role.Button, onClick = onComment)
-                    .testTag(ReviewTags.COMMENT_ON),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(44.dp)
-                        .background(if (canComment) colors.ink else colors.sunken, AmuxShapes.Pill)
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = words,
-                        style = AmuxTheme.typography.bodyEmphasis,
-                        color = if (canComment) colors.ground else colors.inkFaint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            CodePickBar(
+                words = ChatWords.comments(drafts),
+                action = ChatWords.REVIEW_WRITE_MESSAGE,
+                onAct = { onAction(ReviewAction.WriteMessage) },
+                actTag = ReviewTags.DONE,
+                wordsTag = ReviewTags.DRAFTS,
+                modifier = Modifier.padding(horizontal = AmuxTheme.metrics.gutter),
+            )
         }
     }
 }

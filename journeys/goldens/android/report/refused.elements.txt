@@ -1,7 +1,7 @@
 shell |  |  | 0,0,411,923
 home | Agents |  | 0,0,411,818
 home.list |  |  | 0,0,411,818
-home.row.<desk-work> | desk-work, Idle, work, <age>, Claude |  | 0,125,411,82
+home.row.<desk-work> | desk-work, Idle, work, Claude |  | 0,125,411,82
 home.subtitle | Nothing needs you |  | 16,96,111,17
 home.search.toggle | Search |  | 315,68,40,40
 home.accounts | Switch Account | ada | 367,72,32,32

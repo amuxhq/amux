@@ -398,15 +398,6 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         reviewCloses += 1
         reviewOpen = nil
     }
-
-    var fileAnswer: Result<FilePage, RuntimeFailure> = .failure(RuntimeFailure("there is no file there"))
-    private(set) var filesRead: [FileLink] = []
-
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> {
-        filesRead.append(link)
-        return fileAnswer
-    }
-
 }
 
 /// A call that started the agent `agent`, as the shared view draws it:
@@ -915,6 +906,24 @@ final class ChatModelTests: XCTestCase {
         model.draft = "And then the docs."
         await model.send()?.value
         XCTAssertEqual(source.sent.map(\.text), ["And then the docs."])
+    }
+
+    /// Lines of a file go at the end of what is being written, with the
+    /// person left writing after them.
+    func testAFilesLinesAreNamedAtTheEndOfTheDraft() {
+        let model = ChatModel(source: FakeChat(rows: [], frame: frame(mode: .send)))
+        let page = FilePage(
+            path: "/src/amux/crates/a.rs", name: "a.rs", place: "crates/a.rs", crumbs: [], size: 1, cut: false, scopes: [],
+            body: .other)
+        model.draft = "Look at"
+        let replied = model.replied
+        model.addReference(to: page, lines: 3...5)
+        XCTAssertEqual(model.draft, "Look at \(fileReference(path: "crates/a.rs", first: 3, last: 5)) ")
+        XCTAssertEqual(model.replied, replied + 1, "the keyboard comes up")
+        let written = model.draft
+        model.addReference(to: page, lines: nil, typing: false)
+        XCTAssertEqual(model.draft, written + fileReference(path: "crates/a.rs", first: nil, last: nil) + " ")
+        XCTAssertEqual(model.replied, replied + 1, "the message is opening on a page of its own")
     }
 
     func testAnExitedAgentResumesWithTheDraft() async {

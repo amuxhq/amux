@@ -1,14 +1,17 @@
 shell |  |  | 0,0,411,923
-review | Line 1, Review |  | 0,0,411,923
-review.file | deploy.sh |  | 0,118,411,48
-review.line.l/deploy.sh/1/1 | Line 1: #!/bin/sh |  | 0,193,411,19
-review.line.l/deploy.sh/2/2 | Line 2: echo deploying |  | 0,211,411,19
-review.line.l/deploy.sh/3/0 | Line 3, removed: rsync build/ prod:/srv |  | 0,230,411,19
-review.line.l/deploy.sh/0/3 | Line 3, added: rsync --delete build/ prod:/srv | selected | 0,249,411,19
-review.line.l/deploy.sh/0/4 | Line 4, added: echo done |  | 0,267,411,19
-review.deselect | Cancel |  | 20,843,75,40
-review.commentOn | Comment on 1 line |  | 217,839,174,48
+review | Review |  | 0,0,411,923
+review.file | deploy.sh, +2 −1 |  | 0,118,411,52
+review.file.open | Open the whole file |  | 320,125,40,40
+review.file.read | Mark as read |  | 363,120,48,48
+review.line.l/deploy.sh/1/1 | Line 1: #!/bin/sh |  | 0,170,411,20
+review.line.l/deploy.sh/2/2 | Line 2: echo deploying |  | 0,190,411,20
+review.line.l/deploy.sh/3/0 | Line 3, removed: rsync build/ prod:/srv |  | 0,211,411,20
+review.line.l/deploy.sh/0/3 | Line 3, added: rsync --delete build/ prod:/srv | selected | 0,231,411,20
+review.line.l/deploy.sh/0/4 | Line 4, added: echo done |  | 0,251,411,20
+review.deselect | Clear |  | 24,843,40,40
+review.selected | 1 line |  | 68,853,209,21
+review.commentOn | Comment |  | 285,839,106,48
 review.back | Back |  | 8,66,40,40
-review.summary | Since main, 1 file · +2 −1 |  | 56,89,102,17
-review.files | Files |  | 315,66,40,40
+review.summary | Since main · 0 of 1 read |  | 56,89,138,17
+review.files | Changes |  | 315,66,40,40
 review.more | More |  | 363,66,40,40

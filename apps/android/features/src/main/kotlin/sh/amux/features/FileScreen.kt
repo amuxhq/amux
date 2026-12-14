@@ -1,126 +1,181 @@
 package sh.amux.features
 
-import sh.amux.design.AmuxIcon
-import sh.amux.design.Icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxGround
+import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
+import sh.amux.design.Icon
 import sh.amux.design.Space
+import sh.amux.design.ThumbTarget
+import sh.amux.uiview.CodeScope
 import sh.amux.uiview.FileBody
 import sh.amux.uiview.FileLink
+import sh.amux.uiview.FileMarks
 import sh.amux.uiview.FilePage
+import sh.amux.uiview.FilesProblem
 import sh.amux.uiview.HighlightedCode
 import sh.amux.uiview.Markdown
-import sh.amux.uiview.RowState
+import sh.amux.uiview.MarkedLines
 import sh.amux.words.ChatWords
+import sh.amux.words.FilesWords
 import sh.amux.words.OpenableLink
 
-/** Test tags of the page of a file an agent named. */
+/** Test tags of the page of a file. */
 object FileTags {
     const val SCREEN: String = "file"
     const val BACK: String = "file.back"
-    const val PATH: String = "file.path"
-    const val READING: String = "file.reading"
-    const val FAILED: String = "file.failed"
+    const val SUBTITLE: String = "file.subtitle"
     const val TRY_AGAIN: String = "file.tryAgain"
     const val NOTE: String = "file.note"
     const val TOGGLE: String = "file.toggle"
+    const val PREVIEW: String = "file.toggle.preview"
+    const val SOURCE: String = "file.toggle.source"
+    const val REVIEW: String = "file.review"
     const val MORE: String = "file.more"
-    const val READ_AGAIN: String = "file.readAgain"
+    const val REFRESH: String = "file.refresh"
     const val SHARE: String = "file.share"
     const val LINES: String = "file.lines"
     const val PAGE: String = "file.page"
     const val PICTURE: String = "file.picture"
     const val SAID: String = "file.said"
+    const val PICKED: String = "file.picked"
+    const val UNPICK: String = "file.unpick"
+    const val ADD: String = "file.add"
 
     fun line(number: Int): String = "file.line.$number"
+    fun number(number: Int): String = "file.number.$number"
+}
+
+/** What can be done with lines picked in a file. */
+enum class FilePick {
+    /** They are named in the next message to the agent. */
+    Message,
+
+    /** Their text is copied: there is no agent to write to. */
+    Copy,
 }
 
 /** What the page of a file draws: the file as far as it has been read. */
 @Immutable
 data class FileScreenState(
-    /** What the agent named, which the page goes by until the file is read. */
+    /** What was opened, which the page goes by until the file is read. */
     val link: FileLink,
+    /** The device it is on. */
+    val device: String,
     val page: FilePage? = null,
-    val reading: Boolean = false,
+    /** Where it differs from what the agent started on. */
+    val marks: FileMarks? = null,
     /** Why the last read failed; with a [page], the page is the one read before it. */
-    val failure: String? = null,
+    val problem: FilesProblem? = null,
+    /** Why the whole file could not be fetched to be shared. */
+    val unshared: FilesProblem? = null,
+    val pick: FilePick = FilePick.Message,
+    /** The lines of [link] stand out: they were asked for, not only where reading goes on. */
+    val marksLink: Boolean = true,
 )
 
 /** What the person does on the page of a file. */
 sealed interface FileAction {
     data object Back : FileAction
 
-    /** Reads the file off the agent's computer once more, after a failure or to see it as it is now. */
-    data object ReadAgain : FileAction
+    /** Reads the file off its device once more, after a failure or to see it as it is now. */
+    data object Refresh : FileAction
+    data class OpenFolder(val path: String) : FileAction
+
+    /** The whole file, however little of it is drawn. */
     data class Share(val page: FilePage) : FileAction
+
+    /** The agent's change to this file, at [line]. */
+    data class Review(val page: FilePage, val line: Int?) : FileAction
+    data class AddToMessage(val page: FilePage, val lines: IntRange) : FileAction
+    data class Copy(val text: String) : FileAction
     data class OpenLink(val link: OpenableLink) : FileAction
 
     /** A file this one links to, its path read from this one's folder. */
     data class OpenFile(val link: FileLink) : FileAction
 }
 
-/** Lines of the file kept above the one the agent named, so it is read in its place. */
-private const val LINES_ABOVE = 3
+/** Lines kept above the one a page opens on, so it is read in its place. */
+private const val LINES_ABOVE = 6
+
+private val PickedSaver = listSaver<IntRange?, Int>(
+    save = { it?.let { lines -> listOf(lines.first, lines.last) } ?: emptyList() },
+    restore = { if (it.isEmpty()) null else it[0]..it[1] },
+)
 
 /**
- * A file an agent named, as it was when it was read off the agent's
- * computer: its name and whole path over what it holds.
+ * A file as it was when it was read off its device: its name, the folders to
+ * it, and what it holds.
  *
  * Code is numbered and coloured, its long lines wrapped, and opens on the
- * lines the agent named, which are tinted. Prose is drawn as a reply is, or
- * as its source, which it opens as when a line was named, a line of prose
- * being one of its source. Only the rows on screen are laid out, whichever
- * way the file is drawn.
+ * lines that were asked for. Pressing a line's number picks it and pressing
+ * another stretches that to it, for the next message to name them; the text
+ * itself is selected as text is. Lines the agent changed have a bar by them.
+ * Prose is drawn as a reply is, or as its source. Only the rows on screen are
+ * laid out, whichever way the file is drawn.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileScreen(
     state: FileScreenState,
@@ -131,6 +186,36 @@ fun FileScreen(
     // Prose opens drawn, even from a link to a line: the line is marked in
     // its source.
     var source by rememberSaveable { mutableStateOf(false) }
+    var picked by rememberSaveable(stateSaver = PickedSaver) { mutableStateOf<IntRange?>(null) }
+    val text = when (val body = page?.body) {
+        is FileBody.Text -> body.text
+        is FileBody.Prose -> body.markdown.source
+        is FileBody.Image, FileBody.Other, null -> ""
+    }
+    val lines = remember(text) { FileLines(text) }
+    val prose = page?.body as? FileBody.Prose
+    val rowsBefore = if (prose != null) 1 else 0
+    // Where the reader is in the source and on the page, each kept while the
+    // other is shown.
+    val pageState = rememberLazyListState()
+    val linesState = if (page == null) {
+        rememberLazyListState()
+    } else {
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = page.line
+                ?.let { (lines.rowOf(it.toInt()) + rowsBefore - LINES_ABOVE).coerceAtLeast(0) } ?: 0,
+        )
+    }
+    val drawsLines = text.isNotEmpty() && (prose == null || source)
+    val top by remember(lines, linesState, rowsBefore) {
+        derivedStateOf {
+            val row = linesState.firstVisibleItemIndex - rowsBefore
+            if (row in 0 until lines.rowCount) lines.line(row) else null
+        }
+    }
+    val scrolled by remember(linesState, pageState, drawsLines) {
+        derivedStateOf { (if (drawsLines) linesState else pageState).canScrollBackward }
+    }
 
     AmuxGround(
         modifier = modifier
@@ -144,26 +229,87 @@ fun FileScreen(
             topBar = {
                 FileTopBar(
                     state = state,
-                    source = source,
-                    onShowSource = { source = it },
+                    scrolled = scrolled,
+                    reading = { if (drawsLines) top else null },
+                    reviewLine = { picked?.first ?: if (drawsLines) top else null },
                     onAction = onAction,
                 )
             },
         ) { innerPadding ->
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (page == null) {
-                    FileNotRead(state = state, onAction = onAction)
-                } else {
-                    FileNotes(state = state, page = page)
-                    FileBodyView(
-                        page = page,
-                        source = source,
-                        onAction = onAction,
-                        modifier = Modifier.weight(1f),
+                // The indicator goes as the finger lifts; the file changes
+                // under the reader once it has been read again.
+                PullToRefreshBox(
+                    isRefreshing = false,
+                    onRefresh = { onAction(FileAction.Refresh) },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (page == null) {
+                        FileNotRead(state = state, onAction = onAction)
+                    } else {
+                        val toggle: (LazyListScope.() -> Unit)? = if (prose != null && text.isNotEmpty()) {
+                            { item(key = "toggle") { ProseToggle(source = source, onShowSource = { source = it }) } }
+                        } else {
+                            null
+                        }
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            FileNotes(state = state, page = page)
+                            when (val body = page.body) {
+                                is FileBody.Image -> FilePicture(page = page, bytes = body.bytes, modifier = Modifier.weight(1f))
+                                FileBody.Other -> FileWithoutPreview(page = page)
+                                is FileBody.Text, is FileBody.Prose -> when {
+                                    text.isEmpty() -> FileSaid(words = stringResource(R.string.file_empty))
+                                    drawsLines -> FileSource(
+                                        state = state,
+                                        page = page,
+                                        text = text,
+                                        lines = lines,
+                                        listState = linesState,
+                                        before = toggle,
+                                        picked = picked,
+                                        onPick = { picked = it },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    else -> FileProse(
+                                        markdown = (body as FileBody.Prose).markdown,
+                                        listState = pageState,
+                                        before = toggle,
+                                        onAction = onAction,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                val bar = picked
+                if (page != null && drawsLines && bar != null) {
+                    CodePickBar(
+                        words = FilesWords.lines(bar),
+                        action = if (state.pick == FilePick.Message) FilesWords.ADD_TO_MESSAGE else FilesWords.COPY,
+                        onClear = { picked = null },
+                        onAct = {
+                            onAction(
+                                if (state.pick == FilePick.Message) {
+                                    FileAction.AddToMessage(page, bar)
+                                } else {
+                                    FileAction.Copy(lines.text(bar))
+                                },
+                            )
+                            picked = null
+                        },
+                        clearLabel = stringResource(R.string.action_clear),
+                        clearTag = FileTags.UNPICK,
+                        actTag = FileTags.ADD,
+                        wordsTag = FileTags.PICKED,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = Space.margin)
+                            .padding(bottom = Space.s + navigationBarHeight()),
                     )
                 }
             }
@@ -171,136 +317,98 @@ fun FileScreen(
     }
 }
 
+/** The innermost part of the code [line] is in: `fn open`. */
+internal fun List<CodeScope>.at(line: Int): String? =
+    lastOrNull { it.line.toInt() <= line }?.labels?.lastOrNull()
+
 @Composable
 private fun FileTopBar(
     state: FileScreenState,
-    source: Boolean,
-    onShowSource: (Boolean) -> Unit,
+    scrolled: Boolean,
+    reading: () -> Int?,
+    reviewLine: () -> Int?,
     onAction: (FileAction) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val page = state.page
-    val path = page?.path ?: state.link.path
+    val changed = state.marks?.changed
     var moreOpen by remember { mutableStateOf(false) }
+    val review = { page?.let { onAction(FileAction.Review(it, reviewLine())) } ?: Unit }
     AmuxTopBar(
-        title = page?.name ?: path.substringAfterLast('/').substringAfterLast('\\'),
+        title = page?.name ?: state.link.path.substringAfterLast('/').substringAfterLast('\\'),
+        scrolled = scrolled,
         onNavigate = { onAction(FileAction.Back) },
         navigationModifier = Modifier.testTag(FileTags.BACK),
-        // The whole path, however many lines it takes: which of two files of
-        // one name this is can be anywhere in it.
         subtitleContent = {
-            Text(
-                text = path,
-                style = AmuxTheme.typography.caption,
-                color = colors.inkMuted,
-                modifier = Modifier.testTag(FileTags.PATH),
-            )
+            val scope = reading()?.let { line -> page?.scopes?.at(line) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                modifier = Modifier
+                    .semantics(mergeDescendants = true) {}
+                    .testTag(FileTags.SUBTITLE),
+            ) {
+                if (changed != null) {
+                    DiffDeltaCounts(
+                        added = changed.added.toInt(),
+                        removed = changed.removed.toInt(),
+                        style = AmuxTheme.typography.caption,
+                    )
+                }
+                Text(
+                    text = scope ?: state.device,
+                    style = AmuxTheme.typography.caption,
+                    color = colors.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
+        below = page?.let { { FileCrumbs(crumbs = it.crumbs, onOpen = { path -> onAction(FileAction.OpenFolder(path)) }) } },
     ) {
         if (page == null) return@AmuxTopBar
-        if (page.body is FileBody.Prose) {
-            IconButton(
-                onClick = { onShowSource(!source) },
-                modifier = Modifier.testTag(FileTags.TOGGLE),
-            ) {
-                Icon(
-                    icon = if (source) AmuxIcon.FileText else AmuxIcon.Code,
-                    contentDescription = stringResource(if (source) R.string.file_show_page else R.string.file_show_source),
-                    tint = colors.ink,
-                )
+        if (changed != null) {
+            IconButton(onClick = review, modifier = Modifier.testTag(FileTags.REVIEW)) {
+                Icon(AmuxIcon.Review, contentDescription = FilesWords.SHOW_IN_REVIEW, tint = colors.ink)
             }
         }
         Box {
-            IconButton(
-                onClick = { moreOpen = true },
-                modifier = Modifier.testTag(FileTags.MORE),
-            ) {
-                Icon(
-                    icon = AmuxIcon.EllipsisVertical,
-                    contentDescription = stringResource(R.string.action_more),
-                    tint = colors.ink,
-                )
+            IconButton(onClick = { moreOpen = true }, modifier = Modifier.testTag(FileTags.MORE)) {
+                Icon(AmuxIcon.EllipsisVertical, contentDescription = stringResource(R.string.action_more), tint = colors.ink)
             }
             DropdownMenu(
                 expanded = moreOpen,
                 onDismissRequest = { moreOpen = false },
                 containerColor = colors.raised,
             ) {
-                FileMenuItem(
-                    label = stringResource(R.string.file_read_again),
-                    icon = AmuxIcon.RefreshCw,
-                    tag = FileTags.READ_AGAIN,
-                ) {
+                FilesMenuItem(stringResource(R.string.file_share), AmuxIcon.Share, FileTags.SHARE) {
                     moreOpen = false
-                    onAction(FileAction.ReadAgain)
+                    onAction(FileAction.Share(page))
                 }
-                // The phone holds nothing of a file it cannot draw, and of
-                // one that was cut only what it shows.
-                if (page.body !is FileBody.Other) {
-                    FileMenuItem(
-                        label = stringResource(if (page.cut) R.string.file_share_start else R.string.file_share),
-                        icon = AmuxIcon.Share,
-                        tag = FileTags.SHARE,
-                    ) {
-                        moreOpen = false
-                        onAction(FileAction.Share(page))
-                    }
+                FilesMenuItem(FilesWords.REFRESH, AmuxIcon.RefreshCw, FileTags.REFRESH) {
+                    moreOpen = false
+                    onAction(FileAction.Refresh)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun FileMenuItem(label: String, icon: AmuxIcon, tag: String, onClick: () -> Unit) {
-    val colors = AmuxTheme.colors
-    DropdownMenuItem(
-        text = { Text(text = label, color = colors.ink) },
-        leadingIcon = { Icon(icon = icon, contentDescription = null, tint = colors.inkMuted) },
-        onClick = onClick,
-        modifier = Modifier.testTag(tag),
-    )
-}
-
 /** Before there is anything of the file to show: it is being read, or why it was not. */
 @Composable
 private fun FileNotRead(state: FileScreenState, onAction: (FileAction) -> Unit) {
-    val colors = AmuxTheme.colors
-    val failure = state.failure
-    if (failure == null) {
-        Row(
-            modifier = Modifier
-                .padding(start = Space.margin, end = Space.margin, top = Space.l)
-                .semantics(mergeDescendants = true) {}
-                .testTag(FileTags.READING),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-        ) {
-            AmuxStateMark(state = RowState.Working)
-            Text(
-                text = stringResource(R.string.file_reading),
-                style = AmuxTheme.typography.bodyEmphasis,
-                color = colors.ink,
-            )
-        }
-        return
-    }
+    // Scrolls, so that it can be pulled to be read again.
     Column(
-        modifier = Modifier.padding(start = Space.margin, end = Space.margin, top = Space.l),
-        verticalArrangement = Arrangement.spacedBy(Space.l),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
     ) {
-        Text(
-            text = failure,
-            style = AmuxTheme.typography.body,
-            color = colors.removed,
-            modifier = Modifier.testTag(FileTags.FAILED),
-        )
-        AmuxActionButton(
-            label = stringResource(R.string.file_try_again),
-            kind = ActionButtonKind.Outline,
-            onClick = { onAction(FileAction.ReadAgain) },
-            modifier = Modifier.testTag(FileTags.TRY_AGAIN),
-        )
+        val problem = state.problem
+        if (problem == null) {
+            FilesWaiting(stringResource(R.string.file_reading))
+        } else {
+            FilesProblemNote(problem, state.device, folder = false, onTryAgain = { onAction(FileAction.Refresh) })
+        }
     }
 }
 
@@ -308,18 +416,19 @@ private fun FileNotRead(state: FileScreenState, onAction: (FileAction) -> Unit) 
 @Composable
 private fun FileNotes(state: FileScreenState, page: FilePage) {
     val colors = AmuxTheme.colors
-    val failure = state.failure
-    val again = when {
-        state.reading -> stringResource(R.string.file_reading_again) to colors.inkMuted
-        failure != null -> stringResource(R.string.file_not_read_again, failure) to colors.removed
-        else -> null
-    }
-    val cut = if (page.cut && page.body !is FileBody.Other) {
-        stringResource(R.string.file_cut, ChatWords.bytes(page.size.toLong())) to colors.inkMuted
-    } else {
-        null
-    }
-    val notes = listOfNotNull(again, cut)
+    val notes = listOfNotNull(
+        state.problem?.let {
+            stringResource(R.string.file_not_read_again, FilesWords.problem(it, device = state.device, folder = false))
+        },
+        state.unshared?.let {
+            stringResource(R.string.file_not_shared, FilesWords.problem(it, device = state.device, folder = false))
+        },
+        if (page.cut && page.body !is FileBody.Other) {
+            stringResource(R.string.file_cut, ChatWords.bytes(page.size.toLong()))
+        } else {
+            null
+        },
+    )
     if (notes.isEmpty()) return
     Column(
         modifier = Modifier
@@ -328,128 +437,144 @@ private fun FileNotes(state: FileScreenState, page: FilePage) {
             .padding(horizontal = Space.margin, vertical = Space.s)
             .testTag(FileTags.NOTE),
     ) {
-        notes.forEach { (words, ink) ->
-            Text(text = words, style = AmuxTheme.typography.detail, color = ink)
-        }
+        notes.forEach { Text(text = it, style = AmuxTheme.typography.detail, color = colors.inkMuted) }
     }
 }
 
 @Composable
-private fun FileBodyView(
-    page: FilePage,
-    source: Boolean,
-    onAction: (FileAction) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Where the reader is in the source and on the page, each kept while the
-    // other is shown, and both while a file this one links to is.
-    val text = when (val body = page.body) {
-        is FileBody.Text -> body.text
-        is FileBody.Prose -> body.markdown.source
-        is FileBody.Image, FileBody.Other -> ""
-    }
-    val lines = remember(text) { FileLines(text) }
-    val linesState = rememberLazyListState(
-        initialFirstVisibleItemIndex = page.line?.let { (lines.rowOf(it.toInt()) - LINES_ABOVE).coerceAtLeast(0) } ?: 0,
+private fun ProseToggle(source: Boolean, onShowSource: (Boolean) -> Unit) {
+    val preview = stringResource(R.string.file_preview)
+    val written = stringResource(R.string.file_source)
+    AmuxSegmentedChoice(
+        options = listOf(false, true),
+        selected = source,
+        label = { if (it) written else preview },
+        onSelect = onShowSource,
+        tag = { if (it) FileTags.SOURCE else FileTags.PREVIEW },
+        modifier = Modifier
+            .padding(horizontal = Space.margin)
+            .testTag(FileTags.TOGGLE),
     )
-    val pageState = rememberLazyListState()
-
-    when (val body = page.body) {
-        is FileBody.Image -> FilePicture(page = page, bytes = body.bytes, modifier = modifier)
-        FileBody.Other -> FileWithoutPreview(page = page, modifier = modifier)
-        is FileBody.Text, is FileBody.Prose -> when {
-            text.isEmpty() -> FileSaid(words = stringResource(R.string.file_empty), modifier = modifier)
-            body is FileBody.Prose && !source -> FileProse(
-                markdown = body.markdown,
-                listState = pageState,
-                onAction = onAction,
-                modifier = modifier,
-            )
-            else -> FileSource(
-                page = page,
-                text = text,
-                lines = lines,
-                listState = linesState,
-                modifier = modifier,
-            )
-        }
-    }
 }
 
-/** Keeps the last row clear of the system's navigation bar, which the page draws under. */
+/** Keeps the last row clear of what floats over the foot of the page. */
 @Composable
-private fun bodyPadding(horizontal: Dp, top: Dp): PaddingValues = PaddingValues(
-    start = horizontal,
-    end = horizontal,
-    top = top,
-    bottom = Space.l + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-)
+private fun bodyPadding(floating: Boolean = false): PaddingValues =
+    PaddingValues(bottom = (if (floating) FinderRoom + Space.s else Space.l) + navigationBarHeight())
 
 @Composable
 private fun FileProse(
     markdown: Markdown,
     listState: LazyListState,
+    before: (LazyListScope.() -> Unit)?,
     onAction: (FileAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentAction by rememberUpdatedState(onAction)
     val openFile: (FileLink) -> Unit = remember { { link -> currentAction(FileAction.OpenFile(link)) } }
     val openLink: (OpenableLink) -> Unit = remember { { link -> currentAction(FileAction.OpenLink(link)) } }
+    val density = LocalDensity.current
+    val size = LocalCodeSize.current.sp
     CompositionLocalProvider(LocalOpenFile provides openFile) {
         LazyColumn(
             state = listState,
-            contentPadding = bodyPadding(horizontal = Space.margin, top = Space.m),
+            contentPadding = bodyPadding(),
             verticalArrangement = Arrangement.spacedBy(Space.m),
             modifier = modifier
                 .fillMaxWidth()
+                .codePinch(listState)
                 .testTag(FileTags.PAGE),
         ) {
+            before?.invoke(this)
             // A block to a row, as a long document is far more than a reply.
             items(markdown.blocks) { block ->
-                MarkdownView(
-                    markdown = remember(block) { Markdown(source = "", blocks = listOf(block)) },
-                    onOpenLink = openLink,
+                // All of its text goes by the size code is drawn at.
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, density.fontScale * size / CodeSize.DEFAULT),
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = Space.margin)) {
+                        MarkdownView(
+                            markdown = remember(block) { Markdown(source = "", blocks = listOf(block)) },
+                            onOpenLink = openLink,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What the agent did at one line: it added it, or removed lines before it. */
+internal enum class LineMark { Added, RemovedBefore }
+
+/** How [line] differs from what the agent started on. [marks] are in the order of the file. */
+internal fun lineMark(marks: List<MarkedLines>, line: Int): LineMark? {
+    val at = marks.binarySearch { mark ->
+        val start = mark.start.toInt()
+        when {
+            line < start -> 1
+            line >= start + mark.count.toInt().coerceAtLeast(1) -> -1
+            else -> 0
+        }
+    }
+    val mark = marks.getOrNull(at) ?: return null
+    return if (mark.count == 0u) LineMark.RemovedBefore else LineMark.Added
+}
+
+@Composable
+private fun FileSource(
+    state: FileScreenState,
+    page: FilePage,
+    text: String,
+    lines: FileLines,
+    listState: LazyListState,
+    before: (LazyListScope.() -> Unit)?,
+    picked: IntRange?,
+    onPick: (IntRange?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val styles = rememberCodeStyles(digits = lines.lineCount.toString().length)
+    val colours = rememberHighlighted(CodeHighlighting.Request.File(path = page.path, text = text))
+    val marks = state.marks?.lines.orEmpty()
+    // The lines asked for stand out until the person picks their own.
+    val lit = picked ?: page.line?.takeIf { state.marksLink }?.let { first -> first.toInt()..(page.lastLine ?: first).toInt() }
+    val currentPicked by rememberUpdatedState(picked)
+    val pick: (Int) -> Unit = remember(onPick) { { line -> onPick(stretched(currentPicked, line)) } }
+    SelectionContainer(modifier = modifier) {
+        LazyColumn(
+            state = listState,
+            contentPadding = bodyPadding(floating = picked != null),
+            modifier = Modifier
+                .fillMaxSize()
+                .codePinch(listState)
+                .testTag(FileTags.LINES),
+        ) {
+            before?.invoke(this)
+            items(count = lines.rowCount) { row ->
+                val line = lines.line(row)
+                FileLineRow(
+                    lines = lines,
+                    row = row,
+                    colours = colours,
+                    styles = styles,
+                    lit = lit?.contains(line) == true,
+                    mark = lineMark(marks, line),
+                    onPick = pick,
                 )
             }
         }
     }
 }
 
-@Composable
-private fun FileSource(
-    page: FilePage,
-    text: String,
-    lines: FileLines,
-    listState: LazyListState,
-    modifier: Modifier = Modifier,
-) {
-    val style = AmuxTheme.typography.monoSmall
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val numberWidth = remember(lines.lineCount, style, density) {
-        with(density) { measurer.measure(lines.lineCount.toString(), style = style).size.width.toDp() }
-    }
-    val colours = rememberHighlighted(CodeHighlighting.Request.File(path = page.path, text = text))
-    val named = page.line?.let { first -> first.toInt()..(page.lastLine ?: first).toInt() }
-    SelectionContainer(modifier = modifier) {
-        LazyColumn(
-            state = listState,
-            contentPadding = bodyPadding(horizontal = 0.dp, top = Space.xs),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag(FileTags.LINES),
-        ) {
-            items(count = lines.rowCount) { row ->
-                FileLineRow(
-                    lines = lines,
-                    row = row,
-                    colours = colours,
-                    named = named?.contains(lines.line(row)) == true,
-                    numberWidth = numberWidth,
-                )
-            }
-        }
-    }
+/**
+ * What pressing [line]'s number leaves picked: the line, or from what was
+ * picked before to it. Pressing the only one picked lets it go.
+ */
+internal fun stretched(picked: IntRange?, line: Int): IntRange? = when {
+    picked == null -> line..line
+    picked == line..line -> null
+    line < picked.first -> line..picked.last
+    else -> picked.first..line
 }
 
 /** A row of the file's source: its line's number, and its words wrapped beside it. */
@@ -458,44 +583,77 @@ private fun FileLineRow(
     lines: FileLines,
     row: Int,
     colours: HighlightedCode?,
-    named: Boolean,
-    numberWidth: Dp,
+    styles: CodeStyles,
+    lit: Boolean,
+    mark: LineMark?,
+    onPick: (Int) -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val style = AmuxTheme.typography.monoSmall
     val number = lines.line(row)
     val numbered = lines.startsLine(row)
     val words = remember(lines, row) { lines.words(row) }
     val drawn = remember(lines, row, colours, colors) {
         // The colours are by whole lines, so a line over several rows is drawn plain.
         val runs = (if (lines.isWhole(row)) colours else null).runsAt(number - 1, words)
-        // The platform draws a tab barely wider than a letter.
-        val spaced = runs.map { it.copy(text = it.text.replace("\t", "    ")) }
+        val spaced = runs.map { it.copy(text = it.text.replace("\t", TAB)) }
         if (spaced.isEmpty()) AnnotatedString(" ") else colors.codeText(spaced)
     }
     val spoken = if (numbered) stringResource(R.string.file_line_spoken, number, words) else words
-    Row(
+    val pickLabel = stringResource(R.string.file_pick_line)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (named) colors.accent.copy(alpha = 0.18f) else Color.Transparent)
-            .semantics(mergeDescendants = true) { contentDescription = spoken }
-            .padding(start = Space.s, end = Space.m, top = 1.dp, bottom = 1.dp)
+            .drawBehind {
+                if (lit) {
+                    drawRect(colors.accent.copy(alpha = LIT))
+                    edgeBar(colors.accent, width = 3.dp.toPx())
+                }
+                if (mark != null) mark(mark, if (mark == LineMark.Added) colors.added else colors.removed, styles.start)
+                if (numbered) with(styles) { number(number.toString(), if (lit) colors.ink else colors.inkFaint) }
+            }
+            .semantics(mergeDescendants = true) {
+                contentDescription = spoken
+                selected = lit
+                if (numbered) onClick(pickLabel) { onPick(number); true }
+            }
             .then(if (numbered) Modifier.testTag(FileTags.line(number)) else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
-        // Copied words are the file's own, without its numbers.
-        DisableSelection {
-            Text(
-                text = if (numbered) number.toString() else "",
-                style = style,
-                color = if (named) colors.ink else colors.inkFaint,
-                maxLines = 1,
-                softWrap = false,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(numberWidth),
+        // Copied words are the file's own: the numbers are drawn, not text.
+        BasicText(
+            text = drawn,
+            style = styles.text(leadOf(words)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = styles.start, end = Space.m),
+        )
+        // Beside the text, so that holding the text selects it.
+        Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.CenterStart) {
+            Box(
+                modifier = Modifier
+                    .width(maxOf(styles.start, ThumbTarget.MinSize))
+                    .fillMaxHeight()
+                    .testTag(FileTags.number(number))
+                    // Told to a screen reader on the line itself.
+                    .pointerInput(number, onPick) { detectTapGestures { onPick(number) } },
             )
         }
-        Text(text = drawn, style = style, color = colors.ink, modifier = Modifier.weight(1f))
+    }
+}
+
+/** How strongly picked lines are tinted. */
+internal const val LIT = 0.14f
+
+/** A bar by a line the agent wrote, or a notch where lines it removed were. */
+private fun DrawScope.mark(mark: LineMark, color: Color, start: Dp) {
+    val width = 3.dp.toPx()
+    val x = start.toPx() - width - Space.xs.toPx()
+    when (mark) {
+        LineMark.Added -> edgeBar(color, width = width, x = x)
+        LineMark.RemovedBefore -> {
+            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - x - width else x
+            val height = 6.dp.toPx()
+            drawRect(color, topLeft = Offset(left, -height / 2), size = Size(width, height))
+        }
     }
 }
 
@@ -507,7 +665,7 @@ private fun FilePicture(page: FilePage, bytes: ByteArray, modifier: Modifier = M
         is DecodedImage.Ready -> Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(bodyPadding(horizontal = Space.l, top = Space.l)),
+                .padding(start = Space.l, end = Space.l, top = Space.l, bottom = Space.l + navigationBarHeight()),
             contentAlignment = Alignment.Center,
         ) {
             Image(

@@ -62,6 +62,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case fileSymlink = "file-symlink"
     case fileText = "file-text"
     case fileX = "file-x"
+    case foldVertical = "fold-vertical"
     case folder
     case folderGit2 = "folder-git-2"
     case gitBranch = "git-branch"
@@ -125,6 +126,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case trash2 = "trash-2"
     case triangleAlert = "triangle-alert"
     case undo2 = "undo-2"
+    case unfoldVertical = "unfold-vertical"
     case usage
     case user
     case userMinus = "user-minus"
@@ -203,6 +205,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .fileSymlink: [.stroke("M4 11V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h7"), .stroke("M14 2v5a1 1 0 0 0 1 1h5"), .stroke("m10 18 3-3-3-3")]
         case .fileText: [.stroke("M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"), .stroke("M14 2v5a1 1 0 0 0 1 1h5"), .stroke("M10 9H8"), .stroke("M16 13H8"), .stroke("M16 17H8")]
         case .fileX: [.stroke("M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"), .stroke("M14 2v5a1 1 0 0 0 1 1h5"), .stroke("m14.5 12.5-5 5"), .stroke("m9.5 12.5 5 5")]
+        case .foldVertical: [.stroke("M10 12H8"), .stroke("M12 22v-6"), .stroke("M12 8V2"), .stroke("m15 19-3-3-3 3"), .stroke("m15 5-3 3-3-3"), .stroke("M16 12h-2"), .stroke("M22 12h-2"), .stroke("M4 12H2")]
         case .folder: [.stroke("M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z")]
         case .folderGit2: [.stroke("M18 19a5 5 0 0 1-5-5v8"), .stroke("M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"), .stroke("M11.0 12.0A2.0 2.0 0 1 0 15.0 12.0A2.0 2.0 0 1 0 11.0 12.0Z"), .stroke("M18.0 19.0A2.0 2.0 0 1 0 22.0 19.0A2.0 2.0 0 1 0 18.0 19.0Z")]
         case .gitBranch: [.stroke("M15 6a9 9 0 0 0-9 9V3"), .stroke("M15.0 6.0A3.0 3.0 0 1 0 21.0 6.0A3.0 3.0 0 1 0 15.0 6.0Z"), .stroke("M3.0 18.0A3.0 3.0 0 1 0 9.0 18.0A3.0 3.0 0 1 0 3.0 18.0Z")]
@@ -266,6 +269,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .trash2: [.stroke("M10 11v6"), .stroke("M14 11v6"), .stroke("M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"), .stroke("M3 6h18"), .stroke("M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2")]
         case .triangleAlert: [.stroke("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"), .stroke("M12 9v4"), .stroke("M12 17h.01")]
         case .undo2: [.stroke("M9 14 4 9l5-5"), .stroke("M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11")]
+        case .unfoldVertical: [.stroke("M10 12H8"), .stroke("M12 16v6"), .stroke("M12 2v6"), .stroke("M16 12h-2"), .stroke("M22 12h-2"), .stroke("M4 12H2"), .stroke("m9 19 3 3 3-3"), .stroke("m9 5 3-3 3 3")]
         case .usage: [.stroke("M5.25 12.25H5.25A1.75 1.75 0 0 1 7.0 14.0V18.25A1.75 1.75 0 0 1 5.25 20.0H5.25A1.75 1.75 0 0 1 3.5 18.25V14.0A1.75 1.75 0 0 1 5.25 12.25ZM12.0 4H12.0A1.75 1.75 0 0 1 13.75 5.75V18.25A1.75 1.75 0 0 1 12.0 20H12.0A1.75 1.75 0 0 1 10.25 18.25V5.75A1.75 1.75 0 0 1 12.0 4ZM18.75 8.75H18.75A1.75 1.75 0 0 1 20.5 10.5V18.25A1.75 1.75 0 0 1 18.75 20.0H18.75A1.75 1.75 0 0 1 17 18.25V10.5A1.75 1.75 0 0 1 18.75 8.75Z")]
         case .user: [.stroke("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"), .stroke("M8.0 7.0A4.0 4.0 0 1 0 16.0 7.0A4.0 4.0 0 1 0 8.0 7.0Z")]
         case .userMinus: [.stroke("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), .stroke("M5.0 7.0A4.0 4.0 0 1 0 13.0 7.0A4.0 4.0 0 1 0 5.0 7.0Z"), .stroke("M22 11L16 11")]

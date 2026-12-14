@@ -9,10 +9,10 @@ use ui_view::{AskBody, AskCard, ClientCommand, Slash};
 use super::ask::AskAction;
 use super::composer::QueueEntry;
 use super::layout::Anchor;
+use super::tool::Tool;
 use super::{
-    ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, file,
-    has_draft, keys, pane, refused_command_words, review, review_counter, unchangeable_words,
-    withdraw_effect,
+    ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, has_draft,
+    keys, pane, refused_command_words, review_counter, unchangeable_words, withdraw_effect,
 };
 use crate::text;
 use crate::theme::Theme;
@@ -76,48 +76,18 @@ impl ChatView {
                 }
             };
         }
-        if let Some((_, page)) = &mut self.round {
-            if page.key(key) == review::ReviewAction::Close {
-                self.round = None;
-            }
-            return vec![];
-        }
-        if self.review_page_open
-            && let Some(page) = &mut self.review_page
-        {
-            return match page.key(key) {
-                review::ReviewAction::None => vec![],
-                review::ReviewAction::Close => {
-                    self.review_page_open = false;
-                    vec![]
-                }
-                review::ReviewAction::Open { refresh } => vec![ChatEffect::ReviewOpen { refresh }],
-                review::ReviewAction::Edit { edits, reopen } => {
-                    vec![ChatEffect::ReviewEdit { edits, reopen }]
-                }
-                review::ReviewAction::Context(ask) => vec![ChatEffect::ReviewContext(ask)],
-                review::ReviewAction::Notice(words) => vec![ChatEffect::Notice(words.into())],
-            };
-        }
         if key.code == KeyCode::Char('o') && ctrl {
             self.pane_toggle_key();
             return vec![];
         }
+        if self.tool_covers && self.tool.is_some() {
+            return self.tool_key(key);
+        }
         if let Some(effects) = self.setting_key(state, key) {
             return effects;
         }
-        if !ctrl && let Some(open) = self.file.as_mut().filter(|open| open.keys) {
-            return match open.key(key) {
-                file::FileAction::None => vec![],
-                file::FileAction::Close => {
-                    self.file = None;
-                    vec![]
-                }
-                file::FileAction::Read(link) => vec![ChatEffect::ReadFile(link)],
-                file::FileAction::Open { name, bytes } => {
-                    vec![ChatEffect::OpenBytes { name, bytes }]
-                }
-            };
+        if !ctrl && self.tool_has_keys() {
+            return self.tool_key(key);
         }
         match key.code {
             // A provider subagent has no turn of its own to interrupt: its
@@ -178,7 +148,7 @@ impl ChatView {
         }
         // The pane has the keys: it takes the ones it uses and ignores the
         // rest; Esc hands the keys back to the composer.
-        if self.file.is_none() && self.pane_open && self.pane_keys {
+        if self.tool.is_none() && self.pane_open && self.pane_keys {
             return self.pane_key(state, key);
         }
         if let Some(card) = self.card_takes_keys(state) {
@@ -213,6 +183,13 @@ impl ChatView {
             return effects;
         }
         self.composer_key(state, key)
+    }
+
+    fn tool_key(&mut self, key: KeyEvent) -> Vec<ChatEffect> {
+        match self.tool {
+            Some(Tool::Files) => self.files_key(key),
+            _ => self.review_key(key),
+        }
     }
 
     /// The agent's commands the draft offers now: while the composer has
@@ -644,7 +621,7 @@ impl ChatView {
         };
         match pick {
             // No running agent's setting lists folders.
-            Pick::None | Pick::Remove { .. } => vec![],
+            Pick::None => vec![],
             Pick::Close => {
                 self.picker = None;
                 vec![]
@@ -689,9 +666,11 @@ impl ChatView {
 
     /// Ctrl+O: closed, the pane opens with the keys; open with the
     /// composer holding the keys, the pane takes them; holding them, it
-    /// closes. A file in its place gives way to it.
+    /// closes. A tool in its place gives way to it.
     pub fn pane_toggle_key(&mut self) {
-        if self.file.take().is_some() || !self.pane_open {
+        let tool = self.tool.is_some();
+        self.close_tool();
+        if tool || !self.pane_open {
             self.open_pane();
         } else if !self.pane_keys {
             self.focus_pane();
@@ -821,7 +800,7 @@ impl ChatView {
                 Some(key) => self.reveal_step(state, key),
                 None => vec![],
             },
-            pane::PaneItem::File(path) => vec![ChatEffect::ReviewAt(path)],
+            pane::PaneItem::File(path) => vec![ChatEffect::ReviewAt { path, line: None }],
         }
     }
 
@@ -873,13 +852,11 @@ impl ChatView {
 
     /// Whether keys typed now reach the composer.
     fn composer_has_keys(&self, state: &SessionState) -> bool {
-        !self.review_page_open
-            && self.round.is_none()
+        !self.tool_has_keys()
             && self.discard_ask.is_none()
             && self.picker.is_none()
             && !self.setting_prefix
             && self.tray.is_none()
-            && !self.file_has_keys()
             && !(self.pane_open && self.pane_keys)
             && self.card_takes_keys(state).is_none()
     }
@@ -917,6 +894,17 @@ impl ChatView {
                 self.copied = true;
                 Some(vec![ChatEffect::Copy(self.selected_words(state, theme))])
             }
+            // The lines dragged over go into the message.
+            KeyCode::Char('a') if plain && !in_feed && self.tool == Some(Tool::Files) => {
+                if let Some(Selection::Screen(selection)) = &self.selection
+                    && let Some(files) = &mut self.files
+                {
+                    let (from, to) = selection.rows();
+                    files.picked = files.lines_at(from, to);
+                }
+                self.clear_selection();
+                None
+            }
             KeyCode::PageUp | KeyCode::PageDown if in_feed => None,
             KeyCode::End if in_feed && key.modifiers.contains(KeyModifiers::CONTROL) => None,
             _ => {
@@ -943,6 +931,9 @@ impl ChatView {
         }
         if in_feed && has_draft(state) {
             pairs.push(("r", "reply"));
+        }
+        if !in_feed && self.tool == Some(Tool::Files) {
+            pairs.push(("a", "add to message"));
         }
         pairs.push(("esc", "clear"));
         Some(if self.copied {

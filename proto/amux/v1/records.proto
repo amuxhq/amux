@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package amux.v1;
 
+import "amux/v1/review.proto";
 import "amux/v1/usage.proto";
 
 // Session records: what an agent's interpreter writes to its journal, what
@@ -762,8 +763,10 @@ message Attachment {
     // Comments a person made on a web page, sent from the browser extension.
     PageReview page = 4;
   }
+  // Set on the text a person's review is sent as: what it carries.
+  optional SentReview review = 5;
   // What experiments say about the attachment, each entry keyed by an
-  // experiment's version (e.g. "reviews/1") and holding an encoded
+  // experiment's version (e.g. "terminals/1") and holding an encoded
   // amux.experimental message. The attachment reads as what `of` holds to a
   // build that knows none of its entries, so an entry only adds to it. A
   // build reads only the entries of the versions it implements and ignores

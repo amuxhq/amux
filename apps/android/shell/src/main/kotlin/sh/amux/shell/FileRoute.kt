@@ -10,67 +10,86 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import sh.amux.core.runtime.Bridge
+import sh.amux.core.runtime.ChatModel
 import sh.amux.core.runtime.FileSession
+import sh.amux.core.runtime.FileSessionState
+import sh.amux.core.runtime.FilesState
 import sh.amux.core.runtime.StoreBundle
-import sh.amux.core.runtime.failureDescription
 import sh.amux.features.FileAction
+import sh.amux.features.FilePick
 import sh.amux.features.FileScreen
 import sh.amux.features.FileScreenState
-import sh.amux.uiview.FileLink
-import sh.amux.uistate.AgentKey
+import sh.amux.features.ReviewPlace
+import sh.amux.uiview.FilesProblem
 
 /**
- * A file an agent named, pushed over its chat, or over another file that
- * links to it. It is read off the agent's computer as the page opens.
- *
- * The route holds its own lease on the chat, which carries the read and
- * stays open under the page, so going back finds it as it was left.
+ * A file off an agent's folder or a device, opened from a folder, a search,
+ * a chat that named it, the review, or another file that links to it. It is
+ * read as the page opens; one read before is shown at once while it is read
+ * again, so coming back finds it where it was left.
  */
 @Composable
-internal fun FileRoute(
-    agent: AgentKey,
-    link: FileLink,
-    stores: StoreBundle,
-    router: Router,
-) {
+internal fun FileRoute(route: Route.File, stores: StoreBundle, router: Router) {
+    val of = route.of
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var opens by remember { mutableIntStateOf(0) }
-    // Asked to read again while the chat would not open: read once it does.
-    var owed by remember { mutableStateOf(false) }
-    val opened = rememberChatLease(stores = stores, agent = agent, retryNonce = opens)
-    val model = opened?.getOrNull()?.model
-    val session = remember(link) { FileSession(link = link, scope = scope) }
-    val read by session.state.collectAsState()
-    // A chat opened again under the page, as after the runtime restarts,
-    // leaves a file already read as it is.
-    LaunchedEffect(session, model) {
-        if (model != null && (owed || session.state.value.page == null)) {
-            owed = false
-            session.read(model)
-        }
+    val lease = rememberFilesLease(stores, of, retryNonce = opens)
+    val files = lease?.getOrNull()?.model
+    val look = files?.state?.collectAsState()?.value ?: FilesState()
+    val session = remember(route.link, files) {
+        files?.let { FileSession(route.link, it, scope, fromTop = route.fromTop) }
     }
+    val read = session?.state?.collectAsState()?.value ?: FileSessionState()
+    LaunchedEffect(session) { session?.read() }
+    var unshared by remember { mutableStateOf<FilesProblem?>(null) }
+
+    val chat = of.agent?.let { rememberChatLease(stores = stores, agent = it)?.getOrNull()?.model }
+    val takesReplies = takesReplies(chat)
+    val page = read.page
     FileScreen(
         state = FileScreenState(
-            link = link,
-            page = read.page,
-            reading = read.reading,
-            failure = read.failure ?: opened?.exceptionOrNull()?.failureDescription,
+            link = route.link,
+            device = deviceName(stores, of),
+            page = page,
+            marks = page?.let { look.marks[it.path] },
+            problem = read.problem ?: lease?.problem,
+            unshared = unshared,
+            pick = if (takesReplies) FilePick.Message else FilePick.Copy,
+            marksLink = !route.fromTop,
         ),
         onAction = { action ->
             when (action) {
                 FileAction.Back -> router.pop()
-                FileAction.ReadAgain -> if (model != null) {
-                    session.read(model)
-                } else {
-                    owed = true
-                    opens += 1
+                FileAction.Refresh -> if (session == null) opens += 1 else session.read()
+                is FileAction.OpenFolder -> router.toFolder(of, action.path, look.root)
+                is FileAction.Share -> scope.launch {
+                    unshared = files?.let { ShellPlatform.sharePage(context, action.page, save = it::save) }
                 }
-                is FileAction.Share -> scope.launch { ShellPlatform.sharePage(context, action.page) }
+                is FileAction.Review -> of.agent?.let { agent ->
+                    if (route.fromTop) router.pop() else router.push(Route.Review(agent, ReviewPlace(action.page.place, action.line)))
+                }
+                is FileAction.AddToMessage -> {
+                    val lines = action.lines
+                    chat?.refer(Bridge.fileReference(action.page.place, lines.first.toUInt(), lines.last.toUInt()))
+                    of.agent?.let { router.push(Route.Conversation(it, writing = true)) }
+                }
+                is FileAction.Copy -> ShellPlatform.copyToClipboard(context, action.text)
                 is FileAction.OpenLink -> ShellPlatform.openExternalLink(context, action.link)
-                is FileAction.OpenFile -> router.push(PreviewEntry.fileRoute(agent, action.link))
+                is FileAction.OpenFile -> router.push(Route.File(of, action.link))
             }
         },
     )
+}
+
+@Composable
+private fun takesReplies(chat: ChatModel?): Boolean {
+    if (chat == null) return false
+    val takes by remember(chat) { chat.state.map { it.takesReplies }.distinctUntilChanged() }
+        .collectAsState(initial = chat.state.value.takesReplies)
+    return takes
 }

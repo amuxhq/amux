@@ -19,6 +19,7 @@ import sh.amux.uiview.TaskMark
 import sh.amux.uiview.TaskLine
 import sh.amux.uiview.TasksView
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -34,7 +35,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -109,6 +113,31 @@ class ChatComposerTest {
         // field's touch area must not cover the button.
         composeRule.onNodeWithTag(ChatComposerTags.DICTATION_SETTINGS).performClick()
         assertEquals(1, opened)
+    }
+
+    /** A message written over a review opens ready to type; a chat gone back to does not. */
+    @Test
+    fun onlyAPageOpenedToWriteTakesTheKeyboardAndOnlyOnce() {
+        var writing by mutableStateOf(true)
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                key(writing) {
+                    ChatComposer(
+                        state = ChatComposerState(composer = ComposerView(mode = Composer.Send), writing = writing),
+                        callbacks = ChatComposerCallbacks(),
+                    )
+                }
+            }
+        }
+        val field = composeRule.onNodeWithTag(ChatComposerTags.INPUT_FIELD)
+        field.assertIsFocused()
+
+        restoration.emulateSavedInstanceStateRestore()
+        field.assertIsNotFocused()
+
+        writing = false
+        field.assertIsNotFocused()
     }
 
     @Test

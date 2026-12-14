@@ -1339,10 +1339,10 @@ impl Install {
         scenario: Scenario,
         agent: &[u8],
     ) -> Result<wire::Attachment, String> {
-        use wire::experimental::review_placement::At;
-        use wire::experimental::{
-            ReviewAnchor, ReviewDefinition, ReviewDefinitionKind, ReviewLine, ReviewLineKind,
-            ReviewLineRange, ReviewPlacement, ReviewSide, ReviewSummary, ReviewerComment,
+        use wire::review_placement::At;
+        use wire::{
+            ReviewAnchor, ReviewComment, ReviewDefinition, ReviewDefinitionKind, ReviewLine,
+            ReviewLineKind, ReviewLineRange, ReviewPlacement, ReviewSide, ReviewSummary,
         };
 
         let root = self.project(scenario)?;
@@ -1418,7 +1418,7 @@ impl Install {
             };
         let on = ReviewLineRange { start: 12, end: 12 };
         use ReviewLineKind::{Added, Context, Removed};
-        let comment = ReviewerComment {
+        let comment = ReviewComment {
             id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             anchor: Some(ReviewAnchor {
                 commit: snapshot.clone(),

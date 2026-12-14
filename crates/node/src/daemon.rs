@@ -357,7 +357,6 @@ impl Installation {
                 error: error.into(),
             })?;
         let launch = self.launch.lock().unwrap().clone();
-        crate::reviews::cleanup::on_open(&dir, &store, &launch);
         let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(
             profile,
             self.data_dir.join(crate::workspaces::WORKTREES),

@@ -1,5 +1,6 @@
 package sh.amux.features
 
+import androidx.compose.runtime.mutableIntStateOf
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import androidx.compose.ui.focus.focusRequester
@@ -201,6 +202,8 @@ data class ChatComposerState(
     val images: Map<ByteKey, ByteArray> = emptyMap(),
     /** Bumped each time a reply quoting the chat lands in the draft: the field takes the keyboard, caret at the end. */
     val replied: Int = 0,
+    /** The page was opened to write the message, so the field takes the keyboard as it appears. */
+    val writing: Boolean = false,
     val host: String = "",
     val reach: Reach = Reach.Online(RouteKind.DIRECT),
     val connecting: Boolean = false,
@@ -792,10 +795,13 @@ private fun StandardComposerCard(
                 onDraftChange = callbacks.onDraftChange,
             )
             val focus = remember { FocusRequester() }
-            val seenReplies = remember { intArrayOf(state.replied) }
+            // Kept while another page is over the chat, so a page opened to
+            // write raises the keyboard once, not each time it is come back to.
+            var seenReplies by rememberSaveable { mutableIntStateOf(if (state.writing) -1 else state.replied) }
             LaunchedEffect(state.replied) {
-                if (state.replied == seenReplies[0]) return@LaunchedEffect
-                seenReplies[0] = state.replied
+                val more = state.replied > seenReplies
+                seenReplies = state.replied
+                if (!more) return@LaunchedEffect
                 field.state.edit { selection = TextRange(length) }
                 focus.requestFocus()
             }

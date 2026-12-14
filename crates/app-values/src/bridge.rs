@@ -1,7 +1,9 @@
 //! Step outputs, lifecycle events, async act results, and errors crossing the UniFFI bridge.
 
 use ui_state::DeleteWarning;
-use ui_view::{ActivityView, FilePage, PairEnd, ResetRedeemed, ReviewPage};
+use ui_view::{
+    ActivityView, FilePage, FilesDelta, FilesProblem, PairEnd, ResetRedeemed, ReviewPage,
+};
 use wire::{BlobRef, ByteKey, Catalogue};
 
 use crate::{
@@ -72,6 +74,8 @@ pub struct Stepped {
     pub fleets: Vec<FleetMoved>,
     #[uniffi(default = [])]
     pub chats: Vec<ChatMoved>,
+    #[uniffi(default = [])]
+    pub files: Vec<FilesMoved>,
     /// The open profiles whose sign-in offers moved, each with every offer
     /// it holds now: an offer gone is missing from its list.
     #[uniffi(default = [])]
@@ -104,6 +108,7 @@ impl Stepped {
         self.profiles.is_none()
             && self.fleets.is_empty()
             && self.chats.is_empty()
+            && self.files.is_empty()
             && self.sign_in_offers.is_empty()
             && self.onboarding.is_empty()
             && self.asks.is_none()
@@ -160,6 +165,13 @@ pub struct ChatMoved {
     pub delta: ChatDelta,
 }
 
+/// A look through a device's files, by the number `AmuxFiles::id` answers.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FilesMoved {
+    pub files: u64,
+    pub delta: FilesDelta,
+}
+
 /// One completed asynchronous act, keyed by the ticket its start returned.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActAnswer {
@@ -198,6 +210,8 @@ pub enum ActResult {
     PageOutcome(PageOutcome),
     Messages(Vec<crate::MessageCard>),
     File(FilePage),
+    /// A file could not be read, or saved.
+    FileProblem(FilesProblem),
     ReviewOutcome(ReviewOutcome),
     ReviewPage(Option<ReviewPage>),
     BlobRef(BlobRef),

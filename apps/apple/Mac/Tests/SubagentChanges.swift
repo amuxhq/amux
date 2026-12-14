@@ -16,8 +16,9 @@ final class SubagentChanges: XCTestCase {
 
         place.agent = subagent
         XCTAssertFalse(place.showsTools, "the next chat's tools are shut")
-        place.show(.file)
-        XCTAssertEqual(place.tabs, [.file])
+        let files = Tool.files(UUID())
+        place.show(files)
+        XCTAssertEqual(place.tabs, [files])
 
         place.goBack(where: { _ in true })
         XCTAssertEqual(place.agent, parent)

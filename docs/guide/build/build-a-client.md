@@ -447,8 +447,8 @@ Three more are answered by the machine a call is addressed to
   input and messages.
 - `HostService`: what a machine's Claude and Codex offer before any agent
   runs, and pinning its folders.
-- `ReviewService`: the files an agent changed.
-- `FileService`: a file on the host, such as one an agent mentioned.
+- `ReviewService`: the files an agent changed, and a person's review of them.
+- `FileService`: the machine's folders and files, and the text in them.
 
 `InventoryService.SubscribeInventory` is the fleet. It sends every host the
 profile knows and every agent on them, then `caught_up`, and from then on

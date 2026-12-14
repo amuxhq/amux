@@ -1,0 +1,56 @@
+{
+  "hosts": [
+    {
+      "name": "studio",
+      "lan": true,
+      "bonjour": true,
+      "provider": "real"
+    },
+    {
+      "name": "laptop",
+      "lan": true,
+      "bonjour": true,
+      "provider": "real",
+      "repositories": [
+        "tides"
+      ],
+      "files": {
+        "tides/README.md": "# tides\n\nTide tables for small harbours: a Rust library that works out the water,\nand a TypeScript chart that draws it.\n\n```sh\ncargo run -- Whitby\n```\n\n| Part | Where |\n| --- | --- |\n| The tables | `src/lib.rs` |\n| The chart | `web/src/chart.ts` |\n",
+        "tides/Cargo.toml": "[package]\nname = \"tides\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        "tides/.gitignore": "/target\n/web/node_modules\n/web/dist\n",
+        "tides/src/lib.rs": "//! The tide tables: what the water does at a place, hour by hour.\n\nuse std::collections::BTreeMap;\n\n/// A place tides are forecast for.\n#[derive(Clone, Debug, PartialEq)]\npub struct Harbour {\n    pub name: String,\n    pub latitude: f64,\n    pub longitude: f64,\n    /// Metres the chart's zero sits below mean water.\n    pub datum: f64,\n}\n\n/// One part of a tide: the moon's or the sun's pull, at its own pace.\n#[derive(Clone, Copy, Debug, PartialEq)]\npub struct Constituent {\n    /// Degrees the part turns in an hour.\n    pub speed: f64,\n    /// Metres it lifts the water at most.\n    pub amplitude: f64,\n    /// Degrees it lags behind the sky.\n    pub phase: f64,\n}\n\n/// High or low water.\n#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub enum Turn {\n    High,\n    Low,\n}\n\n/// The water turning, and how high it stood.\n#[derive(Clone, Copy, Debug, PartialEq)]\npub struct Extreme {\n    pub minute: u32,\n    pub height: f64,\n    pub turn: Turn,\n}\n\npub struct Table {\n    harbours: BTreeMap<String, (Harbour, Vec<Constituent>)>,\n}\n\nimpl Table {\n    pub fn new() -> Table {\n        Table {\n            harbours: BTreeMap::new(),\n        }\n    }\n\n    pub fn add(&mut self, harbour: Harbour, parts: Vec<Constituent>) {\n        self.harbours.insert(harbour.name.clone(), (harbour, parts));\n    }\n\n    pub fn names(&self) -> impl Iterator<Item = &str> {\n        self.harbours.keys().map(String::as_str)\n    }\n\n    /// Metres of water over the chart's zero, `minute` minutes into the day.\n    pub fn height(&self, name: &str, minute: u32) -> Option<f64> {\n        let (harbour, parts) = self.harbours.get(name)?;\n        let hours = f64::from(minute) / 60.0;\n        let mut height = harbour.datum;\n        for part in parts {\n            let angle = (part.speed * hours - part.phase).to_radians();\n            height += part.amplitude * angle.cos();\n        }\n        Some(height)\n    }\n\n    /// Every turn of the water in the day, in order.\n    pub fn extremes(&self, name: &str) -> Option<Vec<Extreme>> {\n        let mut turns = Vec::new();\n        let mut before = self.height(name, 0)?;\n        let mut now = self.height(name, 1)?;\n        for minute in 2..1440 {\n            let after = self.height(name, minute)?;\n            if now > before && now >= after {\n                turns.push(Extreme {\n                    minute: minute - 1,\n                    height: now,\n                    turn: Turn::High,\n                });\n            } else if now < before && now <= after {\n                turns.push(Extreme {\n                    minute: minute - 1,\n                    height: now,\n                    turn: Turn::Low,\n                });\n            }\n            before = now;\n            now = after;\n        }\n        Some(turns)\n    }\n\n    /// The first stretch of the day with at least `depth` metres of water.\n    pub fn window(&self, name: &str, depth: f64) -> Option<(u32, u32)> {\n        let mut opened = None;\n        for minute in 0..1440 {\n            let enough = self.height(name, minute)? >= depth;\n            match (opened, enough) {\n                (None, true) => opened = Some(minute),\n                (Some(from), false) => return Some((from, minute)),\n                _ => {}\n            }\n        }\n        opened.map(|from| (from, 1440))\n    }\n}\n\n/// `minute` as a clock would show it.\npub fn clock(minute: u32) -> String {\n    format!(\"{:02}:{:02}\", minute / 60, minute % 60)\n}\n\n/// A day's turns as lines of text.\npub fn printed(turns: &[Extreme]) -> String {\n    let mut text = String::new();\n    for turn in turns {\n        let word = match turn.turn {\n            Turn::High => \"high\",\n            Turn::Low => \"low\",\n        };\n        text.push_str(&format!(\"{} {word} {:.1} m\\n\", clock(turn.minute), turn.height));\n    }\n    text\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    fn table() -> Table {\n        let mut table = Table::new();\n        table.add(\n            Harbour {\n                name: \"Whitby\".into(),\n                latitude: 54.49,\n                longitude: -0.61,\n                datum: 3.3,\n            },\n            vec![Constituent {\n                speed: 28.984,\n                amplitude: 1.7,\n                phase: 110.0,\n            }],\n        );\n        table\n    }\n\n    #[test]\n    fn the_water_turns_four_times_a_day() {\n        let turns = table().extremes(\"Whitby\").unwrap();\n        assert!((3..=4).contains(&turns.len()));\n    }\n\n    #[test]\n    fn a_clock_pads_its_minutes() {\n        assert_eq!(clock(65), \"01:05\");\n    }\n}\n",
+        "tides/src/main.rs": "use tides::{Constituent, Harbour, Table, printed};\n\nfn main() {\n    let mut table = Table::new();\n    table.add(\n        Harbour {\n            name: \"Whitby\".into(),\n            latitude: 54.49,\n            longitude: -0.61,\n            datum: 3.3,\n        },\n        vec![Constituent {\n            speed: 28.984,\n            amplitude: 1.7,\n            phase: 110.0,\n        }],\n    );\n    let name = std::env::args().nth(1).unwrap_or_else(|| \"Whitby\".into());\n    match table.extremes(&name) {\n        Some(turns) => print!(\"{}\", printed(&turns)),\n        None => eprintln!(\"no tides for {name}\"),\n    }\n}\n",
+        "tides/web/package.json": "{\n  \"name\": \"tides-web\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
+        "tides/web/src/chart.ts": "// Draws a day's tide as a line, with its turns named.\n\nexport interface Turn {\n  minute: number;\n  height: number;\n  turn: \"high\" | \"low\";\n}\n\nexport interface Size {\n  width: number;\n  height: number;\n  inset: number;\n}\n\nconst DAY = 1440;\n\nexport function clock(minute: number): string {\n  const hours = String(Math.floor(minute / 60)).padStart(2, \"0\");\n  const minutes = String(minute % 60).padStart(2, \"0\");\n  return `${hours}:${minutes}`;\n}\n\n/** Where `minute` falls across a chart of `size`. */\nexport function across(minute: number, size: Size): number {\n  const room = size.width - 2 * size.inset;\n  return size.inset + (minute / DAY) * room;\n}\n\n/** Where `metres` falls down a chart whose heights run from low to high. */\nexport function down(metres: number, low: number, high: number, size: Size): number {\n  const room = size.height - 2 * size.inset;\n  const share = high === low ? 0.5 : (metres - low) / (high - low);\n  return size.height - size.inset - share * room;\n}\n\nexport function path(heights: number[], size: Size): string {\n  const low = Math.min(...heights);\n  const high = Math.max(...heights);\n  const steps = heights.map((metres, index) => {\n    const minute = (index / (heights.length - 1)) * DAY;\n    const x = across(minute, size).toFixed(1);\n    const y = down(metres, low, high, size).toFixed(1);\n    return `${index === 0 ? \"M\" : \"L\"}${x} ${y}`;\n  });\n  return steps.join(\" \");\n}\n\nexport function labels(turns: Turn[], size: Size): string[] {\n  return turns.map((turn) => {\n    const x = across(turn.minute, size).toFixed(1);\n    const words = `${clock(turn.minute)} ${turn.turn} ${turn.height.toFixed(1)} m`;\n    return `<text x=\"${x}\" y=\"${size.inset}\" text-anchor=\"middle\">${words}</text>`;\n  });\n}\n\nexport function chart(heights: number[], turns: Turn[], size: Size): string {\n  return [\n    `<svg viewBox=\"0 0 ${size.width} ${size.height}\" role=\"img\">`,\n    `<path d=\"${path(heights, size)}\" fill=\"none\" stroke=\"currentColor\" />`,\n    ...labels(turns, size),\n    \"</svg>\",\n  ].join(\"\\n\");\n}\n",
+        "tides/web/src/index.ts": "import { chart } from \"./chart\";\n\nconst heights = [3.1, 4.4, 5.0, 4.2, 2.9, 1.8, 1.6, 2.5, 3.9, 4.9];\ndocument.body.innerHTML = chart(heights, [], { width: 640, height: 240, inset: 24 });\n"
+      }
+    }
+  ],
+  "links": [
+    {
+      "a": "studio",
+      "b": "laptop"
+    }
+  ],
+  "agents": [
+    {
+      "name": "safe-water",
+      "host": "laptop",
+      "kind": "claude",
+      "repository": "tides",
+      "permission": "acceptEdits",
+      "prompt": "Make these edits with your edit tools, and run nothing. In src/lib.rs, make Table::window return every stretch of the day with enough water as a Vec, not only the first, and make Table::height ignore constituents whose amplitude is zero. In web/src/chart.ts, let chart take an optional depth in metres and draw a dashed line at it. Add a new file docs/windows.md explaining windows in a short paragraph. Then say in two sentences what changed."
+    }
+  ],
+  "clients": {
+    "phone": {
+      "paired": [
+        "studio",
+        "laptop"
+      ]
+    },
+    "terminal": {
+      "host": "studio"
+    }
+  }
+}

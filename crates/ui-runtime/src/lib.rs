@@ -9,6 +9,7 @@
 
 mod drafts;
 mod dump;
+pub mod files;
 mod fleet;
 pub mod inputs;
 pub mod review;

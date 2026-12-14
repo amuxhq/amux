@@ -756,6 +756,7 @@ private fun FleetListContent(
                 ) { row ->
                     WorkingRow(
                         row = row,
+                        now = nowInstant,
                         onOpen = { onOpenRow(row) },
                         onOpenMenu = { onOpenRowMenu(row) },
                         onMenuAction = { action -> onRowMenuAction(row, action) },
@@ -837,20 +838,22 @@ private fun WorkingHeading(count: Int, modifier: Modifier = Modifier) {
 
 /**
  * An agent at work: its tile and its name, quieter than any agent that
- * stopped, the heading over it saying the rest.
+ * stopped. What it is doing is said, not drawn.
  */
 @Composable
 private fun WorkingRow(
     row: FleetRow,
+    now: Instant,
     onOpen: () -> Unit,
     onOpenMenu: () -> Unit,
     onMenuAction: (RowMenuAction) -> Unit,
 ) {
+    val words = remember(row, now) { FleetCardFace.of(row, now).words?.text }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(TestTags.homeRow(row.id.agent))
-            .opensAgent(row, spokenRow(row, words = null), onOpen, onOpenMenu, onMenuAction)
+            .opensAgent(row, spokenRow(row, words), onOpen, onOpenMenu, onMenuAction)
             .heightIn(min = 48.dp)
             .padding(horizontal = Space.margin),
         verticalAlignment = Alignment.CenterVertically,

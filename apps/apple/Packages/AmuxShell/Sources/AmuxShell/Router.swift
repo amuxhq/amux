@@ -54,7 +54,12 @@ public final class Router {
     /// Whether New Agent is up: a sheet over whichever tab asked for it, as
     /// a new message is in a chat app, rather than a page in a stack. Putting
     /// it away leaves everything beneath it where it was.
-    public var composing = false
+    public var composing = false {
+        didSet { if !composing { composingIn = nil } }
+    }
+
+    /// The folder New Agent was asked for from, which it opens on.
+    public private(set) var composingIn: FolderOnDevice?
 
     /// The pairing up, if one is: a sheet with an end, like New Agent.
     public var pairing: Pairing?
@@ -94,8 +99,11 @@ public final class Router {
     /// it. A sheet hides the chat beneath it, so a notification about that
     /// chat still has something to tell them.
     public var chatOnScreen: AgentKey? {
-        guard !composing, !showsPairing, case .conversation(let agent)? = top else { return nil }
-        return agent
+        guard !composing, !showsPairing else { return nil }
+        switch top {
+        case .conversation(let agent)?, .message(let agent)?: return agent
+        default: return nil
+        }
     }
 
     /// Goes to a tab, or — when it is the tab already on show — back to the
@@ -169,6 +177,19 @@ public final class Router {
         }
     }
 
+    /// Raises New Agent on a folder of a device's.
+    public func compose(in folder: FolderOnDevice) {
+        composingIn = folder
+        composing = true
+    }
+
+    /// Goes to a folder above the page on show: back to it when it is
+    /// beneath, and onto it otherwise, as from a file a chat named.
+    public func goUp(to route: Route) {
+        guard let beneath = path.lastIndex(of: route) else { return open(route) }
+        setPath(Array(path[...beneath]), for: tab)
+    }
+
     /// Puts New Agent away and opens the agent it started, straight over
     /// the list: going back from it leads to the list it joined.
     public func started(_ agent: AgentKey) {
@@ -188,6 +209,18 @@ public final class Router {
     public func close(_ route: Route) {
         guard path.last == route else { return }
         pop()
+    }
+
+    /// Leaves `agent`'s chat, settled or deleted there, and every page of the
+    /// agent's that the chat stands over: a message is written over the file
+    /// or the review it is about. Nothing when the chat is no longer on top.
+    public func leave(_ agent: AgentKey) {
+        switch path.last {
+        case .conversation(agent)?, .message(agent)?: break
+        default: return
+        }
+        let kept = path.lastIndex { $0.agent != agent }
+        setPath(Array(path[..<(kept.map { $0 + 1 } ?? 0)]), for: tab)
     }
 
     public func popToRoot() {
@@ -212,5 +245,18 @@ public final class Router {
         guard let invitation = PairingInvitation(link: url) else { return nil }
         pairing = .link(invitation)
         return invitation
+    }
+}
+
+/// A folder on one device, for an agent to be started in.
+public struct FolderOnDevice: Equatable, Sendable {
+    public let host: HostId
+    public let path: String
+    public let inRepository: Bool
+
+    public init(host: HostId, path: String, inRepository: Bool) {
+        self.host = host
+        self.path = path
+        self.inRepository = inRepository
     }
 }

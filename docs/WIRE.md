@@ -17,8 +17,9 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`draft_service.proto`](../proto/amux/v1/draft_service.proto) | `DraftService`: the composers' unsent drafts, kept on this machine |
 | [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, and files put in their directories |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
-| [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base |
-| [`file_service.proto`](../proto/amux/v1/file_service.proto) | `FileService`: a file on a host's disk, for a person to read |
+| [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base, and a person's review of them |
+| [`review.proto`](../proto/amux/v1/review.proto) | What an agent's row and a sent message say of its review |
+| [`file_service.proto`](../proto/amux/v1/file_service.proto) | `FileService`: a host's folders, a repository's files, the text in them and one file whole, for a person to look through |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |
 | [`session.proto`](../proto/amux/v1/session.proto) | What a conversation is streamed and driven with: `SessionEvent`, `Input` and `SendInputResponse`, the composer's `Draft` |
@@ -252,12 +253,32 @@ it and answers from its copy, so the caller's call is never passed on.
 | Call | Answers with | Meaning |
 | --- | --- | --- |
 | `GetChanges` | the files and the base | What changed in the agent's working tree against a base, and which base that was. Stores nothing ([changes](#changes)) |
+| `OpenReview` | the review | A person's review of the agent's changes, begun on the first look and on a new snapshot of the working tree when it moved and no drafts wait; read-only, the review as it stands ([reviews](REVIEWS.md)) |
+| `GetReviewFiles` | a stream of files | The bodies of files of one comparison the review handed out: hunks, the file's definitions, which of them changed, and more lines on request |
+| `EditReview` | the review | Puts, deletes and discards comments, marks files read, or starts the review over: all of the edits or none |
+
+An agent may ask `GetChanges` about its own direct children; the review's own
+calls are a person's alone.
 
 `service FileService` in [`file_service.proto`](../proto/amux/v1/file_service.proto):
 
 | Call | Answers with | Meaning |
 | --- | --- | --- |
-| `ReadFile` | the canonical path, the first 8 MiB and the whole size | A file on the host as it is now, by an absolute path or one from its home (`~/…`). A client joins a relative path an agent wrote to the agent's `folder` first. A person may read any file the host can, since they could start an agent there that does; an agent is refused, and so is everyone on a host that runs no agents, as a phone |
+| `ListFolder` | the folder's entries | One level down, at most 10,000, each with its kind, size, time, whether Git ignores it and whether it is itself a repository. In a repository, folders that hold nothing but one folder are joined ("main/kotlin/app") |
+| `ListRepositoryFiles` | every file's name | The files of the repository a path is in, tracked or not, without what Git ignores: at most 100,000 names and 12 MiB of them. A client keeps them and matches names itself, as they are typed |
+| `SearchText` | a stream of matches | The lines holding some text in those files, sent as they are found: at most 1,000, and 100 of one file, each cut to 256 bytes around the match. Found as typed, not as a pattern, with `git grep`, so a host needs nothing installed |
+| `ReadFile` | a stream: the head, then the bytes | A file on the host as it is now, whole, in pieces of at most 256 KiB. The head has its canonical path, size, time and repository. A client that has enough ends the call, and the host stops reading |
+
+Nothing is watched: an answer is the disk as it was when asked. Every path is
+absolute on the answering host or from its home (`~/…`); a client joins a
+relative path an agent wrote to the agent's `folder` first. A person may read
+anything the host's account can, since they could start an agent there that
+does; an agent is refused, and so is everyone on a host that runs no agents,
+as a phone. A path the account may not read is `PERMISSION_DENIED`, with the
+reason `SYSTEM_PERMISSION` when macOS is keeping Desktop, Documents, Downloads
+or another disk from amux until its person allows it on that machine: the disk
+is waited for at most 5 s, since macOS holds the read open for as long as its
+question is on a screen nobody may be at.
 
 ### The peer service
 
@@ -1069,7 +1090,10 @@ commits. Each `ChangedFile` has its path, `old_path` for a rename, its status
 a binary file), whether it is binary, the `language` its code is highlighted
 as, by the lowercase name a code fence uses ("rust", "tsx"; empty when none
 is known), and `flags`: generated, a lock file, vendored, or large, which is
-over 1 MiB on either side of the comparison. It runs from the repository's
+over 1 MiB on either side of the comparison. A file named in `lines_of` also
+has its changed stretches (`ChangedLines`: where each starts in the working
+tree, how many lines, and how many it replaced), which a client marks beside
+the file when it shows it whole. It runs from the repository's
 top folder, so an agent working in a subfolder still sees every change. A
 person may ask about any agent, and an agent about its own direct children.
 Every client's overview of an agent's changes is this answer.
@@ -1549,28 +1573,24 @@ none of the promises above:
 - **An experiment may add a service**, a host service in `amux.experimental`
   with the experiment's version in its name, answered only where the
   experiment is on ([experimental services](#experimental-services)):
-  `Reviews1`, the reviews experiment's ([reviews](REVIEWS.md)),
   `Tunnels1`, the tunnels experiment's ([tunnels](TUNNELS.md)), and
   `Terminals1`, the terminals experiment's ([terminals](TERMINALS.md)).
 - **Each entry has a typed key** beside the generated types in the wire
-  crate (`wire::experimental::WORKSPACE`, `SUSPENSION`, `REVIEW_ROW`,
-  `SENT_REVIEW`, `TUNNELS`, `TERMINAL_CAPTURE`), whose `get`, `put` and `clear` are the one way code
+  crate (`wire::experimental::WORKSPACE`, `SUSPENSION`, `TUNNELS`,
+  `TERMINAL_CAPTURE`), whose `get`, `put` and `clear` are the one way code
   reads and writes it; an entry that does not decode reads as none. Shared types never grow experiment fields: a
   consumer decodes the entry into a view of its own.
 - **What a row says to everyone rides on the row; a host's working state
   stays home.** A host writes entries only on its own rows, specs and
   inventory entry, and
   only for the versions it runs, and clears its own rows of every other
-  version's when it opens its store. An attachment's entry is the one a
-  client writes: a sent review is a text attachment the client builds with
-  `Attachment.experimental["reviews/1"]` (a `SentReview`: the review, the
-  round the client expects to close, the snapshot and the comments it
-  sends), because only the sender knows which comments it chose to send. It
-  travels in the prompt or message like any attachment and is journaled
-  with it; the agent's host reads it when it accepts the send, to mark
-  exactly those comments sent, and never rewrites it. A journal is
-  promised and the entry is not, so a sent review whose entry a build
-  cannot read is still the text the agent read. A replica's map is its
+  version's when it opens its store. An attachment's entry is the one that
+  travels in a message: a command captured from a terminal is a text
+  attachment with `Attachment.experimental["terminals/1"]`, which a chat
+  draws its card from. It is journaled with the message like any attachment
+  and never rewritten. A journal is promised and the entry is not, so an
+  attachment whose entry a build cannot read is still the text the agent
+  read. A replica's map is its
   origin's, stored and passed on whole and undecoded whatever the host in between
   runs, entries of versions it has never heard of included, and replaced
   whole by the origin's next row. So a client reads an entry whatever its
@@ -1694,18 +1714,18 @@ to avoid.
 An experiment whose clients need calls of their own, not only data on a
 row, adds a service. Nothing between a client and the answering host knows
 it exists, so it needs no code anywhere but its own handler, its client and
-its messages. `Reviews1` is the model:
+its messages. `Terminals1` is the model:
 
 - **Declared** in a file of its own under
   [`crates/wire/proto/amux/experimental/`](../crates/wire/proto/amux/experimental/),
   listed in `INTERNAL_PROTO_FILES` in `crates/xtask/src/main.rs` and
   generated with `just protobuf`. It is a host service: every request names
   the agent it acts on by id, and none names a host. Its name ends in its
-  experiment's version (`Reviews1` for `reviews/1`), so a shape a build at
+  experiment's version (`Terminals1` for `terminals/1`), so a shape a build at
   the same version could misread is a new version and a new name, and a
   mismatch anywhere answers `UNIMPLEMENTED` rather than being misread. Its
-  messages and enums carry the experiment's name (`ReviewSummary`,
-  `ReviewView`), since every experiment shares the package. The wire crate
+  messages and enums carry the experiment's name (`TerminalSummary`,
+  `TerminalSize`), since every experiment shares the package. The wire crate
   gives it sized client and server constructors (`sized_service!` in
   `wire::experimental`), so its messages may be as large as the channel
   carries.
@@ -1722,18 +1742,18 @@ its messages. `Reviews1` is the model:
   lacks. The phone's embedded runtime starts with no experiment on, so it
   never answers one. The handler reads the caller with `Caller::of`, as
   every host service does, and applies the service's own rules against the
-  host's own rows: `Reviews1` refuses an agent `PERMISSION_DENIED` and
+  host's own rows: `Terminals1` refuses an agent `PERMISSION_DENIED` and
   answers only for the host's own agents (`own_row`; a copy of another
   host's is `NOT_FOUND`, naming that host).
 - **Routed** as any host service is: addressed by the authority of the host
   that owns the agent, carried there unread by any node in between, the
   caller header written by the carrier ([the address](#the-address)). The
   carrier reads no service names, so the phone, whose node runs no
-  experiment, reaches a desk's `Reviews1`. `Workspaces1`, the workspaces
+  experiment, reaches a desk's `Terminals1`. `Workspaces1`, the workspaces
   experiment's delete preview, follows the same model.
 - **Called** through the client library, only through `Client::host` or
-  `Client::agent`, so no call goes unaddressed: `Agent::reviews()` gives
-  `AgentReviews` ([`crates/client/src/reviews.rs`](../crates/client/src/reviews.rs)).
+  `Client::agent`, so no call goes unaddressed: `Agent::terminals()` gives
+  `AgentTerminals` ([`crates/client/src/terminals.rs`](../crates/client/src/terminals.rs)).
   A client reads `UNIMPLEMENTED` as "not offered on that host" and says so;
   it never decides from its own node's settings. For `Workspaces1` that
   answer means the host removes no workspace, so a delete warns of nothing
@@ -1743,8 +1763,7 @@ its messages. `Reviews1` is the model:
   experiment. What the service keeps follows the experiment's rules: its
   tables are dropped and its entries cleared from the host's own rows when
   the host opens the profile with the experiment off, and files it keeps
-  under a name of its own in an agent's directory it removes itself then,
-  as `reviews::cleanup` removes each agent's snapshot store
+  under a name of its own in an agent's directory it removes itself then
   ([experiment tables](JOURNAL_AND_STORE.md#experiment-tables)). Any of it
   may be lost at an upgrade.
 

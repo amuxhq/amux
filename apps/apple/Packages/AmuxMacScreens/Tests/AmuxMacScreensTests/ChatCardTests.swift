@@ -291,24 +291,8 @@ final class FolderAppsTests: XCTestCase {
     }
 }
 
-/// The review's files as its list shows them.
-final class ReviewFilesTests: XCTestCase {
-    private func head(_ path: String) -> ReviewRow {
-        ReviewRow(
-            key: "f/\(path)",
-            of: .file(ReviewFileHead(
-                path: path, oldPath: nil, status: .modified, added: 1, removed: 0, binary: false, language: "",
-                flags: [], folded: false, changedSinceLast: false, inChange: true, comments: 0, outline: [])))
-    }
-
-    func testFilesAreUnderTheirFoldersInThePagesOrder() {
-        let files = ReviewFiles(["Cargo.lock", "src/link.rs", "src/session.rs", "tests/link.rs"].map(head))
-        XCTAssertEqual(files.folders.map(\.path), ["", "src", "tests"])
-        XCTAssertEqual(files.folders.map { $0.files.map(\.name) }, [["Cargo.lock"], ["link.rs", "session.rs"], ["link.rs"]])
-        XCTAssertEqual(files.count, 4)
-        XCTAssertEqual(Set(files.folders.map(\.id)).count, 3)
-    }
-
+/// What the review's list lights while its page is read.
+final class FollowedFileTests: XCTestCase {
     @MainActor
     func testTheRowPickedStaysLitUntilThePersonScrolls() async throws {
         let following = FollowedFile()

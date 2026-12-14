@@ -30,7 +30,10 @@ extension AmuxIcon {
         defer { context.restoreGState() }
         context.scaleBy(x: drawn / Self.side, y: drawn / Self.side)
         // Erasing clears only what this icon drew, never what is under it.
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        // The layer is the icon's size: with none given it is the whole
+        // page's, blended over it once for every icon.
+        context.beginTransparencyLayer(
+            in: CGRect(x: -1, y: -1, width: Self.side + 2, height: Self.side + 2), auxiliaryInfo: nil)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.setFillColor(ink)

@@ -4,13 +4,13 @@
 
 use wire::agent_service_client::AgentServiceClient;
 use wire::experimental::workspaces1_client::Workspaces1Client;
-use wire::file_service_client::FileServiceClient;
 use wire::host_service_client::HostServiceClient;
 use wire::review_service_client::ReviewServiceClient;
 use wire::{
     BlobRef, Filing, Input, MessageBody, PromptSubmission, SendInputResponse, get_changes_request,
 };
 
+use crate::files::HostFiles;
 use crate::{Addressed, Conn, RpcError, held, stub};
 
 /// One host's services: what it offers before any agent exists, and making
@@ -35,6 +35,11 @@ impl Host {
         HostAgents {
             to: self.to.clone(),
         }
+    }
+
+    /// This host's files.
+    pub fn files(&self) -> HostFiles {
+        HostFiles::new(self.to.clone())
     }
 
     /// What the provider `provider` names by its id ("claude", "codex",
@@ -146,7 +151,12 @@ impl Agent {
         self.agent_id.clone()
     }
 
-    /// The agent's review, under the reviews experiment.
+    /// The files on the agent's host.
+    pub fn files(&self) -> HostFiles {
+        HostFiles::new(self.to.clone())
+    }
+
+    /// The agent's review.
     pub fn reviews(&self) -> crate::reviews::AgentReviews {
         crate::reviews::AgentReviews::new(self.to.clone(), self.id_owned())
     }
@@ -286,26 +296,19 @@ impl Agent {
     }
 
     /// The changed files against `base` (absent, the default rule), and
-    /// which base that was.
+    /// which base that was, with which lines changed of the files
+    /// `lines_of`.
     pub async fn changes(
         &self,
         base: Option<get_changes_request::Base>,
+        lines_of: Vec<String>,
     ) -> Result<wire::GetChangesResponse, RpcError> {
         let request = wire::GetChangesRequest {
             agent_id: self.id_owned(),
             base,
+            lines_of,
         };
         let mut reviews = stub!(ReviewServiceClient<Conn>, self.to.conn()?);
         Ok(reviews.get_changes(request).await?.into_inner())
-    }
-
-    /// The file at `path` on the agent's host as it is now, absolute or from
-    /// the host's home (`~/…`): its first bytes, and how long it is whole.
-    pub async fn read_file(&self, path: &str) -> Result<wire::ReadFileResponse, RpcError> {
-        let mut files = stub!(FileServiceClient<Conn>, self.to.conn()?);
-        let request = wire::ReadFileRequest {
-            path: path.to_owned(),
-        };
-        Ok(files.read_file(request).await?.into_inner())
     }
 }

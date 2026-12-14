@@ -588,13 +588,12 @@ mod sent_review {
     use attachments::sent_review::{NAME, attachment, entry, text};
     use attachments::{PLACEHOLDER, Positioned, format, parse};
     use wire::attachment::Of;
-    use wire::experimental::review_placement::At;
-    use wire::experimental::{
-        ReviewAnchor, ReviewComparedLines, ReviewDefinition, ReviewDefinitionKind, ReviewLine,
-        ReviewLineKind, ReviewLineRange, ReviewPlacement, ReviewRound, ReviewSentComment,
-        ReviewSummary, ReviewerComment, SentReview,
+    use wire::review_placement::At;
+    use wire::{
+        Empty, InlineText, ReviewAnchor, ReviewComment, ReviewComparedLines, ReviewDefinition,
+        ReviewDefinitionKind, ReviewLine, ReviewLineKind, ReviewLineRange, ReviewPlacement,
+        ReviewRound, ReviewSummary, SentReview, SentReviewComment,
     };
-    use wire::{Empty, InlineText};
 
     const SNAPSHOT: &str = "4f2a9c1e0b7d3a5f6e8c9b0a1d2e3f4a5b6c7d8e";
     const BASE: &str = "9e465b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a";
@@ -641,10 +640,10 @@ mod sent_review {
     /// A comment on two lines of code holding `<`, `>` and `&`, one on a
     /// removed line placed as the host places it, one on a whole file, and
     /// one sent before on a file renamed since.
-    fn comments() -> Vec<ReviewerComment> {
+    fn comments() -> Vec<ReviewComment> {
         use ReviewLineKind::{Added, Context, Removed};
         vec![
-            ReviewerComment {
+            ReviewComment {
                 id: b"c1".to_vec(),
                 anchor: Some(ReviewAnchor {
                     commit: SNAPSHOT.into(),
@@ -673,7 +672,7 @@ mod sent_review {
                 revision: 1,
                 sent_revision: None,
             },
-            ReviewerComment {
+            ReviewComment {
                 id: b"c2".to_vec(),
                 anchor: Some(ReviewAnchor {
                     commit: BASE.into(),
@@ -697,7 +696,7 @@ mod sent_review {
                 revision: 3,
                 sent_revision: None,
             },
-            ReviewerComment {
+            ReviewComment {
                 id: b"c3".to_vec(),
                 anchor: Some(ReviewAnchor {
                     commit: SNAPSHOT.into(),
@@ -712,7 +711,7 @@ mod sent_review {
                 revision: 1,
                 sent_revision: None,
             },
-            ReviewerComment {
+            ReviewComment {
                 id: b"c4".to_vec(),
                 anchor: Some(ReviewAnchor {
                     commit: EARLIER.into(),
@@ -877,12 +876,12 @@ mod sent_review {
                 snapshot: SNAPSHOT.into(),
                 base_commit: BASE.into(),
                 comments: vec![
-                    ReviewSentComment {
+                    SentReviewComment {
                         id: b"c1".to_vec(),
                         revision: 1,
                         anchor: comments()[0].anchor.clone(),
                     },
-                    ReviewSentComment {
+                    SentReviewComment {
                         id: b"c2".to_vec(),
                         revision: 3,
                         anchor: comments()[1].anchor.clone(),
@@ -919,7 +918,7 @@ mod sent_review {
         assert_eq!(parsed.reported, Vec::new());
         // The element carries the text; the entry travels on the attachment.
         let mut expected = p;
-        expected.attachments[0].experimental.clear();
+        expected.attachments[0].review = None;
         assert_eq!(parsed.positioned, expected);
     }
 }

@@ -4,7 +4,7 @@ use super::*;
 
 mod agent_review {
     use ui_view::{ReviewCommentAt, ReviewRowOf, ReviewView};
-    use wire::experimental::{REVIEW_ROW, ReviewRowEntry, review_edit};
+    use wire::{AgentReview, review_edit};
 
     use super::*;
     use crate::chat::review::{Page, ReviewAction};
@@ -43,15 +43,27 @@ mod agent_review {
     }
 
     fn screen(page: &mut Page) -> String {
+        screen_of(page, H)
+    }
+
+    fn screen_of(page: &mut Page, height: u16) -> String {
         let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(W, H)).unwrap();
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(W, height)).unwrap();
         terminal
-            .draw(|frame| page.draw(frame, frame.area(), None, theme()))
+            .draw(|frame| {
+                let place = crate::chat::tool::Place {
+                    area: frame.area(),
+                    full: true,
+                    sizes: true,
+                    keys: true,
+                };
+                page.draw(frame, place, theme())
+            })
             .unwrap();
         text(terminal.backend().buffer())
     }
 
-    fn put(action: &ReviewAction) -> &wire::experimental::ReviewPutComment {
+    fn put(action: &ReviewAction) -> &wire::ReviewPutComment {
         let ReviewAction::Edit { edits, .. } = action else {
             panic!("not an edit: {action:?}");
         };
@@ -87,7 +99,11 @@ mod agent_review {
         assert_eq!(put.id.len(), 16, "a fresh id for a new comment");
         // While the host has it the words wait; once it does they close.
         assert!(screen(&mut page).contains("saving…"));
-        page.edited(Ok(()));
+        // Another edit's answer, a file marked read, is not its own.
+        page.edited(&[], Ok(()));
+        assert!(screen(&mut page).contains("saving…"));
+        let id = put.id.clone();
+        page.edited(&[id], Ok(()));
         assert!(!screen(&mut page).contains("log after the open"));
     }
 
@@ -98,8 +114,9 @@ mod agent_review {
         down_to(&mut page, "l/src/store.rs/0/42");
         press(&mut page, KeyCode::Char('c'));
         type_words(&mut page, "why log here");
-        press(&mut page, KeyCode::Enter);
-        page.edited(Err("the agent's device can't be reached".into()));
+        let action = press(&mut page, KeyCode::Enter);
+        let id = put(&action).id.clone();
+        page.edited(&[id], Err("the agent's device can't be reached".into()));
         let shown = screen(&mut page);
         assert!(shown.contains("why log here"), "{shown}");
         assert!(shown.contains("not saved: the agent's device"), "{shown}");
@@ -115,13 +132,14 @@ mod agent_review {
     #[test]
     fn whole_files_drafts_and_sent_comments() {
         let mut page = crate::vocabulary::review_drafts_stale();
-        page.show_file("src/store.rs");
+        page.show_file("src/store.rs", None);
         press(&mut page, KeyCode::Char('c'));
         type_words(&mut page, "split this file");
         let action = press(&mut page, KeyCode::Enter);
         let lines = put(&action).anchor.as_ref().unwrap().lines.unwrap();
         assert_eq!((lines.start, lines.end), (0, 0));
-        page.edited(Ok(()));
+        let id = put(&action).id.clone();
+        page.edited(&[id], Ok(()));
 
         down_to(&mut page, "c/64726166742d6f70656e");
         press(&mut page, KeyCode::Enter);
@@ -132,7 +150,7 @@ mod agent_review {
         let action = press(&mut page, KeyCode::Enter);
         assert_eq!(put(&action).id, b"draft-open");
         assert!(put(&action).text.ends_with("it creates the file."));
-        page.edited(Ok(()));
+        page.edited(&[b"draft-open".to_vec()], Ok(()));
 
         press(&mut page, KeyCode::Enter);
         for _ in 0..200 {
@@ -161,29 +179,31 @@ mod agent_review {
         );
     }
 
-    /// The next look opens on since your last review; Tab switches to all
+    /// The next look opens on since your last review; `s` switches to all
     /// changes, which lists every file, and back.
     #[test]
-    fn tab_switches_between_the_views() {
+    fn s_switches_between_the_views() {
         let mut page = crate::vocabulary::review_since_last();
         assert_eq!(page.view(), ReviewView::SinceLast);
         let shown = screen(&mut page);
-        assert!(
-            shown.contains("All changes 3   Since your last review 1"),
-            "{shown}"
-        );
+        assert!(shown.contains("Since main  Since last review"), "{shown}");
+        assert!(shown.contains("0 of 1 read"), "{shown}");
         assert!(!rows(&page).contains(&"f/src/flags.rs"));
-        press(&mut page, KeyCode::Tab);
+        press(&mut page, KeyCode::Char('s'));
         assert_eq!(page.view(), ReviewView::All);
         assert!(rows(&page).contains(&"f/src/flags.rs"));
-        assert!(screen(&mut page).contains("review · since main"));
-        press(&mut page, KeyCode::Tab);
+        press(&mut page, KeyCode::Char('s'));
         assert_eq!(page.view(), ReviewView::SinceLast);
+
+        // A file come to from Files that has not changed since is among all
+        // the changes.
+        page.show_file("src/flags.rs", None);
+        assert_eq!(page.view(), ReviewView::All);
 
         // A first look has one view to show.
         let mut first = crate::vocabulary::review_drafts_stale();
         assert!(matches!(
-            press(&mut first, KeyCode::Tab),
+            press(&mut first, KeyCode::Char('s')),
             ReviewAction::Notice(_)
         ));
     }
@@ -198,7 +218,7 @@ mod agent_review {
             })
         };
         assert!(folded(&page, "Cargo.lock"));
-        page.show_file("Cargo.lock");
+        page.show_file("Cargo.lock", None);
         press(&mut page, KeyCode::Enter);
         assert!(!folded(&page, "Cargo.lock"));
         assert!(
@@ -206,7 +226,7 @@ mod agent_review {
             "an opened file is fetched"
         );
 
-        page.show_file("src/store.rs");
+        page.show_file("src/store.rs", None);
         press(&mut page, KeyCode::Enter);
         assert!(folded(&page, "src/store.rs"));
         assert_eq!(
@@ -223,43 +243,155 @@ mod agent_review {
         assert!(!folded(&page, "src/store.rs"));
     }
 
-    /// Enter on a gap asks for the lines up to the definition below it; the
-    /// gap says it is loading, and the answer draws the lines.
+    fn context(action: ReviewAction) -> Vec<(u32, u32)> {
+        match action {
+            ReviewAction::Context(asks) => asks.iter().map(|ask| (ask.start, ask.end)).collect(),
+            other => panic!("asked for no lines: {other:?}"),
+        }
+    }
+
+    /// Enter on hidden lines shows twenty beside the change, or all where
+    /// that leaves few. The break says it is loading, and the
+    /// answer draws the lines with the one under the break where it was.
     #[test]
-    fn more_context_loads_into_the_gap() {
+    fn hidden_lines_open_where_they_are() {
         let mut page = crate::vocabulary::review_drafts_stale();
-        down_to(&mut page, "g/src/store.rs/0");
-        let ReviewAction::Context(ask) = press(&mut page, KeyCode::Enter) else {
-            panic!("a gap asks for more lines");
+        page.show_file("src/store.rs", Some(69));
+        press(&mut page, KeyCode::Char('k'));
+        assert_eq!(row_key(&page), "b/src/store.rs/45");
+        let before = screen(&mut page);
+        let line_of = |shown: &str, words: &str| {
+            let at = shown.lines().position(|line| line.contains(words));
+            at.unwrap_or_else(|| panic!("no {words:?} in\n{shown}"))
         };
-        assert_eq!((ask.start, ask.end), (38, 38));
-        assert_eq!(ask.definition.as_deref(), Some("fn open"));
-        assert_eq!(page.asks(), std::slice::from_ref(&ask));
-        assert!(screen(&mut page).contains("loading…"));
+        assert!(before.contains("24 lines"), "{before}");
+        let under = line_of(&before, "Ends the store's use");
+        let asked = context(press(&mut page, KeyCode::Enter));
+        assert_eq!(asked, [(45, 68)], "twenty would leave four");
+        assert!(screen(&mut page).contains("loading"), "it says so");
 
-        let answer = wire::experimental::ReviewLine {
-            kind: wire::experimental::ReviewLineKind::Context as i32,
-            old_line: 38,
-            new_line: 38,
-            text: "    /// Opens the store under `path`.".into(),
-            runs: Vec::new(),
-        };
-        let mut fetched = page.fetched().clone();
-        fetched.context = vec![(ask, vec![answer])];
-        page.update(fetched);
-        let shown = screen(&mut page);
-        assert!(
-            shown.contains("38       /// Opens the store under `path`."),
-            "{shown}"
+        let ask = page.asks()[0].clone();
+        let answer = (asked[0].0..=asked[0].1)
+            .map(|line| wire::ReviewLine {
+                kind: wire::ReviewLineKind::Context as i32,
+                old_line: line - 1,
+                new_line: line,
+                text: format!("    // line {line}"),
+                runs: Vec::new(),
+            })
+            .collect();
+        page.update(crate::vocabulary::first_look_with(vec![(ask, answer)]));
+        let after = screen(&mut page);
+        assert!(after.contains("68       // line 68"), "{after}");
+        assert_eq!(line_of(&after, "Ends the store's use"), under, "{after}");
+        // `-` goes back to only the changes.
+        press(&mut page, KeyCode::Char('-'));
+        assert!(!screen(&mut page).contains("// line 68"));
+
+        // Above the first change there is more to hide, so it reads on by
+        // twenty.
+        page.show_file("src/store.rs", Some(38));
+        press(&mut page, KeyCode::Char('k'));
+        assert!(screen(&mut page).contains("37 lines"));
+        assert_eq!(context(press(&mut page, KeyCode::Enter)), [(18, 37)]);
+    }
+
+    /// `x` marks the file read, which folds it, and goes to the next unread
+    /// one; on a file read it takes the mark away.
+    #[test]
+    fn x_marks_read_and_goes_on() {
+        let mut page = crate::vocabulary::review_drafts_stale();
+        page.show_file("Cargo.lock", None);
+        assert_eq!(
+            press(&mut page, KeyCode::Char('x')),
+            ReviewAction::Mark {
+                path: "Cargo.lock".into(),
+                read: true
+            }
         );
-        assert!(shown.contains("37 lines"), "{shown}");
+        assert_eq!(row_key(&page), "f/src/flags.rs");
 
-        // `e` on the gap after the first hunk reads downward.
-        down_to(&mut page, "g/src/store.rs/44");
-        let ReviewAction::Context(down) = press(&mut page, KeyCode::Char('e')) else {
-            panic!("e asks downward");
+        let mut page = crate::vocabulary::review_first_look();
+        press(&mut page, KeyCode::Esc);
+        let shown = screen(&mut page);
+        assert!(shown.contains("1 of 3 read"), "{shown}");
+        assert!(
+            !rows(&page)
+                .iter()
+                .any(|key| key.starts_with("l/src/flags.rs"))
+        );
+        page.show_file("src/flags.rs", None);
+        assert_eq!(
+            press(&mut page, KeyCode::Char('x')),
+            ReviewAction::Mark {
+                path: "src/flags.rs".into(),
+                read: false
+            }
+        );
+    }
+
+    /// The map lists the files by folder, each opening to what the change
+    /// touches in it, and Enter goes to the code there.
+    #[test]
+    fn the_map_leads_to_a_function() {
+        let mut page = crate::vocabulary::review_drafts_stale();
+        press(&mut page, KeyCode::Char('h'));
+        let shown = screen(&mut page);
+        let find = |words: &str| {
+            (shown.lines().find(|line| line.contains(words)))
+                .unwrap_or_else(|| panic!("no {words:?} in\n{shown}"))
         };
-        assert_eq!(down.start, 45);
+        assert!(find("fn close").contains("+1"), "{shown}");
+        press(&mut page, KeyCode::Char('j'));
+        press(&mut page, KeyCode::Char('j'));
+        press(&mut page, KeyCode::Enter);
+        assert_eq!(row_key(&page), "l/src/store.rs/0/71", "fn close's change");
+        // The keys are the code's again.
+        press(&mut page, KeyCode::Char('k'));
+        assert_eq!(row_key(&page), "l/src/store.rs/69/70");
+    }
+
+    /// `/` searches the change: its files, its definitions and its lines.
+    #[test]
+    fn a_search_goes_to_what_it_finds() {
+        let mut page = crate::vocabulary::review_search();
+        let shown = screen(&mut page);
+        assert!(shown.contains("struct Flags"), "{shown}");
+        assert!(shown.contains("open_with_flags"), "{shown}");
+        for _ in 0..3 {
+            press(&mut page, KeyCode::Down);
+        }
+        press(&mut page, KeyCode::Enter);
+        assert_eq!(row_key(&page), "l/src/store.rs/0/41");
+
+        press(&mut page, KeyCode::Char('/'));
+        type_words(&mut page, "nothing here");
+        assert!(screen(&mut page).contains("Nothing matches."));
+        press(&mut page, KeyCode::Esc);
+        assert!(screen(&mut page).contains("Changes"));
+    }
+
+    /// The file being read keeps its head at the top, which names the
+    /// function its first line on screen is in; `o` opens the whole file at
+    /// the line the keys are on.
+    #[test]
+    fn the_head_stays_and_names_the_function() {
+        let mut page = crate::vocabulary::review_drafts_stale();
+        page.show_file("src/store.rs", Some(71));
+        let shown = screen_of(&mut page, 14);
+        let head = shown
+            .lines()
+            .find(|line| line.contains("src/store.rs"))
+            .unwrap_or_else(|| panic!("no head:\n{shown}"));
+        assert!(head.contains("impl Store › fn"), "{shown}");
+        down_to(&mut page, "l/src/store.rs/0/71");
+        assert_eq!(
+            press(&mut page, KeyCode::Char('o')),
+            ReviewAction::WholeFile {
+                path: "src/store.rs".into(),
+                line: Some(71)
+            }
+        );
     }
 
     /// Discarding drafts and starting over each ask first; going ahead is
@@ -275,7 +407,7 @@ mod agent_review {
         assert_eq!(
             press(&mut page, KeyCode::Enter),
             ReviewAction::Edit {
-                edits: vec![wire::experimental::ReviewEdit {
+                edits: vec![wire::ReviewEdit {
                     of: Some(review_edit::Of::DiscardDrafts(wire::Empty {})),
                 }],
                 reopen: false,
@@ -291,7 +423,7 @@ mod agent_review {
         assert_eq!(
             press(&mut page, KeyCode::Enter),
             ReviewAction::Edit {
-                edits: vec![wire::experimental::ReviewEdit {
+                edits: vec![wire::ReviewEdit {
                     of: Some(review_edit::Of::StartOver(wire::Empty {})),
                 }],
                 reopen: true,
@@ -344,15 +476,12 @@ mod agent_review {
         assert_eq!(view.key(&state, key(KeyCode::Enter), theme()), vec![]);
 
         let mut agent = state.agent().clone();
-        REVIEW_ROW.put(
-            &mut agent.experimental,
-            &ReviewRowEntry {
-                drafts: 3,
-                counter: 4,
-                moved: false,
-                review_id: b"review".to_vec(),
-            },
-        );
+        agent.review = Some(AgentReview {
+            drafts: 3,
+            counter: 4,
+            moved: false,
+            review_id: b"review".to_vec(),
+        });
         state.update(Msg::Entry(agent.clone()));
         let (shown, _) = review_screen(&mut view, &state);
         assert!(shown.contains("[review · 3 comments ✕]"), "{shown}");
@@ -370,15 +499,12 @@ mod agent_review {
         let (shown, _) = review_screen(&mut view, &state);
         assert!(!shown.contains("[review"), "{shown}");
         assert_eq!(view.key(&state, key(KeyCode::Enter), theme()), vec![]);
-        REVIEW_ROW.put(
-            &mut agent.experimental,
-            &ReviewRowEntry {
-                drafts: 3,
-                counter: 5,
-                moved: true,
-                review_id: b"review".to_vec(),
-            },
-        );
+        agent.review = Some(AgentReview {
+            drafts: 3,
+            counter: 5,
+            moved: true,
+            review_id: b"review".to_vec(),
+        });
         state.update(Msg::Entry(agent.clone()));
 
         // The ✕ asks first.
@@ -407,7 +533,7 @@ mod agent_review {
         assert_eq!(
             view.key(&state, key(KeyCode::Enter), theme()),
             vec![ChatEffect::ReviewEdit {
-                edits: vec![wire::experimental::ReviewEdit {
+                edits: vec![wire::ReviewEdit {
                     of: Some(review_edit::Of::DiscardDrafts(wire::Empty {})),
                 }],
                 reopen: false,
@@ -415,15 +541,12 @@ mod agent_review {
         );
 
         // The row's drafts gone, the chip goes with them.
-        REVIEW_ROW.put(
-            &mut agent.experimental,
-            &ReviewRowEntry {
-                drafts: 0,
-                counter: 6,
-                moved: false,
-                review_id: b"review".to_vec(),
-            },
-        );
+        agent.review = Some(AgentReview {
+            drafts: 0,
+            counter: 6,
+            moved: false,
+            review_id: b"review".to_vec(),
+        });
         state.update(Msg::Entry(agent));
         let (shown, _) = review_screen(&mut view, &state);
         assert!(!shown.contains("[review"), "{shown}");
@@ -435,20 +558,18 @@ mod agent_review {
     fn the_page_takes_the_chats_keys_until_it_closes() {
         let state = chat(replies(1, 3));
         let mut view = ChatView::new(b"agent".to_vec(), 0);
-        let page = view.open_review_page(Some("src/store.rs"));
-        page.update(crate::vocabulary::review_drafts_stale().fetched().clone());
-        page.show_file("src/store.rs");
+        open_review(&mut view);
         assert_eq!(
             view.key(&state, key(KeyCode::Char('r')), theme()),
             vec![ChatEffect::ReviewOpen { refresh: true }]
         );
         let (shown, _) = review_screen(&mut view, &state);
-        assert!(shown.contains("review · since main"), "{shown}");
+        assert!(shown.contains("Review  Since main"), "{shown}");
         assert!(!view.opens_help(&state, key(KeyCode::Char('?'))));
         view.key(&state, key(KeyCode::Char('q')), theme());
-        assert!(!view.review_page_open);
+        assert_eq!(view.tool(), None);
         let (shown, _) = review_screen(&mut view, &state);
-        assert!(!shown.contains("review · since main"), "{shown}");
+        assert!(!shown.contains("Review  Since main"), "{shown}");
     }
 }
 
@@ -491,20 +612,19 @@ pub(super) fn review_screen(
 /// The chat's review page open at `src/store.rs`, over the files of a
 /// review whose drafts were written before the agent last changed code.
 pub(super) fn open_review(view: &mut ChatView) {
-    let page = view.open_review_page(Some("src/store.rs"));
-    page.update(crate::vocabulary::review_drafts_stale().fetched().clone());
-    page.show_file("src/store.rs");
+    view.open_review_page(None);
+    view.review_page = Some(crate::vocabulary::review_drafts_stale());
 }
 
 /// The words of the one comment `effects` puts on the review.
 pub(super) fn put_words(effects: &[ChatEffect]) -> &str {
-    use wire::experimental::review_edit;
+    use wire::review_edit;
     let [ChatEffect::ReviewEdit { edits, .. }] = effects else {
         panic!("not one review edit: {effects:?}");
     };
     match edits.as_slice() {
         [
-            wire::experimental::ReviewEdit {
+            wire::ReviewEdit {
                 of: Some(review_edit::Of::Put(put)),
             },
         ] => &put.text,

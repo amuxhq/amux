@@ -95,4 +95,13 @@ public enum RegisteredLeaves: String, CaseIterable, Sendable {
     /// 1/40 frames over 16.7 ms (248 ms total, 0 hitches), large jumps to
     /// 8.4 ms (66.9x faster), and file folds to 7.7 ms (14.8x faster).
     case reviewScrollView
+    /// Drawn inside the review's leaf: its long page in strips 128 points
+    /// tall that stay where they are in it, so a scroll draws only what
+    /// comes into view. `AmuxFeaturesTests.ReviewPerfTests` measures it.
+    case codeStrips
+    /// Built on an argument rather than a measurement: two fingers on code
+    /// set its size while one finger goes on scrolling, selecting and
+    /// picking lines. The leaf is UIKit's pinch recognizer, put on each of
+    /// the views that draw code, which are UIKit's own.
+    case codeType
 }

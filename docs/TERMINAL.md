@@ -227,8 +227,7 @@ does the same. The models, efforts, permissions and modes are what the chosen ho
 asked of the host before any agent runs on it; until it answers a model can be typed by name. Another model starts
 at its own default effort, and a permission it does not take gives way to the normal one. An agent the host
 says is signed out reads `Codex (not signed in)` on the edge, and in the agent panel with its host's words for
-signing in (`not signed in · Run codex login.`). Long lists filter as you type; the folder's panel lists the
-host's folders as its entry says them (repositories, then where its agents and the person's chats outside amux ran lately), and takes a typed path; hosts that are away cannot be picked. Shift+Tab steps Codex's or an ACP agent's mode,
+signing in (`not signed in · Run codex login.`). Long lists filter as you type; hosts that are away cannot be picked. Shift+Tab steps Codex's or an ACP agent's mode,
 or Claude's permissions that still ask, as in a chat; an ACP agent starts on its own mode until one is picked.
 `p` opens one panel for the permission and the mode, a headed section for each the agent offers (both for
 Claude, Codex and Antigravity; the modes alone for OpenCode and Grok, whose modes are not permissions), and the
@@ -237,6 +236,11 @@ agent is to plan, where plan shares the permission's cycle (Claude, Antigravity)
 has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
 agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
 for an agent with nothing to step, such as Grok.
+The folder's panel ([`setup/folder.rs`](../crates/tui/src/setup/folder.rs)) has one field, **Search, or type a
+path**: what is typed narrows the folders used on that host, allowing for gaps, and a path (`/…`, `~/…`) lists the
+folders it leads to. `Browse Files` looks through the host's folders a level at a time, and **Use “…”** takes the one
+being looked at. `n` there offers a new workspace only where the folder is in a repository. The same driver
+(`Files::choose`) answers every client.
 Each provider runs one way: Claude headless over stream-json, Codex on its app server, an ACP agent over ACP.
 
 A new agent always shows the values it will start with, as the host's catalogue names them: `new_agent.claude`,
@@ -512,26 +516,46 @@ changed files are asked for (`GetChanges`) while the
 overview shows, again when the row's totals move. Each chat keeps its own: open or
 closed as it was left there, with its folds.
 
-### A file the agent named
+### Tools beside the chat
 
-A file named in the agent's words, or in a step that read or changed it, has a dotted underline, and clicking it
-opens the file beside the chat, in the overview's place. ui-view finds them: a markdown link to a file, and inline
+Review and Files are **tools**: each opens beside the chat, in the overview's place, taking half the terminal, or over
+the chat where that would leave it under 60 columns. `f`, or the control at the tool's top right, gives it the full
+width under the chat's header and back. Beside the chat a tool shows one thing at a time, its list or what was opened
+from it; at full size the list stays at its side (from 110 columns). [`tool.rs`](../crates/tui/src/chat/tool.rs) draws
+that frame once for both. Clicking in the message box gives it the keys and leaves the tool open; `esc` goes back a
+step, from full size to beside the chat, then closes; `q` closes it from anywhere. The key line names the keys for
+where the cursor is. `d` on a changed file in Files goes to its change in Review, `o` in Review goes to the whole file
+in Files, and `esc` there comes back.
+
+### Files
+
+The leader then `f`, or a file's name in the chat opens **Files**: the folders of the agent's
+repository, or of the folder it works in, on its own device. It reads and changes nothing. The tree, what search finds
+and the files' marks are `ui_runtime::files::Files` ([the client](CLIENT.md#the-drivers)), the same for every client;
+[`files.rs`](../crates/tui/src/chat/files.rs) draws the list and [`files/page.rs`](../crates/tui/src/chat/files/page.rs)
+a file. Folders open in place, a file the agent changed says `+42 −7` and its folders show a dot, and what Git ignores
+is faint. `/` searches: names match as each letter is typed, allowing for gaps, and once three letters stand still for a
+moment the lines holding them follow, under the file each is in. With nothing typed it offers the files the agent
+changed and those opened lately.
+
+A file shows its place from the repository's top and the function being read, its size, and beside its line numbers
+which lines the agent changed. It opens on the line asked for; long lines wrap under their own indentation. Markdown
+opens as a page, even from a link to one of its lines, and `m` switches to its source; a picture opens in its usual
+app with `o`. `a` puts a reference in the message being written: the lines selected, the line the link named, or the
+file (`src/main.rs:12-18`), as plain text, since that is what the agent reads. Nothing is watched, so `r` reads the folder or
+the file again; the open folders and what the agent changed in them are read again by themselves when its change totals move.
+
+A file named in the agent's words, or in a step that read or changed it, has a dotted underline, and clicking it opens
+it in Files. ui-view finds them: a markdown link to a file, and inline
 code that names one with a folder or a line (`src/main.rs`, `main.rs:12`). A terminal without dotted underlines
-draws a plain one. In an edit's step the name opens the file and the rest of the line opens the diff.
-
-The file is read off the agent's host when it opens (`FileService.ReadFile`), and only then: `r` reads it again. It
-takes half the terminal, or covers the feed when the chat would be left under 60 columns. Its name and whole path
-stay at the top; code is coloured and numbered, its long lines wrapped, and opens on the line the agent named.
-Markdown opens as a page, even from a link to one of its lines, and `m` switches to its source. A link in the page is from the
-file's own folder, and a path in its inline code from the agent's, as in a reply; ui-view resolves both. A picture opens in its usual
-app with `o`. The file has the keys until you click in the message box; Esc closes it. A drag over it copies its
-words without the line numbers.
+draws a plain one. In an edit's step the name opens the file and the rest of the line opens the diff. A link in a
+markdown page is from the file's own folder, and a path in its inline code from the agent's, as in a reply; ui-view
+resolves both.
 
 ### The review page
 
 The leader then `r`, or `[Diff]` in the header, opens the agent's review, and a changed file in the overview opens it
-at that file. It needs the reviews experiment on the agent's host: where the host does not run it, the page opens on
-a banner saying reviews are not offered there, and the overview still lists the changed files. A subagent's chat
+at that file. A subagent's chat
 says its changes are reviewed from its parent. How the host keeps the review, its snapshots and rounds is in
 [reviews](REVIEWS.md).
 
@@ -539,22 +563,33 @@ The page is ui-view's `review_page`, composed from what `ui_runtime::review::Rev
 and the person's own choices, and drawn by [`crates/tui/src/chat/review.rs`](../crates/tui/src/chat/review.rs)
 exactly as the rows are placed. The module owns only the cursor, the lines being selected, the scroll, the comment
 editor and the windows that ask before discarding drafts or starting over; keys answer a `ReviewAction`, which the
-app carries out against the review. The header names the agent and the folder, with what is compared and the
-counts at the right (`review · since main at 4f2a1c9 │ 3 files · +12 −4 · 2 drafts`). Below it come the banners
+app carries out against the review. At the top stand what is compared, how much changed and how many files are read.
+Below come the banners
 (the tree changed since the snapshot, drafts a refresh moved, a merge under way, a round's snapshot gone, or why
-nothing could be opened), then every file in turn: its head, each hunk under the definitions it sits in, its lines
-with the words an edited line changed marked, the gaps between hunks with their asks for more lines, and the
-comments where they are placed. Lock files, generated, vendored and
-large files start folded. File bodies are fetched in batches as the page needs them.
+nothing could be opened), then every file in turn: its head, its lines
+with the words an edited line changed marked, the breaks between them, and the
+comments where they are placed. The file and the function at the top of the screen stay pinned there. Lock files,
+generated, vendored and
+large files start folded, as do files marked read. File bodies are fetched in batches as the page needs them.
+
+A **break** says how many lines it hides and which function they are in, and offers what
+[the rules](REVIEWS.md#showing-more-lines) do: Enter takes the first offer (the whole function where there is one,
+else all of it, or the next twenty), `+` a few lines from both its ends, and `-` puts a file's extra lines away again.
+The line the cursor was beside stays where it is on screen.
+
+The **map** (`h`) lists the files with the functions each change touches, what is read and where comments are, and
+goes where Enter is pressed; `/` searches the files' names, those functions and the changed lines. It is the
+list at the side at full size, and follows the page. `x` marks the file read, folds it and goes to the next one
+unread; the mark is kept with the review, so every device shows it.
 
 The page shows one snapshot and holds still while the agent works; when the agent's row says the tree moved, the
 page says so and `r` takes a new snapshot. With drafts waiting, opening keeps the page on their snapshot; `r` moves
-them onto the new one, and a draft whose lines were edited becomes a comment on its file. Tab switches between **All changes** and, once a round has been sent,
+them onto the new one, and a draft whose lines were edited becomes a comment on its file. `s` switches between **All changes** and, once a round has been sent,
 **Since your last review**. Comments are saved on the agent's host as they are written. While the review holds
-drafts the composer shows `[review · 3 comments ✕]`, read from the review's entry on the agent's row; a send then
+drafts the composer shows `[review · 3 comments ✕]`, read from the agent's row; a send then
 reads the review again and carries its drafts as a sent review ([ATTACHMENTS.md](ATTACHMENTS.md#sent-reviews)),
 with the typed words as the summary, and the ✕ discards the drafts after asking. A sent review in the feed reads
-`[review · 3 comments]`; clicking it, or the leader then `o` on its message, opens that round on the same page to
+`[review · 3 comments]`; clicking it opens that round on the same page to
 read only: its whole diff, from the base commit it was recorded with to its snapshot, every file open (a flagged one
 too), with the comments it sent on their lines, or each with its stored code once the host no longer keeps the round's snapshot; or the text the agent
 read once the host no longer holds the round, or can't be reached with none of it loaded.
@@ -637,7 +672,7 @@ to the shipped dark palette when the terminal does not answer; `dark` and `light
 
 Keys come in three layers. **amux** keys are about amux itself (home, a new agent, hosts, reporting, leaving): on
 home they are bare letters, and in a chat the leader then a letter, mostly the same one (`<leader> s` goes home,
-while `s` on home stops an agent). **This chat** keys act on the open chat (review, settle), also under
+while `s` on home stops an agent). **This chat** keys act on the open chat (review, files, settle), also under
 the leader. **Local** keys belong to whatever has focus (an ask, a panel, the overview, home's list, a window) and
 never leak out of it. Control chords are kept for speed and habit only: Ctrl+X stops the turn, Shift+Tab steps the mode or permission, Ctrl+C
 clears the field, Ctrl+O opens the overview, Ctrl+S opens the settings letters. Esc backs out one level and never
@@ -724,6 +759,24 @@ may not have arrived, resend or discard it. Esc or typing returns to the compose
 | `f` | Open or close the whole diff or command inside the box |
 | Ctrl+X | Stop the turn, from anywhere |
 
+### Files
+
+| Key | Action |
+|---|---|
+| `j` `k`, ↓ ↑; Page Down, Space, Page Up; `g` `G` | Move, a screen at a time, first or last |
+| Enter, `l` | Open the file, or the folder in place |
+| `h` | Fold the folder, or go to the one around it; from a file, back to the list |
+| `/` | Find a file or text; ↑ ↓ and Enter go to it, Esc back to the folders |
+| Tab | Between the list and the open file |
+| `v`, Shift+↓ ↑ | In a file, start or end selecting lines |
+| `a` | Add the file, or the selected lines, to the message |
+| `r` | Refresh |
+| `m` | Markdown's page or its source |
+| `o` | Open a picture in its usual app |
+| `d` | The file's change in Review |
+| `f` | Full size, or beside the chat |
+| Esc, `q` | Back a step; close |
+
 ### Review page
 
 | Key | Action |
@@ -731,18 +784,25 @@ may not have arrived, resend or discard it. Esc or typing returns to the compose
 | `j` `k`, ↓ ↑ | Next or previous row |
 | Page Down, Space, Page Up | A screen at a time |
 | `g` `G`, Home End | First or last row |
-| `J` `K` | Next or previous hunk |
+| `J` `K` | Next or previous change |
 | `]` `[` | Next or previous file |
+| `h`, Tab | The map of files and functions, and back |
+| `/` | Search the change: file names, functions and changed lines |
+| `x` | Mark the file read and go on, or unread |
 | `v`, Shift+↓ ↑ | Start or end selecting lines; Esc ends it |
 | `c` | Comment on the selected lines, or the line; on a file's head, the whole file |
-| Enter | On a file's head, fold or open it; on a draft, change its words; on a folded or outdated comment, open or fold it; on a gap, more lines up from the code below; elsewhere, comment |
-| `e` | On a gap, more lines down from the code above |
+| Enter | On a break, show what it offers first; on a file's head, fold or open it; on a draft, change its words; on a folded or outdated comment, open or fold it; elsewhere, comment |
+| `+` | On a break, show a few lines from both its ends |
+| `-` | Show only the changes of the file again |
+| `o` | The whole file, in Files |
 | `d` | Delete the comment under the cursor |
-| Tab | All changes or Since your last review |
+| `s` | All changes or Since your last review |
+| `w` | Write the message the drafts go with |
 | `r` | Refresh to a new snapshot, moving drafts onto it |
 | `D` | Discard the drafts, asking first |
 | `S` | Start the review over, asking first |
-| `q`, Esc | Back to the chat |
+| `f` | Full size, or beside the chat |
+| Esc, `q` | Back a step; close |
 
 While writing a comment, Enter saves it, Ctrl+J or Shift+Enter adds a line, and Esc cancels; a draft saved empty is
 deleted. A sent round's page moves, folds and goes back, and changes nothing.
@@ -765,6 +825,7 @@ clicked.
 | `<leader> d` | Leave for the shell; agents keep running |
 | `<leader> ?` | Every key |
 | `<leader> r` | Review the agent's changes |
+| `<leader> f` | The files where the agent works |
 | `<leader> x` | Settle the agent and go home |
 
 The feed has no focused row and no keys that act on one. It is scrolled, clicked and selected with the mouse: a click
@@ -831,7 +892,7 @@ only with all of its callers:
 
 | What | Where | Run |
 |---|---|---|
-| Behaviour: keys, effects, layout, paging, asks, the queue, home, the review page | `crates/tui/src/tests.rs` | `just test-tui` |
+| Behaviour: keys, effects, layout, paging, asks, the queue, home, the review page and Files | `crates/tui/src/tests.rs` | `just test-tui` |
 | Setting up and the settings screen: each step's effects and words, the QR code at each size, a phone that asks and one that scans, home's `Finish setting up`, the new-agent folders | `crates/tui/src/tests/onboarding.rs` | `just test-tui` |
 | Component goldens, text and style classes: every row kind as the feed draws it, each ask in its box, the queue, the composer's states and the row above it, the sign-in notice, the review page | `crates/tui/tests/golden.rs`, `crates/tui/tests/golden/` | `just test-tui`; rewrite with `UPDATE_GOLDENS=1 just test-tui` |
 | Against served hosts: drafts across leaving a chat and the client closing, chats on agents a far host deleted or stopped linking | `crates/tui/tests/served.rs` | `just test-tui` |

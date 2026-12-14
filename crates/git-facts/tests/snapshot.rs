@@ -329,7 +329,7 @@ async fn every_answer(root: &Path, from: &str) -> Vec<String> {
     let mut answers = vec![
         format!(
             "{:?}",
-            git_facts::changes(root, &git_facts::Base::Head).await
+            git_facts::changes(root, &git_facts::Base::Head, &[]).await
         ),
         format!(
             "{:?}",
@@ -337,7 +337,8 @@ async fn every_answer(root: &Path, from: &str) -> Vec<String> {
                 root,
                 &git_facts::Base::Default {
                     recorded_branch: None
-                }
+                },
+                &["a.txt".to_owned()],
             )
             .await
         ),

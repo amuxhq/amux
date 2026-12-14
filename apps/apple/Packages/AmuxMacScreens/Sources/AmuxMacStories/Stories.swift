@@ -25,7 +25,7 @@ public struct Story: Identifiable, Sendable {
     /// A main window's height at every size, for a screen whose whole
     /// content is the point: a feed of everything prose can hold.
     public let height: CGFloat?
-    /// A main window's one size, for a screen whose width is the point.
+    /// The window's one size, for a screen whose width is the point.
     public let size: CGSize?
     /// Where to press once the screen is drawn, from the window's top left,
     /// for what only a press shows.
@@ -92,8 +92,8 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        launch, setup, fleet, hosts, adding, usage, pairing, newAgent, chat, cards, turns, reviews, fileLists, tools,
-        wideTools, terminals, settings,
+        launch, setup, fleet, hosts, adding, usage, pairing, newAgent, chat, cards, turns, reviews, files, fileLists,
+        tools, wideTools, terminals, settings,
     ].flatMap { $0 }
 
     /// The list's Mac stories, in its order.
@@ -819,8 +819,13 @@ public enum Stories {
             AgentPicker(surface: starting())
                 .background(Color(nsColor: .windowBackgroundColor))
         },
-        Story("new-agent.browsing", window: .sheet) {
+        Story("new-agent.browsing", window: .sheet, size: CGSize(width: 600, height: 440)) {
             PlacePicker(surface: starting())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
+        },
+        Story("new-agent.path", window: .sheet, size: CGSize(width: 600, height: 440)) {
+            PlacePicker(surface: starting(), words: "~/src/")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor))
         },
@@ -1341,7 +1346,7 @@ public enum Stories {
                     let chat = StillChat(
                         rows: conversationRows, frame: frame(flaky.card, .idle),
                         changes: ChangeTotals(files: 3, added: 18, removed: 6), settings: claude)
-                    chat.page = StillReviewPage(page: firstLook())
+                    chat.page = StillReviewPage(page: StillReview.flake())
                     return chat
                 }())
         },
@@ -1830,177 +1835,6 @@ public enum Stories {
         }
     }
 
-    private static let snapshot = "5e1d0c94b2a7"
-    private static let base = "a41f2b7e9013"
-    private static let lastRound = "c03b9e2d17f4"
-    private static let test = "crates/relay/tests/reconnect.rs"
-    private static let link = "crates/relay/src/link.rs"
-
-    /// The relay flake's fix on a first look, everything against main: the
-    /// lock file folded, the link's new call, and the test's edit with a
-    /// draft on the line that waits for the link to settle.
-    private static func firstLook(banners: [ReviewBanner] = []) -> ReviewPage {
-        ReviewPage(
-            header: header(view: .all, files: 3, added: 18, removed: 6, drafts: 1, sent: 0),
-            banners: banners,
-            rows: [
-                fileHead("Cargo.lock", added: 12, removed: 4, flags: [.lockfile], folded: true),
-                fileHead(link, added: 3, removed: 0),
-                hunkHead(link, old: 120, new: 120, against: base, scope: ["impl Link"]),
-                kept(link, 120, 120, "    /// Resolves once the relay acknowledged the hello."),
-                put(link, 121, "    pub async fn settled(&self) {"),
-                put(link, 122, "        self.hello.wait().await"),
-                put(link, 123, "    }"),
-                gap(link, "end", hidden: nil, down: (124, 143, nil)),
-                fileHead(test, added: 3, removed: 2, comments: 1),
-                gap(test, "top", hidden: 37, up: (36, 37, "async fn reconnect_after_cut")),
-                hunkHead(test, old: 38, new: 38, against: base, scope: ["async fn reconnect_after_cut"]),
-                kept(test, 38, 38, "    let relay = Relay::start().await;"),
-                kept(test, 39, 39, "    let link = relay.dial(&host).await?;"),
-                cut(test, 40, "    // Give the hello time to land.", changed: ["Give the hello time to land."]),
-                cut(test, 41, "    tokio::time::sleep(Duration::from_millis(50)).await;"),
-                put(test, 40, "    // Cut only once the relay has acknowledged the hello:",
-                    changed: ["Cut only once the relay has acknowledged the hello:"]),
-                put(test, 41, "    // a slow runner otherwise races the first handshake."),
-                put(test, 42, "    link.settled().await;", commented: true),
-                comment(
-                    "draft-settled", test,
-                    "Is there a timeout on settled()? A link that never settles would hang the test.",
-                    .draft, .lines(start: 42, end: 42)),
-                kept(test, 42, 43, "    relay.cut(&link);"),
-                kept(test, 43, 44, ""),
-                kept(test, 44, 45, "    let back = link.reconnected().await?;"),
-                gap(test, "end", hidden: nil, down: (46, 65, "async fn reconnect_after_cut")),
-            ],
-            empty: nil,
-            toFetch: [],
-            opening: false)
-    }
-
-    /// The row the second comment on the first look is being written under:
-    /// the test's line after the reconnect.
-    private static var firstLookWriting: Int {
-        firstLook().rows.firstIndex { $0.key == "l/\(test)/44/45" } ?? 0
-    }
-
-    /// The next look, after one round: since the last review the agent put
-    /// a timeout round the wait, so the comment sent on that line is
-    /// outdated and folded, the one sent on the dial sits with its code as
-    /// it was, its code nearby changed, and a new draft is on the new line.
-    private static let sinceLast = ReviewPage(
-        header: header(
-            view: .sinceLast, files: 1, added: 1, removed: 1, drafts: 1, sent: 2, rounds: 1, sinceFiles: 1),
-        banners: [],
-        rows: [
-            fileHead(test, added: 1, removed: 1, changedSinceLast: true, comments: 3),
-            comment(
-                "sent-settled", test,
-                "Is there a timeout on settled()? A link that never settles would hang the test.",
-                .sent(round: 1), .outdated, scope: ["async fn reconnect_after_cut"],
-                snippet: [
-                    line(test, .added, "    // a slow runner otherwise races the first handshake.", new: 41),
-                    line(test, .added, "    link.settled().await;", new: 42),
-                ],
-                folded: true),
-            gap(test, "top", hidden: 40, up: (21, 40, nil)),
-            comment(
-                "sent-dial", test, "Name the host in the dial, so a failure says which one it was.",
-                .sent(round: 1), .lines(start: 39, end: 39), changedNear: true,
-                scope: ["async fn reconnect_after_cut"],
-                snippet: [
-                    line(test, .context, "async fn reconnect_after_cut() -> Result<()> {", old: 37, new: 37),
-                    line(test, .context, "    let relay = Relay::start().await;", old: 38, new: 38),
-                    line(test, .context, "    let link = relay.dial(&host).await?;", old: 39, new: 39),
-                ]),
-            hunkHead(test, old: 41, new: 41, against: lastRound, scope: ["async fn reconnect_after_cut"]),
-            kept(test, 41, 41, "    // a slow runner otherwise races the first handshake."),
-            cut(test, 42, "    link.settled().await;", changed: ["link.settled()"]),
-            put(test, 42, "    timeout(SETTLE, link.settled()).await??;",
-                changed: ["timeout(SETTLE, link.settled())", "??"], commented: true),
-            comment(
-                "draft-timeout", test, "Good. Say in a comment what SETTLE is sized for.", .draft,
-                .lines(start: 42, end: 42)),
-            kept(test, 43, 43, "    relay.cut(&link);"),
-            kept(test, 44, 44, ""),
-            kept(test, 45, 45, "    let back = link.reconnected().await?;"),
-            gap(test, "end", hidden: nil, down: (46, 65, "async fn reconnect_after_cut")),
-        ],
-        empty: nil,
-        toFetch: [],
-        opening: false)
-
-    /// The first round as its chip in the chat opens it: its whole diff,
-    /// from main to the round's snapshot, with the two comments it sent on
-    /// the lines they were written on.
-    private static let sentRound = ReviewPage(
-        header: header(
-            view: .all, files: 3, added: 18, removed: 6, drafts: 0, sent: 2, at: lastRound),
-        banners: [],
-        rows: [
-            fileHead("Cargo.lock", added: 12, removed: 4, flags: [.lockfile], folded: true),
-            fileHead(link, added: 3, removed: 0),
-            hunkHead(link, old: 120, new: 120, against: base, scope: ["impl Link"]),
-            kept(link, 120, 120, "    /// Resolves once the relay acknowledged the hello."),
-            put(link, 121, "    pub async fn settled(&self) {"),
-            put(link, 122, "        self.hello.wait().await"),
-            put(link, 123, "    }"),
-            fileHead(test, added: 3, removed: 2, comments: 2),
-            hunkHead(test, old: 38, new: 38, against: base, scope: ["async fn reconnect_after_cut"]),
-            kept(test, 38, 38, "    let relay = Relay::start().await;"),
-            kept(test, 39, 39, "    let link = relay.dial(&host).await?;", commented: true),
-            comment(
-                "sent-dial", test, "Name the host in the dial, so a failure says which one it was.",
-                .sent(round: 1), .lines(start: 39, end: 39), scope: ["async fn reconnect_after_cut"]),
-            cut(test, 40, "    // Give the hello time to land.", changed: ["Give the hello time to land."]),
-            cut(test, 41, "    tokio::time::sleep(Duration::from_millis(50)).await;"),
-            put(test, 40, "    // Cut only once the relay has acknowledged the hello:",
-                changed: ["Cut only once the relay has acknowledged the hello:"]),
-            put(test, 41, "    // a slow runner otherwise races the first handshake."),
-            put(test, 42, "    link.settled().await;", commented: true),
-            comment(
-                "sent-settled", test,
-                "Is there a timeout on settled()? A link that never settles would hang the test.",
-                .sent(round: 1), .lines(start: 42, end: 42), scope: ["async fn reconnect_after_cut"]),
-            kept(test, 42, 43, "    relay.cut(&link);"),
-            kept(test, 43, 44, ""),
-            kept(test, 44, 45, "    let back = link.reconnected().await?;"),
-        ],
-        empty: nil,
-        toFetch: [],
-        opening: false)
-
-    /// A review with nothing changed and no comments.
-    private static let nothingToReview = ReviewPage(
-        header: header(view: .all, files: 0, added: 0, removed: 0, drafts: 0, sent: 0, allFiles: 0),
-        banners: [],
-        rows: [],
-        empty: .nothing,
-        toFetch: [],
-        opening: false)
-
-    /// The page for an agent whose computer runs no reviews: what the
-    /// runtime hands over once the host answers that it offers none.
-    private static let notOffered = ReviewPage(
-        header: nil,
-        banners: [.notOffered],
-        rows: [],
-        empty: nil,
-        toFetch: [],
-        opening: false)
-
-    private static func header(
-        view: ReviewView, files: UInt32, added: UInt32, removed: UInt32, drafts: UInt32, sent: UInt32,
-        rounds: UInt32 = 0, allFiles: UInt32 = 3, sinceFiles: UInt32 = 0, at: String = snapshot
-    ) -> ReviewHeader {
-        ReviewHeader(
-            baseBranch: "main", baseCommit: base, snapshot: at, view: view,
-            comparedWith: view == .all ? base : lastRound, comparedBase: view == .all ? "" : base,
-            views: [ReviewViewTab(view: .all, files: allFiles)]
-                + (rounds > 0 ? [ReviewViewTab(view: .sinceLast, files: sinceFiles)] : []),
-            rounds: rounds, files: files, added: added, removed: removed, drafts: drafts, sent: sent,
-            discardDrafts: drafts > 0, startOver: true)
-    }
-
     /// The chat after the first round went: the person's review sent with
     /// a word, and the agent's answer.
     private static let reviewedRows: [Row] = conversationRows + [
@@ -2044,207 +1878,111 @@ public enum Stories {
         Is there a timeout on settled()? A link that never settles would hang the test.
 
         ---
-        Line numbers are those of snapshot \(lastRound), a commit of the working tree taken for this \
+        Line numbers are those of snapshot \(StillReview.lastRound), a commit of the working tree taken for this \
         review and kept outside the repository, so the files may have changed since. Paths are \
         relative to the repository's top, ~/src/amux. To see what has changed since the snapshot, \
         untracked files included, run this; it writes nothing, and after the diff it lists the files \
         made since the snapshot:
 
         ```sh
-        GIT_INDEX_FILE=~/.amux/agents/flaky/review/index GIT_ALTERNATE_OBJECT_DIRECTORIES=~/.amux/agents/flaky/review/objects git -C ~/src/amux diff \(lastRound) && GIT_INDEX_FILE=~/.amux/agents/flaky/review/index git -C ~/src/amux ls-files --others --exclude-standard
+        GIT_INDEX_FILE=~/.amux/agents/flaky/review/index GIT_ALTERNATE_OBJECT_DIRECTORIES=~/.amux/agents/flaky/review/objects git -C ~/src/amux diff \(StillReview.lastRound) && GIT_INDEX_FILE=~/.amux/agents/flaky/review/index git -C ~/src/amux ls-files --others --exclude-standard
         ```
         """
 
-    private static func fileHead(
-        _ path: String, added: UInt32, removed: UInt32, flags: [ReviewFileFlag] = [], folded: Bool = false,
-        changedSinceLast: Bool = false, comments: UInt32 = 0, status: FileStatus = .modified
-    ) -> ReviewRow {
-        ReviewRow(
-            key: "f/\(path)",
-            of: .file(ReviewFileHead(
-                path: path,
-                oldPath: nil,
-                status: status,
-                added: added,
-                removed: removed,
-                binary: false,
-                language: path.hasSuffix(".rs") ? "rust" : "",
-                flags: flags,
-                folded: folded,
-                changedSinceLast: changedSinceLast,
-                inChange: true,
-                comments: comments,
-                outline: [])))
-    }
+    // MARK: - Files
 
-    private static func hunkHead(_ path: String, old: UInt32, new: UInt32, against: String, scope: [String]) -> ReviewRow {
-        ReviewRow(
-            key: "h/\(path)/\(old)/\(new)",
-            of: .hunk(ReviewHunkHead(path: path, oldCommit: against, oldStart: old, newStart: new, scope: scope)))
-    }
-
-    /// Lines of the snapshot not shown: `down` and `up` load from the code
-    /// above and below, each its first and last line and the definition
-    /// whose edge it reaches.
-    private static func gap(
-        _ path: String, _ at: String, hidden: UInt32?, down: (UInt32, UInt32, String?)? = nil,
-        up: (UInt32, UInt32, String?)? = nil
-    ) -> ReviewRow {
-        let ask = { (lines: (UInt32, UInt32, String?)) in
-            ReviewContextAsk(path: path, commit: snapshot, start: lines.0, end: lines.1, definition: lines.2)
+    /// The chat with Files beside it, on `link` or on the folders. `wide`
+    /// gives Files the window.
+    private static func filesStory(
+        _ name: String, _ link: FileLink? = nil, wide: Bool = false, press: CGPoint? = nil,
+        remembering: [String: Any] = [:], look: @escaping @MainActor @Sendable (StillLook) -> Void = { _ in },
+        tab change: @escaping @MainActor @Sendable (FilesTab) -> Void = { _ in }
+    ) -> Story {
+        Story(name, size: MainWindowSize.first, press: press, remembering: remembering) {
+            let chat = StillChat(
+                rows: conversationRows, work: [1: conversationWork], openTurns: [1], frame: frame(flaky.card, .idle),
+                changes: ChangeTotals(files: 8, added: 45, removed: 41), settings: claude)
+            look(chat.look)
+            let id = chat.openFiles(link)
+            change(chat.filesTabs[id]!)
+            return MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(agent: flaky.card.agent, sidebar: !wide)
+                    place.show(.review)
+                    place.show(.files(id))
+                    place.toolsWide = wide
+                    return place
+                }(), chat: chat)
         }
-        return ReviewRow(
-            key: "g/\(path)/\(at)",
-            of: .gap(ReviewGap(path: path, hidden: hidden, up: up.map(ask), down: down.map(ask), loading: false)))
     }
 
-    private static func comment(
-        _ id: String, _ path: String, _ words: String, _ state: ReviewCommentState, _ at: ReviewCommentAt,
-        changedNear: Bool = false, scope: [String] = [], snippet: [ReviewCodeLine] = [], folded: Bool = false
-    ) -> ReviewRow {
-        ReviewRow(
-            key: "c/\(id)",
-            of: .comment(ReviewCommentRow(
-                id: Array(id.utf8), path: path, text: words, state: state, at: at, changedNear: changedNear,
-                scope: scope, snippet: snippet, folded: folded)))
+    /// A device's own files, from its page.
+    private static func deviceFilesStory(
+        _ name: String, look: @escaping @MainActor @Sendable (StillLook) -> Void = { _ in }
+    ) -> Story {
+        Story(name, size: MainWindowSize.first) {
+            let folders = StillLook.places()
+            look(folders)
+            return MainStory(
+                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+                place: {
+                    var place = Place(surface: .hosts, host: buildBox.hostId)
+                    place.browsingFiles = true
+                    return place
+                }(), deviceFiles: FilesTab(folders.model()))
+        }
     }
 
-    private static func kept(
-        _ path: String, _ old: UInt32, _ new: UInt32, _ code: String, commented: Bool = false
-    ) -> ReviewRow {
-        ReviewRow(
-            key: "l/\(path)/\(old)/\(new)",
-            of: .line(line(path, .context, code, old: old, new: new, commented: commented)))
-    }
-
-    private static func put(
-        _ path: String, _ new: UInt32, _ code: String, changed: [String] = [], commented: Bool = false
-    ) -> ReviewRow {
-        ReviewRow(
-            key: "l/\(path)/+\(new)",
-            of: .line(line(path, .added, code, new: new, changed: changed, commented: commented)))
-    }
-
-    private static func cut(_ path: String, _ old: UInt32, _ code: String, changed: [String] = []) -> ReviewRow {
-        ReviewRow(key: "l/\(path)/-\(old)", of: .line(line(path, .removed, code, old: old, changed: changed)))
-    }
-
-    private static func line(
-        _ path: String, _ kind: LineKind, _ code: String, old: UInt32? = nil, new: UInt32? = nil,
-        changed: [String] = [], commented: Bool = false
-    ) -> ReviewCodeLine {
-        ReviewCodeLine(
-            path: path,
-            kind: kind,
-            oldLine: old,
-            newLine: new,
-            text: code,
-            runs: rust(code, changed: changed),
-            commented: commented,
-            extra: false)
-    }
-
-    private static let keywords: Set<String> = [
-        "as", "async", "await", "fn", "for", "if", "impl", "in", "let", "match", "mut", "pub", "return",
-        "struct", "use",
+    private static let files = [
+        filesStory("files.tree", look: {
+            $0.toggle("crates")
+            $0.toggle("crates/relay")
+            $0.toggle("crates/relay/src")
+            $0.toggle("crates/relay/tests")
+        }),
+        filesStory(
+            "files.full", FileLink(path: StillReview.link, line: 44, lastLine: 47), wide: true,
+            look: { $0.look(StillReview.link) }),
+        filesStory("files.offline", look: { $0.problems[""] = .offline }),
+        filesStory("files.refused", look: {
+            $0.toggle("crates")
+            $0.toggle("docs")
+            $0.problems["docs"] = .notAllowed
+            $0.problems["crates"] = .failed(reason: "Input/output error (os error 5)")
+        }),
+        filesStory("file.page", FileLink(path: StillReview.link, line: 36)),
+        filesStory("files.floating", FileLink(path: StillReview.link, line: 36), look: { $0.look(StillReview.link) }) {
+            $0.floating = true
+        },
+        filesStory("files.markdown", FileLink(path: "docs/IOS.md"), wide: true, look: { $0.look("docs/IOS.md") }),
+        filesStory(
+            "files.large-text", FileLink(path: StillReview.link, line: 36), wide: true,
+            remembering: [CodeSize.key: 20.0], look: { $0.look(StillReview.link) }),
+        filesStory("files.search", tab: { $0.words = "hello" }),
+        filesStory("files.nothing-found", tab: { $0.words = "timeoutt" }),
+        filesStory("files.not-text", FileLink(path: "docs/assets/relay-hello.png")),
+        filesStory("files.gone", FileLink(path: "crates/relay/src/greeting.rs")),
+        filesStory("files.loading", look: { $0.silent = true }),
+        filesStory("files.empty", look: { $0.paths = [] }),
+        Story("files.quick-open", size: MainWindowSize.first) {
+            finding("rel")
+        },
+        Story("files.quick-open-recent", size: MainWindowSize.first) {
+            finding("")
+        },
+        deviceFilesStory("device.files", look: { $0.toggle("src") }),
+        deviceFilesStory("device.files-ask", look: { $0.problems[""] = .ask }),
+        deviceFilesStory("device.files-offline", look: { $0.problems[""] = .offline }),
     ]
 
-    /// Rust as the host's highlighter would colour it, near enough for a
-    /// story; the stretches in `changed` marked as the words that differ.
-    private static func rust(_ code: String, changed: [String]) -> [ReviewRun] {
-        let chars = Array(code)
-        var kinds = [TokenKind](repeating: .plain, count: chars.count)
-        var at = 0
-        while at < chars.count {
-            let c = chars[at]
-            if c == "/", at + 1 < chars.count, chars[at + 1] == "/" {
-                for i in at..<chars.count { kinds[i] = .comment }
-                break
-            } else if c == "\"" {
-                var end = at + 1
-                while end < chars.count, chars[end] != "\"" { end += 1 }
-                for i in at...min(end, chars.count - 1) { kinds[i] = .string }
-                at = end + 1
-            } else if c.isLetter || c == "_" {
-                var end = at
-                while end < chars.count, chars[end].isLetter || chars[end].isNumber || chars[end] == "_" { end += 1 }
-                let word = String(chars[at..<end])
-                let kind: TokenKind =
-                    keywords.contains(word)
-                    ? .keyword
-                    : word == "self"
-                    ? .receiver
-                    : (end < chars.count && (chars[end] == "(" || chars[end] == "!"))
-                        ? .function
-                        : c.isUppercase
-                            ? .type
-                            : end + 1 < chars.count && chars[end] == ":" && chars[end + 1] == ":"
-                            ? .module
-                            : (at > 0 && chars[at - 1] == ".")
-                                || (end < chars.count && chars[end] == ":") ? .property : .variable
-                for i in at..<end { kinds[i] = kind }
-                at = end
-            } else if c.isNumber {
-                kinds[at] = .number
-                at += 1
-            } else {
-                if "&=?!+-*<>|".contains(c) {
-                    kinds[at] = .operator
-                } else if c != " " {
-                    kinds[at] = .punctuation
-                }
-                at += 1
-            }
-        }
-        var marked = [Bool](repeating: false, count: chars.count)
-        for stretch in changed {
-            guard let range = code.range(of: stretch) else { continue }
-            let start = code.distance(from: code.startIndex, to: range.lowerBound)
-            for i in start..<(start + stretch.count) { marked[i] = true }
-        }
-        var runs: [ReviewRun] = []
-        for (index, char) in chars.enumerated() {
-            let byteLen = UInt32(char.utf8.count)
-            if let last = runs.last, last.kind == kinds[index], last.changed == marked[index] {
-                runs[runs.count - 1].len += byteLen
-            } else {
-                runs.append(ReviewRun(len: byteLen, kind: kinds[index], changed: marked[index]))
-            }
-        }
-        return runs
-    }
-
-    // MARK: - A file
-
-    /// The chat with the file its step changed open on the line it changed.
-    @MainActor private static func readingAFile() -> StillChat {
-        let chat = StillChat(
-            rows: conversationRows, work: [1: conversationWork], openTurns: [1], frame: frame(flaky.card, .idle),
-            changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
-        let path = "crates/relay/tests/reconnect.rs"
-        let text = """
-            use std::time::Duration;
-
-            use relay::{Link, Relay};
-
-            /// A dropped link comes back within the backoff's first step, so a
-            /// person who closed their laptop finds their agents where they were.
-            #[tokio::test(start_paused = true)]
-            async fn a_dropped_link_reconnects() {
-                let relay = Relay::start().await;
-                let mut link = Link::dial(relay.address()).await.unwrap();
-                relay.drop_links().await;
-                tokio::time::advance(Duration::from_secs(1)).await;
-                link.until_open().await;
-                assert_eq!(relay.links().await, 1);
-            }
-
-            """
-        chat.hostFiles[path] = FilePage(
-            path: home("/src/amux/\(path)"), name: "reconnect.rs", size: UInt64(text.utf8.count), cut: false,
-            body: .text(text: text))
-        chat.open(file: FileLink(path: path, line: 12))
-        return chat
+    /// Go to File over the chat, with `words` typed.
+    @MainActor private static func finding(_ words: String) -> some View {
+        let chat = browsing()
+        chat.folders.begin()
+        return MainStory(
+            MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
+            place: Place(agent: flaky.card.agent), chat: chat, finding: words)
     }
 
     // MARK: - Browser tabs
@@ -2348,101 +2086,38 @@ public enum Stories {
     private static let reviews = [
         reviewStory("review.page", chip: ReviewChip(comments: 1, moved: false)) {
             // A second comment being written under the draft's lines.
-            StillReviewPage(
-                page: firstLook(), selected: firstLookWriting...firstLookWriting,
+            let page = StillReview.flake(read: ["crates/relay/src/hello.rs", StillReview.link])
+            let writing = page.rows.firstIndex { $0.key == "l/\(StillReview.test)/44/45" } ?? 0
+            return StillReviewPage(
+                page: page, selected: writing...writing,
                 words: "Assert the reconnect lands within the backoff's first step, too.")
         },
         reviewStory("review.since-last", rows: reviewedRows, chip: ReviewChip(comments: 1, moved: false)) {
-            StillReviewPage(page: sinceLast)
+            StillReviewPage(page: StillReview.flakeSince)
         },
         reviewStory("review.drafts-stale", chip: ReviewChip(comments: 1, moved: true)) {
-            StillReviewPage(page: firstLook(banners: [.changedSinceYouStarted]))
+            StillReviewPage(page: StillReview.flake(banners: [.changedSinceYouStarted]))
         },
-        reviewStory("review.empty") { StillReviewPage(page: nothingToReview) },
-        // A host with no reviews: the page says so, with nothing of the
-        // review to draw.
-        reviewStory("review.not-offered") { StillReviewPage(page: notOffered) },
+        reviewStory("review.empty") { StillReviewPage(page: StillReview.nothing) },
+        reviewStory("review.loading") { StillReviewPage(page: StillReview.page([], opening: true)) },
+        reviewStory("review.offline") {
+            StillReviewPage(page: StillReview.flake(banners: [.unreachable], drafts: false))
+        },
         Story("review.round", window: .sheet) {
             ReviewRoundSheet(
-                round: 1, text: sentText, page: sentRound, read: { sentRound }, openReview: {}, close: {})
+                round: 1, text: sentText, page: StillReview.flakeRound, read: { StillReview.flakeRound }, openReview: {},
+                close: {})
         },
-        Story("file.page") {
-            MainStory(
-                MainContent(profiles: [signedIn], fleet: busy, hosts: paired, thisMac: thisMac),
-                place: Place(agent: flaky.card.agent, tool: .file), chat: readingAFile())
-        },
+        fileListStory("review.search", wide: true) { $0.reading.search = "settled" },
     ]
 
     // MARK: - The review's files
-
-    private static let session = "crates/relay/src/session.rs"
-
-    /// A review long enough to want its list of files: one the page folds,
-    /// one deleted, one new, one commented on, in five folders.
-    private static var eightFiles: ReviewPage {
-        let unsettled = "crates/relay/src/sleep.rs"
-        let settled = "crates/relay/tests/settled.rs"
-        let protocolPage = "docs/PROTOCOL.md"
-        let testing = "docs/TESTING.md"
-        return ReviewPage(
-            header: header(view: .all, files: 8, added: 150, removed: 67, drafts: 1, sent: 0, allFiles: 8),
-            banners: [],
-            rows: [
-                fileHead("Cargo.lock", added: 12, removed: 4, flags: [.lockfile], folded: true),
-                fileHead(link, added: 31, removed: 0),
-                hunkHead(link, old: 119, new: 119, against: base, scope: ["impl Link"]),
-                kept(link, 119, 119, ""),
-                kept(link, 120, 120, "    /// Resolves once the relay acknowledged the hello."),
-                put(link, 121, "    pub async fn settled(&self) {"),
-                put(link, 122, "        self.hello.wait().await"),
-                put(link, 123, "    }"),
-                put(link, 124, ""),
-                put(link, 125, "    /// Whether the hello has been acknowledged, without waiting."),
-                put(link, 126, "    pub fn is_settled(&self) -> bool {"),
-                put(link, 127, "        self.hello.is_set()"),
-                put(link, 128, "    }"),
-                kept(link, 121, 129, "}"),
-                fileHead(session, added: 22, removed: 9),
-                hunkHead(session, old: 64, new: 64, against: base, scope: ["async fn open"]),
-                kept(session, 64, 64, "    let link = relay.dial(&host).await?;"),
-                cut(session, 65, "    tokio::time::sleep(SETTLE).await;"),
-                put(session, 65, "    link.settled().await;"),
-                kept(session, 66, 66, "    let session = Session::over(link);"),
-                kept(session, 67, 67, "    Ok(session)"),
-                kept(session, 68, 68, "}"),
-                fileHead(unsettled, added: 0, removed: 46, folded: true, status: .deleted),
-                fileHead(test, added: 14, removed: 6, comments: 1),
-                hunkHead(test, old: 38, new: 38, against: base, scope: ["async fn reconnect_after_cut"]),
-                kept(test, 38, 38, "    let relay = Relay::start().await;"),
-                kept(test, 39, 39, "    let link = relay.dial(&host).await?;"),
-                cut(test, 40, "    // Give the hello time to land."),
-                cut(test, 41, "    tokio::time::sleep(Duration::from_millis(50)).await;"),
-                put(test, 40, "    link.settled().await;"),
-                kept(test, 42, 41, "    relay.cut(&link);"),
-                kept(test, 43, 42, "    let back = link.reconnected().await?;"),
-                fileHead(settled, added: 58, removed: 0, status: .added),
-                hunkHead(settled, old: 0, new: 1, against: base, scope: []),
-                put(settled, 1, "use relay::Link;"),
-                put(settled, 2, ""),
-                put(settled, 3, "#[tokio::test]"),
-                put(settled, 4, "async fn settles_once_acknowledged() {"),
-                fileHead(protocolPage, added: 9, removed: 2),
-                hunkHead(protocolPage, old: 88, new: 88, against: base, scope: []),
-                put(protocolPage, 88, "A link is settled once the relay acknowledged its hello."),
-                fileHead(testing, added: 4, removed: 0),
-                hunkHead(testing, old: 12, new: 12, against: base, scope: []),
-                put(testing, 12, "Wait on `settled()`, never on a sleep."),
-            ],
-            empty: nil,
-            toFetch: [],
-            opening: false)
-    }
 
     /// The eight files' review beside the chat, or with the window to
     /// itself.
     private static func fileListStory(
         _ name: String, wide: Bool, waiting: Bool = false, remembering: [String: Any] = [:], press: CGPoint? = nil,
-        _ page: @escaping @MainActor @Sendable () -> ReviewPage = { eightFiles }
+        reading: @escaping @MainActor @Sendable (StillReviewPage) -> Void = { _ in }
     ) -> Story {
         Story(name, size: MainWindowSize.first, press: press, remembering: remembering) {
             MainStory(
@@ -2456,7 +2131,10 @@ public enum Stories {
                 }(),
                 chat: {
                     let chat = StillChat(rows: cardRows, frame: frame(builder.card, .idle), settings: claude)
-                    chat.page = StillReviewPage(page: page())
+                    let page = StillReviewPage(
+                        page: StillReview.flake(read: [StillReview.link], drafts: false))
+                    reading(page)
+                    chat.page = page
                     return chat
                 }(),
                 terminal: StillTerminal(TerminalStills.running), previewDevice: StillPreviews.device)
@@ -2466,7 +2144,7 @@ public enum Stories {
     private static let fileLists = [
         fileListStory("review.files", wide: true),
         fileListStory("review.files-hidden", wide: true, remembering: ["reviewFileColumn": false]),
-        fileListStory("review.files-floating", wide: false, press: CGPoint(x: 1198, y: 70)),
+        fileListStory("review.files-floating", wide: false, press: CGPoint(x: 1218, y: 70)),
     ]
 
     private static let wideTools = [
@@ -2565,8 +2243,7 @@ private struct MainStory: View {
         opened.draft = { starting.message }
         if place.surface == .agents, place.agent != nil {
             opened.opened = OpenAgentBar(
-                family: family, file: chat?.file?.name,
-                terminals: terminal?.terminals,
+                family: family, files: chat?.filesTabs ?? [:], lookIn: { chat?.folders }, terminals: terminal?.terminals,
                 terminalTabs: (terminal?.terminal?.header?.item).map { [storyTerminal: $0] } ?? [:],
                 previewDevice: previewDevice, browserTitles: pages.mapValues { $0.blank ? "Browser" : $0.title.isEmpty ? $0.label : $0.title },
                 actions: actions)
@@ -2577,18 +2254,26 @@ private struct MainStory: View {
     private var actions: AgentActions {
         AgentActions(
             openChanges: { place.show(.review) },
-            openFile: { link in
-                chat?.open(file: link)
-                place.show(.file)
+            openFile: open(file:),
+            closeFiles: { id in
+                chat?.filesTabs[id] = nil
+                place.close(.files(id))
             },
-            closeFile: {
-                chat?.closeFile()
-                place.close(.file)
-            },
+            openFound: { link, _ in open(file: link) },
             closeReview: { place.close(.review) },
             closeTerminal: { place.close(.terminal($0)) },
             closeBrowser: { id in place.close(.browser(id)) },
             previewDevice: { previewDevice })
+    }
+
+    private func open(file link: FileLink) {
+        guard let chat else { return }
+        if let (id, tab) = (chat.filesTabs.first { _ in true }) {
+            tab.open(link)
+            place.show(.files(id))
+        } else {
+            place.show(.files(chat.openFiles(link)))
+        }
     }
 
     /// The card beside the chat, as the app makes it from what it holds.
@@ -2616,14 +2301,21 @@ private struct MainStory: View {
     /// The browser tabs open beside the chat.
     let pages: [UUID: PreviewPage]
     let previewDevice: String?
+    /// The files of the device whose page is open.
+    let deviceFiles: FilesTab?
+    /// What is typed in Go to File, open over the chat.
+    let finding: String?
     @State private var place: Place
     @State private var starting: StillNewAgent
 
     init(
         _ content: MainContent, place: Place = Place(), chat: StillChat? = nil, family: FamilyHeader? = nil,
         starting: StillNewAgent? = nil, terminal: StillTerminal? = nil,
-        pages: [UUID: PreviewPage] = [:], previewDevice: String? = nil, beside: ChatCard?? = .none
+        pages: [UUID: PreviewPage] = [:], previewDevice: String? = nil, beside: ChatCard?? = .none,
+        deviceFiles: FilesTab? = nil, finding: String? = nil
     ) {
+        self.deviceFiles = deviceFiles
+        self.finding = finding
         self.beside = beside
         _starting = State(initialValue: starting ?? Stories.starting())
         self.content = content
@@ -2635,9 +2327,15 @@ private struct MainStory: View {
         _place = State(initialValue: place)
     }
 
+    private var mainActions: MainActions {
+        MainActions(
+            newAgent: { place.open(nil, browsing: false) }, files: { _ in deviceFiles },
+            showFiles: { place.browsingFiles = $0 })
+    }
+
     var body: some View {
         MainScreen(
-            content: opened, place: $place, actions: MainActions(newAgent: { place.open(nil, browsing: false) })
+            content: opened, place: $place, actions: mainActions
         ) {
             if place.surface == .agents, let chat, let agent = place.agent {
                 let row = content.row(agent)
@@ -2645,7 +2343,7 @@ private struct MainStory: View {
             } else if place.surface == .agents, place.agent == nil {
                 NewAgentPage(surface: starting)
             } else if place.surface == .hosts {
-                DevicesCentre(content: content, place: place)
+                DevicesCentre(content: content, place: place, actions: mainActions)
             } else if place.surface == .usage {
                 UsagePane(
                     page: content.usage, account: place.account,
@@ -2658,11 +2356,15 @@ private struct MainStory: View {
                 switch place.tab {
                 case .review:
                     ChangesPane(chat: chat)
-                case .file:
-                    if let file = chat.file {
-                        FilePane(
-                            file: file, reading: chat.fileReading, open: actions.openFile,
-                            here: .init(edit: { _ in }, reveal: { _ in }))
+                case .files(let id):
+                    if let tab = chat.filesTabs[id] {
+                        FilesPane(
+                            tab: tab,
+                            context: FilesContext(
+                                device: "Ada’s MacBook Pro", openAside: open(file:), addToMessage: { _, _ in },
+                                showInReview: { _ in place.show(.review) }, here: .init(edit: { _ in }, reveal: { _ in }))
+                        )
+                        .id(id)
                     }
                 case .terminal:
                     if let terminal {
@@ -2674,11 +2376,19 @@ private struct MainStory: View {
                     if let page = pages[id] { PreviewPane(page: page).id(id) }
                 case .newTab, nil:
                     ToolsPage(
-                        reviews: true, terminals: terminal?.terminals,
+                        folder: true, terminals: terminal?.terminals,
                         untabbed: place.tab == nil ? [] : terminal?.terminals?.terminals ?? [], device: previewDevice,
                         openReview: { place.show(.review) },
+                        openFiles: { place.show(.files(chat.openFiles())) },
                         openTerminal: { _ in place.show(.terminal(storyTerminal)) }, openBrowser: {})
                 }
+            }
+        }
+        .overlay {
+            if let finding, let chat {
+                FilesSearch(
+                    model: chat.folders, device: "Ada’s MacBook Pro", words: finding, open: { _, _ in }, look: { _ in },
+                    close: {})
             }
         }
     }

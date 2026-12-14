@@ -21,6 +21,10 @@ use crate::editor::Editor;
 use crate::text::{self, push};
 use crate::theme::Theme;
 
+mod folder;
+
+pub use folder::{FolderPick, FolderPicker};
+
 /// The agents `host` offers, in the order its entry lists them.
 pub fn offered<'a>(fleet: &'a FleetState, host: &[u8]) -> Vec<&'a wire::ProviderOnHost> {
     fleet
@@ -68,13 +72,15 @@ pub enum Item {
     Host,
 }
 
-/// A folder a host offers to start an agent in, whether it is one of its
-/// repositories, and when an agent was last started there.
+/// A folder a host offers to start an agent in, and when one was last
+/// started there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OfferedFolder {
     pub path: String,
-    pub pinned: bool,
     pub last_used_ms: Option<i64>,
+    /// It is in a repository, where an agent can have a workspace of its
+    /// own.
+    pub repository: bool,
 }
 
 /// What a new agent will be.
@@ -100,7 +106,9 @@ pub struct Setup {
     pub host: Vec<u8>,
     /// This machine's host, from which every other is reached or not.
     pub local_host: Vec<u8>,
-    /// Start it in a new worktree of the folder's repository.
+    /// `folder` as its device says it, once it was chosen there.
+    pub place: Option<ui_view::FolderChoice>,
+    /// Start it in a new workspace of the folder's repository.
     pub worktree: bool,
     /// The model and effort copied from a running chat, which are not the
     /// person's picks until changed.
@@ -124,6 +132,7 @@ impl Setup {
             folder: working_dir.to_owned(),
             host: local_host.to_vec(),
             local_host: local_host.to_vec(),
+            place: None,
             worktree: false,
             copied: (None, None),
             folders: None,
@@ -285,7 +294,7 @@ impl Setup {
         };
         let mut place = vec![(Item::Folder, folder)];
         if self.worktree {
-            place.push((Item::Worktree, "new worktree".to_owned()));
+            place.push((Item::Worktree, "new workspace".to_owned()));
         }
         let name = self.name.clone().unwrap_or_else(|| "+ Name".to_owned());
         vec![
@@ -306,7 +315,6 @@ impl Setup {
             disabled: false,
             typed: false,
             caution: false,
-            removable: None,
         };
         match item {
             Item::Kind => offered(fleet, &self.host)
@@ -325,44 +333,46 @@ impl Setup {
             Item::Effort => effort_choices(&self.view()),
             Item::Permission => permission_choices(&self.view()),
             Item::Mode => mode_choices(&self.view()),
-            Item::Folder => self
-                .folder_choices()
-                .into_iter()
-                .map(|(folder, removable)| {
-                    let current = folder == self.folder;
-                    Choice {
-                        removable,
-                        ..choice(self.shown(&folder), folder, current)
-                    }
-                })
-                .collect(),
             Item::Host => hosts(fleet, self, true),
-            Item::Name | Item::Worktree => Vec::new(),
+            Item::Name | Item::Folder | Item::Worktree => Vec::new(),
         }
     }
 
-    /// A folder on the chosen host as the person would write it. Only this
-    /// machine's home is known here, so only this machine's folders are
-    /// shortened to `~`: the host reads a typed `~` as its own home, and a
-    /// remote folder under this machine's home path would come back as
-    /// somewhere else.
+    /// A folder on the chosen host as the person would write it: as its
+    /// device shows it once it was chosen there. Until then only this
+    /// machine's home is known, so only this machine's folders are shortened
+    /// to `~`.
     fn shown(&self, folder: &str) -> String {
-        if self.host == self.local_host {
-            text::tilde(folder)
-        } else {
-            folder.to_owned()
+        match &self.place {
+            Some(place) if place.path == folder => place.shown.clone(),
+            _ if self.host == self.local_host => text::tilde(folder),
+            _ => folder.to_owned(),
         }
+    }
+
+    /// Whether the folder is in a repository, as far as is known.
+    fn in_repository(&self) -> Option<bool> {
+        match &self.place {
+            Some(place) if place.path == self.folder => Some(place.in_repository),
+            _ => self
+                .offered_folders()
+                .iter()
+                .find(|offer| offer.path == self.folder)
+                .map(|offer| offer.repository),
+        }
+    }
+
+    /// Starts the agent in a folder chosen on its device.
+    pub fn take_folder(&mut self, folder: ui_view::FolderChoice) {
+        self.folder = folder.path.clone();
+        self.worktree &= folder.in_repository;
+        self.place = Some(folder);
     }
 
     /// Whether the flyover for `item` takes a typed value as a choice of
-    /// its own: a folder's path, or a model by name until the host has said
-    /// which it offers.
+    /// its own: a model by name until the host has said which it offers.
     pub fn takes_typed(&self, item: Item) -> bool {
-        match item {
-            Item::Folder => true,
-            Item::Model => self.offered.is_none(),
-            _ => false,
-        }
+        item == Item::Model && self.offered.is_none()
     }
 
     /// Whether `item` has anything to pick, so Ctrl+S offers it. A model is
@@ -377,7 +387,8 @@ impl Setup {
             Item::Effort => view.changeable.effort,
             Item::Permission => view.changeable.permission || view.changeable.mode,
             Item::Mode => view.changeable.mode,
-            Item::Name | Item::Kind | Item::Folder | Item::Host | Item::Worktree => true,
+            Item::Worktree => self.in_repository() != Some(false),
+            Item::Name | Item::Kind | Item::Folder | Item::Host => true,
         }
     }
 
@@ -480,6 +491,7 @@ impl Setup {
                 {
                     self.host = host;
                     self.folder.clear();
+                    self.place = None;
                     self.offered = None;
                 }
             }
@@ -505,24 +517,12 @@ impl Setup {
         }
     }
 
-    /// What the chosen host offers as folders: its repositories, then where its
-    /// agents ran lately, with the folder chosen now first when it is
-    /// neither; each the host offers with whether it is a repository.
-    pub fn folder_choices(&self) -> Vec<(String, Option<bool>)> {
-        let offered: &[OfferedFolder] = match &self.folders {
+    /// The folders the chosen host offers, once it has said.
+    fn offered_folders(&self) -> &[OfferedFolder] {
+        match &self.folders {
             Some((host, offered)) if *host == self.host => offered,
             _ => &[],
-        };
-        let mut folders = Vec::new();
-        if !self.folder.is_empty() && !offered.iter().any(|offer| offer.path == self.folder) {
-            folders.push((self.folder.clone(), None));
         }
-        folders.extend(
-            offered
-                .iter()
-                .map(|offer| (offer.path.clone(), Some(offer.pinned))),
-        );
-        folders
     }
 
     /// The host's folders, when they are for the chosen host, in its
@@ -532,6 +532,7 @@ impl Setup {
         self.folders = Some((host.to_vec(), folders.to_vec()));
         if host == self.host {
             self.fill_folder();
+            self.worktree &= self.in_repository() != Some(false);
         }
     }
 
@@ -583,7 +584,7 @@ fn not_signed_in(offer: &wire::ProviderOnHost) -> String {
     }
 }
 
-fn host_name(fleet: &FleetState, host: &[u8]) -> String {
+pub(crate) fn host_name(fleet: &FleetState, host: &[u8]) -> String {
     fleet
         .host(host)
         .map(|host| host.name().to_owned())
@@ -623,7 +624,6 @@ fn hosts(fleet: &FleetState, setup: &Setup, chosen_first: bool) -> Vec<Choice> {
                 disabled: away && host.host_id() != chosen,
                 typed: false,
                 caution: false,
-                removable: None,
             }
         })
         .collect()
@@ -660,9 +660,6 @@ pub struct Choice {
     pub typed: bool,
     /// The detail is a warning, not a description.
     pub caution: bool,
-    /// A folder the host offers, which can be taken off its list, by whether
-    /// it keeps it among its repositories.
-    pub removable: Option<bool>,
 }
 
 /// A running or new agent's models as a flyover lists them, each with the
@@ -688,7 +685,6 @@ pub(crate) fn model_choices(view: &SettingsView) -> Vec<Choice> {
         disabled: false,
         typed: false,
         caution: false,
-        removable: None,
     };
     let (older, newest): (Vec<_>, Vec<_>) = view.models.iter().partition(|model| model.older);
     newest.into_iter().chain(older).map(choice).collect()
@@ -718,7 +714,6 @@ pub(crate) fn effort_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: false,
             typed: false,
             caution: false,
-            removable: None,
         })
         .collect()
 }
@@ -742,7 +737,6 @@ pub(crate) fn permission_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: !permission.settable,
             typed: false,
             caution: permission.never_asks,
-            removable: None,
         })
         .collect()
 }
@@ -761,7 +755,6 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
             disabled: mode.unlisted,
             typed: false,
             caution: false,
-            removable: None,
         })
         .collect()
 }
@@ -801,19 +794,21 @@ pub(crate) fn controls_words(view: &SettingsView) -> Option<&'static str> {
     }
 }
 
+/// A panel's lines, the choice each one shows, and the cursor's (column,
+/// line) when a field has the keys.
+type PanelLines = (
+    Vec<Line<'static>>,
+    Vec<Option<usize>>,
+    Option<(usize, usize)>,
+);
+
 /// What a key on a flyover did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     None,
     Close,
-    /// The value picked, or typed text (a name, a folder's path).
+    /// The value picked, or typed text (a name).
     Value(String),
-    /// The folder to take off the host's recent ones, or let go of where it
-    /// keeps it among its repositories.
-    Remove {
-        folder: String,
-        pinned: bool,
-    },
 }
 
 /// What a flyover holds: a list to pick from, which long lists filter as
@@ -981,7 +976,6 @@ impl Picker {
                 disabled: false,
                 typed: true,
                 caution: false,
-                removable: None,
             });
         }
         shown
@@ -1065,16 +1059,6 @@ impl Picker {
                 }
             }
             KeyCode::Enter => return self.reach(&shown, selected),
-            KeyCode::Char('x') if ctrl => {
-                if let Some(choice) = shown.get(selected)
-                    && let Some(pinned) = choice.removable
-                {
-                    return Pick::Remove {
-                        folder: choice.value.clone(),
-                        pinned,
-                    };
-                }
-            }
             _ if self.filtering() && !ctrl => {
                 self.field.key(key);
                 self.selected = 0;
@@ -1086,15 +1070,7 @@ impl Picker {
 
     /// The flyover's lines inside its border, which choice each line shows,
     /// and the cursor's (column, line) when a field has the keys.
-    #[allow(clippy::type_complexity)]
-    fn body(
-        &self,
-        theme: Theme,
-    ) -> (
-        Vec<Line<'static>>,
-        Vec<Option<usize>>,
-        Option<(usize, usize)>,
-    ) {
+    fn body(&self, theme: Theme) -> PanelLines {
         let wide = usize::MAX / 4;
         let mut lines = Vec::new();
         let mut rows = Vec::new();
@@ -1112,7 +1088,6 @@ impl Picker {
             if self.field.is_empty() {
                 let hint = match self.shape {
                     Shape::Text => "named automatically",
-                    Shape::Typed if self.item == Item::Folder => "type a path or filter",
                     Shape::Typed => "type a name or filter",
                     Shape::List => "type to filter",
                 };
@@ -1217,16 +1192,7 @@ impl Picker {
     /// The flyover in its hairline border, its title on the top edge, at
     /// most `room` columns wide. Returns its lines, which choice each line
     /// shows, and the cursor's (column, line) within them.
-    #[allow(clippy::type_complexity)]
-    fn panel(
-        &self,
-        room: usize,
-        theme: Theme,
-    ) -> (
-        Vec<Line<'static>>,
-        Vec<Option<usize>>,
-        Option<(usize, usize)>,
-    ) {
+    fn panel(&self, room: usize, theme: Theme) -> PanelLines {
         let (body, rows, cursor) = self.body(theme);
         let inner = crate::panel::content_width(&body)
             .max(text::str_width(&self.title) + 3)
@@ -1246,16 +1212,12 @@ impl Picker {
         match self.shape {
             Shape::Text if self.name_problem().is_some() => vec![("esc", "back")],
             Shape::Text => vec![("enter", "save"), ("esc", "back")],
-            Shape::Typed => {
-                let shown = self.shown();
-                let selected = self.selected.min(shown.len().saturating_sub(1));
-                let removable = shown.get(selected).and_then(|choice| choice.removable);
-                [("enter", "pick"), ("tab", "fill"), ("↑↓", "move")]
-                    .into_iter()
-                    .chain(removable.map(|_| ("ctrl+x", "remove")))
-                    .chain([("esc", "back")])
-                    .collect()
-            }
+            Shape::Typed => vec![
+                ("enter", "pick"),
+                ("tab", "fill"),
+                ("↑↓", "move"),
+                ("esc", "back"),
+            ],
             Shape::List => vec![("enter", "pick"), ("↑↓", "move"), ("esc", "back")],
         }
     }
@@ -1281,6 +1243,32 @@ impl Flyover {
             .map(|(_, at)| *at)
     }
 
+    /// Draws a panel's lines, with the choice each shows and the cursor's
+    /// (column, line) within them.
+    fn rise(
+        paint: &mut Paint<'_>,
+        (lines, rows, cursor): PanelLines,
+        anchor: u16,
+        above: u16,
+        area: Rect,
+    ) -> Flyover {
+        let Some((rect, skip)) = crate::panel::rise(paint, lines, anchor, above, area) else {
+            return Flyover::default();
+        };
+        Flyover {
+            rect,
+            choices: rows
+                .into_iter()
+                .enumerate()
+                .skip(skip)
+                .filter_map(|(line, at)| at.map(|at| (rect.y + (line - skip) as u16, at)))
+                .collect(),
+            cursor: cursor.filter(|(_, line)| *line >= skip).map(|(col, line)| {
+                Position::new(rect.x + col as u16, rect.y + (line - skip) as u16)
+            }),
+        }
+    }
+
     pub fn covers(&self, x: u16, y: u16) -> bool {
         (self.rect.x..self.rect.x + self.rect.width).contains(&x)
             && (self.rect.y..self.rect.y + self.rect.height).contains(&y)
@@ -1300,22 +1288,7 @@ pub fn draw_flyover(
 ) -> Flyover {
     // Two columns of margin either side, like everything else.
     let room = usize::from(area.width).saturating_sub(4);
-    let (lines, rows, cursor) = picker.panel(room, theme);
-    let Some((rect, skip)) = crate::panel::rise(paint, lines, anchor, above, area) else {
-        return Flyover::default();
-    };
-    Flyover {
-        rect,
-        choices: rows
-            .into_iter()
-            .enumerate()
-            .skip(skip)
-            .filter_map(|(line, at)| at.map(|at| (rect.y + (line - skip) as u16, at)))
-            .collect(),
-        cursor: cursor
-            .filter(|(_, line)| *line >= skip)
-            .map(|(col, line)| Position::new(rect.x + col as u16, rect.y + (line - skip) as u16)),
-    }
+    Flyover::rise(paint, picker.panel(room, theme), anchor, above, area)
 }
 
 #[cfg(test)]

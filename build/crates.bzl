@@ -1263,6 +1263,7 @@ CRATES = {
         "version": "0.5.0",
         "deps": [
             "//crates/client:client",
+            "//crates/highlight:highlight",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",

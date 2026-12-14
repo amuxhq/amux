@@ -101,6 +101,8 @@ pub struct Definition {
     /// The definition's lines: from its doc comment, attributes or
     /// decorators, if any, to its last line.
     pub lines: LineRange,
+    /// The line its name is on, after any comment or attribute above it.
+    pub named: u32,
     /// The definition this one is inside, as an index into the list it
     /// came in. Parents come before their children.
     pub parent: Option<usize>,
@@ -192,28 +194,6 @@ impl Definitions {
         }
         chain.reverse();
         chain
-    }
-
-    /// The definitions that any of the changed lines falls in, with what
-    /// holds them: a change inside `fn open` gives `impl Store` and `fn
-    /// open` under it. Each definition's [parent](Definition::parent) is
-    /// an index into the outline itself, so the outline stands alone.
-    pub fn outline(&self, changed: &[LineRange]) -> Vec<Definition> {
-        let mut at = vec![None; self.definitions.len()];
-        let mut outline = Vec::new();
-        for (index, definition) in self.definitions.iter().enumerate() {
-            if changed
-                .iter()
-                .any(|lines| definition.lines.overlaps(*lines))
-            {
-                at[index] = Some(outline.len());
-                outline.push(Definition {
-                    parent: definition.parent.and_then(|parent| at[parent]),
-                    ..definition.clone()
-                });
-            }
-        }
-        outline
     }
 
     fn depth(&self, mut index: usize) -> usize {

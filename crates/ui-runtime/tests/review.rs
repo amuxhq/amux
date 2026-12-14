@@ -9,13 +9,11 @@ use support::*;
 use ui_runtime::Session;
 use ui_runtime::review::{
     BATCH_FILES, CACHE_BYTES, Comparison, FIRST_FILES, Followed, Review, ReviewCache, ReviewError,
-    Unavailable,
 };
-use wire::ErrorCode;
-use wire::experimental::{
-    REVIEW_ROW, ReviewAnchor, ReviewEdit, ReviewFileDiff, ReviewGetFilesResponse, ReviewLine,
-    ReviewLineKind, ReviewLineRange, ReviewPlacement, ReviewPutComment, ReviewRound,
-    ReviewRowEntry, ReviewSummary, ReviewView, ReviewerComment, review_edit, review_placement,
+use wire::{
+    AgentReview, ErrorCode, GetReviewFilesResponse, ReviewAnchor, ReviewComment, ReviewEdit,
+    ReviewFileDiff, ReviewLine, ReviewLineKind, ReviewLineRange, ReviewPlacement, ReviewPutComment,
+    ReviewRound, ReviewSummary, ReviewView, review_edit, review_placement,
 };
 
 use crate::support;
@@ -54,8 +52,7 @@ fn summary(snapshot: &str, files: &[String]) -> ReviewSummary {
 fn file(path: &str) -> ReviewFileDiff {
     ReviewFileDiff {
         path: path.into(),
-        hunks: vec![wire::experimental::ReviewHunk {
-            old_commit: "b".repeat(40),
+        hunks: vec![wire::ReviewHunk {
             old_start: 1,
             new_start: 1,
             lines: vec![ReviewLine {
@@ -64,7 +61,6 @@ fn file(path: &str) -> ReviewFileDiff {
                 text: format!("// {path}"),
                 ..ReviewLine::default()
             }],
-            ..Default::default()
         }],
         ..ReviewFileDiff::default()
     }
@@ -79,13 +75,13 @@ fn row(entry: Option<(u64, bool)>) -> wire::Agent {
 fn row_of(id: &[u8], entry: Option<(u64, bool)>) -> wire::Agent {
     let mut row = agent(wire::Kind::Claude);
     if let Some((counter, moved)) = entry {
-        let entry = ReviewRowEntry {
+        let entry = AgentReview {
             drafts: 0,
             counter,
             moved,
             review_id: id.to_vec(),
         };
-        REVIEW_ROW.put(&mut row.experimental, &entry);
+        row.review = Some(entry.clone());
     }
     row
 }
@@ -148,7 +144,7 @@ async fn read_all(
             .map(|asked| file(&asked.path))
             .collect();
         reply
-            .send(Ok(ReviewGetFilesResponse {
+            .send(Ok(GetReviewFilesResponse {
                 files,
                 ..Default::default()
             }))
@@ -205,7 +201,7 @@ async fn a_second_read_of_the_same_snapshot_makes_no_call() {
         "since-last names both bases"
     );
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: want.iter().map(|path| file(path)).collect(),
             ..Default::default()
         }))
@@ -235,7 +231,7 @@ async fn files_arrive_in_batches_and_those_left_out_are_asked_again() {
     let asked: Vec<String> = request.files.iter().map(|f| f.path.clone()).collect();
     assert_eq!(asked, want[..FIRST_FILES]);
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: asked[..10].iter().map(|path| file(path)).collect(),
             ..Default::default()
         }))
@@ -247,7 +243,7 @@ async fn files_arrive_in_batches_and_those_left_out_are_asked_again() {
     let asked: Vec<String> = request.files.iter().map(|f| f.path.clone()).collect();
     assert_eq!(asked, want[10..10 + BATCH_FILES], "the six left out lead");
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: asked.iter().map(|path| file(path)).collect(),
             ..Default::default()
         }))
@@ -256,7 +252,7 @@ async fn files_arrive_in_batches_and_those_left_out_are_asked_again() {
     let asked: Vec<String> = request.files.iter().map(|f| f.path.clone()).collect();
     assert_eq!(asked, want[10 + BATCH_FILES..]);
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: asked.iter().map(|path| file(path)).collect(),
             ..Default::default()
         }))
@@ -285,19 +281,10 @@ async fn with_the_host_gone_a_loaded_review_still_reads_and_an_edit_says_so() {
     let lines = ReviewLineRange { start: 1, end: 9 };
     let context = tokio::spawn({
         let loaded = loaded.clone();
-        async move {
-            loaded
-                .context(&all_of("s1"), "s1", "src/file00.rs", lines)
-                .await
-        }
+        async move { loaded.context(&all_of("s1"), "src/file00.rs", lines).await }
     });
     let (request, reply) = calls.review_files().await;
     assert_eq!(request.from, "b".repeat(40));
-    assert_eq!(
-        request.files[0].context_side(),
-        wire::experimental::ReviewSide::Snapshot,
-        "the snapshot's side, named as a side"
-    );
     assert_eq!(request.files[0].context, [lines]);
     let mut answer = file("src/file00.rs");
     answer.context = vec![ReviewLine {
@@ -307,21 +294,12 @@ async fn with_the_host_gone_a_loaded_review_still_reads_and_an_edit_says_so() {
         ..ReviewLine::default()
     }];
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: vec![answer],
             ..Default::default()
         }))
         .ok();
     assert_eq!(context.await.unwrap().unwrap().len(), 1);
-    // A commit that is neither side of the comparison is never asked for.
-    let elsewhere = loaded
-        .context(&all_of("s1"), "elsewhere", "src/file00.rs", lines)
-        .await;
-    assert!(
-        matches!(&elsewhere, Err(ReviewError::Rpc(RpcError::Refused(error))) if error.code() == ErrorCode::InvalidArgument),
-        "{elsewhere:?}"
-    );
-
     // The page is opened again with the host asleep.
     let page = review(&client, &cache);
     let opening = tokio::spawn({
@@ -340,10 +318,10 @@ async fn with_the_host_gone_a_loaded_review_still_reads_and_an_edit_says_so() {
         "s1",
         "it keeps what it loaded"
     );
-    assert_eq!(page.unavailable(), None);
+    assert!(!page.not_a_repository());
     assert_eq!(page.files(&all_of("s1"), &want).await.unwrap().len(), 2);
     assert_eq!(
-        page.context(&all_of("s1"), "s1", "src/file00.rs", lines)
+        page.context(&all_of("s1"), "src/file00.rs", lines)
             .await
             .unwrap()[0]
             .text,
@@ -428,10 +406,10 @@ async fn following_the_row_reads_a_changed_review_and_marks_a_moved_tree_stale()
     assert_eq!(request.base_branch, None);
     let mut commented = summary("s1", &paths(1));
     commented.stale = true;
-    commented.comments = vec![ReviewerComment {
+    commented.comments = vec![ReviewComment {
         id: b"theirs".to_vec(),
         text: "from the phone".into(),
-        ..ReviewerComment::default()
+        ..ReviewComment::default()
     }];
     reply.send(Ok(commented.clone())).ok();
     assert_eq!(following.await.unwrap().unwrap(), Followed::Reread);
@@ -535,7 +513,7 @@ async fn answer_files(calls: &mut Calls) -> Vec<String> {
     let (request, reply) = calls.review_files().await;
     let asked: Vec<String> = request.files.into_iter().map(|file| file.path).collect();
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: asked.iter().map(|path| file(path)).collect(),
             ..Default::default()
         }))
@@ -570,7 +548,7 @@ async fn a_page_opened_again_changes_once_the_new_snapshot_is_loaded() {
     assert_eq!(review.summary().unwrap().snapshot, "s1");
     assert_eq!(review.fetched(&all_of("s1")).len(), 2);
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: vec![file(&want[1])],
             ..Default::default()
         }))
@@ -588,15 +566,15 @@ async fn a_page_opened_again_changes_once_the_new_snapshot_is_loaded() {
     });
     let (_, reply) = calls.review_edit().await;
     let mut written = summary("s3", &want[1..]);
-    written.comments = vec![ReviewerComment {
+    written.comments = vec![ReviewComment {
         id: b"new".to_vec(),
-        ..ReviewerComment::default()
+        ..ReviewComment::default()
     }];
     reply.send(Ok(written.clone())).ok();
     let shown = editing.await.unwrap().unwrap();
     assert_eq!((shown.snapshot.as_str(), shown.comments.len()), ("s2", 1));
     files
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: vec![file(&want[1])],
             ..Default::default()
         }))
@@ -616,7 +594,7 @@ async fn an_edit_on_a_page_held_behind_shows_its_comments() {
     let cache = ReviewCache::new(CACHE_BYTES);
     let review = review(&client, &cache);
     let mut held = summary("s1", &paths(1));
-    held.comments = vec![ReviewerComment {
+    held.comments = vec![ReviewComment {
         id: b"old".to_vec(),
         anchor: Some(ReviewAnchor {
             commit: "s1".into(),
@@ -631,7 +609,7 @@ async fn an_edit_on_a_page_held_behind_shows_its_comments() {
             changed_near: false,
             path: "src/file00.rs".into(),
         }),
-        ..ReviewerComment::default()
+        ..ReviewComment::default()
     }];
     opened(&review, &mut calls, held.clone()).await;
 
@@ -659,7 +637,7 @@ async fn an_edit_on_a_page_held_behind_shows_its_comments() {
         changed_near: false,
         path: "src/file00.rs".into(),
     });
-    let new = ReviewerComment {
+    let new = ReviewComment {
         id: b"new".to_vec(),
         anchor: Some(ReviewAnchor {
             commit: "b".repeat(40),
@@ -667,7 +645,7 @@ async fn an_edit_on_a_page_held_behind_shows_its_comments() {
             lines: Some(ReviewLineRange { start: 7, end: 8 }),
         }),
         text: "on removed lines".into(),
-        ..ReviewerComment::default()
+        ..ReviewComment::default()
     };
     answer.comments = vec![old, new];
     reply.send(Ok(answer)).ok();
@@ -685,12 +663,10 @@ async fn an_edit_on_a_page_held_behind_shows_its_comments() {
             .placement
             .as_ref()
             .and_then(|p| p.at.clone()),
-        Some(review_placement::At::Compared(
-            wire::experimental::ReviewComparedLines {
-                commit: "b".repeat(40),
-                lines: Some(ReviewLineRange { start: 7, end: 8 }),
-            }
-        )),
+        Some(review_placement::At::Compared(wire::ReviewComparedLines {
+            commit: "b".repeat(40),
+            lines: Some(ReviewLineRange { start: 7, end: 8 }),
+        })),
         "on the lines it was written on"
     );
 }
@@ -712,7 +688,7 @@ async fn a_round_reads_its_whole_diff() {
         input_id: b"the prompt".to_vec(),
     }];
     now.comments = vec![
-        ReviewerComment {
+        ReviewComment {
             id: b"sent".to_vec(),
             anchor: Some(ReviewAnchor {
                 commit: first.clone(),
@@ -722,9 +698,9 @@ async fn a_round_reads_its_whole_diff() {
             round: Some(1),
             revision: 1,
             sent_revision: Some(1),
-            ..ReviewerComment::default()
+            ..ReviewComment::default()
         },
-        ReviewerComment {
+        ReviewComment {
             id: b"on the lock".to_vec(),
             anchor: Some(ReviewAnchor {
                 commit: first.clone(),
@@ -735,7 +711,7 @@ async fn a_round_reads_its_whole_diff() {
             round: Some(1),
             revision: 1,
             sent_revision: Some(1),
-            ..ReviewerComment::default()
+            ..ReviewComment::default()
         },
     ];
     let reading = tokio::spawn({
@@ -769,7 +745,7 @@ async fn a_round_reads_its_whole_diff() {
         },
     ];
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             changed: listed.clone(),
             ..Default::default()
         }))
@@ -781,7 +757,7 @@ async fn a_round_reads_its_whole_diff() {
     let asked: Vec<&str> = request.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(asked, ["Cargo.lock", "src/file00.rs", "src/gone.rs"]);
     reply
-        .send(Ok(ReviewGetFilesResponse {
+        .send(Ok(GetReviewFilesResponse {
             files: vec![
                 file("Cargo.lock"),
                 file("src/file00.rs"),
@@ -860,68 +836,114 @@ async fn a_round_reads_its_whole_diff() {
     ));
 }
 
+/// A folder that is not a repository is the host's own answer to an open; a
+/// host that could not be reached is not that, and says nothing new.
 #[tokio::test]
-async fn an_unimplemented_answer_is_the_review_not_offered() {
+async fn a_folder_that_is_no_repository_has_no_review_until_the_host_says_otherwise() {
     let (client, mut calls) = runtime();
     let cache = ReviewCache::new(CACHE_BYTES);
     let review = review(&client, &cache);
     let mut changed = review.changed();
     changed.borrow_and_update();
-    let opening = tokio::spawn({
-        let review = review.clone();
-        async move { review.open(None, false).await }
-    });
-    let (_, reply) = calls.review_open().await;
-    // What the client reads of a host whose routes have no reviews service.
-    reply
-        .send(Err(RpcError::Refused(wire::Error::new(
-            ErrorCode::Unimplemented,
-            wire::HOST_NEEDS_UPDATE,
-        ))))
-        .ok();
-    assert_eq!(
-        opening.await.unwrap().unwrap_err(),
-        ReviewError::Unavailable(Unavailable::NotOffered)
-    );
-    assert_eq!(review.unavailable(), Some(Unavailable::NotOffered));
-    assert!(changed.has_changed().unwrap());
-    assert!(review.summary().is_none());
-
-    // A folder that is not a repository is the host's own answer to Open;
-    // a host that could not be reached is not that.
-    for (answer, unavailable) in [
-        (
-            RpcError::Refused(wire::Error::new(
-                ErrorCode::FailedPrecondition,
-                "not a repository",
-            )),
-            Some(Unavailable::NotARepository),
-        ),
-        // Says nothing new of the review, so what was said stands.
-        (host_unreachable(), Some(Unavailable::NotARepository)),
-    ] {
+    let mut refused = async |answer: RpcError| {
         let opening = tokio::spawn({
             let review = review.clone();
             async move { review.open(None, false).await }
         });
         let (_, reply) = calls.review_open().await;
-        let unreachable = answer.not_sent().is_some();
         reply.send(Err(answer)).ok();
-        let refused = opening.await.unwrap().unwrap_err();
-        if unreachable {
-            assert!(matches!(refused, ReviewError::Rpc(_)), "{refused:?}");
-        } else {
-            assert_eq!(
-                refused,
-                ReviewError::Unavailable(Unavailable::NotARepository)
-            );
-        }
-        assert_eq!(review.unavailable(), unavailable);
-    }
+        opening.await.unwrap().unwrap_err()
+    };
+    let not_one = RpcError::Refused(wire::Error::new(
+        ErrorCode::FailedPrecondition,
+        "not a repository",
+    ));
+    assert_eq!(refused(not_one).await, ReviewError::NotARepository);
+    assert!(review.not_a_repository());
+    assert!(changed.has_changed().unwrap());
+    let away = refused(host_unreachable()).await;
+    assert!(matches!(away, ReviewError::Rpc(_)), "{away:?}");
+    assert!(review.not_a_repository());
 
-    // Once the host answers, the review is there.
     opened(&review, &mut calls, summary("s1", &[])).await;
-    assert_eq!(review.unavailable(), None);
+    assert!(!review.not_a_repository());
+}
+
+/// Marks `path` read or unread, answering what the host is asked and how to
+/// answer it.
+async fn marking(
+    review: &Arc<Review>,
+    calls: &mut Calls,
+    path: &str,
+    read: bool,
+) -> (
+    tokio::task::JoinHandle<Result<(), ReviewError>>,
+    Reply<ReviewSummary>,
+) {
+    let marking = tokio::spawn({
+        let (review, path) = (review.clone(), path.to_owned());
+        async move { review.mark(&path, read).await }
+    });
+    let (request, reply) = calls.review_edit().await;
+    let Some(review_edit::Of::Mark(mark)) = &request.edits[0].of else {
+        panic!("{request:?}");
+    };
+    assert_eq!(
+        (mark.path.as_str(), mark.snapshot.as_str(), mark.read),
+        (path, "s1", read)
+    );
+    (marking, reply)
+}
+
+/// A mark shows at once, stays while other answers arrive, and is the
+/// host's from its own; one the host did not take is taken back.
+#[tokio::test]
+async fn a_read_mark_shows_before_the_host_has_it_and_goes_if_it_never_does() {
+    let (client, mut calls) = runtime();
+    let review = review(&client, &ReviewCache::new(CACHE_BYTES));
+    let files = paths(2);
+    opened(&review, &mut calls, summary("s1", &files)).await;
+    let read = || review.summary().unwrap().read_files.clone();
+
+    let (marked, reply) = marking(&review, &mut calls, &files[0], true).await;
+    assert_eq!(read(), files[..1], "before the host answers");
+    let answer = ReviewSummary {
+        read_files: files[..1].to_vec(),
+        ..summary("s1", &files)
+    };
+    reply.send(Ok(answer.clone())).ok();
+    marked.await.unwrap().unwrap();
+    assert_eq!(read(), files[..1]);
+
+    // The host cannot be reached: the second file goes back, the first
+    // stays as it was.
+    let (marked, reply) = marking(&review, &mut calls, &files[1], true).await;
+    assert_eq!(read(), files);
+    reply.send(Err(host_unreachable())).ok();
+    marked.await.unwrap().unwrap_err();
+    assert_eq!(read(), files[..1]);
+
+    // Marked unread while the mark that read it is still on its way: the
+    // page keeps to the last thing its person did.
+    let (first, reply) = marking(&review, &mut calls, &files[1], true).await;
+    let last = tokio::spawn({
+        let (review, path) = (review.clone(), files[1].clone());
+        async move { review.mark(&path, false).await }
+    });
+    while read() != files[..1] {
+        tokio::task::yield_now().await;
+    }
+    let both = ReviewSummary {
+        read_files: files.clone(),
+        ..summary("s1", &files)
+    };
+    reply.send(Ok(both)).ok();
+    first.await.unwrap().unwrap();
+    assert_eq!(read(), files[..1]);
+    let (_, reply) = calls.review_edit().await;
+    reply.send(Ok(answer)).ok();
+    last.await.unwrap().unwrap();
+    assert_eq!(read(), files[..1]);
 }
 
 /// An agent's chat gives its review page, addressed to the agent's host.
@@ -948,7 +970,7 @@ async fn a_chats_review_is_addressed_to_the_agents_host() {
     reply.send(Ok(summary("s9", &[]))).ok();
     reading.await.unwrap().unwrap();
     let host = uuid::Uuid::from_slice(HOST_A).unwrap();
-    assert_eq!(calls.addressed("Open"), [wire::authority(&host)]);
+    assert_eq!(calls.addressed("OpenReview"), [wire::authority(&host)]);
     drop(feed);
 }
 
@@ -960,7 +982,7 @@ async fn a_chats_review_is_addressed_to_the_agents_host() {
 #[test]
 fn a_round_is_found_by_the_input_that_closed_it() {
     let first = "1".repeat(40);
-    let comment = |id: &[u8], round: Option<u32>| ReviewerComment {
+    let comment = |id: &[u8], round: Option<u32>| ReviewComment {
         id: id.to_vec(),
         revision: 1,
         sent_revision: round.map(|_| 1),
@@ -976,7 +998,7 @@ fn a_round_is_found_by_the_input_that_closed_it() {
             changed_near: true,
             path: "src/lib.rs".into(),
         }),
-        ..ReviewerComment::default()
+        ..ReviewComment::default()
     };
     let mut now = summary(&"9".repeat(40), &paths(2));
     // Two sends were queued at once: the first carried "a", the second

@@ -285,8 +285,8 @@ async fn an_agents_row_addresses_its_host_from_a_node_that_holds_a_copy() {
 
 /// An agent's review is a host service like any other: its calls are
 /// addressed to the agent's host by the host's id and carried there by the
-/// node the client is attached to. A host that does not run reviews
-/// answers that it does not serve them; with the link down the call never
+/// node the client is attached to, and the answer about an agent in no
+/// repository is the desk's own; with the link down the call never
 /// leaves, and the client is told the host could not be reached.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agents_reviews_reach_its_host() {
@@ -316,7 +316,7 @@ async fn an_agents_reviews_reach_its_host() {
             .unwrap_err();
         assert_eq!(
             refused.code(),
-            Some(ErrorCode::Unimplemented),
+            Some(ErrorCode::FailedPrecondition),
             "{name}: {refused}"
         );
         assert_eq!(refused.not_sent(), None, "{name}: the desk answered");

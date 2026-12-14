@@ -83,6 +83,7 @@ import sh.amux.uiview.TasksView
 import sh.amux.wire.BackgroundKind
 import sh.amux.words.ChatCard
 import sh.amux.words.ChatWords
+import sh.amux.words.FilesWords
 
 /** What [OverviewCard] shows, and where its agent works. */
 @Immutable
@@ -98,6 +99,7 @@ data class OverviewState(
 /** What a row of the overview asks for. */
 sealed interface OverviewAction {
     data object Review : OverviewAction
+    data object Files : OverviewAction
     data class OpenAgent(val agent: AgentKey) : OverviewAction
     data class OpenTerminal(val id: String) : OverviewAction
     data class StopJob(val key: String) : OverviewAction
@@ -155,6 +157,7 @@ fun OverviewCard(
         ) {
             OverviewHead(state, onCopy = { onAction(OverviewAction.Copy(it)) })
             if (card.reviews) OverviewChanges(card, onReview = { onAction(OverviewAction.Review) })
+            if (card.files) OverviewFiles(onOpen = { onAction(OverviewAction.Files) })
             card.parent?.let { parent ->
                 OverviewParent(parent, onOpen = { onAction(OverviewAction.OpenAgent(parent.agent)) })
             }
@@ -274,6 +277,20 @@ private fun OverviewChanges(card: ChatCard, onReview: () -> Unit) {
         end = { DiffDeltaCounts(added = changes.added.toInt(), removed = changes.removed.toInt()) },
     ) {
         CardLine(files, AmuxTheme.typography.body, colors.ink)
+    }
+}
+
+@Composable
+private fun OverviewFiles(onOpen: () -> Unit) {
+    CardRow(
+        icon = AmuxIcon.Folder,
+        opens = true,
+        onClick = onOpen,
+        modifier = Modifier
+            .semantics { reportedLabel = FilesWords.FILES }
+            .testTag(AskReviewTags.OVERVIEW_FILES),
+    ) {
+        CardLine(FilesWords.FILES, AmuxTheme.typography.body, AmuxTheme.colors.ink)
     }
 }
 

@@ -64,7 +64,6 @@ import sh.amux.features.HostPageState
 import sh.amux.features.HomeScope
 import sh.amux.features.HostsTab
 import sh.amux.features.HostsTabState
-import sh.amux.features.NewAgentDirectoriesContent
 import sh.amux.features.NewAgentListingUi
 import sh.amux.features.NewAgentOfferUi
 import sh.amux.features.NewAgentScreen
@@ -127,11 +126,22 @@ import sh.amux.uiview.SettingsView
 import sh.amux.uistate.Waiting
 import sh.amux.features.FileScreen
 import sh.amux.features.FileScreenState
+import sh.amux.features.FileTags
+import sh.amux.features.FilesSearchScreen
+import sh.amux.features.FilesSearchState
+import sh.amux.features.FolderScreen
+import sh.amux.features.FolderScreenState
+import sh.amux.features.ReviewTags
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FilesProblem
+import sh.amux.uiview.FolderRowOf
+import sh.amux.uiview.ReviewFound
 import sh.amux.features.TerminalCallbacks
 import sh.amux.features.TerminalListContent
 import sh.amux.features.TerminalScreen
 import sh.amux.features.TerminalScreenState
 import sh.amux.appvalues.TerminalSelection
+import sh.amux.features.ReviewPlace
 import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
 import sh.amux.features.ReviewCommentSheetContent
@@ -150,7 +160,8 @@ import sh.amux.words.EMPTY_GROUP_STATE
  *
  * [taps] are test tags tapped in order once the story is drawn and before it
  * is pictured, for a state only a person's taps reach, such as a denial's
- * note being written; the interactive storybook leaves them to the person.
+ * note being written, and [typed] is words then put in a field, by its tag;
+ * the interactive storybook leaves them to the person.
  *
  * A story with a [height] is a screen whose whole content is the point, such
  * as a feed of everything prose can hold: it is drawn that tall, past the
@@ -163,6 +174,7 @@ data class Story(
     val description: String,
     val fontScale: Float = 1.0f,
     val taps: List<String> = emptyList(),
+    val typed: Pair<String, String>? = null,
     val height: Dp? = null,
     val content: @Composable () -> Unit,
 )
@@ -380,16 +392,35 @@ object Stories {
         ) {
             NewAgentScreen(state = newAgentState().copy(provider = "antigravity", settings = null), onAction = {})
         },
+        folderStory("browsing", "New Agent folder", "Choosing the folder a new agent starts in: repositories kept, where agents started lately, and the rest of the device.") {
+            copy(choices = FS.used)
+        },
+        folderStory("folder-inside", "New Agent folder, inside one", "One folder walked to: repositories to take or look in, folders to look in, and itself to use.") {
+            copy(choices = FS.walked)
+        },
+        folderStory("folder-typed", "New Agent folder by its path", "A path being typed, with the folders it can become.") {
+            copy(folderWords = FS.typed.words, choices = FS.typed)
+        },
+        folderStory("folder-missing", "New Agent folder that is not there", "A path typed that leads nowhere on the device.") {
+            copy(folderWords = FS.missing.words, choices = FS.missing)
+        },
+        folderStory("folder-no-matches", "New Agent folder with no matches", "Words that match no folder used before.") {
+            copy(folderWords = FS.noMatches.words, choices = FS.noMatches)
+        },
+        folderStory("folder-loading", "New Agent folder on its way", "The page before the device has said which folders it has.") { this },
+        folderStory("folder-ask", "New Agent folder behind a permission", "A Mac asking its own person before amux may read a folder.") {
+            copy(choices = FS.refused(FilesProblem.Ask))
+        },
+        folderStory("folder-large-text", "New Agent folder (large text)", "Choosing the folder at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
+            copy(choices = FS.walked)
+        },
         Story(
-            id = "new-agent.browsing",
+            id = "new-agent.outside-repository",
             area = "New Agent",
-            title = "New Agent folder browser",
-            description = "Choosing the folder a new agent starts in: recent folders and repositories, over the form.",
+            title = "New agent outside a repository",
+            description = "A folder in no repository, so there is no new workspace to offer.",
         ) {
-            val state = newAgentState()
-            SheetStoryFrame(background = { NewAgentScreen(state = state, onAction = {}) }) {
-                NewAgentDirectoriesContent(state = state.copy(browsing = true), onAction = {})
-            }
+            NewAgentScreen(state = newAgentState().copy(directory = "~/notes", inRepository = false), onAction = {})
         },
         Story(
             id = "new-agent.large-text",
@@ -1448,8 +1479,32 @@ object Stories {
         reviewStory("nothing-since", "Nothing since the last round", "Nothing changed since the last round, which still lists the comment sent in it.") {
             ReviewStoryScreen(R.nothingSince())
         },
-        reviewStory("not-offered", "Reviews not offered", "An agent whose computer runs no reviews: the page says so.") {
-            ReviewStoryScreen(R.notOffered())
+        reviewStory("spread", "A change over many files", "A file read, one added, one renamed, one deleted and one with no lines to show.") {
+            ReviewStoryScreen(R.spread())
+        },
+        reviewStory("read-on", "Further into a file", "The file's head stays at the top and names the function being read.") {
+            ReviewStoryScreen(R.page(), place = ReviewPlace(R.OPEN, line = 109))
+        },
+        reviewStory("map", "The files of a review", "Every file by its folder, with the functions changed in the one being read.", taps = listOf(ReviewTags.FILES)) {
+            ReviewStoryScreen(R.spread())
+        },
+        reviewStory(
+            "map-search", "A review searched", "A word searched for: the files, functions and changed lines it is in.",
+            taps = listOf(ReviewTags.FILES), typed = ReviewTags.MAP_FIELD to "open",
+        ) {
+            ReviewStoryScreen(R.spread(), find = { R.found })
+        },
+        reviewStory(
+            "map-nothing", "A review searched for what is not there", "Words nothing in the review has.",
+            taps = listOf(ReviewTags.FILES), typed = ReviewTags.MAP_FIELD to "zebra",
+        ) {
+            ReviewStoryScreen(R.spread(), find = { ReviewFound(emptyList(), emptyList(), emptyList(), 0u) })
+        },
+        reviewStory(
+            "map-large-text", "The files of a review (large text)", "The map at Android's largest text size.",
+            fontScale = LARGEST_FONT_SCALE, taps = listOf(ReviewTags.FILES),
+        ) {
+            ReviewStoryScreen(R.spread())
         },
         reviewStory("opening", "Review opening", "The page before the review's summary arrives.") {
             ReviewStoryScreen(ReviewSession.OPENING)
@@ -1472,37 +1527,95 @@ object Stories {
         },
 
         // --- File ----------------------------------------------------------
-        fileStory("code", "A file", "Code opened on the two lines the agent named, its long lines wrapped.") {
-            FileScreenState(link = FileStory.link, page = FileStory.code)
+        fileStory("code", "A file", "Code opened on the lines the agent named, its long lines wrapped, what the agent changed marked beside their numbers.") {
+            FileScreenState(link = FileStory.link, device = DEVICE, page = FileStory.code, marks = FileStory.marks)
+        },
+        fileStory(
+            "picked", "Lines picked in a file", "Two lines picked by their numbers, to name in the next message.",
+            taps = listOf(FileTags.number(5), FileTags.number(8)),
+        ) {
+            FileScreenState(link = FileLink(FileStory.link.path), device = DEVICE, page = FileStory.code.copy(line = null, lastLine = null), marks = FileStory.marks)
         },
         fileStory("prose", "A prose file", "Markdown drawn as a reply is, with a file it links to.") {
-            FileScreenState(link = FileStory.link, page = FileStory.prose)
+            FileScreenState(link = FileLink(FileStory.prose.place), device = DEVICE, page = FileStory.prose)
         },
-        fileStory("source", "A prose file's source", "Markdown opened on a line the agent named.") {
-            FileScreenState(link = FileStory.link, page = FileStory.prose.copy(line = 3u))
+        fileStory(
+            "source", "A prose file's source", "Markdown as it is written, on the line the agent named.",
+            taps = listOf(FileTags.SOURCE),
+        ) {
+            FileScreenState(link = FileLink(FileStory.prose.place, line = 3u), device = DEVICE, page = FileStory.prose.copy(line = 3u))
         },
         fileStory("cut", "A file too long to read whole", "The start of a long file, and that it could not be read again.") {
             FileScreenState(
                 link = FileStory.link,
+                device = DEVICE,
                 page = FileStory.code.copy(size = 31_457_280uL, cut = true, line = null, lastLine = null),
-                failure = "the connection was lost",
+                problem = FilesProblem.Offline,
             )
         },
         fileStory("picture", "A picture", "An image off the agent's computer.") {
-            FileScreenState(link = FileStory.link, page = FileStory.picture(checkNotNull(sampleReportPngBytes())))
+            FileScreenState(link = FileStory.link, device = DEVICE, page = FileStory.picture(checkNotNull(sampleReportPngBytes())))
         },
         fileStory("no-preview", "A file with no preview", "An archive, which the app does not draw.") {
-            FileScreenState(link = FileStory.link, page = FileStory.archive)
+            FileScreenState(link = FileStory.link, device = DEVICE, page = FileStory.archive)
         },
         fileStory("reading", "Reading a file", "The page before the file arrives.") {
-            FileScreenState(link = FileStory.link, reading = true)
+            FileScreenState(link = FileStory.link, device = DEVICE)
         },
-        fileStory("failed", "A file that could not be read", "Why, in the computer's words, and another try.") {
-            FileScreenState(link = FileStory.link, failure = "there is no file at /Users/ada/src/amux/crates/link/src/lease.rs")
+        fileStory("gone", "A file that is gone", "A file the agent named that is no longer there.") {
+            FileScreenState(link = FileStory.link, device = DEVICE, problem = FilesProblem.Gone)
+        },
+        fileStory("offline", "A file on a device away", "The device cannot be reached.") {
+            FileScreenState(link = FileStory.link, device = DEVICE, problem = FilesProblem.Offline)
         },
         fileStory("large-text", "A file (large text)", "Code at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
-            FileScreenState(link = FileStory.link, page = FileStory.code)
+            FileScreenState(link = FileStory.link, device = DEVICE, page = FileStory.code, marks = FileStory.marks)
         },
+
+        // --- Files ---------------------------------------------------------
+        filesStory("folder", "An agent's files", "The top of the agent's repository, with what it changed marked.") {
+            FolderScreen(state = FolderScreenState(device = DEVICE, page = FS.repository, branch = "ada/large-pictures"), onAction = {})
+        },
+        filesStory("long-names", "A folder further in", "The way back to every folder above, and names longer than the phone is wide.") {
+            FolderScreen(state = FolderScreenState(device = DEVICE, page = FS.deep), onAction = {})
+        },
+        filesStory("device", "A device's files", "A device's home folder, opened from its page, with a repository in it.") {
+            FolderScreen(state = FolderScreenState(device = "build-box", page = FS.home, startsAgents = true), onAction = {})
+        },
+        filesStory("large-text", "Files (large text)", "A folder at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
+            FolderScreen(state = FolderScreenState(device = DEVICE, page = FS.repository, branch = "ada/large-pictures"), onAction = {})
+        },
+        filesStory("loading", "A folder on its way", "The page before the device has listed the folder.") {
+            FolderScreen(state = FolderScreenState(device = DEVICE, page = FS.holding(FolderRowOf.Loading)), onAction = {})
+        },
+        filesStory("empty", "An empty folder", "A folder with nothing in it.") {
+            FolderScreen(state = FolderScreenState(device = DEVICE, page = FS.holding(FolderRowOf.Empty)), onAction = {})
+        },
+        filesStory("offline", "Files on a device away", "The device cannot be reached, said where the files would be.") {
+            FolderScreen(state = FolderScreenState(device = DEVICE, problem = FilesProblem.Offline), onAction = {})
+        },
+        filesStory("not-allowed", "A folder amux can't read", "The device does not let amux read the folder.") {
+            FolderScreen(state = FolderScreenState(device = DEVICE, page = FS.holding(FolderRowOf.Problem(FilesProblem.NotAllowed))), onAction = {})
+        },
+        filesStory("ask", "A folder a Mac asks about", "macOS is asking its own person whether amux may read the folder.") {
+            FolderScreen(state = FolderScreenState(device = DEVICE, page = FS.holding(FolderRowOf.Problem(FilesProblem.Ask))), onAction = {})
+        },
+        filesStory("lately", "Search, before typing", "What the agent changed and what was opened lately.") {
+            FilesSearchScreen(state = FilesSearchState(device = DEVICE, words = "", repository = true, found = FS.lately), onAction = {})
+        },
+        filesStory("found", "Files and text found", "Files by their names, and the lines a word is on.") {
+            FilesSearchScreen(state = FilesSearchState(device = DEVICE, words = "lease", repository = true, found = FS.matches), onAction = {})
+        },
+        filesStory("searching", "A search under way", "The search before anything is found.") {
+            FilesSearchScreen(state = FilesSearchState(device = DEVICE, words = "lease", repository = true, found = FS.searching), onAction = {})
+        },
+        filesStory("nothing", "Nothing found", "Words nothing in the repository has.") {
+            FilesSearchScreen(state = FilesSearchState(device = DEVICE, words = "zebra", repository = true, found = FS.nothing), onAction = {})
+        },
+        filesStory("found-large-text", "Files and text found (large text)", "A search at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
+            FilesSearchScreen(state = FilesSearchState(device = DEVICE, words = "lease", repository = true, found = FS.matches), onAction = {})
+        },
+
         // --- Browser -------------------------------------------------------
         browserStory("loading", "A preview loading", "The workspace's page on its way from the desk: its address read as localhost, the workspace beside it, and how far it has loaded.") {
             BrowserStory.state.copy(progress = 0.35f) to false
@@ -1815,6 +1928,8 @@ object Stories {
         title: String,
         description: String,
         fontScale: Float = 1.0f,
+        taps: List<String> = emptyList(),
+        typed: Pair<String, String>? = null,
         content: @Composable () -> Unit,
     ): Story = Story(
         id = "review.$id",
@@ -1822,28 +1937,58 @@ object Stories {
         title = title,
         description = description,
         fontScale = fontScale,
+        taps = taps,
+        typed = typed,
         content = content,
     )
 
     /** The review page as the app draws it for [page], with the store's two lines selected when asked. */
     @Composable
-    private fun ReviewStoryScreen(page: ReviewPage, selectTwoLines: Boolean = false) {
+    private fun ReviewStoryScreen(
+        page: ReviewPage,
+        selectTwoLines: Boolean = false,
+        place: ReviewPlace? = null,
+        find: suspend (String) -> ReviewFound? = { null },
+    ) {
         val (from, to) = R.twoLines(page)
         val state = ReviewScreenState(
             page = page,
             selected = if (selectTwoLines) minOf(from, to)..maxOf(from, to) else null,
             anchor = if (selectTwoLines) R.anchor else null,
         )
-        ReviewScreen(state = state, onAction = {})
+        ReviewScreen(state = state, onAction = {}, place = place, find = find)
     }
 
-    // --- File -----------------------------------------------------------------
+    // --- Files ----------------------------------------------------------------
+
+    private val FS = FilesStory
+    private const val DEVICE = "desk"
+
+    private fun filesStory(
+        id: String,
+        title: String,
+        description: String,
+        fontScale: Float = 1.0f,
+        content: @Composable () -> Unit,
+    ): Story = Story(id = "files.$id", area = "Files", title = title, description = description, fontScale = fontScale, content = content)
+
+    /** The page that chooses a new agent's folder, over the form it was opened from. */
+    private fun folderStory(
+        id: String,
+        title: String,
+        description: String,
+        fontScale: Float = 1.0f,
+        state: NewAgentScreenState.() -> NewAgentScreenState,
+    ): Story = Story(id = "new-agent.$id", area = "New Agent", title = title, description = description, fontScale = fontScale) {
+        NewAgentScreen(state = newAgentState().copy(browsing = true).state(), onAction = {})
+    }
 
     private fun fileStory(
         id: String,
         title: String,
         description: String,
         fontScale: Float = 1.0f,
+        taps: List<String> = emptyList(),
         state: () -> FileScreenState,
     ): Story = Story(
         id = "file.$id",
@@ -1851,6 +1996,7 @@ object Stories {
         title = title,
         description = description,
         fontScale = fontScale,
+        taps = taps,
     ) {
         FileScreen(state = remember { state() }, onAction = {})
     }
@@ -2209,6 +2355,7 @@ object Stories {
         repositories = F.repositoryDirectories,
         recent = F.recentDirectories,
         directory = F.repositoryDirectories.first().path,
+        inRepository = true,
         newWorktree = true,
     )
 

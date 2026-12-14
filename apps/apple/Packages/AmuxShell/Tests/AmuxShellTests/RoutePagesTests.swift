@@ -21,13 +21,14 @@ final class RoutePagesTests: XCTestCase {
         // opens inside its sheet, which this test does not raise. The page
         // is the same either way.
         let routes: [Route] = [
-            .conversation(agent), .changes(agent), .terminal(agent), .file(agent, FileLink(path: "src/a.rs")),
+            .conversation(agent), .message(agent), .changes(agent), .terminal(agent), .folder(.agent(agent), ""),
+            .folder(.device(machine), "~"), .file(.agent(agent), FileLink(path: "src/a.rs")),
             .browser(agent, .link(URL(string: "http://localhost:5173/")!)), .host(machine),
             .paywall(.agents), .closed, .usage(nil),
         ]
         for route in routes {
             switch route {
-            case .conversation, .changes, .terminal, .file, .browser, .host, .paywall, .closed, .usage:
+            case .conversation, .message, .changes, .terminal, .folder, .file, .browser, .host, .paywall, .closed, .usage:
                 break
             }
         }

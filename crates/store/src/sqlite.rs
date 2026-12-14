@@ -46,9 +46,6 @@ pub struct Sqlite {
     /// The `suspension/1` experiment's table is there: each own agent's
     /// run is kept in it.
     pub(crate) suspension_1: bool,
-    /// The `reviews/1` experiment's tables are there: each own agent's
-    /// review is kept in them.
-    pub(crate) reviews_1: bool,
     /// How many resets each replica row has absorbed since the store
     /// opened: what a replica that was told to forget its block went
     /// through, for the checks that judge it.
@@ -102,7 +99,6 @@ impl Sqlite {
     pub fn settle_experiments(&mut self, experiments: &[&str]) -> Result<(), OpenError> {
         crate::experiments::settle(&mut self.conn, &self.own_host, experiments)?;
         self.suspension_1 = experiments.contains(&crate::experiments::SUSPENSION_1.version);
-        self.reviews_1 = experiments.contains(&crate::experiments::REVIEWS_1.version);
         Ok(())
     }
 
@@ -168,7 +164,6 @@ impl Sqlite {
             own_host,
             markers: HashMap::new(),
             suspension_1: false,
-            reviews_1: false,
             #[cfg(feature = "explore")]
             resets: HashMap::new(),
         })
@@ -571,7 +566,6 @@ impl Sqlite {
             conn: &tx,
             own_host: &self.own_host,
             suspension_1: self.suspension_1,
-            reviews_1: self.reviews_1,
         });
         tx.finish()?;
         result
@@ -590,7 +584,6 @@ impl Sqlite {
             conn: &tx,
             own_host: &self.own_host,
             suspension_1: self.suspension_1,
-            reviews_1: self.reviews_1,
         })?;
         tx.commit()?;
         Ok(result)
@@ -1035,14 +1028,14 @@ impl Sqlite {
     /// same transaction: what the committed records ask of the review lands
     /// with them and with the cursor past them, or none of it does. An
     /// error from `then` rolls the whole commit back, so the frames are read
-    /// again. With the reviews experiment off, `then` is not run.
+    /// again.
     pub fn commit_reviewed<T, E: From<StoreError>>(
         &mut self,
         agent: &AgentKey,
         frames: &[(u64, Step)],
         clock: CommitClock,
         then: impl FnOnce(&Committed, &crate::reviews::ReviewWriter<'_>) -> Result<T, E>,
-    ) -> Result<(Committed, Option<T>), E> {
+    ) -> Result<(Committed, T), E> {
         if !self.is_own(agent) {
             return Err(StoreError::NotOwn.into());
         }
@@ -1054,16 +1047,9 @@ impl Sqlite {
             conn: &tx,
             own_host: &self.own_host,
             suspension_1: self.suspension_1,
-            reviews_1: self.reviews_1,
         };
         let committed = commit(&rows, agent, frames, clock)?;
-        let then = match self.reviews_1 {
-            true => Some(then(
-                &committed,
-                &crate::reviews::ReviewWriter::new(&rows, agent),
-            )?),
-            false => None,
-        };
+        let then = then(&committed, &crate::reviews::ReviewWriter::new(&rows, agent))?;
         tx.commit().map_err(StoreError::from)?;
         Ok((committed, then))
     }

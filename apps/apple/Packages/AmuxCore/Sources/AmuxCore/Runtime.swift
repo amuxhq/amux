@@ -1,4 +1,5 @@
 import AmuxValues
+import AmuxWords
 import Foundation
 
 /// Why the library did not do what it was asked, in its own words.
@@ -526,6 +527,20 @@ public final class Profile: @unchecked Sendable {
         return Chat(handle: try opened.get(), loop: loop)
     }
 
+    // MARK: - Files
+
+    /// A look through the files of a device: `agent`'s folder there, or with
+    /// no agent the device's own from its home. What it finds comes to
+    /// `moved`.
+    @MainActor
+    public func files(
+        hostId: [UInt8], agent: AgentKey?, moved: @escaping @MainActor @Sendable (FilesDelta) -> Void
+    ) -> Files {
+        Files(loop: loop, moved: moved) { [self] in
+            call(nil) { try? $0.openFiles(hostId: hostId, agent: agent) }
+        }
+    }
+
     private func ticketed(_ start: @escaping @Sendable (AmuxProfile) -> UInt64) async -> ActResult {
         await loop.answer { [self] _ in call(nil) { start($0) } }
     }
@@ -553,6 +568,8 @@ final class CoreLoop: @unchecked Sendable {
     fileprivate var pairings: [UInt64: AsyncStream<PairProgress>.Continuation] = [:]
     fileprivate var invites: [UInt64: AsyncStream<InviteProgress>.Continuation] = [:]
     fileprivate var additions: [UInt64: AsyncStream<AddProgress>.Continuation] = [:]
+    /// Who draws each look through a device's files.
+    private var looks: [UInt64: @MainActor @Sendable (FilesDelta) -> Void] = [:]
 
     private let lock = NSLock()
     private var moves: [UInt64: @MainActor @Sendable (Moved) -> Void] = [:]
@@ -576,6 +593,23 @@ final class CoreLoop: @unchecked Sendable {
         }
         done.signal.wait()
         return done.value!
+    }
+
+    /// Runs `body` on the queue after everything already asked of it.
+    func next(_ body: @escaping @Sendable () -> Void) {
+        queue.async(execute: body)
+    }
+
+    /// Hands what moves in `files` to `moved`, from the next step on.
+    func follow(_ files: AmuxFiles, moved: @escaping @MainActor @Sendable (FilesDelta) -> Void) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        looks[files.id()] = moved
+    }
+
+    func shut(_ files: AmuxFiles) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        looks[files.id()] = nil
+        files.shutdown()
     }
 
     func later<T: Sendable>(_ body: @escaping @Sendable (AmuxRuntime) -> T) async -> T? {
@@ -661,6 +695,7 @@ final class CoreLoop: @unchecked Sendable {
         pairings = [:]
         invites = [:]
         additions = [:]
+        looks = [:]
         for continuation in unanswered.values {
             continuation.resume(returning: .err(Bridge.stoppedReason))
         }
@@ -687,8 +722,9 @@ final class CoreLoop: @unchecked Sendable {
             stepped.signInCode.flatMap { code in
                 signInCodeHandlers[code.ticket].map { (code, $0) }
             }
+        let files = stepped.files.compactMap { moved in looks[moved.files].map { ($0, moved.delta) } }
         if stepped.profiles != nil || !stepped.fleets.isEmpty || !stepped.chats.isEmpty
-            || !stepped.signInOffers.isEmpty || !stepped.onboarding.isEmpty
+            || !files.isEmpty || !stepped.signInOffers.isEmpty || !stepped.onboarding.isEmpty
             || stepped.asks != nil || signInCode != nil {
             DispatchQueue.main.async { [self] in
                 MainActor.assumeIsolated {
@@ -698,6 +734,7 @@ final class CoreLoop: @unchecked Sendable {
                     for moved in stepped.chats {
                         lock.withLock { moves[moved.fleet] }?(.chat(moved.delta))
                     }
+                    for (moved, delta) in files { moved(delta) }
                     for moved in stepped.signInOffers {
                         lock.withLock { moves[moved.fleet] }?(.signInOffers(moved.offers))
                     }
@@ -960,11 +997,12 @@ public enum Bridge {
         }
     }
 
-    static func expectFile(_ result: ActResult) -> Result<FilePage, RuntimeFailure> {
+    static func expectFile(_ result: ActResult) -> FileAnswer {
         switch result {
-        case .file(let value): .success(value)
-        case .err(let reason): .failure(RuntimeFailure(reason))
-        default: .failure(RuntimeFailure(unexpectedReason))
+        case .file(let page): .page(page)
+        case .fileProblem(let problem): .problem(problem)
+        case .err(let reason): .problem(.failed(reason: reason))
+        default: .problem(.failed(reason: unexpectedReason))
         }
     }
 

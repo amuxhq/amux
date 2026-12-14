@@ -6,12 +6,11 @@
 use std::fmt::Write as _;
 
 use ui_view::*;
-use wire::experimental::{
-    REVIEW_ROW, ReviewAnchor as WireAnchor, ReviewComparedLines, ReviewDefinition,
+use wire::{
+    AgentReview, ReviewAnchor as WireAnchor, ReviewComment, ReviewComparedLines, ReviewDefinition,
     ReviewDefinitionKind, ReviewFileDiff, ReviewHunk, ReviewLine, ReviewLineKind, ReviewLineRange,
-    ReviewPlacement, ReviewRound, ReviewRowEntry, ReviewRun as WireRun, ReviewSentComment,
-    ReviewSide, ReviewSummary, ReviewTokenKind, ReviewerComment, SENT_REVIEW, SentReview,
-    review_placement,
+    ReviewOutlineEntry as WireOutlineEntry, ReviewPlacement, ReviewRound, ReviewRun as WireRun,
+    ReviewSide, ReviewSummary, ReviewTokenKind, SentReview, SentReviewComment, review_placement,
 };
 
 const SNAPSHOT: &str = "s2";
@@ -110,8 +109,8 @@ fn comment(
     text: &str,
     round: Option<u32>,
     at: At,
-) -> ReviewerComment {
-    ReviewerComment {
+) -> ReviewComment {
+    ReviewComment {
         id: id.as_bytes().to_vec(),
         anchor: Some(WireAnchor {
             commit: commit.into(),
@@ -157,10 +156,8 @@ fn store_all() -> ReviewFileDiff {
         path: "src/store.rs".into(),
         hunks: vec![
             ReviewHunk {
-                old_commit: BASE.into(),
                 old_start: 40,
                 new_start: 40,
-                scope: vec![impl_store(), fn_open()],
                 lines: vec![
                     context(40, 40, "    pub fn open(path: &Path) -> Store {"),
                     opened,
@@ -172,20 +169,24 @@ fn store_all() -> ReviewFileDiff {
                     context(45, 46, "    /// Closes the store."),
                 ],
             },
-            store_close(BASE, 68),
+            store_close(68),
         ],
-        outline: vec![impl_store(), fn_open(), fn_close()],
+        outline: vec![
+            touched(impl_store(), 3, 1),
+            touched(fn_open(), 2, 1),
+            touched(fn_close(), 1, 0),
+        ],
+        definitions: vec![impl_store(), fn_open(), fn_close()],
+        lines: 300,
         context: Vec::new(),
     }
 }
 
-/// The hunk adding a line to `fn close`, against `old_commit`.
-fn store_close(old_commit: &str, old_start: u32) -> ReviewHunk {
+/// The hunk adding a line to `fn close`.
+fn store_close(old_start: u32) -> ReviewHunk {
     ReviewHunk {
-        old_commit: old_commit.into(),
         old_start,
         new_start: 70,
-        scope: vec![impl_store(), fn_close()],
         lines: vec![
             context(old_start, 70, "    pub fn close(self) {"),
             added(71, "        self.file.sync_all();"),
@@ -193,6 +194,14 @@ fn store_close(old_commit: &str, old_start: u32) -> ReviewHunk {
             context(old_start + 2, 73, "    }"),
             context(old_start + 3, 74, ""),
         ],
+    }
+}
+
+fn touched(definition: ReviewDefinition, added: u32, removed: u32) -> WireOutlineEntry {
+    WireOutlineEntry {
+        definition: Some(definition),
+        added,
+        removed,
     }
 }
 
@@ -207,14 +216,12 @@ fn created() -> ReviewFileDiff {
     ReviewFileDiff {
         path: "src/new.rs".into(),
         hunks: vec![ReviewHunk {
-            old_commit: BASE.into(),
             old_start: 0,
             new_start: 1,
-            scope: Vec::new(),
             lines: vec![added(1, "//! New."), added(2, "pub fn new() {}")],
         }],
-        outline: Vec::new(),
-        context: Vec::new(),
+        lines: 2,
+        ..ReviewFileDiff::default()
     }
 }
 
@@ -383,8 +390,10 @@ fn second_look() -> ReviewSummary {
 fn store_since_last() -> ReviewFileDiff {
     ReviewFileDiff {
         path: "src/store.rs".into(),
-        hunks: vec![store_close(LAST_ROUND, 70)],
-        outline: vec![impl_store(), fn_close()],
+        hunks: vec![store_close(70)],
+        outline: vec![touched(impl_store(), 1, 0), touched(fn_close(), 1, 0)],
+        definitions: vec![impl_store(), fn_open(), fn_close()],
+        lines: 300,
         context: Vec::new(),
     }
 }
@@ -402,7 +411,7 @@ fn render(page: &ReviewPage) -> String {
                 .collect();
             writeln!(
                 out,
-                "header base {} at {} snapshot {} view {:?} against {} views [{}] rounds {} files {} +{} -{} drafts {} sent {} discard {} start-over {}",
+                "header base {} at {} snapshot {} view {:?} against {} views [{}] rounds {} files {} read {} +{} -{} drafts {} sent {} discard {} start-over {}",
                 header.base_branch,
                 header.base_commit,
                 header.snapshot,
@@ -411,6 +420,7 @@ fn render(page: &ReviewPage) -> String {
                 views.join(", "),
                 header.rounds,
                 header.files,
+                header.read,
                 header.added,
                 header.removed,
                 header.drafts,
@@ -438,24 +448,25 @@ fn row_text(row: &ReviewRowOf) -> String {
                 .iter()
                 .map(|entry| {
                     format!(
-                        "{}{} {}{}-{}{}",
-                        "  ".repeat(entry.depth as usize),
-                        entry.label,
-                        if entry.compared { "compared " } else { "" },
-                        entry.start_line,
-                        entry.end_line,
-                        entry.row.map(|row| format!(" @{row}")).unwrap_or_default()
+                        "{}{} +{} -{} at {}",
+                        entry.scope.join(" › "),
+                        if entry.gone { " gone" } else { "" },
+                        entry.added,
+                        entry.removed,
+                        entry.target
                     )
                 })
                 .collect();
             format!(
-                "file {} {:?} +{} -{}{}{} flags {:?}{}{} comments {}{}",
+                "file {} {:?} +{} -{}{}{}{}{} flags {:?}{}{} comments {}{}",
                 head.path,
                 head.status,
                 head.added,
                 head.removed,
                 if head.binary { " binary" } else { "" },
                 if head.folded { " folded" } else { "" },
+                if head.read { " read" } else { "" },
+                if head.opened { " opened" } else { "" },
                 head.flags,
                 if head.changed_since_last {
                     " changed-since"
@@ -495,34 +506,30 @@ fn row_text(row: &ReviewRowOf) -> String {
             }
             text
         }
-        ReviewRowOf::Hunk(hunk) => format!(
-            "hunk -{} +{} against {} in {}",
-            hunk.old_start,
-            hunk.new_start,
-            hunk.old_commit,
-            hunk.scope.join(" › ")
-        ),
         ReviewRowOf::Line(line) => code(line),
-        ReviewRowOf::Gap(gap) => {
-            let ask = |ask: &Option<ReviewContextAsk>| match ask {
-                Some(ask) => format!(
-                    "{}-{}{}",
-                    ask.start,
-                    ask.end,
-                    ask.definition
-                        .as_ref()
-                        .map(|label| format!(" to {label}"))
-                        .unwrap_or_default()
-                ),
-                None => "-".into(),
+        ReviewRowOf::Break(hidden) => {
+            let mut text = format!("break {}", hidden.hidden);
+            if !hidden.scope.is_empty() {
+                write!(text, " in {}", hidden.scope.join(" › ")).unwrap();
+            }
+            let mut offer = |name: &str, lines: &Option<ReviewLines>| {
+                if let Some(ReviewLines { start, end, hold }) = lines {
+                    write!(text, ", {name} {start}-{end} holding {hold}").unwrap();
+                }
             };
-            format!(
-                "gap hidden {} up {} down {}{}",
-                gap.hidden.map_or("?".into(), |hidden| hidden.to_string()),
-                ask(&gap.up),
-                ask(&gap.down),
-                if gap.loading { " loading" } else { "" }
-            )
+            offer("all", &hidden.all);
+            let whole = hidden.whole.as_ref();
+            let name = whole.map(|whole| format!("whole {:?} of {}", whole.of, whole.count));
+            offer(
+                &name.unwrap_or_default(),
+                &whole.map(|whole| whole.lines.clone()),
+            );
+            offer("up", &hidden.up);
+            offer("down", &hidden.down);
+            if hidden.loading {
+                text.push_str(", loading");
+            }
+            text
         }
         ReviewRowOf::Loading { path } => format!("loading {path}"),
         ReviewRowOf::NoLines { path, why } => format!("no lines {path} {why:?}"),
@@ -606,21 +613,18 @@ fn review_page_goldens() {
         commit: SNAPSHOT.into(),
         start: 30,
         end: 39,
-        definition: Some("fn open".into()),
     };
     let past_the_end = ReviewContextAsk {
         path: "src/store.rs".into(),
         commit: SNAPSHOT.into(),
         start: 75,
-        end: 76,
-        definition: Some("fn close".into()),
+        end: 75,
     };
     let waiting = ReviewContextAsk {
         path: "src/store.rs".into(),
         commit: SNAPSHOT.into(),
         start: 47,
         end: 48,
-        definition: Some("fn open".into()),
     };
     asked.asked = vec![top.clone(), past_the_end.clone(), waiting];
     let answers = vec![
@@ -643,7 +647,7 @@ fn review_page_goldens() {
         At::Lines(33, 34),
     )];
     case(
-        "more context: the top filled to fn open's start, the end found, one ask waiting, a comment on lines read for context",
+        "lines opened: the top to fn open's start, the end of fn close, some still on their way, a comment on opened lines",
         review_page(Some(&with_comment), &[store_all()], &answers, &asked),
     );
 
@@ -672,10 +676,8 @@ fn review_page_goldens() {
     let only_removed = ReviewFileDiff {
         path: "src/gone.rs".into(),
         hunks: vec![ReviewHunk {
-            old_commit: BASE.into(),
             old_start: 50,
             new_start: 40,
-            scope: vec![gone_method.clone()],
             lines: vec![
                 context(50, 40, "    }"),
                 removed(51, "    fn gone() {"),
@@ -684,11 +686,12 @@ fn review_page_goldens() {
                 context(54, 41, "}"),
             ],
         }],
-        outline: vec![gone_method],
-        context: Vec::new(),
+        outline: vec![touched(gone_method, 0, 3)],
+        lines: 41,
+        ..ReviewFileDiff::default()
     };
     case(
-        "a hunk that only removes: more context up to its compared-side definition, no gap past the file's end, a comment seated by its placed path",
+        "a hunk that only removes, to the end of the file, and a comment seated by its placed path",
         page(&removing, &[only_removed], &none),
     );
 
@@ -783,14 +786,6 @@ fn review_page_goldens() {
     );
 
     case("opening", review_page(None, &[], &[], &none));
-    let not_offered = ReviewPageState {
-        notices: vec![ReviewNotice::NotOffered],
-        ..ReviewPageState::default()
-    };
-    case(
-        "not offered on this host",
-        review_page(None, &[], &[], &not_offered),
-    );
     let not_a_repository = ReviewPageState {
         notices: vec![ReviewNotice::NotARepository],
         ..ReviewPageState::default()
@@ -813,13 +808,30 @@ fn review_page_goldens() {
         page(&first_look(), &[store_all()], &unreachable),
     );
 
-    let mut toggled = ReviewPageState::default();
-    for path in ["Cargo.lock", "data/big.json", "src/schema.rs", "src/new.rs"] {
-        toggled.toggle_file(path);
-    }
+    let folds = [
+        ("Cargo.lock", false),
+        ("data/big.json", false),
+        ("src/schema.rs", false),
+        ("src/new.rs", true),
+    ];
+    let folded = ReviewPageState {
+        folds: folds.map(|(path, fold)| (path.to_owned(), fold)).into(),
+        ..ReviewPageState::default()
+    };
     case(
-        "folds flipped: a lock file, a large and a generated file opened, an ordinary file folded",
-        page(&summary(), &[], &toggled),
+        "a lock file, a large and a generated file opened, an ordinary file folded, which still needs its body for the map",
+        page(&summary(), &[], &folded),
+    );
+
+    let mut reading = first_look();
+    reading.read_files = vec!["src/new.rs".into(), "src/store.rs".into()];
+    let one_open = ReviewPageState {
+        folds: [("src/new.rs".to_owned(), false)].into(),
+        ..ReviewPageState::default()
+    };
+    case(
+        "two files read, one of them opened again: the folded one still says what it touches",
+        page(&reading, &[store_all(), created()], &one_open),
     );
 
     let path = source_tree::crate_dir!().join("tests/goldens/reviews.golden");
@@ -901,10 +913,8 @@ fn an_undo_since_the_last_round_is_listed_fetched_and_shown() {
         ReviewFileDiff {
             path: "made.txt".into(),
             hunks: vec![ReviewHunk {
-                old_commit: LAST_ROUND.into(),
                 old_start: 1,
                 new_start: 0,
-                scope: Vec::new(),
                 lines: vec![removed(1, "made")],
             }],
             ..ReviewFileDiff::default()
@@ -912,12 +922,16 @@ fn an_undo_since_the_last_round_is_listed_fetched_and_shown() {
         ReviewFileDiff {
             path: "notes.txt".into(),
             hunks: vec![ReviewHunk {
-                old_commit: LAST_ROUND.into(),
-                old_start: 3,
-                new_start: 3,
-                scope: Vec::new(),
-                lines: vec![removed(3, "three"), added(3, "line 3")],
+                old_start: 1,
+                new_start: 1,
+                lines: vec![
+                    context(1, 1, "one"),
+                    context(2, 2, "two"),
+                    removed(3, "three"),
+                    added(3, "line 3"),
+                ],
             }],
+            lines: 3,
             ..ReviewFileDiff::default()
         },
     ];
@@ -935,6 +949,8 @@ fn an_undo_since_the_last_round_is_listed_fetched_and_shown() {
         lines,
         [
             ("made.txt", "made"),
+            ("notes.txt", "one"),
+            ("notes.txt", "two"),
             ("notes.txt", "three"),
             ("notes.txt", "line 3")
         ]
@@ -965,18 +981,18 @@ fn a_removed_line_of_a_renamed_file_anchors_on_its_old_path() {
     let diff = ReviewFileDiff {
         path: "src/new.rs".into(),
         hunks: vec![ReviewHunk {
-            old_commit: BASE.into(),
-            old_start: 3,
-            new_start: 3,
-            scope: Vec::new(),
+            old_start: 1,
+            new_start: 1,
             lines: vec![
+                context(1, 1, "//! Old."),
+                context(2, 2, ""),
                 context(3, 3, "fn kept() {}"),
                 removed(4, "fn gone() {}"),
                 added(4, "fn made() {}"),
             ],
         }],
-        outline: Vec::new(),
-        context: Vec::new(),
+        lines: 4,
+        ..ReviewFileDiff::default()
     };
     let page = page(&summary, &[diff], &ReviewPageState::default());
     let gone = line_at(&page, "src/new.rs", LineKind::Removed, Some(4), None);
@@ -1054,8 +1070,8 @@ fn a_selection_anchors_to_the_commit_its_lines_belong_to() {
         None,
         "from one file's head into another"
     );
-    let hunk = row_of(&page, |row| matches!(row, ReviewRowOf::Hunk(_)));
-    assert_eq!(anchor(&page, hunk, hunk), None, "no line selected");
+    let hidden = row_of(&page, |row| matches!(row, ReviewRowOf::Break(_)));
+    assert_eq!(anchor(&page, hidden, hidden), None, "no line selected");
     assert_eq!(
         anchor(&page, context_line, context_line).unwrap().to_wire(),
         WireAnchor {
@@ -1071,15 +1087,13 @@ fn a_selection_anchors_to_the_commit_its_lines_belong_to() {
         commit: SNAPSHOT.into(),
         start: 30,
         end: 39,
-        definition: None,
+    };
+    let state = ReviewPageState {
+        asked: vec![ask.clone()],
+        ..ReviewPageState::default()
     };
     let answers = vec![(ask, vec![context(36, 36, "    /// Opens it.")])];
-    let page = review_page(
-        Some(&first_look()),
-        &[store_all()],
-        &answers,
-        &ReviewPageState::default(),
-    );
+    let page = review_page(Some(&first_look()), &[store_all()], &answers, &state);
     let extra = line_at(&page, path, LineKind::Context, Some(36), Some(36));
     assert_eq!(anchor(&page, extra, extra), Some(on(SNAPSHOT, 36, 36)));
 
@@ -1180,25 +1194,19 @@ fn changed_words_mark_an_edit_and_leave_a_line_with_no_partner() {
 fn the_chip_comes_from_the_agents_row() {
     let mut agent = wire::Agent::default();
     assert_eq!(review_chip(&agent), None, "no review");
-    REVIEW_ROW.put(
-        &mut agent.experimental,
-        &ReviewRowEntry {
-            drafts: 0,
-            counter: 4,
-            moved: false,
-            review_id: b"review".to_vec(),
-        },
-    );
+    agent.review = Some(AgentReview {
+        drafts: 0,
+        counter: 4,
+        moved: false,
+        review_id: b"review".to_vec(),
+    });
     assert_eq!(review_chip(&agent), None, "a review with nothing to send");
-    REVIEW_ROW.put(
-        &mut agent.experimental,
-        &ReviewRowEntry {
-            drafts: 3,
-            counter: 5,
-            moved: true,
-            review_id: b"review".to_vec(),
-        },
-    );
+    agent.review = Some(AgentReview {
+        drafts: 3,
+        counter: 5,
+        moved: true,
+        review_id: b"review".to_vec(),
+    });
     assert_eq!(
         review_chip(&agent),
         Some(ReviewChip {
@@ -1222,27 +1230,24 @@ fn a_text_attachment_with_the_entry_draws_as_a_sent_review() {
         AttachmentView::of(&attachment, b"the prompt"),
         AttachmentView::Text { .. }
     ));
-    SENT_REVIEW.put(
-        &mut attachment.experimental,
-        &SentReview {
-            review_id: b"review".to_vec(),
-            round: 2,
-            snapshot: SNAPSHOT.into(),
-            base_commit: BASE.into(),
-            comments: vec![
-                ReviewSentComment {
-                    id: b"d1".to_vec(),
-                    revision: 1,
-                    anchor: None,
-                },
-                ReviewSentComment {
-                    id: b"d3".to_vec(),
-                    revision: 2,
-                    anchor: None,
-                },
-            ],
-        },
-    );
+    attachment.review = Some(SentReview {
+        review_id: b"review".to_vec(),
+        round: 2,
+        snapshot: SNAPSHOT.into(),
+        base_commit: BASE.into(),
+        comments: vec![
+            SentReviewComment {
+                id: b"d1".to_vec(),
+                revision: 1,
+                anchor: None,
+            },
+            SentReviewComment {
+                id: b"d3".to_vec(),
+                revision: 2,
+                anchor: None,
+            },
+        ],
+    });
     // The chip names the input that held it, by which its round is found.
     assert_eq!(
         segments(
@@ -1269,7 +1274,7 @@ fn the_page_and_its_state_cross_as_json() {
         notices: vec![ReviewNotice::Moved],
         ..ReviewPageState::default()
     };
-    state.toggle_file("Cargo.lock");
+    state.folds.insert("Cargo.lock".into(), false);
     let json = serde_json::to_string(&state).unwrap();
     assert_eq!(
         serde_json::from_str::<ReviewPageState>(&json).unwrap(),
@@ -1282,12 +1287,345 @@ fn the_page_and_its_state_cross_as_json() {
 }
 
 #[test]
-fn toggling_flips_and_flips_back() {
+fn toggling_a_comment_flips_and_flips_back() {
     let mut state = ReviewPageState::default();
-    state.toggle_file("a");
     state.toggle_comment(b"c");
-    assert_eq!(state.toggled_files, ["a"]);
-    state.toggle_file("a");
+    assert_eq!(state.opened_comments, [b"c"]);
     state.toggle_comment(b"c");
     assert_eq!(state, ReviewPageState::default());
+}
+
+/// A file of `lines` lines, each changed line in `changed` with three lines
+/// either side, holding `definitions`.
+fn long_file(lines: u32, changed: &[u32], definitions: Vec<ReviewDefinition>) -> ReviewFileDiff {
+    // How many lines were added above `line`.
+    let before = |line: u32| changed.iter().filter(|at| **at < line).count() as u32;
+    let hunks = changed.iter().map(|at| {
+        let lines: Vec<ReviewLine> = (at - 3..=at + 3)
+            .map(|n| match n == *at {
+                true => added(n, "changed"),
+                false => context(n - before(n), n, "kept"),
+            })
+            .collect();
+        ReviewHunk {
+            old_start: at - 3 - before(at - 3),
+            new_start: at - 3,
+            lines,
+        }
+    });
+    ReviewFileDiff {
+        path: "src/store.rs".into(),
+        hunks: hunks.collect(),
+        definitions,
+        lines,
+        ..ReviewFileDiff::default()
+    }
+}
+
+/// The page's breaks once `pressed` ranges were asked for in turn, and all
+/// but the last `waiting` of them came.
+fn breaks(diff: &ReviewFileDiff, pressed: &[(u32, u32)], waiting: usize) -> Vec<ReviewBreak> {
+    let mut asked: Vec<ReviewContextAsk> = Vec::new();
+    for (start, end) in pressed {
+        let (start, end) = lines_to_show(diff, &asked, *start, *end);
+        asked.push(ReviewContextAsk {
+            path: diff.path.clone(),
+            commit: SNAPSHOT.into(),
+            start,
+            end,
+        });
+    }
+    let answers: Vec<_> = asked[..asked.len() - waiting]
+        .iter()
+        .map(|ask| {
+            let lines = (ask.start..=ask.end).map(|n| context(n, n, "kept"));
+            (ask.clone(), lines.collect())
+        })
+        .collect();
+    let state = ReviewPageState {
+        asked,
+        ..ReviewPageState::default()
+    };
+    let page = review_page(
+        Some(&summary()),
+        std::slice::from_ref(diff),
+        &answers,
+        &state,
+    );
+    let on_page = |key: &str| page.rows.iter().any(|row| row.key == key);
+    let found: Vec<ReviewBreak> = page
+        .rows
+        .iter()
+        .filter_map(|row| match &row.of {
+            ReviewRowOf::Break(hidden) if hidden.path == diff.path => Some(hidden.clone()),
+            _ => None,
+        })
+        .collect();
+    for hidden in &found {
+        let whole = hidden.whole.as_ref().map(|whole| &whole.lines);
+        for lines in [&hidden.all, &hidden.up, &hidden.down]
+            .into_iter()
+            .flatten()
+            .chain(whole)
+        {
+            assert!(on_page(&lines.hold), "{} is a row", lines.hold);
+        }
+    }
+    found
+}
+
+fn span(lines: &Option<ReviewLines>) -> Option<(u32, u32)> {
+    lines.as_ref().map(|lines| (lines.start, lines.end))
+}
+
+fn whole(hidden: &ReviewBreak) -> Option<(ReviewWholeOf, u32, u32)> {
+    let whole = hidden.whole.as_ref()?;
+    Some((whole.of, whole.lines.start, whole.lines.end))
+}
+
+#[test]
+fn a_break_reads_on_by_twenty_lines_and_stops_at_the_functions_edge() {
+    let method = |label, start, end| def(ReviewDefinitionKind::Method, label, start, end, Some(0));
+    let diff = long_file(
+        400,
+        &[100, 300],
+        vec![
+            def(ReviewDefinitionKind::Impl, "impl Store", 10, 390, None),
+            method("fn near", 85, 110),
+            method("fn far", 200, 350),
+        ],
+    );
+    let found = breaks(&diff, &[], 0);
+    let [top, middle, end] = &found[..] else {
+        panic!("three breaks: {found:#?}");
+    };
+    // At the top there is no code above to read on from, and the function
+    // below starts eleven lines up.
+    assert_eq!((top.hidden, span(&top.down)), (96, None));
+    assert_eq!(span(&top.up), Some((85, 96)));
+    assert_eq!(top.scope, ["impl Store", "fn near"]);
+    // In the middle each side reads on into its own function.
+    assert_eq!(span(&middle.down), Some((104, 110)));
+    assert_eq!(span(&middle.up), Some((277, 296)));
+    assert_eq!(middle.scope, ["impl Store", "fn far"]);
+    // At the end there is no code below.
+    assert_eq!((end.hidden, span(&end.up)), (97, None));
+    assert_eq!(span(&end.down), Some((304, 323)));
+    assert_eq!(end.scope, ["impl Store", "fn far"]);
+
+    // The code beside a press is what stays put: the code below a break for
+    // what reads up to it, the code above for what reads down from it.
+    let hold = |lines: &Option<ReviewLines>| lines.as_ref().unwrap().hold.clone();
+    assert_eq!(hold(&middle.up), "l/src/store.rs/296/297");
+    assert_eq!(hold(&middle.down), "l/src/store.rs/102/103");
+    assert_eq!(
+        middle.whole.as_ref().unwrap().lines.hold,
+        hold(&middle.up),
+        "the function is the one below"
+    );
+    assert_eq!(end.whole.as_ref().unwrap().lines.hold, hold(&end.down));
+
+    // With its function's start on the page, a break has nothing to name.
+    let read = breaks(&diff, &[(85, 96)], 0);
+    assert!(read[0].scope.is_empty());
+    assert_eq!(span(&read[0].up), Some((65, 84)));
+}
+
+#[test]
+fn a_whole_function_is_offered_up_to_four_hundred_lines() {
+    let offered = |kind, start, end| {
+        let diff = long_file(2_000, &[1_000], vec![def(kind, "it", start, end, None)]);
+        whole(&breaks(&diff, &[], 0)[0])
+    };
+    use ReviewDefinitionKind as Kind;
+    assert_eq!(
+        offered(Kind::Function, 700, 1_099),
+        Some((ReviewWholeOf::Function, 700, 1_099))
+    );
+    assert_eq!(offered(Kind::Function, 700, 1_100), None, "401 lines");
+    assert_eq!(
+        offered(Kind::Struct, 900, 1_100),
+        Some((ReviewWholeOf::Type, 900, 1_100))
+    );
+    assert_eq!(
+        offered(Kind::Constant, 900, 1_100),
+        Some((ReviewWholeOf::Value, 900, 1_100))
+    );
+    for holder in [Kind::Impl, Kind::Module] {
+        assert_eq!(offered(holder, 900, 1_100), None, "{holder:?}");
+    }
+    assert_eq!(
+        offered(Kind::Function, 998, 1_100),
+        None,
+        "its start is on the page already"
+    );
+}
+
+#[test]
+fn a_break_of_twenty_lines_opens_whole() {
+    let found = |next: u32| breaks(&long_file(200, &[60, next], Vec::new()), &[], 0)[1].clone();
+    let short = found(87);
+    assert_eq!((short.hidden, span(&short.all)), (20, Some((64, 83))));
+    assert_eq!(
+        (&short.up, &short.down, &short.whole),
+        (&None, &None, &None)
+    );
+    let longer = found(88);
+    assert_eq!((longer.hidden, &longer.all), (21, &None));
+    assert!(longer.up.is_some() && longer.down.is_some());
+    assert!(longer.scope.is_empty(), "the count says enough");
+}
+
+#[test]
+fn what_is_opened_never_leaves_fewer_than_ten_lines_hidden() {
+    let diff = long_file(200, &[60, 100], Vec::new());
+    // 64 to 96 is hidden: 33 lines.
+    assert_eq!(breaks(&diff, &[], 0)[1].hidden, 33);
+    let after = |pressed: &[(u32, u32)], waiting| -> Vec<(u32, bool)> {
+        breaks(&diff, pressed, waiting)
+            .iter()
+            .map(|hidden| (hidden.hidden, hidden.loading))
+            .collect()
+    };
+    let (top, end) = ((56, false), (97, false));
+    assert_eq!(after(&[(64, 83)], 0), [top, (13, false), end]);
+    // Reading twenty from one end and the rest is too little to hide.
+    assert_eq!(after(&[(64, 88)], 0), [top, end], "eight would stay");
+    assert_eq!(after(&[(72, 96)], 0), [top, end], "eight would stay");
+    assert_eq!(after(&[(74, 80)], 0), [top, (10, false), (16, false), end]);
+    // Both ends pressed before either came.
+    assert_eq!(after(&[(64, 76), (84, 96)], 0), [top, end]);
+    assert_eq!(after(&[(64, 83)], 1), [top, (33, true), end]);
+    // The file's own ends count too.
+    assert_eq!(after(&[(8, 56)], 0), [(33, false), end]);
+    assert_eq!(after(&[(104, 195)], 0), [top, (33, false)]);
+}
+
+/// Opening lines says the file was opened, and letting go of what was asked
+/// shows only its changes again.
+#[test]
+fn only_the_changes_show_again_once_nothing_is_asked() {
+    let diff = long_file(200, &[60], Vec::new());
+    let ask = ReviewContextAsk {
+        path: diff.path.clone(),
+        commit: SNAPSHOT.into(),
+        start: 37,
+        end: 56,
+    };
+    let answers = vec![(ask.clone(), vec![context(37, 37, "kept")])];
+    let mut state = ReviewPageState {
+        asked: vec![ask],
+        ..ReviewPageState::default()
+    };
+    let opened = |state: &ReviewPageState| {
+        let page = review_page(
+            Some(&summary()),
+            std::slice::from_ref(&diff),
+            &answers,
+            state,
+        );
+        let ReviewRowOf::File(head) = &page.rows[0].of else {
+            unreachable!()
+        };
+        (
+            head.opened,
+            page.rows
+                .iter()
+                .filter(|row| matches!(&row.of, ReviewRowOf::Line(line) if line.extra))
+                .count(),
+        )
+    };
+    assert_eq!(opened(&state), (true, 1));
+    state.asked.clear();
+    assert_eq!(opened(&state), (false, 0));
+}
+
+#[test]
+fn every_line_says_where_it_sits() {
+    let page = page(&first_look(), &[store_all()], &ReviewPageState::default());
+    let head = row_of(
+        &page,
+        |row| matches!(row, ReviewRowOf::File(head) if head.path == "src/store.rs"),
+    );
+    let ReviewRowOf::File(head) = &page.rows[head].of else {
+        unreachable!()
+    };
+    let at = |kind, old, new| {
+        let row = line_at(&page, "src/store.rs", kind, old, new);
+        let ReviewRowOf::Line(line) = &page.rows[row].of else {
+            unreachable!()
+        };
+        line.scope
+            .map(|at| head.scopes[at as usize].labels.join(" › "))
+    };
+    let open = Some("impl Store › fn open".to_owned());
+    assert_eq!(at(LineKind::Added, None, Some(41)), open);
+    assert_eq!(
+        at(LineKind::Removed, Some(41), None),
+        open,
+        "a removed line sits where the next line does"
+    );
+    assert_eq!(
+        at(LineKind::Context, Some(71), Some(74)),
+        Some("impl Store › fn close".into())
+    );
+}
+
+#[test]
+fn a_search_finds_files_definitions_and_changed_lines() {
+    let summary = first_look();
+    let files = [store_all(), created()].map(std::sync::Arc::new);
+    let mut composer = ReviewPageComposer::new();
+    composer.read(
+        Some(&summary),
+        |_| files.to_vec(),
+        &[],
+        &ReviewPageState::default(),
+    );
+    let find = |words: &str| composer.find(words, files.iter().map(|file| &**file));
+    let text = |runs: &[FoundRun]| -> String {
+        runs.iter()
+            .map(|run| match run.lit {
+                true => format!("[{}]", run.text),
+                false => run.text.clone(),
+            })
+            .collect()
+    };
+
+    let open = find("open");
+    assert!(open.files.is_empty());
+    let names: Vec<String> = open
+        .definitions
+        .iter()
+        .map(|found| format!("{} {} {}", found.word, text(&found.name), found.target))
+        .collect();
+    assert_eq!(names, ["fn [open] l/src/store.rs/41/0"]);
+    let lines: Vec<String> = open
+        .lines
+        .iter()
+        .map(|found| {
+            format!(
+                "{}{}",
+                if found.added { '+' } else { '-' },
+                text(&found.text)
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "-let file = [open](&path)?;",
+            "+let file = [open]_with_flags(&path, flags)?;",
+            "+log::debug!(\"[open]ed\");",
+        ],
+        "context lines are not the change"
+    );
+    assert_eq!(open.count, 3);
+
+    let store = find("src/st");
+    assert_eq!(text(&store.files[0].name), "[st]ore.rs");
+    assert_eq!((store.files[0].added, store.files[0].removed), (3, 1));
+    assert_eq!(find("PATH").count, 0, "capitals match as typed");
+    assert_eq!(find("o").count, 0, "one letter is in every line");
+    assert_eq!(find(" "), ReviewFound::default());
 }

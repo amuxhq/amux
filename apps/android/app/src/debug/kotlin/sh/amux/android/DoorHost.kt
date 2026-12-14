@@ -1181,7 +1181,7 @@ internal object DoorHost {
                 router.popToRoot()
             }
             "settings", "you" -> router.push(Route.Settings)
-            "new-agent" -> router.push(Route.NewAgent)
+            "new-agent" -> router.push(Route.NewAgent())
             "settled" -> router.push(Route.Settled)
             "paywall" -> router.push(Route.Paywall(router.snapshot.tab))
             "pair" -> {
@@ -1266,7 +1266,9 @@ internal object DoorHost {
             Route.Settled -> "settled"
             Route.Settings -> "settings"
             is Route.Usage -> "usage"
-            Route.NewAgent -> "new-agent"
+            is Route.Folder -> "folder"
+            is Route.FilesSearch -> "files-search"
+            is Route.NewAgent -> "new-agent"
             is Route.Paywall -> "paywall"
         }
     }

@@ -31,8 +31,8 @@ public enum Surface: String, CaseIterable, Identifiable, Sendable {
 /// A tab in the tool window.
 public enum Tool: Hashable, Sendable {
     case review
-    /// The file last opened from the chat.
-    case file
+    /// The agent's files, by the tab's id; the chat holds what it shows.
+    case files(UUID)
     /// A terminal, by its tab's id; the chat holds which one it shows.
     case terminal(UUID)
     /// A browser tab, by its id; the app holds its page.
@@ -42,6 +42,10 @@ public enum Tool: Hashable, Sendable {
 
     public var isTerminal: Bool {
         if case .terminal = self { true } else { false }
+    }
+
+    public var isFiles: Bool {
+        if case .files = self { true } else { false }
     }
 }
 
@@ -55,6 +59,7 @@ public struct Place: Equatable, Sendable {
     /// the agents opened and the page, as a browser does through its own.
     public var agent: AgentKey? {
         didSet {
+            if agent != oldValue { findingFile = false }
             guard agent != oldValue, !travelling else { return }
             back = Array((back + [oldValue]).suffix(50))
             forward = []
@@ -66,7 +71,9 @@ public struct Place: Equatable, Sendable {
     /// unfolded them while a card there wanted their room.
     public var workingFlipped = false
     /// The host open on the hosts surface, by its id's bytes.
-    public var host: [UInt8]?
+    public var host: [UInt8]? { didSet { if host != oldValue { browsingFiles = false } } }
+    /// That device's files show in place of its page.
+    public var browsingFiles = false
     /// The devices put out of sight are listed, at the sidebar's foot.
     public var showsIgnored = false
     /// The provider account open on the usage surface, by its key; none is
@@ -112,6 +119,9 @@ public struct Place: Equatable, Sendable {
     /// The person asked for the terminal, so it takes the keyboard once it
     /// shows, and lowers this.
     public var focusingTerminal = false
+
+    /// Go to File shows over the window, finding one of the open agent's.
+    public var findingFile = false
 
     /// Edit ▸ Find asked for the agents' search: the agents sidebar
     /// focuses its field once it shows, and lowers this.

@@ -13,15 +13,17 @@ chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)
-chat.overview |  |  | 44,710,346,120
-chat.overview.branch | work on desk | main | 44,718,346,60
-chat.overview.changes | 1 file changed | +2 −1 | 44,778,346,44
+chat.overview |  |  | 44,666,346,164
+chat.overview.branch | work on desk | main | 44,674,346,60
+chat.overview.changes | 1 file changed | +2 −1 | 44,734,346,44
+chat.overview.files | Files |  | 44,778,346,44
 chat.changes | +2 −1 |  | 280,66,50,36
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | reviewer
- | main, work on desk |  | 44,718,346,60
- | 1 file, 2 added, 1 removed |  | 44,778,346,44
+ | main, work on desk |  | 44,674,346,60
+ | 1 file, 2 added, 1 removed |  | 44,734,346,44
+ | Files |  | 44,778,346,44
  | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 68,124,318,283
  | Worked for <t> |  | 16,419,370,44
  | I read the review. |  | 16,478,370,21

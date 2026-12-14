@@ -223,6 +223,12 @@ pub(super) fn clear_quarantine(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) const ASKS_FOR_FOLDERS: bool = cfg!(target_os = "macos");
+
+pub(super) fn is_kept_by_the_system(error: &io::Error) -> bool {
+    ASKS_FOR_FOLDERS && error.raw_os_error() == Some(libc::EPERM)
+}
+
 pub(super) fn is_executable(_path: &Path, meta: &Metadata) -> bool {
     meta.is_file() && meta.permissions().mode() & 0o111 != 0
 }

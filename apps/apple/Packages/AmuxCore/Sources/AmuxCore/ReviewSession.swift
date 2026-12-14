@@ -74,6 +74,8 @@ public final class ReviewSession {
     /// Where the selection started and the row it reaches, by key.
     @ObservationIgnored private var from: String?
     @ObservationIgnored private var to: String?
+    /// A file come to from outside, until the page is there to look for it.
+    @ObservationIgnored private var coming: String?
     /// Each row's index in the page, by key; populated lazily only while a
     /// selection is active.
     @ObservationIgnored private var places: [String: Int] = [:]
@@ -130,6 +132,7 @@ public final class ReviewSession {
         if unreachable, !page.banners.contains(.unreachable) { asked.removeAll() }
         if from != nil { resolve() }
         fetchWanted()
+        include()
     }
 
     /// Applies an incremental per-file patch in-place without deep-comparing
@@ -210,6 +213,7 @@ public final class ReviewSession {
         }
         if from != nil { resolve() }
         fetchWanted()
+        include()
     }
 
     private func rebuildSections() {
@@ -351,14 +355,35 @@ public final class ReviewSession {
         var path: String
     }
 
-    /// Loads the lines one of a gap's asks names; the gap says it is loading
-    /// until they arrive.
+    /// Loads lines a break leaves out; the break says it is loading until
+    /// they arrive.
     @discardableResult
-    public func moreContext(_ ask: ReviewContextAsk) -> Task<ReviewOutcome?, Never>? {
-        act(changing: false) { await $0.reviewContext(ask) }
+    public func open(_ lines: ReviewLines, of path: String) -> Task<ReviewOutcome?, Never>? {
+        act(changing: false) { await $0.reviewLines(path, lines) }
+    }
+
+    /// What in the change matches `words`. A view showing it draws again as
+    /// more of the change is read.
+    public func find(_ words: String) -> ReviewFound? {
+        _ = revision
+        return closed ? nil : source.findInReview(words)
     }
 
     // MARK: - Choosing
+
+    /// Has the file at `path` on the page, for the person to be taken to:
+    /// one not changed since their last review is among all the changes.
+    public func include(_ path: String) {
+        coming = path
+        include()
+    }
+
+    private func include() {
+        guard let path = coming, let header = page.header else { return }
+        coming = nil
+        let changed = sectionIndexByPath[path].map { fileSections[$0].head.changedSinceLast } ?? false
+        if header.view == .sinceLast, !changed { show(.all) }
+    }
 
     /// Switches to one of the views the header offers.
     public func show(_ view: ReviewView) {
@@ -366,8 +391,23 @@ public final class ReviewSession {
     }
 
     /// Folds an open file or opens a folded one.
-    public func toggleFile(_ path: String) {
-        choose(.toggleFile(path))
+    public func fold(_ path: String, _ folded: Bool) {
+        choose(.fold(path: path, folded: folded))
+    }
+
+    /// Puts away the lines opened around a file's changes.
+    public func onlyChanges(_ path: String) {
+        choose(.onlyChanges(path))
+    }
+
+    /// Marks a file read, or no longer: the mark folds the file, and is the
+    /// same on every device. Answers the file to go on to when a mark was
+    /// made: the next one down the page still unread.
+    @discardableResult
+    public func mark(_ path: String, read: Bool) -> String? {
+        _ = act { await $0.editReview([.read(path: path, read: read)]) }
+        guard read, let here = sectionIndexByPath[path] else { return nil }
+        return fileSections[(here + 1)...].first { !$0.head.read && $0.head.inChange }?.path
     }
 
     /// Opens a folded outdated comment, or folds it again.

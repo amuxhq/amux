@@ -16,6 +16,7 @@
 mod chat;
 mod coalesce;
 mod delta;
+mod files;
 mod previews;
 mod review;
 #[cfg(test)]
@@ -30,11 +31,13 @@ pub use app_values as values;
 pub use chat::Chat;
 use client::{Client, RpcError};
 pub use coalesce::{Batch, Coalescer, WakeFn};
+pub use files::FilesSession;
 pub use previews::{previews_live, previews_resume, previews_suspend};
 use prost::Message as _;
 pub use review::ReviewSession;
 pub use terminal::{TerminalSession, TerminalsFollow};
 use tokio::task::JoinHandle;
+pub use ui_runtime::files::Files;
 pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
@@ -43,11 +46,13 @@ use values::{AgentAct, Directories, Directory, HostProvider, NewAgent, StartOutc
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing};
 
-/// What moved: the fleet, or the chat with this id.
+/// What moved: the fleet, or the chat or the look through files with this
+/// id, which share their numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wake {
     Fleet,
     Chat(u64),
+    Files(u64),
 }
 
 /// The host's wake. Called on a worker thread; it schedules the host's
@@ -155,6 +160,16 @@ impl AppRuntime {
         );
         chat.read_kept_draft();
         Ok(chat)
+    }
+
+    /// Looks through the files of `agent`'s folder, or with no agent those
+    /// of the device `host` from its home. Dropping it ends the look.
+    pub fn open_files(&self, host: &[u8], agent: Option<&AgentKey>) -> Arc<FilesSession> {
+        let id = self.next_chat.fetch_add(1, Ordering::Relaxed);
+        let wake = self.wake.clone();
+        FilesSession::start(id, self.fleet.files(host, agent), move || {
+            wake(Wake::Files(id));
+        })
     }
 
     /// Narrows home's list to what `filter` keeps.

@@ -18,6 +18,7 @@ people will notice updates the page that describes it.
 - **Use:** [Terminal app](guide/use/terminal.md),
   [iPhone app](guide/use/iphone.md),
   [Android app](guide/use/android.md),
+  [Looking through files](guide/use/files.md),
   [Reviewing changes](guide/use/reviews.md),
   [Previewing your app](guide/use/previews.md),
   [Agents working together](guide/use/agents-working-together.md),
@@ -60,9 +61,11 @@ paths to the `.md` files, so they work both here and on the site.
   work across hosts.
 - [Workspaces](WORKSPACES.md) — where agents run: folders, git worktrees and wt trees, who made each, the
   row-first create, holding, starting and stopping, deletion and consent.
-- [Reviews](REVIEWS.md) — reviewing an agent's changes round by round: the experimental service, snapshots kept
-  out of the repository, pinned git, comparisons, comments and where they sit, rounds closing as the agent takes
-  them, what the agent reads, and the page every client draws.
+- [Files](FILES.md) — looking through a device's folders and files: the calls, searching names and text, what a client
+  keeps, marks for what an agent changed, choosing a folder to start in, and the size of code text.
+- [Reviews](REVIEWS.md) — reviewing an agent's changes round by round: snapshots kept
+  out of the repository, pinned git, comparisons, showing more lines, comments and where they sit, read marks, rounds
+  closing as the agent takes them, what the agent reads, and the page every client draws.
 - [Tunnels and previews](TUNNELS.md) — TCP connections to a paired device's loopback through the link: the call,
   what the device checks, the `Tunnels` channel class, the listener behind `amux tunnel` and `amux forward`, the
   apps' preview proxy and web views, `.html` pages, the measured costs and the rejected alternatives.

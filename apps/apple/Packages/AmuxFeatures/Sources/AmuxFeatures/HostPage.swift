@@ -14,6 +14,8 @@ public enum HostPageAction: Equatable, Sendable {
     case ignore(HostId, Bool)
     /// The subscription that reaches a device only the relay can see.
     case subscribe
+    /// Its files, from its home folder.
+    case browse
 }
 
 /// One device, opened from its row: how this phone stands with it, and what
@@ -181,6 +183,15 @@ public struct HostPage: View {
                 .buttonStyle(.amuxControl)
                 .accessibilityLabel(String(localized: "Subscribe to reach \(view.name)"))
                 .identified("host.subscribe", label: String(localized: "Subscribe"))
+            }
+            if view.line != .unpaired {
+                Surface {
+                    Button { actions(.browse) } label: {
+                        FieldRow(label: FilesWords.browse, glyph: .folder)
+                    }
+                    .buttonStyle(.amuxRow)
+                    .identified("host.files", label: FilesWords.browse)
+                }
             }
             Surface {
                 VStack(spacing: 0) {

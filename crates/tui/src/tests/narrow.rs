@@ -25,7 +25,7 @@ fn agent_reply(order: u64, words: &str) -> Item {
     }
 }
 
-/// The review page's key line keeps "q back", the way off the page, and
+/// The review page's key line keeps "esc back", the way off the page, and
 /// marks what it had to leave out.
 #[test]
 fn the_review_pages_key_line_keeps_its_way_out_at_80_columns() {
@@ -36,7 +36,7 @@ fn the_review_pages_key_line_keeps_its_way_out_at_80_columns() {
     let screen = text(&buffer);
     let keys = screen.lines().last().unwrap_or_default();
     assert!(
-        keys.contains("q back") && keys.contains("j/k move"),
+        keys.contains("esc back") && keys.contains("J K change"),
         "the review page's keys at 80 columns: {keys:?}"
     );
 }

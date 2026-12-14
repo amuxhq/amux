@@ -32,6 +32,7 @@ public struct OverviewCard: View {
     /// What a row asks of the chat, which puts the card away.
     public enum Action: Equatable, Sendable {
         case review
+        case files
         case open(AgentKey)
         case terminal(String)
     }
@@ -85,6 +86,7 @@ public struct OverviewCard: View {
         VStack(alignment: .leading, spacing: 0) {
             head
             if card.reviews { changes }
+            if !card.folder.isEmpty, !subject.native { files }
             if let parent = card.parent { startedBy(parent) }
             if let tasks = card.tasks { self.tasks(tasks) }
             if card.sections.contains(.background) { background }
@@ -188,6 +190,19 @@ public struct OverviewCard: View {
             .accessibilityElement(children: .combine)
             .identified("chat.overview.changes.none")
         }
+    }
+
+    private var files: some View {
+        Button { act(.files) } label: {
+            CardRow(icon: .folder, opens: true) {
+                Text(FilesWords.files)
+                    .designFont(.body, design)
+                    .foregroundStyle(design.ink.color)
+                    .cardLine(typeSize)
+            }
+        }
+        .buttonStyle(.amuxRow)
+        .identified("chat.overview.files", label: FilesWords.files)
     }
 
     private func startedBy(_ parent: FleetCard) -> some View {

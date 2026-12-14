@@ -54,11 +54,11 @@ messages (see [Other agents](other-agents.md)).
 
 Tap **+** at the bottom right to start an agent. Pick the device and the folder (your repositories
 come first, then folders your agents used lately, then ones you used with Claude
-Code or Codex, or type a path). Tap the pin beside a folder to keep it among that
-device's repositories, or tap it again to take it out. To clear a folder you no
-longer want to see, touch and hold it and choose **Remove from Recent**; it comes
-back the next time an agent starts there. Then pick the
-agent, its model, effort and permission. Turn on **New worktree** to give the
+Code or Codex). Type part of a name to find one or a path to go straight there,
+or tap **Browse** to go through the device's folders. Touch and hold a folder
+to keep it among that device's repositories, or to take it out of them or of the
+recent ones; it comes back there the next time an agent starts in it. Then pick the
+agent, its model, effort and permission. Turn on **New workspace** to give the
 agent a worktree of its own, made from the folder's repository, so it can work
 without touching your checkout. The device says which agents are signed in there,
 and the app tells you before you start one that isn't. You can write the
@@ -84,13 +84,10 @@ Tap an agent to open its chat.
   tapping a video plays it.
 - **Files:** when the agent names a file, such as `src/main.rs:12`, it has a
   dotted underline: tap it to read the file, on the line the agent named. The
-  file's name in a step that read or changed it opens it too. It works
-  wherever the agent runs, as long as its device is in reach. Code is numbered
-  and coloured, Markdown shows as a page with a switch to its source, and
-  pictures show as pictures. The button at the top right reads the file again
-  after the agent changes it, and the share button sends it to another app.
-  Only the start of a very long file is shown. Back returns to where you were
-  in the chat.
+  file's name in a step that read or changed it opens it too. To look through
+  the rest, tap **Files** in the **Overview**.
+  [Looking through files](files.md) covers searching, adding lines to your
+  message and changing the text size.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
   The newest version of each model is listed first, with the agent's own
@@ -178,29 +175,33 @@ above the keyboard, and sending a command's output into the chat.
 ## Reviewing changes
 
 Open an agent's changes from its chat: the changes count at the top, the
-changes in its **Overview**, or the review chip in the message box. Reviews
-need the reviews experiment on the agent's device;
-[Reviewing changes](reviews.md) explains how to switch it on, and how
-comments, rounds and **Since your last review** work. On the phone:
+changes in its **Overview**, or the review chip in the message box.
+[Reviewing changes](reviews.md) explains how comments, rounds and **Since your
+last review** work. On the phone:
 
 - **Reading:** the review holds still while you read. If the agent changes
   code meanwhile, the page says so and **Refresh** brings it up to date;
-  pulling the page down does the same. Tap a file's name to fold or open it,
-  and the list button at the top jumps between files. Tap the arrows on
-  hidden lines to show more of the file above or below a change. The switch
-  at the top changes between **Since your last review** and **All changes**.
+  pulling the page down does the same. The file you're in stays at the top with
+  the function you're reading; tap its name to fold it. The switch at the top
+  changes between **Since your last review** and **All changes**.
+- **Getting around:** the list button at the top is a map of the change, with
+  the functions each file touches and a search. Tap one to go there.
+- **Showing more:** between changes, tap **Whole Function**, or an arrow for
+  twenty more lines. A file's menu opens it whole in [Files](files.md).
+- **Keeping track:** mark a file read to fold it and go on to the next.
+- **Text size:** pinch. Files and terminals follow.
 - **Commenting:** tap a line to select it, and tap another line in the same
   file to stretch the selection to it. Or hold a line for a moment and drag,
   the way you select text: hold your finger near the top or bottom of the
   screen and the page scrolls to take the selection further. A quick swipe
-  still scrolls. Then tap **Comment on 3 lines** at the bottom. To comment on
-  a whole file, hold its name and choose **Comment on the File**.
+  still scrolls. Then tap **Comment** at the bottom. To comment on a whole
+  file, hold its name and choose **Comment on the File**.
 - **Changing a comment:** tap it to change its words or delete it.
 - **Sending:** while you have drafts, the message box shows a
   **Review · 3 comments** chip, and whatever you send next carries them, with
-  your message as the summary; you can send the chip alone. **Done** at the
-  bottom of the review takes you back there. Tap the chip's **✕** to discard
-  the drafts instead.
+  your message as the summary; you can send the chip alone. **Write Message**
+  at the bottom of the review takes you there, and going back returns to the
+  review. Tap the chip's **✕** to discard the drafts instead.
 - **Starting over:** the **…** menu discards your drafts, or deletes the
   whole review so the next look is a first look. Both ask first.
 

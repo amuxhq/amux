@@ -16,10 +16,13 @@ final class MacChat: ChatSurface {
     @ObservationIgnored let model: ChatModel
     /// The host's name, for what the chat says about reaching it.
     @ObservationIgnored let host: String
+    @ObservationIgnored private let look: @MainActor () -> FilesModel?
 
-    init(model: ChatModel, host: String) {
+    /// `look` opens the agent's files.
+    init(model: ChatModel, host: String, look: @escaping @MainActor () -> FilesModel? = { nil }) {
         self.model = model
         self.host = host
+        self.look = look
         // For as long as the chat is open: the card lists its
         // workspace's terminals, and the tools say whether its device
         // offers any.
@@ -138,16 +141,23 @@ final class MacChat: ChatSurface {
 
     var changes: ChangeTotals? { model.changes }
 
-    // MARK: A file the agent named
+    // MARK: The agent's files
 
-    private(set) var file: OpenFile?
-    /// The file as its reader has it, behind another tab too.
-    private(set) var fileReading = FileReading()
-    func open(file link: FileLink) {
-        file = model.file(link)
-        fileReading = FileReading()
+    /// The agent's files as they are looked through, opened when first
+    /// wanted.
+    @ObservationIgnored private(set) lazy var files: FilesModel? = look()
+    /// The Files tabs open, by their ids.
+    private(set) var filesTabs: [UUID: FilesTab] = [:]
+
+    /// A new tab on the agent's files; nil while amux isn't running.
+    func openFiles() -> UUID? {
+        guard let files else { return nil }
+        let tab = UUID()
+        filesTabs[tab] = FilesTab(files)
+        return tab
     }
-    func closeFile() { file = nil }
+
+    func closeFiles(_ tab: UUID) { filesTabs[tab] = nil }
 
     // MARK: The terminals in tabs
 
@@ -210,7 +220,6 @@ final class MacChat: ChatSurface {
     /// that review is: what the person is writing on it lives here.
     @ObservationIgnored private var shown: MacReviewPage?
 
-    /// A host without reviews has the page say so.
     var reviewPage: (any ReviewPageSurface)? {
         guard let session = model.reviewPage else { return nil }
         if shown?.session !== session { shown = MacReviewPage(session: session) }
@@ -269,9 +278,12 @@ final class MacReviewPage: ReviewPageSurface {
     var notice: String? { session.notice }
 
     func refresh() { session.refresh() }
-    func moreContext(_ ask: ReviewContextAsk) { session.moreContext(ask) }
+    func open(_ lines: ReviewLines, of path: String) { session.open(lines, of: path) }
     func show(_ view: ReviewView) { session.show(view) }
-    func toggleFile(_ path: String) { session.toggleFile(path) }
+    func fold(_ path: String, _ folded: Bool) { session.fold(path, folded) }
+    func onlyChanges(_ path: String) { session.onlyChanges(path) }
+    func mark(_ path: String, read: Bool) -> String? { session.mark(path, read: read) }
+    func find(_ words: String) -> ReviewFound? { session.find(words) }
     func toggleComment(_ id: [UInt8]) { session.toggleComment(id) }
     func select(_ row: Int) { session.select(row) }
     func extend(to row: Int) { session.extend(to: row) }

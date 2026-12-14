@@ -378,3 +378,66 @@ fn a_devices_files_are_named_searched_and_read_from_another() {
     );
     assert_eq!(read(&mut on, "~/code/empty"), 1, "its head alone");
 }
+
+#[test]
+fn an_agents_changes_are_reviewed_from_another_device() {
+    let mut on = two();
+    on.studio.write("code/notes.txt", "one\n");
+    on.studio.repo("code");
+    let agent = on.studio.agent_in("fix-login", "~/code");
+    on.studio.write("code/notes.txt", "one\ntwo\n");
+    let agent_id = agent.agent.clone();
+
+    let changes = on.ask(wire::GetChangesRequest {
+        agent_id: agent_id.clone(),
+        ..Default::default()
+    });
+    assert_eq!(changes.unwrap().files[0].path, "notes.txt");
+
+    let open = wire::OpenReviewRequest {
+        agent_id: agent_id.clone(),
+        ..Default::default()
+    };
+    let review = on.ask(open).unwrap().review.unwrap();
+    let bodies = wire::GetReviewFilesRequest {
+        agent_id: agent_id.clone(),
+        snapshot: review.snapshot.clone(),
+        from: review.base_commit.clone(),
+        view: wire::ReviewView::All as i32,
+        files: vec![wire::ReviewFileRequest {
+            path: "notes.txt".to_owned(),
+            context: Vec::new(),
+        }],
+        ..Default::default()
+    };
+    let at = host(on.pocket, &agent);
+    let call = follow(&mut on.w, &mut on.app, at, bodies);
+    let came = events::<wire::GetReviewFilesRequest>(&on.app, call);
+    assert_eq!(came[0].files[0].hunks[0].lines.len(), 2);
+
+    let comment = wire::ReviewPutComment {
+        id: b"first".to_vec(),
+        anchor: Some(wire::ReviewAnchor {
+            commit: review.snapshot,
+            path: "notes.txt".to_owned(),
+            lines: Some(wire::ReviewLineRange { start: 2, end: 2 }),
+        }),
+        text: "spell it out".to_owned(),
+    };
+    let edit = wire::EditReviewRequest {
+        agent_id,
+        edits: vec![wire::ReviewEdit {
+            of: Some(wire::review_edit::Of::Put(comment)),
+        }],
+    };
+    let edited = on.ask(edit).unwrap().review.unwrap();
+    assert_eq!(edited.comments[0].text, "spell it out");
+    let row = |on: &Two| on.row(&agent).review.expect("its row has the review");
+    assert_eq!(row(&on).drafts, 1);
+
+    // What the agent does next is told on its row, once its turn ends.
+    on.studio.write("code/notes.txt", "one\ntwo\nthree\n");
+    on.studio.agent_says(&agent, "done");
+    on.w.settle();
+    assert!(row(&on).moved);
+}

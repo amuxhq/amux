@@ -2,5 +2,10 @@
 //! of it is what every app promises, and is tested here once.
 
 mod composer;
+mod crashes;
 mod feed;
+mod reports;
+mod settings;
 mod support;
+mod updates;
+mod usage;

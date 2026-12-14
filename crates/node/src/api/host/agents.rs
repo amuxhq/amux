@@ -415,19 +415,9 @@ impl AgentService for Agents {
         request: Request<PutBlobRequest>,
     ) -> Result<Response<PutBlobResponse>, Status> {
         let caller = Caller::of(&request)?;
-        let put = request.into_inner();
-        // The owner holds the limit, whoever carried the bytes here: refused
-        // before anything is looked up, in the limit's own words.
-        crate::blobs::within_limit(&put).map_err(|error| status(error.to_wire()))?;
-        let runtime = self.runtime()?;
-        let (_, row) = own_agent(&runtime, &put.agent_id).await?;
-        caller
-            .person_or_parent(&row, "an agent adds files only to its own children")
-            .map_err(status)?;
-        runtime
-            .put_blob(put)
+        crate::blobs::put(&*self.runtime()?, &caller, request.into_inner())
             .await
-            .map(|blob| Response::new(PutBlobResponse { blob: Some(blob) }))
-            .map_err(|error| status(error.to_wire()))
+            .map(Response::new)
+            .map_err(status)
     }
 }

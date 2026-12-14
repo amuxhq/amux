@@ -16,6 +16,7 @@ const RETRY: Duration = Duration::from_millis(200);
 /// else the default file when it exists, else the defaults.
 pub fn load_config(path: Option<&Path>) -> Result<InstallationConfig> {
     let config = read_config(path)?;
+    crate::panics::installation(&config.root);
     let path = config
         .path
         .clone()

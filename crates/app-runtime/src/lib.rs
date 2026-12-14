@@ -569,7 +569,7 @@ impl AppRuntime {
 
     /// Writes a person's report around the dump `dump_path` names (or the
     /// report a failed send left there, to send it again), with its header
-    /// and frozen frame, and sends it when the profile is signed in.
+    /// and frozen frame, and sends it.
     pub async fn submit_report(
         &self,
         dump_path: String,
@@ -591,6 +591,28 @@ impl AppRuntime {
             .await?;
         Ok(values::ReportSent {
             report_path: sent.report_path,
+            id: sent.id,
+            received_at_ms: sent.received_at_ms,
+            not_sent: sent.not_sent,
+        })
+    }
+
+    /// Hands over what the system told the app of its own last crash, as
+    /// MetricKit writes it, and says where it is kept and whether to ask
+    /// the person to send it.
+    pub async fn report_crash(&self, diagnostic: Vec<u8>) -> Result<values::CrashKept, RpcError> {
+        let kept = self.client.admin().report_crash(diagnostic).await?;
+        Ok(values::CrashKept {
+            report_path: kept.report_path,
+            ask: kept.ask,
+        })
+    }
+
+    /// Sends a crash [`AppRuntime::report_crash`] kept.
+    pub async fn send_crash(&self, report_path: String) -> Result<values::ReportSent, RpcError> {
+        let sent = self.client.admin().send_crash(report_path.clone()).await?;
+        Ok(values::ReportSent {
+            report_path,
             id: sent.id,
             received_at_ms: sent.received_at_ms,
             not_sent: sent.not_sent,

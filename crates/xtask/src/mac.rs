@@ -10,6 +10,9 @@
 //!   the zip's too. A nightly makes none: nightlies reach a Mac only through
 //!   an app already installed.
 //!
+//! Its symbols are packed beside them as `Amux-<version>.dSYM.zip`: a crash
+//! names only addresses, which `just crash` reads back through them.
+//!
 //! Neither carries amux: the app downloads its channel's amux on its first
 //! launch when the Mac has none, as any client does.
 //!
@@ -24,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::credentials;
-use crate::release::{repository_root, run};
+use crate::release::{buck2_json, find_output, pack_symbols, repository_root, run};
 
 /// The app as Buck2 builds it to ship: Release, with the shipping bridge,
 /// signed only ad hoc, since a Developer ID signature names this Mac's
@@ -42,6 +45,10 @@ const CONNECT_PRIVATE_KEY: &str = "appstoreconnect/private-key";
 
 pub fn zip_name(version: &str) -> String {
     format!("Amux-{version}.zip")
+}
+
+pub fn symbols_name(version: &str) -> String {
+    format!("Amux-{version}.dSYM.zip")
 }
 
 pub fn dmg_name(version: &str) -> String {
@@ -62,8 +69,13 @@ pub fn pack(
 ) -> Result<String, Box<dyn std::error::Error>> {
     let connect = if notarize { Some(connect_key()?) } else { None };
     let root = repository_root();
-    let built = build(&root)?;
+    let (built, symbols) = build(&root)?;
     let unstamped = tree_digest(&built)?;
+    pack_symbols(
+        &built.join("Contents/MacOS/Amux"),
+        &symbols.join("Amux.dSYM"),
+        &out.join(symbols_name(version)),
+    )?;
 
     let image = out.join("image");
     let _ = std::fs::remove_dir_all(&image);
@@ -144,26 +156,17 @@ pub fn notarized(dmg: &Path) -> bool {
 }
 
 /// The Release build of the app, with the shipping bridge embedding the
-/// committed release keys (build/release.bzl), signed only ad hoc.
-fn build(root: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let built = Command::new("scripts/buck2")
-        .args(["build", APP_TARGET, "--target-platforms", PLATFORM])
-        .arg("--show-full-simple-output")
-        .current_dir(root)
-        .stderr(std::process::Stdio::inherit())
-        .output()?;
-    if !built.status.success() {
-        return Err(format!("the Mac app did not build ({})", built.status).into());
+/// committed release keys (build/release.bzl), signed only ad hoc, and the
+/// directory of its symbols.
+fn build(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
+    let symbols = format!("{APP_TARGET}[dsyms]");
+    let outputs = buck2_json(root, PLATFORM, &[APP_TARGET, &symbols], &[])?;
+    let app = find_output(&outputs, ":AmuxMac")?;
+    if !app.join("Contents/Info.plist").is_file() {
+        return Err(format!("Buck2 named {}, which is not an app", app.display()).into());
     }
-    let product = String::from_utf8(built.stdout)?
-        .lines()
-        .last()
-        .map(PathBuf::from)
-        .ok_or("Buck2 named no app")?;
-    if !product.join("Contents/Info.plist").is_file() {
-        return Err(format!("Buck2 named {}, which is not an app", product.display()).into());
-    }
-    Ok(product)
+    let symbols = find_output(&outputs, ":AmuxMac[dsyms]")?;
+    Ok((app.to_owned(), symbols.to_owned()))
 }
 
 fn copy_bundle(from: &Path, to: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -330,5 +333,6 @@ mod tests {
     fn the_app_is_packed_under_its_version() {
         assert_eq!(zip_name("0.11.3"), "Amux-0.11.3.zip");
         assert_eq!(dmg_name("0.11.3"), "Amux-0.11.3.dmg");
+        assert_eq!(symbols_name("0.11.3"), "Amux-0.11.3.dSYM.zip");
     }
 }

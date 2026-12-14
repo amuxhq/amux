@@ -295,5 +295,5 @@ fingerprint, **Share Usage** and **Send Automatic Reports**
 If something looks wrong, take a screenshot. The app offers to report it: you
 can draw boxes around anything that's wrong, add a note, and send it. Help also
 has **Report a Problem** and **Export Diagnostics**, which saves the same report
-to share yourself. Reports go to your amux account, so you need to be signed in
-to send one. See [Troubleshooting](troubleshooting.md).
+to share yourself. You don't need an account to send a report. See
+[Troubleshooting](troubleshooting.md).

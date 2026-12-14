@@ -305,8 +305,13 @@ falling back to the account page on amux.sh when no link comes back.
 
 Reporting is in every build. A profile's runtime (the daemon, or the app's
 embedded runtime) uploads every report: a person's from the terminal or the
-phone, `amux dump --send`, and a check's report when automatic reports are on
-(see [sending reports](DEBUGGING.md#sending-reports)). `POST /api/reports`
+phone, `amux dump --send`, a check's report when automatic reports are on, and a
+crash when they are or when its person says so
+(see [sending reports](DEBUGGING.md#sending-reports)). The bearer is optional:
+with none the report is filed under nobody, and a bearer that does not
+authenticate is `401`, never taken as signed out. An address may send 10 reports
+an hour, and the service takes 200 a day from everybody who is signed out; past
+either it answers `429`. `POST /api/reports`
 takes `multipart/form-data`, one section per file, each section's `name` and
 `filename` being the file it carries: `report.json`, the frame (`frame.png`,
 or `frame.txt` and `frame.json`), `trace.jsonl`, and `dump.pb.zst`, the
@@ -316,7 +321,9 @@ asked for it, packed as one `wire.DumpPart` and compressed with zstd.
 `report.json` is required and uses `schema_version: 1`. Its `kind` is
 `report` for one a person sent and `automatic` for a check's, which
 names the check's id in `check` (two or more dot-separated lowercase words)
-and carries no frame. Its `parts` declares the frame, trace and dump as
+and carries no frame. A third kind, `crash`, names the program that stopped the
+same way (`mac.crash`, `ios.crash`, `amux.crash`) and carries `crash.json` and
+nothing else. Its `parts` declares the frame, trace and dump as
 present or absent with a reason. Present parts are sent as their sections;
 absent ones are left out, with their reasons in `report.json`. The
 declaration and the uploaded files must agree, or the service refuses the
@@ -324,8 +331,8 @@ bundle. The service keeps each report's kind, check and build beside it, so
 reports group by check and build.
 
 A successful upload returns `201` with a JSON receipt, `id` and
-`received_at`. The runtime retries `408`, `429`, `5xx` and an unanswered
-request twice; any other refusal (`401`, `413` for a bundle over the 25 MiB
+`received_at`. The runtime retries `408`, `5xx` and an unanswered
+request twice; any other refusal (`401`, `429`, `413` for a bundle over the 25 MiB
 limit, `422` for a `report.json` that fails validation, with its `reason`)
 leaves the report in `reports/` and is said to the client in the service's
 words.

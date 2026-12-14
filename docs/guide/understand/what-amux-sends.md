@@ -104,6 +104,7 @@ a field for free text.
 | `updated` | amux starts on a newer version than last time. | `from_version`, `to_version` |
 | `update_rolled_back` | amux starts on an older version than last time, because the newer one was put back. | `from_version`, `to_version` |
 | `daemon_crashed` | amux starts and finds that its last run stopped without shutting down, with the device still up. | `crashed_version`: the version that stopped. |
+| `app_crashed` | The Mac or iPhone app opens after the system stopped it. | `surface`: the app, `mac` or `ios`; `version`: the version that stopped. Nothing about why: that is in a [crash report](#crash-reports), which is sent only if you say so. |
 | `client_opened` | The terminal client starts, the Mac app opens, the iPhone or Android app comes to the front, or the browser extension connects; at most once an hour. | `surface`: the app, `terminal`, `mac`, `ios` (the iPhone app, which sent `phone` before), `android` (the Android app), `browser`, or `other` for a client someone else built. |
 | `agent_created` | A new agent is started on this device. | `kind`; `from`: `here` (asked for on this device) or `paired_host` (asked for from a paired device or phone), with `remote_host` for a paired one; `by`: `person` or `agent` (an agent starting another); `surface`: for a person, the app they asked from, one of the words `client_opened` lists, even when it runs on another device. One an agent started has no `surface`. |
 | `prompt_sent` | A prompt you sent to one of this device's agents is accepted. | `kind`; `from` and `remote_host` as above; `surface`: the app you sent it from, as above; `queued`: whether it waits behind a turn already running. |
@@ -144,23 +145,10 @@ fails before that is not counted.
 
 Problem reports are separate from usage counts. A report goes to amux.sh only
 when you send one yourself, from the terminal app, iPhone or Android, or
-automatically when amux catches one of its own bugs, if you turned on
-automatic reports. Automatic reports are off unless you turn them on: setting
+automatically when amux catches one of its own bugs or stops unexpectedly, if
+you turned on automatic reports. Automatic reports are off unless you turn them on: setting
 up asks, and you can change it later with **Send reports automatically** in
 Settings, **Send Automatic Reports** on iPhone and Android, or `amux config set auto_reports true`.
-
-## Nightly builds
-
-A machine that follows nightly builds sends both usage counts and automatic
-reports: nightly builds are amux's newest, and what they send is how a
-problem in one is found before it reaches stable. So turning on **Nightly
-builds** in Settings turns both on, after asking, and `amux config set
-channel nightly` is refused until both are on. While the machine is on
-nightly, both stay on: Settings shows them locked, and `amux config set
-telemetry false` or `amux config set auto_reports false` is refused. Turn
-**Nightly builds** off, or run `amux config set channel stable`, and both
-stay on until you turn them off yourself. `DO_NOT_TRACK` still stops usage
-counts on a nightly machine that amux starts with it set.
 
 A report you send yourself includes the screen you froze to report it, as
 you saw it, with your marks and your note. On both iPhone and Android, taking a
@@ -175,11 +163,53 @@ shape of what went wrong, not its content. Which steps ran, in what order,
 how big things were and how long they took are kept. Every word of your
 chats, your code, and the names of your devices, folders and files are
 emptied out or masked before the report leaves your device. amux's own logs
-go with it, with paths, email addresses and device and user names masked. A signed-out profile sends no reports. If you delete your
-account, its reports are deleted with it.
+go with it, with paths, email addresses and device and user names masked.
+
+You don't need an account to send a report. Signed in, it is filed under your
+account, and deleting your account deletes its reports. Signed out, it is filed
+under no account.
 
 Every part of a report is listed, for those who want the detail, in
 [amux's notes on debugging](../../DEBUGGING.md#sending-reports).
+
+## Crash reports
+
+When the Mac or iPhone app quits unexpectedly, it asks the next time you open
+it whether to send a report. **Send** sends that one, **Always Send** also
+turns on automatic reports, so it doesn't ask again, and **Don't Send** keeps
+it on your device. With automatic reports on, it is sent without asking.
+
+When amux itself stops unexpectedly, in the background service, an agent's
+process or the terminal app, nothing asks: the report is sent the next time
+amux starts if automatic reports are on, and otherwise stays on your device.
+
+A crash report says where amux stopped, and nothing it was working on:
+
+- which app it was and its version, the system's version, the device's model
+  and its processor;
+- the calls it was in when it stopped, as positions in amux's own code and the
+  system's;
+- why the system stopped it, as the system's own codes;
+- for amux itself, the line of our source that stopped it, and its message
+  only when that is fixed text we wrote. A message put together as it ran can
+  name a file or repeat what was typed, so it is left out.
+
+It has no screen, no chats, no logs, and no file or device names. Android's own
+crash reports go to Google if you share them with developers there; amux
+doesn't send any.
+
+## Nightly builds
+
+A machine that follows nightly builds sends both usage counts and automatic
+reports: nightly builds are amux's newest, and what they send is how a
+problem in one is found before it reaches stable. So turning on **Nightly
+builds** in Settings turns both on, after asking, and `amux config set
+channel nightly` is refused until both are on. While the machine is on
+nightly, both stay on: Settings shows them locked, and `amux config set
+telemetry false` or `amux config set auto_reports false` is refused. Turn
+**Nightly builds** off, or run `amux config set channel stable`, and both
+stay on until you turn them off yourself. `DO_NOT_TRACK` still stops usage
+counts on a nightly machine that amux starts with it set.
 
 A test in amux's source checks that this page names every event and every
 field a device can send, so the list above can't fall behind the code.

@@ -110,6 +110,8 @@ final class AppModel {
     /// The browser device-flow code while a sign-in is waiting for approval.
     private(set) var signInCode: SignInCodeView?
     private(set) var problem: String?
+    /// The app's own crashes, told by the system at the launch after one.
+    let crashes = CrashStore(folder: AppModel.crashFolder)
     /// A newer version of the app, staged and swapped in when the app quits.
     private(set) var update: AppUpdate?
 
@@ -281,6 +283,7 @@ final class AppModel {
         stores = nil
         profile?.close()
         profile = nil
+        Task { await crashes.report(to: nil) }
         place.agent = nil
         place.forgetHistory()
         place.host = nil
@@ -317,6 +320,7 @@ final class AppModel {
                 guard selected == id else { opened.close(); return }
                 profile = opened
                 stores.attach(opened)
+                Task { await crashes.report(to: opened) }
                 lookAtChat()
                 Self.log.notice("agents: \(stores.fleet.rows.count, privacy: .public)")
                 setup = Setup(app: self, profile: opened)
@@ -1382,6 +1386,12 @@ final class AppModel {
     private static var drafts: URL {
         guard let config else { return URL.applicationSupportDirectory.appending(path: "sh.amux.desktop/New Agent") }
         return URL(filePath: config).deletingLastPathComponent().appending(path: "mac-new-agent")
+    }
+
+    /// Where the app's own crashes wait for a profile to open.
+    private static var crashFolder: URL {
+        guard let config else { return URL.applicationSupportDirectory.appending(path: "sh.amux.desktop/Crashes") }
+        return URL(filePath: config).deletingLastPathComponent().appending(path: "mac-crashes")
     }
 
     /// Where updates are staged.

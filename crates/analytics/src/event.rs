@@ -395,6 +395,11 @@ pub enum Event {
     ClientOpened {
         client: Client,
     },
+    /// The system stopped an app, which said so when it next opened.
+    AppCrashed {
+        client: Client,
+        version: Option<Version>,
+    },
     AgentCreated {
         kind: Kind,
         from: Origin,
@@ -484,7 +489,7 @@ pub enum Event {
 
 impl Event {
     /// How many variants there are; [`Event::ordinal`] numbers them.
-    pub const COUNT: usize = 23;
+    pub const COUNT: usize = 24;
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -511,6 +516,7 @@ impl Event {
             Event::RepositoriesChosen { .. } => "repositories_chosen",
             Event::SignInOffer { .. } => "sign_in_offer",
             Event::PageReviewSent { .. } => "page_review_sent",
+            Event::AppCrashed { .. } => "app_crashed",
         }
     }
 
@@ -542,6 +548,7 @@ impl Event {
             Event::RepositoriesChosen { .. } => 20,
             Event::SignInOffer { .. } => 21,
             Event::PageReviewSent { .. } => 22,
+            Event::AppCrashed { .. } => 23,
         }
     }
 
@@ -578,6 +585,15 @@ impl Event {
                 }
             }
             Event::ClientOpened { client } => put("surface", token(*client)),
+            Event::AppCrashed {
+                client,
+                version: crashed,
+            } => {
+                put("surface", token(*client));
+                if let Some(crashed) = crashed {
+                    put("version", version(crashed));
+                }
+            }
             Event::AgentCreated { kind, from, by } => {
                 put("kind", token(*kind));
                 origin(&mut put, *from);
@@ -781,6 +797,10 @@ impl Event {
                 comments: 4,
                 quotes: 1,
                 regions: 2,
+            },
+            Event::AppCrashed {
+                client: Client::Mac,
+                version: Some(v("0.10.14")),
             },
         ]
     }

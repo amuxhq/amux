@@ -54,6 +54,7 @@ struct RootView: View {
             // is the whole app's, and a screen that carried it could not be
             // photographed in the other one.
             .modifier(ReportTools(composition: composition))
+            .modifier(CrashTools(composition: composition))
             .preferredColorScheme(composition.appearance?.colorScheme)
             // The app's own links, and amux.sh's pairing page as a universal
             // link, whether it starts the app or finds it running: the system

@@ -49,7 +49,7 @@ pub struct StartOptions {
     /// Whether profiles record product analytics, and where it goes.
     pub analytics: Telemetry,
     /// Whether the dumps a check asks for are sent to the account service.
-    pub auto_reports: crate::reports::AutoReports,
+    pub reporting: crate::reports::Reporting,
     /// Where the everyday settings live, which the front door serves.
     pub settings: crate::host_settings::SettingsOptions,
 }
@@ -108,7 +108,7 @@ pub(crate) struct Installation {
     push: Arc<dyn PushSender>,
     daemon_log: Option<PathBuf>,
     supervisor_log: Option<PathBuf>,
-    auto_reports: crate::reports::AutoReports,
+    reporting: crate::reports::Reporting,
     /// What each profile's edge starts with; its name follows the settings.
     edge: Mutex<EdgeOptions>,
     /// The settings as last applied.
@@ -378,7 +378,7 @@ impl Installation {
                 Some(sink) => analytics::Analytics::new(host, sink.clone()),
                 None => analytics::Analytics::off(),
             },
-            auto_reports: self.auto_reports.clone(),
+            reporting: self.reporting.clone(),
             workspaces,
             onboarding: self.onboarding.clone(),
             remember_pick: self.pick_keeper.get().cloned().unwrap_or_default(),
@@ -532,12 +532,18 @@ impl Installation {
     /// The oldest profile's analytics, which records what happens to the
     /// installation as a whole: every event is filed under a host id.
     pub(crate) fn first_analytics(&self) -> Option<analytics::Analytics> {
+        self.first_runtime()
+            .map(|runtime| runtime.analytics().clone())
+    }
+
+    /// The oldest profile, which speaks for the installation as a whole.
+    fn first_runtime(&self) -> Option<Arc<ProfileRuntime>> {
         self.hosted
             .lock()
             .unwrap()
             .values()
             .min_by_key(|hosted| (hosted.entry.created_ms, hosted.entry.id))
-            .map(|hosted| hosted.runtime.analytics().clone())
+            .map(|hosted| hosted.runtime.clone())
     }
 
     /// Starts recording analytics: into a test's sink, or into an uploader
@@ -669,7 +675,7 @@ pub async fn start(
         front_door,
         edge,
         analytics: telemetry,
-        auto_reports,
+        reporting,
         settings,
     } = options;
     let lock = InstallationLock::acquire(&data_dir)?;
@@ -698,7 +704,7 @@ pub async fn start(
         push,
         daemon_log,
         supervisor_log,
-        auto_reports,
+        reporting,
         edge: Mutex::new(edge),
         applied: Mutex::new(settings.initial.clone()),
         wanted: watch::Sender::new(settings.initial.experiments.in_effect()),
@@ -807,6 +813,9 @@ pub async fn start(
         for event in since_last_run(last_run.as_ref(), &boot_id, crate::version()) {
             analytics.record(event);
         }
+    }
+    if let Some(runtime) = installation.first_runtime() {
+        runtime.take_panics(&installation.data_dir);
     }
 
     let following = follow_settings(Arc::downgrade(&installation));

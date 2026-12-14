@@ -208,7 +208,7 @@ class ServicesAndReportingTest {
         store.setNote("button clipped")
         store.mark(ReportMark(10.0, 20.0, 100.0, 40.0, "here"))
 
-        // Unsigned send refuses cleanly without losing draft.
+        // With no runtime yet, Send refuses without losing the draft.
         store.send(submitter = null, account = null, build = "0.10.0", gitSha = "abc1234", nowMs = 1_700_000_000_000L)
         assertTrue(store.state.value.sending is ReportSending.Failed)
 

@@ -251,7 +251,7 @@ mod tests {
                     front_door: None,
                     edge: crate::EdgeOptions::default(),
                     analytics: crate::Telemetry::Off,
-                    auto_reports: crate::AutoReports::off(),
+                    reporting: crate::Reporting::off(),
                 },
                 None,
             )

@@ -114,7 +114,8 @@ pub struct Ticket {
 /// by the file it carries, and why it was refused if it was.
 #[derive(Clone, Debug)]
 pub struct Received {
-    pub account: String,
+    /// None when the sender was signed in to nothing.
+    pub account: Option<String>,
     pub files: Vec<(String, Vec<u8>)>,
     pub refused: Option<String>,
 }
@@ -788,8 +789,9 @@ impl Cloud {
             },
             // A report bundle, kept as its sections; the receipt is the
             // real service's.
-            "/api/reports" => match bearer.filter(|account| self.signed_in(account)) {
-                Some(account) => {
+            "/api/reports" => match bearer {
+                Some(account) if !self.signed_in(&account) => status(401, serde_json::json!({})),
+                account => {
                     let mut state = self.state.lock().unwrap();
                     let refused = state.refusing.clone();
                     state.reports.push(Received {
@@ -812,7 +814,6 @@ impl Cloud {
                         ),
                     }
                 }
-                None => status(401, serde_json::json!({})),
             },
             _ => status(404, serde_json::json!({})),
         }

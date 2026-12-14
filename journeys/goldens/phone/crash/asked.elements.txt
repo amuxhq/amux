@@ -1,0 +1,29 @@
+shell |  | agents | 0,62,402,778
+home |  | ready | 0,252,402,539
+home.row.<desk-work> | desk-work, Idle, work | idle | 16,324,370,82
+home.callout.notifications | Get notified |  | 16,256,326,60
+home.callout.notifications.dismiss | Dismiss |  | 342,256,44,60
+home.subtitle |  | Nothing needs you | 16,166,370,24
+home.accounts | Switch account | ada | 20,66,36,36
+home.newAgent | New Agent |  | 319,791,62,62
+ | New Agent |  | 319,791,62,62
+ | Get notified, When an agent needs you, Turn On |  | 16,256,326,60
+ | Dismiss |  | 342,256,44,60
+ | desk-work, Idle, work |  | 0,324,402,82
+ | Agents |  | 16,126,118,44
+ | Nothing needs you |  | 16,170,129,20
+ | Switch account | ada | 20,66,36,36
+ | All |  | 16,252,123,36
+ | Needs you |  | 139,252,123,36
+ | Working |  | 262,252,124,36
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+ | Agents |  | 111,795,94,54
+ | Devices |  | 197,795,94,54
+ | amux quit unexpectedly |  | 71,321,260,20
+ | Send a report so it can be fixed? It says where amux stopped, never your chats, code, or file names. |  | 71,349,260,58
+ | Send |  | 57,427,288,48
+ | Always Send |  | 57,483,288,48
+ | Don’t Send |  | 57,539,288,48
+ | Agents | selected | 111,795,94,54
+ | Devices |  | 197,795,94,54

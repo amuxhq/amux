@@ -1070,8 +1070,8 @@ records the peer and signs in through the same socket (`TrustSshPeer`,
 `RedeemSignIn`); lists and unpairs peers; ignores a host it is
 not paired with and takes word that the device list was looked at
 (`SetIgnored`, `DevicesSeen`, [chapter 0](#chapter-0-discovery)); and
-writes the profile's debug report and sends a person's report (`Dump`,
-`SubmitReport`, [chapter 8](#chapter-8-diagnostics)). The
+writes the profile's debug report, sends a person's report, and keeps and
+sends an app's crash (`Dump`, `SubmitReport`, `ReportCrash`, `SendCrash`, [chapter 8](#chapter-8-diagnostics)). The
 implementation is `crates/node/src/profile_admin.rs`.
 
 None of this is reachable from a link or from an agent's tools socket. No
@@ -1503,8 +1503,10 @@ whatever asked for it) and answers with its path. An agent another host
 runs appears only as its row in this host's store: no host asks another for
 its side. `ProfileAdminService.SubmitReport` writes a
 person's report around a dump the client took, with the client's
-`report.json` and frame, and sends it to the profile's account service,
+`report.json` and frame, and sends it to the account service,
 answering where it is kept and the receipt or why it was not sent.
+`ReportCrash` takes the calling app's last crash as the system described it,
+and `SendCrash` sends it once its person agrees.
 Diagnostics use the ordinary calls; they create no link messages or
 authority path. A call this host carried to another passes through no state
 machine, so the core's record has no trace of it; its line in the link log,

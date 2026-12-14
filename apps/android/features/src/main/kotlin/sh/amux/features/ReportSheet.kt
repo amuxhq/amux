@@ -105,7 +105,6 @@ object ReportTags {
     const val CLOSE: String = "report.cancel"
     const val SEND: String = "report.send"
     const val SENDING: String = "report.sending"
-    const val SIGNED_OUT: String = "report.signed-out"
     const val FRAME: String = "report.frame"
     const val FRAME_PREPARING: String = "report.frame.preparing"
     const val FRAME_FALLBACK: String = "report.frame.fallback"
@@ -178,7 +177,6 @@ data class ReportUiState(
     val frameAspectRatio: Float = DEFAULT_FRAME_ASPECT_RATIO,
     val note: String = "",
     val marks: List<ReportMarkUi> = emptyList(),
-    val signedIn: Boolean = true,
     val screenshotPending: Boolean = false,
     val screenshotPresent: Boolean = !screenshotPending && imageBytes?.isNotEmpty() == true,
     val dumpPending: Boolean = false,
@@ -193,7 +191,6 @@ data class ReportUiState(
             frameAspectRatio == other.frameAspectRatio &&
             note == other.note &&
             marks == other.marks &&
-            signedIn == other.signedIn &&
             screenshotPending == other.screenshotPending &&
             screenshotPresent == other.screenshotPresent &&
             dumpPending == other.dumpPending &&
@@ -207,7 +204,6 @@ data class ReportUiState(
         result = 31 * result + frameAspectRatio.hashCode()
         result = 31 * result + note.hashCode()
         result = 31 * result + marks.hashCode()
-        result = 31 * result + signedIn.hashCode()
         result = 31 * result + screenshotPending.hashCode()
         result = 31 * result + screenshotPresent.hashCode()
         result = 31 * result + dumpPending.hashCode()
@@ -391,21 +387,6 @@ fun ReportOverlayContent(
                             .padding(horizontal = Space.margin, vertical = Space.m),
                         verticalArrangement = Arrangement.spacedBy(Space.m),
                     ) {
-                        if (!state.signedIn) {
-                            AmuxPanel(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag(ReportTags.SIGNED_OUT),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.report_signed_out),
-                                    style = typography.detail,
-                                    color = colors.inkMuted,
-                                    modifier = Modifier.padding(Space.m),
-                                )
-                            }
-                        }
-
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center,
@@ -904,7 +885,7 @@ private fun ReportComposerDock(
     val typography = AmuxTheme.typography
     val isSending = state.delivery is ReportDeliveryUi.Sending
     val failed = state.delivery as? ReportDeliveryUi.Failed
-    val canSend = state.signedIn && !state.screenshotPending
+    val canSend = !state.screenshotPending
     val notePlaceholder = stringResource(R.string.report_note_placeholder)
     val noteShape = RoundedCornerShape(AmuxTheme.metrics.controlRadius)
 

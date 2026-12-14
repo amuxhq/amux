@@ -109,6 +109,8 @@ struct Fleet {
     /// when some row moved.
     moved: bool,
     revision: u64,
+    /// The agent whose chat the person is reading.
+    reading: Option<AgentKey>,
 }
 
 impl Fleet {
@@ -120,6 +122,7 @@ impl Fleet {
             state,
             moved: false,
             revision: 0,
+            reading: None,
         }
     }
 
@@ -254,6 +257,20 @@ impl Told {
             .entry(profile.clone())
             .or_insert_with(Fleet::new)
             .apply(now, msg);
+    }
+
+    pub(super) fn reading(&mut self, now: Ms, profile: &ProfileId, agent: Option<&AgentKey>) {
+        if let Some(fleet) = self.fleets.get_mut(profile)
+            && fleet.reading.as_ref() != agent
+        {
+            fleet.reading = agent.cloned();
+            fleet.apply(now, FleetMsg::Front(agent.cloned()));
+        }
+    }
+
+    pub(super) fn seen_here(&mut self, profile: &ProfileId) -> Vec<(AgentKey, u64)> {
+        let fleet = self.fleets.get_mut(profile);
+        fleet.map_or_else(Vec::new, |fleet| fleet.state.take_untold_seen())
     }
 
     /// Files everything that came back, before any feature looks.

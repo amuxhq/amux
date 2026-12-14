@@ -320,6 +320,17 @@ impl Cx<'_> {
         self.hand_over(outcome, |_, _| {});
     }
 
+    /// The chat of this profile the person is reading, if they are reading
+    /// one: what its agent has finished counts as seen.
+    pub fn reading(&mut self, profile: &ProfileId, agent: Option<&AgentKey>) {
+        self.kit.told.reading(self.now, profile, agent);
+    }
+
+    /// What was seen here that the agents' hosts have yet to be told.
+    pub fn seen_here(&mut self, profile: &ProfileId) -> Vec<(AgentKey, u64)> {
+        self.kit.told.seen_here(profile)
+    }
+
     /// The file the platform was asked to read as `source`, once it has.
     pub fn file_read(&mut self, source: u64) -> Option<Result<FileBytes, String>> {
         self.kit.read.remove(&source)

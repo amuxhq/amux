@@ -18,15 +18,17 @@
 //! check; walked one seeded delivery at a time it is the testnet's
 //! simulated mode.
 
+mod cores;
 mod env;
 mod provider;
 
 pub use agent_core::Spawn;
+pub use cores::{Alive, AsValues, Cores, Ground};
 use daemon_core::payload::ClientRequest;
 use daemon_core::{AgentId, Create, HostId};
 pub use env::{
-    ClientCall, Dbg, Failure, Journal, Lane, Net, Process, START_MS, journal_end, peer_message,
-    wire_error,
+    ClientCall, Dbg, Failure, Journal, Lane, Net, Process, START_MS, address_of, journal_end,
+    peer_message, wire_error,
 };
 pub use provider_script::Step;
 use store::AgentKey;

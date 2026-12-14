@@ -25,7 +25,6 @@
 //! Claude, whose bodies the test kind speaks.
 
 pub mod modes;
-mod rng;
 mod shrink;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -37,6 +36,7 @@ use std::time::Duration;
 use daemon_core::payload::{ClientRequest, Response};
 use daemon_core::{AgentId, CallId, Create, HostId, Input, Resume};
 use models::net::{Net, Spawn};
+use models::rng::Rng;
 use net_harness::observe::{
     Feed, InventoryObserver, Observer, ObserverOf, PATIENCE, Pumped, Stuck,
 };
@@ -44,7 +44,6 @@ use net_harness::{
     Ack, AgentDecl, FakeKind, NetAgent, NetError, Provider, Topology, World, invariant, link_key,
     probes, prompt, submission,
 };
-use rng::Rng;
 pub use shrink::{Reproduction, same_failure, shrink};
 use uuid::Uuid;
 use wire::{InventoryEvent, Lifecycle, SessionEvent};

@@ -1,0 +1,293 @@
+//! Whole devices in memory, for a test to attach apps to.
+//!
+//! A [`World`] is a few [`Machine`]s, each with amux's own daemon core over
+//! a real store, its own agent cores and a real folder of files, and the
+//! links between them. An app attached to one asks it what it would ask the
+//! daemon of a real device, and is answered by the code that answers there:
+//! nothing in a world makes up a reply. What stands in for the outside is
+//! the provider, which a test says the words of, and the network, which a
+//! test may hold, lose or cut.
+//!
+//! Nothing waits on a clock or a thread. Whatever is ready to happen next,
+//! a message between two daemons, a call on its way, an answer coming back,
+//! is picked by the world's seed, so one seed is one run and another seed
+//! another order of the same events. Messages of one call keep their order.
+//!
+//! A test that fails prints what happened, step by step, with what was
+//! still held and the seed.
+
+mod answer;
+mod carry;
+mod ground;
+mod here;
+mod hold;
+mod inside;
+mod machine;
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::fmt::Debug;
+use std::rc::Rc;
+
+use app_core::kit::{App, Handed, Kind, Ms};
+use app_test::TestApp;
+use hold::Way;
+pub use hold::{At, Held};
+use inside::{Inside, Next};
+pub use machine::Machine;
+pub use models::net::Step;
+
+/// How much may happen before everything has come to rest. Far more than any
+/// test's story, so running out means two things answer each other for ever.
+const MOST_STEPS: usize = 200_000;
+
+/// Some devices, what connects them, and the apps on them.
+pub struct World {
+    place: Place,
+}
+
+impl World {
+    /// An empty world, in which what is ready at once happens in an order
+    /// `seed` decides.
+    pub fn new(seed: u64) -> Self {
+        Self {
+            place: Place::make(Inside::new(seed)),
+        }
+    }
+
+    /// Adds a device and starts its daemon.
+    pub fn machine(&mut self, name: &str) -> Machine {
+        let at = self.place.with(|inside| inside.add_machine(name));
+        self.settle();
+        Machine::new(self.place, at)
+    }
+
+    /// Makes the two trust each other, and connects them directly.
+    pub fn pair(&mut self, a: Machine, b: Machine) {
+        self.place.with(|inside| inside.pair(a.at, b.at));
+        self.settle();
+    }
+
+    /// Opens an app on `to`.
+    pub fn attach<A>(&mut self, to: Machine) -> TestApp<A>
+    where
+        A: App + 'static,
+        A::Config: Default,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        self.attach_with(to, A::Config::default())
+    }
+
+    pub fn attach_with<A>(&mut self, to: Machine, config: A::Config) -> TestApp<A>
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        self.place.with(|inside| inside.attach(to.at, config))
+    }
+
+    /// Closes the app and opens it again on the same device, with nothing
+    /// kept but what the device holds.
+    pub fn relaunch<A>(&mut self, app: TestApp<A>) -> TestApp<A>
+    where
+        A: App + 'static,
+        A::Config: Default,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        let (at, calls) = self.place.with(|inside| inside.close(&app));
+        drop(calls);
+        self.place
+            .with(|inside| inside.attach(at, A::Config::default()))
+    }
+
+    /// Lets everything that is ready happen, until nothing is. No time
+    /// passes.
+    pub fn settle(&mut self) {
+        self.place.settle();
+    }
+
+    /// Lets things happen until `what` is so. Fails if they come to rest
+    /// first.
+    pub fn until(&mut self, what: impl Fn(&Self) -> bool) {
+        for _ in 0..MOST_STEPS {
+            if what(self) {
+                return;
+            }
+            assert!(
+                self.place.step(),
+                "everything came to rest, and what was waited for is not so"
+            );
+        }
+        panic!("what was waited for is still not so after {MOST_STEPS} steps");
+    }
+
+    /// Passes time, stopping at each moment something was waiting for.
+    pub fn advance(&mut self, ms: Ms) {
+        self.place.advance(ms);
+    }
+
+    /// Cuts every connection between the two: what was on its way is lost.
+    pub fn cut(&mut self, a: Machine, b: Machine) {
+        let lost = self.place.with(|inside| inside.cut(a.at, b.at));
+        drop(lost);
+        self.settle();
+    }
+
+    /// Lets the two connect again.
+    pub fn mend(&mut self, a: Machine, b: Machine) {
+        self.place.with(|inside| inside.mend(a.at, b.at));
+        self.settle();
+    }
+
+    /// The machine's daemon dies and is started again. Its agents go on
+    /// without it.
+    pub fn restart_daemon(&mut self, machine: Machine) {
+        let lost = self.place.with(|inside| inside.restart(machine.at));
+        drop(lost);
+        self.settle();
+    }
+
+    /// Stops the next `kind` of call `app` makes of `at` before its host
+    /// has heard of it.
+    pub fn hold_request<A>(&mut self, app: &TestApp<A>, kind: Kind, at: impl Into<At>) -> Held
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        self.hold(app, kind, at.into(), Way::Request)
+    }
+
+    /// Stops the answer to the next `kind` of call `app` makes of `at`: the
+    /// host has done it, and the app has not heard.
+    pub fn hold_reply<A>(&mut self, app: &TestApp<A>, kind: Kind, at: impl Into<At>) -> Held
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        self.hold(app, kind, at.into(), Way::Reply)
+    }
+
+    fn hold<A>(&mut self, app: &TestApp<A>, kind: Kind, at: At, way: Way) -> Held
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        let (held, gone) = self.place.with(|inside| inside.hold(app, kind, at, way));
+        drop(gone);
+        held
+    }
+
+    /// Lets things happen until what is to be held is.
+    pub fn until_held(&mut self, held: &Held) {
+        self.until(|world| world.place.with(|inside| inside.holds_now(held)));
+    }
+
+    /// Lets the held call go on as it was.
+    pub fn release(&mut self, held: Held) {
+        self.place.with(|inside| inside.release(&held));
+    }
+
+    /// What carries the held call breaks. Its app reads that nobody knows
+    /// what came of it; the host has done what it had done.
+    pub fn lose(&mut self, held: Held) {
+        let lost = self.place.with(|inside| inside.lose(&held));
+        drop(lost);
+    }
+
+    /// Everything that happened so far, a line each.
+    pub fn story(&self) -> Vec<String> {
+        self.place.with(|inside| inside.lines())
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let Some(inside) = self.place.take() else {
+            return;
+        };
+        if std::thread::panicking() {
+            inside.borrow().tell();
+        }
+        // What the calls hold tells the world's hosts to let go as it is
+        // dropped, and finds no world.
+        drop(inside);
+    }
+}
+
+/// Where a world is, for what outlives a borrow of it: a machine a test
+/// passes about, and the work a call left under way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place(u64);
+
+thread_local! {
+    static WORLDS: RefCell<BTreeMap<u64, Rc<RefCell<Inside>>>> = const { RefCell::new(BTreeMap::new()) };
+    static MADE: Cell<u64> = const { Cell::new(0) };
+}
+
+impl Place {
+    fn make(inside: Inside) -> Self {
+        let place = Place(MADE.replace(MADE.get() + 1));
+        WORLDS.with_borrow_mut(|worlds| worlds.insert(place.0, Rc::new(RefCell::new(inside))));
+        place
+    }
+
+    fn take(self) -> Option<Rc<RefCell<Inside>>> {
+        WORLDS.with_borrow_mut(|worlds| worlds.remove(&self.0))
+    }
+
+    /// The world, or none once it is gone.
+    pub(crate) fn if_there<R>(self, f: impl FnOnce(&mut Inside) -> R) -> Option<R> {
+        let inside = WORLDS.with_borrow(|worlds| worlds.get(&self.0).cloned())?;
+        let mut inside = inside.borrow_mut();
+        Some(f(&mut inside))
+    }
+
+    pub(crate) fn with<R>(self, f: impl FnOnce(&mut Inside) -> R) -> R {
+        self.if_there(f).expect("the world this is of is gone")
+    }
+
+    pub(crate) fn settle(self) {
+        for _ in 0..MOST_STEPS {
+            if !self.step() {
+                return;
+            }
+        }
+        panic!("nothing came to rest in {MOST_STEPS} steps");
+    }
+
+    /// Lets one thing happen; false when nothing is ready to.
+    pub(crate) fn step(self) -> bool {
+        // Dropped outside the world, as letting a call go tells its host.
+        drop(self.with(Inside::collect));
+        let next = self.with(Inside::next);
+        match next {
+            None => return false,
+            Some(Next::Net(lane)) => self.with(|inside| inside.deliver(lane)),
+            Some(Next::Arrive(call)) => self.arrive(call),
+            Some(Next::Hear(call)) => drop(self.with(|inside| inside.hear(call))),
+            Some(Next::Due(app)) => self.with(|inside| inside.due(app)),
+        }
+        self.work();
+        true
+    }
+
+    pub(crate) fn advance(self, ms: Ms) {
+        self.settle();
+        let until = self.with(|inside| inside.now()) + ms;
+        while let Some(at) = self
+            .with(|inside| inside.next_due())
+            .filter(|at| *at <= until)
+        {
+            self.with(|inside| inside.pass_to(at));
+            self.work();
+            self.settle();
+        }
+        self.with(|inside| inside.pass_to(until));
+    }
+}

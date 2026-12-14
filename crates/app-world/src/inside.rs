@@ -1,0 +1,577 @@
+//! Everything a world holds, changed one step at a time.
+
+use std::any::Any;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
+use std::path::PathBuf;
+
+use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
+use app_test::{START, Story, TestApp, Who};
+use daemon_core::HostId;
+use daemon_core::payload::ClientRequest;
+use daemon_core::trust::{Reachability, TrustChange};
+use models::net::{Alive, Lane, Net, START_MS};
+use models::rng::Rng;
+use node::handle::Roots;
+
+use crate::carry::{Call, Came, Failed, Key, Stage};
+use crate::ground::Files;
+use crate::hold::{At, Held, Hold, Way};
+
+/// A device.
+pub(crate) struct Device {
+    pub(crate) name: String,
+    pub(crate) id: HostId,
+    pub(crate) roots: Roots,
+    /// How many apps have been opened on it, to tell them apart.
+    apps: usize,
+}
+
+impl Device {
+    /// Where a person's own files are on it.
+    pub(crate) fn home(&self) -> PathBuf {
+        self.roots.home.clone().expect("a device here has a home")
+    }
+
+    /// The one profile it has.
+    pub(crate) fn profile(&self) -> Vec<u8> {
+        let mut profile = self.id.0.to_vec();
+        profile.reverse();
+        profile
+    }
+}
+
+/// An app and the device it is on.
+struct Opened {
+    app: Box<dyn Attached>,
+    on: usize,
+}
+
+/// What the world does with an app, whichever app it is.
+trait Attached: Any {
+    fn take_asked(&mut self) -> Vec<Output>;
+    fn hear(&mut self, key: Key, came: Came, stream: bool);
+    fn wakes_at(&self) -> Option<Ms>;
+    fn set_now(&mut self, now: Ms);
+    fn due(&mut self);
+}
+
+impl<A: App + 'static> Attached for TestApp<A>
+where
+    A::Screen: Handed + Debug,
+    A::Intent: Debug + Clone + 'static,
+{
+    fn take_asked(&mut self) -> Vec<Output> {
+        if TestApp::asked(self).is_empty() {
+            return Vec::new();
+        }
+        TestApp::take_asked(self)
+    }
+
+    fn hear(&mut self, key: Key, came: Came, stream: bool) {
+        let call = key.call;
+        self.step(match (came, stream) {
+            (Came::Said(event), true) => Input::Event { call, event },
+            (Came::Ended(why), true) => Input::Ended { call, why },
+            (Came::Said(answer), false) => Input::Answer {
+                call,
+                result: Ok(answer),
+            },
+            (Came::Ended(why), false) => Input::Answer {
+                call,
+                result: Err(why.expect("a call that ends well has an answer")),
+            },
+        });
+    }
+
+    fn wakes_at(&self) -> Option<Ms> {
+        TestApp::wakes_at(self)
+    }
+
+    fn set_now(&mut self, now: Ms) {
+        TestApp::set_now(self, now);
+    }
+
+    fn due(&mut self) {
+        TestApp::due(self);
+    }
+}
+
+/// What may happen next.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Next {
+    /// A delivery between the daemons, their agents and their work.
+    Net(Lane),
+    /// A call sets off for the host it is for.
+    Arrive(Key),
+    /// Something a host answered reaches the app.
+    Hear(Key),
+    /// An app's own time has come.
+    Due(usize),
+}
+
+pub(crate) struct Inside {
+    seed: u64,
+    pub(crate) rng: Rng,
+    pub(crate) net: Net<Alive<Files>>,
+    pub(crate) devices: Vec<Device>,
+    /// None once closed.
+    apps: Vec<Option<Opened>>,
+    pub(crate) calls: BTreeMap<Key, Call>,
+    holds: BTreeMap<u64, Hold>,
+    held: u64,
+    /// Moves whenever a host that answers a call changes something here.
+    pub(crate) asked: u64,
+    /// When what is being answered next wants to look at the clock.
+    pub(crate) sleeping: BTreeSet<Ms>,
+    pub(crate) story: Story,
+    /// The devices' files, each under its own id.
+    root: PathBuf,
+    /// Last, so that nothing here still uses a file as they go.
+    _files: tempfile::TempDir,
+}
+
+impl Inside {
+    pub(crate) fn new(seed: u64) -> Self {
+        let files = tempfile::tempdir().expect("a folder for the world");
+        // One spelling of every path, as a host gives its own.
+        let root = files.path().canonicalize().expect("the folder is there");
+        let mut net = Net::of(Alive::new(root.clone(), Files::new(root.clone())), true);
+        // The apps' clock and the daemons' are one.
+        net.advance(START as u64 - START_MS);
+        Self {
+            seed,
+            rng: Rng::new(seed),
+            net,
+            devices: Vec::new(),
+            apps: Vec::new(),
+            calls: BTreeMap::new(),
+            holds: BTreeMap::new(),
+            held: 0,
+            asked: 0,
+            sleeping: BTreeSet::new(),
+            story: Story::default(),
+            root,
+            _files: files,
+        }
+    }
+
+    pub(crate) fn now(&self) -> Ms {
+        self.net.now_ms() as Ms
+    }
+
+    fn say(&self, what: impl Fn() -> String + 'static) {
+        self.story.say(self.now(), Who::World, what);
+    }
+
+    /// Puts what the daemons just did in the story, and stops at a step
+    /// none of them should have taken.
+    pub(crate) fn heard_net(&mut self) {
+        let now = self.now();
+        for line in self.net.take_trace() {
+            self.story.say(now, Who::Host, move || line.clone());
+        }
+        if let Some(failure) = self.net.failure() {
+            panic!("a daemon or an agent broke: {failure}");
+        }
+    }
+
+    // --- devices ----------------------------------------------------------
+
+    pub(crate) fn add_machine(&mut self, name: &str) -> usize {
+        let id = models::net::host_id(name);
+        assert!(
+            self.devices.iter().all(|device| device.id != id),
+            "two machines are named {name}"
+        );
+        let at = self.net.add_host(name, id, Vec::new());
+        let own = self.root.join(interpret::to_hex(&id.0));
+        let home = own.join("home");
+        std::fs::create_dir_all(&home).expect("a home for the machine");
+        self.devices.push(Device {
+            name: name.to_owned(),
+            id,
+            roots: Roots {
+                agents: own.join("agents"),
+                home: Some(home),
+            },
+            apps: 0,
+        });
+        let entropy = self.rng.bytes();
+        self.net.start_host(at, entropy);
+        self.heard_net();
+        at
+    }
+
+    pub(crate) fn pair(&mut self, a: usize, b: usize) {
+        self.net.add_link(a, b);
+        for (here, there) in [(a, b), (b, a)] {
+            let Device { id, name, .. } = &self.devices[there];
+            let trust = TrustChange::Pair {
+                host: uuid::Uuid::from_bytes(id.0),
+                pubkey: pubkey_of(*id),
+                name: name.clone(),
+                platform: wire::Platform::Macos,
+                reachability: Some(Reachability::Direct {
+                    addrs: vec![models::net::address_of(*id)],
+                }),
+                introduced_by: None,
+            };
+            self.net
+                .client_call(here, ClientRequest::ChangeTrust(trust));
+        }
+        self.heard_net();
+    }
+
+    fn link(&self, a: usize, b: usize) -> usize {
+        (0..self.net.links())
+            .find(|l| [(a, b), (b, a)].contains(&self.net.link_ends(*l)))
+            .unwrap_or_else(|| {
+                let name = |at: usize| &self.devices[at].name;
+                panic!("{} and {} are not paired", name(a), name(b))
+            })
+    }
+
+    /// Whether a call may leave the one for the other.
+    pub(crate) fn connected(&self, a: usize, b: usize) -> bool {
+        (0..self.net.links())
+            .any(|l| [(a, b), (b, a)].contains(&self.net.link_ends(l)) && self.net.is_live(l))
+    }
+
+    pub(crate) fn cut(&mut self, a: usize, b: usize) -> Vec<Stage> {
+        let (here, there) = (self.devices[a].name.clone(), self.devices[b].name.clone());
+        self.say(move || format!("{here} and {there} are cut off"));
+        let link = self.link(a, b);
+        self.net.sever(link);
+        self.heard_net();
+        self.lose_calls(|call| [(a, b), (b, a)].contains(&(call.from, call.to)))
+    }
+
+    pub(crate) fn mend(&mut self, a: usize, b: usize) {
+        let (here, there) = (self.devices[a].name.clone(), self.devices[b].name.clone());
+        self.say(move || format!("{here} and {there} can connect again"));
+        let link = self.link(a, b);
+        self.net.restore(link);
+        self.heard_net();
+    }
+
+    pub(crate) fn restart(&mut self, at: usize) -> Vec<Stage> {
+        let name = self.devices[at].name.clone();
+        self.say(move || format!("{name}'s daemon dies and starts again"));
+        self.net.stop_host(at);
+        let lost = self.lose_calls(|call| call.from == at || call.to == at);
+        let entropy = self.rng.bytes();
+        self.net.start_host(at, entropy);
+        self.heard_net();
+        lost
+    }
+
+    // --- apps -------------------------------------------------------------
+
+    pub(crate) fn attach<A: App + 'static>(&mut self, on: usize, config: A::Config) -> TestApp<A>
+    where
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        let seed: Seed = self.rng.bytes();
+        let device = &mut self.devices[on];
+        device.apps += 1;
+        let name = match device.apps {
+            1 => device.name.clone(),
+            nth => format!("{} app {nth}", device.name),
+        };
+        let app = TestApp::carried(seed, config, self.now(), self.story.clone(), &name);
+        self.apps.push(Some(Opened {
+            app: Box::new(app.handle()),
+            on,
+        }));
+        app
+    }
+
+    /// Which of the world's apps this is.
+    fn find<A: App + 'static>(&self, app: &TestApp<A>) -> usize
+    where
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        let is = |opened: &Option<Opened>| {
+            let opened: &dyn Any = opened.as_ref()?.app.as_ref();
+            Some(opened.downcast_ref::<TestApp<A>>()?.is(app))
+        };
+        self.apps
+            .iter()
+            .position(|opened| is(opened) == Some(true))
+            .expect("the app was attached to this world and is still open")
+    }
+
+    /// The app is gone, with every call it had under way; where it was.
+    pub(crate) fn close<A: App + 'static>(&mut self, app: &TestApp<A>) -> (usize, Vec<Call>)
+    where
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        let mut gone = self.collect();
+        let at = self.find(app);
+        let opened = self.apps[at].take().expect("it is still open");
+        gone.extend(
+            self.calls
+                .extract_if(.., |key, _| key.app == at)
+                .map(|(_, call)| call),
+        );
+        let name = self.devices[opened.on].name.clone();
+        self.say(move || format!("an app on {name} is closed"));
+        (opened.on, gone)
+    }
+
+    /// Takes what the apps asked for since the last step; what they let go
+    /// of is returned, to be dropped once nothing borrows the world.
+    pub(crate) fn collect(&mut self) -> Vec<Call> {
+        let mut gone = Vec::new();
+        for app in 0..self.apps.len() {
+            let Some(opened) = &mut self.apps[app] else {
+                continue;
+            };
+            let from = opened.on;
+            for output in opened.app.take_asked() {
+                match output {
+                    Output::Call { call, to, request } => {
+                        let key = Key { app, call };
+                        self.sets_off(key, Call::new(&self.devices, from, to, request, false));
+                    }
+                    Output::Open { call, to, request } => {
+                        let key = Key { app, call };
+                        self.sets_off(key, Call::new(&self.devices, from, to, request, true));
+                    }
+                    Output::Cancel { call } => gone.extend(self.calls.remove(&Key { app, call })),
+                    Output::Write { request, .. } => {
+                        panic!("a world does not carry {:?} yet", request.kind())
+                    }
+                    Output::Wake(_) | Output::Effect(_) => {
+                        unreachable!("the test app keeps these itself")
+                    }
+                }
+            }
+        }
+        gone
+    }
+
+    fn sets_off(&mut self, key: Key, call: Call) {
+        if let Stage::Leaving(request) = &call.stage {
+            let caught = |hold: &&mut Hold| hold.catches(key, request, call.to);
+            if let Some(hold) = self.holds.values_mut().find(caught) {
+                hold.caught = Some(key);
+            }
+        }
+        self.calls.insert(key, call);
+    }
+
+    // --- holds ------------------------------------------------------------
+
+    pub(crate) fn hold<A: App + 'static>(
+        &mut self,
+        app: &TestApp<A>,
+        kind: app_core::kit::Kind,
+        at: At,
+        way: Way,
+    ) -> (Held, Vec<Call>)
+    where
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        // What was asked for before is not what is held.
+        let gone = self.collect();
+        let app = self.find(app);
+        self.held += 1;
+        self.say(move || match way {
+            Way::Request => format!("the next {kind:?} is to be held before its host sees it"),
+            Way::Reply => format!("the next {kind:?} is to be held once its host has done it"),
+        });
+        self.holds.insert(
+            self.held,
+            Hold {
+                app,
+                kind,
+                at,
+                way,
+                caught: None,
+            },
+        );
+        (Held(self.held), gone)
+    }
+
+    /// Whether the hold has stopped what it is to hold.
+    pub(crate) fn holds_now(&self, held: &Held) -> bool {
+        let hold = &self.holds[&held.0];
+        let call = hold.caught.and_then(|key| self.calls.get(&key));
+        call.is_some_and(|call| match hold.way {
+            Way::Request => matches!(call.stage, Stage::Leaving(_)),
+            Way::Reply => !call.coming.is_empty(),
+        })
+    }
+
+    pub(crate) fn release(&mut self, held: &Held) -> Hold {
+        let hold = self.holds.remove(&held.0).expect("a hold is let go once");
+        let kind = hold.kind;
+        self.say(move || format!("the held {kind:?} goes on"));
+        hold
+    }
+
+    /// What carries the call breaks: the app cannot know what came of it.
+    pub(crate) fn lose(&mut self, held: &Held) -> Vec<Stage> {
+        let hold = self.holds.remove(&held.0).expect("a hold is let go once");
+        let kind = hold.kind;
+        let key = hold.caught.filter(|key| self.calls.contains_key(key));
+        let key = key.unwrap_or_else(|| panic!("no {kind:?} was made to lose"));
+        self.say(move || format!("the held {kind:?} is lost"));
+        let call = self.calls.get_mut(&key).expect("it is there");
+        let name = &self.devices[call.to].name;
+        vec![call.fail(match call.from == call.to {
+            true => Failed::Broke,
+            false => Failed::Uncertain(name.clone()),
+        })]
+    }
+
+    fn stopped(&self, key: Key, way: Way) -> bool {
+        self.holds
+            .values()
+            .any(|hold| hold.way == way && hold.caught == Some(key))
+    }
+
+    // --- what happens next ------------------------------------------------
+
+    pub(crate) fn next(&mut self) -> Option<Next> {
+        let mut ready: Vec<Next> = self.net.deliverable().into_iter().map(Next::Net).collect();
+        for (&key, call) in &self.calls {
+            if matches!(call.stage, Stage::Leaving(_)) && !self.stopped(key, Way::Request) {
+                ready.push(Next::Arrive(key));
+            }
+            if !call.coming.is_empty() && !self.stopped(key, Way::Reply) {
+                ready.push(Next::Hear(key));
+            }
+        }
+        let now = self.now();
+        for (at, opened) in self.apps.iter().enumerate() {
+            let wakes = opened.as_ref().and_then(|opened| opened.app.wakes_at());
+            if wakes.is_some_and(|at| at <= now) {
+                ready.push(Next::Due(at));
+            }
+        }
+        match ready.len() {
+            0 => None,
+            many => Some(ready[self.rng.below(many)]),
+        }
+    }
+
+    pub(crate) fn deliver(&mut self, lane: Lane) {
+        self.net.deliver(lane);
+        self.heard_net();
+    }
+
+    /// The app hears the next thing its call brought. The call, once that
+    /// was the last.
+    pub(crate) fn hear(&mut self, key: Key) -> Option<Call> {
+        let call = self.calls.get_mut(&key).expect("the call is there");
+        let stream = call.stream;
+        let came = call.coming.pop_front().expect("something came back");
+        let last = !stream || matches!(came, Came::Ended(_));
+        let done = last.then(|| self.calls.remove(&key)).flatten();
+        let opened = self.apps[key.app].as_mut();
+        opened
+            .expect("a closed app has no calls")
+            .app
+            .hear(key, came, stream);
+        done
+    }
+
+    pub(crate) fn due(&mut self, app: usize) {
+        self.apps[app].as_mut().expect("it is open").app.due();
+    }
+
+    // --- time -------------------------------------------------------------
+
+    /// When something next waits for the clock.
+    pub(crate) fn next_due(&self) -> Option<Ms> {
+        let net = self.net.next_due().map(|at| at as Ms);
+        let apps = self
+            .apps
+            .iter()
+            .flatten()
+            .filter_map(|opened| opened.app.wakes_at());
+        let sleeping = self.sleeping.first().copied();
+        net.into_iter().chain(apps).chain(sleeping).min()
+    }
+
+    pub(crate) fn pass_to(&mut self, at: Ms) {
+        let now = self.now();
+        self.net.advance(at.saturating_sub(now).max(0) as u64);
+        self.heard_net();
+        self.sleeping = self.sleeping.split_off(&(self.now() + 1));
+        for opened in self.apps.iter_mut().flatten() {
+            opened.app.set_now(at);
+        }
+    }
+
+    /// What happened, a line each, the devices and agents in it by name.
+    pub(crate) fn lines(&self) -> Vec<String> {
+        let named = self.names();
+        let lines = self.story.lines();
+        lines
+            .into_iter()
+            .map(|line| {
+                let name = |line: String, (id, name): &(String, String)| line.replace(id, name);
+                named.iter().fold(line, name)
+            })
+            .collect()
+    }
+
+    /// How a call's bytes are written for each device, its profile and its
+    /// agents, and what a test calls it.
+    fn names(&self) -> Vec<(String, String)> {
+        let mut names = Vec::new();
+        for (at, device) in self.devices.iter().enumerate() {
+            names.push((format!("{:?}", device.id.0), device.name.clone()));
+            let profile = format!("{}'s profile", device.name);
+            names.push((format!("{:?}", device.profile()), profile));
+            let rows = self.net.read_held(at, |store| store.agents().unwrap_or_default());
+            let named = rows.into_iter().map(|row| (format!("{:?}", row.agent.agent), row.name));
+            names.extend(named);
+        }
+        names
+    }
+
+    /// Says everything that happened, for a test that failed.
+    pub(crate) fn tell(&self) {
+        /// As many lines as tell how a test came to fail, each as much as a
+        /// terminal shows of it.
+        const SHOWN: usize = 80;
+        const WIDTH: usize = 300;
+        let lines = self.lines();
+        let from = lines.len().saturating_sub(SHOWN);
+        eprintln!("what happened (the last {SHOWN} lines):");
+        for line in &lines[from..] {
+            eprintln!(" {}", line.chars().take(WIDTH).collect::<String>());
+        }
+        for hold in self.holds.values() {
+            let Hold {
+                kind,
+                at,
+                way,
+                caught,
+                ..
+            } = hold;
+            let state = match caught {
+                Some(key) if self.calls.contains_key(key) => "held",
+                Some(_) => "over",
+                None => "not made yet",
+            };
+            eprintln!("still holding the {way:?} of {kind:?} at {at:?}: {state}");
+        }
+        eprintln!("seed: {}", self.seed);
+    }
+}
+
+/// A key for a device that has none of its own here, where no link checks
+/// one.
+fn pubkey_of(id: HostId) -> Vec<u8> {
+    [id.0, id.0].concat()
+}

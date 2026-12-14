@@ -2682,7 +2682,7 @@ pub(crate) fn core_agent(id: AgentId) -> daemon_core::AgentId {
 }
 
 /// Why the core refused a registry call on `id`, as the registry says it.
-fn registry_error(id: AgentId, error: CallError) -> RegistryError {
+pub(crate) fn registry_error(id: AgentId, error: CallError) -> RegistryError {
     let CallError::Registry(refusal) = error else {
         return RegistryError::Core(format!("{error:?}"));
     };

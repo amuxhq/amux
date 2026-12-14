@@ -11,6 +11,7 @@ members = [
     "crates/app-embedded",
     "crates/app-runtime",
     "crates/app-test",
+    "crates/app-world",
     "crates/app-values",
     "crates/agent-dir",
     "crates/amux",
@@ -104,6 +105,7 @@ app-embedded = { path = "crates/app-embedded" }
 app-runtime = { path = "crates/app-runtime" }
 app-test = { path = "crates/app-test" }
 app-values = { path = "crates/app-values" }
+app-world = { path = "crates/app-world" }
 node = { path = "crates/node" }
 link-layer = { path = "crates/link-layer" }
 patience = { path = "crates/patience" }

@@ -6,7 +6,8 @@
 //! value; an agent's journal is bytes on its host. A step restores the one
 //! core it feeds over this thread's store and directories, steps it, and
 //! takes it back, so a net clones, hashes and compares like any model's
-//! state.
+//! state. A net that is none of a checker's keeps its cores alive instead
+//! (see [`Cores`]).
 //!
 //! Everything the drivers do between the cores is a delivery waiting in a
 //! lane: a peer's call on its way, the answers coming back, a timer that
@@ -27,9 +28,10 @@
 //!
 //! Time is the net's clock and moves only when it is advanced: a timer
 //! armed for now is a delivery at once, one armed for later fires when the
-//! clock passes it. Jobs are carried out by fakes: nothing outside the
-//! agents' journals is written, a kill ends the process at once, git reads
-//! find no repository. A core asking for a dump, which every step whose
+//! clock passes it. Jobs are carried out by fakes, unless the net's cores
+//! stand on a [`Ground`](super::Ground): nothing outside the agents' journals
+//! is written, a kill ends the process at once, git reads find no
+//! repository. A core asking for a dump, which every step whose
 //! invariants break does, fails the net.
 
 use std::cell::RefCell;
@@ -56,6 +58,7 @@ use provider_script::Step;
 use store::Sqlite;
 use wire::{CtlFrame, Lifecycle, ctl_frame};
 
+use super::cores::{AsValues, Cores};
 use super::provider::{Provider, flatten, is_turn_end};
 use crate::held::{Held, Slot};
 use crate::lifecycle::{
@@ -95,7 +98,7 @@ impl<T: Debug> Debug for Dbg<T> {
 
 /// An agent's lifecycle and interpreter, as the agent core gives them.
 #[derive(Clone, PartialEq, Eq, Hash)]
-struct Core(AgentValue);
+pub(super) struct Core(pub(super) AgentValue);
 
 impl Debug for Core {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -108,10 +111,11 @@ pub use crate::held::{Journal, journal_end};
 
 /// Appends a framed step as the journal writer does: an empty step writes
 /// nothing, and a frame that would take a non-empty segment past its size
-/// starts the next.
-fn append(journal: &mut Journal, step: &wire::Step) {
+/// starts the next. Returns the segment written to, by its start, and the
+/// frame.
+fn append(journal: &mut Journal, step: &wire::Step) -> Option<(u64, Vec<u8>)> {
     if step.encoded_len() == 0 {
-        return;
+        return None;
     }
     let frame = journal::encode_frame(step);
     let end = journal_end(journal);
@@ -121,9 +125,11 @@ fn append(journal: &mut Journal, step: &wire::Step) {
                 || last.get().len() as u64 + frame.len() as u64 <= SEGMENT_BYTES =>
         {
             last.get_mut().extend_from_slice(&frame);
+            Some((*last.key(), frame))
         }
         _ => {
-            journal.insert(end, frame);
+            journal.insert(end, frame.clone());
+            Some((end, frame))
         }
     }
 }
@@ -234,10 +240,11 @@ struct HostPlan {
 #[derive(Clone, Debug)]
 pub struct HostState {
     /// The core as its checkpoint, empty while the daemon is down, and the
-    /// store as its dump: what reached the drive.
-    held: Held,
+    /// store as its dump: what reached the drive. Empty in a net that keeps
+    /// its cores alive, which holds them itself.
+    pub(super) held: Held,
     /// The core as a checker tells it apart, while it runs.
-    print: Option<Fingerprint>,
+    pub(super) print: Option<Fingerprint>,
     up: bool,
     /// The machine's boot: a new one after each unclean reboot.
     boot: u32,
@@ -252,7 +259,7 @@ pub struct HostState {
     /// The ids its driver gives calls arriving from clients and peers.
     next_call: u64,
     next_link: u64,
-    journals: BTreeMap<AgentId, Journal>,
+    pub(super) journals: BTreeMap<AgentId, Journal>,
 }
 
 /// The installation's record of its last run: the boot it started under,
@@ -286,8 +293,8 @@ struct Link {
 pub struct Process {
     pub host: usize,
     pub agent: AgentId,
-    /// Its core while it runs.
-    core: Option<Core>,
+    /// Its core while it runs, in a net held as a value.
+    pub(super) core: Option<Core>,
     provider: Provider,
     pub running: bool,
     /// The connection to its daemon, as both ends know it.
@@ -433,10 +440,12 @@ struct World {
 }
 
 /// A topology's daemons and agents as cores, and what is on its way
-/// between them: a value, compared and hashed by what changes as it runs.
+/// between them: with its cores [`AsValues`] a value, compared and hashed by
+/// what changes as it runs.
 #[derive(Clone)]
-pub struct Net {
+pub struct Net<C = AsValues> {
     plan: Arc<Plan>,
+    cores: C,
     w: World,
     /// One line per delivery, when tracing.
     trace: Vec<String>,
@@ -657,7 +666,7 @@ impl Hash for Net {
     }
 }
 
-impl Debug for Net {
+impl<C> Debug for Net<C> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let lanes: Vec<String> = self
             .w
@@ -707,12 +716,40 @@ impl Debug for Net {
 impl Net {
     /// An empty net; `tracing` writes each delivery down as it is made.
     pub fn new(tracing: bool) -> Self {
+        Self::of(AsValues, tracing)
+    }
+
+    /// Reads two hosts' stores side by side, as their drives hold them.
+    pub fn read_two<R>(&self, a: usize, b: usize, read: impl FnOnce(&Sqlite, &Sqlite) -> R) -> R {
+        let (ia, ib) = (self.plan.hosts[a].id, self.plan.hosts[b].id);
+        assert_ne!(ia, ib, "two hosts read side by side are two");
+        with_scratch(|scratch| {
+            scratch.of(ia);
+            let (mut slot_a, dir_a) = scratch.hosts.remove(&ia).expect("just made");
+            let result = scratch
+                .of(ib)
+                .0
+                .read(&self.w.hosts[b].held.store, |store_b| {
+                    slot_a.read(&self.w.hosts[a].held.store, |store_a| {
+                        read(store_a, store_b)
+                    })
+                });
+            scratch.hosts.insert(ia, (slot_a, dir_a));
+            result
+        })
+    }
+}
+
+impl<C: Cores> Net<C> {
+    /// An empty net whose cores `cores` holds.
+    pub fn of(cores: C, tracing: bool) -> Self {
         crate::share_sqlite_across_threads();
         Self {
             plan: Arc::new(Plan {
                 tracing,
                 ..Plan::default()
             }),
+            cores,
             w: World {
                 now_ms: START_MS,
                 link_ahead_ms: 0,
@@ -745,11 +782,7 @@ impl Net {
             trusted,
             settings: Settings::default(),
         });
-        let store = Sqlite::open_in_memory(id.0).expect("a store opens in memory");
-        let held = Held {
-            core: Vec::new(),
-            store: store.dump().expect("a store dumps"),
-        };
+        let held = self.cores.added(id);
         self.w.hosts.push(HostState {
             held,
             print: None,
@@ -787,6 +820,18 @@ impl Net {
         let plan = Arc::make_mut(&mut self.plan);
         plan.names.insert(agent, name.to_owned());
         plan.scripts.insert(agent, flatten(script));
+    }
+
+    /// The agent's provider goes on to `steps` at once: in the turn that
+    /// runs, once it has played what it has left, or in one it starts by
+    /// itself.
+    pub fn go_on(&mut self, agent: AgentId, steps: &[Step]) {
+        let plan = Arc::make_mut(&mut self.plan);
+        let script = plan.scripts.entry(agent).or_default();
+        script.extend(flatten(steps));
+        if let Some(&p) = self.w.running.get(&agent) {
+            self.w.processes[p].provider.go_on(script);
+        }
     }
 
     /// Names an agent whose process plays a recorded journal: on its
@@ -836,6 +881,11 @@ impl Net {
 
     pub fn failure(&self) -> Option<&Failure> {
         self.w.failure.as_ref()
+    }
+
+    /// The trace since it was last taken.
+    pub fn take_trace(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.trace)
     }
 
     /// Every delivery made so far, one line each, when tracing.
@@ -891,6 +941,16 @@ impl Net {
         self.w.clients.remove(&(h, call))
     }
 
+    /// What the host answered the client since this was last asked, taken
+    /// from the net; how the call ended stays to be read.
+    pub fn hear_client(&mut self, h: usize, call: CallId) -> Vec<Response> {
+        let Some(client) = self.w.clients.get_mut(&(h, call)) else {
+            return Vec::new();
+        };
+        let said = std::mem::take(&mut client.responses);
+        said.into_iter().map(|response| response.0).collect()
+    }
+
     /// The verdict on a person's input relayed to the process, once it
     /// came.
     pub fn verdict(&self, p: usize, input_id: &[u8]) -> Option<&wire::SendInputResponse> {
@@ -936,27 +996,7 @@ impl Net {
     /// or not.
     pub fn read_held<R>(&self, h: usize, read: impl FnOnce(&Sqlite) -> R) -> R {
         let id = self.plan.hosts[h].id;
-        with_scratch(|scratch| scratch.of(id).0.read(&self.w.hosts[h].held.store, read))
-    }
-
-    /// Reads two hosts' stores side by side, as their drives hold them.
-    pub fn read_two<R>(&self, a: usize, b: usize, read: impl FnOnce(&Sqlite, &Sqlite) -> R) -> R {
-        let (ia, ib) = (self.plan.hosts[a].id, self.plan.hosts[b].id);
-        assert_ne!(ia, ib, "two hosts read side by side are two");
-        with_scratch(|scratch| {
-            scratch.of(ia);
-            let (mut slot_a, dir_a) = scratch.hosts.remove(&ia).expect("just made");
-            let result = scratch
-                .of(ib)
-                .0
-                .read(&self.w.hosts[b].held.store, |store_b| {
-                    slot_a.read(&self.w.hosts[a].held.store, |store_a| {
-                        read(store_a, store_b)
-                    })
-                });
-            scratch.hosts.insert(ia, (slot_a, dir_a));
-            result
-        })
+        self.cores.read_store(id, &self.w.hosts[h], read)
     }
 
     /// Whether `near` reads `far` online over a link of its own.
@@ -984,11 +1024,7 @@ impl Net {
             return None;
         }
         let id = self.plan.hosts[h].id;
-        let mut held = self.w.hosts[h].held.clone();
-        Some(with_scratch(|scratch| {
-            let (slot, _) = scratch.of(id);
-            slot.with_core(&mut held, |daemon| read(daemon)).0
-        }))
+        Some(self.cores.read_core(id, &self.w.hosts[h], read))
     }
 
     /// Every lane with a delivery waiting, in a fixed order: the choices of
@@ -1118,7 +1154,13 @@ impl Net {
     /// Hands a person's input to the process on its connection, as the
     /// shell relays it; its verdict comes back as [`Net::verdict`].
     pub fn relay(&mut self, p: usize, input: wire::Input) -> Result<(), String> {
-        self.transition(|t| t.relay(p, input))
+        let id = input.input_id.clone();
+        self.relay_frame(p, id, ctl_frame::Of::Input(input))
+    }
+
+    /// Hands the process any frame it answers with a verdict under `id`.
+    pub fn relay_frame(&mut self, p: usize, id: Vec<u8>, of: ctl_frame::Of) -> Result<(), String> {
+        self.transition(|t| t.relay(p, id, of))
     }
 
     /// The process hears of a child its tool server asked it for: the
@@ -1189,18 +1231,21 @@ impl Net {
         hosts.chain(processes).chain(unlocking).min()
     }
 
-    fn transition<R>(&mut self, f: impl FnOnce(&mut Transition<'_>) -> R) -> R {
+    fn transition<R>(&mut self, f: impl FnOnce(&mut Transition<'_, C>) -> R) -> R {
         let steps = self.steps;
-        let Self { plan, w, trace, .. } = self;
-        with_scratch(|scratch| {
-            let mut t = Transition {
-                plan: plan.as_ref(),
-                w,
-                trace,
-                scratch,
-                steps,
-            };
-            f(&mut t)
+        let Self {
+            plan,
+            cores,
+            w,
+            trace,
+            ..
+        } = self;
+        f(&mut Transition {
+            plan: plan.as_ref(),
+            w,
+            trace,
+            cores,
+            steps,
         })
     }
 }
@@ -1225,30 +1270,21 @@ fn trust_of(trusted: Vec<HostId>) -> daemon_core::trust::TrustStore {
 
 /// Where a host listens in the net: an address of its own, made from its
 /// id, which only the net's links reach.
-fn address_of(host: HostId) -> std::net::SocketAddr {
+pub fn address_of(host: HostId) -> std::net::SocketAddr {
     let [a, b, ..] = host.0;
     std::net::SocketAddr::from(([10, 0, a, b], 7700))
 }
 
-fn agents_home(id: HostId) -> PathBuf {
-    PathBuf::from(format!("/net/{}/agents", interpret::to_hex(&id.0)))
-}
-
-fn host_home(id: HostId) -> PathBuf {
-    PathBuf::from(format!("/net/{}", interpret::to_hex(&id.0)))
-}
-
-/// One change to a net under way, over this thread's stores and
-/// directories.
-struct Transition<'a> {
+/// One change to a net under way.
+struct Transition<'a, C> {
     plan: &'a Plan,
     w: &'a mut World,
     trace: &'a mut Vec<String>,
-    scratch: &'a mut Scratch,
+    cores: &'a mut C,
     steps: u64,
 }
 
-impl Transition<'_> {
+impl<C: Cores> Transition<'_, C> {
     fn name(&self, h: usize) -> &str {
         &self.plan.hosts[h].name
     }
@@ -1380,7 +1416,7 @@ impl Transition<'_> {
         let played = self.w.played.entry(agent_id).or_default();
         let step = &self.plan.recorded[&agent_id][*played];
         *played += 1;
-        append(self.w.hosts[h].journals.entry(agent_id).or_default(), step);
+        self.append(h, agent_id, step);
         if self.plan.tracing {
             let line = format!("{} plays its journal", self.agent_name(p));
             self.trace.push(line);
@@ -1395,6 +1431,19 @@ impl Transition<'_> {
             );
         }
         true
+    }
+
+    /// The agent's journal on host `h` grows by `step`.
+    fn append(&mut self, h: usize, agent: AgentId, step: &wire::Step) {
+        let journal = self.w.hosts[h].journals.entry(agent).or_default();
+        if let Some((start, frame)) = append(journal, step) {
+            self.cores
+                .journal_grew(self.plan.hosts[h].id, agent, start, &frame);
+        }
+    }
+
+    fn agents_home(&self, h: usize) -> PathBuf {
+        self.cores.home(self.plan.hosts[h].id).join("agents")
     }
 
     fn describe(&self, delivery: &Delivery) -> String {
@@ -1427,11 +1476,10 @@ impl Transition<'_> {
 
     // --- hosts ------------------------------------------------------------
 
-    /// Steps the host's core with each input in turn over this thread's
-    /// store and directory, checking the store whole after each write and
-    /// what each step answered and made of the other hosts' presence, and
-    /// returns what the steps asked for, its paths named at the host's
-    /// home.
+    /// Steps the host's core with each input in turn, checking the store
+    /// whole after each write and what each step answered and made of the
+    /// other hosts' presence, and returns what the steps asked for, its
+    /// paths named at the host's home.
     fn step_host(&mut self, h: usize, inputs: Vec<Input>) -> Vec<Output> {
         let id = self.plan.hosts[h].id;
         let name = &self.plan.hosts[h].name;
@@ -1442,12 +1490,8 @@ impl Transition<'_> {
             .filter(|other| other.id != id)
             .map(|other| (other.id, other.name.as_str()))
             .collect();
-        let host = &mut self.w.hosts[h];
-        let (slot, dir) = self.scratch.of(id);
-        dir.lay_out(&host.journals);
-        let home = agents_home(id);
         let mut broke = None;
-        let (out, print) = slot.with_core(&mut host.held, |daemon| {
+        let out = self.cores.step_host(id, &mut self.w.hosts[h], |daemon| {
             let mut out = Vec::new();
             for input in inputs {
                 let kind = input.kind();
@@ -1459,15 +1503,10 @@ impl Transition<'_> {
             }
             out
         });
-        host.print = Some(print);
-        dir.reclaimed(&mut host.journals);
-        let scratch = dir.path().to_path_buf();
         if let Some((promise, what)) = broke {
             self.fail(Failure::Broke(promise, what));
         }
-        out.into_iter()
-            .map(|output| rehome(output, &scratch, &home))
-            .collect()
+        out
     }
 
     /// Steps the host's core with one input, as its driver does: the clock
@@ -1504,8 +1543,7 @@ impl Transition<'_> {
         let now = self.w.now_ms;
         let plan = &self.plan.hosts[h];
         let id = plan.id;
-        let home = host_home(id);
-        let agents = agents_home(id);
+        let home = self.cores.home(id);
         let link = now + self.w.link_ahead_ms;
         let host = &mut self.w.hosts[h];
         host.up = true;
@@ -1566,9 +1604,7 @@ impl Transition<'_> {
         let trusted = plan.trusted.clone();
         let settings = plan.settings;
         let running = &self.w.running;
-        let (slot, dir) = self.scratch.of(id);
-        dir.lay_out(&host.journals);
-        let (out, print) = slot.start_with(&mut host.held, options, |daemon| {
+        let out = self.cores.start_host(id, host, options, |daemon| {
             let mut out = Vec::new();
             let mut step = |daemon: &mut Daemon, input: Input| {
                 daemon_core::ingest::step_with_journals(daemon, input, &mut out)
@@ -1582,7 +1618,10 @@ impl Transition<'_> {
             );
             step(daemon, Input::Configure(settings));
             step(daemon, Input::Entropy(entropy));
-            daemon.trust_for_test(trust_of(trusted));
+            // A host given nobody to trust trusts whoever its store says.
+            if !trusted.is_empty() {
+                daemon.trust_for_test(trust_of(trusted));
+            }
             step(daemon, Input::Started);
             step(daemon, Input::OwnHost(Box::new(entry)));
             let live: Vec<AgentId> = daemon
@@ -1612,16 +1651,9 @@ impl Transition<'_> {
             step(daemon, Input::Dialling(Dialling::All));
             out
         });
-        host.print = Some(print);
-        dir.reclaimed(&mut host.journals);
-        let scratch = dir.path().to_path_buf();
         if let Some((promise, what)) = broke {
             self.fail(Failure::Broke(promise, what));
         }
-        let out = out
-            .into_iter()
-            .map(|output| rehome(output, &scratch, &agents))
-            .collect();
         self.carry_out(h, out);
         // Dials waiting on the host are answered now that it listens.
         for l in 0..self.w.links.len() {
@@ -1640,8 +1672,7 @@ impl Transition<'_> {
             return;
         }
         host.up = false;
-        host.held.core = Vec::new();
-        host.print = None;
+        self.cores.stop_host(self.plan.hosts[h].id, host);
         host.ticked = None;
         host.timers.clear();
         self.w.dialling.retain(|(near, _), _| *near != h);
@@ -2078,7 +2109,12 @@ impl Transition<'_> {
                         self.w.processes[p].written.remove(&input_id);
                     }
                 }
-                Output::SpawnAgent { spec, .. } => self.spawn_process(h, *spec),
+                Output::SpawnAgent { dir, spec, .. } => {
+                    if let Some(ground) = self.cores.ground() {
+                        ground.spawned(&dir, &spec);
+                    }
+                    self.spawn_process(h, *spec);
+                }
                 Output::Job { id, op } => {
                     self.push(Lane::Job(h, id), Delivery::Job(h, id, Dbg(op)));
                 }
@@ -2093,6 +2129,18 @@ impl Transition<'_> {
                         "{name}'s core asked for a dump: {reason:?}"
                     )));
                 }
+                Output::SendFile { call, path, range } => {
+                    let Some(ground) = self.cores.ground() else {
+                        continue;
+                    };
+                    match ground.read_file(&path, range) {
+                        Ok(read) => {
+                            self.answered(h, call, read);
+                            self.ended(h, call, Status::Ok);
+                        }
+                        Err(error) => self.ended(h, call, Status::Failed(error)),
+                    }
+                }
                 Output::Dial { host, attempt, .. } => self.dial(h, host, attempt),
                 Output::Abandon { host, .. } => {
                     if let Some(far) = self.host_index(host) {
@@ -2106,7 +2154,6 @@ impl Transition<'_> {
                 | Output::DropRoute { .. }
                 | Output::DialRelay { .. }
                 | Output::Rediscover
-                | Output::SendFile { .. }
                 | Output::ForgetAgent { .. }
                 | Output::Ingested { .. }
                 | Output::Drained { .. }
@@ -2159,17 +2206,17 @@ impl Transition<'_> {
         );
     }
 
-    /// Runs a job the way the drivers' fakes do; none when its result
-    /// waits on something else.
+    /// Runs a job: what ends or waits on a process is the net's own, and
+    /// the rest its ground's, or done the way the drivers' fakes do; none
+    /// when its result waits on something else.
     fn run_job(&mut self, h: usize, id: JobId, op: Job) -> Option<JobResult> {
+        if let Job::RemoveDir { path } = &op {
+            let home = self.agents_home(h);
+            self.w.hosts[h]
+                .journals
+                .retain(|agent, _| daemon_core::ingest::agent_dir(&home, *agent) != *path);
+        }
         Some(match op {
-            Job::RemoveDir { path } => {
-                let home = agents_home(self.plan.hosts[h].id);
-                self.w.hosts[h]
-                    .journals
-                    .retain(|agent, _| daemon_core::ingest::agent_dir(&home, *agent) != path);
-                JobResult::Done
-            }
             Job::KillAgent { agent } => match self.process_of(agent) {
                 Some(p) => {
                     self.w.processes[p].provider.kill();
@@ -2186,6 +2233,10 @@ impl Transition<'_> {
                     self.w.unlocking.push((h, id, agent, until));
                     return None;
                 }
+            }
+            op if self.cores.ground().is_some() => {
+                let host = self.plan.hosts[h].id;
+                self.cores.ground()?.job(host, op)
             }
             Job::NextSpec {
                 agent, bootstrap, ..
@@ -2208,7 +2259,8 @@ impl Transition<'_> {
             }),
             // Nothing reads back what these write: the trust file, the
             // store's main file, blobs and drafts.
-            Job::Fsync { .. }
+            Job::RemoveDir { .. }
+            | Job::Fsync { .. }
             | Job::WriteBlob { .. }
             | Job::CheckpointWal
             | Job::RefreshToken { .. }
@@ -2256,7 +2308,7 @@ impl Transition<'_> {
         self.w.processes.push(Process {
             host: h,
             agent: agent_id,
-            core: Some(Core(core.value())),
+            core: None,
             provider: Provider::start(named),
             running: true,
             conn: None,
@@ -2266,6 +2318,7 @@ impl Transition<'_> {
             timers: BTreeMap::new(),
         });
         self.w.running.insert(agent_id, p);
+        self.cores.start_agent(p, &mut self.w.processes[p], core);
         self.carry_out_agent(p, out);
     }
 
@@ -2276,11 +2329,6 @@ impl Transition<'_> {
         if !process.running {
             return;
         }
-        let Some(Core(value)) = &process.core else {
-            return;
-        };
-        let mut core = Agent::<Kind>::from_value(value).expect("an agent's value restores");
-        let deciding = core.exiting().is_none();
         let at_turn_end =
             matches!(&input, agent_core::Input::Provider(fact) if is_turn_end(&fact.payload));
         let at_turn_end_or_deadline =
@@ -2294,21 +2342,25 @@ impl Transition<'_> {
         let turn_running = at_turn_end || process.provider.turn_running();
         let kind = agent_input(&input);
         let mut out = Vec::new();
-        core.step(agent_core::Input::Tick { now_ms: now }, &mut out);
-        core.step(input, &mut out);
-        let early = core
-            .exiting()
-            .filter(|cause| {
-                deciding
-                    && !decided_in_its_time(
-                        cause,
-                        at_turn_end_or_deadline,
-                        at_suspension_deadline,
-                        turn_running,
-                    )
-            })
-            .map(|cause| format!("decided to exit {cause:?} on {kind} while a turn ran"));
-        process.core = Some(Core(core.value()));
+        let stepped = self.cores.step_agent(p, process, |core| {
+            let deciding = core.exiting().is_none();
+            core.step(agent_core::Input::Tick { now_ms: now }, &mut out);
+            core.step(input, &mut out);
+            core.exiting()
+                .filter(|cause| {
+                    deciding
+                        && !decided_in_its_time(
+                            cause,
+                            at_turn_end_or_deadline,
+                            at_suspension_deadline,
+                            turn_running,
+                        )
+                })
+                .map(|cause| format!("decided to exit {cause:?} on {kind} while a turn ran"))
+        });
+        let Some(early) = stepped else {
+            return;
+        };
         if let Some(early) = early {
             let what = format!("{} {early}", self.agent_name(p));
             self.fail(Failure::Broke(EXITS_AT_TURN_END, what));
@@ -2326,18 +2378,24 @@ impl Transition<'_> {
                 return;
             }
             match output {
-                // Nothing reads back the facts ring, the blobs or the log.
-                Out::Record(_) | Out::WriteBlob { .. } | Out::Log { .. } => {}
+                // Nothing reads back the facts ring or the log.
+                Out::Record(_) | Out::Log { .. } => {}
+                Out::WriteBlob { hash, bytes } => {
+                    let process = &self.w.processes[p];
+                    let dir = daemon_core::ingest::agent_dir(
+                        &self.agents_home(process.host),
+                        process.agent,
+                    );
+                    if let Some(ground) = self.cores.ground() {
+                        ground.write_blob(&dir, &hash, &bytes);
+                    }
+                }
                 // A process playing a recorded journal writes that instead.
                 Out::AppendJournal(_)
                     if self.plan.recorded.contains_key(&self.w.processes[p].agent) => {}
                 Out::AppendJournal(step) => {
-                    let process = &self.w.processes[p];
-                    let journal = self.w.hosts[process.host]
-                        .journals
-                        .entry(process.agent)
-                        .or_default();
-                    append(journal, &step);
+                    let (h, agent) = (self.w.processes[p].host, self.w.processes[p].agent);
+                    self.append(h, agent, &step);
                 }
                 Out::WriteProvider(effect) => {
                     let process = &mut self.w.processes[p];
@@ -2376,7 +2434,12 @@ impl Transition<'_> {
                     id,
                     op: agent_core::AgentJob::ReadGit,
                 } => {
-                    let result = agent_core::JobResult::Git(None);
+                    let spec = self.w.specs.get(&self.w.processes[p].agent);
+                    let git = self
+                        .cores
+                        .ground()
+                        .and_then(|ground| ground.read_git(&spec.expect("a process has a spec").0));
+                    let result = agent_core::JobResult::Git(git);
                     self.push(
                         Lane::AgentJob(p, id),
                         agent(p, agent_core::Input::JobDone { job: id, result }),
@@ -2424,9 +2487,8 @@ impl Transition<'_> {
         process.running = false;
         process.timers.clear();
         let (h, agent_id) = (process.host, process.agent);
-        if let Some(Core(value)) = process.core.take() {
-            let core = Agent::<Kind>::from_value(&value).expect("an agent's value restores");
-            self.w.resumes.insert(agent_id, core.checkpoint());
+        if let Some(checkpoint) = self.cores.end_agent(p, process) {
+            self.w.resumes.insert(agent_id, checkpoint);
         }
         if self.w.running.get(&agent_id) == Some(&p) {
             self.w.running.remove(&agent_id);
@@ -2557,15 +2619,13 @@ impl Transition<'_> {
         }
     }
 
-    fn relay(&mut self, p: usize, input: wire::Input) -> Result<(), String> {
+    fn relay(&mut self, p: usize, id: Vec<u8>, of: ctl_frame::Of) -> Result<(), String> {
         let process = &mut self.w.processes[p];
         let Some(connection) = process.conn.filter(|_| process.running) else {
             return Err("the agent's process is not connected".to_owned());
         };
-        process.relayed.insert(input.input_id.clone(), None);
-        let frame = CtlFrame {
-            of: Some(ctl_frame::Of::Input(input)),
-        };
+        process.relayed.insert(id, None);
+        let frame = CtlFrame { of: Some(of) };
         self.push(
             Lane::ToAgent(p, connection),
             agent(p, agent_core::Input::Control { connection, frame }),
@@ -2638,10 +2698,16 @@ impl Transition<'_> {
     }
 }
 
-/// An output whose path names an agent's directory under this thread's
-/// directory, named under the host's home instead, so what the net holds
-/// reads the same on every thread.
-fn rehome(output: Output, scratch: &Path, home: &Path) -> Output {
+/// What a step asked for, each path naming an agent's directory under this
+/// thread's directory named under the host's home instead, so what the net
+/// holds reads the same on every thread.
+pub(super) fn rehome(out: Vec<Output>, scratch: &Path, home: &Path) -> Vec<Output> {
+    out.into_iter()
+        .map(|output| rehomed(output, scratch, home))
+        .collect()
+}
+
+fn rehomed(output: Output, scratch: &Path, home: &Path) -> Output {
     let moved = |path: PathBuf| match path.strip_prefix(scratch) {
         Ok(rest) => home.join(rest),
         Err(_) => path,
@@ -2834,12 +2900,12 @@ fn frame_kind(frame: &CtlFrame) -> &'static str {
 
 /// This thread's stores and agents' directories, one of each per host it
 /// has stepped.
-struct Scratch {
+pub(super) struct Scratch {
     hosts: HashMap<HostId, (Slot, Dir)>,
 }
 
 impl Scratch {
-    fn of(&mut self, id: HostId) -> &mut (Slot, Dir) {
+    pub(super) fn of(&mut self, id: HostId) -> &mut (Slot, Dir) {
         self.hosts.entry(id).or_insert_with(|| {
             let dir = Dir::new();
             (Slot::beside(&id.0, &dir), dir)
@@ -2847,7 +2913,7 @@ impl Scratch {
     }
 }
 
-fn with_scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
+pub(super) fn with_scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
     thread_local! {
         static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch { hosts: HashMap::new() });
     }

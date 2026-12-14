@@ -28,7 +28,7 @@ pub(crate) const ANSWER_PATIENCE: Duration = Duration::from_secs(30);
 
 /// Why no call to a host could leave this one. Nothing reached the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unreached {
+pub enum Unreached {
     /// No link to it, it is not trusted, or no channel opened in time.
     Unreachable,
     /// Only the relay reaches it, and the account's plan lapsed to free,
@@ -42,7 +42,7 @@ impl Unreached {
     /// What a call to the host named `name` says when it never left for
     /// this reason: the same words for every call, the reason a client
     /// tells apart beside them.
-    pub(crate) fn error(self, name: &str) -> wire::Error {
+    pub fn error(self, name: &str) -> wire::Error {
         match self {
             Self::Unreachable => wire::Error::because(
                 wire::ErrorReason::HostUnreachable,
@@ -65,7 +65,7 @@ impl Unreached {
 /// What a call to the host named `name` says when it went out and no
 /// answer came: within [`ANSWER_PATIENCE`], or before the link failed under
 /// it. Whether it arrived, nobody here can know.
-pub(crate) fn uncertain(name: &str) -> wire::Error {
+pub fn uncertain(name: &str) -> wire::Error {
     wire::Error::new(
         wire::ErrorCode::Aborted,
         format!("{name} stopped answering; the call may or may not have arrived"),

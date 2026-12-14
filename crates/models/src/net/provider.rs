@@ -180,6 +180,20 @@ impl Provider {
         }
     }
 
+    /// Its script has more to it: it plays on, in a turn it starts by itself
+    /// when none runs.
+    pub(crate) fn go_on(&mut self, script: &[Step]) {
+        if !self.alive {
+            return;
+        }
+        if !self.turn {
+            self.said
+                .push_back(Said::Fact(fact(json!({"type": "turn_start"}))));
+            self.turn = true;
+        }
+        self.play(script);
+    }
+
     /// Asked to finish: what it already said stands, and it exits.
     pub(crate) fn close(&mut self) {
         if self.alive {

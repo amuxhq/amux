@@ -11,16 +11,18 @@
 //! agent keeps the origin's exact bytes, so a catalogue with fields this
 //! daemon does not know keeps its hash.
 
-use std::io;
+use std::future::Future;
+use std::io::{self, Read as _, Seek as _};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use daemon_core::payload::{BlobRefusal, CallError, ClientRequest, Response, Status};
+use daemon_core::payload::{BlobRefusal, CallError, ClientRequest, Response};
 use sha2::{Digest as _, Sha256};
 use store::StoreError;
 use wire::{BlobRef, ErrorCode, GetBlobRequest, GetBlobResponse, PutBlobRequest};
 
-use crate::api::Owner;
-use crate::driver::{Ask, Delivered};
+use crate::HostId;
+use crate::handle::Host;
 use crate::install::REPLICAS;
 use crate::runtime::ProfileRuntime;
 
@@ -110,39 +112,135 @@ fn answered_with(answer: impl std::fmt::Debug) -> BlobError {
     BlobError::Core(format!("a blob call was answered with {answer:?}"))
 }
 
-impl ProfileRuntime {
-    /// Writes a person's attachment into the named own agent's directory
-    /// and returns its reference. The same bytes twice are one file.
-    pub async fn put_blob(&self, mut request: PutBlobRequest) -> Result<BlobRef, BlobError> {
-        within_limit(&request)?;
-        let bytes = std::mem::take(&mut request.bytes);
-        let hash = Sha256::digest(&bytes).to_vec();
-        match self
-            .blob_call(ClientRequest::PutBlob {
-                request,
-                hash,
-                bytes,
-            })
-            .await?
-        {
-            Some(Response::Written(blob)) => Ok(blob),
-            other => Err(answered_with(other)),
+impl From<CallError> for BlobError {
+    /// Why the core ended a blob call without doing it.
+    fn from(error: CallError) -> Self {
+        match error {
+            CallError::NoAgent => BlobError::NoAgent,
+            CallError::NoBlob(hash) => BlobError::NoBlob(hash),
+            CallError::Blob(refusal) => match refusal {
+                BlobRefusal::NotOwn => BlobError::NotOwn,
+                BlobRefusal::BadHash(len) => BlobError::BadHash(len),
+                BlobRefusal::TooLarge { name, size } => BlobError::TooLarge {
+                    name,
+                    size: usize::try_from(size).unwrap_or(usize::MAX),
+                },
+                BlobRefusal::Write { full, words } => BlobError::Write(if full {
+                    io::Error::new(io::ErrorKind::StorageFull, words)
+                } else {
+                    io::Error::other(words)
+                }),
+                BlobRefusal::Read(words) => BlobError::Read(io::Error::other(words)),
+            },
+            CallError::Store(words) => BlobError::Core(words),
+            other => BlobError::Core(format!("{other:?}")),
         }
+    }
+}
+
+/// A host that can ask another for a file: what reading a blob asks of it
+/// beside its core.
+pub trait Fetches: Host {
+    /// The bytes of the file `hash` names in one of `owner`'s agents'
+    /// directories. The caller checks them against the hash.
+    fn fetch_blob(
+        &self,
+        owner: HostId,
+        agent_id: &[u8],
+        hash: &[u8],
+    ) -> impl Future<Output = Result<Vec<u8>, BlobError>>;
+}
+
+impl Fetches for ProfileRuntime {
+    async fn fetch_blob(
+        &self,
+        owner: HostId,
+        agent_id: &[u8],
+        hash: &[u8],
+    ) -> Result<Vec<u8>, BlobError> {
+        self.peer_blob(owner, agent_id, hash).await
+    }
+}
+
+/// Writes a person's attachment into the named own agent's directory and
+/// returns its reference. The same bytes twice are one file.
+pub async fn put(host: &impl Host, mut request: PutBlobRequest) -> Result<BlobRef, BlobError> {
+    within_limit(&request)?;
+    let bytes = std::mem::take(&mut request.bytes);
+    let hash = Sha256::digest(&bytes).to_vec();
+    let put = ClientRequest::PutBlob {
+        request,
+        hash,
+        bytes,
+    };
+    match host.ask(put).await? {
+        Some(Response::Written(blob)) => Ok(blob),
+        other => Err(answered_with(other)),
+    }
+}
+
+/// A file a conversation this node holds references: read from the agent's
+/// directory here, own or copy. A file of another host's agent that this
+/// node has not fetched yet is the copy filling itself: this node asks that
+/// host's peer service for it as itself, so the reader's call is never passed
+/// on, checks the bytes against the hash they are named by, and keeps them
+/// for the next reader.
+pub async fn read(host: &impl Fetches, request: GetBlobRequest) -> Result<Vec<u8>, BlobError> {
+    match get(host, request.clone()).await {
+        Err(BlobError::NoBlob(_)) => {}
+        read => return read,
+    }
+    let GetBlobRequest { agent_id, hash } = request;
+    let by_id = agent_id.clone();
+    let owner = host
+        .read(move |store| store.agent_by_id(&by_id))
+        .await?
+        .filter(|row| row.agent.host != host.id().as_bytes())
+        .and_then(|row| HostId::from_slice(&row.agent.host).ok())
+        .ok_or_else(|| BlobError::NoBlob(hex(&hash)))?;
+    let bytes = host.fetch_blob(owner, &agent_id, &hash).await?;
+    keep(host, &agent_id, &hash, &bytes).await?;
+    Ok(bytes)
+}
+
+async fn get(host: &impl Host, request: GetBlobRequest) -> Result<Vec<u8>, BlobError> {
+    match host.ask(ClientRequest::GetBlob(request)).await? {
+        Some(Response::Bytes(bytes)) => Ok(bytes),
+        other => Err(answered_with(other)),
+    }
+}
+
+/// Keeps the bytes of a replica's blob its origin sent, once they are shown
+/// to be the blob.
+async fn keep(
+    host: &impl Host,
+    agent_id: &[u8],
+    hash: &[u8],
+    bytes: &[u8],
+) -> Result<(), BlobError> {
+    if Sha256::digest(bytes)[..] != *hash {
+        return Err(BlobError::Mismatch(hex(hash)));
+    }
+    let keep = ClientRequest::KeepBlob {
+        agent_id: agent_id.to_vec(),
+        hash: hash.to_vec(),
+        bytes: bytes.to_vec(),
+    };
+    host.ask(keep).await?;
+    Ok(())
+}
+
+impl ProfileRuntime {
+    pub async fn put_blob(&self, request: PutBlobRequest) -> Result<BlobRef, BlobError> {
+        put(self, request).await
     }
 
     pub async fn get_blob(&self, request: GetBlobRequest) -> Result<GetBlobResponse, BlobError> {
-        match self.blob_call(ClientRequest::GetBlob(request)).await? {
-            Some(Response::Bytes(bytes)) => Ok(GetBlobResponse { bytes }),
-            other => Err(answered_with(other)),
-        }
+        let bytes = get(self, request).await?;
+        Ok(GetBlobResponse { bytes })
     }
 
-    /// A file a conversation this node holds references: read from the
-    /// agent's directory here, own or copy. A file of another host's agent
-    /// that this node has not fetched yet is the copy filling itself: this
-    /// node asks that host's peer service for it as itself, so the reader's
-    /// call is never passed on, checks the bytes against the hash they are
-    /// named by, and keeps them for the next reader.
+    /// As [`read`] does.
     pub(crate) async fn read_through_blob(
         &self,
         agent_id: &[u8],
@@ -152,36 +250,17 @@ impl ProfileRuntime {
             agent_id: agent_id.to_vec(),
             hash: hash.to_vec(),
         };
-        match self.get_blob(request).await {
-            Err(BlobError::NoBlob(_)) => {}
-            read => return read.map(|blob| blob.bytes),
-        }
-        let host = match self.owner(agent_id).await? {
-            Owner::Peer(host) => host,
-            Owner::Here | Owner::Unknown => return Err(BlobError::NoBlob(hex(hash))),
-        };
-        let bytes = self.peer_blob(host, agent_id, hash).await?;
-        self.keep_replica_blob(agent_id, hash, &bytes).await?;
-        Ok(bytes)
+        read(self, request).await
     }
 
-    /// Keeps the bytes of a replica's blob its origin sent, once they are
-    /// shown to be the blob.
+    /// As [`keep`] does.
     pub async fn keep_replica_blob(
         &self,
         agent_id: &[u8],
         hash: &[u8],
         bytes: &[u8],
     ) -> Result<(), BlobError> {
-        if Sha256::digest(bytes)[..] != *hash {
-            return Err(BlobError::Mismatch(hex(hash)));
-        }
-        let request = ClientRequest::KeepBlob {
-            agent_id: agent_id.to_vec(),
-            hash: hash.to_vec(),
-            bytes: bytes.to_vec(),
-        };
-        self.blob_call(request).await.map(|_| ())
+        keep(self, agent_id, hash, bytes).await
     }
 
     /// A blob file was read: a replica's counts as used now.
@@ -201,47 +280,41 @@ impl ProfileRuntime {
             blobs.insert(path, size, self.clock_now());
         }
     }
+}
 
-    /// Hands a blob call to the core and waits for its end.
-    async fn blob_call(&self, request: ClientRequest) -> Result<Option<Response>, BlobError> {
-        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
-        let mut answer = None;
-        loop {
-            match answers.next().await {
-                Some(Delivered::Answer(response)) => answer = Some(response),
-                Some(Delivered::End(Status::Ok)) => return Ok(answer),
-                Some(Delivered::End(Status::Failed(error))) => {
-                    return Err(match error {
-                        CallError::NoAgent => BlobError::NoAgent,
-                        CallError::NoBlob(hash) => BlobError::NoBlob(hash),
-                        CallError::Blob(refusal) => match refusal {
-                            BlobRefusal::NotOwn => BlobError::NotOwn,
-                            BlobRefusal::BadHash(len) => BlobError::BadHash(len),
-                            BlobRefusal::TooLarge { name, size } => BlobError::TooLarge {
-                                name,
-                                size: usize::try_from(size).unwrap_or(usize::MAX),
-                            },
-                            BlobRefusal::Write { full, words } => BlobError::Write(if full {
-                                io::Error::new(io::ErrorKind::StorageFull, words)
-                            } else {
-                                io::Error::other(words)
-                            }),
-                            BlobRefusal::Read(words) => BlobError::Read(io::Error::other(words)),
-                        },
-                        CallError::Store(words) => BlobError::Core(words),
-                        other => BlobError::Core(format!("{other:?}")),
-                    });
-                }
-                None => return Err(BlobError::Core("the profile is no longer running".into())),
-            }
-        }
+/// The bytes of the blob file at `path` in `range`, whole.
+pub fn read_file(path: &Path, range: Range<u64>) -> Result<Vec<u8>, CallError> {
+    let name = || {
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let failed = |error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound => CallError::NoBlob(name()),
+        _ => CallError::Blob(BlobRefusal::Read(error.to_string())),
+    };
+    let size = std::fs::metadata(path).map_err(failed)?.len();
+    let wanted = range.end.min(size).saturating_sub(range.start);
+    if wanted > wire::ATTACHMENT_SIZE_LIMIT as u64 {
+        return Err(CallError::Blob(BlobRefusal::TooLarge {
+            name: name(),
+            size: wanted,
+        }));
     }
+    let read = || {
+        let mut file = std::fs::File::open(path)?;
+        file.seek(io::SeekFrom::Start(range.start))?;
+        let mut bytes = Vec::with_capacity(usize::try_from(wanted).unwrap_or(0));
+        file.take(wanted).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    read().map_err(failed)
 }
 
 /// Writes `<dir>/<hex>` all at once ([`os::fs::replace_atomically`]), so a
 /// reader sees the whole file or none; the name is the content's hash, so
 /// two writers are safe. A failed write leaves no temporary file.
-pub(crate) fn write_blob(dir: &Path, hash: &[u8], bytes: &[u8]) -> io::Result<()> {
+pub fn write_blob(dir: &Path, hash: &[u8], bytes: &[u8]) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(hex(hash));
     if std::fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {

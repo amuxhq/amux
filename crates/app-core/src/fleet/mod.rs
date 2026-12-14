@@ -212,4 +212,9 @@ impl Fleet {
     pub fn need_you(&self) -> u32 {
         self.need_you
     }
+
+    /// Something typed here that a restart would lose.
+    pub fn half_written(&self) -> bool {
+        matches!(self.asking, Some(Asking::Rename { .. }))
+    }
 }

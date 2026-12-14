@@ -1,6 +1,7 @@
 //! Starting again as a newer amux, without costing the person anything.
 
 use app_core::accounts::AccountsAct;
+use app_core::fleet::FleetAct;
 use app_core::kit::{Effect, HostNews, Ms};
 use app_core::reports::{Area, ReportsAct};
 use app_core::{Act, FieldId, Offer, Page};
@@ -147,6 +148,33 @@ fn a_half_written_report_holds_a_restart_back() {
     desk.app.press_stale(Act::Reports(ReportsAct::Unmark(1)));
     desk.w.advance(10 * MINUTE);
     assert_eq!(desk.restarts(), [true]);
+}
+
+#[test]
+fn a_new_agents_message_holds_a_restart_back_while_its_page_is_open() {
+    let mut desk = with_an_update();
+    desk.app.press_stale(DeskIntent::OpenPage(Page::NewAgent));
+    desk.w.settle();
+    let message = FieldId::NewAgent(ByteKey(desk.here.profile()));
+    desk.app.type_into(&message, "fix the login");
+    desk.goes_behind();
+    desk.w.advance(60 * MINUTE);
+    assert!(desk.restarts().is_empty());
+    // It is kept there for the next time.
+    desk.app.press_stale(DeskIntent::ClosePage(Page::NewAgent));
+    desk.w.advance(10 * MINUTE);
+    assert_eq!(desk.restarts(), [true]);
+}
+
+#[test]
+fn a_name_being_typed_for_an_agent_holds_a_restart_back() {
+    let mut desk = with_an_update();
+    let profile = ByteKey(desk.here.profile());
+    let rename = FleetAct::Rename(desk.agent.clone());
+    desk.app.press_stale(Act::Fleet(profile, rename));
+    desk.goes_behind();
+    desk.w.advance(20 * MINUTE);
+    assert!(desk.restarts().is_empty());
 }
 
 #[test]

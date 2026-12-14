@@ -437,6 +437,42 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
     calls.none().await;
 }
 
+/// An app can let go of a closed chat on one thread while the person opens
+/// it again on another. Whichever way the two fall, the chat on screen goes
+/// on hearing what changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_opened_again_as_it_closes_goes_on_hearing_of_changes() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![named(b"a")]).await;
+    let mut streams = Streams::default();
+    let (_, tail) = streams.answer(&mut calls).await;
+    serve(streams.feed(b"a"), 3, tail);
+    let session = session_of(&fleet, &key(b"a")).await;
+    let held = Window {
+        tail: HELD_ENTRIES,
+        cap: HELD_ENTRIES,
+    };
+    let fleet = Arc::new(fleet);
+    fleet.open(&key(b"a"), held).await.expect("the chat opens");
+    for round in 0..20_000 {
+        let both = Arc::new(std::sync::Barrier::new(2));
+        let closing = std::thread::spawn({
+            let (fleet, both) = (fleet.clone(), both.clone());
+            move || {
+                both.wait();
+                fleet.close(&key(b"a"));
+            }
+        });
+        both.wait();
+        let opened = fleet.open(&key(b"a"), held).await;
+        assert!(Arc::ptr_eq(&opened.expect("the chat opens"), &session));
+        closing.join().unwrap();
+
+        session.take_changes();
+        session.set_host(wire::HostEntry::default());
+        assert!(session.take_changes().session, "round {round}");
+    }
+}
+
 #[tokio::test]
 async fn home_wakes_for_what_is_outside_the_rows_and_not_for_rows_that_leave_its_line() {
     let (fleet, mut calls, _inventory) = fleet_of(vec![named(b"a")]).await;

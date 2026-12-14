@@ -38,6 +38,12 @@ short paths under /tmp: a test's daemon binds its sockets there, and a
 Unix socket's path is at most 104 bytes on macOS, which a path inside the
 build's sandbox can exceed.
 
+Git answers every test the same, whoever runs it and wherever: the system's
+configuration is not read, the person's is the few lines of `GIT_CONFIG`
+below, and a commit is made at one fixed time. This is the only place that
+is said, so a test makes a repository with the git on the PATH, and the code
+under test runs the same git, with nothing more to set.
+
 The output is each test's result as it finishes, then every failure with
 what it printed. The exit status is non-zero when any test failed.
 
@@ -81,6 +87,21 @@ import threading
 import time
 
 LEAK_TIMEOUT = 1.0
+# The person's git configuration in a test's home: bytes are kept as they
+# are written, and git starts nothing that would outlive the command or
+# change the repository beside it. A repository's own settings win over it,
+# so a test may still turn any of it on.
+GIT_CONFIG = """\
+[core]
+\tautocrlf = false
+\tfsmonitor = false
+[gc]
+\tauto = 0
+[maintenance]
+\tauto = false
+"""
+# When every commit a test makes is dated, unless it says otherwise.
+GIT_DATE = "2026-01-01T00:00:00Z"
 # os::testing::TEST_RUNNER_ENV: set for every test this runs.
 TEST_RUNNER_ENV = "AMUX_TEST_RUNNER"
 IGNORED_ENV = "AMUX_TEST_IGNORED"
@@ -376,6 +397,10 @@ def run_one(
         if WINDOWS:
             # Where Windows programs look for the same two.
             env.update(USERPROFILE=env["HOME"], TEMP=env["TMPDIR"], TMP=env["TMPDIR"])
+        with open(os.path.join(env["HOME"], ".gitconfig"), "w", newline="\n") as config:
+            config.write(GIT_CONFIG)
+        env.pop("XDG_CONFIG_HOME", None)
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_DATE=GIT_DATE, GIT_COMMITTER_DATE=GIT_DATE)
     argv = binary + ["--exact", name, "--nocapture"]
     if ignored:
         argv.append("--ignored")

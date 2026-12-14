@@ -304,6 +304,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-driver"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "bytes",
+ "client",
+ "futures-util",
+ "http-body",
+ "http-body-util",
+ "net-harness",
+ "patience",
+ "prost",
+ "provider-fakes",
+ "tokio",
+ "tonic",
+ "tower",
+ "ui-state",
+ "uuid",
+ "wire",
+]
+
+[[package]]
 name = "app-embedded"
 version = "0.2.0"
 dependencies = [

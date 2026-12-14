@@ -257,6 +257,31 @@ CRATES = {
             "//crates/ui-view:ui-view"
         ]
     },
+    "app-driver": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/client:client",
+            "//crates/wire:wire",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/net-harness:net-harness",
+            "//crates/patience:patience",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/ui-state:ui-state",
+            "//third-party/rust:bytes",
+            "//third-party/rust:http-body",
+            "//third-party/rust:http-body-util",
+            "//third-party/rust:prost",
+            "//third-party/rust:tower",
+            "//third-party/rust:uuid"
+        ]
+    },
     "app-embedded": {
         "version": "0.2.0",
         "deps": [

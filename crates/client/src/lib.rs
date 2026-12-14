@@ -202,6 +202,19 @@ impl Client {
         ))
     }
 
+    /// What a generated stub of one of the node's own services is built on,
+    /// with [`Conn::origin`]. For the apps' driver, which makes its calls
+    /// from a table that says where each service is; anyone else calls
+    /// through the handles above.
+    pub fn node(&self) -> Conn {
+        self.conn(Address::Node)
+    }
+
+    /// As [`Client::node`], for a service of host `host_id`.
+    pub fn carried_to(&self, host_id: &[u8]) -> Result<Conn, RpcError> {
+        Ok(self.conn(Address::Host(host_id_of(host_id)?)))
+    }
+
     fn conn(&self, address: Address) -> Conn {
         self.transport.conn(address, self.surface)
     }

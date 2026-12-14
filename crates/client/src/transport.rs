@@ -337,7 +337,7 @@ impl Conn {
         }
     }
 
-    pub(crate) fn origin(&self) -> Uri {
+    pub fn origin(&self) -> Uri {
         self.origin.clone()
     }
 }

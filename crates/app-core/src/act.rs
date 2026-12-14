@@ -5,7 +5,7 @@ use ui_state::Waiting;
 
 use crate::composer::ComposerAct;
 use crate::feed::FeedAct;
-use crate::kit::{self, ChatId, Given, Words};
+use crate::kit::{self, ChatId, Words};
 use crate::message::MessageAct;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,11 +44,6 @@ impl FieldId {
             }
         }
     }
-}
-
-/// A screen that says which text fields are on it.
-pub trait HasFields {
-    fn fields(&self) -> Vec<(FieldId, Given)>;
 }
 
 pub type Offer = kit::Offer<Act, Why>;

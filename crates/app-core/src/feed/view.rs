@@ -4,7 +4,7 @@ use ui_state::Key;
 use ui_view::{FeedCache, Row};
 
 use super::Feed;
-use crate::kit::{ChatId, Keyed, Older, Shared, Told};
+use crate::kit::{ChatId, Keyed, Older, Shared, Told, memos_off};
 
 /// A chat's rows, and what stands around them.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,13 +64,17 @@ impl Feed {
     pub fn view(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
         let session = told.session(chat)?;
         let state = session.state();
-        let mut built = self.built.borrow_mut();
-        if crate::kit::memos_off() {
-            *built = Built::default();
-        }
-        built.level(self, state);
+        let rows = if memos_off() {
+            let mut anew = Built::default();
+            anew.level(self, state);
+            anew.rows
+        } else {
+            let mut built = self.built.borrow_mut();
+            built.level(self, state);
+            built.rows.clone()
+        };
         Some(FeedView {
-            rows: built.rows.clone(),
+            rows,
             older: session.older(),
             loading: self.slow,
             following: state.following(),

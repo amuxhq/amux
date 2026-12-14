@@ -17,6 +17,7 @@
 mod rules;
 mod view;
 
+pub(crate) use rules::{accepted, show_prompt};
 use ui_state::InputId;
 pub use view::{ComposerView, QueuedView, UnderwayView};
 use wire::{Attachment, ByteKey};

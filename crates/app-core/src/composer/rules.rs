@@ -407,13 +407,40 @@ impl Composer {
         }
     }
 
-    /// The agent was not made. What was written for it since, for whoever
-    /// was starting it to put back.
+    /// The first message to an agent being started that has files with it:
+    /// they are stored with the agent once there is one, and then it goes.
+    pub fn first(&mut self, chat: &ChatId, id: Vec<u8>, message: Message, cx: &mut Cx<'_>) {
+        show_prompt(chat, &id, message.prompt(), cx);
+        self.parcels.insert(
+            0,
+            Parcel {
+                id,
+                message,
+                comments: None,
+            },
+        );
+    }
+
+    /// Puts a message for this agent that came from elsewhere ahead of what
+    /// is written.
+    pub fn put_back(&mut self, message: Message) {
+        self.message.put_back_message(message);
+    }
+
+    /// A message waiting here for its agent to be started.
+    pub fn parcel(&self, id: &[u8]) -> Option<&Message> {
+        let parcel = self.parcels.iter().find(|parcel| parcel.id == id);
+        parcel.map(|parcel| &parcel.message)
+    }
+
+    /// The agent was not made. What was written for it, for whoever was
+    /// starting it to put back.
     pub fn give_up(&mut self, cx: &mut Cx<'_>) -> Message {
         let mut left = self.message.take(cx);
         for parcel in std::mem::take(&mut self.parcels).into_iter().rev() {
             left.put_back_message(parcel.message);
         }
+        self.let_go(cx);
         left
     }
 
@@ -787,7 +814,7 @@ fn send_act(chat: &ChatId, act: KindAct, cx: &mut Cx<'_>) -> Option<Vec<u8>> {
 }
 
 /// Draws a message as on its way that another call carries.
-fn show_prompt(chat: &ChatId, id: &[u8], prompt: PromptInput, cx: &mut Cx<'_>) {
+pub(crate) fn show_prompt(chat: &ChatId, id: &[u8], prompt: PromptInput, cx: &mut Cx<'_>) {
     if let Some(input) = input_of(chat, id.to_vec(), KindAct::Prompt(prompt), cx.told()) {
         cx.show_sending(chat, input);
     }
@@ -801,7 +828,7 @@ fn with_comments(mut prompt: PromptInput, comments: Option<Attachment>) -> Promp
     prompt
 }
 
-fn accepted() -> InputOutcome {
+pub(crate) fn accepted() -> InputOutcome {
     use wire::send_input_response::Of;
     InputOutcome::Reply(wire::SendInputResponse {
         of: Some(Of::Accepted(wire::Accepted { queued: false })),

@@ -15,6 +15,9 @@ use crate::kit::{ChatId, Cx, Effect, Field, FileBytes, FileId, Outcome, Words};
 /// The largest picture or video drawn from here rather than as a chip.
 const DRAWN_LIMIT: usize = 16 * 1024 * 1024;
 
+/// How much of a message a list shows of it.
+const BEGINS: usize = 200;
+
 /// What a person does to a message being written. Places are counted in
 /// UTF-16 units, as the native fields count, and none is the end.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -333,6 +336,68 @@ impl Message {
             attachments: self.attachments(&words),
             text: words.text,
         }
+    }
+
+    /// All of it, for this device to keep where no agent holds its files: the
+    /// message, and the bytes of each file it names. A file still being read
+    /// is left out until it is here.
+    pub fn whole(&self) -> (wire::Draft, Vec<FileBytes>) {
+        let words = self.words().without(|file| {
+            let of = self.files.get(&file);
+            of.is_none_or(|attached| matches!(attached.state, State::Reading { .. }))
+        });
+        let files = words.files.iter().filter_map(|file| self.files.get(file));
+        let bytes = files.filter_map(|attached| match &attached.state {
+            State::Here(file) => Some(file.clone()),
+            _ => None,
+        });
+        let draft = wire::Draft {
+            attachments: self.attachments(&words),
+            text: words.text.clone(),
+        };
+        (draft, bytes.collect())
+    }
+
+    /// A message as [`Message::whole`] gave it. A file whose bytes are gone
+    /// is not among the words again.
+    pub fn of_whole(draft: wire::Draft, bytes: impl Fn(&[u8]) -> Option<FileBytes>) -> Self {
+        let mut message = Self::default();
+        let mut gone = Vec::new();
+        let files: Vec<FileId> = draft
+            .attachments
+            .into_iter()
+            .map(|attachment| {
+                let state = match &attachment.of {
+                    Some(Of::Image(blob) | Of::File(blob)) => bytes(&blob.hash).map(State::Here),
+                    _ => Some(State::Stored),
+                };
+                let here = state.is_some();
+                let file = message.hold(attachment, state.unwrap_or(State::Stored));
+                gone.extend((!here).then_some(file));
+                file
+            })
+            .collect();
+        let words = Words::placed(&draft.text, files).without(|file| gone.contains(&file));
+        message.field.give(words);
+        message
+    }
+
+    /// How it begins, on one line with its files by their names, for a list
+    /// that says a message waits.
+    pub fn begins(&self) -> String {
+        let words = self.words();
+        let mut files = words.files.iter();
+        let mut line = String::new();
+        for c in words.text.chars().take(BEGINS) {
+            match c {
+                crate::kit::FILE => {
+                    let file = files.next().and_then(|file| self.files.get(file));
+                    line.push_str(&file.map_or_else(String::new, |at| name_of(&at.attachment)));
+                }
+                c => line.push(c),
+            }
+        }
+        line.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
     fn attachments(&self, words: &Words) -> Vec<Attachment> {

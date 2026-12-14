@@ -6,7 +6,7 @@ use app_core::message::{MessageAct, Picked};
 use app_core::{Act, FieldId};
 use app_desk::{ChatPane, DeskCore, DeskIntent};
 use app_test::TestApp;
-use app_world::{Held, Machine, Step, World};
+use app_world::{Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
 use ui_view::{ProsePart, RowKind, Segment};
 
@@ -37,6 +37,20 @@ pub fn far_away() -> Desk {
     Desk::start(w, studio, laptop)
 }
 
+/// The same, with a long chat this device has never opened.
+pub fn far_away_after_a_long_chat() -> Desk {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    let laptop = w.machine("laptop");
+    let mut there = Desk::start(w, studio, studio);
+    there.say("the first thing");
+    there.long_chat();
+    there.leave();
+    let Desk { mut w, agent, .. } = there;
+    w.pair(studio, laptop);
+    Desk::open_at(w, studio, laptop, agent)
+}
+
 /// The same, with the agent in the middle of a turn.
 pub fn while_it_works() -> Desk {
     let mut desk = at_the_desk();
@@ -45,9 +59,12 @@ pub fn while_it_works() -> Desk {
 }
 
 impl Desk {
-    fn start(mut w: World, studio: Machine, here: Machine) -> Self {
+    fn start(w: World, studio: Machine, here: Machine) -> Self {
         let agent = studio.agent("fix-login");
-        w.settle();
+        Self::open_at(w, studio, here, agent)
+    }
+
+    fn open_at(mut w: World, studio: Machine, here: Machine, agent: AgentKey) -> Self {
         let app = w.attach::<DeskCore>(here);
         let chat = here.chat(&agent);
         let mut desk = Desk {
@@ -228,6 +245,24 @@ impl Desk {
     }
 }
 
+/// The agent says this, as one message among others.
+pub fn text(words: &str) -> Step {
+    Step::Text {
+        chunks: vec![words.to_owned()],
+    }
+}
+
+/// The agent runs something, with nobody asked.
+pub fn tool() -> Step {
+    Step::Tool(Tool {
+        name: None,
+        class: ToolClass::Consequential,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
 /// A waiting message's words.
 fn said(text: &[Segment]) -> String {
     let words = text.iter().filter_map(|part| match part {
@@ -242,16 +277,12 @@ fn source(text: &[ProsePart]) -> String {
 }
 
 impl Desk {
-    /// More than an app loads at once.
+    /// More turns than an app loads at once, or a device keeps of another's
+    /// chat before anybody reads back in it.
     pub fn long_chat(&mut self) {
-        for n in 1..=40 {
+        for n in 1..=70 {
             self.say(&format!("question {n}"));
-            let steps = (1..=12).map(|part| Step::Text {
-                chunks: vec![format!("part {part} of answer {n}")],
-            });
-            let mut steps: Vec<Step> = steps.collect();
-            steps.push(Step::TurnEnd);
-            self.agent_does(&steps);
+            self.agent_says(&format!("answer {n}"));
         }
     }
 }

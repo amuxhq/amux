@@ -14,7 +14,7 @@ pub(crate) fn read(app: &TestApp<DeskCore>) -> Vec<String> {
             .collect::<String>()
     };
     let chat = app.screen().chat.as_ref().expect("a chat is open");
-    let rows = chat.feed.rows.iter();
+    let rows = chat.rows.iter();
     rows.filter_map(|row| match &row.kind {
         RowKind::Prompt { text, .. } => Some(format!("> {}", words(text))),
         RowKind::Prose { text, .. } => Some(words(text)),

@@ -35,14 +35,15 @@ const CODE_HOSTS: [&str; 8] = [
 /// What tells a machine from one that is listed already: this device and
 /// the ones it is paired with.
 #[derive(Debug, Default)]
-pub(crate) struct Known {
+pub struct Known {
     /// Names and SSH destinations.
     pub names: Vec<String>,
     pub addrs: Vec<IpAddr>,
 }
 
 impl Known {
-    fn has(&self, name: &str) -> bool {
+    /// Whether the name, or the host of the SSH destination, is one of them.
+    pub fn has(&self, name: &str) -> bool {
         let name = host_of(name);
         self.names
             .iter()

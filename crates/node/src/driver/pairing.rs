@@ -12,15 +12,14 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use daemon_core::pairing::{Asking, Opened, PairFailure, PairingEvent, PairingStatus};
-use daemon_core::payload::{CallError, ClientRequest, PairMessage, Response, Status};
+use daemon_core::payload::PairMessage;
 use daemon_core::{Input, PairingId};
 use futures_util::{Stream, stream};
 use link_layer::trust::{Reachability, SharedTrustStore};
 use tokio::sync::{mpsc, oneshot, watch};
 use wire::pairing_error::Reason;
 
-use super::calls::Delivered;
-use super::{Ask, Driver};
+use super::Driver;
 
 /// One pairing stream the driver carries for the core.
 pub(crate) enum Carrier {
@@ -83,44 +82,9 @@ impl Carriers {
     }
 }
 
-/// Why a pairing came to nothing, as a status says it, to the other device
-/// and to this one's clients: its reason rides in the details as a
-/// `PairingError`, so nobody reads the words to tell one from another.
-pub(crate) fn status(failure: &PairFailure) -> tonic::Status {
-    use wire::{ErrorCode, ErrorReason};
-    let message = failure.detail.clone();
-    let code = match failure.reason {
-        Reason::Unreachable => {
-            return with_reason(
-                wire::Error::because(ErrorReason::HostUnreachable, message),
-                failure,
-            );
-        }
-        Reason::NeedsPro => {
-            return with_reason(
-                wire::Error::because(ErrorReason::PaymentRequired, message),
-                failure,
-            );
-        }
-        Reason::ProtocolViolation | Reason::SelfPairing => ErrorCode::InvalidArgument,
-        Reason::Declined | Reason::BadInvitation | Reason::NotAdmitted => {
-            ErrorCode::PermissionDenied
-        }
-        Reason::Busy | Reason::Resting => ErrorCode::ResourceExhausted,
-        Reason::Crossed | Reason::Withdrawn => ErrorCode::Aborted,
-        Reason::Timeout => ErrorCode::DeadlineExceeded,
-        Reason::AlreadyPaired | Reason::TooOld => ErrorCode::FailedPrecondition,
-        Reason::Unspecified => ErrorCode::Internal,
-    };
-    with_reason(wire::Error::new(code, message), failure)
-}
-
-fn with_reason(error: wire::Error, failure: &PairFailure) -> tonic::Status {
-    crate::grpc::status(error.with_detail(&wire::PairingError {
-        reason: failure.reason as i32,
-        detail: failure.detail.clone(),
-        wait_ms: failure.wait_ms,
-    }))
+/// Why a pairing came to nothing, as the status its stream ends with.
+fn status(failure: &PairFailure) -> tonic::Status {
+    crate::grpc::status(crate::pairing::error(failure))
 }
 
 /// A carrier's status, as the core reads a refusal. A status that says no
@@ -207,20 +171,6 @@ impl Driver {
     /// change, as the core says it.
     pub(crate) fn pairing_status(&self) -> watch::Receiver<PairingStatus> {
         self.asks.subscribe()
-    }
-
-    /// Hands a unary call to the core and waits for its answer: what it
-    /// answered, if anything, or why it failed.
-    pub(crate) async fn ask(&self, request: ClientRequest) -> Result<Option<Response>, CallError> {
-        let mut answers = self.call(Ask::Ready(request), 1).await;
-        let answered = match answers.next().await {
-            Some(Delivered::Answer(response)) => Some(response),
-            Some(Delivered::End(Status::Ok)) => return Ok(None),
-            Some(Delivered::End(Status::Failed(error))) => return Err(error),
-            None => return Err(CallError::Store("the profile is no longer running".into())),
-        };
-        let _ = answers.next().await;
-        Ok(answered)
     }
 
     /// Carries the stream of a device asking to pair: the core answers on the

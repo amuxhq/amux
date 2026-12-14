@@ -24,12 +24,12 @@ use wire::{
     UpdateSettingsRequest, UpdateSettingsResponse,
 };
 
-use crate::Tier;
 use crate::account_service::OverHttps;
 use crate::edge::{Cloud, Relay};
 use crate::grpc::{self, status, wire_error};
 use crate::registry::{ProfileRefusal, ProfileState, Registry, SignIn};
 use crate::sign_in::{self, Asking};
+use crate::{Tier, pairing};
 
 /// A profile as the front door describes it.
 pub fn info(state: ProfileState) -> wire::Profile {
@@ -124,23 +124,6 @@ impl From<ProfileRefusal> for Status {
 
 pub(crate) fn failed(code: ErrorCode, message: impl Into<String>) -> Status {
     status(wire_error(code, message))
-}
-
-/// An ask waiting in the profile `id`, as every client shows it.
-fn waiting_ask(id: Uuid, ask: daemon_core::pairing::WaitingAsk) -> wire::WaitingAsk {
-    wire::WaitingAsk {
-        profile_id: id.as_bytes().to_vec(),
-        token: ask.token,
-        peer: Some(wire::PairPeer {
-            host_id: ask.host.0.to_vec(),
-            name: ask.name,
-            platform: ask.platform,
-        }),
-        number: ask.number,
-        answered: ask.answered,
-        until_ms: ask.until_ms,
-        others: Some(crate::edge::asking::wire_others(ask.others)),
-    }
 }
 
 fn profile_id(bytes: &[u8]) -> Result<Uuid, Status> {
@@ -313,7 +296,7 @@ impl InstallationService for FrontDoor {
                     .iter_mut()
                     .filter_map(|(id, status)| {
                         let ask = status.borrow_and_update().ask.clone()?;
-                        Some(waiting_ask(*id, ask))
+                        Some(pairing::waiting_ask(*id, ask))
                     })
                     .collect();
                 let now = SubscribeAsksResponse { asks };
@@ -347,17 +330,10 @@ impl InstallationService for FrontDoor {
         &self,
         request: Request<AnswerAskRequest>,
     ) -> Result<Response<AnswerAskResponse>, Status> {
-        use daemon_core::pairing::Press;
-        use wire::answer_ask_request::Answer;
         let request = request.into_inner();
         let edge = self.registry.edge(profile_id(&request.profile_id)?)?;
-        let press = match request.answer {
-            Some(Answer::Pair(wire::PairYes { introduce })) => Press::Pair { introduce },
-            Some(Answer::No(wire::PairNo { ignore })) => Press::No { ignore },
-            None => return Err(failed(ErrorCode::InvalidArgument, "say yes or no")),
-        };
-        edge.answer_ask(request.token, press).await?;
-        Ok(Response::new(AnswerAskResponse {}))
+        let answered = pairing::answer_ask(&*edge, request).await;
+        answered.map(Response::new).map_err(status)
     }
 
     async fn sign_in(

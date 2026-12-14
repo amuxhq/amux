@@ -17,7 +17,7 @@ use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::FilesView;
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
 use crate::kit::{ChatId, Given, Handed, Parts, Shared, move_rows, rows_moved};
-use crate::new_agent::NewAgentView;
+use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
@@ -86,6 +86,8 @@ parts! {
         agent: Agent(AgentView),
         /// Why it can no longer be served, if it cannot.
         gone: Gone(Option<Gone>),
+        /// Nobody knows whether its agent was started.
+        start: Start(Option<UnsureStart>),
         composer: Composer(ComposerView),
         asks: Asks(Option<AsksView>),
         card: Card(Option<CardView>),
@@ -256,6 +258,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let marks = marks.map(|mark| (FieldId::ReportMark(mark.id), mark.note.clone()));
             std::iter::once((FieldId::ReportNote, report.note.clone())).chain(marks)
         });
+        let page = self.pages.new_agent.iter().flat_map(NewAgentView::fields);
         let search = self.pages.fleet.as_ref();
         let search = search.map(|list| {
             let id = FieldId::AgentSearch(list.profile.clone());
@@ -271,7 +274,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             };
             Some((FieldId::AgentName(chat), name.clone()))
         });
-        let fields = messages.chain(search).chain(name);
+        let fields = messages.chain(search).chain(name).chain(page);
         fields.chain(settings).chain(report).collect()
     }
 }

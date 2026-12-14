@@ -85,7 +85,7 @@ pub fn attach_desk(door: &Path) -> Result<DeskApp, String> {
         Wake::new(),
     );
     Ok(DeskApp {
-        runner: Runner::start(seed()?, DeskConfig {}, driver),
+        runner: Runner::start(seed()?, DeskConfig::default(), driver),
     })
 }
 

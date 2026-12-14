@@ -1,7 +1,6 @@
 shell |  | agents | 0,62,402,778
 home |  | ready | 0,252,402,539
-home.row.<desk-work> | desk-work, Idle, work, <age> | idle | 16,324,370,82
-home.row.<desk-work>.age.volatile | <volatile>
+home.row.<desk-work> | desk-work, Idle, work | idle | 16,324,370,82
 home.callout.notifications | Get notified |  | 16,256,326,60
 home.callout.notifications.dismiss | Dismiss |  | 342,256,44,60
 home.subtitle |  | Nothing needs you | 16,166,370,24
@@ -10,7 +9,7 @@ home.newAgent | New Agent |  | 319,791,62,62
  | New Agent |  | 319,791,62,62
  | Get notified, When an agent needs you, Turn On |  | 16,256,326,60
  | Dismiss |  | 342,256,44,60
- | desk-work, Idle, work, <age> |  | 0,324,402,82
+ | desk-work, Idle, work |  | 0,324,402,82
  | Agents |  | 16,126,118,44
  | Nothing needs you |  | 16,170,129,20
  | Switch account | ada | 20,66,36,36

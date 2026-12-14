@@ -1222,6 +1222,24 @@ fn leaving_the_chat_or_the_app_stops_the_microphone() {
 }
 
 #[test]
+fn an_ask_stops_the_microphone_and_keeps_what_was_heard() {
+    let mut desk = while_it_works();
+    let dictate = desk.composer().dictate.clone();
+    desk.app.press(&dictate);
+    let said = "look at the log first".to_owned();
+    desk.app.host(HostNews::Hearing(Hearing::Heard(said)));
+    desk.app.effects();
+    desk.studio.agent_asks_the_unknown(&desk.agent, "one");
+    desk.w.settle();
+    assert_eq!(desk.app.effects(), [Effect::StopListening]);
+    assert_eq!(desk.written(), "look at the log first");
+    // The ask is gone, and what was said is still there to be sent.
+    desk.studio.agent_stops_asking(&desk.agent, "one");
+    desk.w.settle();
+    assert_eq!(desk.written(), "look at the log first");
+}
+
+#[test]
 fn the_commands_offered_are_filled_in_and_nothing_is_sent() {
     let mut desk = at_the_desk();
     desk.type_words("/ren");

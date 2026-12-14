@@ -216,7 +216,7 @@ impl Composer {
         let id = if !running {
             let typed = Some(self.message.words().clone());
             self.restart(chat, Some((prompt, typed)), cx)
-        } else if made(chat, cx.told()) {
+        } else if made(chat, cx.told()) && self.parcels.is_empty() && !self.message.holds_files() {
             self.message.take(cx).let_go(cx);
             send_act(chat, KindAct::Prompt(prompt), cx)
         } else {
@@ -470,8 +470,8 @@ impl Composer {
     /// each once its files are there.
     fn send_parcels(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
         while let Some(parcel) = self.parcels.first_mut() {
-            if let Some(unattached) = parcel.message.store(Some(chat), cx) {
-                // Never sent without its file: the rest comes back.
+            if let Some(unattached) = parcel.message.store_whole(chat, cx) {
+                // Never sent without its file: all of it comes back.
                 let parcel = self.parcels.remove(0);
                 cx.discard(chat, parcel.id);
                 self.notice = Some(Notice::NotAttached(unattached));

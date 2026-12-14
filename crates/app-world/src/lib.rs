@@ -73,7 +73,17 @@ impl World {
 
     /// The same, its daemon running these experiments.
     pub fn machine_running(&mut self, name: &str, running: &[&'static Experiment]) -> Machine {
-        let at = self.place.with(|inside| inside.add_machine(name, running));
+        self.add(name, running, false)
+    }
+
+    /// Adds a phone: it has a daemon of its own, and runs no agents.
+    pub fn phone(&mut self, name: &str) -> Machine {
+        self.add(name, &[], true)
+    }
+
+    fn add(&mut self, name: &str, running: &[&'static Experiment], phone: bool) -> Machine {
+        let add = |inside: &mut Inside| inside.add_machine(name, running, phone);
+        let at = self.place.with(add);
         self.settle();
         Machine::new(self.place, at)
     }

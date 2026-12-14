@@ -11,6 +11,7 @@ use daemon_core::AgentId;
 use models::net::Step;
 use node::handle::Host as _;
 use node::{At, Caller, CallingAgent, HostId, Surface, create, own_agents, relay};
+use prost::Message as _;
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
@@ -134,6 +135,40 @@ impl Machine {
         assert!(ran.status.success(), "git {args:?}: {said}");
     }
 
+    /// Somebody uses a provider in the folder at `path` under the person's
+    /// home, with no amux.
+    pub fn used_outside(&self, path: &str) {
+        let folder = self.home().join(path);
+        self.here().shell.used_outside(folder);
+        self.said_again();
+    }
+
+    /// What the device says of one of its providers.
+    pub fn provider(&self, id: &str) -> Option<wire::ProviderOnHost> {
+        let here = self.here();
+        let providers = here.shell.offers.on_host(&here.shell.launch());
+        providers.into_iter().find(|at| at.provider == id)
+    }
+
+    /// Has the device say this of a provider from now on: one it has, or
+    /// one more.
+    pub fn says_of_provider(&self, said: wire::ProviderOnHost) {
+        let id = said.provider.clone();
+        self.here().shell.says_of(&id, Some(said));
+        self.said_again();
+    }
+
+    /// Takes that back: one it had no other account of is gone.
+    pub fn says_no_more_of(&self, id: &str) {
+        self.here().shell.says_of(id, None);
+        self.said_again();
+    }
+
+    fn said_again(&self) {
+        self.place.with(|inside| inside.say_entries());
+        self.place.settle();
+    }
+
     /// Starts an agent called `name`, with nothing said to it yet.
     pub fn agent(&self, name: &str) -> AgentKey {
         self.agent_in(name, "~")
@@ -237,10 +272,26 @@ impl Machine {
 
     /// What the agent is called on this device.
     pub fn name_of(&self, agent: &AgentKey) -> String {
+        self.row_of(agent).name
+    }
+
+    /// The agent as this device lists it.
+    pub fn row_of(&self, agent: &AgentKey) -> wire::Agent {
         let rows = self.store(|store| store.agents().expect("the store reads"));
         let mut rows = rows.into_iter();
         let row = rows.find(|row| row.agent.agent == agent.agent);
-        row.expect("the agent is there").name
+        node::to_wire(&row.expect("the agent is there"))
+    }
+
+    /// The settings the agent's provider was started with.
+    pub fn started_with(&self, agent: &AgentKey) -> wire::AgentSettings {
+        let id = uuid::Uuid::from_slice(&agent.agent).expect("an agent's id");
+        let dir = self.here().shell.roots.agent(id);
+        let spec = fs::read(node::spec_path(&dir, 1)).expect("it was started here");
+        let spec = wire::AgentSpec::decode(spec.as_slice()).expect("its spec reads");
+        spec.config
+            .and_then(|config| config.settings)
+            .unwrap_or_default()
     }
 
     /// The agent says this and ends its turn: the one under way, or one it

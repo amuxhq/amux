@@ -26,7 +26,7 @@ const MOST_ITEMS: u32 = 10_000;
 /// and the world holds it.
 #[derive(Clone, Copy, Debug)]
 pub struct Machine {
-    place: Place,
+    pub(crate) place: Place,
     pub(crate) at: usize,
 }
 

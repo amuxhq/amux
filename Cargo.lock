@@ -4517,14 +4517,23 @@ name = "terminal"
 version = "0.1.0"
 dependencies = [
  "agent-dir",
- "ghostty-vt",
  "os",
  "portable-pty",
  "prost",
  "tempfile",
+ "terminal-core",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wire",
+]
+
+[[package]]
+name = "terminal-core"
+version = "0.1.0"
+dependencies = [
+ "ghostty-vt",
+ "tracing",
  "wire",
 ]
 

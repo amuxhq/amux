@@ -112,12 +112,12 @@ The principles that follow from that picture:
   a held file lock, "the peer went away" is end of file on a socket. A
   protocol earns its place only where the kernel has no answer.
 - **A core is a function of its inputs.** The daemon, the relay, the agent
-  process and the supervisor each decide everything in one `step`: a typed
-  input in, typed outputs appended, with no lock, task or await inside.
-  Sockets, codecs, timers and disk belong to a driver around the core,
-  which decodes what arrives into inputs and carries out the outputs. What
-  only produces a result, such as an fsync or a token refresh, is a job the
-  driver runs and reports back as an input.
+  process, the terminal process and the supervisor each decide everything in
+  one `step`: a typed input in, typed outputs appended, with no lock, task or
+  await inside. Sockets, codecs, timers and disk belong to a driver around
+  the core, which decodes what arrives into inputs and carries out the
+  outputs. What only produces a result, such as an fsync or a token refresh,
+  is a job the driver runs and reports back as an input.
 - **The properties are the protocol spec.** Every promise the protocol
   makes is written once, as a sentence and a predicate over a core's state,
   in [`models`](../crates/models/README.md). A checker explores the real
@@ -164,9 +164,10 @@ clients: the journal and the control socket are an agent's only interface.
 
 ### Each process is a core and its driver
 
-Four of these processes decide what they do in a state-machine core, and
-everything else in them is the core's driver. Inside the daemon, and the
-relay, a second kind of core decides one thing per peer:
+The supervisor, the daemon, the agent process, the relay and [the process a
+terminal runs in](TERMINALS.md#the-terminal-process) decide what they do in a
+state-machine core, and everything else in them is the core's driver. Inside
+the daemon, and the relay, a second kind of core decides one thing per peer:
 
 | Process | Core | Driver | What the driver holds |
 |---|---|---|---|
@@ -174,14 +175,16 @@ relay, a second kind of core decides one thing per peer:
 | relay | [`relay-core`](../crates/relay-core/README.md) | [`node`'s relay server](../crates/node/src/edge/relay_server.rs) and its [forwarder](../crates/link-layer/src/link/forwarder.rs) | accepted links, the pair table and the hold buffer for senders not yet admitted |
 | daemon, per peer | [`path-core`](../crates/path-core/README.md), one per peer of a profile | [`link_layer::link::paths`](../crates/link-layer/src/link/paths.rs) | the profile's one link socket, the probes in flight and the route each peer's packets take |
 | agent process | [`agent-core`](../crates/agent-core/README.md) | [`agent`](../crates/agent/src/lib.rs) | the provider child, the control socket, the journal writer and the tool sockets |
+| terminal process | [`terminal-core`](../crates/terminal-core/src/lib.rs) | [`terminal::host`](../crates/terminal/src/host.rs) | the shell and its pseudo-terminal, the views' and the daemon's connections |
 | supervisor | [`supervisor-core`](../crates/supervisor-core/README.md) | [`node::supervisor`](../crates/node/src/supervisor/mod.rs) | the daemon child, its readiness pipe and exit, the release feed and the binaries on disk |
 
 A driver turns what arrives (a socket's bytes, a process exiting, a timer
 firing, a job finishing) into one typed input, steps the core with it, and
 carries out the outputs the step appended: frames to write, timers to arm,
-jobs to run, calls to answer. Each core records every input it steps in a
-ring beside its newest checkpoint ([`core-ring`](../crates/core-ring/src/lib.rs)),
-which is what a dump carries and what a replay steps again.
+jobs to run, calls to answer. Each core but the terminal's, whose inputs are
+a person's keys and screen, records every input it steps in a ring beside
+its newest checkpoint ([`core-ring`](../crates/core-ring/src/lib.rs)), which
+is what a dump carries and what a replay steps again.
 
 On a desktop the daemon steps each profile's core on a thread of its own.
 On the phone the app owns the loop: the profiles' cores step on the app's
@@ -797,6 +800,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`agent-core`](../crates/agent-core/README.md) | The agent process around its interpreter: incarnation, timers, queue and the open ask. |
 | [`core-ring`](../crates/core-ring/src/lib.rs) | The bounded ring of a core's inputs since its last checkpoint, in segments beside their checkpoints; the agent process's facts ring is one. |
 | [`supervisor-core`](../crates/supervisor-core/README.md) | The supervisor's update decisions: which binary to fetch, start, set aside, go with or roll back to. |
+| [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
 | [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. The daemon core composes it under the `workspaces/1` experiment. |
 
 **The UI library** — reaches the daemon only through `client`.
@@ -896,6 +900,7 @@ The allowed sets encode the layering above:
 | `socket-core` | at most `path-core` | names links and paths as the path machine does |
 | `agent-core` | at most `core-ring`, `interpret`, `journal`, `wire` | wraps the interpreter |
 | `supervisor-core` | at most `core-ring`, `release` | reads release manifests and version stamps, and shares the cores' step budget and dump reasons from the ring's crate |
+| `terminal-core` | at most `ghostty-vt`, `wire` | the emulator is part of its state; it names no host or link and has no dump |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |

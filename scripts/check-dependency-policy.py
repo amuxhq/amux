@@ -33,6 +33,7 @@ CORES_ALLOWED_LOCAL = {
     "agent-core": {"core-ring", "interpret", "journal", "wire"},
     "supervisor-core": {"core-ring", "release"},
     "workspace-core": set(),
+    "terminal-core": {"ghostty-vt", "wire"},
 }
 
 # What no core may link, itself or through any crate it is built from: the

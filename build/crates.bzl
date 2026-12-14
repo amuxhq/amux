@@ -1128,8 +1128,8 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
-            "//crates/ghostty-vt:ghostty-vt",
             "//crates/os:os",
+            "//crates/terminal-core:terminal-core",
             "//crates/wire:wire",
             "//third-party/rust:portable-pty",
             "//third-party/rust:prost",
@@ -1142,6 +1142,17 @@ CRATES = {
         "dev": [
             "//third-party/rust:tempfile"
         ]
+    },
+    "terminal-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/ghostty-vt:ghostty-vt",
+            "//crates/wire:wire",
+            "//third-party/rust:tracing"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "test-chats": {
         "version": "0.1.0",

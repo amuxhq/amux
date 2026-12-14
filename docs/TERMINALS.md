@@ -32,9 +32,12 @@ restarts and updates, and the daemon dials its socket.
   that owns the PTY. Its scrollback is bounded twice: by lines, and by 64 MB
   of pages, since its own default keeps a few hundred rows.
 
-`crates/terminal` is the process: `pty.rs` the PTY, `shell.rs` the shell and
-its integration, `commands.rs` the marks, `grid.rs` the frames and `host.rs`
-the views. `crates/node/src/terminals.rs` starts and finds them, and
+`crates/terminal-core` decides everything below in one step over typed inputs
+and outputs, with no shell, socket or clock of its own, so a test plays the
+shell and moves the time: `commands.rs` keeps the marks, `grid.rs` writes the
+frames. `crates/terminal` is the process around it: `pty.rs` the PTY,
+`shell.rs` the shell and its integration, and `host.rs` the loop that feeds
+the core and does what it asks. `crates/node/src/terminals.rs` starts and finds them, and
 `crates/node/src/api/host/terminals.rs` answers the calls.
 
 ### Shells

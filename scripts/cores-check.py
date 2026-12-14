@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a state-machine core's source could block, wait or share state.
 
-The daemon, relay, agent process and supervisor, and each link's path
-machine, decide everything in one `step` over typed inputs and outputs;
+The daemon, relay, agent process, terminal and supervisor, and each link's
+path machine, decide everything in one `step` over typed inputs and outputs;
 sockets, timers, codecs and the async runtime belong to the drivers around
 them. This check holds the sources to that: no core's source (comments and
 string/char literals aside) names `Mutex` or `RwLock`, calls `spawn`, or

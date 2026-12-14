@@ -467,8 +467,12 @@ async fn a_hosts_acp_agent_is_offered_with_its_descriptor_and_capabilities_to_an
     assert_eq!(offered.signed_in, Some(true));
     assert_eq!(
         offered.capabilities.as_ref(),
-        Some(&wire::AgentCapabilities::acp(true, true, false)),
-        "resumable (it offers session/resume), takes images, and folds no prompt into a turn"
+        Some(&wire::AgentCapabilities {
+            forks: true,
+            ..wire::AgentCapabilities::acp(true, true, false)
+        }),
+        "resumable and copied (it offers session/resume and session/fork), takes images, and \
+         folds no prompt into a turn"
     );
     let capabilities = offered.capabilities.unwrap();
     assert!(!capabilities.stops_job);

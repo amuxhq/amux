@@ -42,6 +42,7 @@ goldens! {
     recorded_agy_deny => "agy-deny",
     recorded_agy_edit => "agy-edit",
     recorded_agy_elicitation => "agy-elicitation",
+    recorded_agy_fork => "agy-fork",
     recorded_agy_image => "agy-image",
     recorded_agy_load => "agy-load",
     recorded_agy_mid_turn => "agy-mid_turn",
@@ -77,6 +78,7 @@ goldens! {
     recorded_opencode_deny => "opencode-deny",
     recorded_opencode_edit => "opencode-edit",
     recorded_opencode_elicitation => "opencode-elicitation",
+    recorded_opencode_fork => "opencode-fork",
     recorded_opencode_image => "opencode-image",
     recorded_opencode_load => "opencode-load",
     recorded_opencode_mid_turn => "opencode-mid_turn",
@@ -1420,7 +1422,7 @@ fn launch(conversation: Option<&str>) -> Event {
                 "/opt/amux".into(),
                 vec!["internal".into(), "mcp".into(), "/agents/a".into()],
             )),
-            earlier_turns: Vec::new(),
+            ..Default::default()
         }
         .fact(),
     )
@@ -2999,4 +3001,241 @@ fn a_failed_turn_carries_the_agents_words() {
             .detail,
         "model overloaded"
     );
+}
+
+/// A chat from outside amux to continue, with a prompt to carry on with.
+fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
+    wire::AgentSpec {
+        fork: Some(wire::ForkFrom {
+            session: "outside".into(),
+            outside: true,
+            last_used_at_ms: Some(1_234),
+            ..Default::default()
+        }),
+        bootstrap: prompt.map(|text| wire::Bootstrap {
+            of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
+                input_id: b"p1".to_vec(),
+                prompt: Some(wire::PromptInput {
+                    text: text.into(),
+                    ..Default::default()
+                }),
+                experimental: Default::default(),
+            })),
+        }),
+        ..spec("antigravity")
+    }
+}
+
+fn answered(id: &str, result: serde_json::Value) -> Event {
+    rpc(serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+fn user_said(text: &str) -> Event {
+    update(serde_json::json!({"sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": text}}))
+}
+
+/// Opens the copy of a chat from outside amux, up to the request to load it.
+fn copied(prompt: Option<&str>) -> interpret::acp::State {
+    let (mut state, _) = Acp::initial(&outside_spec(prompt));
+    Acp::step(&mut state, Event::Tick { at_ms: 9_000_000 });
+    let asked = Acp::step(
+        &mut state,
+        initialize_answer(
+            serde_json::json!({"loadSession": true, "sessionCapabilities": {"fork": {}}}),
+        ),
+    );
+    let asked = session_asks(&asked.effects);
+    assert_eq!(asked[0]["method"], "session/fork");
+    assert_eq!(asked[0]["params"]["sessionId"], "outside");
+    // OpenCode replays the chat while it copies it, too.
+    let early = Acp::step(&mut state, user_said("Remember harbor"));
+    assert!(early.step.items.is_empty());
+    let opened = Acp::step(
+        &mut state,
+        answered(
+            interpret::acp::NEW_SESSION_REQUEST,
+            serde_json::json!({"sessionId": "copy"}),
+        ),
+    );
+    let loads = session_asks(&opened.effects);
+    assert_eq!(loads.len(), 1, "{loads:?}");
+    assert_eq!(loads[0]["method"], "session/load");
+    assert_eq!(loads[0]["id"], interpret::acp::LOAD_REQUEST);
+    assert_eq!(loads[0]["params"]["sessionId"], "copy");
+    assert!(
+        opened.step.items.is_empty(),
+        "the prompt waits for the history"
+    );
+    state
+}
+
+/// Every row `steps` wrote as it last stood, in the order they came.
+fn rows(steps: &[interpret::Stepped]) -> Vec<wire::Item> {
+    let mut rows: Vec<wire::Item> = Vec::new();
+    for item in steps.iter().flat_map(|stepped| &stepped.step.items) {
+        match rows.iter_mut().find(|row| row.key == item.key) {
+            Some(row) => *row = item.clone(),
+            None => rows.push(item.clone()),
+        }
+    }
+    rows
+}
+
+/// A chat continued from outside amux opens with the whole of it: the copy
+/// is loaded for its replay, which is drawn a turn to each of the person's
+/// messages, tool calls included, dated to when the chat was last used.
+/// What the person sent meanwhile lands below it.
+#[test]
+fn a_continued_chat_opens_with_its_whole_history() {
+    let mut state = copied(Some("carry on"));
+    let replay = [
+        user_said("Remember harbor"),
+        update(
+            serde_json::json!({"sessionUpdate": "tool_call", "toolCallId": "c1",
+            "title": "ls", "kind": "execute", "status": "completed"}),
+        ),
+        said_text("OK"),
+        // A command and its words come apart, and belong to one message.
+        user_said("/goal"),
+        user_said(" Build it"),
+        update(serde_json::json!({"sessionUpdate": "plan",
+            "entries": [{"content": "Old work", "priority": "low", "status": "in_progress"}]})),
+        update(
+            serde_json::json!({"sessionUpdate": "tool_call", "toolCallId": "c2",
+            "title": "sleep 99", "kind": "execute", "status": "in_progress"}),
+        ),
+        // One right after another is a message of its own.
+        user_said("/compact"),
+        user_said("Go on"),
+        said_text("Done"),
+    ];
+    let mut steps: Vec<_> = replay
+        .into_iter()
+        .map(|event| Acp::step(&mut state, event))
+        .collect();
+    steps.push(Acp::step(
+        &mut state,
+        answered(interpret::acp::LOAD_REQUEST, serde_json::json!({})),
+    ));
+    for stepped in &steps {
+        assert_eq!(stepped.broken, None);
+        assert_eq!(stepped.step.report, None, "history is nobody's news");
+    }
+    let rows = rows(&steps);
+    let shown: Vec<(&str, u64)> = rows
+        .iter()
+        .map(|row| (row.text.as_str(), row.turn))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Remember harbor", 1),
+            ("", 1),
+            ("OK", 1),
+            ("/goal Build it", 2),
+            ("", 2),
+            ("/compact", 3),
+            ("Go on", 4),
+            ("Done", 4),
+            ("", 0),
+            ("carry on", 5),
+        ]
+    );
+    assert!(rows[..8].iter().all(|row| row.at_ms == 1_234), "{rows:?}");
+    let past: Vec<_> = steps
+        .iter()
+        .flat_map(|stepped| &stepped.step.turns)
+        .filter(|turn| turn.ended_at_ms.is_some())
+        .collect();
+    assert_eq!(past.len(), 4);
+    for turn in past {
+        assert_eq!(turn.outcome, wire::TurnOutcome::Completed as i32);
+        assert_eq!((turn.started_at_ms, turn.ended_at_ms), (1_234, Some(1_234)));
+    }
+    let last = steps.last().unwrap();
+    let snapshot = last.step.snapshot.as_ref().unwrap();
+    let now = <wire::AcpSnapshot as prost::Message>::decode(snapshot.body.as_slice()).unwrap();
+    assert!(
+        now.plan.unwrap().entries.is_empty(),
+        "a plan long over is not its work now"
+    );
+    assert_eq!(
+        snapshot.status.as_ref().unwrap().title.as_deref(),
+        Some("Remember harbor"),
+        "nobody named it, so its first words do"
+    );
+    assert_eq!(prompts(&last.effects), 1);
+}
+
+/// A chat setup brings in has been idle since it was last used.
+#[test]
+fn a_chat_brought_in_is_idle_since_it_was_last_used() {
+    let mut state = copied(None);
+    Acp::step(&mut state, user_said("Remember harbor"));
+    let opened = Acp::step(
+        &mut state,
+        answered(interpret::acp::LOAD_REQUEST, serde_json::json!({})),
+    );
+    let status = opened.step.snapshot.unwrap().status.unwrap();
+    assert_eq!(status.phase, wire::Phase::Idle as i32);
+    assert_eq!(status.phase_since_ms, 1_234);
+}
+
+/// A copy that will not load is open all the same: the chat says its
+/// earlier messages are missing, and the agent carries on. One whose agent
+/// ends mid-replay says so too, and shows what the person wrote.
+#[test]
+fn a_replay_that_fails_is_said() {
+    let missing =
+        "Antigravity could not load all of this chat's earlier messages. It still remembers them.";
+    let mut refused = copied(Some("carry on"));
+    let stepped = Acp::step(
+        &mut refused,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": interpret::acp::LOAD_REQUEST,
+            "error": {"code": -32603, "message": "cannot read the session"}}),
+        ),
+    );
+    assert_eq!(exit_cause(&stepped.effects), None);
+    assert_eq!(prompts(&stepped.effects), 1);
+    let mut ended = copied(Some("carry on"));
+    Acp::step(&mut ended, user_said("Remember harbor"));
+    let exited = Acp::step(
+        &mut ended,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
+    for stepped in [stepped, exited] {
+        assert_eq!(stepped.broken, None);
+        assert_eq!(stepped.step.report, None);
+        let items = &stepped.step.items;
+        assert!(items.iter().any(|item| item.input_id == b"p1"), "{items:?}");
+        assert!(
+            items
+                .iter()
+                .any(|item| Acp::describe_item(&item.body).text.contains(missing)),
+            "{items:?}"
+        );
+    }
+}
+
+/// An agent that cannot both copy a chat and show it continues none, and
+/// says why.
+#[test]
+fn an_agent_that_cannot_copy_and_show_a_chat_continues_none() {
+    for capabilities in [
+        serde_json::json!({"loadSession": true}),
+        serde_json::json!({"sessionCapabilities": {"fork": {}}}),
+    ] {
+        let (mut state, _) = Acp::initial(&outside_spec(None));
+        let stepped = Acp::step(&mut state, initialize_answer(capabilities));
+        assert_eq!(
+            exit_cause(&stepped.effects).as_deref(),
+            Some(interpret::acp::UNCONTINUABLE)
+        );
+        assert!(session_asks(&stepped.effects).is_empty());
+    }
 }

@@ -550,7 +550,7 @@ live, discovery's scope, the agents' tunables) stays in the file and
 Where a machine offers to start an agent is on its own entry in the
 inventory, as `HostEntry.folders`: the folders its person pinned, in their
 order, then the ones its agents started in, newest first, then the ones
-Claude Code and Codex ran in lately outside amux. Search that list in the
+its person's chats outside amux ran in lately. Search that list in the
 client. `HostService.PinFolder`, addressed to the machine, is the only way
 to pin or unpin one, for a person on that machine or a paired one (an agent
 is refused), and the machine's entry then says the change.
@@ -563,9 +563,9 @@ offers only folders that are there.
 
 To start an agent on a copy of a chat the person had on that machine outside
 amux, create it with `continue_from`: `session` names the chat by its
-provider's own id, and `newest_session` takes the newest Claude Code or Codex
-chat in the agent's folder. The chat itself is never changed. A provider that
-can't copy a chat is refused.
+provider's own id, and `newest_session` takes that provider's newest chat in
+the agent's folder. The chat itself is never changed. A provider that can't
+both copy a chat and show it is refused.
 
 Onboarding is one list of steps the daemon keeps for each profile, the
 same for every client. `SubscribeOnboarding` sends them now and again on
@@ -590,8 +590,8 @@ and pairing through the account works where the same network can't. The subscrip
 name; `first_agent`, the first agent a paired device started here and which
 device did; `trial_days`, how many days of Pro home offers to try free (signed
 in on the free plan to an account that has never subscribed, an agent here has
-finished a turn, and the person hasn't dismissed it; 0 for no offer); and `recent_chats`, how many Claude Code and Codex chats from
-the last two weeks each repository has. To offer to bring them in, add up the
+finished a turn, and the person hasn't dismissed it; 0 for no offer); and `recent_chats`, how many chats from
+the last 30 days, with any agent, each repository has. To offer to bring them in, add up the
 repositories the person has ticked, stopping at ten; they arrive once a step
 has been `shown`.
 
@@ -607,8 +607,8 @@ skips every needed step, `dismiss_trial_offer` for home's trial card,
 person (`offerer` for "Also sign in" on the signed-in side, `receiver` for
 the offer on the signed-out side). `repositories_kept` with
 `bring_in_recent_chats` set brings in the ten most recent of the chats
-`recent_chats` counts, from the pinned repositories, as stopped agents that
-each show the chat so far and continue a copy once written to. Name the client in the `amux-surface`
+`recent_chats` counts, from the pinned repositories, as sleeping agents that
+each show the chat so far, on a copy, and wake when written to. Name the client in the `amux-surface`
 request header so the answer is counted for it; with none it counts as
 `other`. After a dismissal the steps
 carry `dismissed`: every step skipped now was skipped when the person

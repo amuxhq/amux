@@ -1,0 +1,26 @@
+{
+  "spec": "agy-fork",
+  "recorded": {
+    "provider": "antigravity",
+    "version": "1.5.29",
+    "model": "gemini-4-hydrogen",
+    "at": "2026-12-11T21:12:40.92916Z"
+  },
+  "content": {
+    "io.jsonl": "sha256:10c7407244ba83212e4c8a72223a5399807844d79af9a6466de0761756160202",
+    "spawn.jsonl": "sha256:fab8ade3cf718913606b5a9b83c087d5ca6a5cd494afeee5f812975af81308b2"
+  },
+  "redaction": {
+    "secrets": 0,
+    "machine_paths": 14,
+    "personal_identifiers": 9
+  },
+  "session_ids": [
+    "42432c4a-5229-405c-95e0-7047c5a980b3",
+    "723b41c9-5de2-4c51-9ea2-139d68c9ef40"
+  ],
+  "provider_extra": {
+    "driven_by": "the scripted ACP client, in the live qualification lane",
+    "scenario": "a prompt that reads a file, the process ended, then in a new process session/fork of it, session/load of the copy and a prompt"
+  }
+}

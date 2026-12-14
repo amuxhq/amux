@@ -781,6 +781,34 @@ fn an_idle_agent_suspends_after_its_delay_the_ordinary_graceful_way() {
     assert_eq!(provider_exits(&mut run), Some(ExitCause::Suspended));
 }
 
+/// An agent made for a chat setup brings in sleeps as soon as it is idle,
+/// with no suspension delay in its spec; one a person asked to continue a
+/// chat stays awake.
+#[test]
+fn a_chat_brought_in_sleeps_once_it_is_drawn() {
+    for last_used_at_ms in [Some(5), None] {
+        let mut spec = spec(false, None);
+        spec.fork = Some(wire::ForkFrom {
+            session: "outside".into(),
+            outside: true,
+            last_used_at_ms,
+            ..Default::default()
+        });
+        let mut run = Run::start(&spec);
+        run.on(Input::DaemonDials { connection: DAEMON });
+        assert_eq!(run.agent.life.suspend, None, "not while it starts");
+        let out = run.fact(json!({"type": "ready"}));
+        if last_used_at_ms.is_none() {
+            assert_eq!(suspension_timer(&out), None, "{out:?}");
+            continue;
+        }
+        assert_eq!(suspension_timer(&out), Some(Some(run.now_ms)), "{out:?}");
+        let out = run.on(Input::Timer(TimerId::Suspend));
+        assert!(closes(&out), "{out:?}");
+        assert_eq!(provider_exits(&mut run), Some(ExitCause::Suspended));
+    }
+}
+
 /// Anything that happens to an idle agent breaks its quiet: the timer is
 /// cancelled, and armed afresh from the moment it is idle again.
 #[test]

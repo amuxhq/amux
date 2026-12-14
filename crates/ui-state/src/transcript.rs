@@ -156,15 +156,17 @@ impl HeldTurn {
     }
 
     /// How long a finished turn worked: the provider's own measure where it
-    /// gave one, else the interval between the record's times. None for a
-    /// record that never said when it started.
+    /// gave one, else the interval between the record's times. None where
+    /// they say nothing of it: no start, or a turn of an earlier chat whose
+    /// provider dates all of it to one moment.
     pub fn duration_ms(&self) -> Option<i64> {
         if let Some(measured) = self.body().duration_ms {
             return Some(i64::try_from(measured).unwrap_or(i64::MAX));
         }
         let record = &self.record;
         let ended = record.ended_at_ms.unwrap_or(record.started_at_ms);
-        (record.started_at_ms > 0).then(|| (ended - record.started_at_ms).max(0))
+        (record.started_at_ms > 0 && ended > record.started_at_ms)
+            .then(|| ended - record.started_at_ms)
     }
 
     fn body(&self) -> wire::TurnBody {

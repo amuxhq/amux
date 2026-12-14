@@ -1,0 +1,26 @@
+{
+  "spec": "opencode-fork",
+  "recorded": {
+    "provider": "opencode",
+    "version": "1.18.33",
+    "model": "opencode/deepseek-v4.1-flash-free",
+    "at": "2026-12-11T21:12:10.861409Z"
+  },
+  "content": {
+    "io.jsonl": "sha256:1b8f4fae5c953d57d697d8664ae8b2e2912c0d390192df0dcfd259d3714fe32f",
+    "spawn.jsonl": "sha256:7be777f55aab327e6f5b30261cd0a061cb639171695ea59350df11ef0be3fd58"
+  },
+  "redaction": {
+    "secrets": 0,
+    "machine_paths": 22,
+    "personal_identifiers": 0
+  },
+  "session_ids": [
+    "ses_d990d3cb7ffeIG39dxBeBjTj2n",
+    "ses_d990d2046ffe5Y8XzVGYis3xeP"
+  ],
+  "provider_extra": {
+    "driven_by": "the scripted ACP client, in the live qualification lane",
+    "scenario": "a prompt that reads a file, the process ended, then in a new process session/fork of it, session/load of the copy and a prompt"
+  }
+}

@@ -71,7 +71,7 @@ cannot goes in the table, with its recording.
 
 Whether an agent can continue a conversation in a new process is decided by what its own `initialize` says, not
 by its id: `session/resume` where it offers it, else `session/load` (whose replay of the conversation is swallowed
-until the load's answer), else nothing. The answer is kept in the agent's capabilities on its snapshot
+until the load's answer, except in an agent continuing a chat from outside amux, whose history it is), else nothing. The answer is kept in the agent's capabilities on its snapshot
 (`resumable`), from each process's own `initialize`, since it can change with the agent's version.
 
 An agent that offers neither cannot be resumed at all, and amux never pretends it can:

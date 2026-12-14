@@ -89,7 +89,6 @@ fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, folder: &str)
     ClientRequest::CreateAgent(Box::new(Create {
         parent_incarnation: 0,
         started_by: None,
-        waiting: None,
         agent,
         folder: folder.into(),
         given: name.map(str::to_owned),

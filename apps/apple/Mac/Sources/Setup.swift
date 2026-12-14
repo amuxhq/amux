@@ -448,7 +448,7 @@ final class Setup {
 
     // MARK: - Repositories
 
-    /// Where Claude Code and Codex ran lately, ticked. A first run's daemon
+    /// Where the person's chats outside amux ran lately, ticked. A first run's daemon
     /// finds them only once it has started, so this runs again as this
     /// Mac's entry moves: a folder already listed keeps its place and the
     /// person's tick, and the list only grows.

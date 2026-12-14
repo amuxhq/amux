@@ -376,6 +376,11 @@ const TERMINAL_ONLY_COMMANDS: &[&str] = &[
     "vim",
 ];
 
+/// Whether the agent's first process copies a chat from outside amux.
+fn continues_outside(spec: &AgentSpec) -> bool {
+    spec.fork.as_ref().is_some_and(|fork| fork.outside)
+}
+
 /// Claude's command-line arguments for an incarnation: the person's own
 /// (`spec.provider_args`), then the model, permission mode and effort the
 /// spec's settings choose, after the person's so that Claude, which reads a
@@ -383,11 +388,6 @@ const TERMINAL_ONLY_COMMANDS: &[&str] = &[
 /// and its permission in one mode: an agent to start planning is launched
 /// in plan, and the permission it planned under stays in the settings for
 /// the interpreter to go back to.
-/// Whether the agent's first process copies a chat from outside amux.
-fn continues_outside(spec: &AgentSpec) -> bool {
-    spec.fork.as_ref().is_some_and(|fork| fork.outside)
-}
-
 pub fn launch_args(spec: &AgentSpec) -> Vec<String> {
     let settings = spec
         .config
@@ -969,8 +969,42 @@ impl State {
     /// The chat continued from outside amux opens with its earlier turns,
     /// before anything of this process.
     pub(super) fn earlier_turns(&mut self, emit: &mut Emit, turns: &[crate::PastTurn]) {
-        for draft in crate::continued::drafts(wire::Kind::Claude, turns) {
-            self.shared.item(emit, draft);
+        for (n, turn) in turns.iter().enumerate() {
+            self.shared.past_chat_titled(&[Some(&turn.prompt)]);
+            self.shared.past_turn_begins(turn.started_at_ms);
+            let key = format!("past:{n}:prompt");
+            self.shared.item(
+                emit,
+                ItemDraft {
+                    key: key.clone(),
+                    text: turn.prompt.clone(),
+                    at_ms: Some(turn.started_at_ms),
+                    body: item_body(claude_item::Kind::Prompt(wire::Prompt::default())),
+                    complete: true,
+                    ..Default::default()
+                },
+            );
+            self.shared.opened_by(&key);
+            if !turn.reply.trim().is_empty() {
+                let (text, attachments) = crate::shared::parse_reply(turn.reply.clone());
+                let key = format!("past:{n}:reply");
+                self.shared.item(
+                    emit,
+                    ItemDraft {
+                        key: key.clone(),
+                        text,
+                        attachments,
+                        at_ms: Some(turn.ended_at_ms),
+                        body: item_body(claude_item::Kind::Message(wire::Text { complete: true })),
+                        complete: true,
+                        ..Default::default()
+                    },
+                );
+                self.shared.note_message(&key);
+                self.shared.reply_said(emit, &key);
+            }
+            self.shared
+                .past_turn_ends(turn.ended_at_ms, wire::TurnOutcome::Completed, None);
         }
     }
 

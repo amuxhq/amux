@@ -483,7 +483,6 @@ mod tests {
             let (_, out) = self.call(ClientRequest::CreateAgent(Box::new(Create {
                 parent_incarnation: u32::from(parent.is_some()),
                 started_by: None,
-                waiting: None,
                 agent,
                 folder: "/src".into(),
                 given: Some(name.into()),
@@ -741,7 +740,6 @@ mod tests {
         let (_, out) = rig.call(ClientRequest::CreateAgent(Box::new(Create {
             parent_incarnation: 1,
             started_by: None,
-            waiting: None,
             agent: CHILD,
             folder: "/src".into(),
             given: Some("helper".into()),

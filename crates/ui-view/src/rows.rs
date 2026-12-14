@@ -2119,7 +2119,11 @@ pub fn patch_head(state: &SessionState, key: &Key, max: usize) -> Option<PatchHe
                 return None;
             }
             match &work.of {
-                Some(wire::work::Of::FileChange(change)) => change_hunks(change.changes.first()?),
+                Some(wire::work::Of::FileChange(change)) => {
+                    let change = change.changes.first()?;
+                    cut = change.truncated;
+                    change_hunks(change)
+                }
                 _ => return None,
             }
         }

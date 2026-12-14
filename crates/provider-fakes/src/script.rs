@@ -17,3 +17,10 @@ pub fn spawn_detached(command: &str) {
         eprintln!("spawn {command}: {error}");
     }
 }
+
+/// Waits until a past chat's history may be given.
+pub async fn released(chat: &PastChat) {
+    while chat.held_until.as_ref().is_some_and(|path| !path.exists()) {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}

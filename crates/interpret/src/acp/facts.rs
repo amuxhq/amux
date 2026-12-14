@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use wire::{AcpAsk, AcpTool, acp_ask, acp_item};
 
+use super::history::Presented;
 use super::{
     Category, INITIALIZE_REQUEST, LOAD_REQUEST, NEW_SESSION_REQUEST, RESUME_REQUEST, Request,
     State, Streamed, choices, finished, grok, item_body, permission_kind, tool_class, tool_kind,
@@ -258,19 +259,11 @@ fn cut_lines<'a>(old: &'a [&'a str], new: &'a [&'a str]) -> ((&'a [&'a str], &'a
 /// at the last line break in it, else at a character boundary, and ending
 /// in an ellipsis that says so.
 fn head(text: &str) -> String {
-    let cap = crate::shared::OUTPUT_CAP;
-    if text.len() <= 2 * cap {
+    let kept = crate::shared::head_cut(text);
+    if kept == text.len() {
         return text.to_owned();
     }
-    let end = (0..=cap)
-        .rev()
-        .find(|at| text.is_char_boundary(*at))
-        .unwrap_or(0);
-    let kept = match text[..end].rfind('\n') {
-        Some(at) if at > 0 => &text[..=at],
-        _ => &text[..end],
-    };
-    format!("{kept}…")
+    format!("{}…", &text[..kept])
 }
 
 /// A call's input as amux keeps it: each string in it longer than twice
@@ -553,17 +546,34 @@ impl State {
 
     fn update(&mut self, emit: &mut Emit, update: SessionUpdate) {
         let kind = update.kind().to_owned();
+        let history = self.in_history();
+        if history {
+            self.history_heard();
+            if matches!(
+                update,
+                SessionUpdate::AgentMessageChunk(_)
+                    | SessionUpdate::AgentThoughtChunk(_)
+                    | SessionUpdate::ToolCall(_)
+                    | SessionUpdate::ToolCallUpdate(_)
+                    | SessionUpdate::Notice(_)
+                    | SessionUpdate::CompactionUpdate(_)
+            ) {
+                self.past_prompt(emit);
+            }
+        }
+        let draws = self.opened || history;
         match update {
+            SessionUpdate::UserMessageChunk(chunk) if history => self.past_said(emit, &chunk),
             // ACP sends the person's words back only replaying a loaded
             // session, and amux drew each prompt as it sent it.
             SessionUpdate::UserMessageChunk(_) => {}
-            SessionUpdate::AgentMessageChunk(chunk) if self.opened => {
+            SessionUpdate::AgentMessageChunk(chunk) if draws => {
                 self.chunk(emit, Streamed::Message, &chunk)
             }
-            SessionUpdate::AgentThoughtChunk(chunk) if self.opened => {
+            SessionUpdate::AgentThoughtChunk(chunk) if draws => {
                 self.chunk(emit, Streamed::Thought, &chunk)
             }
-            SessionUpdate::ToolCall(call) if self.opened => {
+            SessionUpdate::ToolCall(call) if draws => {
                 if self.quirks().steps_as_tool
                     && is_update_steps_call(
                         call.name.as_ref().and_then(Option::as_deref),
@@ -581,7 +591,7 @@ impl State {
                 self.close_stream(emit);
                 self.tool_call(emit, call);
             }
-            SessionUpdate::ToolCallUpdate(update) if self.opened => {
+            SessionUpdate::ToolCallUpdate(update) if draws => {
                 if self.quirks().steps_as_tool
                     && (self.step_tools.contains(&update.tool_call_id)
                         || is_update_steps_call(
@@ -600,7 +610,7 @@ impl State {
                 self.close_stream(emit);
                 self.tool_update(emit, &update);
             }
-            SessionUpdate::Notice(notice) if self.opened => {
+            SessionUpdate::Notice(notice) if draws => {
                 self.close_stream(emit);
                 let severity = match notice.severity {
                     NoticeSeverity::Info => wire::AcpNoticeSeverity::Info,
@@ -616,7 +626,7 @@ impl State {
                     notice.description.flatten().unwrap_or_default(),
                 );
             }
-            SessionUpdate::CompactionUpdate(compaction) if self.opened => match compaction.status {
+            SessionUpdate::CompactionUpdate(compaction) if draws => match compaction.status {
                 CompactionStatus::Completed => {
                     self.close_stream(emit);
                     self.compaction(emit, &compaction.compaction_id, None, None, false);
@@ -632,7 +642,9 @@ impl State {
                 | CompactionStatus::Cancelled
                 | CompactionStatus::Other(_) => {}
             },
-            // What comes before this process's session answer replays a
+            // The tasks of a turn long over are not what the agent does now.
+            SessionUpdate::Plan(_) if history => {}
+            // What else comes before this process's session answer replays a
             // loaded session (`agy-load`, `opencode-load`, `grok-load`),
             // which the chat already holds; a compaction's summary is the
             // model's, not the person's to read.
@@ -700,7 +712,7 @@ impl State {
             SessionUpdate::UsageUpdate(update) => {
                 self.context = Some((update.used, update.size));
             }
-            SessionUpdate::Unknown(_) if self.opened => self.unrecognized(
+            SessionUpdate::Unknown(_) if draws => self.unrecognized(
                 emit,
                 &format!("session/update {kind}"),
                 "an update amux does not read",
@@ -729,38 +741,63 @@ impl State {
     /// A piece of the agent's reply or thinking. What the agent presents in
     /// its reply beside its words, as bytes it sent itself (an image, a
     /// sound, a file it embedded), becomes an attachment in its place: every
-    /// device draws it, as a person's own attachments are drawn. A link
-    /// stays as the link's words. Its thinking is words alone.
+    /// device draws it, as a person's own attachments are drawn. Its
+    /// thinking is words alone.
     fn chunk(&mut self, emit: &mut Emit, kind: Streamed, chunk: &ContentChunk) {
         let presented = match (&chunk.content, kind) {
-            (ContentBlock::Text(text), _) => {
-                // A placeholder stands only for an attachment.
-                let text = text.text.replace(attachments::PLACEHOLDER, "\u{FFFD}");
-                return self.stream(emit, kind, &text);
+            (ContentBlock::Text(_) | ContentBlock::ResourceLink(_), _) => {
+                let (words, _) = self.block(&chunk.content);
+                return self.stream(emit, kind, &words);
+            }
+            (_, Streamed::Message) => self.block(&chunk.content).1,
+            (_, Streamed::Thought) => None,
+        };
+        match presented {
+            Some(presented) => self.present(emit, presented),
+            None => self.log(
+                emit,
+                format!(
+                    "a {} block in the agent's {} that amux cannot read",
+                    chunk.content.kind(),
+                    match kind {
+                        Streamed::Message => "reply",
+                        Streamed::Thought => "thinking",
+                    }
+                ),
+            ),
+        }
+    }
+
+    /// A block's words, or what it holds beside words. Neither for a block
+    /// amux cannot read.
+    pub(super) fn block(&mut self, block: &ContentBlock) -> (String, Option<Presented>) {
+        let presented = match block {
+            // A placeholder stands only for an attachment.
+            ContentBlock::Text(text) => {
+                return (
+                    text.text.replace(attachments::PLACEHOLDER, "\u{FFFD}"),
+                    None,
+                );
             }
             // A link, even to a local file, stays words: reading a file
             // the agent names is the agent's to ask for, through amux's
             // attach tool and the person's permission, and a stored file
             // would reach the agent's blobs, which it reads unasked, and
             // every device.
-            (ContentBlock::ResourceLink(link), _) => {
-                return self.stream(emit, kind, &link_words(&link.name, &link.uri));
+            ContentBlock::ResourceLink(link) => {
+                return (link_words(&link.name, &link.uri), None);
             }
-            (ContentBlock::Image(image), Streamed::Message) => {
-                crate::shared::base64_bytes(&image.data).map(|bytes| {
-                    let n = self.next_presented();
-                    let name = format!("image-{n}.{}", extension(&image.mime_type));
-                    crate::shared::presented(true, &name, &image.mime_type, bytes)
-                })
-            }
-            (ContentBlock::Audio(audio), Streamed::Message) => {
-                crate::shared::base64_bytes(&audio.data).map(|bytes| {
-                    let n = self.next_presented();
-                    let name = format!("audio-{n}.{}", extension(&audio.mime_type));
-                    crate::shared::presented(false, &name, &audio.mime_type, bytes)
-                })
-            }
-            (ContentBlock::Resource(resource), Streamed::Message) => {
+            ContentBlock::Image(image) => crate::shared::base64_bytes(&image.data).map(|bytes| {
+                let n = self.next_presented();
+                let name = format!("image-{n}.{}", extension(&image.mime_type));
+                crate::shared::presented(true, &name, &image.mime_type, bytes)
+            }),
+            ContentBlock::Audio(audio) => crate::shared::base64_bytes(&audio.data).map(|bytes| {
+                let n = self.next_presented();
+                let name = format!("audio-{n}.{}", extension(&audio.mime_type));
+                crate::shared::presented(false, &name, &audio.mime_type, bytes)
+            }),
+            ContentBlock::Resource(resource) => {
                 let (uri, mime, bytes) = match &resource.resource {
                     EmbeddedResourceResource::Text(text) => (
                         &text.uri,
@@ -789,23 +826,10 @@ impl State {
             }
             _ => None,
         };
-        match presented {
-            Some(presented) => self.present(emit, presented),
-            None => self.log(
-                emit,
-                format!(
-                    "a {} block in the agent's {} that amux cannot read",
-                    chunk.content.kind(),
-                    match kind {
-                        Streamed::Message => "reply",
-                        Streamed::Thought => "thinking",
-                    }
-                ),
-            ),
-        }
+        (String::new(), presented)
     }
 
-    fn notice(
+    pub(super) fn notice(
         &mut self,
         emit: &mut Emit,
         kind: wire::AcpNoticeKind,
@@ -860,7 +884,9 @@ impl State {
         input: Option<&Value>,
         status: Option<&ToolCallStatus>,
     ) {
-        if let Some(entries) = input.and_then(update_steps_plan) {
+        if let Some(entries) = input.and_then(update_steps_plan)
+            && !self.in_history()
+        {
             self.plan = Some(entries);
         }
         if matches!(
@@ -896,7 +922,7 @@ impl State {
             locations: locations(call.locations.as_deref().unwrap_or_default()),
             diffs,
             input_json: call.raw_input.as_ref().map(kept_input).unwrap_or_default(),
-            ended_at_ms: finished(state as i32).then(|| self.shared.now_ms()),
+            ended_at_ms: finished(state as i32).then(|| self.clock()),
             // Named on emitting, from the asks that named the call.
             ask_item_key: String::new(),
             exit_code,
@@ -926,7 +952,7 @@ impl State {
         if self.tool_closed(&id) {
             return;
         }
-        let now = self.shared.now_ms();
+        let now = self.clock();
         let output = update
             .content
             .as_ref()
@@ -1412,6 +1438,11 @@ impl State {
                     cause: super::UNFORKABLE.to_owned(),
                 });
             }
+            super::Opening::Uncontinuable => {
+                return emit.effect(Effect::Exit {
+                    cause: super::UNCONTINUABLE.to_owned(),
+                });
+            }
             _ => {}
         }
         if let Some(method) = self.quirks().signed_in_method {
@@ -1439,6 +1470,8 @@ impl State {
     fn session_opened(&mut self, emit: &mut Emit, id: &str, result: Result<Value, RpcError>) {
         self.start = super::opening::Start::Done;
         let reopened = id != NEW_SESSION_REQUEST;
+        // The copy this process made was loaded for its history.
+        let copied = self.in_history();
         // A new session where a conversation was had: the agent process
         // lost the conversation's id, and a fresh conversation is never
         // passed off as the old one reopened.
@@ -1474,6 +1507,11 @@ impl State {
                         self.reopen_after_sign_in(emit);
                     }
                     return;
+                }
+                // The copy is open all the same, and remembers.
+                if copied {
+                    self.history_over(emit, true);
+                    return self.session_ready(emit, wire::BoundaryKind::Forked);
                 }
                 let what = if reopened {
                     "reopen its conversation"
@@ -1518,11 +1556,15 @@ impl State {
             // Now it has a conversation to lose.
             self.say_capabilities();
         }
-        self.choices = choices(
+        let offered = choices(
             setup.config_options.flatten().as_deref(),
             setup.modes.flatten().as_ref(),
             setup.models.as_ref(),
         );
+        // A load may leave out what the fork already said.
+        if !copied || !offered.is_empty() {
+            self.choices = offered;
+        }
         self.offers_changed = true;
         if !reopened || self.starting.is_empty() {
             self.starting = self
@@ -1538,16 +1580,25 @@ impl State {
         self.awaiting_sign_in = false;
         self.reopening = false;
         self.reopen_again = false;
-        self.opened = true;
-        self.start_boundary(
+        if !reopened && self.continues_outside() {
+            return self.read_history(emit);
+        }
+        self.history_over(emit, false);
+        self.session_ready(
             emit,
-            if reopened {
-                wire::BoundaryKind::Resumed
-            } else {
-                wire::BoundaryKind::Started
+            match (copied, reopened) {
+                (true, _) => wire::BoundaryKind::Forked,
+                (false, true) => wire::BoundaryKind::Resumed,
+                (false, false) => wire::BoundaryKind::Started,
             },
         );
-        // The agent takes input once its settings are restored.
+    }
+
+    /// The session is open: the agent takes input once its settings are
+    /// restored.
+    fn session_ready(&mut self, emit: &mut Emit, kind: wire::BoundaryKind) {
+        self.opened = true;
+        self.start_boundary(emit, kind);
         self.apply_wanted(emit);
     }
 

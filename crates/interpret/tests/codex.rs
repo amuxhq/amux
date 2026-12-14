@@ -4738,29 +4738,94 @@ fn a_subagents_reply_answers_its_own_run() {
     assert!(own.answer.is_empty(), "{:?}", own.answer);
 }
 
-/// Codex ended before it made the copy: what the person wrote still shows.
-#[test]
-fn a_continued_chats_prompt_shows_when_codex_never_starts() {
+/// A chat from outside amux to continue, with a prompt to carry on with.
+fn outside_spec(prompt: Option<&str>) -> wire::AgentSpec {
     let mut spec = codex_spec(1);
     spec.fork = Some(wire::ForkFrom {
         session: "outside-thread".into(),
         folder: "/work".into(),
         outside: true,
+        ..Default::default()
     });
-    spec.bootstrap = Some(wire::Bootstrap {
+    spec.bootstrap = prompt.map(|text| wire::Bootstrap {
         of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
             input_id: b"p1".to_vec(),
             prompt: Some(wire::PromptInput {
-                text: "carry on".into(),
+                text: text.into(),
                 ..Default::default()
             }),
             ..Default::default()
         })),
     });
-    let (mut state, _) = Codex::initial(&spec);
+    spec
+}
+
+/// Answers the one request `stepped` wrote to Codex, which must be `method`.
+fn answer(
+    state: &mut State,
+    stepped: &interpret::Stepped,
+    method: &str,
+    with: Value,
+) -> interpret::Stepped {
+    let sent = writes(&stepped.effects);
+    let asked = sent
+        .iter()
+        .find(|sent| sent["method"] == method)
+        .unwrap_or_else(|| panic!("{method} was not asked: {sent:?}"));
+    let mut reply = json!({"id": asked["id"]});
+    let arm = if with.get("code").is_some() {
+        "error"
+    } else {
+        "result"
+    };
+    reply[arm] = with;
+    Codex::step(state, rpc(reply))
+}
+
+/// Opens the copy of a chat from outside amux, up to the first request for
+/// its history.
+fn copied(spec: &wire::AgentSpec) -> (State, interpret::Stepped) {
+    let mut state = launched(spec, None, 9_000_000);
+    let asked = Codex::step(&mut state, initialize_answer());
+    let forked = &writes(&asked.effects)[1];
+    assert_eq!(forked["method"], "thread/fork");
+    assert_eq!(forked["params"]["excludeTurns"], true);
+    let copied = answer(
+        &mut state,
+        &asked,
+        "thread/fork",
+        json!({"thread": {"id": "copy", "forkedFromId": "outside-thread", "turns": [],
+            "name": null, "preview": "Remember lantern\nand reply OK"}}),
+    );
+    let status = copied.step.snapshot.as_ref().unwrap().status.as_ref();
+    assert_eq!(status.unwrap().title.as_deref(), Some("Remember lantern"));
+    (state, copied)
+}
+
+fn past_item(turn: &str, item: Value) -> Value {
+    json!({"turnId": turn, "startedAtMs": null, "completedAtMs": null, "item": item})
+}
+
+fn said(id: &str, text: &str) -> Value {
+    json!({"type": "userMessage", "id": id, "clientId": null,
+        "content": [{"type": "text", "text": text, "text_elements": []}]})
+}
+
+/// What each item is, beside its key and turn.
+fn drawn(step: &wire::Step) -> Vec<(String, u64)> {
+    step.items
+        .iter()
+        .map(|item| (item.key.clone(), item.turn))
+        .collect()
+}
+
+/// Codex ended before it made the copy: what the person wrote still shows.
+#[test]
+fn a_continued_chats_prompt_shows_when_codex_never_starts() {
+    let (mut state, _) = Codex::initial(&outside_spec(Some("carry on")));
     let waiting = Codex::step(&mut state, tick(1_000));
     let drawn = |step: &wire::Step| step.items.iter().any(|item| item.input_id == b"p1");
-    assert!(!drawn(&waiting.step), "it waits for the earlier turns");
+    assert!(!drawn(&waiting.step), "it waits for the history");
     let ended = Codex::step(
         &mut state,
         Event::ProviderExit {
@@ -4771,55 +4836,268 @@ fn a_continued_chats_prompt_shows_when_codex_never_starts() {
     assert!(drawn(&ended.step), "{:#?}", ended.step.items);
 }
 
-/// A chat continued from outside amux forks without its turns and opens with
-/// each earlier turn as its prompt and answer, and only then the person's
-/// new prompt.
+/// A chat continued from outside amux opens with the whole of it: every
+/// turn under its own record with Codex's times, tool calls included, read a
+/// page at a time from the copy. The agent is starting until the last page,
+/// and what the person sent meanwhile lands below it.
 #[test]
-fn a_continued_chat_opens_with_its_earlier_turns() {
-    let mut spec = codex_spec(1);
-    spec.fork = Some(wire::ForkFrom {
-        session: "outside-thread".into(),
-        folder: "/work".into(),
-        outside: true,
-    });
-    let (mut state, _) = Codex::initial(&spec);
-    Codex::step(&mut state, tick(1_000));
-    let launch = interpret::Launch {
-        earlier_turns: vec![interpret::PastTurn {
-            prompt: "Remember harbor".into(),
-            reply: "OK".into(),
-            at_ms: Some(500),
-        }],
-        ..Default::default()
-    };
-    Codex::step(&mut state, Event::Fact(launch.fact()));
-    let sent = writes(&Codex::step(&mut state, initialize_answer()).effects);
-    assert_eq!(sent[1]["method"], "thread/fork");
-    assert_eq!(sent[1]["params"]["excludeTurns"], true);
-    let opened = Codex::step(
-        &mut state,
-        rpc(
-            json!({"id": interpret::codex::THREAD_REQUEST, "result": {"thread": {
-                "id": "copy", "forkedFromId": "outside-thread",
-                "turns": []
-            }}}),
-        ),
+fn a_continued_chat_opens_with_its_whole_history() {
+    let (mut state, asked) = copied(&outside_spec(Some("carry on")));
+    let sent = writes(&asked.effects);
+    assert_eq!(
+        sent.len(),
+        1,
+        "nothing else until its history is in: {sent:?}"
     );
-    let items: Vec<(String, String)> = opened
+    assert_eq!(sent[0]["params"]["threadId"], "copy");
+    assert_eq!(sent[0]["params"]["itemsView"], "notLoaded");
+    assert_eq!(sent[0]["params"]["sortDirection"], "asc");
+    let turn = |id: &str, status: &str, from: Value, to: Value, error: Value| {
+        json!({"id": id, "items": [], "itemsView": "notLoaded", "status": status,
+            "error": error, "startedAt": from, "completedAt": to, "durationMs": 7_000})
+    };
+    let asked = answer(
+        &mut state,
+        &asked,
+        "thread/turns/list",
+        json!({"data": [turn("one", "completed", json!(1_000), json!(1_010), Value::Null)], "nextCursor": "more"}),
+    );
+    assert_eq!(writes(&asked.effects)[0]["params"]["cursor"], "more");
+    let asked = answer(
+        &mut state,
+        &asked,
+        "thread/turns/list",
+        json!({"data": [
+            turn("two", "interrupted", json!(2_000), Value::Null, Value::Null),
+            turn("three", "failed", json!(3_000), json!(3_005),
+                json!({"message": "stream closed", "codexErrorInfo": "other", "additionalDetails": null})),
+        ], "nextCursor": null}),
+    );
+    assert!(asked.step.items.is_empty());
+    let first = answer(
+        &mut state,
+        &asked,
+        "thread/items/list",
+        json!({"data": [
+            past_item("one", said("u1", "Remember harbor")),
+            past_item("one", json!({"type": "reasoning", "id": "r1", "summary": [], "content": []})),
+            past_item("one", json!({"type": "commandExecution", "id": "c1", "command": "ls", "cwd": "/work",
+                "status": "completed", "commandActions": [], "aggregatedOutput": "a\n", "exitCode": 0, "durationMs": 400})),
+            past_item("one", said("u2", "and this")),
+        ], "nextCursor": "rest"}),
+    );
+    assert_eq!(first.broken, None);
+    assert_eq!(
+        drawn(&first.step),
+        [("u1".into(), 1), ("c1".into(), 1), ("u2".into(), 1)]
+    );
+    assert!(writes(&first.effects)[0]["params"]["cursor"] == "rest");
+    let early = Codex::step(&mut state, prompt(b"p2", "also this"));
+    assert!(early.step.items.is_empty(), "{:?}", early.step.items);
+    let rest = answer(
+        &mut state,
+        &first,
+        "thread/items/list",
+        json!({"data": [
+            past_item("one", json!({"type": "agentMessage", "id": "a1", "text": "OK", "phase": "final_answer"})),
+            past_item("two", said("u3", "Look around")),
+            past_item("two", json!({"type": "subAgentActivity", "id": "s1", "kind": "started", "agentThreadId": "child", "agentPath": "/root/look"})),
+            past_item("two", json!({"type": "commandExecution", "id": "c2", "command": "sleep 99", "cwd": "/work",
+                "status": "inProgress", "commandActions": [], "aggregatedOutput": null, "exitCode": null, "durationMs": null})),
+            // Codex makes room before it takes the prompt, which still opens.
+            past_item("three", json!({"type": "contextCompaction", "id": "k1"})),
+            past_item("three", said("u4", "Go on")),
+        ], "nextCursor": null}),
+    );
+    assert_eq!(rest.broken, None);
+    assert_eq!(
+        drawn(&rest.step),
+        [
+            ("a1".into(), 1),
+            ("u3".into(), 2),
+            ("s1".into(), 2),
+            ("c2".into(), 2),
+            ("u4".into(), 3),
+            ("k1".into(), 3),
+            ("error:three".into(), 3),
+            ("boundary:1".into(), 0),
+            ("prompt:7031".into(), 4),
+        ]
+    );
+    let all = [first, rest];
+    let turns = ended_turns(&all);
+    let records: Vec<_> = turns
+        .iter()
+        .map(|turn| (turn.started_at_ms, turn.ended_at_ms, turn.outcome))
+        .collect();
+    assert_eq!(
+        records,
+        [
+            (
+                1_000_000,
+                Some(1_010_000),
+                wire::TurnOutcome::Completed as i32
+            ),
+            (
+                2_000_000,
+                Some(2_000_000),
+                wire::TurnOutcome::Interrupted as i32
+            ),
+            (3_000_000, Some(3_005_000), wire::TurnOutcome::Failed as i32),
+        ]
+    );
+    assert_eq!(turns[0].opened_by, ["u1"]);
+    assert_eq!(turns[0].steers, ["u2"]);
+    assert_eq!(turns[0].answer, ["a1"]);
+    assert_eq!(turns[2].opened_by, ["u4"]);
+    for stepped in &all {
+        assert_eq!(stepped.step.report, None, "history is nobody's news");
+        assert!(
+            stepped.step.agents.is_empty(),
+            "its subagents ran elsewhere"
+        );
+    }
+    let command = all[1]
         .step
         .items
         .iter()
-        .map(|item| (item.key.clone(), item.text.clone()))
+        .find(|item| item.key == "c2")
+        .unwrap();
+    assert_eq!(
+        work_of(command).unwrap().state,
+        wire::ToolState::Cancelled as i32
+    );
+    let held = Codex::holds(&state);
+    assert_eq!((held.subagents, held.background_jobs), (0, 0));
+    let sent = writes(&all[1].effects);
+    assert!(
+        sent.iter().any(|sent| sent["method"] == "turn/start"),
+        "{sent:?}"
+    );
+}
+
+/// A chat setup brings in has been idle since it was last used, not since
+/// its history was drawn, and starts nothing.
+#[test]
+fn a_chat_brought_in_is_idle_since_it_was_last_used() {
+    let mut spec = outside_spec(None);
+    spec.fork.as_mut().unwrap().last_used_at_ms = Some(1_234);
+    let (mut state, asked) = copied(&spec);
+    let asked = answer(
+        &mut state,
+        &asked,
+        "thread/turns/list",
+        json!({"data": [], "nextCursor": null}),
+    );
+    let opened = answer(
+        &mut state,
+        &asked,
+        "thread/items/list",
+        json!({"data": [], "nextCursor": null}),
+    );
+    let status = *opened.step.snapshot.unwrap().status.unwrap();
+    assert_eq!(status.phase, wire::Phase::Idle as i32);
+    assert_eq!(status.phase_since_ms, 1_234);
+}
+
+/// A page Codex does not give leaves what came before it, says so, and the
+/// agent carries on.
+#[test]
+fn a_history_page_codex_refuses_is_said_and_the_agent_starts() {
+    let (mut state, asked) = copied(&outside_spec(Some("carry on")));
+    let asked = answer(
+        &mut state,
+        &asked,
+        "thread/turns/list",
+        json!({"data": [], "nextCursor": null}),
+    );
+    let first = answer(
+        &mut state,
+        &asked,
+        "thread/items/list",
+        json!({"data": [past_item("one", said("u1", "Remember harbor"))], "nextCursor": "rest"}),
+    );
+    let refused = answer(
+        &mut state,
+        &first,
+        "thread/items/list",
+        json!({"code": -32603, "message": "cannot read the thread"}),
+    );
+    assert_eq!(refused.broken, None);
+    let words: Vec<&str> = refused
+        .step
+        .items
+        .iter()
+        .map(|item| item.text.as_str())
+        .filter(|text| !text.is_empty())
         .collect();
     assert_eq!(
-        items,
-        vec![
-            (
-                "continued:0:prompt".to_owned(),
-                "Remember harbor".to_owned()
-            ),
-            ("continued:0:reply".to_owned(), "OK".to_owned()),
-            ("boundary:1".to_owned(), String::new()),
+        words,
+        [
+            "Codex could not load all of this chat's earlier messages. It still remembers them.",
+            "carry on"
         ]
     );
+    assert_eq!(ended_turns(&[refused]).len(), 1);
+}
+
+/// Codex ending while its history is read ends the turn it broke off in as
+/// the past turn it is, with no report.
+#[test]
+fn codex_ending_mid_history_leaves_no_turn_open() {
+    let (mut state, asked) = copied(&outside_spec(Some("carry on")));
+    let asked = answer(
+        &mut state,
+        &asked,
+        "thread/turns/list",
+        json!({"data": [], "nextCursor": null}),
+    );
+    answer(
+        &mut state,
+        &asked,
+        "thread/items/list",
+        json!({"data": [past_item("one", said("u1", "Remember harbor"))], "nextCursor": "rest"}),
+    );
+    let ended = Codex::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
+    assert_eq!(ended.broken, None);
+    assert_eq!(ended.step.report, None);
+    assert!(ended.step.items.iter().any(|item| item.input_id == b"p1"));
+}
+
+/// A patch too long to keep whole keeps its first lines and says so.
+#[test]
+fn a_long_patch_is_cut_at_a_line() {
+    let mut state = idle_codex();
+    let diff = format!(
+        "@@ -1,0 +1,9000 @@\n{}",
+        "+a line of generated text\n".repeat(9_000)
+    );
+    let patched = Codex::step(
+        &mut state,
+        rpc(
+            json!({"method": "item/completed", "params": {"threadId": "t1", "turnId": "turn-1", "completedAtMs": 1,
+            "item": {"type": "fileChange", "id": "f1", "status": "completed",
+                "changes": [{"path": "/work/a", "kind": {"type": "update", "move_path": null}, "diff": diff}]}}}),
+        ),
+    );
+    let item = patched
+        .step
+        .items
+        .iter()
+        .find(|item| item.key == "f1")
+        .unwrap();
+    let Some(wire::work::Of::FileChange(change)) = work_of(item).unwrap().of else {
+        panic!("not a file change");
+    };
+    let [change] = change.changes.as_slice() else {
+        panic!("one file");
+    };
+    assert!(change.truncated);
+    assert!(change.patch.len() <= 64 * 1024 && change.patch.ends_with("text\n"));
 }

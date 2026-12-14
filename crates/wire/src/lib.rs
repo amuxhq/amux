@@ -920,6 +920,7 @@ mod tests {
         "AgentAsk",
         "AgentAnswer",
         "ProviderOffer",
+        "OutsideChats",
         "Step",
         "LinkMessage",
         // Named, not encoded: an ErrorInfo's reason is a value's name.

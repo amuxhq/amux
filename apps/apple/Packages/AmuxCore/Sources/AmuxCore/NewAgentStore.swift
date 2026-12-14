@@ -40,7 +40,7 @@ public final class NewAgentStore {
         public fileprivate(set) var repositories: [Directory] = []
         /// Where agents on the host worked lately, newest first.
         public fileprivate(set) var recent: [Directory] = []
-        /// Where Claude Code and Codex ran on the host lately, outside amux.
+        /// Where the person's chats outside amux ran on the host lately.
         public fileprivate(set) var history: [Directory] = []
         fileprivate var capped = false
 

@@ -193,8 +193,8 @@ impl client::AgentAddress for NetAgent {
 /// Where a host's declared repositories are made, in its directory; each
 /// is one of the host's repositories.
 const REPOSITORIES: &str = "repositories";
-/// The home below a host's directory: where its repository suggestions read
-/// Claude Code's and Codex's session logs.
+/// The home below a host's directory, which its repository suggestions
+/// leave out.
 pub const HOME: &str = "home";
 /// The installation below a host's directory: its `data_dir`.
 const DATA: &str = "data";

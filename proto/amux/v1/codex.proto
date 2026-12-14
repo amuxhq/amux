@@ -99,6 +99,8 @@ message FileChange {
   // An update that finished: the line its first change landed on. Whether
   // the change made the file is its kind.
   optional uint32 line = 5;
+  // The patch was too long to keep whole and holds only its start.
+  bool truncated = 6;
 }
 
 enum FileChangeKind {

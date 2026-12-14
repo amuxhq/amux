@@ -279,9 +279,14 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         kind: at.kind as i32,
         folder: at.folder.to_owned(),
         name: at.name.to_owned(),
-        // The daemon sets these from what the create said and the row.
+        // The daemon sets these from what the create said and the row; a
+        // chat from outside amux brings its title.
         name_given: false,
-        title: None,
+        title: at
+            .fork
+            .as_ref()
+            .map(|fork| fork.title.clone())
+            .filter(|title| !title.is_empty()),
         parent: at.parent,
         provider: at.resolved.provider.clone(),
         provider_args: program.args,

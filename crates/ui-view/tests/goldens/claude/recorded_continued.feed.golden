@@ -1,0 +1,8 @@
+== feed, folded
+     2 4e4fe690-714c-4ba0-b285-cb6a06887544 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
+     2 turn-line:1 ── Worked for 800ms
+     3 msg_011ChzfbAHkZUDMrpWCjYe7C:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
+== feed, every turn open
+     2 4e4fe690-714c-4ba0-b285-cb6a06887544 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
+     2 turn-line:1 ── Worked for 800ms
+     3 msg_011ChzfbAHkZUDMrpWCjYe7C:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }

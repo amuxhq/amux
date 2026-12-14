@@ -278,6 +278,10 @@ pub struct OpenTurn {
     /// How long the provider measured it to work, when it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     measured_ms: Option<u64>,
+    /// A turn of the chat this agent continues, drawn as its history
+    /// ([`Shared::past_turn_begins`]): the agent did none of its work.
+    #[serde(default)]
+    past: bool,
 }
 
 impl OpenTurn {
@@ -293,6 +297,7 @@ impl OpenTurn {
             first: None,
             keys: BTreeSet::new(),
             measured_ms: None,
+            past: false,
         }
     }
 
@@ -714,6 +719,24 @@ pub fn output_cut(text: &str) -> usize {
     }
 }
 
+/// Where to cut a text longer than twice [`OUTPUT_CAP`] so its first cap's
+/// worth stays: just after the last line break in it, else at the last
+/// character boundary. The text's length when it is short enough to keep
+/// whole.
+pub(crate) fn head_cut(text: &str) -> usize {
+    if text.len() <= 2 * OUTPUT_CAP {
+        return text.len();
+    }
+    let end = (0..=OUTPUT_CAP)
+        .rev()
+        .find(|at| text.is_char_boundary(*at))
+        .unwrap_or(0);
+    match text[..end].rfind('\n') {
+        Some(at) if at > 0 => at + 1,
+        _ => end,
+    }
+}
+
 /// One agent's items and appends in the step in hand, with the items it
 /// holds open: the agent's own, or one of its provider subagents'. Both
 /// follow the same rules, so both are written here.
@@ -984,6 +1007,10 @@ pub struct Shared<A: OpenAsk> {
     /// carry on a turn its machine's restart cut short, which nobody sent.
     #[serde(default, with = "serde_pb::opt_bytes")]
     continued: Option<Vec<u8>>,
+    /// When the chat setup brought in was last used, until the agent first
+    /// reads idle: it has been since then.
+    #[serde(default)]
+    last_used_ms: Option<i64>,
     /// What the checks after every step watch.
     watch: Watch,
 }
@@ -1117,6 +1144,7 @@ impl<A: OpenAsk> Shared<A> {
             capabilities: wire::AgentCapabilities::fixed(kind),
             reported: Reported::default(),
             continued: None,
+            last_used_ms: spec.fork.as_ref().and_then(|fork| fork.last_used_at_ms),
             watch: Watch::default(),
         };
         shared.bootstrap(spec);
@@ -1393,7 +1421,18 @@ impl<A: OpenAsk> Shared<A> {
         // and every other change within a phase keep the earlier stamp.
         let phase_since_ms = match last {
             Some(last) if last.phase == phase => last.phase_since_ms,
-            _ => self.now_ms,
+            // A chat setup brings in has been idle since it was last used,
+            // and is listed so from the start. Anything done in it ends
+            // that.
+            _ => match self.last_used_ms {
+                Some(at_ms) if phase == Phase::Starting as i32 => at_ms,
+                _ => {
+                    let last_used_ms = self.last_used_ms.take();
+                    last_used_ms
+                        .filter(|_| phase == Phase::Idle as i32)
+                        .unwrap_or(self.now_ms)
+                }
+            },
         };
         let status = wire::AgentStatus {
             phase,
@@ -2322,10 +2361,37 @@ impl<A: OpenAsk> Shared<A> {
     ) -> Option<wire::Turn> {
         let measured = self.turn.current().and_then(|turn| turn.measured_ms);
         let (turn, record) = self.turn.end(self.now_ms, outcome, detail, exit)?;
-        let ran = self.now_ms.saturating_sub(record.started_at_ms).max(0) as u64;
-        self.usage.worked(measured.unwrap_or(ran));
-        opener_first(&mut self.watch, &turn);
+        if !turn.past {
+            let ran = self.now_ms.saturating_sub(record.started_at_ms).max(0) as u64;
+            self.usage.worked(measured.unwrap_or(ran));
+            opener_first(&mut self.watch, &turn);
+        }
         Some(record)
+    }
+
+    /// A turn the chat had before this agent continued it begins, as its
+    /// history is drawn while the provider starts. What is written until
+    /// [`Self::past_turn_ends`] is filed under its record, as a turn's own
+    /// items are, and that is all it does: the agent is not working, and
+    /// its end is no report, no usage and nobody's news.
+    pub fn past_turn_begins(&mut self, started_at_ms: i64) {
+        self.turn.begin(started_at_ms);
+        if let Some(turn) = &mut self.turn.current {
+            turn.past = true;
+        }
+    }
+
+    /// The turn [`Self::past_turn_begins`] began ended, when and as the
+    /// provider says.
+    pub fn past_turn_ends(
+        &mut self,
+        ended_at_ms: i64,
+        outcome: wire::TurnOutcome,
+        detail: Option<String>,
+    ) {
+        if self.turn.current().is_some_and(|turn| turn.past) {
+            self.turn.end(ended_at_ms, outcome, detail, None);
+        }
     }
 
     /// The daemon asked the agent to stop: the turn the kind now cancels
@@ -2465,6 +2531,15 @@ impl<A: OpenAsk> Shared<A> {
         }
     }
 
+    /// The chat this agent continues from outside amux came with no title:
+    /// it goes by the first words of `from`, as it would in the list of
+    /// chats to continue.
+    pub fn past_chat_titled(&mut self, from: &[Option<&str>]) {
+        if self.wants_title() {
+            self.title = shown_title(&chat_title(from));
+        }
+    }
+
     /// A title a person gave through the provider's own command for it.
     pub fn person_titled(&mut self, title: &str) {
         let title = shown_title(title);
@@ -2535,6 +2610,25 @@ pub fn titled_by(prompt: &str) -> Option<&str> {
         None => prompt,
     };
     (!about.is_empty()).then_some(about)
+}
+
+/// The longest title made of a chat's own words, in characters.
+const TITLE_CHARS: usize = 80;
+
+/// What a chat made outside amux is called: the first line of the first of
+/// `from` that has one, or nothing.
+pub fn chat_title(from: &[Option<&str>]) -> String {
+    let line = from
+        .iter()
+        .flatten()
+        .flat_map(|text| text.lines())
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    match line.char_indices().nth(TITLE_CHARS) {
+        Some((cut, _)) => format!("{}…", line[..cut].trim_end()),
+        None => line.to_owned(),
+    }
 }
 
 fn shown_title(title: &str) -> Option<String> {

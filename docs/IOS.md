@@ -431,7 +431,7 @@ opens each one.
 
 New Agent lists the host's repositories (the folders its person pinned)
 first, then the folders its agents worked in lately that are not among them,
-then where Claude Code and Codex ran there, all read from the host's entry in
+then where the person's chats outside amux ran, all read from the host's entry in
 the inventory, and prefills where an agent worked last. Typing searches them
 all. A pin beside each folder keeps it among the host's repositories or lets it
 go; the host's entry then says so.

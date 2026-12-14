@@ -17,6 +17,7 @@ and `resumed` (`resume`).
 |---|---|
 | `text_turn` | one prompt answered |
 | `multi_turn` | two prompts, the second answered from the first |
+| `continued` | a chat made outside amux, continued: two processes each copy it up to the message it held when the first started (`--resume-session-at`), the original goes on between them, and the second answers from what was copied |
 | `compacted` | two turns, then `/compact` |
 | `cleared` | a turn, then the conversation cleared from amux |
 | `controls` | the permission set to accept edits and the model changed from amux, then a turn that creates a file |

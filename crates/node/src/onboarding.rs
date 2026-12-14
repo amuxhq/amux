@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
@@ -601,16 +602,13 @@ impl Registry {
                     tokio::spawn(runtime.clone().bring_in_recent_chats());
                 }
                 let pinned = u32::try_from(runtime.launch().repositories.len()).unwrap_or(u32::MAX);
-                // What the step offered to keep: the folders Claude Code
-                // and Codex ran in lately, read from their history. The
-                // host's entry no longer lists as history those the
-                // step just pinned, so it cannot say how many there were.
+                // What the step offered to keep. The host's entry no longer
+                // lists as history those the step just pinned, so it cannot
+                // say how many there were.
                 let home = runtime.home().map(Path::to_owned);
                 let runtime = runtime.clone();
                 tokio::task::spawn_blocking(move || {
-                    let suggested = home.map_or(0, |home| {
-                        crate::suggestions::suggest(&home, std::time::SystemTime::now()).len()
-                    });
+                    let suggested = runtime.outside.repositories(home.as_deref()).len();
                     runtime
                         .analytics()
                         .record(analytics::Event::RepositoriesChosen {
@@ -627,17 +625,16 @@ impl Registry {
             Some(Answer::Shown(raw)) => {
                 let shown = step(raw)?;
                 record(shown, analytics::StepOutcome::Shown);
-                // Counted from the first screen on, so Repositories has them
-                // when it opens.
+                // Listed from the first screen on, so Repositories has the
+                // chats to bring in and the places they ran in when it
+                // opens, and again there, since the person may have signed in
+                // to an agent on the way. The entry tells the client when
+                // either moves.
                 if !onboarding.brought_in(profile) {
-                    runtime.look_for_recent_chats();
-                }
-                // The step offers where Claude Code and Codex ran lately,
-                // which the host otherwise reads again only every few
-                // minutes: read it now, so a session from moments ago is
-                // offered too. The entry tells the client when it moves.
-                if shown == Id::Repositories {
-                    runtime.refresh_folders();
+                    runtime.look_for_outside_chats(match shown {
+                        Id::Repositories => Duration::ZERO,
+                        _ => crate::outside::FRESH,
+                    });
                 }
             }
             Some(Answer::SignInOfferShown(raw)) => {

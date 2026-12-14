@@ -986,7 +986,7 @@ final class AppModel {
     }
 
     /// The folders this Mac's entry offers: its pinned repositories, and
-    /// those Claude Code and Codex ran in lately. Nil before a profile and
+    /// those the person's chats outside amux ran in lately. Nil before a profile and
     /// this Mac's entry are on hand.
     func folders() async -> Directories? {
         guard let profile, let local = stores?.hosts.local?.hostId else { return nil }

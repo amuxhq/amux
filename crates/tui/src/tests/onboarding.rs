@@ -906,7 +906,7 @@ fn a_pinned_folder_is_not_asked_about_again() {
 
 /// Folders the desk finds after the step opened join it, ticked, and a
 /// folder already listed keeps the person's tick: a first run's daemon
-/// reads where Claude Code and Codex ran only once it has started.
+/// lists the chats outside amux only once it has started.
 #[test]
 fn folders_found_after_the_step_opened_join_it() {
     let mut scene =

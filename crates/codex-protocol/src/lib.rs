@@ -22,7 +22,6 @@ mod probe;
 
 pub mod client;
 pub mod items;
-pub mod rollout;
 pub mod server;
 pub mod thread;
 

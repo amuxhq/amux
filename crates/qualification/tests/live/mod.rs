@@ -88,6 +88,7 @@ pub enum Scenario {
     Permission,
     Mode,
     MultiTurn,
+    Continued,
     Compacted,
     Cleared,
     Controls,
@@ -147,7 +148,7 @@ pub enum Scenario {
 }
 
 /// Every scenario, in the order a run takes them.
-pub const SCENARIOS: [Scenario; 69] = [
+pub const SCENARIOS: [Scenario; 70] = [
     Scenario::Initialize,
     Scenario::Respond,
     Scenario::Decide,
@@ -161,6 +162,7 @@ pub const SCENARIOS: [Scenario; 69] = [
     Scenario::Permission,
     Scenario::Mode,
     Scenario::MultiTurn,
+    Scenario::Continued,
     Scenario::Compacted,
     Scenario::Cleared,
     Scenario::Controls,
@@ -235,6 +237,7 @@ impl Scenario {
             Scenario::Permission => "permission",
             Scenario::Mode => "mode",
             Scenario::MultiTurn => "multi_turn",
+            Scenario::Continued => "continued",
             Scenario::Compacted => "compacted",
             Scenario::Cleared => "cleared",
             Scenario::Controls => "controls",
@@ -327,6 +330,7 @@ impl Scenario {
             | Scenario::PermissionScoped
             | Scenario::PermissionDenied
             | Scenario::ElicitationAccepted
+            | Scenario::Continued
             | Scenario::ElicitationDeclined
             | Scenario::ElicitationCancelled
             | Scenario::ElicitationLinkAccepted
@@ -1232,6 +1236,7 @@ impl Install {
             Scenario::Permission => self.permission().await,
             Scenario::Mode => self.mode().await,
             Scenario::MultiTurn => self.multi_turn().await,
+            Scenario::Continued => self.continued().await,
             Scenario::Compacted => self.compacted().await,
             Scenario::Cleared => self.cleared().await,
             Scenario::Controls => self.controls().await,

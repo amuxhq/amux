@@ -57,6 +57,7 @@ goldens! {
     recorded_elicitation_accepted => "recorded_elicitation_accepted",
     recorded_interrupted => "recorded_interrupted",
     recorded_multi_turn => "recorded_multi_turn",
+    recorded_continued => "recorded_continued",
     recorded_permission_callback => "recorded_permission_callback",
     recorded_plan_reviewed => "recorded_plan_reviewed",
     recorded_question_asked => "recorded_question_asked",
@@ -4179,6 +4180,7 @@ fn continuing() -> wire::AgentSpec {
             session: "outside".into(),
             folder: "/work".into(),
             outside: true,
+            ..Default::default()
         }),
         bootstrap: Some(wire::Bootstrap {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
@@ -4213,7 +4215,9 @@ fn a_continued_chats_prompt_shows_when_claude_never_starts() {
 }
 
 /// A chat continued from outside amux opens with each earlier turn as its
-/// prompt and answer, told by the agent process before Claude speaks; the person's new prompt waits below them.
+/// prompt and answer under a turn of its own, told by the agent process
+/// before Claude speaks; the person's new prompt waits below them. Nothing
+/// is reported of them.
 #[test]
 fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
     let spec = continuing();
@@ -4223,29 +4227,52 @@ fn a_continued_chat_opens_with_its_earlier_turns_above_the_new_prompt() {
         "the new prompt waits for the earlier turns"
     );
     let launch = interpret::Launch {
-        earlier_turns: vec![interpret::PastTurn {
-            prompt: "Remember lantern".into(),
-            reply: "OK".into(),
-            at_ms: Some(5),
-        }],
+        earlier_turns: vec![
+            interpret::PastTurn {
+                prompt: "Remember lantern".into(),
+                reply: "OK".into(),
+                started_at_ms: 5,
+                ended_at_ms: 9,
+            },
+            interpret::PastTurn {
+                prompt: "Go on".into(),
+                reply: String::new(),
+                started_at_ms: 20,
+                ended_at_ms: 20,
+            },
+        ],
         ..Default::default()
     };
     let stepped = Claude::step(&mut state, Event::Fact(launch.fact()));
-    let keys: Vec<&str> = stepped
+    assert_eq!(stepped.broken, None);
+    assert_eq!(stepped.step.report, None, "history is nobody's news");
+    let shown: Vec<(&str, i64, u64)> = stepped
         .step
         .items
         .iter()
-        .map(|item| item.key.as_str())
+        .take(3)
+        .map(|item| (item.text.as_str(), item.at_ms, item.turn))
         .collect();
-    assert_eq!(&keys[..2], ["continued:0:prompt", "continued:0:reply"]);
-    assert_eq!(stepped.step.items[0].text, "Remember lantern");
-    assert_eq!(stepped.step.items[0].at_ms, 5);
-    assert_eq!(stepped.step.items[1].text, "OK");
+    assert_eq!(
+        shown,
+        [("Remember lantern", 5, 1), ("OK", 9, 1), ("Go on", 20, 2)]
+    );
+    let ended: Vec<(i64, Option<i64>, usize)> = stepped
+        .step
+        .turns
+        .iter()
+        .filter(|turn| turn.ended_at_ms.is_some())
+        .map(|turn| (turn.started_at_ms, turn.ended_at_ms, turn.answer.len()))
+        .collect();
+    assert_eq!(ended, [(5, Some(9), 1), (20, Some(20), 0)]);
+    let status = stepped.step.snapshot.as_ref().unwrap().status.as_ref();
+    assert_eq!(status.unwrap().title.as_deref(), Some("Remember lantern"));
+    assert_eq!(status.unwrap().last_said.as_deref(), Some("OK"));
     let prompt = stepped
         .step
         .items
         .iter()
         .position(|item| item.input_id == b"p1")
         .expect("the new prompt is drawn once the earlier turns are");
-    assert!(prompt > 1);
+    assert!(prompt > 2);
 }

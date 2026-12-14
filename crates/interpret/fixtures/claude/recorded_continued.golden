@@ -1,0 +1,39 @@
+## 0 initial
+snapshot capabilities stops_job resumable sends_now images passes_unknown_commands forks
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] servers=[]
+## 2 recorded 1: fact Stream type=control_response
+effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
+effect catalogue 6bfa5ec4 models=[*opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=49 permissions=[default,acceptEdits,auto] modes=[default,plan{plans holds after=acceptEdits else=default}]
+snapshot catalogue 6bfa5ec4
+snapshot IDLE queue=[] working_on=- at=1797207854580 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+usage at=1797207854580 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>"
+## 4 recorded 3: fact Stream type=control_response
+snapshot settings model=claude-haiku-5-5 effort=medium permission=? mode=?
+snapshot IDLE queue=[] working_on=- at=1797207854600 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+## 5 recorded 4: fact Stream type=control_response
+effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"
+## 7 recorded 6: input 0x4e4fe690714c4ba0b285cb6a06887544
+effect reply 0x4e4fe690714c4ba0b285cb6a06887544 accepted
+effect user 4e4fe690-714c-4ba0-b285-cb6a06887544 "What word did I ask you to remember? Reply with just that word."
+item boundary:1 boundary final at=1797207854600 text="" BOUNDARY_KIND_STARTED
+item 4e4fe690-714c-4ba0-b285-cb6a06887544 prompt final input=0x4e4fe690714c4ba0b285cb6a06887544 at=1797207854600 text="What word did I ask you to remember? Reply with just that word." turn=1
+snapshot WORKING queue=[] working_on=- at=1797207854600 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[]
+turn 1 open at=1797207854600 opened_by=[4e4fe690-714c-4ba0-b285-cb6a06887544]
+## 10 recorded 9: fact Stream type=system subtype=init uuid=17830e3c-c5a2-4382-8d7d-814434f6324e
+item boundary:1 boundary final at=1797207854600 text="" BOUNDARY_KIND_STARTED
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
+snapshot WORKING queue=[] working_on=- at=1797207854600 conversation=0de98849-357f-4d91-bce5-134c0baf8a93 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 15 recorded 14: fact Stream type=stream_event uuid=af9ebc35-26c1-4464-ac3d-ce7ded508b94
+snapshot WORKING queue=[] working_on=- at=1797207855133 conversation=0de98849-357f-4d91-bce5-134c0baf8a93 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=23619/? tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+## 17 recorded 16: fact Stream type=stream_event uuid=d77560ce-044c-4c04-b1e4-3c0308915c89
+item msg_011ChzfbAHkZUDMrpWCjYe7C:0 message open at=1797207855134 text="" turn=1
+## 19 recorded 18: fact Stream type=stream_event uuid=070816ae-263c-496d-8261-9a317c711481
+append msg_011ChzfbAHkZUDMrpWCjYe7C:0 "ALBATROSS"
+## 21 recorded 20: fact Stream type=assistant uuid=3cb22c99-cb16-4809-a8a6-e16baa78f749
+item msg_011ChzfbAHkZUDMrpWCjYe7C:0 message final at=1797207855134 text="ALBATROSS" turn=1
+## 31 recorded 30: fact Stream type=result subtype=success uuid=1b92f18d-26c0-40eb-986a-981ae2d2021f
+snapshot said "ALBATROSS"
+snapshot IDLE queue=[] working_on=- at=1797207855225 conversation=0de98849-357f-4d91-bce5-134c0baf8a93 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=23619/1000000 tasks=? active=[] servers=[amux:TOOL_SERVER_STATUS_READY]
+usage at=1797207855225 account="<REDACTED_IDENTIFIER>" plan="Ultra" org="<REDACTED_IDENTIFIER>" spent claude-haiku-5-5 in=2 read=0 write=23617 out=9 thought=0 cost=4728u$ worked=800ms
+turn 1 ended completed at=1797207855225 started=1797207854600 opened_by=[4e4fe690-714c-4ba0-b285-cb6a06887544] steers=[] answer=[msg_011ChzfbAHkZUDMrpWCjYe7C:0] measured=800
+report 1

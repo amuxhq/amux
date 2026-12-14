@@ -521,7 +521,7 @@ pub fn repositories_offered(folders: Vec<wire::Folder>) -> SetupScene {
     opened(SetupStep::Repositories, later_steps(), fleet)
 }
 
-/// The folders Claude Code and Codex ran in lately, all ticked.
+/// The folders the person's chats outside amux ran in lately, all ticked.
 pub fn repositories() -> SetupScene {
     let mut scene = opened(SetupStep::Repositories, later_steps(), fleet(true));
     scene.onboarding.suggestions(vec![

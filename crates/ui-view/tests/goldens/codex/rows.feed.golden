@@ -4,7 +4,7 @@
      9 msg-1 Prose { text: [Text("The lexer is split.")], streaming: false, working_note: false }
     10 ended:cmd-1 Task { description: "cargo watch", state: Succeeded, result: "[watching]\n[done]", exit_code: Some(0) }
     11 prompt:7032 Prompt { text: [Text("Run the tests.")], steered: false }
-    11 turn-line:2 ── Failed after 0ms › [stream closed]
+    11 turn-line:2 ── Failed › [stream closed]
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Refactor the parser.")], steered: false }
      2 turn-line:1 ── Worked for 4s ⌄
@@ -17,7 +17,7 @@
      9 msg-1 Prose { text: [Text("The lexer is split.")], streaming: false, working_note: false }
     10 ended:cmd-1 Task { description: "cargo watch", state: Succeeded, result: "[watching]\n[done]", exit_code: Some(0) }
     11 prompt:7032 Prompt { text: [Text("Run the tests.")], steered: false }
-    11 turn-line:2 ── Failed after 0ms ⌄ [stream closed]
+    11 turn-line:2 ── Failed ⌄ [stream closed]
     12 error:turn-2 Error { error_kind: "other", message: "stream closed", attempts: 0, gave_up: true } attention
 == feed of sub-f81c969d, folded
 == feed of sub-f81c969d, every turn open

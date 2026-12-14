@@ -1118,7 +1118,7 @@ pub struct Directory {
 pub struct Directories {
     pub recent: Vec<Directory>,
     pub repositories: Vec<Directory>,
-    /// Where Claude Code and Codex ran lately on the host, outside amux.
+    /// Where the person's chats outside amux ran lately on the host.
     #[serde(default)]
     #[uniffi(default = [])]
     pub history: Vec<Directory>,
@@ -1441,7 +1441,7 @@ pub struct OnboardingState {
     pub order: ui_view::SetupOrder,
 }
 
-/// A repository's recent Claude Code and Codex chats started outside amux.
+/// A repository's recent chats started outside amux.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct RecentChats {
     pub folder: String,

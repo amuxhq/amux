@@ -2165,8 +2165,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         .cloud_url
         .clone()
         .ok_or("the topology declares no relay")?;
-    // Claude Code ran lately in a repository the desk has not pinned:
-    // setting up offers it. (The desk's own repository is pinned already,
+    // A chat with Claude Code ran lately in a repository the desk has not
+    // pinned: setting up offers both. (The desk's own repository is pinned already,
     // and a pinned folder is not asked about again.)
     let desk = journey.host_dir("desk");
     let repository = desk.join("home/code/app");
@@ -2174,11 +2174,33 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     let repository = repository
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    let log = desk.join("home/.claude/projects/app");
-    std::fs::create_dir_all(&log).map_err(|error| error.to_string())?;
+    const SESSION: &str = "0f4b1c52-6d9e-4a37-9c1b-2f6f0a7d1e33";
+    let log = provider_fakes::playback::transcript_path(&desk.join("claude"), &repository, SESSION);
+    std::fs::create_dir_all(log.parent().expect("a project's folder"))
+        .map_err(|error| error.to_string())?;
+    let said = |of: &str, uuid: &str, content: Value| {
+        json!({
+            "type": of,
+            "uuid": uuid,
+            "cwd": repository,
+            "entrypoint": "cli",
+            "isSidechain": false,
+            "sessionId": SESSION,
+            "timestamp": "2026-12-01T10:00:00.000Z",
+            "message": {"id": uuid, "role": of, "content": content},
+        })
+    };
     std::fs::write(
-        log.join("session.jsonl"),
-        format!("{}\n", json!({ "cwd": repository })),
+        &log,
+        format!(
+            "{}\n{}\n",
+            said("user", "u1", json!("Name the harbor")),
+            said(
+                "assistant",
+                "a1",
+                json!([{"type": "text", "text": "Rosehaven"}])
+            ),
+        ),
     )
     .map_err(|error| error.to_string())?;
     // The browser a person would see: every link the client opens, kept.
@@ -2202,8 +2224,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     // Setting up opens before home, on Welcome: this machine's name, what
     // can run here, and the reports choice, ticked here.
     let pane = journey.launch_with("terminal", "desk", &args, &env)?;
-    // The net's stand-in agents never say whether they are signed in, so
-    // Welcome keeps checking them, and asks nothing of the person yet.
+    // Welcome checks its agents as it opens, and asks nothing of the person
+    // once both say they are signed in.
     let welcome = journey.wait_terms(
         &pane,
         &[
@@ -2211,11 +2233,13 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
             "desk   as your phone will see it",
             "Send a report automatically when something goes wrong",
             "enter continue",
+            "Claude    2.1.283   ✓ signed in",
+            "Codex     0.157.0   ✓ signed in",
         ],
     )?;
     if welcome.contains("Install and sign in") {
         return Err(format!(
-            "Welcome asked for an agent before checking:\n{welcome}"
+            "Welcome asked for an agent already signed in:\n{welcome}"
         ));
     }
     if at_home(&welcome) {
@@ -2348,21 +2372,21 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.wait(&again, at_code, "pairing again, the phone still to connect")?;
     journey.keys(&again, &["Escape"])?;
 
-    // The repository Claude Code ran in, offered ticked once the desk has
-    // read where Claude Code ran, and kept, with a folder of the person's
-    // own.
+    // The chat and the repository it ran in, offered ticked once the desk
+    // has listed the chats, and kept, with a folder of the person's own.
     journey.wait(
         &again,
         |frame| {
             [
-                "Claude and Codex ran here lately",
+                "Your agents ran here lately",
                 "+   Add a repository…",
-                "[x] ",
+                "[x] app",
+                "[x] Bring in 1 recent chat",
             ]
             .iter()
             .all(|term| frame.contains(term))
         },
-        "the repository Claude Code ran in, offered ticked",
+        "the repository the chat ran in and the chat, both offered ticked",
     )?;
     if on_a_mac {
         journey.frame(&again, "repositories")?;
@@ -2395,6 +2419,8 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
                 && frame.contains("Started from laptop")
                 && super::terminal::selected_row(frame, "first-agent")
                 && frame.contains("Finish setting up (1)")
+                // The chat brought in, asleep below what it last said.
+                && frame.contains("Rosehaven")
                 // An agent counts as working until it has started.
                 && !frame.contains("1 working")
         },

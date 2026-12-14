@@ -48,7 +48,7 @@
     <string name="new_agent_browse_section_found">Found</string>
     <string name="new_agent_browse_section_repositories">Repositories</string>
     <string name="new_agent_browse_section_recent">Recent</string>
-    <string name="new_agent_browse_section_history">From Claude Code and Codex</string>
+    <string name="new_agent_browse_section_history">Used outside amux</string>
     <string name="new_agent_browse_section_typed">Or a path</string>
     <string name="new_agent_browse_no_matches">No matching folders on this device.</string>
     <string name="new_agent_browse_empty">Nothing has started on this device yet. Type a path below.</string>

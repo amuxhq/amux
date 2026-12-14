@@ -112,12 +112,13 @@ message CreateAgentRequest {
   bool fork = 11;
   // Start the agent on a copy of a chat a person had outside amux, in the
   // same provider: amux never writes the chat named here. A person's only;
-  // refused with INVALID_ARGUMENT for a provider that cannot fork.
+  // refused with INVALID_ARGUMENT for a provider that cannot both fork a
+  // chat and show it.
   oneof continue_from {
     // The provider's own id for the chat.
     string session = 12;
-    // The newest Claude Code or Codex chat in `folder` itself, which the
-    // host finds; refused when there is none.
+    // The provider's newest chat in `folder` itself, which the host finds;
+    // refused when there is none.
     Empty newest_session = 13;
   }
   // From an agent: make an agent of the person's own, with no parent, rather

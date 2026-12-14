@@ -1,0 +1,24 @@
+{
+  "spec": "continued",
+  "recorded": {
+    "provider": "claude",
+    "version": "2.1.346",
+    "model": "claude-haiku-5-5",
+    "at": "2026-12-14T00:24:28.743714Z"
+  },
+  "content": {
+    "io.jsonl": "sha256:54440db8d9cb731e194f5bbfe9c95156626fb9ffb75e503d2052ccf03ede6fe0",
+    "spawn.jsonl": "sha256:ca6cc4820f460d8d81b54192a350c0be27466153a3148168b02da60392084df9"
+  },
+  "redaction": {
+    "secrets": 2,
+    "machine_paths": 14,
+    "personal_identifiers": 6
+  },
+  "session_ids": [
+    "0de98849-357f-4d91-bce5-134c0baf8a93"
+  ],
+  "provider_extra": {
+    "driven_by": "amux's interpreter, in the live qualification lane"
+  }
+}

@@ -2087,7 +2087,6 @@ mod tests {
         ClientRequest::CreateAgent(Box::new(crate::Create {
             parent_incarnation: 1,
             started_by: None,
-            waiting: None,
             agent: FAR_CHILD,
             folder: "/src".into(),
             given: Some("child".into()),

@@ -58,7 +58,7 @@ pub const AGENTS: &[Agent] = &[
         name: "agy",
         provider: "antigravity",
         command: &["agy", "acp"],
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         thought_level: Some("low"),
         // Its default mode asks before edits and commands.
         asking: None,

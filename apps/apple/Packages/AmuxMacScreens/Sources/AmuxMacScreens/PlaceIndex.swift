@@ -18,7 +18,7 @@ public struct DevicePlaces: Equatable, Sendable {
     public var repositories: [Directory]
     /// Where agents on it worked lately.
     public var recent: [Directory]
-    /// Where Claude Code and Codex ran on it lately, outside amux.
+    /// Where the person's chats outside amux ran on it lately.
     public var history: [Directory]
 
     public init(
@@ -82,7 +82,7 @@ struct PlaceIndex {
         guard let device = devices.first(where: { $0.host.hostId == host }) else { return [] }
         return [
             ("Repositories", device.repositories), ("Recent", device.recent),
-            ("From Claude Code and Codex", device.history),
+            ("Used outside amux", device.history),
         ]
         .filter { !$0.1.isEmpty }
         .map { title, folders in Section(id: title, title: title, rows: folders.map { row($0, on: device) }) }

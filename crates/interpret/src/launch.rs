@@ -30,10 +30,21 @@ pub struct Launch {
     /// None without an install path to run it from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_server: Option<(String, Vec<String>)>,
-    /// The turns of the chat from outside amux that this first incarnation
-    /// continues as a copy, oldest first: what its chat opens with.
+    /// The turns of the chat from outside amux this first incarnation
+    /// continues as a copy, oldest first, for Claude, which shows a program
+    /// none of a conversation it reopens: what its chat opens with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub earlier_turns: Vec<crate::PastTurn>,
+    pub earlier_turns: Vec<PastTurn>,
+}
+
+/// A turn of a chat a person had in Claude Code: what they wrote and the
+/// answer that ended it. Its steps, thinking and tool calls are not shown.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastTurn {
+    pub prompt: String,
+    pub reply: String,
+    pub started_at_ms: i64,
+    pub ended_at_ms: i64,
 }
 
 #[derive(Serialize, Deserialize)]

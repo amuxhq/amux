@@ -224,7 +224,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   the devices down the left and folders beside them, at one fixed size. It
   opens on the folders agents started in lately on every device in reach,
   newest first; a device shows its own, as its repositories, its recent
-  folders, then where Claude Code and Codex ran, with Add Repository… on
+  folders, then where the person's chats outside amux ran, with Add Repository… on
   this Mac. A search finds folders on every device, grouped by device, and
   a path no device lists can be used as typed on each device that could
   hold it. The folders of a device out of reach are shown but cannot be
@@ -571,7 +571,7 @@ home's business, not a step.
 | Pair through your account | Signing in first, when needed, then what the phone does: sign in to the same account and tap Pair on the Mac under Devices, which shows its number here. When the Mac shares a Tailscale network with the phone, a QR code that dials it directly too. Signing in first makes this the order: Welcome, sign in, then the phone. |
 | Keep <Mac> ready | "Paired with <phone>" once a phone paired, then start at login and keep awake, both ticked, applied on Continue. |
 | Reach it from anywhere | Says the step is optional, that a phone on this network connects without an account, and that anywhere else goes through the relay, with Pro. Sign In… runs `WebSignIn`; the browser's approval page only confirms the sign-in. "Sign in <phone> too" is ticked when the phone just paired is signed out, and after the sign-in the Mac offers it the account. When a paired machine offers its account instead, the screen shows that account, with Continue to use it and Use Another Account for the browser sign-in. On a Mac already signed in, the step shows only after pairing a phone that is signed out, as "Sign in <phone> too". |
-| Where should agents work? | The repositories Claude Code and Codex ran in lately, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in 7 recent chats", ticked: those from the last two weeks in the repositories ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy when written to. |
+| Where should agents work? | The repositories the person's agents ran in lately, outside amux, each with a checkbox, and a drop zone for folders, with Choose… for the open panel. Under them, when chats started outside amux were found, "Bring in 7 recent chats", ticked: those from the last 30 days in the repositories ticked, the ten newest at most, counted again as repositories are ticked and unticked. They come in as sleeping agents, each on a copy of its chat and woken by a message. |
 
 Steps left skipped show as "Finish Setting Up (n)" above the agent list,
 which walks them again or, dismissed, stops offering them. What is left to

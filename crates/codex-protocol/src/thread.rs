@@ -24,6 +24,21 @@ pub struct Thread {
     /// The version of Codex that made the thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_version: Option<String>,
+    /// The folder it runs in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Its title, a person's or Codex's own; null while it has none.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The start of its first prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    /// The program that made it, by the name its client gave.
+    #[serde(default)]
+    pub originator: Option<String>,
+    /// When it last changed, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
     #[serde(default)]
     pub turns: Vec<Turn>,
     #[serde(flatten)]
@@ -40,6 +55,12 @@ pub struct Turn {
     pub status: TurnStatus,
     #[serde(default)]
     pub error: Option<TurnError>,
+    /// When it began and ended, in Unix seconds; an interrupted turn has no
+    /// end.
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    #[serde(default)]
+    pub completed_at: Option<i64>,
     #[serde(default)]
     pub duration_ms: Option<i64>,
     #[serde(flatten)]

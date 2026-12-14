@@ -16,7 +16,7 @@ use node::handle::Host as _;
 use node::reports::Reports as _;
 use node::{
     Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
-    relay, usage,
+    relay, reviews, usage,
 };
 use settings::experiments;
 
@@ -202,6 +202,21 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
             Ok(Response::AnswerSetup(Box::new(answered)))
         }),
 
+        Request::GetChanges(request) => {
+            carried!(GetChanges, changes::get_changes(&here, &who, *request))
+        }
+        Request::OpenReview(request) => {
+            carried!(OpenReview, reviews::open(&here, &who, *request))
+        }
+        Request::EditReview(request) => {
+            carried!(EditReview, reviews::edit(&here, &who, *request))
+        }
+        Request::GetReviewFiles(request) => Box::pin(
+            async move { reviews::get_files(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::GetReviewFiles(Box::new(part))),
+        ),
+
         Request::RefreshLimits(_) => one(async move {
             here.act(|inside| inside.refresh_limits(here.at));
             let asked = wire::RefreshLimitsResponse {};
@@ -249,11 +264,7 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
             Ok(Response::SendCrash(Box::new(sent)))
         }),
 
-        request @ (Request::OpenReview(_)
-        | Request::EditReview(_)
-        | Request::GetReviewFiles(_)
-        | Request::GetChanges(_)
-        | Request::Terminals(_)
+        request @ (Request::Terminals(_)
         | Request::CreateTerminal(_)
         | Request::RenameTerminal(_)
         | Request::CaptureTerminal(_)

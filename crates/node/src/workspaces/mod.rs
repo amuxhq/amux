@@ -113,7 +113,7 @@ pub(crate) trait Holder: Send + Sync {
 }
 
 /// One profile's backends.
-pub(crate) struct Workspaces {
+pub struct Workspaces {
     git: git::GitBackend,
     // out of scope on Windows: wt
     #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]

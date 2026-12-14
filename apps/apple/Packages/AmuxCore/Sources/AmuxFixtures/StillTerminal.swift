@@ -11,6 +11,7 @@ public final class StillTerminal: TerminalSurface {
     public let terminal: TerminalScreen?
     public let terminals: TerminalListView?
     public let terminalProblem: String?
+    public let terminalUnsent = false
 
     public init(_ delta: TerminalDelta?, problem: String? = nil) {
         terminal = delta.map { TerminalScreen($0) }

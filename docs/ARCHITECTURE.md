@@ -255,6 +255,17 @@ three groups:
   pages, the inventory, messaging between agents, blob reads, and the two
   outboxes (deliveries to parents, and pushes).
 
+What a service decides beyond the core (reviews, changed files, the file
+browser, starting an agent, attachments, drafts, usage) is a function in its
+own module of `node` that takes a
+[`Host`](../crates/node/src/handle.rs): the core to ask, the store to read,
+where the files are, the time and an id source. It speaks `amux.v1`'s types
+and finishes without a tokio runtime, so a test calls the function the
+daemon calls over a core it steps itself
+([`without_a_runtime.rs`](../crates/node/tests/without_a_runtime.rs)). The
+tonic services in `node::api` settle the caller, call it and turn its error
+into a status.
+
 ### The two handles
 
 The daemon holds exactly two kinds of per-thing state, and persists
@@ -914,7 +925,7 @@ The allowed sets encode the layering above:
 | `app-values` | `ui-code`, `ui-state`, `ui-view`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws |
 | `app-runtime` | `app-values`, `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the phone's chats with no `node` |
 | `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `os`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
-| `app-bridge` | `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `tls`, `ui-state`, `ui-view`, `wire` | the UniFFI bridge over both (`libamux_app.a` on Apple, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |
+| `app-bridge` | `app-core`, `app-desk`, `app-driver`, `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `tls`, `ui-state`, `ui-view`, `wire` | the UniFFI bridge over both (`libamux_app.a` on Apple, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |
 | `uniffi-bindgen` | `app-bridge` | host-only build tool that generates the Swift and Kotlin UniFFI bindings from `build/uniffi.toml` |
 | `amux` | `agent`, `agent-dir`, `analytics`, `client`, `exe-resource`, `log-file`, `node`, `os`, `settings`, `tui`, `ui-state`, `ui-view`, `wire` | the one binary; `exe-resource` in its build script; `tui` on Unix only |
 | `launch` | `exe-resource`, `os` | `amux-launch`, Windows' login item: starts `amux supervise` with no window and starts it again when its line dies; it shares only the lineage's pipe with amux ([Supervisor](SUPERVISOR.md#the-launcher-windows)), so a launcher of one release works with any release's amux; `exe-resource` in its build script |
@@ -932,7 +943,7 @@ The allowed sets encode the layering above:
 | `testnet` | `agent-dir`, `net-harness`, `node`, `os`, `provider-fakes`, `shot`, `source-tree`, `test-chats`, `tui` | drives a served net from outside: the control verbs and the client journeys, the terminal client in tmux and its screens drawn through `shot` |
 | `shot` | `interpret`, `os`, `settings`, `source-tree`, `tui`, `ui-code`, `ui-state`, `ui-view`, `wire` | the terminal client's named states and storybook, drawn to PNG |
 | `fake-amux` | `agent-dir`, `node`, `os` | the real supervisor over a scripted daemon |
-| `chat-bench` | `agent-dir`, `app-bridge`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-runtime`, `ui-view`, `wire` | the terminal client's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
+| `chat-bench` | `agent-dir`, `app-bridge`, `app-core`, `app-desk`, `app-driver`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the terminal client's, the apps' core's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
 
 The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks

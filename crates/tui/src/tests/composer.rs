@@ -67,6 +67,22 @@ fn a_signed_out_agent_says_how_to_sign_in_and_still_sends() {
     );
 }
 
+/// A new agent whose start got no answer says above the composer that it is
+/// not known whether it started, and that its chat goes on if it did.
+#[test]
+fn a_start_nobody_heard_the_end_of_says_so() {
+    let state = chat(replies(1, 1));
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let unknown = crate::chat::START_UNKNOWN;
+    assert!(!text(&buffer).contains(unknown));
+    view.start_unknown = true;
+    let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
+    let screen = text(&buffer);
+    assert!(screen.contains(unknown), "{screen}");
+    assert!(screen.contains("this chat carries on"), "{screen}");
+}
+
 #[test]
 fn an_exited_entry_offers_resume_with_the_draft() {
     let mut state = chat(replies(1, 3));

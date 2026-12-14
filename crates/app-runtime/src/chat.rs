@@ -30,13 +30,35 @@ struct OpenTerminal {
     /// Opens and closes so far: an open that finds another has come since
     /// shows nothing.
     asked: u64,
-    /// What was typed while the terminal asked for is on its way.
-    early: Option<Vec<crate::values::TerminalKeyPress>>,
+    /// What was typed while the terminal asked for is on its way, in order.
+    early: Option<Vec<Typed>>,
+    /// [`ChatDelta::terminal_unsent`] as the host last heard it.
+    unsent: bool,
     /// The view's size and appearance, whatever is open.
     size: wire::experimental::TerminalSize,
     dark: bool,
     /// The last thing asked was to close, on purpose.
     closed: bool,
+}
+
+/// What a person types at a terminal: on the keyboard, on the phone's key
+/// row, or pasted.
+enum Typed {
+    Press(crate::values::TerminalKeyPress),
+    Row(crate::values::TerminalRowKey),
+    Control { double: bool },
+    Paste(String),
+}
+
+impl Typed {
+    fn at(self, terminal: &TerminalSession) {
+        match self {
+            Typed::Press(press) => terminal.press(press),
+            Typed::Row(key) => terminal.row_key(key),
+            Typed::Control { double } => terminal.tap_control(double),
+            Typed::Paste(text) => terminal.paste(text),
+        }
+    }
 }
 
 /// An open chat. The host hears what moved as [`ChatDelta`]s: the feed's
@@ -362,8 +384,12 @@ impl Chat {
 
     pub fn frame(&self) -> ChatFrame {
         let ended = self.session.ended().map(|error| error.to_string());
+        let start_unknown = self.session.start_unknown();
         let state = self.session.state();
-        frame(&state, ended)
+        ChatFrame {
+            start_unknown,
+            ..frame(&state, ended)
+        }
     }
 
     /// The chat whole, for the host's model opening on it: every key, the
@@ -387,6 +413,7 @@ impl Chat {
         opening.terminal = self
             .terminal()
             .and_then(|terminal| terminal.hand_over(true));
+        opening.terminal_unsent = self.terminal_unsent();
         opening
     }
 
@@ -411,6 +438,7 @@ impl Chat {
         delta.terminal = self
             .terminal()
             .and_then(|terminal| terminal.hand_over(false));
+        delta.terminal_unsent = self.terminal_unsent();
         let moved = delta.keys.is_some()
             || !delta.rows.is_empty()
             || delta.frame.is_some()
@@ -424,6 +452,7 @@ impl Chat {
             || delta.kept_draft.is_some()
             || delta.terminals.is_some()
             || delta.terminal.is_some()
+            || delta.terminal_unsent.is_some()
             || delta.marks.is_some();
         moved.then_some(delta)
     }
@@ -477,7 +506,10 @@ impl Chat {
         rows: Vec<Row>,
         views: Views,
     ) -> ChatDelta {
-        let frame = frame(state, views.ended);
+        let frame = ChatFrame {
+            start_unknown: self.session.start_unknown(),
+            ..frame(state, views.ended)
+        };
         ChatDelta {
             chat: self.id,
             keys,
@@ -493,6 +525,7 @@ impl Chat {
             kept_draft: self.kept_draft_once(),
             terminals: None,
             terminal: None,
+            terminal_unsent: None,
             marks: sent.marks(marks(state)),
         }
     }
@@ -626,19 +659,54 @@ impl Chat {
         self.terminal.lock().unwrap().session.clone()
     }
 
+    /// Whether what was typed last at the terminal was dropped, when that
+    /// moved since the host last heard.
+    fn terminal_unsent(&self) -> Option<bool> {
+        let mut open = self.terminal.lock().unwrap();
+        // One on its way has dropped nothing, whatever the one before did.
+        let unsent = open.early.is_none()
+            && open
+                .session
+                .as_ref()
+                .is_some_and(|session| session.unsent());
+        let moved = unsent != open.unsent;
+        open.unsent = unsent;
+        moved.then_some(unsent)
+    }
+
     /// A key typed at the open terminal, or at one on its way, which gets
     /// it once open.
     pub fn press_terminal(&self, press: crate::values::TerminalKeyPress) {
+        self.type_at_terminal(Typed::Press(press));
+    }
+
+    /// A key on the phone's key row, as [`Self::press_terminal`].
+    pub fn terminal_row_key(&self, key: crate::values::TerminalRowKey) {
+        self.type_at_terminal(Typed::Row(key));
+    }
+
+    /// ⌃ on the key row tapped, or double-tapped, as [`Self::press_terminal`]
+    /// since it is for the key after it.
+    pub fn terminal_control(&self, double: bool) {
+        self.type_at_terminal(Typed::Control { double });
+    }
+
+    /// Text pasted, as [`Self::press_terminal`].
+    pub fn paste_terminal(&self, text: String) {
+        self.type_at_terminal(Typed::Paste(text));
+    }
+
+    fn type_at_terminal(&self, typed: Typed) {
         let session = {
             let mut open = self.terminal.lock().unwrap();
             if let Some(early) = &mut open.early {
-                early.push(press);
+                early.push(typed);
                 return;
             }
             open.session.clone()
         };
         if let Some(session) = session {
-            session.press(press);
+            typed.at(&session);
         }
     }
 
@@ -675,6 +743,7 @@ impl Chat {
         let mut open = self.terminal.lock().unwrap();
         open.asked += 1;
         open.early = Some(Vec::new());
+        open.unsent = false;
     }
 
     /// Opens a terminal on the chat at the view's size: `id`, or with none
@@ -699,6 +768,7 @@ impl Chat {
             open.dark = dark;
             // With what was typed since `expect_terminal`.
             open.early.get_or_insert_default();
+            open.unsent = false;
             open.closed = false;
             let before = open.session.take();
             (open.asked, before.map(|session| session.id().to_owned()))
@@ -723,8 +793,8 @@ impl Chat {
         };
         let session =
             TerminalSession::open(terminals, id, open.size, open.dark, self.holder_wake());
-        for press in early {
-            session.press(press);
+        for typed in early {
+            typed.at(&session);
         }
         open.session = Some(session);
         drop(open);
@@ -787,6 +857,7 @@ impl Chat {
         let mut open = self.terminal.lock().unwrap();
         open.asked += 1;
         open.early = None;
+        open.unsent = false;
         open.closed = on_purpose;
         if let Some(terminal) = open.session.take()
             && on_purpose
@@ -1227,6 +1298,7 @@ pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
                 .map(|sent| wire::ByteKey(sent.id.clone()))
         }),
         ended,
+        start_unknown: false,
         review_chip: ui_view::review_chip(agent),
     }
 }

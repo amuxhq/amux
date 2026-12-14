@@ -212,7 +212,7 @@ public struct TerminalPage: View {
     /// them both.
     private var titleWidth: CGFloat { max(96, width - 2 * 72) }
 
-    private var under: String? { header.flatMap { TerminalWords.under($0) } }
+    private var under: String? { TerminalWords.under(header, unsent: surface.terminalUnsent) }
 
     private var more: some View {
         Menu {

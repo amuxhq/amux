@@ -34,6 +34,8 @@ data class TerminalSessionState(
     val failure: String? = null,
     /** The open terminal is not on its computer any more. */
     val gone: Boolean = false,
+    /** What was typed last was dropped, the terminal's computer being out of reach. */
+    val unsent: Boolean = false,
 )
 
 /**
@@ -76,9 +78,10 @@ class TerminalSession(
 
     // --- Following the chat ------------------------------------------------
 
-    internal fun apply(list: TerminalListView?, delta: TerminalDelta?) {
+    internal fun apply(list: TerminalListView?, delta: TerminalDelta?, unsent: Boolean? = null) {
         if (list != null) update { it.copy(list = list) }
         if (delta != null) apply(delta)
+        if (unsent != null && open) update { it.copy(unsent = unsent) }
     }
 
     private fun apply(delta: TerminalDelta) {
@@ -127,7 +130,7 @@ class TerminalSession(
         open = true
         looking = null
         leaving = _state.value.header?.id
-        update { it.copy(opening = true, failure = null, gone = false) }
+        update { it.copy(opening = true, failure = null, gone = false, unsent = false) }
         source.expectTerminal()
         scope.launch {
             val outcome = source.openTerminal(id, new, cols, rows, dark)

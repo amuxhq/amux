@@ -252,6 +252,9 @@ name = "app-bridge"
 version = "0.2.0"
 dependencies = [
  "analytics",
+ "app-core",
+ "app-desk",
+ "app-driver",
  "app-embedded",
  "app-runtime",
  "app-values",
@@ -860,6 +863,9 @@ dependencies = [
  "agent-dir",
  "anyhow",
  "app-bridge",
+ "app-core",
+ "app-desk",
+ "app-driver",
  "app-values",
  "clap",
  "client",
@@ -873,6 +879,7 @@ dependencies = [
  "tokio",
  "tui",
  "ui-runtime",
+ "ui-state",
  "ui-view",
  "uniffi",
  "wire",

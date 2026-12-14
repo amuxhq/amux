@@ -336,7 +336,10 @@ panel, repository tiles, rows, tabs, chips, cards).
   the card has the keys and the review's lines (which take both
   themselves) do not, so a search, a comment or a draft being typed never
   allows or refuses anything; the window's first responder says which
-  field has them (`KeysReader`). A question's options
+  field has them (`KeysReader`). Nor do they answer an ask that has only
+  just appeared, in the composer's place or after another: each takes them
+  once it has stood for half a second with no key pressed, as in the
+  terminal client. A question's options
   are picked from the card, with Reply Instead where the agent takes a
   reply, and a note for an answer that takes one. An agent that takes the
   person's own words in place of any answer (`AskCard.reply_instead`, an

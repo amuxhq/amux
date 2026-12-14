@@ -5,6 +5,9 @@
 
 #![cfg(unix)] // Unix only by nature: the wake descriptor the apps' queue polls
 
+#[path = "desk.rs"]
+mod desk;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;

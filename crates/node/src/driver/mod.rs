@@ -52,7 +52,6 @@ pub(crate) use links::{CoreLinks, Wanted};
 pub use stepped::Cores;
 use store::Sqlite;
 pub use streams::{InventorySubscription, Subscription};
-use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use wire::{GetItemRequest, ListItemsRequest};
@@ -1739,27 +1738,13 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
         Job::WriteBlob { dir, hash, bytes } => {
             let size = bytes.len() as u64;
             let path = dir.join(crate::blobs::hex(&hash));
-            let written =
-                tokio::task::spawn_blocking(move || crate::blobs::write_blob(&dir, &hash, &bytes))
-                    .await
-                    .unwrap_or_else(|error| Err(std::io::Error::other(error)));
-            match written {
-                Ok(()) => {
-                    if let Some(runtime) = runtime.upgrade() {
-                        runtime.kept_blob(path, size);
-                    }
-                    JobResult::Done
-                }
-                // The core tells a full drive apart by the code.
-                Err(error) => {
-                    let message = error.to_string();
-                    JobResult::Refused(wire::Error {
-                        code: crate::blobs::BlobError::Write(error).to_wire().code,
-                        message,
-                        details: Vec::new(),
-                    })
-                }
+            let kept = tokio::task::spawn_blocking(move || crate::blobs::kept(&dir, &hash, &bytes))
+                .await
+                .unwrap_or_else(|error| JobResult::Failed(error.to_string()));
+            if let (JobResult::Done, Some(runtime)) = (&kept, runtime.upgrade()) {
+                runtime.kept_blob(path, size);
             }
+            kept
         }
         Job::NextSpec {
             agent,

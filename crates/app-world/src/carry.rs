@@ -134,6 +134,7 @@ impl Call {
             _ => match error {
                 RpcError::Refused(error) => Failure::Refused(error),
                 RpcError::Transport(words) => Failure::Unsure(words),
+                RpcError::NoConnection(_) => Failure::NotSent(NotSent::Unreachable),
             },
         }
     }

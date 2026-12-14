@@ -16,12 +16,14 @@ use std::io::{self, Read as _, Seek as _};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use daemon_core::payload::{BlobRefusal, CallError, ClientRequest, Response};
+use daemon_core::payload::{BlobRefusal, CallError, ClientRequest, JobResult, Response};
 use sha2::{Digest as _, Sha256};
 use store::StoreError;
-use wire::{BlobRef, ErrorCode, GetBlobRequest, GetBlobResponse, PutBlobRequest};
+use wire::{BlobRef, ErrorCode, GetBlobRequest, GetBlobResponse, PutBlobRequest, PutBlobResponse};
 
 use crate::HostId;
+use crate::api::Caller;
+use crate::changes::own_agent;
 use crate::handle::Host;
 use crate::install::REPLICAS;
 use crate::runtime::ProfileRuntime;
@@ -108,8 +110,55 @@ fn is_full(error: &io::Error) -> bool {
     )
 }
 
-fn answered_with(answer: impl std::fmt::Debug) -> BlobError {
-    BlobError::Core(format!("a blob call was answered with {answer:?}"))
+/// An answer no blob call has: none at all once the core has stopped.
+fn answered_with(answer: Option<Response>) -> BlobError {
+    BlobError::Core(match answer {
+        None => "the profile is no longer running".to_owned(),
+        Some(answer) => format!("a blob call was answered with {answer:?}"),
+    })
+}
+
+/// AgentService.PutBlob: writes an attachment `caller` gives one of this
+/// host's agents into the agent's directory and answers its reference.
+pub async fn put(
+    host: &impl Host,
+    caller: &Caller,
+    request: PutBlobRequest,
+) -> Result<PutBlobResponse, wire::Error> {
+    // The owner holds the limit, whoever carried the bytes here: refused
+    // before anything is looked up, in the limit's own words.
+    within_limit(&request).map_err(|error| error.to_wire())?;
+    let row = own_agent(host, &request.agent_id).await?;
+    caller.person_or_parent(&row, "an agent adds files only to its own children")?;
+    let blob = write(host, request)
+        .await
+        .map_err(|error| error.to_wire())?;
+    Ok(PutBlobResponse { blob: Some(blob) })
+}
+
+/// Writes the attachment; the same bytes twice are one file.
+async fn write(host: &impl Host, mut request: PutBlobRequest) -> Result<BlobRef, BlobError> {
+    within_limit(&request)?;
+    let bytes = std::mem::take(&mut request.bytes);
+    let hash = Sha256::digest(&bytes).to_vec();
+    let put = ClientRequest::PutBlob {
+        request,
+        hash,
+        bytes,
+    };
+    match host.ask(put).await? {
+        Some(Response::Written(blob)) => Ok(blob),
+        other => Err(answered_with(other)),
+    }
+}
+
+/// The bytes of a file this host holds for an agent, its own or a copy.
+pub async fn get(host: &impl Host, request: GetBlobRequest) -> Result<GetBlobResponse, BlobError> {
+    let asked = ClientRequest::GetBlob(request);
+    match host.ask(asked).await? {
+        Some(Response::Bytes(bytes)) => Ok(GetBlobResponse { bytes }),
+        other => Err(answered_with(other)),
+    }
 }
 
 impl From<CallError> for BlobError {
@@ -162,23 +211,6 @@ impl Fetches for ProfileRuntime {
     }
 }
 
-/// Writes a person's attachment into the named own agent's directory and
-/// returns its reference. The same bytes twice are one file.
-pub async fn put(host: &impl Host, mut request: PutBlobRequest) -> Result<BlobRef, BlobError> {
-    within_limit(&request)?;
-    let bytes = std::mem::take(&mut request.bytes);
-    let hash = Sha256::digest(&bytes).to_vec();
-    let put = ClientRequest::PutBlob {
-        request,
-        hash,
-        bytes,
-    };
-    match host.ask(put).await? {
-        Some(Response::Written(blob)) => Ok(blob),
-        other => Err(answered_with(other)),
-    }
-}
-
 /// A file a conversation this node holds references: read from the agent's
 /// directory here, own or copy. A file of another host's agent that this
 /// node has not fetched yet is the copy filling itself: this node asks that
@@ -188,7 +220,7 @@ pub async fn put(host: &impl Host, mut request: PutBlobRequest) -> Result<BlobRe
 pub async fn read(host: &impl Fetches, request: GetBlobRequest) -> Result<Vec<u8>, BlobError> {
     match get(host, request.clone()).await {
         Err(BlobError::NoBlob(_)) => {}
-        read => return read,
+        held => return Ok(held?.bytes),
     }
     let GetBlobRequest { agent_id, hash } = request;
     let by_id = agent_id.clone();
@@ -201,13 +233,6 @@ pub async fn read(host: &impl Fetches, request: GetBlobRequest) -> Result<Vec<u8
     let bytes = host.fetch_blob(owner, &agent_id, &hash).await?;
     keep(host, &agent_id, &hash, &bytes).await?;
     Ok(bytes)
-}
-
-async fn get(host: &impl Host, request: GetBlobRequest) -> Result<Vec<u8>, BlobError> {
-    match host.ask(ClientRequest::GetBlob(request)).await? {
-        Some(Response::Bytes(bytes)) => Ok(bytes),
-        other => Err(answered_with(other)),
-    }
 }
 
 /// Keeps the bytes of a replica's blob its origin sent, once they are shown
@@ -231,13 +256,14 @@ async fn keep(
 }
 
 impl ProfileRuntime {
+    /// [`put`], for a caller this node itself is.
     pub async fn put_blob(&self, request: PutBlobRequest) -> Result<BlobRef, BlobError> {
-        put(self, request).await
+        write(self, request).await
     }
 
+    /// [`get`], for a caller this node itself is.
     pub async fn get_blob(&self, request: GetBlobRequest) -> Result<GetBlobResponse, BlobError> {
-        let bytes = get(self, request).await?;
-        Ok(GetBlobResponse { bytes })
+        get(self, request).await
     }
 
     /// As [`read`] does.
@@ -309,6 +335,22 @@ pub fn read_file(path: &Path, range: Range<u64>) -> Result<Vec<u8>, CallError> {
         Ok(bytes)
     };
     read().map_err(failed)
+}
+
+/// The job a put ends with: the file written, or why it was not.
+pub fn kept(dir: &Path, hash: &[u8], bytes: &[u8]) -> JobResult {
+    match write_blob(dir, hash, bytes) {
+        Ok(()) => JobResult::Done,
+        // The core tells a full drive apart by the code.
+        Err(error) => {
+            let message = error.to_string();
+            JobResult::Refused(wire::Error {
+                code: BlobError::Write(error).to_wire().code,
+                message,
+                details: Vec::new(),
+            })
+        }
+    }
 }
 
 /// Writes `<dir>/<hex>` all at once ([`os::fs::replace_atomically`]), so a

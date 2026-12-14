@@ -712,23 +712,33 @@ pub fn fleet_view(
         })
     })
     .collect();
-    // An agent whose host is out of reach is only as it last said, as its
-    // row says: it is not counted as working or needing the person. Nor is
-    // a settled one, put away: one settled a moment ago is still on its
-    // way out, its provider stopped and its row reading as starting until
-    // its host records it exited.
-    let counted = |wanted: &[Attention]| {
-        fleet
-            .agents()
-            .filter(|agent| agent.filing() != Filing::Closed)
-            .filter(|agent| wanted.contains(&placed(fleet, local_host, agent)))
-            .count() as u32
-    };
     FleetView {
-        need_you: counted(&[Attention::NeedsYou]),
-        working: counted(&[Attention::Working, Attention::Starting]),
+        need_you: need_you(fleet, local_host),
+        working: counted(
+            fleet,
+            local_host,
+            &[Attention::Working, Attention::Starting],
+        ),
         sections,
     }
+}
+
+/// How many agents need the person, as [`FleetView::need_you`] counts them.
+pub fn need_you(fleet: &FleetState, local_host: &[u8]) -> u32 {
+    counted(fleet, local_host, &[Attention::NeedsYou])
+}
+
+/// An agent whose host is out of reach is only as it last said, as its row
+/// says: it is not counted as working or needing the person. Nor is a
+/// settled one, put away: one settled a moment ago is still on its way out,
+/// its provider stopped and its row reading as starting until its host
+/// records it exited.
+fn counted(fleet: &FleetState, local_host: &[u8], wanted: &[Attention]) -> u32 {
+    fleet
+        .agents()
+        .filter(|agent| agent.filing() != Filing::Closed)
+        .filter(|agent| wanted.contains(&placed(fleet, local_host, agent)))
+        .count() as u32
 }
 
 /// A family's head as home lists it. A head that does not itself need the

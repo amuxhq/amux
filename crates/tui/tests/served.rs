@@ -922,6 +922,60 @@ fn noting(net: &Net, host: &str) -> (client::Client, Calls) {
     )
 }
 
+/// A new agent whose create got no answer may have been started: the person
+/// stays in its chat, which says it is not known, and their words do not go
+/// back to home's draft to be sent to a second agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_got_no_answer_stays_in_its_chat_and_says_so() {
+    use crossterm::event::KeyCode;
+    use tonic::codegen::http;
+    use tower::ServiceExt as _;
+    let (net, _, config) = desk_of(&[]).await;
+    let desk = net.host("desk").unwrap().host_id;
+    let node = net.entrance("desk").unwrap();
+    let losing = tower::service_fn(move |request: http::Request<tonic::body::Body>| {
+        let node = node.clone();
+        async move {
+            if request.uri().path().ends_with("/CreateAgent") {
+                let lost = tonic::Status::aborted("the link to desk failed");
+                return Ok(lost.into_http());
+            }
+            node.oneshot(request).await
+        }
+    });
+    let client = client::Client::in_memory(losing, client::Surface::Terminal);
+    let mut app = app_seeing(client, config, desk.as_bytes()).await;
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    press(&mut app, KeyCode::Char('n'));
+    // The draft takes its settings from the defaults as it first shows.
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    for c in "say hello".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    press(&mut app, KeyCode::Enter);
+    // The chat opens, then its start's answer is lost.
+    next_app_event(&mut app).await;
+    next_app_event(&mut app).await;
+    app.housekeep();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let screen = screen_text(terminal.backend().buffer());
+    assert!(app.chat.is_some(), "the chat stays open:\n{screen}");
+    assert!(screen.contains("say hello"), "{screen}");
+    assert!(
+        screen.contains("It isn’t known whether the agent started"),
+        "{screen}"
+    );
+    assert!(
+        !app.home.field_text(),
+        "home has the words back to send again"
+    );
+    drop(app);
+    tokio::time::timeout(Duration::from_secs(60), net.shutdown())
+        .await
+        .expect("the net shuts down")
+        .unwrap();
+}
+
 /// A new agent the laptop's terminal starts on desk is made by desk: the
 /// create, the file its first message carries and the message itself are
 /// each addressed to desk by its id, so laptop's node passes them on over

@@ -227,8 +227,8 @@ impl NewAgent {
         if page.folder.is_none() {
             return Err(Why::NoFolder);
         }
-        if page.name_problem().is_some() {
-            return Err(Why::BadName);
+        if let Some(problem) = page.name_problem() {
+            return Err(Why::NotAName(problem));
         }
         if !page.message.attached() {
             return Err(Why::StillAttaching);
@@ -328,7 +328,11 @@ impl NewAgent {
         let devices = devices(profile, told);
         let has = |id: &Vec<u8>| devices.iter().any(|host| host.host_id() == id);
         if self.page.device.id().is_some_and(|id| !has(id)) {
-            self.page.device = Device::Gone;
+            // With nothing written there is nothing to send to the wrong one.
+            self.page.device = match self.page.message.is_blank() {
+                true => Device::Any,
+                false => Device::Gone,
+            };
             self.page.folder = None;
             self.page.agent.take_if(|agent| !agent.picked);
             self.page.start_afresh();

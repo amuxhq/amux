@@ -2,7 +2,7 @@
 //! what it is done to. An app adds its own ways of getting about.
 
 use ui_state::Waiting;
-use wire::ByteKey;
+use wire::{AgentNameProblem, ByteKey};
 
 use crate::accounts::AccountsAct;
 use crate::asks::AsksAct;
@@ -65,9 +65,13 @@ pub enum Why {
     NoFolder,
     /// The device has not said which agents it runs.
     NoAgent,
-    BadName,
     /// The agent takes no images, and the message has one.
     NoImages,
+    /// The agent is of a kind this version cannot show.
+    NeedsUpdate,
+    /// It was started again since it was asked about.
+    StartedAgain,
+    NotAName(AgentNameProblem),
 }
 
 /// Why a chat can no longer be served.
@@ -89,6 +93,10 @@ pub enum FieldId {
     NewAgent(ByteKey),
     NewAgentName(ByteKey),
     NewAgentFolder(ByteKey),
+    /// What a profile's list of agents is searched for.
+    AgentSearch(ByteKey),
+    /// The new name of an agent, in the question that asks for it.
+    AgentName(ChatId),
 }
 
 impl FieldId {
@@ -109,6 +117,13 @@ impl FieldId {
             FieldId::NewAgentFolder(profile) => {
                 let typed = FoldersAct::Typed { words, rev };
                 Act::NewAgent(profile.clone(), NewAgentAct::Folders(typed))
+            }
+            FieldId::AgentSearch(profile) => {
+                Act::Fleet(profile.clone(), FleetAct::Search { words, rev })
+            }
+            FieldId::AgentName(agent) => {
+                let profile = ByteKey(agent.profile.clone());
+                Act::Fleet(profile, FleetAct::Name { words, rev })
             }
         }
     }

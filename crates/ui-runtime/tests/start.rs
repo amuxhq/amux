@@ -80,6 +80,14 @@ fn first_state(session: &Session, input: &[u8]) -> Option<InputState> {
     session.state().input_state(input)
 }
 
+/// The create left, and the connection failed under it.
+fn lost() -> RpcError {
+    RpcError::Refused(wire::Error::new(
+        wire::ErrorCode::Aborted,
+        "the link to desk failed",
+    ))
+}
+
 fn refused() -> RpcError {
     RpcError::Refused(wire::Error::new(
         wire::ErrorCode::InvalidArgument,
@@ -122,7 +130,7 @@ async fn a_new_agents_chat_opens_at_once_and_streams_once_it_is_made_and_then_li
     assert_eq!(prompt.input_id, b"in-1");
     calls.none().await;
     reply.send(Ok(named(b"new"))).ok();
-    let made = start.answered().await.expect("the agent is made");
+    let made = start.answered().await.expect("the agent is made").unwrap();
     assert_eq!(made.agent_id, b"new");
     assert_eq!(
         first_state(&chat, b"in-1"),
@@ -568,10 +576,82 @@ async fn an_agent_whose_create_lost_its_answer_keeps_its_drafts() {
     reply
         .send(Err(RpcError::Transport("the link dropped".into())))
         .ok();
-    start.answered().await.expect_err("nobody knows");
+    assert!(start.answered().await.expect("no refusal").is_none());
     fleet.keep_draft(&key(b"new"), draft("next"));
     let (kept, _reply) = calls.update_draft().await;
     assert_eq!(kept.draft, Some(draft("next")));
+}
+
+/// A create whose answer was lost is not a refusal: the host may have made
+/// the agent. Its chat stays, saying it is not known, with the words in it
+/// rather than handed back, and carries on once the fleet lists the agent.
+/// Nothing is sent a second time.
+#[tokio::test]
+async fn a_start_whose_answer_was_lost_waits_in_its_chat_for_the_agent_to_be_listed() {
+    let (fleet, mut calls, inventory) = fleet_of(vec![]).await;
+    let mut streams = Streams::default();
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
+    let (_, reply) = calls.create().await;
+    reply.send(Err(lost())).ok();
+    let answer = start.answered().await.expect("nobody refused it");
+    assert!(answer.is_none(), "nobody knows whether it was made");
+    assert!(chat.start_unknown(), "the chat says so");
+    assert!(chat.ended().is_none());
+    assert_eq!(first_state(&chat, b"in-1"), Some(InputState::Sent));
+    assert!(fleet.state().agent(&key(b"new")).is_some());
+    calls.none().await;
+
+    inventory.send(inventory_agent(named(b"new")));
+    streams.answer(&mut calls).await;
+    serve_first(&streams, b"new", b"in-1");
+    until(chat.changed(), || chat.state().caught_up().then_some(())).await;
+    assert!(!chat.start_unknown());
+    assert_eq!(first_state(&chat, b"in-1"), Some(InputState::Settled));
+    calls.none().await;
+}
+
+/// The fleet can list the agent before its create is known to be lost: it
+/// was made, and the chat never says otherwise.
+#[tokio::test]
+async fn a_listed_agent_whose_create_lost_its_answer_was_made() {
+    let (fleet, mut calls, inventory) = fleet_of(vec![]).await;
+    let mut streams = Streams::default();
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    let chat = fleet.open(&key(b"new"), CHAT).await.unwrap();
+    let (_, reply) = calls.create().await;
+    inventory.send(inventory_agent(named(b"new")));
+    until(fleet.changed(), || {
+        fleet.state().listed(&key(b"new")).map(|_| ())
+    })
+    .await;
+    reply.send(Err(lost())).ok();
+    let made = start.answered().await.expect("it was made");
+    assert_eq!(made.map(|agent| agent.agent_id), Some(b"new".to_vec()));
+    assert!(!chat.start_unknown());
+    streams.answer(&mut calls).await;
+    serve_first(&streams, b"new", b"in-1");
+    until(chat.changed(), || chat.state().caught_up().then_some(())).await;
+    assert_eq!(first_state(&chat, b"in-1"), Some(InputState::Settled));
+}
+
+/// A create the node could not carry to the host made nothing: the words
+/// come back as from a refusal, with why.
+#[tokio::test]
+async fn a_start_that_was_never_sent_hands_its_words_back() {
+    let (fleet, mut calls, _inventory) = fleet_of(vec![]).await;
+    let start = fleet.start(HOST_A, asked(b"new"), words(b"in-1", "hello"));
+    fleet.keep_draft(&key(b"new"), draft("and then"));
+    let (_, reply) = calls.create().await;
+    let error = RpcError::Refused(wire::Error::because(
+        wire::ErrorReason::HostUnreachable,
+        "desk is not reachable",
+    ));
+    reply.send(Err(error.clone())).ok();
+    let why = start.answered().await.expect_err("it never left");
+    assert_eq!(why.error, error);
+    assert_eq!(why.unsent, Some(draft("and then")));
+    assert!(fleet.state().agent(&key(b"new")).is_none());
 }
 
 /// Two starts under way, answered out of order: each answers for its own
@@ -596,7 +676,11 @@ async fn two_starts_under_way_are_answered_each_for_itself() {
     replies.sort_by(|a, b| a.0.cmp(&b.0));
     let [(_, made_one), (_, made_two)] = <[_; 2]>::try_from(replies).ok().unwrap();
     made_two.send(Ok(named(b"two"))).ok();
-    let two_made = second.answered().await.expect("the second is made");
+    let two_made = second
+        .answered()
+        .await
+        .expect("the second is made")
+        .unwrap();
     assert_eq!(two_made.agent_id, b"two");
     assert!(one.starting(), "the first is still on its way");
     made_one.send(Err(refused())).ok();

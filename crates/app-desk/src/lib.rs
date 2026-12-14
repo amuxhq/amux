@@ -11,7 +11,8 @@ use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
-pub use screen::{DeskFrame, DeskPart};
+pub use screen::{DeskChanges, DeskFrame, DeskPart};
+
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
 
@@ -29,9 +30,16 @@ pub struct DeskConfig {
 #[derive(Debug, Default)]
 pub struct Place {
     chat: Option<ChatId>,
-    /// The New Agent page is in the middle, in place of a chat.
-    new_agent: bool,
+    pages: BTreeSet<Page>,
     not_made: Option<NotMade>,
+}
+
+impl Place {
+    fn open(&mut self, body: &mut Body, chat: ChatId) {
+        body.accounts.switch(chat.profile.clone());
+        self.chat = Some(chat);
+        self.pages.remove(&Page::NewAgent);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -39,8 +47,8 @@ pub enum DeskIntent {
     Act(Act),
     OpenChat(ChatId),
     CloseChat,
-    /// In the profile that is open.
-    NewAgent,
+    OpenPage(Page),
+    ClosePage(Page),
 }
 
 impl From<Act> for DeskIntent {
@@ -66,16 +74,16 @@ impl Shape for Desk {
     fn go(place: &mut Place, body: &mut Body, intent: DeskIntent, cx: &mut Cx<'_>) {
         match intent {
             DeskIntent::Act(act) => body.act(act, cx),
-            DeskIntent::OpenChat(chat) => {
-                body.accounts.switch(chat.profile.clone());
-                place.chat = Some(chat);
-                place.new_agent = false;
-            }
+            DeskIntent::OpenChat(chat) => place.open(body, chat),
             DeskIntent::CloseChat => place.chat = None,
-            DeskIntent::NewAgent => {
-                place.chat = None;
-                place.new_agent = true;
-                place.not_made = None;
+            DeskIntent::OpenPage(page) => {
+                if page == Page::NewAgent {
+                    place.not_made = None;
+                }
+                place.pages.insert(page);
+            }
+            DeskIntent::ClosePage(page) => {
+                place.pages.remove(&page);
             }
         }
     }
@@ -87,27 +95,31 @@ impl Shape for Desk {
                     at.feed.to_newest(&chat, cx);
                 }
             }
-            News::NewAgent(NewAgentNews::Started(chat)) => {
-                place.chat = Some(chat);
-                place.new_agent = false;
-            }
+            News::NewAgent(NewAgentNews::Started(chat)) => place.open(body, chat),
             // What was written is shown where the person was waiting for it.
             // Anyone busy elsewhere is told, and stays where they are.
             News::NewAgent(NewAgentNews::NotMade(not_made)) => {
-                let watched = place.chat.as_ref() == Some(&not_made.chat);
-                if watched {
+                if place.chat.as_ref() == Some(&not_made.chat) {
                     place.chat = None;
-                    place.new_agent = true;
+                    place.pages.insert(Page::NewAgent);
                 }
-                if !place.new_agent || !not_made.on_page {
+                if !place.pages.contains(&Page::NewAgent) || !not_made.on_page {
                     place.not_made = Some(not_made);
                 }
             }
+            // The terminal comes up beside it once the window has tabs.
+            News::OpenChat(chat) | News::OpenTerminal(chat, _) => place.open(body, chat),
+            News::Deleted(chat) => {
+                if place.chat.as_ref() == Some(&chat) {
+                    place.chat = None;
+                }
+            }
+            // The list stands beside the chat, so there is nowhere to go
+            // back to.
+            News::Settled(_) => {}
+            News::Composer(_, ComposerNews::AskName) => {}
             // Where each of these goes is built with the window.
-            News::Composer(
-                _,
-                ComposerNews::Pick(_) | ComposerNews::AskName | ComposerNews::TakeKeys,
-            ) => {}
+            News::Composer(_, ComposerNews::Pick(_) | ComposerNews::TakeKeys) => {}
         }
     }
 
@@ -121,14 +133,16 @@ impl Shape for Desk {
                 depth: Depth::Wide,
                 open: true,
             },
-            in_front: facts.active && !facts.locked,
+            // The list of agents stands beside the chat, every other page
+            // over it.
+            in_front: facts.active
+                && !facts.locked
+                && place.pages.iter().all(|page| *page == Page::Fleet),
             ..Interest::default()
         };
         let open = place.chat.iter();
         Wanted {
-            pages: (place.new_agent.then_some(Page::NewAgent))
-                .into_iter()
-                .collect(),
+            pages: place.pages.clone(),
             chats: open.map(|chat| (chat.clone(), interest.clone())).collect(),
         }
     }

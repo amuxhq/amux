@@ -41,6 +41,7 @@ use wire::experimental::{
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
 use crate::grpc::{status, wire_error};
+use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
 
 /// How long a connect may take before the target counts as not there.

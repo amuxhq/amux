@@ -1,23 +1,29 @@
 //! What is on this host's disk, as FileService answers it: a folder's
 //! entries, a repository's files, the text in them, and one file's bytes.
 //! Everything is read when it is asked for, and nothing is written.
+//!
+//! An agent, here or on a paired host, is refused: it reads with its own
+//! tools, which hold it to its own permissions, and this would read past
+//! them. A person may read any file, since they could start an agent here
+//! that reads it; so a host that runs no agents, as a phone does, refuses
+//! them too.
 
 use std::fs::{File, Metadata};
 use std::io::{self, ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use git_facts::browse::{self, Found};
-use tokio::sync::mpsc;
-use tonic::Status;
 use wire::read_file_response::Part;
 use wire::{
-    ErrorCode, ErrorReason, FileHead, FolderEntry, FolderEntryKind, ListFolderResponse,
-    ListRepositoryFilesResponse, ReadFileResponse, SearchTextRequest, SearchTextResponse,
-    TextMatch,
+    Error, ErrorCode, ErrorReason, FileHead, FolderEntry, FolderEntryKind, ListFolderRequest,
+    ListFolderResponse, ListRepositoryFilesRequest, ListRepositoryFilesResponse, ReadFileRequest,
+    ReadFileResponse, SearchTextRequest, SearchTextResponse, TextMatch,
 };
 
-use crate::grpc::{status, wire_error};
+use crate::api::Caller;
+use crate::grpc::wire_error as refusal;
+use crate::handle::{Host, Parts, parts};
 
 /// The most entries of a folder one answer lists.
 const MOST_ENTRIES: usize = 10_000;
@@ -37,9 +43,6 @@ const MOST_MATCHES_A_FILE: usize = 100;
 const MATCH_TEXT: usize = 256;
 const MATCH_LEAD: usize = 64;
 
-/// How long found lines wait for more to be sent with them.
-const GATHER: Duration = Duration::from_millis(30);
-
 /// The most of a file one piece holds.
 const PIECE: usize = 256 * 1024;
 
@@ -51,36 +54,48 @@ const DEEPEST_JOIN: usize = 32;
 /// which nobody may be at; and a network volume can be gone.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// Runs `read` on the blocking pool, for at most [`PATIENCE`]. A read still
-/// waiting then ends by itself, its answer unheard.
+/// The person's home on `host`, whose files `caller` may look through.
+fn home_for<'a>(host: &'a impl Host, caller: &Caller) -> Result<Option<&'a Path>, Error> {
+    if let Caller::Agent { .. } = caller {
+        return Err(refusal(
+            ErrorCode::PermissionDenied,
+            "only a person reads a host's files this way: an agent reads with its own tools",
+        ));
+    }
+    if !host.runs_agents() {
+        return Err(refusal(
+            ErrorCode::FailedPrecondition,
+            "this device runs no agents, and shares no files",
+        ));
+    }
+    Ok(host.roots().home.as_deref())
+}
+
+/// Runs `read` aside, for at most [`PATIENCE`].
 async fn patiently<T: Send + 'static>(
     asked: &str,
-    read: impl FnOnce() -> Result<T, Status> + Send + 'static,
-) -> Result<T, Status> {
-    match tokio::time::timeout(PATIENCE, tokio::task::spawn_blocking(read)).await {
-        Ok(answer) => answer.expect("reading the disk does not panic"),
-        Err(_) if os::fs::ASKS_FOR_FOLDERS => Err(kept_from_amux(asked)),
-        Err(_) => Err(refusal(
+    read: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    match os::task::aside_within(PATIENCE, read).await {
+        Some(answer) => answer.expect("reading the disk does not panic"),
+        None if os::fs::ASKS_FOR_FOLDERS => Err(kept_from_amux(asked)),
+        None => Err(refusal(
             ErrorCode::Unavailable,
             format!("{asked} did not answer"),
         )),
     }
 }
 
-fn refusal(code: ErrorCode, words: impl Into<String>) -> Status {
-    status(wire_error(code, words))
-}
-
 /// The operating system keeps `asked` from amux until its person allows it.
-fn kept_from_amux(asked: &str) -> Status {
-    status(wire::Error::because(
+fn kept_from_amux(asked: &str) -> Error {
+    Error::because(
         ErrorReason::SystemPermission,
         format!("this device keeps {asked} from amux until it is allowed there"),
-    ))
+    )
 }
 
 /// Why reading `asked` failed.
-fn unreadable(asked: &str, error: &io::Error) -> Status {
+fn unreadable(asked: &str, error: &io::Error) -> Error {
     if os::fs::is_kept_by_the_system(error) {
         return kept_from_amux(asked);
     }
@@ -101,7 +116,7 @@ fn unreadable(asked: &str, error: &io::Error) -> Status {
 }
 
 /// The canonical path `asked` names: absolute, or in this person's home.
-fn found(asked: &str, home: Option<&Path>) -> Result<PathBuf, Status> {
+fn found(asked: &str, home: Option<&Path>) -> Result<PathBuf, Error> {
     let path = absolute(asked, home).ok_or_else(|| {
         refusal(
             ErrorCode::InvalidArgument,
@@ -123,10 +138,6 @@ fn absolute(asked: &str, home: Option<&Path>) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::home_dir()
-}
-
 fn shown(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -144,9 +155,15 @@ fn repository(folder: &Path) -> Option<PathBuf> {
 }
 
 /// FileService.ListFolder.
-pub(crate) async fn list_folder(asked: String) -> Result<ListFolderResponse, Status> {
+pub async fn list_folder(
+    host: &impl Host,
+    caller: &Caller,
+    request: ListFolderRequest,
+) -> Result<ListFolderResponse, Error> {
+    let home = home_for(host, caller)?.map(Path::to_owned);
+    let asked = request.path;
     let words = asked.clone();
-    let mut listed = patiently(&words, move || entries(&asked, home().as_deref())).await?;
+    let mut listed = patiently(&words, move || entries(&asked, home.as_deref())).await?;
     let Some(root) = &listed.repository else {
         return Ok(listed);
     };
@@ -171,7 +188,7 @@ pub(crate) async fn list_folder(asked: String) -> Result<ListFolderResponse, Sta
 }
 
 /// What the folder at `asked` holds, nothing said of what git ignores.
-fn entries(asked: &str, home: Option<&Path>) -> Result<ListFolderResponse, Status> {
+fn entries(asked: &str, home: Option<&Path>) -> Result<ListFolderResponse, Error> {
     let path = found(asked, home)?;
     let refused = |error: io::Error| unreadable(asked, &error);
     if !path.metadata().map_err(refused)?.is_dir() {
@@ -284,10 +301,11 @@ fn joined(path: &Path, name: String) -> String {
 }
 
 /// The repository the path `asked` is in.
-async fn repository_of(asked: String) -> Result<PathBuf, Status> {
+async fn repository_of(asked: String, home: Option<&Path>) -> Result<PathBuf, Error> {
+    let home = home.map(Path::to_owned);
     let words = asked.clone();
     patiently(&words, move || {
-        let path = found(&asked, home().as_deref())?;
+        let path = found(&asked, home.as_deref())?;
         let folder = match path.is_dir() {
             true => path.as_path(),
             false => path.parent().unwrap_or(&path),
@@ -303,10 +321,12 @@ async fn repository_of(asked: String) -> Result<PathBuf, Status> {
 }
 
 /// FileService.ListRepositoryFiles.
-pub(crate) async fn list_repository_files(
-    asked: String,
-) -> Result<ListRepositoryFilesResponse, Status> {
-    let root = repository_of(asked).await?;
+pub async fn list_repository_files(
+    host: &impl Host,
+    caller: &Caller,
+    request: ListRepositoryFilesRequest,
+) -> Result<ListRepositoryFilesResponse, Error> {
+    let root = repository_of(request.path, home_for(host, caller)?).await?;
     let names = browse::names(&root, MOST_FILES, MOST_NAME_BYTES)
         .await
         .map_err(|error| refusal(ErrorCode::Internal, error.to_string()))?;
@@ -317,11 +337,14 @@ pub(crate) async fn list_repository_files(
     })
 }
 
-/// FileService.SearchText: lines are sent as git finds them, until the
-/// most are or the caller ends the call, which stops git.
-pub(crate) async fn search_text(
+/// FileService.SearchText: each line as git finds it, until the most are or
+/// the answer is dropped, which stops git.
+pub async fn search_text(
+    host: &impl Host,
+    caller: &Caller,
     request: SearchTextRequest,
-) -> Result<mpsc::Receiver<Result<SearchTextResponse, Status>>, Status> {
+) -> Result<Parts<SearchTextResponse>, Error> {
+    let home = home_for(host, caller)?;
     let words = request.text;
     if words.is_empty() || words.contains(['\n', '\r', '\0']) {
         return Err(refusal(
@@ -329,22 +352,14 @@ pub(crate) async fn search_text(
             "a search is for some text on one line",
         ));
     }
-    let root = repository_of(request.path).await?;
+    let root = repository_of(request.path, home).await?;
     let failed = |error: git_facts::GitError| refusal(ErrorCode::Internal, error.to_string());
     let mut search = browse::search(&root, &words, request.match_case).map_err(failed)?;
-    let (tx, rx) = mpsc::channel(8);
-    tokio::spawn(async move {
-        let mut gathered = SearchTextResponse::default();
-        let mut sent = Instant::now();
+    Ok(parts(move |tx| async move {
         let mut total = 0;
         let mut in_file = (String::new(), 0);
         while total < MOST_MATCHES {
-            let next = tokio::select! {
-                biased;
-                () = tx.closed() => return,
-                next = search.next() => next,
-            };
-            let found = match next {
+            let found = match search.next().await {
                 Ok(Some(found)) => found,
                 Ok(None) => break,
                 Err(error) => {
@@ -357,22 +372,12 @@ pub(crate) async fn search_text(
             }
             in_file.1 += 1;
             if in_file.1 <= MOST_MATCHES_A_FILE {
-                gathered.matches.push(matched(found, words.len()));
+                let matches = vec![matched(found, words.len())];
+                let _ = tx.send(Ok(SearchTextResponse { matches })).await;
                 total += 1;
             }
-            let due = search.waiting() || sent.elapsed() >= GATHER;
-            if due && !gathered.matches.is_empty() {
-                if tx.send(Ok(std::mem::take(&mut gathered))).await.is_err() {
-                    return;
-                }
-                sent = Instant::now();
-            }
         }
-        if !gathered.matches.is_empty() {
-            let _ = tx.send(Ok(gathered)).await;
-        }
-    });
-    Ok(rx)
+    }))
 }
 
 /// A found line as it is answered: cut around its match when it is long,
@@ -414,37 +419,48 @@ fn matched(found: Found, words: usize) -> TextMatch {
 }
 
 /// FileService.ReadFile: the file's head, then its bytes as they are read,
-/// until its end or the caller ends the call.
-pub(crate) async fn read_file(
-    asked: String,
-) -> Result<mpsc::Receiver<Result<ReadFileResponse, Status>>, Status> {
+/// until its end or the answer is dropped.
+pub async fn read_file(
+    host: &impl Host,
+    caller: &Caller,
+    request: ReadFileRequest,
+) -> Result<Parts<ReadFileResponse>, Error> {
+    let home = home_for(host, caller)?.map(Path::to_owned);
+    let asked = request.path;
     let words = asked.clone();
-    let (head, mut file) = patiently(&words, move || opened(&asked, home().as_deref())).await?;
-    let (tx, rx) = mpsc::channel(4);
-    tokio::task::spawn_blocking(move || {
+    let (head, file) = patiently(&words, move || opened(&asked, home.as_deref())).await?;
+    Ok(pieces(words, head, file))
+}
+
+/// `head`, then the bytes of `file`, which was asked for as `words`.
+fn pieces(words: String, head: FileHead, file: File) -> Parts<ReadFileResponse> {
+    parts(move |tx| async move {
         let part = |part| Ok(ReadFileResponse { part: Some(part) });
-        if tx.blocking_send(part(Part::Head(head))).is_err() {
-            return;
-        }
-        loop {
-            let mut bytes = Vec::with_capacity(PIECE);
-            let read = (&mut file).take(PIECE as u64).read_to_end(&mut bytes);
+        let _ = tx.send(part(Part::Head(head))).await;
+        let mut file = Some(file);
+        while let Some(mut open) = file.take() {
+            let read = os::task::aside(move || {
+                let mut bytes = Vec::with_capacity(PIECE);
+                let read = (&mut open).take(PIECE as u64).read_to_end(&mut bytes);
+                read.map(|_| (open, bytes))
+            })
+            .await
+            .flatten();
             let piece = match read {
-                Ok(0) => return,
-                Ok(_) => part(Part::Bytes(bytes)),
+                Ok((_, bytes)) if bytes.is_empty() => return,
+                Ok((open, bytes)) => {
+                    file = Some(open);
+                    part(Part::Bytes(bytes))
+                }
                 Err(error) => Err(unreadable(&words, &error)),
             };
-            let ended = piece.is_err();
-            if tx.blocking_send(piece).is_err() || ended {
-                return;
-            }
+            let _ = tx.send(piece).await;
         }
-    });
-    Ok(rx)
+    })
 }
 
 /// The file at `asked`, opened, and what is said of it first.
-fn opened(asked: &str, home: Option<&Path>) -> Result<(FileHead, File), Status> {
+fn opened(asked: &str, home: Option<&Path>) -> Result<(FileHead, File), Error> {
     let path = found(asked, home)?;
     let refused = |error: io::Error| unreadable(asked, &error);
     // Checked before it is opened: opening a pipe waits for its writer.
@@ -473,12 +489,13 @@ fn opened(asked: &str, home: Option<&Path>) -> Result<(FileHead, File), Status> 
 
 #[cfg(test)]
 mod tests {
+    use futures_util::StreamExt as _;
     use provider_fakes::faults;
 
     use super::*;
 
-    fn code<T: std::fmt::Debug>(answer: Result<T, Status>) -> tonic::Code {
-        answer.unwrap_err().code()
+    fn code<T: std::fmt::Debug>(answer: Result<T, Error>) -> tonic::Code {
+        tonic::Code::from_i32(answer.unwrap_err().code)
     }
 
     fn home() -> (tempfile::TempDir, PathBuf) {
@@ -544,8 +561,8 @@ mod tests {
         write(home.join("shut/key"), "secret");
         let _shut = faults::deny(&home.join("shut"), faults::Deny::Read).unwrap();
         let refused = entries("~/shut", Some(&home)).unwrap_err();
-        assert_eq!(refused.code(), tonic::Code::PermissionDenied);
-        assert!(refused.message().contains("may not read"), "{refused:?}");
+        assert_eq!(refused.code, ErrorCode::PermissionDenied as i32);
+        assert!(refused.message.contains("may not read"), "{refused:?}");
     }
 
     /// A caller that has seen enough of a file ends the read: here of one
@@ -559,10 +576,11 @@ mod tests {
         File::create(&path).unwrap().set_len(long).unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let mut parts = read_file(shown(&path)).await.unwrap();
-            let head = parts.recv().await.unwrap().unwrap().part;
+            let (head, file) = opened(&shown(&path), None).unwrap();
+            let mut parts = pieces(shown(&path), head, file);
+            let head = parts.next().await.unwrap().unwrap().part;
             assert!(matches!(head, Some(Part::Head(head)) if head.size == long));
-            let piece = parts.recv().await.unwrap().unwrap().part;
+            let piece = parts.next().await.unwrap().unwrap().part;
             assert!(matches!(piece, Some(Part::Bytes(bytes)) if bytes.len() == PIECE));
         });
         // It waits for the reads still running.

@@ -34,7 +34,6 @@ use wire::{
     SendMessageRequest, SendMessageResponse, SetFilingRequest, SetFilingResponse,
 };
 
-use super::changes::person_or_parent;
 use crate::api::Entry;
 use crate::api::caller::{At, Caller, for_a_caller};
 use crate::grpc::{status, upgrade, wire_error};
@@ -87,8 +86,7 @@ async fn own_agent(
     agent_id: &[u8],
 ) -> Result<(AgentId, AgentRow), Status> {
     let id = crate::grpc::agent_id(agent_id)?;
-    let row = runtime
-        .own_row(id)
+    let row = crate::changes::own_row(runtime, id)
         .await
         .map_err(|error| status(error.to_wire()))?;
     Ok((id, row))
@@ -106,7 +104,7 @@ impl Agents {
         let caller = Caller::of(request)?;
         let runtime = self.runtime()?;
         let (id, row) = own_agent(&runtime, agent_id).await?;
-        person_or_parent(&caller, &row, refusal)?;
+        caller.person_or_parent(&row, refusal).map_err(status)?;
         Ok((runtime, caller, Own { id, row }))
     }
 }
@@ -424,11 +422,9 @@ impl AgentService for Agents {
         crate::blobs::within_limit(&put).map_err(|error| status(error.to_wire()))?;
         let runtime = self.runtime()?;
         let (_, row) = own_agent(&runtime, &put.agent_id).await?;
-        person_or_parent(
-            &caller,
-            &row,
-            "an agent adds files only to its own children",
-        )?;
+        caller
+            .person_or_parent(&row, "an agent adds files only to its own children")
+            .map_err(status)?;
         runtime
             .put_blob(put)
             .await

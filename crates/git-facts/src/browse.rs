@@ -272,15 +272,6 @@ impl Search {
         }))
     }
 
-    /// Whether git has written more than was read: if not, reading the next
-    /// line waits for it to be found.
-    pub fn waiting(&self) -> bool {
-        match &self.grep {
-            Grep::UnderWay { out, .. } => out.buffer().is_empty(),
-            Grep::Done { .. } => false,
-        }
-    }
-
     async fn field(&mut self, end: u8) -> Result<Option<Vec<u8>>, GitError> {
         let mut field = self.grep.until(end).await.map_err(GitError::Spawn)?;
         if field.is_empty() {

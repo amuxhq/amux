@@ -14,8 +14,14 @@ use git_facts::{Base, GitError};
 use highlight::Language;
 use store::{AgentKey, AgentRow, StoreError};
 use wire::experimental::{WorkspaceKind, WorkspacesPreviewDeleteResponse};
-use wire::{ChangedFile, ErrorCode, FileFlag, FileStatus, GetChangesResponse, get_changes_request};
+use wire::{
+    ChangedFile, ErrorCode, FileFlag, FileStatus, GetChangesRequest, GetChangesResponse,
+    get_changes_request,
+};
 
+use crate::api::Caller;
+use crate::grpc::wire_error;
+use crate::handle::Host;
 use crate::runtime::ProfileRuntime;
 use crate::{AgentId, HostId, spec};
 
@@ -72,31 +78,40 @@ impl ChangesError {
     }
 }
 
-fn wire_error(code: ErrorCode, message: String) -> wire::Error {
-    wire::Error {
-        code: code as i32,
-        message,
-        details: Vec::new(),
+/// One of this host's own agents' rows, by its id.
+pub(crate) async fn own_row(here: &impl Host, agent: AgentId) -> Result<AgentRow, NotHere> {
+    let row = here
+        .read(move |store| store.agent_by_id(agent.as_bytes()))
+        .await?
+        .ok_or(NotHere::NoAgent)?;
+    if row.agent.host == here.id().as_bytes() {
+        return Ok(row);
     }
+    let host = HostId::from_slice(&row.agent.host).map_err(|_| NotHere::NoAgent)?;
+    Err(NotHere::Elsewhere {
+        host,
+        name: here.name_of(host),
+    })
+}
+
+/// One of this host's own agents' rows, by the id a request names.
+pub(crate) async fn own_agent(here: &impl Host, agent: &[u8]) -> Result<AgentRow, wire::Error> {
+    own_row(here, named_agent(agent)?)
+        .await
+        .map_err(|error| error.to_wire())
+}
+
+/// The agent id a request gives.
+pub(crate) fn named_agent(id: &[u8]) -> Result<AgentId, wire::Error> {
+    AgentId::from_slice(id).map_err(|_| {
+        wire_error(
+            ErrorCode::InvalidArgument,
+            format!("an agent id is 16 bytes, not {}", id.len()),
+        )
+    })
 }
 
 impl ProfileRuntime {
-    /// One of this host's own agents' rows, by its id.
-    pub(crate) async fn own_row(&self, agent: AgentId) -> Result<AgentRow, NotHere> {
-        let row = self
-            .row_by_id(agent.as_bytes())
-            .await?
-            .ok_or(NotHere::NoAgent)?;
-        if row.agent.host == self.host().as_bytes() {
-            return Ok(row);
-        }
-        let host = HostId::from_slice(&row.agent.host).map_err(|_| NotHere::NoAgent)?;
-        Err(NotHere::Elsewhere {
-            host,
-            name: self.host_name(host),
-        })
-    }
-
     /// What changed in the working tree of one of this host's agents
     /// against `base`: HEAD, a branch, or with none the default rule, from
     /// the base branch the agent's spec recorded.
@@ -105,64 +120,8 @@ impl ProfileRuntime {
         agent: AgentId,
         base: Option<get_changes_request::Base>,
     ) -> Result<GetChangesResponse, ChangesError> {
-        let row = self.own_row(agent).await?;
-        self.changes_of(&row, base, &[]).await
-    }
-
-    /// [`ProfileRuntime::changes`] for the row already found.
-    pub(crate) async fn changes_of(
-        &self,
-        row: &AgentRow,
-        base: Option<get_changes_request::Base>,
-        lines_of: &[String],
-    ) -> Result<GetChangesResponse, ChangesError> {
-        let base = match base {
-            Some(get_changes_request::Base::Head(_)) => Base::Head,
-            Some(get_changes_request::Base::Branch(branch)) if branch.is_empty() => {
-                return Err(ChangesError::NoBranchName);
-            }
-            Some(get_changes_request::Base::Branch(branch)) => Base::Branch(branch),
-            None => Base::Default {
-                recorded_branch: self.recorded_base_branch(row)?,
-            },
-        };
-        let folder = PathBuf::from(&row.folder);
-        let mut changes = git_facts::changes(&folder, &base, lines_of).await?;
-        let files = tokio::task::spawn_blocking(move || {
-            changes
-                .files
-                .into_iter()
-                .map(|file| {
-                    let lines = changes.lines.remove(&file.path).unwrap_or_default();
-                    changed_file(&changes.root, file, lines)
-                })
-                .collect()
-        })
-        .await
-        .expect("naming the files' languages does not panic");
-        let used = changes.base;
-        Ok(GetChangesResponse {
-            // On the base branch itself the comparison ran from where the
-            // branch left its upstream, so the upstream is the branch it
-            // was made against: the commit is always the merge base with
-            // the branch named here, or HEAD when none is.
-            base_branch: used.upstream.or(used.branch).unwrap_or_default(),
-            base_commit: used.commit.unwrap_or_default(),
-            files,
-        })
-    }
-
-    /// The branch the agent's worktree was made from, as its newest spec
-    /// records it: none for an agent that started in a folder of its own.
-    fn recorded_base_branch(&self, row: &AgentRow) -> Result<Option<String>, ChangesError> {
-        let Ok(id) = AgentId::from_slice(&row.agent.agent) else {
-            return Ok(None);
-        };
-        match spec::newest(&self.agent_dir(id)) {
-            Ok(spec) => Ok(spec.and_then(|spec| spec.base_branch)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(ChangesError::Spec(error)),
-        }
+        let row = own_row(self, agent).await?;
+        changes_of(self, &row, base, &[]).await
     }
 
     /// What deleting one of this host's agents now would take with it.
@@ -171,7 +130,7 @@ impl ProfileRuntime {
         &self,
         agent: AgentId,
     ) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
-        let row = self.own_row(agent).await?;
+        let row = own_row(self, agent).await?;
         self.preview_delete_of(&row).await
     }
 
@@ -206,6 +165,75 @@ impl ProfileRuntime {
                 removed: uncommitted.removed,
             }),
         })
+    }
+}
+
+/// ReviewService.GetChanges: a person may ask about any of this host's
+/// agents, and an agent about its own children.
+pub async fn get_changes(
+    host: &impl Host,
+    caller: &Caller,
+    request: GetChangesRequest,
+) -> Result<GetChangesResponse, wire::Error> {
+    let row = own_agent(host, &request.agent_id).await?;
+    caller.person_or_parent(&row, "an agent reads only its own children's changes")?;
+    changes_of(host, &row, request.base, &request.lines_of)
+        .await
+        .map_err(|error| error.to_wire())
+}
+
+async fn changes_of(
+    host: &impl Host,
+    row: &AgentRow,
+    base: Option<get_changes_request::Base>,
+    lines_of: &[String],
+) -> Result<GetChangesResponse, ChangesError> {
+    let base = match base {
+        Some(get_changes_request::Base::Head(_)) => Base::Head,
+        Some(get_changes_request::Base::Branch(branch)) if branch.is_empty() => {
+            return Err(ChangesError::NoBranchName);
+        }
+        Some(get_changes_request::Base::Branch(branch)) => Base::Branch(branch),
+        None => Base::Default {
+            recorded_branch: recorded_base_branch(host, row)?,
+        },
+    };
+    let folder = PathBuf::from(&row.folder);
+    let mut changes = git_facts::changes(&folder, &base, lines_of).await?;
+    let files = os::task::aside(move || {
+        changes
+            .files
+            .into_iter()
+            .map(|file| {
+                let lines = changes.lines.remove(&file.path).unwrap_or_default();
+                changed_file(&changes.root, file, lines)
+            })
+            .collect()
+    })
+    .await
+    .expect("naming the files' languages does not panic");
+    let used = changes.base;
+    Ok(GetChangesResponse {
+        // On the base branch itself the comparison ran from where the
+        // branch left its upstream, so the upstream is the branch it was
+        // made against: the commit is always the merge base with the
+        // branch named here, or HEAD when none is.
+        base_branch: used.upstream.or(used.branch).unwrap_or_default(),
+        base_commit: used.commit.unwrap_or_default(),
+        files,
+    })
+}
+
+/// The branch the agent's worktree was made from, as its newest spec
+/// records it: none for an agent that started in a folder of its own.
+fn recorded_base_branch(host: &impl Host, row: &AgentRow) -> Result<Option<String>, ChangesError> {
+    let Ok(id) = AgentId::from_slice(&row.agent.agent) else {
+        return Ok(None);
+    };
+    match spec::newest(&host.roots().agent(id)) {
+        Ok(spec) => Ok(spec.and_then(|spec| spec.base_branch)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(ChangesError::Spec(error)),
     }
 }
 

@@ -36,6 +36,7 @@ CORES_ALLOWED_LOCAL = {
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw.
     "app-core": {"attachments", "ui-state", "ui-view", "wire"},
+    "app-desk": {"app-core", "ui-view"},
     "terminal-core": {"ghostty-vt", "wire"},
 }
 
@@ -50,7 +51,7 @@ RUNTIME_FREE = [*CORES_ALLOWED_LOCAL, "core-ring"]
 # the daemon, its store, the interpreters or a provider. The phone bridge
 # (app-bridge, app-embedded) hosts the runtime in process
 # and is not one of them.
-UI_CRATES = {"app-core", "client", "ui-state", "ui-view", "ui-code", "ui-runtime", "tui", "app-runtime", "app-values"}
+UI_CRATES = {"app-core", "app-desk", "client", "ui-state", "ui-view", "ui-code", "ui-runtime", "tui", "app-runtime", "app-values"}
 FORBIDDEN_FOR_UI = {
     "node", "store", "interpret", "agent", "acp-protocol", "claude-protocol", "codex-protocol",
 }

@@ -71,6 +71,12 @@ impl<T> Clone for Shared<T> {
     }
 }
 
+impl<T: Default> Default for Shared<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
+}
+
 impl<T> std::ops::Deref for Shared<T> {
     type Target = T;
 
@@ -109,6 +115,11 @@ pub fn without_memos<R>(f: impl FnOnce() -> R) -> R {
     let result = f();
     NO_MEMOS.set(false);
     result
+}
+
+/// Whether a test is building everything anew.
+pub fn memos_off() -> bool {
+    NO_MEMOS.get()
 }
 
 impl<K: PartialEq, T> Memo<K, T> {

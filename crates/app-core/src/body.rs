@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::act::Act;
 use crate::composer::{Around, Composer, ComposerNews, ComposerView};
+use crate::feed::{Feed, FeedView};
 use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Follow, HostFacts, Input, Interest, Kit, Ms, Output, ProfileId,
     Seed, Told,
@@ -62,6 +63,7 @@ pub struct Body {
 #[derive(Debug, Default)]
 pub struct Chat {
     pub composer: Composer,
+    pub feed: Feed,
     around: Around,
     /// When the person left it.
     left: Option<Ms>,
@@ -70,14 +72,19 @@ pub struct Chat {
 impl Body {
     /// Hands what the person did to the feature it is for.
     pub fn act(&mut self, act: Act, cx: &mut Cx<'_>) {
+        let (Act::Composer(id, _) | Act::Feed(id, _)) = &act;
+        let id = id.clone();
+        let Some(chat) = self.chats.get_mut(&id) else {
+            return;
+        };
         match act {
-            Act::Composer(chat, act) => {
-                let Some(at) = self.chats.get_mut(&chat) else {
-                    return;
-                };
-                let news = at.composer.act(&chat, act, &at.around, cx);
-                self.news
-                    .extend(news.into_iter().map(|one| News::Composer(chat.clone(), one)));
+            Act::Composer(_, act) => {
+                for one in chat.composer.act(&id, act, &chat.around, cx) {
+                    self.news.push(News::Composer(id.clone(), one));
+                }
+            }
+            Act::Feed(_, act) => {
+                chat.feed.act(&id, act, cx);
             }
         }
     }
@@ -127,6 +134,7 @@ impl Body {
                 gone.push(id.clone());
                 continue;
             }
+            chat.feed.settle(id, chat.around.open, cx);
             for one in chat.composer.settle(id, &chat.around, cx) {
                 self.news.push(News::Composer(id.clone(), one));
             }
@@ -146,6 +154,10 @@ impl Body {
     pub fn composer(&self, chat: &ChatId, told: &Told) -> Option<ComposerView> {
         let at = self.chats.get(chat)?;
         at.composer.view(chat, &at.around, told)
+    }
+
+    pub fn feed(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
+        self.chats.get(chat)?.feed.view(chat, told)
     }
 
     /// The profiles whose fleets the chats here belong to.

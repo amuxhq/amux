@@ -12,8 +12,9 @@
 pub mod act;
 pub mod body;
 pub mod composer;
+pub mod feed;
 pub mod kit;
 pub mod message;
 
-pub use act::{Act, Control, Offer, Why};
+pub use act::{Act, Control, FieldId, HasFields, Offer, Why};
 pub use body::{Body, Chat, Core, News, Shape};

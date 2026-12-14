@@ -29,7 +29,7 @@ pub use failure::{Failure, NotSent};
 pub use field::{FILE, Field, FileId, Given, Words};
 pub use flight::{Address, Asked, CallId, Landing, Listening, Outcome, Talking};
 pub use screen::{
-    Control, Handed, Keyed, Memo, Offer, RowsMoved, Shared, move_rows, rows_moved, without_memos,
+    Control, Handed, Keyed, Memo, Offer, RowsMoved, Shared, memos_off, move_rows, rows_moved, without_memos,
 };
 pub use session::{Blob, Depth, Older, SessionFollow, SessionWant};
 pub use told::{Follow, Have, Told};

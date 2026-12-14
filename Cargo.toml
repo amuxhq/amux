@@ -7,6 +7,7 @@ members = [
     "crates/analytics",
     "crates/app-bridge",
     "crates/app-core",
+    "crates/app-desk",
     "crates/app-embedded",
     "crates/app-runtime",
     "crates/app-test",
@@ -97,6 +98,7 @@ workspace-core = { path = "crates/workspace-core" }
 agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
 app-core = { path = "crates/app-core" }
+app-desk = { path = "crates/app-desk" }
 app-bridge = { path = "crates/app-bridge" }
 app-embedded = { path = "crates/app-embedded" }
 app-runtime = { path = "crates/app-runtime" }

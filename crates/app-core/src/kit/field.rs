@@ -1,11 +1,11 @@
 //! Words a person writes, held by the core and typed into a native field.
 //!
 //! The native field owns what is being typed: its caret, selection and
-//! undo. After each edit it sends the whole of what it holds, and the core
-//! never sends that back. When the core itself changes the words (a message
-//! went, a refused one came back) it counts up [`Given::rev`], and the field
-//! replaces what it holds with what was given. An edit made before the field
-//! saw that is made to the new words instead, so neither is lost.
+//! undo. After each edit it sends the whole of what it holds, and takes
+//! nothing back. When the core itself changes the words (a message went, a
+//! refused one came back) it counts up [`Given::rev`], and the field replaces
+//! what it holds with [`Given::words`]. An edit made before the field saw
+//! that is made to the new words instead, so neither is lost.
 
 use super::screen::Shared;
 
@@ -201,8 +201,9 @@ fn merged(was: &Words, typed: &Words, now: &Words) -> Words {
     Words::of(units)
 }
 
-/// What a native field shows: the words last given to it, under a count
-/// that moves only when the core gives it others.
+/// What a native field shows. It takes `words` when it comes on screen and
+/// when `rev` moves, and at no other time: until then they are the ones
+/// typed into it, perhaps an instant late.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Given {
     pub rev: u64,
@@ -212,8 +213,8 @@ pub struct Given {
 /// One field's words.
 #[derive(Clone, Debug)]
 pub struct Field {
-    words: Words,
-    given: Given,
+    words: Shared<Words>,
+    rev: u64,
     /// What the native field held when it last said.
     heard: Words,
 }
@@ -221,11 +222,8 @@ pub struct Field {
 impl Default for Field {
     fn default() -> Self {
         Self {
-            words: Words::default(),
-            given: Given {
-                rev: 0,
-                words: Shared::new(Words::default()),
-            },
+            words: Shared::new(Words::default()),
+            rev: 0,
             heard: Words::default(),
         }
     }
@@ -237,14 +235,17 @@ impl Field {
     }
 
     pub fn given(&self) -> Given {
-        self.given.clone()
+        Given {
+            rev: self.rev,
+            words: self.words.clone(),
+        }
     }
 
     /// The person edited it: the whole of what the native field holds now,
     /// and the last words it was given.
     pub fn typed(&mut self, words: Words, rev: u64) {
         let typed = Words::placed(&words.text, words.files.iter().copied());
-        let level = rev == self.given.rev;
+        let level = rev == self.rev;
         let now = if level {
             typed.clone()
         } else {
@@ -253,7 +254,7 @@ impl Field {
         let sound = typed == words;
         self.heard = words;
         if level && sound {
-            self.words = now;
+            self.words = Shared::new(now);
         } else {
             self.give(now);
         }
@@ -261,14 +262,11 @@ impl Field {
 
     /// The core changes the words, and the native field with them.
     pub fn give(&mut self, words: Words) {
-        if words == self.words && self.heard == self.words {
+        if words == *self.words && self.heard == words {
             return;
         }
-        self.words = words;
-        self.given = Given {
-            rev: self.given.rev + 1,
-            words: Shared::new(self.words.clone()),
-        };
+        self.words = Shared::new(words);
+        self.rev += 1;
     }
 
     pub fn clear(&mut self) {
@@ -303,7 +301,7 @@ mod tests {
         let given = field.given();
         field.typed(Words::plain("hello"), given.rev);
         assert_eq!(field.words().text, "hello");
-        assert_eq!(field.given(), given);
+        assert_eq!(field.given().rev, given.rev);
     }
 
     #[test]

@@ -241,6 +241,16 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "app-desk": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/ui-view:ui-view"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "app-embedded": {
         "version": "0.2.0",
         "deps": [

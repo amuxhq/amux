@@ -43,7 +43,7 @@ use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
-pub use models::net::{Step, Tool, ToolClass};
+pub use models::net::{Ask, Step, Tool, ToolClass};
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
 pub use settings::experiments::{self, Experiment};

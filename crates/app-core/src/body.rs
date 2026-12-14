@@ -149,6 +149,12 @@ impl Chat {
     pub fn gone(&self) -> Option<Gone> {
         self.around.gone
     }
+
+    /// Nothing written to it reaches another agent, or comes back later.
+    fn lose(&mut self, gone: Gone, cx: &mut Cx<'_>) {
+        self.around.gone = Some(gone);
+        self.composer.let_go(cx);
+    }
 }
 
 impl Body {
@@ -203,9 +209,17 @@ impl Body {
 
     /// What every app does about something that happened.
     fn hear(&mut self, news: &News, cx: &mut Cx<'_>) {
-        if let News::Composer(chat, ComposerNews::AskName) = news {
-            let ask = FleetAct::Rename(chat.agent.clone());
-            self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
+        match news {
+            News::Composer(chat, ComposerNews::AskName) => {
+                let ask = FleetAct::Rename(chat.agent.clone());
+                self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
+            }
+            News::Deleted(id) => {
+                // Its row may still be listed for a moment.
+                self.in_chat(id, |chat| chat.lose(Gone::Deleted, cx));
+                forget_draft(id, cx);
+            }
+            _ => {}
         }
     }
 
@@ -333,11 +347,12 @@ impl Body {
             cx.follow(Follow::Inventory(id.profile.clone()));
             let interest = cx.interest(id);
             if chat.around.gone.is_none() {
-                chat.around.gone = gone_from(id, cx.told());
-                if chat.around.gone.is_some() {
-                    // Nothing written to it reaches another agent, or comes
-                    // back later.
-                    chat.composer.let_go(cx);
+                let gone = gone_from(id, cx.told());
+                if let Some(gone) = gone {
+                    chat.lose(gone, cx);
+                }
+                if gone == Some(Gone::Deleted) {
+                    forget_draft(id, cx);
                 }
             }
             if chat.around.gone.is_some() {
@@ -463,6 +478,14 @@ impl Body {
             },
         })
     }
+}
+
+/// The daemon keeps what was being written to an agent until it is told
+/// not to, whatever becomes of the agent.
+fn forget_draft(chat: &ChatId, cx: &mut Cx<'_>) {
+    let nothing = wire::UpdateDraftRequest::default();
+    let outcome = cx.copy(chat).change(nothing);
+    cx.let_go(outcome);
 }
 
 /// Why a chat's agent is no longer among those its profile sees, if it is

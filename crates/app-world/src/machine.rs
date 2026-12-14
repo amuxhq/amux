@@ -10,7 +10,7 @@ use app_core::kit::ChatId;
 use daemon_core::AgentId;
 use models::net::Step;
 use node::handle::Host as _;
-use node::{At, Caller, HostId, Surface, create, own_agents, relay};
+use node::{At, Caller, CallingAgent, HostId, Surface, create, own_agents, relay};
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
@@ -158,6 +158,38 @@ impl Machine {
     pub fn start_agent(&self, request: wire::CreateAgentRequest) -> AgentKey {
         let here = self.here();
         let made = self.place.finish(create::create(&here, &person(), request));
+        let made = made.unwrap_or_else(|error| panic!("the agent starts: {}", error.message));
+        self.place.settle();
+        AgentKey {
+            host: made.host_id,
+            agent: made.agent_id,
+        }
+    }
+
+    /// The agent, which runs on this device, starts another on `on`.
+    pub fn starts(&self, agent: &AgentKey, on: Machine, name: &str) -> AgentKey {
+        let rows = self.store(|store| store.agents().expect("the store reads"));
+        let row = rows.into_iter().find(|row| row.agent.agent == agent.agent);
+        let row = row.expect("the agent is there");
+        let caller = Caller::Agent {
+            agent: CallingAgent {
+                host: self.here().id(),
+                agent: uuid::Uuid::from_slice(&agent.agent).expect("an agent's id"),
+            },
+            name: row.name,
+            incarnation: row.incarnation,
+            provider: row.provider,
+            permission: None,
+        };
+        let request = wire::CreateAgentRequest {
+            name: Some(name.to_owned()),
+            folder: "~".to_owned(),
+            provider: "claude".to_owned(),
+            ..wire::CreateAgentRequest::default()
+        };
+        let made = self
+            .place
+            .finish(create::create(&on.here(), &caller, request));
         let made = made.unwrap_or_else(|error| panic!("the agent starts: {}", error.message));
         self.place.settle();
         AgentKey {

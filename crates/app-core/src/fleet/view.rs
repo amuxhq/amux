@@ -73,7 +73,6 @@ pub struct AgentsView {
 }
 
 /// Something asked before it is done, and what saying yes to it does.
-#[expect(clippy::large_enum_variant, reason = "one at a time, drawn once")]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AgentQuestion {
     Settle {

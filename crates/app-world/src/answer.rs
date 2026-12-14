@@ -148,7 +148,7 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
             let removed = wire::RemoveFolderResponse {};
             Ok(Response::RemoveFolder(Box::new(removed)))
         }),
-        Request::ListFolder(request) => carried!(ListFolder, files::list_folder(&here, *request)),
+        Request::ListFolder(request) => carried!(ListFolder, files::list_folder(&here, &who, *request)),
 
         request @ (Request::RefreshLimits(_)
         | Request::RedeemReset(_)

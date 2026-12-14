@@ -17,8 +17,6 @@ pub(crate) struct Probe {
 #[derive(Clone, Debug)]
 pub(crate) enum Do {
     Ask(Address, Request),
-    Follow(Address, Request),
-    Stop(CallId),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,12 +61,6 @@ impl App for Probe {
                 let call = CallId(self.last);
                 out.push(Output::Call { call, to, request });
             }
-            Input::Intent(Do::Follow(to, request)) => {
-                self.last += 1;
-                let call = CallId(self.last);
-                out.push(Output::Open { call, to, request });
-            }
-            Input::Intent(Do::Stop(call)) => out.push(Output::Cancel { call }),
             Input::Answer { call, result } => self.heard.push((call, Heard::Answer(result))),
             Input::Event { call, event } => self.heard.push((call, Heard::Event(event))),
             Input::Ended { call, why } => self.heard.push((call, Heard::Ended(why))),
@@ -132,6 +124,5 @@ pub(crate) fn says(agent: &AgentKey, text: &str) -> wire::SendInputRequest {
     wire::SendInputRequest {
         agent_id: agent.agent.clone(),
         input: Some(models::net::prompt(text.as_bytes(), text)),
-        ..Default::default()
     }
 }

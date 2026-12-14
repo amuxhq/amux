@@ -82,7 +82,7 @@ impl Machine {
         let verdict = self.place.finish(relay::send_input(&here, &person(), &request));
         let verdict = verdict.unwrap_or_else(|error| panic!("it is said: {}", error.message));
         assert!(
-            matches!(verdict.result, Some(wire::send_input_response::Result::Accepted(_))),
+            matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_))),
             "{verdict:?}"
         );
     }

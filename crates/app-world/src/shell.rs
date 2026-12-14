@@ -13,7 +13,7 @@ use node::handle::Roots;
 use node::host_settings::HostSettings;
 use prost::Message as _;
 use node::{Launch, Offers, SettingsOptions, Workspaces};
-use settings::experiments::{self, Enabled, Experiment};
+use settings::experiments::{Enabled, Experiment};
 use uuid::Uuid;
 
 /// Every device's, by its id, for the world and for the work the devices'

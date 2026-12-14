@@ -1,6 +1,6 @@
 ---
 title: Reviewing changes
-description: Read what an agent changed, comment on its lines, and send your comments back, round after round, from the terminal, the Mac or your iPhone.
+description: Read what an agent changed, comment on its lines, and send your comments back, round after round, from the terminal, the Mac or your phone.
 sidebar:
   order: 3
 ---

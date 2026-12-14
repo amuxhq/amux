@@ -241,6 +241,8 @@ data class ChatScreenState(
     val draftImages: Map<ByteKey, ByteArray> = emptyMap(),
     /** Bumped each time a reply quoting the chat lands in the draft. */
     val replied: Int = 0,
+    /** The page was opened to write the message. */
+    val writing: Boolean = false,
     /** Whether the composer takes words, for a selection's Reply. */
     val takesReplies: Boolean = false,
     val uploadingCount: Int = 0,

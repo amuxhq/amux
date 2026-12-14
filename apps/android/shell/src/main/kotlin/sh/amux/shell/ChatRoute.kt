@@ -163,6 +163,7 @@ internal fun rememberChatLease(
 @Composable
 internal fun ChatRoute(
     agent: AgentKey,
+    writing: Boolean,
     stores: StoreBundle,
     router: Router,
     dictation: DictationController? = null,
@@ -191,8 +192,9 @@ internal fun ChatRoute(
         return
     }
 
-    // The chat in front is the review left, whichever page it was left from.
-    LaunchedEffect(model) { model.closeReviewPage() }
+    // The chat in front is the review left, whichever page it was left from,
+    // unless its message is being written over the review.
+    LaunchedEffect(model) { if (!writing) model.closeReviewPage() }
 
     val currentDictation by rememberUpdatedState(dictation)
     // Asking the recognizer whether it exists binds a system service, so it is
@@ -371,7 +373,7 @@ internal fun ChatRoute(
     // (its workspace made, its device's tunnels turned on or off).
     val previewTarget = remember(stores, agent, fleetRow) { stores.previewTarget(agent) }
     val currentPreviewTarget by rememberUpdatedState(previewTarget)
-    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, previewTarget, terminals) {
+    val screenState = remember(chatState, subject, family, openedAttachmentUi, dictationAvailable, previewTarget, terminals, writing) {
         val askKey = chatState.ask?.key
         ChatMappers.toChatScreenState(
             chat = chatState,
@@ -381,6 +383,7 @@ internal fun ChatRoute(
             openedAttachment = openedAttachmentUi,
             dictationEnabled = dictationAvailable,
         ).copy(
+            writing = writing,
             previewDevice = previewTarget?.device,
             terminalsOffered = terminals?.offered == true,
             terminals = terminals?.terminals.orEmpty(),
@@ -544,16 +547,14 @@ internal fun ChatRoute(
             // the list it was opened from, as on the iPhone.
             onSettle = {
                 coroutineScope.launch { stores.close(agent) }
-                router.pop()
+                router.leave(agent)
             },
             onUnsettle = { coroutineScope.launch { stores.unfile(agent) } },
             onCancelSettle = { coroutineScope.launch { stores.cancelClose(agent) } },
             onDelete = { discardingChanges ->
                 coroutineScope.launch {
                     val outcome = stores.delete(agent, discardingChanges)
-                    if (outcome.isSuccess) {
-                        router.pop()
-                    }
+                    if (outcome.isSuccess) router.leave(agent)
                 }
             },
             onPreviewDelete = { stores.deleteWarning(agent) },

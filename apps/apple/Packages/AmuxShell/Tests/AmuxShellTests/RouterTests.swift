@@ -53,6 +53,21 @@ final class RouterTests: XCTestCase {
         XCTAssertNil(router.chatOnScreen)
     }
 
+    /// Settling or deleting an agent from its message leaves the file and the
+    /// review the message was about, and stops at another agent's page.
+    func testLeavingAnAgentLeavesEveryPageItsMessageStandsOver() {
+        let router = Router()
+        let (parent, chat) = (agent(), agent())
+        router.setPath([.conversation(parent), .conversation(chat), .changes(chat)], for: .agents)
+        router.leave(chat)
+        XCTAssertEqual(router.top, .changes(chat), "another page is over the chat")
+        router.open(.message(chat))
+        router.leave(chat)
+        XCTAssertEqual(router.path, [.conversation(parent)])
+        router.leave(parent)
+        XCTAssertEqual(router.path, [])
+    }
+
     /// A folder above a file is gone back to when the file was reached
     /// through it, and opened when the chat named the file.
     func testGoingUpToAFolderGoesBackToItWhereItIsBeneath() {

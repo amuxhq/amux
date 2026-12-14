@@ -194,14 +194,14 @@ last review** work. On the phone:
   file to stretch the selection to it. Or hold a line for a moment and drag,
   the way you select text: hold your finger near the top or bottom of the
   screen and the page scrolls to take the selection further. A quick swipe
-  still scrolls. Then tap **Comment on 3 lines** at the bottom. To comment on
-  a whole file, hold its name and choose **Comment on the File**.
+  still scrolls. Then tap **Comment** at the bottom. To comment on a whole
+  file, hold its name and choose **Comment on the File**.
 - **Changing a comment:** tap it to change its words or delete it.
 - **Sending:** while you have drafts, the message box shows a
   **Review · 3 comments** chip, and whatever you send next carries them, with
-  your message as the summary; you can send the chip alone. **Done** at the
-  bottom of the review takes you back there. Tap the chip's **✕** to discard
-  the drafts instead.
+  your message as the summary; you can send the chip alone. **Write Message**
+  at the bottom of the review takes you there, and going back returns to the
+  review. Tap the chip's **✕** to discard the drafts instead.
 - **Starting over:** the **…** menu discards your drafts, or deletes the
   whole review so the next look is a first look. Both ask first.
 

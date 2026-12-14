@@ -111,6 +111,7 @@ internal fun ChatBottomDock(
                 draftEdits = state.draftEdits,
                 images = state.draftImages,
                 replied = state.replied,
+                writing = state.writing,
                 host = state.subject.host,
                 reach = state.subject.reach,
                 connecting = state.subject.connecting,

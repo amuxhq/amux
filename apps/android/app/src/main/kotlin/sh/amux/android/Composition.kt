@@ -423,7 +423,9 @@ class Composition(
         scope.launch {
             runtime.bringForward(hostId)
             val wanted = terminal?.let { Route.Terminal(target, it, tap = ++taps) } ?: Route.Conversation(target)
-            if (router.snapshot.topRoute != wanted) {
+            val top = router.snapshot.topRoute
+            val there = top == wanted || (wanted is Route.Conversation && top is Route.Conversation && top.agent == target)
+            if (!there) {
                 router.openFleet()
                 router.push(Route.Conversation(target))
                 if (wanted is Route.Terminal) router.push(wanted)

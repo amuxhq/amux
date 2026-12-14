@@ -225,6 +225,7 @@ fun Shell(
                     }
                     is Route.Conversation -> ChatRoute(
                         agent = route.agent,
+                        writing = route.writing,
                         stores = stores,
                         router = router,
                         dictation = dictation,

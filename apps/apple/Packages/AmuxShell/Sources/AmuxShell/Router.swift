@@ -211,6 +211,18 @@ public final class Router {
         pop()
     }
 
+    /// Leaves `agent`'s chat, settled or deleted there, and every page of the
+    /// agent's that the chat stands over: a message is written over the file
+    /// or the review it is about. Nothing when the chat is no longer on top.
+    public func leave(_ agent: AgentKey) {
+        switch path.last {
+        case .conversation(agent)?, .message(agent)?: break
+        default: return
+        }
+        let kept = path.lastIndex { $0.agent != agent }
+        setPath(Array(path[..<(kept.map { $0 + 1 } ?? 0)]), for: tab)
+    }
+
     public func popToRoot() {
         setPath([], for: tab)
     }

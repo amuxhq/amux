@@ -83,6 +83,16 @@ public enum Route: Hashable, Sendable {
         }
     }
 
+    /// The agent whose page this is, if it is one's.
+    var agent: AgentKey? {
+        switch self {
+        case .conversation(let agent), .message(let agent), .changes(let agent, _), .terminal(let agent, _, _),
+            .browser(let agent, _), .folder(.agent(let agent), _), .file(.agent(let agent), _, _):
+            agent
+        case .folder(.device, _), .file(.device, _, _), .host, .closed, .usage, .paywall: nil
+        }
+    }
+
     /// Which tab this page belongs under. A route opened from elsewhere takes
     /// its tab with it, so the tab bar always agrees with what is on screen.
     public var tab: Tab {

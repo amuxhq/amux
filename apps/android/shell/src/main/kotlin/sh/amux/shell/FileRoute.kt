@@ -76,7 +76,7 @@ internal fun FileRoute(route: Route.File, stores: StoreBundle, router: Router) {
                 is FileAction.AddToMessage -> {
                     val lines = action.lines
                     chat?.refer(Bridge.fileReference(action.page.place, lines.first.toUInt(), lines.last.toUInt()))
-                    of.agent?.let { router.returnTo(Route.Conversation(it)) }
+                    of.agent?.let { router.push(Route.Conversation(it, writing = true)) }
                 }
                 is FileAction.Copy -> ShellPlatform.copyToClipboard(context, action.text)
                 is FileAction.OpenLink -> ShellPlatform.openExternalLink(context, action.link)

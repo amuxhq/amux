@@ -69,7 +69,7 @@ internal fun ReviewRoute(
         )
     }
     val onAction: (ReviewAction) -> Unit = remember(live, router) {
-        { action -> act(live, model, agent, router, action) }
+        { action -> act(live, agent, router, action) }
     }
     ReviewScreen(
         state = screenState,
@@ -80,13 +80,10 @@ internal fun ReviewRoute(
     )
 }
 
-private fun act(session: ReviewSession, chat: ChatModel?, agent: AgentKey, router: Router, action: ReviewAction) {
+private fun act(session: ReviewSession, agent: AgentKey, router: Router, action: ReviewAction) {
     when (action) {
         ReviewAction.Back -> router.pop()
-        ReviewAction.WriteMessage -> {
-            chat?.focusMessage()
-            router.returnTo(Route.Conversation(agent))
-        }
+        ReviewAction.WriteMessage -> router.push(Route.Conversation(agent, writing = true))
         is ReviewAction.OpenFile -> router.push(
             Route.File(FilesOf(agent), FileLink(action.path, action.line?.toUInt(), lastLine = null), fromTop = true),
         )

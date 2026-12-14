@@ -787,10 +787,10 @@ private struct ChatPage: View {
         }
         .onChange(of: standing?.listed) { _, present in
             guard let present else { return }
-            if present { listed = true } else if listed { router.close(route) }
+            if present { listed = true } else if listed { router.leave(agent) }
         }
         .onChange(of: model?.frame?.ended != nil) { _, ended in
-            if ended { router.close(route) }
+            if ended { router.leave(agent) }
         }
         // Dictation stops when the chat ends it (a send, an edit, the
         // composer going away), when the page leaves, and in the background.
@@ -834,8 +834,6 @@ private struct ChatPage: View {
         }
     }
 
-    private var route: Route { writing ? .message(agent) : .conversation(agent) }
-
     private var subject: ChatSubject { standing?.subject ?? read().subject }
 
     /// This agent as the fleet lists it now.
@@ -878,7 +876,7 @@ private struct ChatPage: View {
         // Done with it, so back to the list it is filed away from.
         case .close:
             Task { _ = await stores.close(agent) }
-            router.pop()
+            router.leave(agent)
         case .cancelClose: Task { _ = await stores.cancelClose(agent) }
         case .pin: Task { _ = await stores.pin(agent) }
         case .unpin, .reopen: Task { _ = await stores.unfile(agent) }
@@ -886,7 +884,7 @@ private struct ChatPage: View {
             let discarding = action == .deleteDiscardingChanges
             Task {
                 if case .success = await stores.delete(agent, discardingChanges: discarding) {
-                    router.close(route)
+                    router.leave(agent)
                 }
             }
         case .open(let other): router.open(.conversation(other))

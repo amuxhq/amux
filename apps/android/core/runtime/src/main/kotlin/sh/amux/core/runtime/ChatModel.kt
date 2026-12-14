@@ -1064,24 +1064,13 @@ class ChatModel(
         publish()
     }
 
-    /**
-     * Names lines of a file at the draft's end, the keyboard up for what is
-     * to be said of them.
-     */
+    /** Names lines of a file at the draft's end. */
     fun refer(reference: String) {
         if (!_state.value.takesReplies) return
-        replied += 1
         val gap = if (draftText.isEmpty() || draftText.last().isWhitespace()) "" else " "
         message = Draft(parts = message.parts + DraftPart.Text("$gap$reference ")).joined()
         keepDraft()
         recomputeSlashMatches()
-        publish()
-    }
-
-    /** Raises the keyboard on the draft as it is, as the review does to have its comments sent. */
-    fun focusMessage() {
-        if (!_state.value.takesReplies) return
-        replied += 1
         publish()
     }
 

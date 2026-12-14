@@ -21,7 +21,11 @@ enum class Tab(val wireName: String) {
  * Full-screen routes pushed onto a tab's back stack.
  */
 sealed interface Route {
-    data class Conversation(val agent: AgentKey) : Route
+    /**
+     * An agent's chat. [writing] is the chat again, over the file or the review its message is about: the
+     * keyboard is up, and going back returns to the lines that were being read.
+     */
+    data class Conversation(val agent: AgentKey, val writing: Boolean = false) : Route
 
     /** An agent's review, pushed over its chat, or over a file to read what changed at [place] in it. */
     data class Review(val agent: AgentKey, val place: ReviewPlace? = null) : Route
@@ -65,6 +69,19 @@ sealed interface Route {
             is Host -> Tab.Hosts
             is Paywall -> from
             is NewAgent, Settings -> null
+        }
+
+    /** The agent whose page this is, if it is one's. */
+    val ofAgent: AgentKey?
+        get() = when (this) {
+            is Conversation -> agent
+            is Review -> agent
+            is Browser -> agent
+            is Terminal -> agent
+            is Folder -> of.agent
+            is FilesSearch -> of.agent
+            is File -> of.agent
+            is Host, Settled, Settings, is Usage, is NewAgent, is Paywall -> null
         }
 
     val routeName: String

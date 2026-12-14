@@ -1702,8 +1702,16 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
         "the chat again, the review's chip in the composer",
     )?;
 
-    // Read with the keyboard down: the draft keeps its text and both chips.
-    reopen(journey, &reviewer, |drawn| labelled(drawn, "Pasted text"))?;
+    // The message was written over the review, which going back returns to,
+    // and the chat is under that. Read there with the keyboard down: the
+    // draft keeps its text and both chips.
+    journey.back()?;
+    journey.wait(|drawn| drawn.has("review.done"), "the review again")?;
+    journey.back()?;
+    journey.wait(
+        |drawn| drawn.has("chat.field") && labelled(drawn, "Pasted text"),
+        "the chat again",
+    )?;
     journey.screen("composer-tokens", &[])?;
     journey.wait(
         |drawn| drawn.enabled("chat.send"),

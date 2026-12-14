@@ -101,6 +101,8 @@ class AgentsHomeTest {
             members = (1 + children).toUInt(),
             descendants = children.toUInt(),
             backgroundJobs = 0u,
+            unseen = false,
+            done = false,
             closeHeld = false,
             filing = filing,
             topLevel = true,
@@ -147,7 +149,7 @@ class AgentsHomeTest {
             rows = listOf(askRow, workingRow, settledRow),
             sections = listOf(
                 FleetSection(SectionKind.NEEDS_YOU, families = 1u, foldedByDefault = false, rows = listOf(askRow)),
-                FleetSection(SectionKind.LIVE, families = 1u, foldedByDefault = false, rows = listOf(workingRow)),
+                FleetSection(SectionKind.WORKING, families = 1u, foldedByDefault = false, rows = listOf(workingRow)),
                 FleetSection(SectionKind.CLOSED, families = 1u, foldedByDefault = true, rows = listOf(settledRow)),
             ),
             needYou = 1,
@@ -187,10 +189,10 @@ class AgentsHomeTest {
         composeRule.onNodeWithTag(TestTags.homeRow(askRow.card.agent.agent)).performClick()
         assertEquals(HomeAction.Open(askRow.card.agent), actions.last())
 
-        // The agent at work is left out until asked for, and the chip asks.
-        composeRule.onNodeWithTag(TestTags.homeRow(workingRow.card.agent.agent)).assertDoesNotExist()
-        composeRule.onNodeWithTag(TestTags.HOME_WORKING).performClick()
-        assertEquals(HomeAction.ShowWorking(true), actions.last())
+        // The agent at work is at the list's end, under its heading.
+        composeRule.onNodeWithTag(TestTags.HOME_WORKING).assertIsDisplayed()
+        composeRule.onNodeWithTag(TestTags.homeRow(workingRow.card.agent.agent)).performClick()
+        assertEquals(HomeAction.Open(workingRow.card.agent), actions.last())
 
         // Tap filter chip
         composeRule.onNodeWithTag(TestTags.homeFilter("needs-you")).performClick()
@@ -272,7 +274,7 @@ class AgentsHomeTest {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 AgentsHome(
-                    state = state.copy(showsWorking = true),
+                    state = state,
                     onAction = { actions += it },
                 )
             }

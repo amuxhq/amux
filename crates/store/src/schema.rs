@@ -382,4 +382,9 @@ CREATE TABLE introductions (
   PRIMARY KEY (told, about)
 ) STRICT;
 "#,
+    // 5: the newest finished turn the person has not seen.
+    r#"
+ALTER TABLE agents ADD COLUMN unseen_turn INTEGER NOT NULL DEFAULT 0; -- by its turn id; 0 when they have seen them all
+ALTER TABLE agents ADD COLUMN unseen_failed INTEGER NOT NULL DEFAULT 0; -- 1: that turn failed or was cut short
+"#,
 ];

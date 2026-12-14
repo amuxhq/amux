@@ -87,24 +87,30 @@ internal object StoryFleet {
                 second = SecondLine.Said(Said.Ask(key = "", wants = Wants.Run("cargo test -p amux-auth"), why = "", more = 0)),
             ),
         )
-        val live = listOf(
+        // A machine out of reach has nobody at work on it from here.
+        val docs = row(
+            5, "docs-pass", studioHost, Attention.WORKING, minutes = 4, kind = Kind.CODEX, reach = studioReach,
+            state = if (away) RowState.HostAway else RowState.Working,
+            second = SecondLine.Step(LastStep(words = "Update the guide's install page", code = false)),
+        )
+        val atWork = listOf(
             row(
                 3, "flaky-e2e", desk, Attention.WORKING, minutes = 1,
                 second = SecondLine.Step(LastStep(words = "cargo test -p e2e reconnect", code = true)),
             ),
-        ) + (if (subagents) emptyList() else listOf(migration)) + listOf(
-            row(
-                5, "docs-pass", studioHost, Attention.WORKING, minutes = 4, kind = Kind.CODEX, reach = studioReach,
-                state = if (away) RowState.HostAway else RowState.Working,
-                second = SecondLine.Step(LastStep(words = "Update the guide's install page", code = false)),
-            ),
-            row(6, "licensing", desk, Attention.IDLE, minutes = 18, second = SecondLine.LastSaid("Drafted the licensing page; it's ready for you to read.")),
+        ) + (if (subagents) emptyList() else listOf(migration)) + (if (away) emptyList() else listOf(docs))
+        // Finished and not looked at; finished with a job of its own still
+        // running; and long since read.
+        val live = (if (away) listOf(docs) else emptyList()) + listOf(
+            row(6, "licensing", desk, Attention.IDLE, minutes = 18, unseen = true, second = SecondLine.LastSaid("Drafted the licensing page; it's ready for you to read.")),
+            row(12, "docs-theme", desk, Attention.IDLE, minutes = 31, unseen = true, jobs = 1, second = SecondLine.LastSaid("The dev server is up on port 4321.")),
             row(7, "sensor-logger", pi, Attention.IDLE, minutes = 52, kind = Kind.CODEX, second = SecondLine.LastSaid("Running under systemd now.")),
         )
         val sections = listOf(
             FleetSection(SectionKind.PINNED, families = 1u, foldedByDefault = false, rows = pinned),
             FleetSection(SectionKind.NEEDS_YOU, families = needs.size.toUInt(), foldedByDefault = false, rows = needs),
             FleetSection(SectionKind.LIVE, families = live.size.toUInt(), foldedByDefault = false, rows = live),
+            FleetSection(SectionKind.WORKING, families = atWork.size.toUInt(), foldedByDefault = false, rows = atWork),
             FleetSection(SectionKind.CLOSED, families = 3u, foldedByDefault = true, rows = settled(studioReach)),
         )
         val signedIn = listOf(ada, lovelace).take(accounts)
@@ -196,6 +202,8 @@ internal object StoryFleet {
         memberAsks: Boolean = false,
         handle: String? = null,
         native: Boolean = false,
+        unseen: Boolean = false,
+        jobs: Int = 0,
         second: SecondLine,
     ): FleetRow = FleetRow(
         card = FleetCard(
@@ -220,7 +228,9 @@ internal object StoryFleet {
             familyAttention = attention,
             members = (children + 1).toUInt(),
             descendants = children.toUInt(),
-            backgroundJobs = 0u,
+            backgroundJobs = jobs.toUInt(),
+            unseen = unseen,
+            done = unseen && jobs == 0 && children == 0,
             closeHeld = false,
             filing = filing,
             topLevel = !native,

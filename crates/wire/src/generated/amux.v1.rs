@@ -5093,6 +5093,17 @@ pub struct Agent {
     /// on a child, whose parent started it, and on a person's agent.
     #[prost(message, optional, tag = "18")]
     pub started_by: ::core::option::Option<AgentRef>,
+    /// The newest finished turn the person has not seen, by its Turn.id; zero
+    /// when they have seen them all. The agent's host sets it as it commits
+    /// the end of a turn that completed, failed or was cut short by its
+    /// process ending: never of one interrupted, stopped or killed, which somebody
+    /// meant, nor of a child's, which its parent reads. MarkSeen clears it.
+    #[prost(uint64, tag = "19")]
+    pub unseen_turn: u64,
+    /// That turn failed or was cut short, where one that completed left the
+    /// agent done. False with no unseen turn.
+    #[prost(bool, tag = "20")]
+    pub unseen_failed: bool,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "workspaces/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
@@ -7937,6 +7948,38 @@ impl ::prost::Name for SetFilingResponse {
         "type.googleapis.com/amux.v1.SetFilingResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MarkSeenRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The newest turn the client showed, as Agent.unseen_turn named it. A
+    /// newer one that finished meanwhile stays unseen, and saying it twice
+    /// changes nothing.
+    #[prost(uint64, tag = "2")]
+    pub turn: u64,
+}
+impl ::prost::Name for MarkSeenRequest {
+    const NAME: &'static str = "MarkSeenRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MarkSeenRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MarkSeenRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MarkSeenResponse {}
+impl ::prost::Name for MarkSeenResponse {
+    const NAME: &'static str = "MarkSeenResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MarkSeenResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MarkSeenResponse".into()
+    }
+}
 /// The composer of an exited chat sends its draft through initial_prompt.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResumeAgentRequest {
@@ -8258,6 +8301,32 @@ pub mod agent_service_client {
                 .insert(GrpcMethod::new("amux.v1.AgentService", "SetFiling"));
             self.inner.unary(req, path, codec).await
         }
+        /// The person has the agent's chat in front of them, or had: its finished
+        /// turns up to the one named are seen. A person's call only.
+        pub async fn mark_seen(
+            &mut self,
+            request: impl tonic::IntoRequest<super::MarkSeenRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::MarkSeenResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.AgentService/MarkSeen",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.AgentService", "MarkSeen"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Spawns the agent's directory again, filed open when it was closed.
         pub async fn resume_agent(
             &mut self,
@@ -8425,6 +8494,15 @@ pub mod agent_service_server {
             request: tonic::Request<super::SetFilingRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetFilingResponse>,
+            tonic::Status,
+        >;
+        /// The person has the agent's chat in front of them, or had: its finished
+        /// turns up to the one named are seen. A person's call only.
+        async fn mark_seen(
+            &self,
+            request: tonic::Request<super::MarkSeenRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::MarkSeenResponse>,
             tonic::Status,
         >;
         /// Spawns the agent's directory again, filed open when it was closed.
@@ -8664,6 +8742,51 @@ pub mod agent_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetFilingSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.AgentService/MarkSeen" => {
+                    #[allow(non_camel_case_types)]
+                    struct MarkSeenSvc<T: AgentService>(pub Arc<T>);
+                    impl<
+                        T: AgentService,
+                    > tonic::server::UnaryService<super::MarkSeenRequest>
+                    for MarkSeenSvc<T> {
+                        type Response = super::MarkSeenResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::MarkSeenRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as AgentService>::mark_seen(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = MarkSeenSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

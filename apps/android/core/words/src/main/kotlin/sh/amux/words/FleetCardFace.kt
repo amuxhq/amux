@@ -1,6 +1,5 @@
 package sh.amux.words
 
-import sh.amux.uistate.AgentKey
 import sh.amux.uistate.ExitCause
 import sh.amux.uiview.FleetRow
 import sh.amux.uiview.RowState
@@ -9,9 +8,10 @@ import java.time.Instant
 /**
  * A fleet card's three lines, as every client draws them: where the agent
  * works (its repository, its device too when the list holds agents from more
- * than one, a pin when pinned) with its status or else its age at the right;
- * its name; then the agent's own words for where it stands, with its
- * provider's mark at the right.
+ * than one, a pin when pinned) with the mark of its status at the right; its
+ * name; then the agent's own words for where it stands, with its provider's
+ * mark at the right. No time is said: what is new reads bright, and the order
+ * says the rest.
  *
  * The same face the Apple clients draw (`FleetCardFace.swift`), in the same
  * words and order, so an agent reads alike wherever it is listed. Which words
@@ -25,10 +25,13 @@ data class FleetCardFace(
      */
     val place: String,
     val pinned: Boolean,
-    /** The status the age gives way to; null for an agent at rest. */
+    /**
+     * Null for an agent at rest with nothing new, and for one that finished
+     * with something of its left running.
+     */
     val status: Status?,
     val name: String,
-    /** An agent at rest reads quieter than one at work or waiting. */
+    /** Every agent but one that needs the person or stopped with something they have not seen. */
     val dimmed: Boolean,
     /**
      * The agent's own words: what it asks (or a subagent of its asks), the
@@ -43,64 +46,45 @@ data class FleetCardFace(
      * The glyph a status carries, which each client draws alone, in its own
      * icons, with the status's word kept for the screen reader.
      */
-    enum class Mark { NeedsYou, Failed, Offline }
+    enum class Mark {
+        NeedsYou,
+        Working,
+
+        /** Finished, not seen yet, and with nothing left running. */
+        Done,
+        Failed,
+        Offline,
+    }
 
     /** What a run of words is coloured as. */
-    enum class Tone { You, Working, Failure, Caution, Quiet, Faint }
+    enum class Tone { You, Working, Done, Failure, Caution, Quiet, Faint }
 
-    data class Status(
-        val mark: Mark?,
-        val word: String,
-        val tone: Tone,
-        /** When the state began, for a status that counts up from it ("Working 4m"). */
-        val sinceMs: Long?,
-    ) {
-        fun text(now: Instant): String = sinceMs?.let { "$word ${since(it, now)}" } ?: word
-    }
+    data class Status(val mark: Mark, val word: String, val tone: Tone)
 
     data class Words(val text: String, val tone: Tone)
 
     companion object {
         fun of(row: FleetRow, now: Instant): FleetCardFace {
             val card = row.card
-            val state = row.card.state
             return FleetCardFace(
                 place = card.placeAndDevice,
                 pinned = row.pinned,
                 status = status(row),
                 name = row.name,
-                dimmed = when (state) {
-                    RowState.Settled, RowState.Idle -> true
-                    is RowState.Exited -> state.v1 == ExitCause.Ended || state.v1 == ExitCause.Finished
-                    else -> false
-                },
+                dimmed = card.state != RowState.NeedsYou && !card.unseen,
                 words = words(row, now),
                 provider = if (row.native) null else card.provider to card.providerName,
             )
         }
 
-        /** How long since [ms], in the card's short form: "21s", "4m", "1h". */
-        fun since(ms: Long, now: Instant): String {
-            val seconds = maxOf(0L, now.epochSecond - ms / 1000)
-            return when {
-                seconds < 60 -> "${seconds}s"
-                seconds < 3600 -> "${seconds / 60}m"
-                else -> "${seconds / 3600}h"
-            }
-        }
-
-        private fun status(row: FleetRow): Status? {
-            val state = row.card.state
-            if (state == RowState.NeedsYou) {
-                return Status(Mark.NeedsYou, "Needs you", Tone.You, null)
-            }
-            return when (state) {
-                RowState.Working -> Status(
-                    null, "Working", Tone.Working, row.card.phaseSinceMs.takeIf { it > 0 },
-                )
-                RowState.Starting -> Status(null, "Starting", Tone.Working, null)
-                is RowState.Exited -> if (state.v1 is ExitCause.Failed) Status(Mark.Failed, "Failed", Tone.Failure, null) else null
-                RowState.HostOffline, RowState.HostAway -> Status(Mark.Offline, "Offline", Tone.Faint, null)
+        private fun status(row: FleetRow): Status? = when (val state = row.card.state) {
+            RowState.NeedsYou -> Status(Mark.NeedsYou, "Needs you", Tone.You)
+            RowState.Working -> Status(Mark.Working, "Working", Tone.Working)
+            RowState.Starting -> Status(Mark.Working, "Starting", Tone.Working)
+            RowState.HostOffline, RowState.HostAway -> Status(Mark.Offline, "Offline", Tone.Faint)
+            else -> when {
+                state is RowState.Exited && state.v1 is ExitCause.Failed -> Status(Mark.Failed, "Failed", Tone.Failure)
+                row.card.done -> Status(Mark.Done, "Done", Tone.Done)
                 else -> null
             }
         }
@@ -121,22 +105,3 @@ data class FleetCardFace(
         }
     }
 }
-
-/**
- * An agent at work, which is not news until it stops: a list leaves it out
- * unless the person shows the agents at work. Never a pinned one, which stays
- * where the person put it. One speaking for a subagent waiting on the person
- * reads as needing them, not at work. The same rule as the Apple clients'
- * `FleetRow.atWork`.
- */
-val FleetRow.atWork: Boolean
-    get() = !pinned &&
-        (card.state == RowState.Working || card.state == RowState.Starting)
-
-/**
- * Whether a list leaves this row out: at work while the person has not asked
- * to see the agents at work, unless a search is showing everything it finds,
- * or it is the agent open now.
- */
-fun FleetRow.hiddenAtWork(showing: Boolean, searching: Boolean, open: AgentKey?): Boolean =
-    !showing && !searching && atWork && card.agent != open

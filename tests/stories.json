@@ -222,12 +222,6 @@
       "clients": ["phone", "terminal", "mac"]
     },
     {
-      "name": "fleet.working-shown",
-      "shows": "The busy fleet with the agents at work listed, the bar's Working control on.",
-      "clients": ["phone"],
-      "why": "The Mac's sidebar shows its own Working control in fleet.busy; the terminal lists every agent."
-    },
-    {
       "name": "fleet.subagents",
       "shows": "A family opened to its subagents: Claude's subagents listed under the parent that runs them, by the titles Claude gave them, one waiting on the person.",
       "clients": ["phone"],
@@ -293,9 +287,9 @@
     },
     {
       "name": "fleet.working",
-      "shows": "The agents at work shown in the list, by the toggle that otherwise keeps them out of it.",
+      "shows": "Nearly every agent at work, more than their section at the sidebar's foot has room for, so it scrolls on its own.",
       "clients": ["mac"],
-      "why": "Only the Mac filters out its agents at work so far; the phone's filter is still to come."
+      "why": "On the phone and in the terminal the agents at work scroll with the list."
     },
     {
       "name": "fleet.settled",

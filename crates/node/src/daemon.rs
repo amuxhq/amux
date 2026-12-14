@@ -1076,6 +1076,8 @@ impl Daemon {
             hosted.runtime.finish_dumps().await;
             stop_step("stopping background work");
             hosted.runtime.stop_background().await;
+            stop_step("finishing agents' starts");
+            hosted.runtime.finish_starts().await;
             stop_step("stopping watchers");
             hosted.runtime.stop_watching().await;
         }

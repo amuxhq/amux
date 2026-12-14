@@ -198,6 +198,7 @@ public final class Chat: ChatSource, @unchecked Sendable {
 
     public func followTerminals() { call(()) { $0.followTerminals() } }
     public func unfollowTerminals() { call(()) { $0.unfollowTerminals() } }
+    public func expectTerminal() { call(()) { $0.expectTerminal() } }
 
     public func openTerminal(
         _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool

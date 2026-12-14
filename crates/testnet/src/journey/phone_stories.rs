@@ -467,35 +467,13 @@ pub(super) fn send<D: Driver>(journey: &mut D, text: &str) -> Result<(), String>
     journey.tap("chat.send")
 }
 
-/// Waits for the fleet with the agent's row on it, showing the agents at
-/// work when the row is among them: the fleet leaves those out until asked.
+/// Waits for the fleet with the agent's row on it.
 pub(super) fn back_to_row<D: Driver>(
     journey: &mut D,
     agent: &str,
     left: impl Fn(&Drawn) -> bool,
 ) -> Result<(), String> {
-    const WORKING: &str = "home.working";
     let row = format!("home.row.{agent}");
-    let hidden = |drawn: &Drawn| drawn.has(WORKING) && drawn.value(WORKING) != "shown";
-    // The agent can stop working between a look and a tap, its row coming
-    // back to the list and the section going, so each tap follows a fresh
-    // look; a tap the section's going makes miss is answered by the next.
-    for _ in 0..4 {
-        let drawn = journey.wait(
-            |drawn| left(drawn) && (drawn.has(&row) || hidden(drawn)),
-            "the fleet",
-        )?;
-        if drawn.has(&row) {
-            return Ok(());
-        }
-        let _ = journey.tap(WORKING);
-        // The look after a tap must see it land: one still showing the
-        // section hidden would tap again and hide it.
-        let _ = journey.wait(
-            |drawn| drawn.has(&row) || !hidden(drawn),
-            "the agents at work shown",
-        );
-    }
     journey.wait(|drawn| left(drawn) && drawn.has(&row), "the fleet")?;
     Ok(())
 }

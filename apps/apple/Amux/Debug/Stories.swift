@@ -19,7 +19,6 @@ extension ComponentCatalog {
         fleet("notifications-offer", offerNotifications: true) { StoryFleet.busy() },
         fleet("settled", scope: .closed) { StoryFleet.busy() },
         fleet("subagents") { StoryFleet.busy(subagents: true) },
-        fleet("working-shown", showsWorking: true) { StoryFleet.busy() },
         fleet("no-agents") { StoryFleet.noAgents() },
         fleet("first-run") { StoryFleet.firstRun() },
         fleet("first-run-two-found") { StoryFleet.firstRun(found: [StoryFleet.laptop, StoryFleet.studioFound]) },
@@ -71,7 +70,7 @@ extension ComponentCatalog {
 
     private static func fleet(
         _ id: String, size: DynamicTypeSize = .large, offerNotifications: Bool = false,
-        scope: HomeScope = .fleet, showsWorking: Bool = false,
+        scope: HomeScope = .fleet,
         stores: @escaping @MainActor () -> StoryFleet.Stores
     ) -> ComponentExample {
         ComponentExample(
@@ -79,14 +78,9 @@ extension ComponentCatalog {
             dynamicTypeSize: size
         ) {
             let stores = stores()
-            // A story's own defaults, so whether the agents at work are
-            // listed is the story's and not the last run's.
-            let defaults = UserDefaults(suiteName: "story.fleet.\(id)") ?? .standard
-            let _ = defaults.set(showsWorking, forKey: "fleet.showsWorking")
             let home = AgentsHome(
                 model: stores.fleet, accounts: stores.accounts, hosts: stores.hosts,
-                offerNotifications: offerNotifications, scope: scope,
-                defaults: defaults
+                offerNotifications: offerNotifications, scope: scope
             ) { _ in }
             // In a navigation stack, as the app shows it, so the title and
             // the buttons beside it are the system bar's. The Closed page
@@ -120,8 +114,9 @@ enum StoryFleet {
     static let studioFound = host(5, "studio", platform: .macos, place: .ready)
     static let onTheAccount = host(6, "nova-test", platform: .linux, place: .ready, line: .needsPro)
 
-    /// - Parameter subagents: one of the migration's subagents waits on
-    ///   the person, and the migration's card speaks for it.
+    /// - Parameters:
+    ///   - subagents: one of the migration's subagents waits on the person,
+    ///     and the migration's card speaks for it.
     static func busy(
         away: Bool = false, accounts: Int = 1, picture: Bool = false,
         subagents: Bool = false
@@ -146,15 +141,22 @@ enum StoryFleet {
                 state: away ? .hostAway : .needsYou, branch: "refactor-auth",
                 .said(.ask(key: "", wants: .run(command: "cargo test -p amux-auth"), why: "", more: 0))),
         ]
-        let live: [FleetRow] = [
+        // A machine out of reach has nobody at work on it from here.
+        let docs = row(
+            5, "docs-pass", on: studio, .working, minutes: 4, kind: .codex, reach: studioReach,
+            state: away ? .hostAway : .working,
+            .step(LastStep(words: "Update the guide's install page", code: false)))
+        let atWork: [FleetRow] = [
             row(3, "flaky-e2e", on: desk, .working, minutes: 1,
                 .step(LastStep(words: "cargo test -p e2e reconnect", code: true))),
-        ] + (subagents ? [] : [migration]) + [
-            row(5, "docs-pass", on: studio, .working, minutes: 4, kind: .codex, reach: studioReach,
-                state: away ? .hostAway : .working,
-                .step(LastStep(words: "Update the guide's install page", code: false))),
-            row(6, "licensing", on: desk, .idle, minutes: 18,
+        ] + (subagents ? [] : [migration]) + (away ? [] : [docs])
+        // Finished and not looked at; finished with a job of its own still
+        // running; and long since read.
+        let live: [FleetRow] = (away ? [docs] : []) + [
+            row(6, "licensing", on: desk, .idle, minutes: 18, unseen: true,
                 .lastSaid("Drafted the licensing page; it's ready for you to read.")),
+            row(12, "docs-theme", on: desk, .idle, minutes: 31, unseen: true, jobs: 1,
+                .lastSaid("The dev server is up on port 4321.")),
             row(7, "sensor-logger", on: pi, .idle, minutes: 52, kind: .codex,
                 .lastSaid("Running under systemd now.")),
         ]
@@ -174,6 +176,7 @@ enum StoryFleet {
             FleetSection(kind: .pinned, families: 1, foldedByDefault: false, rows: pinned),
             FleetSection(kind: .needsYou, families: UInt32(needs.count), foldedByDefault: false, rows: needs),
             FleetSection(kind: .live, families: UInt32(live.count), foldedByDefault: false, rows: live),
+            FleetSection(kind: .working, families: UInt32(atWork.count), foldedByDefault: false, rows: atWork),
             FleetSection(kind: .closed, families: 3, foldedByDefault: true, rows: stopped),
         ]
         let view = FleetView(sections: sections, needYou: 2, working: 3)
@@ -266,7 +269,7 @@ enum StoryFleet {
         _ index: UInt8, _ name: String, on host: HostView, _ attention: Attention, minutes: Double,
         kind: Kind = .claude, reach: Reach = .online(.direct), state: RowState? = nil, children: UInt32 = 0,
         branch: String? = nil, exit: ExitCause? = nil, filing: Filing = .open, memberAsks: Bool = false,
-        handle: String? = nil, native: Bool = false, _ second: SecondLine
+        handle: String? = nil, native: Bool = false, unseen: Bool = false, jobs: UInt32 = 0, _ second: SecondLine
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
@@ -294,7 +297,8 @@ enum StoryFleet {
                 familyAttention: attention,
                 members: children + 1,
                 descendants: children,
-                backgroundJobs: 0,
+                backgroundJobs: jobs,
+                unseen: unseen, done: unseen && jobs == 0 && children == 0,
                 closeHeld: false,
                 filing: filing,
                 topLevel: !native,

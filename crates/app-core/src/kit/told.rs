@@ -108,6 +108,7 @@ struct Fleet {
     /// Moves with every change, so the sessions are handed their rows only
     /// when some row moved.
     moved: bool,
+    revision: u64,
 }
 
 impl Fleet {
@@ -118,6 +119,7 @@ impl Fleet {
             trace: Trace::new(state.clone()),
             state,
             moved: false,
+            revision: 0,
         }
     }
 
@@ -126,6 +128,7 @@ impl Fleet {
             .record(&self.state, now, Traced::Msg(msg.clone()));
         self.state.update(msg);
         self.moved = true;
+        self.revision += 1;
     }
 
     fn hear(&mut self, now: Ms, flight: &mut Flight) {
@@ -225,6 +228,12 @@ impl Told {
     /// agent this app is starting is in it at once.
     pub fn fleet_so_far(&self, profile: &ProfileId) -> Option<&FleetState> {
         self.fleets.get(profile).map(|fleet| &fleet.state)
+    }
+
+    /// Moves with every change to a profile's fleet, for what is built from
+    /// it.
+    pub fn fleet_revision(&self, profile: &ProfileId) -> u64 {
+        self.fleets.get(profile).map_or(0, |fleet| fleet.revision)
     }
 
     /// A chat, while it is followed.

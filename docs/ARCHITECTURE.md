@@ -112,12 +112,12 @@ The principles that follow from that picture:
   a held file lock, "the peer went away" is end of file on a socket. A
   protocol earns its place only where the kernel has no answer.
 - **A core is a function of its inputs.** The daemon, the relay, the agent
-  process and the supervisor each decide everything in one `step`: a typed
-  input in, typed outputs appended, with no lock, task or await inside.
-  Sockets, codecs, timers and disk belong to a driver around the core,
-  which decodes what arrives into inputs and carries out the outputs. What
-  only produces a result, such as an fsync or a token refresh, is a job the
-  driver runs and reports back as an input.
+  process, the terminal process and the supervisor each decide everything in
+  one `step`: a typed input in, typed outputs appended, with no lock, task or
+  await inside. Sockets, codecs, timers and disk belong to a driver around
+  the core, which decodes what arrives into inputs and carries out the
+  outputs. What only produces a result, such as an fsync or a token refresh,
+  is a job the driver runs and reports back as an input.
 - **The properties are the protocol spec.** Every promise the protocol
   makes is written once, as a sentence and a predicate over a core's state,
   in [`models`](../crates/models/README.md). A checker explores the real
@@ -164,9 +164,10 @@ clients: the journal and the control socket are an agent's only interface.
 
 ### Each process is a core and its driver
 
-Four of these processes decide what they do in a state-machine core, and
-everything else in them is the core's driver. Inside the daemon, and the
-relay, a second kind of core decides one thing per peer:
+The supervisor, the daemon, the agent process, the relay and [the process a
+terminal runs in](TERMINALS.md#the-terminal-process) decide what they do in a
+state-machine core, and everything else in them is the core's driver. Inside
+the daemon, and the relay, a second kind of core decides one thing per peer:
 
 | Process | Core | Driver | What the driver holds |
 |---|---|---|---|
@@ -174,14 +175,16 @@ relay, a second kind of core decides one thing per peer:
 | relay | [`relay-core`](../crates/relay-core/README.md) | [`node`'s relay server](../crates/node/src/edge/relay_server.rs) and its [forwarder](../crates/link-layer/src/link/forwarder.rs) | accepted links, the pair table and the hold buffer for senders not yet admitted |
 | daemon, per peer | [`path-core`](../crates/path-core/README.md), one per peer of a profile | [`link_layer::link::paths`](../crates/link-layer/src/link/paths.rs) | the profile's one link socket, the probes in flight and the route each peer's packets take |
 | agent process | [`agent-core`](../crates/agent-core/README.md) | [`agent`](../crates/agent/src/lib.rs) | the provider child, the control socket, the journal writer and the tool sockets |
+| terminal process | [`terminal-core`](../crates/terminal-core/src/lib.rs) | [`terminal::host`](../crates/terminal/src/host.rs) | the shell and its pseudo-terminal, the views' and the daemon's connections |
 | supervisor | [`supervisor-core`](../crates/supervisor-core/README.md) | [`node::supervisor`](../crates/node/src/supervisor/mod.rs) | the daemon child, its readiness pipe and exit, the release feed and the binaries on disk |
 
 A driver turns what arrives (a socket's bytes, a process exiting, a timer
 firing, a job finishing) into one typed input, steps the core with it, and
 carries out the outputs the step appended: frames to write, timers to arm,
-jobs to run, calls to answer. Each core records every input it steps in a
-ring beside its newest checkpoint ([`core-ring`](../crates/core-ring/src/lib.rs)),
-which is what a dump carries and what a replay steps again.
+jobs to run, calls to answer. Each core but the terminal's, whose inputs are
+a person's keys and screen, records every input it steps in a ring beside
+its newest checkpoint ([`core-ring`](../crates/core-ring/src/lib.rs)), which
+is what a dump carries and what a replay steps again.
 
 On a desktop the daemon steps each profile's core on a thread of its own.
 On the phone the app owns the loop: the profiles' cores step on the app's
@@ -756,7 +759,7 @@ every message a provider sends or is sent.
 | [`settings`](../crates/settings/src/lib.rs) | Installation, profile and UI settings, and where their files live. |
 | [`redaction`](../crates/redaction/src/lib.rs) | The structural redactor for free text and JSON in reports, logs and captures. |
 | [`log-file`](../crates/log-file/src/lib.rs) | The capped log file every process writes, rotated to one `.1`, and the tail a dump reads. |
-| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the calls a thread is in as offsets into the program (`stack::calls`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library or client. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
+| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), blocking work and short programs that a future hands to tokio inside a runtime and does on its own thread outside one (`task::aside`, `process::finished`), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the calls a thread is in as offsets into the program (`stack::calls`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library or client. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
 | [`tls`](../crates/tls/src/lib.rs) | The cryptography amux's connections use: the one key exchange a link between hosts or to the relay offers (X25519 with ML-KEM-768), and the HTTPS client for servers amux does not run. |
 | [`release`](../crates/release/src/lib.rs) | A release channel's signed manifest: signing, verification and the build a host installs, shared by the daemon, the installer and the release tool; the keys a build trusts and the target it was built for; and the version stamp in a built binary, with re-stamping a copy ([`version_stamp`](../crates/release/src/version_stamp.rs)). |
 | [`exe-resource`](../crates/exe-resource/src/lib.rs) | What each Windows program amux ships is linked with besides its code: the application manifest (`asInvoker`, Windows 10 and 11, long paths, UTF-8) and VERSIONINFO with its crate's version, written as a `.res` file the linker takes. The programs' build scripts call it under Cargo and its binary runs as Buck2's resource step (`windows_resource` in `build/rust.bzl`), so both builds embed the same bytes; it also reads them back out of a built program, for the test that checks they are there. |
@@ -797,6 +800,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`agent-core`](../crates/agent-core/README.md) | The agent process around its interpreter: incarnation, timers, queue and the open ask. |
 | [`core-ring`](../crates/core-ring/src/lib.rs) | The bounded ring of a core's inputs since its last checkpoint, in segments beside their checkpoints; the agent process's facts ring is one. |
 | [`supervisor-core`](../crates/supervisor-core/README.md) | The supervisor's update decisions: which binary to fetch, start, set aside, go with or roll back to. |
+| [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
 | [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. The daemon core composes it under the `workspaces/1` experiment. |
 
 **The UI library** — reaches the daemon only through `client`.
@@ -885,7 +889,7 @@ The allowed sets encode the layering above:
 | `wire`, `os`, `release`, `highlight`, `acp-protocol`, `claude-protocol`, `codex-protocol`, `exe-resource` | nothing in the workspace | leaves everything else builds on; the protocol crates are types and take in no process, socket or async code; `highlight` is one engine for every client's code; `exe-resource` writes the manifest and version information each Windows program is linked with, run by the build scripts and Buck2's resource step alike |
 | `analytics` | `os`, `tls` | the system's version every request carries |
 | `log-file` | `os` | moves standard error onto the log, and opens it owner-only |
-| `git-facts` | `os` | its scratch folders made owner-only and removed patiently, and a checkout's root in the one canonical path form, never Windows' verbatim one |
+| `git-facts` | `os` | git run to its end inside a runtime or out of one, its scratch folders made owner-only and removed patiently, and a checkout's root in the one canonical path form, never Windows' verbatim one |
 | `journal`, `store`, `attachments`, `redaction` | `wire` | |
 | `settings` | `os`, `wire` | names each experiment's version by the wire's entry for it; the home folder from `os`, and the root in its one canonical path form |
 | `agent-dir` | `os`, `wire` | `os` on Windows alone: the pipe name file's patient rename, and the user's SID a pipe is owned by |
@@ -898,6 +902,7 @@ The allowed sets encode the layering above:
 | `socket-core` | at most `path-core` | names links and paths as the path machine does |
 | `agent-core` | at most `core-ring`, `interpret`, `journal`, `wire` | wraps the interpreter |
 | `supervisor-core` | at most `core-ring`, `release` | reads release manifests and version stamps, and shares the cores' step budget and dump reasons from the ring's crate |
+| `terminal-core` | at most `ghostty-vt`, `wire` | the emulator is part of its state; it names no host or link and has no dump |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |

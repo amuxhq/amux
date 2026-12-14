@@ -26,6 +26,7 @@ use uuid::Uuid;
 use wire::{OnboardingStepId as Id, StepState};
 
 use crate::daemon::Installation;
+use crate::handle::Host as _;
 use crate::profiles::ProfileId;
 use crate::registry::{ProfileRefusal, Registry};
 use crate::runtime::ProfileRuntime;
@@ -605,7 +606,7 @@ impl Registry {
                 // What the step offered to keep. The host's entry no longer
                 // lists as history those the step just pinned, so it cannot
                 // say how many there were.
-                let home = runtime.home().map(Path::to_owned);
+                let home = runtime.roots().home.clone();
                 let runtime = runtime.clone();
                 tokio::task::spawn_blocking(move || {
                     let suggested = runtime.outside.repositories(home.as_deref()).len();

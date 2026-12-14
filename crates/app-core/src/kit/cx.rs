@@ -7,7 +7,7 @@ use sha2::{Digest as _, Sha256};
 use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
 use wire::Input as AgentInput;
 
-use super::app::{Broken, Effect, HostNews, Input, Ms, Output, Seed};
+use super::app::{Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed};
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
@@ -54,6 +54,10 @@ pub struct Kit {
     flight: Flight,
     told: Told,
     facts: HostFacts,
+    /// What the platform read and heard, for whoever asked to take as it
+    /// settles.
+    read: BTreeMap<u64, Result<FileBytes, String>>,
+    hearing: Vec<Hearing>,
     armed: Option<Ms>,
     wants: Wants,
 }
@@ -74,6 +78,8 @@ impl Kit {
             flight: Flight::default(),
             told: Told::default(),
             facts: HostFacts::default(),
+            read: BTreeMap::new(),
+            hearing: Vec::new(),
             armed: None,
             wants: Wants::default(),
         }
@@ -102,6 +108,10 @@ impl Kit {
             Input::Host(HostNews::Active(active)) => self.facts.active = active,
             Input::Host(HostNews::Locked(locked)) => self.facts.locked = locked,
             Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
+            Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
+            Input::FileRead { source, read } => {
+                self.read.insert(source, read);
+            }
         }
         self.told.hear(now, &mut self.flight);
         for (then, landed) in self.flight.take_handed_over() {
@@ -148,6 +158,9 @@ impl Kit {
             self.armed = wake;
             self.flight.push(Output::Wake(wake));
         }
+        // What nobody took was for something that is gone.
+        self.read.clear();
+        self.hearing.clear();
         out.extend(self.flight.drain());
     }
 
@@ -265,6 +278,11 @@ impl Cx<'_> {
         Some(landed)
     }
 
+    /// What became of a call, once.
+    pub fn heard<T>(&mut self, call: &mut impl Landing<T>) -> Option<Result<T, Failure>> {
+        call.take(&mut self.kit.flight)
+    }
+
     /// The next message of a stream.
     pub fn next<T>(&mut self, stream: &mut Listening<T>) -> Option<T> {
         stream.next(&mut self.kit.flight)
@@ -299,6 +317,17 @@ impl Cx<'_> {
     /// Nothing follows from how this one lands.
     pub fn let_go<T: 'static>(&mut self, outcome: Outcome<T>) {
         self.hand_over(outcome, |_, _| {});
+    }
+
+    /// The file the platform was asked to read as `source`, once it has.
+    pub fn file_read(&mut self, source: u64) -> Option<Result<FileBytes, String>> {
+        self.kit.read.remove(&source)
+    }
+
+    /// What the platform said of listening since this was last asked: for
+    /// the one who is being listened to.
+    pub fn hearing(&mut self) -> Vec<Hearing> {
+        std::mem::take(&mut self.kit.hearing)
     }
 
     pub fn effect(&mut self, effect: Effect) {
@@ -339,6 +368,18 @@ impl Cx<'_> {
     pub fn show_sending(&mut self, chat: &ChatId, input: AgentInput) {
         self.on_session(chat, |session, now, flight| {
             session.show_sending(now, flight, input);
+        });
+    }
+
+    /// Sends an input already drawn as on its way.
+    pub fn carry(&mut self, chat: &ChatId, input: AgentInput) {
+        self.on_session(chat, |session, _, flight| session.carry(flight, input));
+    }
+
+    /// The agent as a call just answered, ahead of its row saying so.
+    pub fn agent_is(&mut self, chat: &ChatId, agent: wire::Agent) {
+        self.on_session(chat, |session, now, flight| {
+            session.set_entry(now, flight, &agent);
         });
     }
 

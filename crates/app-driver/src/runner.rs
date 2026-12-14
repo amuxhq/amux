@@ -389,7 +389,8 @@ mod tests {
             .effects
             .iter()
             .map(|effect| match effect {
-                Effect::Copy(words) | Effect::OpenUrl(words) => words.as_str(),
+                Effect::Copy(words) => words.as_str(),
+                other => panic!("{other:?}"),
             })
             .collect()
     }

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use wire::{Agent, ChangeTotals, HostEntry, InventoryEvent, inventory_event};
+use wire::{Agent, ChangeTotals, HostEntry, InventoryEvent, inventory_event, trusted};
 
 pub use crate::model::{AgentKey, Attention, ExitCause, HostId};
 use crate::session::Connection;
@@ -274,6 +274,12 @@ impl FleetState {
 
     pub fn hosts(&self) -> impl Iterator<Item = &HostEntry> {
         self.hosts.values()
+    }
+
+    /// The device the profile is on.
+    pub fn here(&self) -> Option<&HostEntry> {
+        let is_here = |host: &&HostEntry| matches!(host.reach(), Some(trusted::Reach::Here(_)));
+        self.hosts.values().find(is_here)
     }
 
     pub fn host(&self, host: &[u8]) -> Option<&HostEntry> {

@@ -282,10 +282,21 @@ dependencies = [
 name = "app-core"
 version = "0.1.0"
 dependencies = [
+ "attachments",
  "prost",
  "sha2",
  "ui-state",
+ "ui-view",
+ "uniffi",
  "wire",
+]
+
+[[package]]
+name = "app-desk"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "uniffi",
 ]
 
 [[package]]
@@ -4556,14 +4567,23 @@ name = "terminal"
 version = "0.1.0"
 dependencies = [
  "agent-dir",
- "ghostty-vt",
  "os",
  "portable-pty",
  "prost",
  "tempfile",
+ "terminal-core",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wire",
+]
+
+[[package]]
+name = "terminal-core"
+version = "0.1.0"
+dependencies = [
+ "ghostty-vt",
+ "tracing",
  "wire",
 ]
 

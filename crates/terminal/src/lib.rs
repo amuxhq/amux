@@ -1,6 +1,7 @@
 //! `amux internal terminal <dir>`: one shell on a pseudo-terminal, its
 //! screen emulated here (libghostty-vt), served to views and the daemon on
-//! one local socket.
+//! one local socket. What the terminal does with each is
+//! [`terminal_core`]'s to decide; this is the process around it.
 //!
 //! The directory holds the terminal's `spec` (written by the daemon before
 //! starting it), its `lock` (held for the process's life, which is how the
@@ -19,14 +20,12 @@ extern crate os;
 use std::io;
 use std::path::PathBuf;
 
-pub mod commands;
-pub mod grid;
 pub mod host;
 pub mod pty;
 pub mod shell;
-pub mod theme;
 
-pub use host::{Options, Timing, run};
+pub use host::{Options, run};
+pub use terminal_core::{Timing, grid};
 
 /// Runs the terminal in `dir` until its shell exits. The terminal's id is
 /// its folder's name.

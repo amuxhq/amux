@@ -1,0 +1,15 @@
+[package]
+name = "terminal-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "One terminal, its emulator and its views, as one function of its state and an input"
+publish = false
+
+[dependencies]
+ghostty-vt = { workspace = true }
+tracing = { workspace = true }
+wire = { workspace = true }
+
+[lints]
+workspace = true

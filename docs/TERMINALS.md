@@ -32,9 +32,12 @@ restarts and updates, and the daemon dials its socket.
   that owns the PTY. Its scrollback is bounded twice: by lines, and by 64 MB
   of pages, since its own default keeps a few hundred rows.
 
-`crates/terminal` is the process: `pty.rs` the PTY, `shell.rs` the shell and
-its integration, `commands.rs` the marks, `grid.rs` the frames and `host.rs`
-the views. `crates/node/src/terminals.rs` starts and finds them, and
+`crates/terminal-core` decides everything below in one step over typed inputs
+and outputs, with no shell, socket or clock of its own, so a test plays the
+shell and moves the time: `commands.rs` keeps the marks, `grid.rs` writes the
+frames. `crates/terminal` is the process around it: `pty.rs` the PTY,
+`shell.rs` the shell and its integration, and `host.rs` the loop that feeds
+the core and does what it asks. `crates/node/src/terminals.rs` starts and finds them, and
 `crates/node/src/api/host/terminals.rs` answers the calls.
 
 ### Shells
@@ -60,7 +63,13 @@ leaves it running.
   only goes away (a tab switched, the phone in the background, the network
   lost, the daemon restarted) ends nothing: the three look the same at the
   socket, so a close is its own message.
+- A person closes one they have no view of, such as a tab that was not
+  showing, and nobody views it and it waits at its prompt.
 - A person ends it, or its workspace is deleted.
+
+Whether a shell is at its prompt and who views it are looked at in the step
+that ends it, so a close that crosses with another device opening the
+terminal, or with a command the shell has said it started, leaves it running.
 
 Two things leave a shell running out of reach, until the device restarts:
 
@@ -91,7 +100,9 @@ experiment off too.
 | Call | |
 | --- | --- |
 | `FollowTerminals` | The workspace's terminals, then each change |
-| `CreateTerminal`, `EndTerminal`, `RenameTerminal` | |
+| `CreateTerminal`, `RenameTerminal` | |
+| `EndTerminal` | Ends it, with whatever it runs and whoever views it |
+| `CloseTerminal` | Ends it if it waits at its prompt with no view, and says whether it ended, was kept or had already gone |
 | `AttachTerminal` | One view: frames one way, keys, pastes, acknowledgements, size and focus the other |
 | `CaptureTerminal` | A command, rows or the screen as an attachment for the agent |
 

@@ -19,7 +19,7 @@ const OPEN_PATIENCE: Duration = Duration::from_secs(60);
 /// The pages scrolled back through.
 const PAGES: usize = 30;
 /// A frame's budget at 60 Hz.
-const FRAME_BUDGET: Duration = Duration::from_micros(16_700);
+const FRAME_BUDGET: Duration = Duration::from_micros(8_300);
 
 pub async fn run(recorder: &mut Recorder) -> Result<()> {
     let short = test_chats::short();

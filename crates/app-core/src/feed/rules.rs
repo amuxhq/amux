@@ -1,0 +1,133 @@
+use ui_view::TurnToggle;
+
+use super::{Feed, FeedAct};
+use crate::kit::{Blob, ChatId, Cx, Effect, Ms};
+
+/// How long a chat may take to show its rows before it says it is loading.
+const SLOW_MS: Ms = 400;
+
+impl Feed {
+    pub fn act(&mut self, chat: &ChatId, act: FeedAct, cx: &mut Cx<'_>) {
+        let Some(session) = cx.told().session(chat) else {
+            return;
+        };
+        let state = session.state();
+        match act {
+            FeedAct::Turn(turn) => {
+                self.folded += 1;
+                match ui_view::toggle_turn(state, turn, &mut self.fold.turns) {
+                    TurnToggle::Opened => cx.open_turn(chat, turn),
+                    TurnToggle::Retried => {
+                        cx.close_turn(chat, turn);
+                        cx.open_turn(chat, turn);
+                    }
+                    TurnToggle::Closed => cx.close_turn(chat, turn),
+                }
+            }
+            FeedAct::Run(member) => {
+                self.folded += 1;
+                ui_view::toggle_run(state, &member, &mut self.fold.runs);
+            }
+            FeedAct::Group(member) => {
+                self.folded += 1;
+                ui_view::toggle_group(state, &member, &mut self.fold.groups);
+            }
+            FeedAct::Detail(key) => {
+                self.folded += 1;
+                if !self.fold.expanded.remove(&key) {
+                    self.fold.expanded.insert(key);
+                }
+            }
+            FeedAct::Reading { newest, at } => {
+                self.at = at;
+                self.stop_looking();
+                cx.reader_at_newest(chat, newest);
+            }
+            FeedAct::ToNewest => self.to_newest(chat, cx),
+            FeedAct::Older => cx.read_older(chat),
+            FeedAct::Message(order) => self.go_to_message(chat, order, cx),
+            FeedAct::PreviousMessage => self.step_message(chat, true, cx),
+            FeedAct::NextMessage => self.step_message(chat, false, cx),
+            FeedAct::LookAt(order) => self.look_at(chat, order, cx),
+            FeedAct::LookAway => self.look_away(),
+            FeedAct::Step(key) => self.go_to_step(chat, key, cx),
+            FeedAct::Fetch(hash) => {
+                if session.blob(&hash.0).is_none() {
+                    cx.fetch_blob(chat, &hash.0);
+                }
+            }
+            FeedAct::Open(file) => {
+                // One that failed is fetched again.
+                cx.fetch_blob(chat, &file.hash);
+                self.opening = Some(file);
+            }
+            FeedAct::Link(url) => {
+                if opens(&url) {
+                    cx.effect(Effect::OpenUrl(url));
+                }
+            }
+        }
+    }
+
+    /// The reader goes to the newest row and follows it.
+    pub fn to_newest(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
+        self.stop_looking();
+        self.at = None;
+        self.to_newest += 1;
+        cx.reader_at_newest(chat, true);
+    }
+
+    /// Opens the picture or file the person pressed once it is here. One
+    /// that could not be fetched says so where it is drawn.
+    fn open_landed(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
+        let Some(file) = &self.opening else { return };
+        let session = cx.told().session(chat);
+        match session.and_then(|session| session.blob(&file.hash)) {
+            Some(Blob::Fetching) => {}
+            Some(Blob::Ready(_)) => {
+                if let Some(file) = self.opening.take() {
+                    cx.effect(Effect::ShowFile(file));
+                }
+            }
+            Some(Blob::Failed(_)) | None => self.opening = None,
+        }
+    }
+
+    pub fn settle(&mut self, chat: &ChatId, open: bool, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        let Some(session) = cx.told().session(chat) else {
+            return;
+        };
+        let state = session.state();
+        let before = self.fold.clone();
+        let unread = ui_view::settle_fold(state, &mut self.fold);
+        if self.fold != before {
+            self.folded += 1;
+        }
+        let empty = open && !state.has_snapshot() && state.transcript().is_empty();
+        for turn in unread {
+            cx.open_turn(chat, turn);
+        }
+        if empty {
+            let slow_at = *self.empty_since.get_or_insert(now) + SLOW_MS;
+            self.slow = slow_at <= now;
+            if !self.slow {
+                cx.wake(slow_at);
+            }
+        } else {
+            (self.empty_since, self.slow) = (None, false);
+        }
+        self.open_landed(chat, cx);
+        self.hear_sought(chat, cx);
+    }
+}
+
+/// Whether a link an agent wrote is a web page or an email address. What an
+/// agent writes may have been put in its mouth by something it read, and any
+/// other kind of link hands a press to whichever program claims it, this one
+/// included.
+fn opens(url: &str) -> bool {
+    let scheme = url.split_once(':').map(|(scheme, _)| scheme);
+    let schemes = ["https", "http", "mailto"];
+    scheme.is_some_and(|scheme| schemes.iter().any(|one| scheme.eq_ignore_ascii_case(one)))
+}

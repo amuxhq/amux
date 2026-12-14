@@ -3,7 +3,6 @@
 //! its exit status and how long it ran.
 
 use std::collections::VecDeque;
-use std::time::SystemTime;
 
 use ghostty_vt::{MarkId, Prompt, Terminal};
 use wire::experimental::TerminalCommandMark;
@@ -23,8 +22,9 @@ pub struct Command {
     pub line: String,
     /// The shell's folder when the command started.
     pub cwd: String,
-    pub started: Option<SystemTime>,
-    pub ended: Option<SystemTime>,
+    /// When it started and ended, in milliseconds since the Unix epoch.
+    pub started: Option<u64>,
+    pub ended: Option<u64>,
     pub exit_code: Option<i32>,
 }
 
@@ -45,8 +45,7 @@ impl Command {
     }
 
     pub fn duration_ms(&self) -> Option<u64> {
-        let ran = self.ended?.duration_since(self.started?).ok()?;
-        Some(ran.as_millis() as u64)
+        self.ended?.checked_sub(self.started?)
     }
 
     pub fn mark(&self) -> TerminalCommandMark {
@@ -91,7 +90,7 @@ impl Commands {
         prompt: Prompt,
         mark: MarkId,
         x: u16,
-        now: SystemTime,
+        now: u64,
         cwd: String,
     ) {
         self.integrated = true;
@@ -148,7 +147,7 @@ impl Commands {
         }
     }
 
-    fn finish(&mut self, end: Option<(MarkId, u16)>, exit_code: Option<i32>, now: SystemTime) {
+    fn finish(&mut self, end: Option<(MarkId, u16)>, exit_code: Option<i32>, now: u64) {
         self.running = false;
         if let Some(current) = self.list.back_mut() {
             current.end = end;
@@ -245,7 +244,7 @@ mod tests {
         term.write(bytes.as_bytes());
         for event in term.take_events() {
             if let Event::Prompt { prompt, mark, x } = event {
-                commands.on(term, prompt, mark, x, SystemTime::now(), String::new());
+                commands.on(term, prompt, mark, x, 0, String::new());
             }
         }
     }

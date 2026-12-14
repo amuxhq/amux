@@ -489,7 +489,7 @@ that the opens measure stays the same from run to run.
 | `switch short to long`, `switch long to short` | Going from one open chat to the other. The terminal client and the Mac go there directly; the phones go back through the fleet. The Apple clients switch five times each way a run |
 | `scroll back long` | Pages back from the newest turn, each timed from the key or scroll to the first frame that moved: thirty pages, or twenty on the Apple clients. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
 | `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android. The Mac opens up to five folded turns (among the rows it opened with) and the iPhone up to five runs, and both count how many they opened |
-| `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 16.7 ms of a 60 Hz frame, the longest stretch, and memory growth. The Apple clients watch for 30 s from the moment the turn is sent |
+| `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 8.3 ms of a 120 Hz frame, the longest stretch, and memory growth. The Apple clients watch for 30 s from the moment the turn is sent |
 | `copy up to date with <chat>` | Bytes on the link between two paired hosts while a copy catches up with a chat it last saw empty. A copy keeps itself up to date with its peer's agents before anyone opens a chat, so this is the main cost of a chat to a copy |
 | `open on this node <chat>`, `open on a copy <chat>` | Bytes a client receives opening the chat on the chat's own host and on a copy, and the bytes the copy's link carries for the open |
 | `copy catch-up after 3 heavy turns` | The long chat is open on a copy, the link is cut, three heavy turns play, and the link comes back. Measures the link's bytes and the client's bytes until the copy shows the third turn's answer |
@@ -503,7 +503,7 @@ link bytes stop growing past 48 turns.
 **The terminal client** (`crates/chat-bench`) runs in the benchmark's own process, so the measurements include only
 the client. The served net runs in a process of its own. The client draws to a 120×40 terminal in memory and runs
 the same loop as `tui::run`: it wakes for a key, a driver's change, a finished task or a tick, then draws once. Each
-pass is timed whole. The longest pass is the longest the thread was busy at one stretch. A pass over 16.7 ms counts
+pass is timed whole. The longest pass is the longest the thread was busy at one stretch. A pass over 8.3 ms counts
 as a frame over budget. The client dials its profile's socket through a counting proxy, so "bytes received" means
 bytes on the socket, HTTP/2 framing included. Memory is the process's footprint. With `CHAT_BENCH_SCREENS=<dir>` the
 benchmark saves what the screen showed at each measured point, to check that a run measured what it says.
@@ -517,7 +517,7 @@ served host by comparing the number, as a person does. The app's door has `bench
 
 - the main thread, from its looper (each message it dispatches is timed);
 - frames, from the window's frame metrics, counted over budget when the app's own work on the main and render
-  threads took more than 16.7 ms (the count over budget in total also counts the emulator's host standing in for the
+  threads took more than 8.3 ms (the count over budget in total also counts the emulator's host standing in for the
   GPU);
 - memory, as proportional set size;
 - bytes, as what the app's uid received.

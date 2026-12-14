@@ -98,14 +98,14 @@ final class ReviewPerfTests: XCTestCase {
             scrollFrames.append((CACurrentMediaTime() - t0) * 1000)
         }
         let scrollTotalMs = scrollFrames.reduce(0, +)
-        let scrollOver16 = scrollFrames.filter { $0 > 16.7 }.count
+        let scrollOver = scrollFrames.filter { $0 > 8.3 }.count
         let scrollHitches = scrollFrames.filter { $0 > 50.0 }.count
-        let scrollMissed = scrollFrames.reduce(0.0) { $0 + max(0, $1 - 16.7) }
+        let scrollMissed = scrollFrames.reduce(0.0) { $0 + max(0, $1 - 8.3) }
 
         record("smooth scroll (40 steps)", "per-frame time", scrollFrames, "ms")
         record("smooth scroll (40 steps)", "total main-thread work", [scrollTotalMs], "ms")
         record("smooth scroll (40 steps)", "missed frame time", [scrollMissed], "ms")
-        record("smooth scroll (40 steps)", "frames over 16.7ms", [Double(scrollOver16)], "count")
+        record("smooth scroll (40 steps)", "frames over 8.3ms", [Double(scrollOver)], "count")
         record("smooth scroll (40 steps)", "hitches (>50ms)", [Double(scrollHitches)], "count")
 
         // A finger's pace: two seconds of it at 60 frames a second.

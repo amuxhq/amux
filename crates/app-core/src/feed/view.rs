@@ -1,0 +1,120 @@
+use std::collections::HashMap;
+
+use ui_state::Key;
+use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, Row};
+
+use super::{Feed, Jump, NotRead, Spot};
+use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
+
+/// A chat's rows in order, oldest first.
+pub type FeedRows = Shared<Vec<Shared<Row>>>;
+
+/// How they moved.
+pub type FeedMoved = RowsMoved<Row>;
+
+/// What stands around a chat's rows.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FeedView {
+    /// Why the chat is not current, if it is not.
+    pub problem: Option<ChatProblem>,
+    pub activity: Option<ActivityNotice>,
+    /// How the agents its calls opened stand now.
+    pub agents: Shared<ChatAgents>,
+    pub older: Older,
+    /// Nothing to show yet, for long enough to say so.
+    pub loading: bool,
+    /// The reader is kept at the newest row as rows arrive.
+    pub following: bool,
+    /// Rows came that a reader in the chat's history has not seen.
+    pub new_activity: bool,
+    /// The list goes to its newest row each time this moves.
+    pub to_newest: u64,
+    /// The list goes to this row each time its number moves.
+    pub jump: Option<Jump>,
+    /// Why the reader was not taken where they asked.
+    pub not_read: Option<NotRead>,
+    /// Where the reader left the chat, for a list made anew; nothing for
+    /// one that opens at its newest row.
+    pub left_at: Option<Spot>,
+}
+
+impl Keyed for Row {
+    type Id = Key;
+    fn id(&self) -> Key {
+        self.id.clone()
+    }
+}
+
+/// The rows as last built. Building them again costs only what changed.
+#[derive(Debug, Default)]
+pub(super) struct Built {
+    from: Option<(u64, u64)>,
+    cache: FeedCache,
+    rows: FeedRows,
+}
+
+impl Built {
+    fn level(&mut self, feed: &Feed, state: &ui_state::SessionState) {
+        let from = (state.revision(), feed.folded);
+        if self.from == Some(from) {
+            return;
+        }
+        let now = ui_view::feed_with(state, &feed.fold, &mut self.cache).rows;
+        let mut held: HashMap<&Key, &Shared<Row>> =
+            self.rows.iter().map(|row| (&row.id, row)).collect();
+        // A row that reads the same is the same one, so a list that is
+        // brought level need not look inside it.
+        let rows = now
+            .into_iter()
+            .map(|row| match held.remove(&row.id) {
+                Some(was) if **was == row => was.clone(),
+                _ => Shared::new(row),
+            })
+            .collect();
+        self.rows = Shared::new(rows);
+        self.from = Some(from);
+    }
+}
+
+impl Feed {
+    /// The same list as before while no row of it changed.
+    pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
+        let state = told.session(chat)?.state();
+        Some(if memos_off() {
+            let mut anew = Built::default();
+            anew.level(self, state);
+            anew.rows
+        } else {
+            let mut built = self.built.borrow_mut();
+            built.level(self, state);
+            built.rows.clone()
+        })
+    }
+
+    pub fn view(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
+        let session = told.session(chat)?;
+        let state = session.state();
+        let fleet = told.fleet_so_far(&chat.profile)?;
+        let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
+        let reach = ui_view::reach(fleet, here, &chat.agent.host);
+        let host = state.host().map(wire::HostEntry::name);
+        let agents = self.agents.get(
+            (state.revision(), told.fleet_revision(&chat.profile)),
+            || ui_view::chat_agents(state, fleet),
+        );
+        let activity = state.activity();
+        Some(FeedView {
+            problem: ui_view::chat_problem(state, reach, host),
+            activity: activity.map(|activity| ui_view::activity_notice(&activity, &agents.live)),
+            agents,
+            older: session.older(),
+            loading: self.slow,
+            following: state.following(),
+            new_activity: state.arrivals_held(),
+            to_newest: self.to_newest,
+            jump: self.messages.jump.clone(),
+            not_read: self.messages.not_read.clone(),
+            left_at: self.at.clone().filter(|_| !state.following()),
+        })
+    }
+}

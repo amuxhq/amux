@@ -18,8 +18,7 @@ pub struct Pty {
     shell: ProcessRef,
 }
 
-/// How the shell ended: its exit status, or none when a signal ended it.
-pub type ExitCode = Option<i32>;
+pub use terminal_core::ExitCode;
 
 impl Pty {
     /// Starts `cmd` on a new pseudo-terminal of `cols` × `rows`. Its output

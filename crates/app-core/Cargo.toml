@@ -7,9 +7,12 @@ description = "Everything amux's apps decide, as plain state stepped by inputs: 
 publish = false
 
 [dependencies]
+attachments = { workspace = true }
 prost = { workspace = true }
 sha2 = { workspace = true }
 ui-state = { workspace = true }
+ui-view = { workspace = true }
+uniffi = { workspace = true }
 wire = { workspace = true }
 
 [lints]

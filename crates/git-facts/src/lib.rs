@@ -21,8 +21,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::{LazyLock, Mutex};
 
-use tokio::io::AsyncWriteExt;
-
 pub mod browse;
 pub mod compare;
 pub mod objects;
@@ -329,21 +327,19 @@ pub async fn add_worktree(
     }
     let destination_text = destination.to_string_lossy();
     // Long paths on, so a deep repository's files fit on Windows.
-    let added = as_configured(repository)
-        .args([
-            "-c",
-            "core.longpaths=true",
-            "worktree",
-            "add",
-            "--quiet",
-            "-b",
-            branch,
-            &destination_text,
-            "HEAD",
-        ])
-        .output()
-        .await
-        .map_err(GitError::Spawn)?;
+    let mut add = as_configured(repository);
+    add.args([
+        "-c",
+        "core.longpaths=true",
+        "worktree",
+        "add",
+        "--quiet",
+        "-b",
+        branch,
+        &destination_text,
+        "HEAD",
+    ]);
+    let added = finished(add, None).await?;
     if !added.status.success() {
         return Err(WorktreeError::Git(text(&added.stderr)));
     }
@@ -621,9 +617,9 @@ pub async fn own_commits(cwd: &Path) -> Result<Option<u32>, GitError> {
         return Ok(None);
     };
     let cwd = cwd.to_owned();
-    tokio::task::spawn_blocking(move || branch_own_commits(&cwd, &branch))
+    os::task::aside(move || branch_own_commits(&cwd, &branch))
         .await
-        .map_err(|error| GitError::Spawn(std::io::Error::other(error)))?
+        .map_err(GitError::Spawn)?
 }
 
 /// How many commits `branch` of the repository `repository` (any folder in
@@ -1046,10 +1042,7 @@ impl<'a> Scratch<'a> {
             .env("GIT_DIR", &own)
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_COMMON_DIR");
-        succeeded(
-            &["update-index"],
-            unsplit.output().await.map_err(GitError::Spawn)?,
-        )?;
+        succeeded(&["update-index"], finished(unsplit, None).await?)?;
         std::fs::File::options()
             .write(true)
             .open(self.index())
@@ -1466,7 +1459,7 @@ async fn attributes_at(
     args.extend(&ATTRIBUTES[1..]);
     let mut check = store.reading(cwd, &args);
     check.env("GIT_INDEX_FILE", &index);
-    let output = objects::finish(check, Some(input.clone())).await?;
+    let output = finished(check, Some(input.clone())).await?;
     if output.status.success() {
         return Ok(output.stdout);
     }
@@ -1524,7 +1517,7 @@ async fn sizes(
     let args = ["cat-file", "--batch-check=%(objectname) %(objectsize)"];
     let output = succeeded(
         &args,
-        objects::finish(read_with(cwd, store, &args), Some(input.into_bytes())).await?,
+        finished(read_with(cwd, store, &args), Some(input.into_bytes())).await?,
     )?;
     Ok(text(&output)
         .lines()
@@ -1545,59 +1538,35 @@ async fn objects(
     store: Option<&objects::ObjectStore>,
     ids: &[&str],
 ) -> Result<Vec<Vec<u8>>, GitError> {
-    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     let args = ["cat-file", "--batch"];
     let input: String = ids.iter().map(|id| format!("{id}\n")).collect();
-    let mut child = read_with(cwd, store, &args)
+    let mut command = read_with(cwd, store, &args);
+    if !os::task::in_a_runtime() {
+        let output = succeeded(&args, finished(command, Some(input.into_bytes())).await?)?;
+        return heads(output.as_slice(), ids.len())
+            .await
+            .map_err(GitError::Spawn);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .spawn()
         .map_err(GitError::Spawn)?;
     let mut stdin = child.stdin.take().expect("standard input is piped");
-    let mut stdout = tokio::io::BufReader::new(child.stdout.take().expect("output is piped"));
+    let stdout = tokio::io::BufReader::new(child.stdout.take().expect("output is piped"));
     let mut stderr = child.stderr.take().expect("errors are piped");
     // Written while the output is read, so neither side waits on a full
     // pipe; closing it when done is what lets git finish.
     let write = async move {
         let _ = stdin.write_all(input.as_bytes()).await;
     };
-    let read = async {
-        // Each object is `id type size LF`, its bytes, then LF; one missing
-        // is `id missing LF`.
-        let mut contents = Vec::with_capacity(ids.len());
-        let mut header = Vec::new();
-        while contents.len() < ids.len() {
-            header.clear();
-            if stdout.read_until(b'\n', &mut header).await? == 0 {
-                break;
-            }
-            let header = String::from_utf8_lossy(&header);
-            let header = header.trim_end();
-            let size = header
-                .rsplit(' ')
-                .next()
-                .and_then(|size| size.parse::<u64>().ok())
-                .filter(|_| !header.ends_with(" missing"));
-            let Some(size) = size else {
-                contents.push(Vec::new());
-                continue;
-            };
-            let window = size.min(HEADER_BYTES as u64);
-            let mut head = Vec::with_capacity(window as usize);
-            (&mut stdout).take(window).read_to_end(&mut head).await?;
-            tokio::io::copy(
-                &mut (&mut stdout).take(size - window + 1),
-                &mut tokio::io::sink(),
-            )
-            .await?;
-            contents.push(head);
-        }
-        // Drained, so git never waits on a pipe no one reads.
-        tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await?;
-        Ok::<_, std::io::Error>(contents)
-    };
     let mut errors = Vec::new();
-    let (_, read, _) = tokio::join!(write, read, stderr.read_to_end(&mut errors));
+    let (_, read, _) = tokio::join!(
+        write,
+        heads(stdout, ids.len()),
+        stderr.read_to_end(&mut errors)
+    );
     let status = child.wait().await.map_err(GitError::Spawn)?;
     succeeded(
         &args,
@@ -1607,8 +1576,49 @@ async fn objects(
             stderr: errors,
         },
     )?;
-    let mut contents = read.map_err(GitError::Spawn)?;
-    contents.resize(ids.len(), Vec::new());
+    read.map_err(GitError::Spawn)
+}
+
+/// [`objects`] as `cat-file --batch` writes `count` of them to `out`, read
+/// to its end so git never waits on a pipe no one reads.
+async fn heads(
+    mut out: impl tokio::io::AsyncBufRead + Unpin,
+    count: usize,
+) -> std::io::Result<Vec<Vec<u8>>> {
+    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+
+    // Each object is `id type size LF`, its bytes, then LF; one missing is
+    // `id missing LF`.
+    let mut contents = Vec::with_capacity(count);
+    let mut header = Vec::new();
+    while contents.len() < count {
+        header.clear();
+        if out.read_until(b'\n', &mut header).await? == 0 {
+            break;
+        }
+        let header = String::from_utf8_lossy(&header);
+        let header = header.trim_end();
+        let size = header
+            .rsplit(' ')
+            .next()
+            .and_then(|size| size.parse::<u64>().ok())
+            .filter(|_| !header.ends_with(" missing"));
+        let Some(size) = size else {
+            contents.push(Vec::new());
+            continue;
+        };
+        let window = size.min(HEADER_BYTES as u64);
+        let mut head = Vec::with_capacity(window as usize);
+        (&mut out).take(window).read_to_end(&mut head).await?;
+        tokio::io::copy(
+            &mut (&mut out).take(size - window + 1),
+            &mut tokio::io::sink(),
+        )
+        .await?;
+        contents.push(head);
+    }
+    tokio::io::copy(&mut out, &mut tokio::io::sink()).await?;
+    contents.resize(count, Vec::new());
     Ok(contents)
 }
 
@@ -1659,22 +1669,17 @@ async fn run(
     args: &[&str],
     input: Option<Vec<u8>>,
 ) -> Result<Output, GitError> {
-    let mut command = command(cwd, index, args);
-    if input.is_some() {
-        command.stdin(Stdio::piped());
-    }
-    let Some(input) = input else {
-        return command.output().await.map_err(GitError::Spawn);
-    };
-    let mut child = command.spawn().map_err(GitError::Spawn)?;
-    let mut stdin = child.stdin.take().expect("standard input is piped");
-    // Written while the output is read, so neither side waits on a full
-    // pipe; a git that stops reading early says why on its way out.
-    let write = async move {
-        let _ = stdin.write_all(&input).await;
-    };
-    let (_, output) = tokio::join!(write, child.wait_with_output());
-    output.map_err(GitError::Spawn)
+    finished(command(cwd, index, args), input).await
+}
+
+/// Runs `command` to its end with `input` on its standard input.
+async fn finished(
+    command: tokio::process::Command,
+    input: Option<Vec<u8>>,
+) -> Result<Output, GitError> {
+    os::process::finished(command, input)
+        .await
+        .map_err(GitError::Spawn)
 }
 
 /// Configuration every git call here runs with, over the person's, so what
@@ -1869,11 +1874,10 @@ fn as_configured(cwd: &Path) -> tokio::process::Command {
 /// Git run on the calling thread, for the callers that are on a thread of
 /// their own rather than in a runtime.
 mod blocking {
-    use std::io::Write as _;
     use std::path::Path;
-    use std::process::{Command, Output, Stdio};
+    use std::process::Output;
 
-    use super::{CONFIG, GitError, no_hooks, program, succeeded, text};
+    use super::{GitError, succeeded, text};
 
     /// [`super::answer`], blocking.
     pub(super) fn answer(cwd: &Path, args: &[&str]) -> Result<Option<String>, GitError> {
@@ -1895,35 +1899,8 @@ mod blocking {
     }
 
     fn run(cwd: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<Output, GitError> {
-        let mut command = Command::new(program());
-        command
-            .args(CONFIG)
-            .arg("-c")
-            .arg(no_hooks())
-            .args(args)
-            .current_dir(cwd)
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_INDEX_FILE", super::no_index());
-        let mut child = command.spawn().map_err(GitError::Spawn)?;
-        let Some(input) = input else {
-            return child.wait_with_output().map_err(GitError::Spawn);
-        };
-        let mut stdin = child.stdin.take().expect("standard input is piped");
-        // Written on a thread of its own while the output is read, so
-        // neither side waits on a full pipe.
-        std::thread::scope(|scope| {
-            scope.spawn(move || {
-                let _ = stdin.write_all(&input);
-            });
-            child.wait_with_output().map_err(GitError::Spawn)
-        })
+        os::process::finished_here(super::command(cwd, None, args).into_std(), input)
+            .map_err(GitError::Spawn)
     }
 }
 

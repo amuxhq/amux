@@ -7,6 +7,7 @@ members = [
     "crates/analytics",
     "crates/app-bridge",
     "crates/app-core",
+    "crates/app-desk",
     "crates/app-driver",
     "crates/app-embedded",
     "crates/app-runtime",
@@ -57,6 +58,7 @@ members = [
     "crates/test-chats",
     "crates/testnet",
     "crates/terminal",
+    "crates/terminal-core",
     "crates/tls",
     "crates/tui",
     "crates/ui-runtime",
@@ -97,6 +99,7 @@ workspace-core = { path = "crates/workspace-core" }
 agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
 app-core = { path = "crates/app-core" }
+app-desk = { path = "crates/app-desk" }
 app-bridge = { path = "crates/app-bridge" }
 app-driver = { path = "crates/app-driver" }
 app-embedded = { path = "crates/app-embedded" }
@@ -130,6 +133,7 @@ provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
 terminal = { path = "crates/terminal" }
+terminal-core = { path = "crates/terminal-core" }
 tls = { path = "crates/tls" }
 acp-protocol = { path = "crates/acp-protocol" }
 claude-protocol = { path = "crates/claude-protocol" }

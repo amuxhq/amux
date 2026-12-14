@@ -443,19 +443,6 @@ pub fn all() -> Vec<Story> {
                 tui::vocabulary::review_first_look(),
             )))
         }),
-        story("review.offer", || {
-            Scene::Chat(Box::new(tui::vocabulary::reviewing(
-                tui::vocabulary::review_offer(),
-            )))
-        }),
-        story("review.search", || {
-            Scene::Chat(Box::new(tui::vocabulary::reviewing(
-                tui::vocabulary::review_search(),
-            )))
-        }),
-        story("review.beside", || {
-            Scene::Chat(Box::new(tui::vocabulary::review_beside()))
-        }),
         story("review.since-last", || {
             Scene::Chat(Box::new(tui::vocabulary::reviewing(
                 tui::vocabulary::review_since_last(),
@@ -474,12 +461,22 @@ pub fn all() -> Vec<Story> {
         story("review.round", || {
             Scene::Chat(Box::new(tui::vocabulary::reviewing_round()))
         }),
+        story("review.offer", || {
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_offer(),
+            )))
+        }),
+        story("review.search", || {
+            Scene::Chat(Box::new(tui::vocabulary::reviewing(
+                tui::vocabulary::review_search(),
+            )))
+        }),
+        story("review.beside", || {
+            Scene::Chat(Box::new(tui::vocabulary::review_beside()))
+        }),
         // Files.
         story("files.tree", || {
             Scene::Chat(Box::new(tui::vocabulary::files_tree()))
-        }),
-        story("file.page", || {
-            Scene::Chat(Box::new(tui::vocabulary::files_file()))
         }),
         story("files.full", || {
             Scene::Chat(Box::new(tui::vocabulary::files_full()))
@@ -489,6 +486,9 @@ pub fn all() -> Vec<Story> {
         }),
         story("files.refused", || {
             Scene::Chat(Box::new(tui::vocabulary::files_refused()))
+        }),
+        story("file.page", || {
+            Scene::Chat(Box::new(tui::vocabulary::files_file()))
         }),
         // Settings.
         story("settings.machine", || {

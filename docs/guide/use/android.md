@@ -73,13 +73,11 @@ Tap **New Agent** at the bottom right to start an agent. Pick the device and
 the folder (your repositories come first, then folders your agents used lately,
 then ones you used with Claude Code or Codex). Type part of a name to find one
 or a path to go straight there, or tap **Browse** to go through the device's
-folders. Tap the pin
-beside a folder to keep it among that device's repositories, or tap it again
-to remove it. To clear a folder you no longer want to see, touch and hold it and
-choose **Remove from Recent**; it comes back the next time an agent starts
-there. Then tap **Agent** to pick Claude or Codex, and pick its model,
+folders. Touch and hold a folder to
+keep it among that device's repositories, or to take it out of them or of the
+recent ones; it comes back there the next time an agent starts in it. Then tap **Agent** to pick Claude or Codex, and pick its model,
 effort and permission. Turn on
-**New worktree** to give the agent a worktree of its own, made from the folder's
+**New workspace** to give the agent a worktree of its own, made from the folder's
 repository, so it can work without touching your checkout. The device says
 which agents are signed in there, and the app tells you before you start one
 that isn't. You can write the agent's first message at the top of the page and

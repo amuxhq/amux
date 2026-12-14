@@ -918,7 +918,7 @@ mod sent_review {
         assert_eq!(parsed.reported, Vec::new());
         // The element carries the text; the entry travels on the attachment.
         let mut expected = p;
-        expected.attachments[0].experimental.clear();
+        expected.attachments[0].review = None;
         assert_eq!(parsed.positioned, expected);
     }
 }

@@ -257,6 +257,14 @@ async fn files_on_another_device_are_browsed_searched_and_read() {
     write(Path::new(&main), &MAIN.replace("= 1", "= 2"));
 
     look.files.begin().await;
+    // A page asked for by no path is of the folder the tree shows.
+    look.files.browse("");
+    let top = look.path("").trim_end_matches('/').to_owned();
+    look.see("the top on a page", |now| {
+        let page = now.folders.iter().find(|page| page.asked.is_empty())?;
+        (page.path == top && page.repository && page.rows.len() == 4).then_some(())
+    })
+    .await;
     look.see("the tree", |now| {
         let rows = rows(now);
         (rows.len() == 4 && rows[0] == "> src/app *").then_some(())

@@ -1,34 +1,34 @@
 
-  reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/w…  review · since main at xxxxxxx │ 1 file · +2 −1 · 1 draft
+  reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   [Diff] │ [Home]
 
-  ▾ deploy.sh  +2 −1 · 1 comment ───────────────────────────────────────────────────────────────────────────
-
-    1   #!/bin/sh
-    2   echo deploying
-    3 - rsync build/ prod:/srv
-▌   3 + rsync --delete build/ prod:/srv
-        │ Draft
-        │ Why --delete here?
-    4 + echo done
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  j/k move   c comment   v range   ]/[ file   D discard drafts   S start over   q back
+  Review  Since main                                0 of 1 read  │  Changes                              [x]
+                                                                 │
+  ▾ deploy.sh  1 comment                              +2 −1  ·   │  .
+     1   #!/bin/sh                                               │    deploy.sh  1 comment             +2 −1
+     2   echo deploying                                          │
+     3 - rsync build/ prod:/srv                                  │
+ ▌   3 + rsync --delete build/ prod:/srv                         │
+         ▎ Draft                                                 │
+         ▎ Why --delete here?                                    │
+     4 + echo done                                               │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+                                                                 │
+  J K change  [ ] file  x read  v select  c comment  h list  / find  o whole file  w write message …  esc back

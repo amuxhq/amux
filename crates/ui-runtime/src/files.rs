@@ -273,10 +273,7 @@ impl Files {
             tree: moved.tree.then(|| held.tree()),
             folders: (moved.folders.iter())
                 .filter(|asked| held.pages.contains(asked))
-                .map(|asked| {
-                    let path = held.canonical.get(asked).unwrap_or(asked);
-                    held.folders.page(asked, path)
-                })
+                .filter_map(|asked| Some(held.folders.page(asked, held.place(asked)?)))
                 .collect(),
             found: (moved.found && held.words.is_some()).then(|| held.found()),
             marks: moved.marks,
@@ -457,7 +454,7 @@ impl Files {
     }
 
     /// Shows the folder at `path` on a page of its own, which the changes
-    /// carry from then on; with no path, the folder the look starts at.
+    /// carry from then on; with no path, the folder the tree shows.
     pub fn browse(&self, path: &str) {
         let path = path.to_owned();
         {
@@ -469,7 +466,12 @@ impl Files {
         }
         self.mark(|moved| moved.folders.extend([path.clone()]));
         self.spawn(|files| async move {
-            files.list(&path, Ask::Missing).await;
+            if path.is_empty() {
+                files.begin().await;
+                files.mark(|moved| moved.folders.extend([path]));
+            } else {
+                files.list(&path, Ask::Missing).await;
+            }
         });
     }
 
@@ -493,13 +495,13 @@ impl Files {
     async fn relist(&self) {
         let shown: BTreeSet<String> = {
             let held = self.held();
-            let pages = held.pages.iter();
-            let pages = pages.map(|asked| held.canonical.get(asked).unwrap_or(asked));
+            let pages = held.pages.iter().filter_map(|asked| held.place(asked));
             (held.root.iter())
                 .chain(&held.folders.open)
+                .map(String::as_str)
                 .chain(pages)
                 .filter(|path| held.folders.listed.contains_key(*path))
-                .cloned()
+                .map(str::to_owned)
                 .collect()
         };
         // A folder closed since is listed afresh when it opens again.
@@ -902,6 +904,15 @@ impl Held {
         match &self.root {
             Some(root) => self.folders.tree(root),
             None => ui_view::FileTree::default(),
+        }
+    }
+
+    /// The folder the page asked for as `asked` shows: with no path the
+    /// tree's, once that is known.
+    fn place<'a>(&'a self, asked: &'a str) -> Option<&'a str> {
+        match asked {
+            "" => self.root.as_deref(),
+            asked => Some(self.canonical.get(asked).map_or(asked, String::as_str)),
         }
     }
 

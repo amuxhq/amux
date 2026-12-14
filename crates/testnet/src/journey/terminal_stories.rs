@@ -842,7 +842,7 @@ fn reviewed(chat: &Value, comment: &str) -> Result<(Value, String), String> {
         .collect();
     // The paste stands in the words; the review, sent from the chip beside
     // the composer, follows them.
-    if item["text"] != "Please check \u{fffc} against"
+    if item["text"] != "Please check \u{fffc} against\u{fffc}"
         || kinds != [&json!("text"), &json!("text")]
         || !attachments[1]["review"].is_object()
     {
@@ -872,7 +872,7 @@ fn attachment_or_review(journey: &mut TerminalJourney) -> Proved {
     // The chip is followed by a space of its own.
     journey.type_text(&pane, "against ")?;
     journey.keys(&pane, &["C-a", "r"])?;
-    journey.wait_terms(&pane, &["review · since main at", "1 file · +2 −1"])?;
+    journey.wait_terms(&pane, &["Since main", "0 of 1 read", "+2 −1"])?;
     let mut on_line = false;
     for _ in 0..12 {
         if spaced(&journey.capture(&pane)?, "▌", "3 + rsync --delete") {
@@ -891,9 +891,9 @@ fn attachment_or_review(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["c"])?;
     journey.type_text(&pane, COMMENT)?;
     journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["1 draft", &format!("│ {COMMENT}")])?;
+    journey.wait_terms(&pane, &["▎ Draft", &format!("▎ {COMMENT}")])?;
     journey.frame(&pane, "review-comment")?;
-    journey.keys(&pane, &["q"])?;
+    journey.keys(&pane, &["w"])?;
     journey.wait_terms(
         &pane,
         &[
@@ -1850,7 +1850,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
         "the name given",
     )?;
     journey.keys(&pane, &["C-s", "w"])?;
-    journey.wait_terms(&pane, &["· new worktree │"])?;
+    journey.wait_terms(&pane, &["· new workspace │"])?;
     journey.type_text(&pane, "Redesign the landing page.")?;
     journey.wait_terms(&pane, &["› Redesign the landing page."])?;
     journey.frame(&pane, "worktree-set")?;
@@ -1923,7 +1923,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["n"])?;
     journey.wait_terms(
         &pane,
-        &["What should the new agent work on?", "· new worktree │"],
+        &["What should the new agent work on?", "· new workspace │"],
     )?;
     journey.keys(&pane, &["C-s", "n"])?;
     journey.wait_terms(&pane, &["╭─ Name"])?;

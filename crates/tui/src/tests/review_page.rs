@@ -189,6 +189,11 @@ mod agent_review {
         press(&mut page, KeyCode::Char('s'));
         assert_eq!(page.view(), ReviewView::SinceLast);
 
+        // A file come to from Files that has not changed since is among all
+        // the changes.
+        page.show_file("src/flags.rs", None);
+        assert_eq!(page.view(), ReviewView::All);
+
         // A first look has one view to show.
         let mut first = crate::vocabulary::review_drafts_stale();
         assert!(matches!(

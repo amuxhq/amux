@@ -740,10 +740,14 @@ impl Page {
 
     /// Takes the cursor to the file at `path`, when the page lists it: to
     /// the line of the snapshot named, or the next one shown after it, and
-    /// otherwise to its head.
+    /// otherwise to its head. A file not changed since the last review is
+    /// among all the changes.
     pub fn show_file(&mut self, path: &str, line: Option<u32>) {
         self.listing = false;
         self.finding = None;
+        if !self.file(path).is_some_and(|head| head.changed_since_last) {
+            self.show_view(ReviewView::All);
+        }
         if line.is_some() && self.file(path).is_some_and(|head| head.folded) {
             self.state.folds.insert(path.to_owned(), false);
             self.compose();

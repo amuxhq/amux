@@ -306,6 +306,25 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.line("l/b.rs/0/60")).assertDoesNotExist()
     }
 
+    /** A file come to that has not changed since the last review is among all the changes. */
+    @Test
+    fun aFileNotChangedSinceIsShownAmongAllTheChanges() {
+        val actions = mutableListOf<ReviewAction>()
+        val since = page(header = header().copy(view = ReviewView.SINCE_LAST)).copy(rows = listOf(head("a.rs")))
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ReviewScreen(
+                    state = ReviewScreenState(page = since),
+                    onAction = { actions += it },
+                    // On the page for its comments alone, without its change.
+                    place = ReviewPlace("a.rs", line = null),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf<ReviewAction>(ReviewAction.Show(ReviewView.ALL)), actions)
+    }
+
     /** Back from a whole file, the review is at the line that file was opened from. */
     @Test
     fun theReviewComesBackToWhereAWholeFileWasOpenedFrom() {

@@ -273,6 +273,17 @@ fun ReviewScreen(
     SideEffect { opening.place(page.rows, sections, listState) }
     LaunchedEffect(page.rows) { opening.fade(page.rows) }
 
+    // A file come to from outside that has not changed since the last review
+    // is among all the changes.
+    var coming by rememberSaveable { mutableStateOf(place?.path) }
+    LaunchedEffect(page.header != null) {
+        val path = coming ?: return@LaunchedEffect
+        val header = page.header ?: return@LaunchedEffect
+        coming = null
+        val changed = sections.section(path)?.head?.changedSinceLast == true
+        if (header.view == ReviewView.SINCE_LAST && !changed) currentAction(ReviewAction.Show(ReviewView.ALL))
+    }
+
     val headHeight = with(density) { HeadHeight.roundToPx() }
     LaunchedEffect(goal, page.rows) {
         val to = goal ?: return@LaunchedEffect

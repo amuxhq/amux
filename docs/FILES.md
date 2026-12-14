@@ -90,7 +90,8 @@ say which function the line at the top of the screen is in.
 
 Lines the agent changed are marked from the same comparison its review runs
 (`GetChanges`, so from where its branch left its base), as the working tree
-holds them. The file's counts open its change in the review, and a file's head
+holds them. The file's counts open its change in the review, on All changes
+where it has not changed since the last round, and a file's head
 in the review opens the whole file at the line being read. `read_from_top`
 takes a path as the review names it, from the repository's top.
 

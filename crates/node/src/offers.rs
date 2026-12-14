@@ -163,7 +163,7 @@ impl Held {
 }
 
 /// The copies, and one run at a time per provider.
-pub(crate) struct Offers {
+pub struct Offers {
     /// Each provider's copy by its id: Claude's and Codex's, and each ACP
     /// agent's, read from its file when first asked for.
     held: Mutex<HashMap<String, Held>>,
@@ -175,7 +175,7 @@ impl Offers {
     /// The copies the profile kept of Claude's and Codex's; an unreadable
     /// one is asked again. An ACP agent's is read when it is first asked
     /// for, which the runtime does as it starts.
-    pub(crate) fn load(profile_dir: &Path, launch: &Launch) -> Self {
+    pub fn load(profile_dir: &Path, launch: &Launch) -> Self {
         let mut held = HashMap::new();
         for provider in wire::agents::own().map(|own| own.id) {
             let Ok(bytes) = std::fs::read(copy_path(profile_dir, provider)) else {
@@ -290,7 +290,7 @@ impl Offers {
     /// picks changed, so each hash follows what a client would now be told.
     /// An ACP agent's is named again as it is next asked for, which the
     /// runtime does at once ([`ProfileRuntime::refresh_agents`]).
-    pub(crate) fn remembered_changed(&self, launch: &Launch) {
+    pub fn remembered_changed(&self, launch: &Launch) {
         for (provider, held) in self.held.lock().unwrap().iter_mut() {
             if wire::agents::own_provider(provider).is_some() {
                 held.offer = host_catalogue(held.asked.clone(), &launch.new_agent.of(provider));
@@ -298,8 +298,14 @@ impl Offers {
         }
     }
 
+    /// [`Offers::offered`] as GetCatalogue answers it.
+    pub fn catalogue(&self, provider: &str) -> Option<GetCatalogueResponse> {
+        let held = self.held.lock().unwrap();
+        held.get(provider).map(|held| held.offer.blob.clone())
+    }
+
     /// The copy of what `provider` offers, as last asked.
-    pub(crate) fn offered(&self, provider: &str) -> Option<Catalogue> {
+    pub fn offered(&self, provider: &str) -> Option<Catalogue> {
         let held = self.held.lock().unwrap();
         held.get(provider).map(|held| held.offer.catalogue.clone())
     }
@@ -310,7 +316,7 @@ impl Offers {
     /// can offer them before it asks; then the ACP agents the config names
     /// that have been asked, in its order. An agent no longer named is left
     /// out.
-    pub(crate) fn on_host(&self, launch: &Launch) -> Vec<ProviderOnHost> {
+    pub fn on_host(&self, launch: &Launch) -> Vec<ProviderOnHost> {
         let held = self.held.lock().unwrap();
         let lookup = os::paths::Lookup::new(&launch.provider_env);
         let own = wire::agents::own().map(|provider| {
@@ -372,7 +378,7 @@ impl Offers {
 
     /// Whether `provider` can copy a chat from outside amux and show it: no
     /// only where the host's copy says it cannot.
-    pub(crate) fn may_continue(&self, provider: &str) -> bool {
+    pub fn may_continue(&self, provider: &str) -> bool {
         let held = self.held.lock().unwrap();
         held.get(provider)
             .and_then(|held| held.asked.capabilities.as_ref())

@@ -445,8 +445,21 @@ impl<const FORGET: bool> TestKind<FORGET> {
         let shared = &mut state.shared;
         let id = input.input_id.clone();
         let arm = match input.decode_body() {
-            Some(wire::KindInput::Claude(wire::ClaudeInput { of: Some(arm) })) => arm,
-            _ => return shared.reject(emit, &id, Refusal::Unsupported),
+            Some(wire::KindInput::Claude(wire::ClaudeInput { of })) => of,
+            // Played as a Codex agent, it takes what the two kinds share.
+            Some(wire::KindInput::Codex(wire::CodexInput { of })) => of.and_then(|of| {
+                use wire::codex_input::Of;
+                match of {
+                    Of::Prompt(prompt) => Some(claude_input::Of::Prompt(prompt)),
+                    Of::Interrupt(stop) => Some(claude_input::Of::Interrupt(stop)),
+                    Of::Withdraw(withdraw) => Some(claude_input::Of::Withdraw(withdraw)),
+                    _ => None,
+                }
+            }),
+            _ => None,
+        };
+        let Some(arm) = arm else {
+            return shared.reject(emit, &id, Refusal::Unsupported);
         };
         match arm {
             claude_input::Of::Prompt(prompt) => {

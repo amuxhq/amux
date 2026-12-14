@@ -25,9 +25,18 @@ pub(crate) fn read(app: &TestApp<DeskCore>) -> Vec<String> {
 
 #[test]
 fn a_message_sent_from_a_chat_is_answered_there() {
+    talks_with("claude");
+}
+
+#[test]
+fn an_agent_of_another_provider_is_talked_to_the_same() {
+    talks_with("codex");
+}
+
+fn talks_with(provider: &str) {
     let mut w = World::new(1);
     let studio = w.machine("studio");
-    let a = studio.agent("fix-login");
+    let a = studio.agent_of(provider, "fix-login", "~");
     let mut desk = w.attach::<DeskCore>(studio);
     let chat = studio.chat(&a);
     desk.press_stale(DeskIntent::OpenChat(chat.clone()));

@@ -20,7 +20,7 @@ use wire::create_agent_request::ContinueFrom;
 use wire::{Agent, AgentRef, AgentSpec, Bootstrap, Catalogue, CreateAgentRequest, Kind};
 
 use crate::api::{Caller, CallingAgent};
-use crate::handle::Host;
+use crate::handle::{Host, Roots};
 use crate::offers::CatalogueError;
 use crate::runtime::{
     AgentId, Launch, ProfileRuntime, RegistryError, core_agent, name_refusal, registry_error,
@@ -417,13 +417,8 @@ fn own_key(host: &impl Host, id: AgentId) -> AgentKey {
 
 /// The job a start in a new worktree begins with: the worktree made, or why
 /// it was not.
-pub async fn make_worktree(host: &impl Starts, repository: &Path, name: &str) -> JobResult {
-    match host
-        .workspaces()
-        .worktrees()
-        .make_for(repository, name)
-        .await
-    {
+pub async fn make_worktree(workspaces: &Workspaces, repository: &Path, name: &str) -> JobResult {
+    match workspaces.worktrees().make_for(repository, name).await {
         Ok(made) => JobResult::Worktree {
             path: made.path.to_string_lossy().into_owned(),
             base_branch: made.base_branch,
@@ -435,12 +430,13 @@ pub async fn make_worktree(host: &impl Starts, repository: &Path, name: &str) ->
 /// The job an exited agent's resume begins with: what its next process
 /// starts from.
 pub fn respecify(
-    host: &impl Starts,
+    launch: &Launch,
+    roots: &Roots,
     agent: AgentId,
     bootstrap: Option<Bootstrap>,
     snapshot: Option<&wire::Snapshot>,
 ) -> JobResult {
-    match next_spec(host, agent, bootstrap, snapshot) {
+    match next_spec(launch, roots, agent, bootstrap, snapshot) {
         Ok(spec) => JobResult::Spec(spec.map(Box::new)),
         // What the caller is told as it is: the agent cannot start as it is
         // configured now, or cannot start again at all.
@@ -457,12 +453,13 @@ pub fn respecify(
 /// the settings its newest `snapshot` says it last ran with, and
 /// `bootstrap` to seed its queue. None when it has no spec.
 fn next_spec(
-    host: &impl Starts,
+    launch: &Launch,
+    roots: &Roots,
     id: AgentId,
     bootstrap: Option<Bootstrap>,
     snapshot: Option<&wire::Snapshot>,
 ) -> Result<Option<AgentSpec>, RegistryError> {
-    let previous = match spec::newest(&host.roots().agent(id)) {
+    let previous = match spec::newest(&roots.agent(id)) {
         Ok(previous) => previous,
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
@@ -476,7 +473,7 @@ fn next_spec(
     let latest = last_settings(snapshot, previous.kind());
     let resolved = spec::carry(&previous, &latest);
     spec::build(
-        &host.launch(),
+        launch,
         spec::Incarnation {
             agent_id: id.as_bytes(),
             kind: previous.kind(),

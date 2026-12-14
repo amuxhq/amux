@@ -100,7 +100,7 @@ impl Host for InMemory {
                         id: job,
                         op: Job::MakeWorktree { repo, name },
                     } => {
-                        let result = create::make_worktree(self, &repo, &name).await;
+                        let result = create::make_worktree(&self.workspaces, &repo, &name).await;
                         inputs.push_back(Input::JobDone { job, result });
                     }
                     Output::Job {

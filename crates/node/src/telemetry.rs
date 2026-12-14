@@ -297,7 +297,7 @@ impl ProfileRuntime {
             }
         }
         if let Some(edge) = self.edge() {
-            check_in.paired_hosts = edge.list_peers().map_or(0, |peers| peers.len() as u32);
+            check_in.paired_hosts = crate::pairing::list_peers(&*edge).len() as u32;
             check_in.hosts_by_route = edge.routes().await;
             let cloud = edge.cloud();
             check_in.signed_in = cloud.signed_in() == Some(true);

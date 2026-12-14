@@ -1,6 +1,7 @@
 //! An app's calls on their way: to the host that answers them, through what
 //! answers them there, and back.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -26,6 +27,10 @@ pub(crate) struct Key {
 /// What a host is answering, message by message.
 pub(crate) type Answering = Pin<Box<dyn Stream<Item = Result<Response, wire::Error>>>>;
 
+/// What an app has said since on a call that goes both ways, as the host that
+/// answers it reads it.
+pub(crate) type Written = Rc<RefCell<VecDeque<Request>>>;
+
 /// How far a call has got.
 pub(crate) enum Stage {
     /// Still on the device that made it.
@@ -50,6 +55,9 @@ pub(crate) struct Call {
     address: Address,
     pub(crate) stream: bool,
     pub(crate) stage: Stage,
+    /// What the app wrote on it that has not left the device.
+    pub(crate) writing: VecDeque<Request>,
+    written: Written,
     pub(crate) coming: VecDeque<Came>,
 }
 
@@ -97,6 +105,8 @@ impl Call {
             address,
             stream,
             stage: Stage::Leaving(request),
+            writing: VecDeque::new(),
+            written: Written::default(),
             coming: VecDeque::new(),
         }
     }
@@ -166,6 +176,14 @@ impl Inside {
     }
 }
 
+impl Call {
+    /// The next thing the app wrote reaches the host.
+    pub(crate) fn write(&mut self) {
+        let next = self.writing.pop_front();
+        self.written.borrow_mut().extend(next);
+    }
+}
+
 impl Place {
     /// The call leaves its device and is heard by the host it is for.
     pub(crate) fn arrive(self, key: Key) {
@@ -188,17 +206,17 @@ impl Place {
                     None
                 }
                 None => match std::mem::replace(&mut call.stage, Stage::Over) {
-                    Stage::Leaving(request) => Some((from, to, request)),
+                    Stage::Leaving(request) => Some((from, to, request, call.written.clone())),
                     _ => unreachable!("a call arrives once"),
                 },
             }
         });
-        if let Some((from, to, request)) = arriving {
+        if let Some((from, to, request, written)) = arriving {
             let who = match from == to {
                 true => person(),
                 false => self.with(|inside| person_of(&inside.devices[from].shell)),
             };
-            let answering = answer(Here::new(self, to), who, request);
+            let answering = answer(Here::new(self, to), who, request, written);
             self.with(|inside| {
                 let call = inside.calls.get_mut(&key).expect("the call is there");
                 call.stage = Stage::Answering(answering);

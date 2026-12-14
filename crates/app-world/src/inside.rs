@@ -9,7 +9,7 @@ use std::rc::Rc;
 use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
 use app_test::{Disk, START, Story, TestApp, Who};
 use daemon_core::payload::{ClientRequest, Status};
-use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustChange};
+use daemon_core::trust::{Reachability, TrustChange};
 use daemon_core::{AgentId, CallId, HostId};
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
@@ -21,6 +21,7 @@ use crate::carry::{Call, Came, Failed, Key, Stage};
 use crate::ground::Files;
 use crate::hold::{At, Held, Hold, Way};
 use crate::install::Install;
+use crate::pairing::Ssh;
 use crate::provider::Providers;
 use crate::reports::{SentReport, Service};
 use crate::shell::{Shell, Shells};
@@ -107,6 +108,8 @@ pub(crate) enum Next {
     Net(Lane),
     /// A call sets off for the host it is for.
     Arrive(Key),
+    /// The next thing said on a call that goes both ways reaches its host.
+    Write(Key),
     /// Something a host answered reaches the app.
     Hear(Key),
     /// An app's own time has come.
@@ -122,6 +125,9 @@ pub(crate) struct Inside {
     /// None once closed.
     apps: Vec<Option<Opened>>,
     pub(crate) calls: BTreeMap<Key, Call>,
+    /// The devices on one local network, two by two.
+    pub(crate) near: Vec<(usize, usize)>,
+    pub(crate) ssh: Vec<Ssh>,
     holds: BTreeMap<u64, Hold>,
     held: u64,
     /// Moves whenever a host that answers a call changes something here.
@@ -160,6 +166,8 @@ impl Inside {
             shells,
             apps: Vec::new(),
             calls: BTreeMap::new(),
+            near: Vec::new(),
+            ssh: Vec::new(),
             holds: BTreeMap::new(),
             held: 0,
             asked: 0,
@@ -249,7 +257,7 @@ impl Inside {
     }
 
     /// The device's profiles: where each is.
-    fn of_install(&self, install: &Rc<Install>) -> Vec<usize> {
+    pub(crate) fn of_install(&self, install: &Rc<Install>) -> Vec<usize> {
         let is = |at: &usize| {
             let device = &self.devices[*at];
             Rc::ptr_eq(&device.shell.install, install) && !device.gone()
@@ -266,7 +274,7 @@ impl Inside {
             let hosts = others.map(|at| self.devices[*at].shell.id).collect();
             self.net.feed(at, daemon_core::Input::OwnProfiles { hosts });
         }
-        self.heard_net();
+        self.look_around();
     }
 
     /// Whether the profile has agents running.
@@ -316,17 +324,17 @@ impl Inside {
 
     /// Has each trust the other; the two calls that say so.
     pub(crate) fn pair(&mut self, a: usize, b: usize) -> [(usize, CallId); 2] {
-        self.net.add_link(a, b);
+        self.connect(a, b);
         let calls = [(a, b), (b, a)].map(|(here, there)| {
-            let shell = &self.devices[there].shell;
-            let id = &shell.id;
+            let id = self.devices[there].shell.id;
+            let shown = self.devices[there].shown();
             let trust = TrustChange::Pair {
                 host: uuid::Uuid::from_bytes(id.0),
-                pubkey: id.0.iter().copied().cycle().take(PUBKEY_LEN).collect(),
-                name: shell.name(),
-                platform: wire::Platform::Macos,
+                platform: shown.platform(),
+                pubkey: shown.pubkey,
+                name: shown.name,
                 reachability: Some(Reachability::Direct {
-                    addrs: vec![models::net::address_of(*id)],
+                    addrs: vec![models::net::address_of(id)],
                 }),
                 introduced_by: None,
             };
@@ -501,8 +509,11 @@ impl Inside {
                         self.sets_off(key, Call::new(&self.devices, from, to, request, true));
                     }
                     Output::Cancel { call } => gone.extend(self.calls.remove(&Key { app, call })),
-                    Output::Write { request, .. } => {
-                        panic!("a world does not carry {:?} yet", request.kind())
+                    Output::Write { call, request } => {
+                        let call = self.calls.get_mut(&Key { app, call });
+                        if let Some(call) = call {
+                            call.writing.push_back(request);
+                        }
                     }
                     Output::Wake(_) | Output::Effect(_) => {
                         unreachable!("the test app keeps these itself")
@@ -603,6 +614,9 @@ impl Inside {
             if matches!(call.stage, Stage::Leaving(_)) && !self.stopped(key, Way::Request) {
                 ready.push(Next::Arrive(key));
             }
+            if matches!(call.stage, Stage::Answering(_)) && !call.writing.is_empty() {
+                ready.push(Next::Write(key));
+            }
             if !call.coming.is_empty() && !self.stopped(key, Way::Reply) {
                 ready.push(Next::Hear(key));
             }
@@ -623,6 +637,10 @@ impl Inside {
     pub(crate) fn deliver(&mut self, lane: Lane) {
         self.net.deliver(lane);
         self.heard_net();
+    }
+
+    pub(crate) fn write(&mut self, key: Key) {
+        self.calls.get_mut(&key).expect("the call is there").write();
     }
 
     /// The app hears the next thing its call brought. The call, once that

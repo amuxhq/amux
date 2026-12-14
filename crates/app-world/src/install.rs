@@ -171,8 +171,13 @@ fn setting_up(here: &Here, wanted: &[u8]) -> Refused<ProfileId> {
     if wanted.is_empty() {
         return Ok(install.profiles.borrow()[0].id);
     }
+    there(here, wanted)
+}
+
+/// The profile a call names, while the device has it.
+pub(crate) fn there(here: &Here, wanted: &[u8]) -> Refused<ProfileId> {
     let id = named(wanted);
-    let found = install.has(id).then_some(id);
+    let found = here.shell.install.has(id).then_some(id);
     found.ok_or_else(|| ProfileRefusal::NoProfile(id).to_wire())
 }
 

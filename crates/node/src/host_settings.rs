@@ -61,7 +61,7 @@ pub enum SettingsError {
 }
 
 impl SettingsError {
-    pub(crate) fn to_wire(&self) -> wire::Error {
+    pub fn to_wire(&self) -> wire::Error {
         let code = match self {
             SettingsError::Invalid(_) => ErrorCode::InvalidArgument,
             SettingsError::Io(_) => ErrorCode::Internal,
@@ -82,7 +82,8 @@ impl From<ConfigError> for SettingsError {
     }
 }
 
-pub(crate) struct HostSettings {
+/// The settings, where [`SettingsOptions`] says they live.
+pub struct HostSettings {
     file: Option<PathBuf>,
     login: Option<StartAtLogin>,
     home: Option<PathBuf>,
@@ -99,7 +100,7 @@ struct Held {
 }
 
 impl HostSettings {
-    pub(crate) fn new(options: SettingsOptions) -> HostSettings {
+    pub fn new(options: SettingsOptions) -> HostSettings {
         let SettingsOptions {
             file,
             initial,
@@ -126,17 +127,17 @@ impl HostSettings {
     }
 
     /// Where repository suggestions look; none on a system with no home.
-    pub(crate) fn home(&self) -> Option<&Path> {
+    pub fn home(&self) -> Option<&Path> {
         self.home.as_deref()
     }
 
     /// The settings now.
-    pub(crate) fn current(&self) -> InstallationConfig {
+    pub fn current(&self) -> InstallationConfig {
         self.held.lock().unwrap().config.clone()
     }
 
     /// Whether this install has a login item to keep.
-    pub(crate) fn supervised(&self) -> bool {
+    pub fn supervised(&self) -> bool {
         self.login.is_some()
     }
 
@@ -144,7 +145,7 @@ impl HostSettings {
     /// answers the settings it now holds; none when it did not change, or
     /// when it no longer reads, which is logged and leaves the last good
     /// settings in force.
-    pub(crate) fn reread(&self) -> Option<InstallationConfig> {
+    pub fn reread(&self) -> Option<InstallationConfig> {
         let path = self.file.as_ref()?;
         let mut held = self.held.lock().unwrap();
         let now = stamp(path);
@@ -176,7 +177,7 @@ impl HostSettings {
     /// Makes the change in the file (or in memory) and answers the settings
     /// it leaves. The login item follows `start_at_login` before the file
     /// says so, so a login item that cannot be written leaves both alone.
-    pub(crate) fn update(
+    pub fn update(
         &self,
         request: &UpdateSettingsRequest,
     ) -> Result<InstallationConfig, SettingsError> {
@@ -204,7 +205,7 @@ impl HostSettings {
 
     /// Pins `path` at the end of the repository list, or unpins it, and
     /// answers the settings it leaves; None when the list already says so.
-    pub(crate) fn pin(
+    pub fn pin(
         &self,
         path: &str,
         pinned: bool,
@@ -249,7 +250,7 @@ impl HostSettings {
     /// Keeps a person's pick as what later agents of its program start
     /// with, under its provider id (`new_agent.<id>.model` and `.effort`).
     /// Answers None when the settings already say so.
-    pub(crate) fn remember(
+    pub fn remember(
         &self,
         picked: &crate::spec::Picked,
     ) -> Result<Option<InstallationConfig>, SettingsError> {
@@ -344,7 +345,7 @@ impl HostSettings {
 }
 
 /// The settings as the call answers them.
-pub(crate) fn to_wire(
+pub fn to_wire(
     config: &InstallationConfig,
     host_name: &str,
     supervised: bool,

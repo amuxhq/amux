@@ -33,9 +33,7 @@ impl Ground for Files {
             Job::Fsync { path, bytes } => done(fs::write(path, bytes)),
             // The stores are in memory.
             Job::CheckpointWal => JobResult::Done,
-            Job::WriteBlob { dir, hash, bytes } => {
-                done(node::blobs::write_blob(&dir, &hash, &bytes))
-            }
+            Job::WriteBlob { dir, hash, bytes } => node::blobs::kept(&dir, &hash, &bytes),
             Job::RemoveDir { path } => done(match fs::remove_dir_all(path) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
                 removed => removed,

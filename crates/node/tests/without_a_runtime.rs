@@ -19,8 +19,8 @@ use futures_util::StreamExt as _;
 use node::create::Starts;
 use node::handle::{Host, Parts, Roots};
 use node::{
-    AgentId, Caller, CatalogueError, HostId, Launch, Picked, Surface, Workspaces, create, files,
-    reviews,
+    AgentId, Caller, CatalogueError, HostId, Launch, Picked, Surface, Workspaces, blobs, create,
+    drafts, files, reviews, usage,
 };
 use store::{AgentKey, AgentRow, Sqlite, StoreError};
 use uuid::Uuid;
@@ -102,6 +102,17 @@ impl Host for InMemory {
                     } => {
                         let result = create::make_worktree(self, &repo, &name).await;
                         inputs.push_back(Input::JobDone { job, result });
+                    }
+                    Output::Job {
+                        id: job,
+                        op: Job::WriteBlob { dir, hash, bytes },
+                    } => {
+                        let result = blobs::kept(&dir, &hash, &bytes);
+                        inputs.push_back(Input::JobDone { job, result });
+                    }
+                    Output::SendFile { call: of, path, .. } if of == call => {
+                        let bytes = std::fs::read(path).expect("a kept file reads");
+                        return Ok(Some(Response::Bytes(bytes)));
                     }
                     _ => {}
                 }
@@ -531,4 +542,68 @@ fn a_create_the_host_cannot_make_is_refused() {
         ErrorCode::FailedPrecondition
     );
     assert!(host.started.borrow().is_empty());
+}
+
+/// What a person attaches and leaves unsent is the core's to keep, and what
+/// its agents used the store's to add up.
+#[test]
+fn files_drafts_and_usage_are_kept_and_read() {
+    let Fixture {
+        _root, host, agent, ..
+    } = fixture();
+    let blob = now(blobs::put(
+        &host,
+        &person(),
+        wire::PutBlobRequest {
+            agent_id: agent.clone(),
+            name: "photo.png".into(),
+            mime: "image/png".into(),
+            bytes: b"pixels".to_vec(),
+        },
+    ))
+    .unwrap()
+    .blob
+    .unwrap();
+    let read = now(blobs::get(
+        &host,
+        wire::GetBlobRequest {
+            agent_id: agent.clone(),
+            hash: blob.hash,
+        },
+    ))
+    .unwrap();
+    assert_eq!(read.bytes, b"pixels");
+
+    let draft = wire::Draft {
+        text: "unsent".into(),
+        ..Default::default()
+    };
+    now(drafts::update(
+        &host,
+        &person(),
+        wire::UpdateDraftRequest {
+            agent_id: agent.clone(),
+            draft: Some(draft.clone()),
+        },
+    ))
+    .unwrap();
+    let kept = now(drafts::get(
+        &host,
+        &person(),
+        wire::GetDraftRequest { agent_id: agent },
+    ))
+    .unwrap();
+    assert_eq!(kept.draft, Some(draft));
+
+    let used = |edges_ms: Vec<i64>| {
+        now(usage::activity(
+            &host,
+            wire::GetActivityRequest { edges_ms },
+        ))
+    };
+    assert!(used(vec![0, 15 * 60_000]).unwrap().rows.is_empty());
+    assert_eq!(
+        used(vec![0, 1]).unwrap_err().code,
+        ErrorCode::InvalidArgument as i32
+    );
 }

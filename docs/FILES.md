@@ -12,8 +12,7 @@ Changing a file is an agent's work, or an editor's.
 | Concern | Where |
 | --- | --- |
 | The calls | `FileService` in [`proto/amux/v1/file_service.proto`](../proto/amux/v1/file_service.proto) ([the table](WIRE.md#where-clients-call)) |
-| Who may call | [`crates/node/src/api/host/files.rs`](../crates/node/src/api/host/files.rs) |
-| Folders, joined folders, the disk's refusals, reading a file | [`crates/node/src/files.rs`](../crates/node/src/files.rs) |
+| Who may call, folders, joined folders, the disk's refusals, reading a file | [`crates/node/src/files.rs`](../crates/node/src/files.rs) |
 | A repository's names, what Git ignores, searching its text | [`crates/git-facts/src/browse.rs`](../crates/git-facts/src/browse.rs) |
 | Which lines an agent changed | `GetChanges` with `lines_of` ([changes](WIRE.md#changes)) |
 | The calls, addressed to a host | `HostFiles` in [`crates/client/src/files.rs`](../crates/client/src/files.rs), from `Host::files()` or `Agent::files()` |

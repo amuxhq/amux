@@ -255,6 +255,17 @@ three groups:
   pages, the inventory, messaging between agents, blob reads, and the two
   outboxes (deliveries to parents, and pushes).
 
+What a service decides beyond the core (reviews, changed files, the file
+browser, starting an agent, attachments, drafts, usage) is a function in its
+own module of `node` that takes a
+[`Host`](../crates/node/src/handle.rs): the core to ask, the store to read,
+where the files are, the time and an id source. It speaks `amux.v1`'s types
+and finishes without a tokio runtime, so a test calls the function the
+daemon calls over a core it steps itself
+([`without_a_runtime.rs`](../crates/node/tests/without_a_runtime.rs)). The
+tonic services in `node::api` settle the caller, call it and turn its error
+into a status.
+
 ### The two handles
 
 The daemon holds exactly two kinds of per-thing state, and persists

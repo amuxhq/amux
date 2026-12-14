@@ -39,7 +39,7 @@ client is told. Each module below owns one such policy.
 | `link/run.rs` | The link handshake: refusing a peer that is not the one dialled or that claims this host's own id, a relay's token check and its same-user reauthentication. | The handshake is codec and cryptographic mechanism; the core is told the link once it is registered and what the peer's handshake said. |
 | `dispatcher.rs`, `link/relaying.rs` | Which certificate class an arriving connection is (a paired host, a pairing client), and which links this host sends its own packets through a forwarder on. | Certificate checks are mechanism; which pairs a relay or daemon forwards between is the forwarding core's. |
 | `api/`, `carry.rs`, `grpc.rs`, `edge/peer.rs`, `relay.rs` | Serving calls: settling who is calling from the entry a call arrived on, checking what that caller may do against this host's own row, carrying a call addressed to another host there unread and wording what happened on the way as statuses, mapping core answers to gRPC statuses, refusing a person's input to an agent that has exited. | RPC mechanics. The caller is a fact about the connection, and the rules about it read this host's own rows as the call arrives; a carried call passes through no core at all. A person's input goes straight to the agent's control connection and its interpreter's verdict is the answer, so the exited row is the only refusal there is, read before the write. |
-| `runtime.rs` | Refusing a create for a kind this host's own announced capabilities do not list. | A check of the host's own announced word, worded for the person as the call arrives, before anything is made. |
+| `create.rs` | Refusing a create for a kind this host's own announced capabilities do not list. | A check of the host's own announced word, worded for the person as the call arrives, before anything is made. |
 
 Deadlines are the driver's too, by the same rule: how long a call waits to
 reach a host before it closes the host's links, and for a carried call's answer to begin (`reach.rs`), how long a page asked of a peer may take (`driver/mod.rs`), how long one write
@@ -48,6 +48,15 @@ waits for its verdict is the core's. So are the largest blob the driver will
 send (`driver/mod.rs`) and the replica blob files' least-recently-used
 eviction against their budget (`retention.rs`): the core decides which rows
 are kept, and the files are the driver's.
+
+The rules a service adds to the core's (`reviews/`, `changes.rs`,
+`files.rs`, `create.rs`, `blobs.rs`, `drafts.rs`, `usage.rs`) are functions
+of a `Host` (`handle.rs`), which start no task and need no runtime; `api/`
+calls them with the profile's runtime. Where the work belongs to the whole
+installation, what it decides is apart from doing it: which profile a
+sign-in goes to and what a rename or a delete may do (`profiles.rs`), what an
+onboarding answer changes and leaves to do (`onboarding.rs`), and what a
+settings change writes (`host_settings.rs`).
 
 ## Tasks
 

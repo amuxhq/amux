@@ -836,8 +836,8 @@ async fn what_highlighting_costs_the_host() {
 /// by `AMUX_REVIEW_BENCH_REPO` (optional `AMUX_REVIEW_BENCH_BASE`, default
 /// `main`). Run alone in a release build:
 ///
-///   scripts/buck2 run --target-platforms=root//build/platforms:macos-arm64-testing-release \
-///     //crates/node:integration -- --ignored --nocapture review_files::measure_large_review_pipeline
+///   CARGO_PROFILE_RELEASE_LTO=off cargo test --release -p node --test integration -- \
+///     --ignored --nocapture review_files::measure_large_review_pipeline
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a measurement: run alone in a release build"]
 async fn measure_large_review_pipeline() {
@@ -896,9 +896,10 @@ async fn measure_large_review_pipeline() {
     let total_added: u32 = summary.files.iter().map(|f| f.added).sum();
     let total_removed: u32 = summary.files.iter().map(|f| f.removed).sum();
 
-    // 3. GetFiles in batches of 16 (cold highlight cache), plus progressive
+    // 3. GetFiles in the client's batches (cold highlight cache), plus progressive
     //    ui_view::review_page recomposition after every batch (what app-runtime does).
-    const BATCH: usize = 16;
+    let (first, rest) = to_fetch.split_at(to_fetch.len().min(16));
+    let batches: Vec<&[String]> = std::iter::once(first).chain(rest.chunks(64)).collect();
     let mut fetched_cold: Vec<std::sync::Arc<ReviewFileDiff>> = Vec::with_capacity(to_fetch.len());
     let mut composer = ui_view::ReviewPageComposer::new();
     let _ = composer.hand_over(Some(&summary), |_| Vec::new(), &[], &state, true);
@@ -910,7 +911,7 @@ async fn measure_large_review_pipeline() {
 
     let mut get_files_first_chunk_cold_ms = 0.0;
     let all_cold_start = Instant::now();
-    for (batch_idx, chunk) in to_fetch.chunks(BATCH).enumerate() {
+    for (batch_idx, chunk) in batches.iter().copied().enumerate() {
         let reqs: Vec<ReviewFileRequest> = chunk.iter().map(|p| asked(p)).collect();
         let bt = Instant::now();
         let mut got = Vec::with_capacity(chunk.len());
@@ -953,10 +954,10 @@ async fn measure_large_review_pipeline() {
     let get_files_batch1_cold_ms = batch_cold_ms.first().copied().unwrap_or(0.0);
     let progressive_compose_total_ms: f64 = progressive_compose_ms.iter().sum();
 
-    // 4. GetFiles in batches of 16 (warm host highlight cache — isolates git diff + blob cost).
+    // 4. GetFiles in the same batches (warm host highlight cache — isolates git diff + blob cost).
     let mut batch_warm_ms: Vec<f64> = Vec::new();
     let all_warm_start = Instant::now();
-    for chunk in to_fetch.chunks(BATCH) {
+    for chunk in batches {
         let reqs: Vec<ReviewFileRequest> = chunk.iter().map(|p| asked(p)).collect();
         let bt = Instant::now();
         let mut got = host.files(&agent, &summary, ReviewView::All, reqs).await;

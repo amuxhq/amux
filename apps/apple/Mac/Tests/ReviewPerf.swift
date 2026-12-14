@@ -714,23 +714,14 @@ final class ReviewPerf: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
             if meter.quietFor >= 0.35 { return }
         }
-        XCTFail("the main thread never went quiet")
-        throw Waited(what: "the main thread going quiet")
+        throw NeverSaw("the main thread going quiet")
     }
 
     private func until(_ what: String, within seconds: TimeInterval = 30, _ check: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(seconds)
         while !check() {
-            if Date() > deadline {
-                XCTFail("never saw \(what)")
-                throw Waited(what: what)
-            }
+            if Date() > deadline { throw NeverSaw(what) }
             try await Task.sleep(for: .milliseconds(5))
         }
-    }
-
-    private struct Waited: LocalizedError {
-        let what: String
-        var errorDescription: String? { "never saw \(what)" }
     }
 }

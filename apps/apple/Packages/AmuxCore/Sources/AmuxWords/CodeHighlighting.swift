@@ -169,7 +169,8 @@ extension HighlightedCode {
 
     /// Every kind of token, at the tag the packed spans carry for it.
     public static let tokenKinds: [TokenKind] = [
-        .plain, .keyword, .string, .number, .type, .function, .comment, .inserted, .deleted,
+        .plain, .keyword, .string, .number, .type, .function, .comment, .variable, .parameter, .property,
+        .module, .constant, .receiver, .attribute, .tag, .escape, .operator, .punctuation, .inserted, .deleted,
     ]
 
     public static func tokenKind(_ tag: UInt32) -> TokenKind {

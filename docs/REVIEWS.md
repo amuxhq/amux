@@ -602,9 +602,10 @@ Mac and the iPhone exactly as the rows are placed:
     header, and SwiftUI hosting only for visible interactive rows (breaks,
     comments, and the comment writer).
   - **iOS** (`Leaves/ReviewScrollView.swift`, `ReviewScreen.swift`) uses the
-    same virtualized `UIScrollView` + O(log F) `IOSReviewLayoutIndex` +
-    viewport-sized 8-bit opaque `CALayer` CoreText canvas + pinned sticky
-    header architecture, with `UIHostingController` only for visible `above`
+    same virtualized `UIScrollView` + O(log F) `IOSReviewLayoutIndex` + pinned
+    sticky header architecture, its code drawn by CoreText in 8-bit opaque
+    `CALayer` strips 128 points tall that stay where they are in the document,
+    so a scroll draws only the strips it uncovers; with `UIHostingController` only for visible `above`
     content, breaks, and comments, plus viewport-prioritized fetching.
   - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `ReviewSession.kt`) uses
     an O(F) `ReviewSectionIndex` driving sectioned Compose `LazyColumn`

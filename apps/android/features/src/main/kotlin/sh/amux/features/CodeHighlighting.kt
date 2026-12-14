@@ -152,17 +152,9 @@ internal fun lineHash(line: String): UInt {
     return h and 0x7fffffffu
 }
 
-internal fun tokenKindFromTag(tag: UInt): TokenKind = when (tag) {
-    1u -> TokenKind.KEYWORD
-    2u -> TokenKind.STRING
-    3u -> TokenKind.NUMBER
-    4u -> TokenKind.TYPE
-    5u -> TokenKind.FUNCTION
-    6u -> TokenKind.COMMENT
-    7u -> TokenKind.INSERTED
-    8u -> TokenKind.DELETED
-    else -> TokenKind.PLAIN
-}
+/** The packed spans' tags number the kinds in the order they are declared. */
+internal fun tokenKindFromTag(tag: UInt): TokenKind =
+    TokenKind.entries.getOrElse(tag.toInt()) { TokenKind.PLAIN }
 
 /**
  * Each of [lines] as runs: the answer's own where its line reads the same,
@@ -223,7 +215,7 @@ internal fun AmuxColors.codeText(lines: List<List<CodeRun>>, separator: String =
 
 private fun AnnotatedString.Builder.appendRuns(runs: List<CodeRun>, colors: AmuxColors) {
     for (run in runs) {
-        if (run.kind == TokenKind.PLAIN) {
+        if (run.kind.takesInk) {
             append(run.text)
         } else {
             withStyle(SpanStyle(color = colors.ink(run.kind))) { append(run.text) }

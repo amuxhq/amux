@@ -183,6 +183,9 @@ internal fun ChatRoute(
         return
     }
 
+    // The chat in front is the review left, whichever page it was left from.
+    LaunchedEffect(model) { model.closeReviewPage() }
+
     val currentDictation by rememberUpdatedState(dictation)
     // Asking the recognizer whether it exists binds a system service, so it is
     // asked once per controller rather than on every frame.

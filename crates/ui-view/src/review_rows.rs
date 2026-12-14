@@ -701,15 +701,14 @@ fn runs(text: &str, given: &[wire::ReviewRun], spans: &[Range<usize>]) -> Vec<Re
     cuts.sort_unstable();
     cuts.dedup();
     let mut out: Vec<ReviewRun> = Vec::with_capacity(cuts.len());
+    let mut kinds = kinds.into_iter().peekable();
     let mut start = 0;
     for cut in cuts {
         if cut <= start {
             continue;
         }
-        let kind = kinds
-            .iter()
-            .find(|(end, _)| *end > start)
-            .map_or(TokenKind::Plain, |(_, kind)| *kind);
+        while kinds.next_if(|(end, _)| *end <= start).is_some() {}
+        let kind = kinds.peek().map_or(TokenKind::Plain, |(_, kind)| *kind);
         let changed = spans
             .iter()
             .any(|span| span.start <= start && start < span.end);
@@ -761,6 +760,17 @@ fn token_kind(kind: ReviewTokenKind) -> TokenKind {
         ReviewTokenKind::Type => TokenKind::Type,
         ReviewTokenKind::Function => TokenKind::Function,
         ReviewTokenKind::Comment => TokenKind::Comment,
+        ReviewTokenKind::Variable => TokenKind::Variable,
+        ReviewTokenKind::Parameter => TokenKind::Parameter,
+        ReviewTokenKind::Property => TokenKind::Property,
+        ReviewTokenKind::Module => TokenKind::Module,
+        ReviewTokenKind::Constant => TokenKind::Constant,
+        ReviewTokenKind::Receiver => TokenKind::Receiver,
+        ReviewTokenKind::Attribute => TokenKind::Attribute,
+        ReviewTokenKind::Tag => TokenKind::Tag,
+        ReviewTokenKind::Escape => TokenKind::Escape,
+        ReviewTokenKind::Operator => TokenKind::Operator,
+        ReviewTokenKind::Punctuation => TokenKind::Punctuation,
         ReviewTokenKind::Inserted => TokenKind::Inserted,
         ReviewTokenKind::Deleted => TokenKind::Deleted,
     }

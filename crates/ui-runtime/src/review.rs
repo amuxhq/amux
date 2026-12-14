@@ -28,10 +28,15 @@ use wire::{
 
 use crate::Session;
 
-/// How many files one GetFiles asks for: few enough that the first files
-/// of a large change reach the screen before the host has highlighted the
-/// rest, over a relay too.
-pub const BATCH_FILES: usize = 16;
+/// How many files the first GetFiles asks for. The host compares and reads
+/// all the files of a call before it sends any, so the first call is small
+/// for the first files to reach the screen soon.
+pub const FIRST_FILES: usize = 16;
+
+/// How many files each later GetFiles asks for, the most a host answers.
+/// Each call costs a round trip and the host's git processes, whatever it
+/// asks for, so a large change is fetched in few.
+pub const BATCH_FILES: usize = 64;
 
 /// The most a process keeps of what reviews fetched, in encoded bytes: a
 /// few large changes' worth of highlighted files. Reasoned, not measured.
@@ -551,8 +556,8 @@ impl Review {
 
     /// The bodies of `paths` in `comparison`, in the order asked: those
     /// this page or the process already fetched, the rest from the host
-    /// [`BATCH_FILES`] at a time, each batch kept and announced as it
-    /// lands. A file the host left out of a full answer is asked for again
+    /// [`FIRST_FILES`] and then [`BATCH_FILES`] at a time, each batch kept
+    /// and announced as it lands. A file the host left out of a full answer is asked for again
     /// in the next batch.
     pub async fn files(
         &self,
@@ -574,8 +579,10 @@ impl Review {
             }
         }
         let mut notified = false;
+        let mut most = FIRST_FILES;
         while !wanted.is_empty() {
-            let batch: Vec<&str> = wanted.drain(..wanted.len().min(BATCH_FILES)).collect();
+            let batch: Vec<&str> = wanted.drain(..wanted.len().min(most)).collect();
+            most = BATCH_FILES;
             let requests = batch
                 .iter()
                 .map(|path| ReviewFileRequest {

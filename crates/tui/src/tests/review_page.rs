@@ -99,7 +99,11 @@ mod agent_review {
         assert_eq!(put.id.len(), 16, "a fresh id for a new comment");
         // While the host has it the words wait; once it does they close.
         assert!(screen(&mut page).contains("saving…"));
-        page.edited(Ok(()));
+        // Another edit's answer, a file marked read, is not its own.
+        page.edited(&[], Ok(()));
+        assert!(screen(&mut page).contains("saving…"));
+        let id = put.id.clone();
+        page.edited(&[id], Ok(()));
         assert!(!screen(&mut page).contains("log after the open"));
     }
 
@@ -110,8 +114,9 @@ mod agent_review {
         down_to(&mut page, "l/src/store.rs/0/42");
         press(&mut page, KeyCode::Char('c'));
         type_words(&mut page, "why log here");
-        press(&mut page, KeyCode::Enter);
-        page.edited(Err("the agent's device can't be reached".into()));
+        let action = press(&mut page, KeyCode::Enter);
+        let id = put(&action).id.clone();
+        page.edited(&[id], Err("the agent's device can't be reached".into()));
         let shown = screen(&mut page);
         assert!(shown.contains("why log here"), "{shown}");
         assert!(shown.contains("not saved: the agent's device"), "{shown}");
@@ -133,7 +138,8 @@ mod agent_review {
         let action = press(&mut page, KeyCode::Enter);
         let lines = put(&action).anchor.as_ref().unwrap().lines.unwrap();
         assert_eq!((lines.start, lines.end), (0, 0));
-        page.edited(Ok(()));
+        let id = put(&action).id.clone();
+        page.edited(&[id], Ok(()));
 
         down_to(&mut page, "c/64726166742d6f70656e");
         press(&mut page, KeyCode::Enter);
@@ -144,7 +150,7 @@ mod agent_review {
         let action = press(&mut page, KeyCode::Enter);
         assert_eq!(put(&action).id, b"draft-open");
         assert!(put(&action).text.ends_with("it creates the file."));
-        page.edited(Ok(()));
+        page.edited(&[b"draft-open".to_vec()], Ok(()));
 
         press(&mut page, KeyCode::Enter);
         for _ in 0..200 {

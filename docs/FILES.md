@@ -36,8 +36,8 @@ decides what is listed, matched, marked or offered.
 **Nothing is watched.** A folder or a file is the disk as it was when asked
 for, and a file's page never moves under its reader. The person asks again
 with Refresh, which reads the open folders, the names and what changed. One thing is
-read again by itself: when the agent's change totals on its row move, its
-marks are, since they are about the agent rather than the disk.
+read again by itself: when the agent's change totals on its row move, the
+open folders and its marks are, so a file it has just written is listed.
 
 **A problem is said where the content would be.** Each call that failed leaves
 a `FilesProblem` on the folder, file or search it was about, and each client

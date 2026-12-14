@@ -660,8 +660,8 @@ pub fn found_text(file: &FoundFile, matches: &[wire::TextMatch], most: usize) ->
     }
 }
 
-/// A file, and lines of it, as a message names them: what an agent reads as
-/// a place in its folder, and what a chat makes a link of.
+/// A file, and lines of it, as a message names them, and what a chat makes a
+/// link of.
 #[uniffi::export]
 pub fn file_reference(path: &str, first: Option<u32>, last: Option<u32>) -> String {
     let lines = match (first, last) {

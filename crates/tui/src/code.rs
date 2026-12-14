@@ -156,7 +156,7 @@ mod tests {
     fn style_of(line: &Line<'_>, text: &str) -> Option<Style> {
         line.spans
             .iter()
-            .find(|span| span.content == text)
+            .find(|span| span.content.trim_end() == text)
             .map(|span| span.style)
     }
 

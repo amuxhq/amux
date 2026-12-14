@@ -256,7 +256,15 @@ async fn files_on_another_device_are_browsed_searched_and_read() {
     let main = look.path("src/app/main.rs");
     write(Path::new(&main), &MAIN.replace("= 1", "= 2"));
 
+    // A search can open before the folder it is in is known.
+    look.files.search(Some("needle"));
     look.files.begin().await;
+    look.see("the lines of a search begun first", |now| {
+        let found = now.found.as_ref()?;
+        (!found.searching && found.lines_total == 2).then_some(())
+    })
+    .await;
+    look.files.search(None);
     // A page asked for by no path is of the folder the tree shows.
     look.files.browse("");
     let top = look.path("").trim_end_matches('/').to_owned();
@@ -334,6 +342,21 @@ async fn files_on_another_device_are_browsed_searched_and_read() {
         std::fs::read_to_string(&copy).unwrap(),
         MAIN.replace("= 1", "= 2")
     );
+
+    // A file of another repository is named by its whole path: from its own
+    // top it would read as one of the agent's.
+    let other = look.site.with_file_name("other");
+    write(&other.join("src/app/main.rs"), MAIN);
+    let made = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&other)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let other = other.join("src/app/main.rs").canonicalize().unwrap();
+    let other = other.to_str().unwrap();
+    let page = look.files.read(&FileLink::whole(other)).await.unwrap();
+    assert_eq!(page.place, other);
 
     let gone = look.files.read(&FileLink::whole("src/gone.rs")).await;
     assert_eq!(gone.unwrap_err(), FilesProblem::Gone);

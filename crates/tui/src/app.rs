@@ -349,10 +349,11 @@ pub enum AppEvent {
     ReviewChanged {
         agent_id: Vec<u8>,
     },
-    /// Edits to the agent's review landed, or did not; `reopen` opens it
-    /// again after them.
+    /// Edits to the agent's review landed, or did not, those of `comments`
+    /// among them; `reopen` opens it again after them.
     ReviewEdited {
         agent_id: Vec<u8>,
+        comments: Vec<Vec<u8>>,
         result: Result<(), ReviewError>,
         reopen: bool,
     },
@@ -971,9 +972,10 @@ impl App {
             }
             AppEvent::ReviewEdited {
                 agent_id,
+                comments,
                 result,
                 reopen,
-            } => self.review_edited(&agent_id, result, reopen),
+            } => self.review_edited(&agent_id, &comments, result, reopen),
             AppEvent::ReviewFetched {
                 agent_id,
                 view,
@@ -1546,8 +1548,7 @@ impl App {
     }
 
     /// `<leader> r`, or a `[diff]` clicked: the agent's review page, at the
-    /// file `at` when one is named. Where the agent's host does not run
-    /// reviews, the page says so.
+    /// file `at` when one is named.
     fn review(&mut self, at: Option<At>) {
         let Some(chat) = &mut self.chat else {
             return;
@@ -1749,12 +1750,18 @@ impl App {
         }
     }
 
-    fn review_edited(&mut self, agent_id: &[u8], result: Result<(), ReviewError>, reopen: bool) {
+    fn review_edited(
+        &mut self,
+        agent_id: &[u8],
+        comments: &[Vec<u8>],
+        result: Result<(), ReviewError>,
+        reopen: bool,
+    ) {
         let Some(chat) = self.review_chat(agent_id) else {
             return;
         };
         if let Some(page) = &mut chat.view.review_page {
-            page.edited(result.clone().map_err(|error| error.to_string()));
+            page.edited(comments, result.clone().map_err(|error| error.to_string()));
             page.notice(
                 ui_view::ReviewNotice::Unreachable,
                 result.as_ref().is_err_and(unreachable),
@@ -2177,10 +2184,18 @@ impl App {
             ChatEffect::ReviewOpen { refresh } => self.open_review(refresh, None, false),
             ChatEffect::ReviewEdit { edits, reopen } => {
                 let review = self.review_link().map(|link| link.review.clone())?;
+                let comments = (edits.iter())
+                    .filter_map(|edit| match edit.of.as_ref()? {
+                        wire::review_edit::Of::Put(put) => Some(put.id.clone()),
+                        wire::review_edit::Of::Delete(id) => Some(id.clone()),
+                        _ => None,
+                    })
+                    .collect();
                 self.spawn(async move {
                     let result = review.edit(edits).await.map(drop);
                     Some(AppEvent::ReviewEdited {
                         agent_id,
+                        comments,
                         result,
                         reopen,
                     })
@@ -2192,6 +2207,7 @@ impl App {
                     let result = review.mark(&path, read).await;
                     Some(AppEvent::ReviewEdited {
                         agent_id,
+                        comments: Vec::new(),
                         result,
                         reopen: false,
                     })

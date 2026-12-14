@@ -385,7 +385,18 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
     let install = Install::new();
     let repo = wt_repository(&install);
     let wt_home = place(&install, "wt-home");
-    let daemon = install.start("boot-1", launch(&install, true)).await;
+    // The agent's process takes a while to start, as on a first launch
+    // that macOS checks: the daemon below stops before it has its lock.
+    let slow = install.path("slow-amux");
+    let program = format!(
+        "#!/bin/sh\nsleep 1\nexec '{}' \"$@\"\n",
+        amux_binary().display()
+    );
+    std::fs::write(&slow, program).unwrap();
+    os::fs::make_executable(&slow).unwrap();
+    let mut slowly = launch(&install, true);
+    slowly.install_path = slow;
+    let daemon = install.start("boot-1", slowly).await;
     let runtime = runtime(&daemon, &install);
 
     let agent = runtime

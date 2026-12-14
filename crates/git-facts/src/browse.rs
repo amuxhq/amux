@@ -3,7 +3,7 @@
 //! working tree, tracked files and new ones alike, and nothing is written.
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::process::{Child, ChildStdout};
@@ -93,16 +93,47 @@ pub struct Found {
 /// A search for text in a repository's files, under way: git finds lines
 /// while they are read here. Dropping it stops git.
 pub struct Search {
+    root: PathBuf,
+    words: String,
+    match_case: bool,
     child: Child,
     out: BufReader<ChildStdout>,
+    /// The files git tracks although it would ignore them have been looked
+    /// in too.
+    kept: bool,
 }
+
+/// The most such files looked in: their names are git's arguments, which
+/// have a limit.
+const MOST_KEPT: usize = 1_000;
 
 /// Looks for `words`, as typed, in the files of the working tree at `root`
 /// that [`names`] lists and that hold text.
 pub fn search(root: &Path, words: &str, match_case: bool) -> Result<Search, GitError> {
-    let mut args = vec![
-        "grep",
-        "--untracked",
+    let (child, out) = grep(root, words, match_case, &[])?;
+    Ok(Search {
+        root: root.to_owned(),
+        words: words.to_owned(),
+        match_case,
+        child,
+        out,
+        kept: false,
+    })
+}
+
+/// Runs `git grep` over `only`, whether or not git ignores them, or with
+/// none over every file that it does not.
+fn grep(
+    root: &Path,
+    words: &str,
+    match_case: bool,
+    only: &[String],
+) -> Result<(Child, BufReader<ChildStdout>), GitError> {
+    let mut args = vec!["grep", "--untracked"];
+    if !only.is_empty() {
+        args.push("--no-exclude-standard");
+    }
+    args.extend([
         "--fixed-strings",
         "-I",
         "--line-number",
@@ -110,19 +141,36 @@ pub fn search(root: &Path, words: &str, match_case: bool) -> Result<Search, GitE
         "--null",
         "--no-color",
         "--full-name",
-    ];
+    ]);
     if !match_case {
         args.push("--ignore-case");
     }
     args.extend(["-e", words, "--"]);
+    args.extend(only.iter().map(String::as_str));
     let mut child = command(root, None, &args)
         .spawn()
         .map_err(GitError::Spawn)?;
     let out = child.stdout.take().expect("standard output is piped");
-    Ok(Search {
-        child,
-        out: BufReader::with_capacity(64 * 1024, out),
-    })
+    Ok((child, BufReader::with_capacity(64 * 1024, out)))
+}
+
+/// The files git tracks although a rule says to ignore them, which
+/// `git grep --untracked` passes over, each as a pathspec.
+async fn kept(root: &Path) -> Result<Vec<String>, GitError> {
+    let scratch = Scratch::copied(root).await?;
+    let args = [
+        "ls-files",
+        "--cached",
+        "--ignored",
+        "--exclude-standard",
+        "-z",
+    ];
+    let output = scratch.checked(&args).await?;
+    Ok(records(&output)
+        .take(MOST_KEPT)
+        .filter_map(|path| std::str::from_utf8(path).ok())
+        .map(|path| format!(":(top,literal){path}"))
+        .collect())
 }
 
 impl Search {
@@ -130,8 +178,19 @@ impl Search {
     /// last.
     pub async fn next(&mut self) -> Result<Option<Found>, GitError> {
         // `path NUL line NUL column NUL text LF`.
-        let Some(path) = self.field(0).await? else {
-            return self.ended().await.map(|()| None);
+        let path = loop {
+            if let Some(path) = self.field(0).await? {
+                break path;
+            }
+            self.ended().await?;
+            if std::mem::replace(&mut self.kept, true) {
+                return Ok(None);
+            }
+            let only = kept(&self.root).await?;
+            if only.is_empty() {
+                return Ok(None);
+            }
+            (self.child, self.out) = grep(&self.root, &self.words, self.match_case, &only)?;
         };
         let number = |field: Option<Vec<u8>>| -> Option<u32> {
             std::str::from_utf8(&field?).ok()?.parse().ok()

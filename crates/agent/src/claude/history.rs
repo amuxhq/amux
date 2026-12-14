@@ -40,7 +40,7 @@ fn find_session_file(config_root: &Path, working_dir: &Path, session_id: &str) -
 /// `--resume` searches first.
 fn worktrees(working_dir: &Path) -> Option<Vec<PathBuf>> {
     let mut worktrees = vec![absolute_path(working_dir).ok()?];
-    if let Ok(output) = Command::new("git")
+    if let Ok(output) = Command::new(git_facts::program())
         .arg("-C")
         .arg(working_dir)
         .args(["worktree", "list", "--porcelain"])

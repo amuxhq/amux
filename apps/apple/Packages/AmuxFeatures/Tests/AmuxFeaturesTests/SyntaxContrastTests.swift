@@ -11,7 +11,9 @@ import XCTest
 final class SyntaxContrastTests: XCTestCase {
     func testEveryTokenColourReadsOnTheWellAndUnderAnEditsTints() {
         let design = Design.app
-        let kinds: [TokenKind] = [.keyword, .string, .number, .type, .function, .comment, .plain]
+        let kinds: [TokenKind] = [
+            .keyword, .string, .number, .type, .function, .comment, .property, .operator, .punctuation, .plain,
+        ]
         for appearance in [Appearance.light, .dark] {
             func colour(_ ramp: Ramp) -> CodeContrast.Colour { CodeContrast.Colour(hex: ramp.hex(appearance)) }
             let well = colour(design.sunken)
@@ -29,6 +31,7 @@ final class SyntaxContrastTests: XCTestCase {
     func testNamesTakeTheInkAndADiffFenceAChangesColours() {
         let design = Design.app
         XCTAssertEqual(design.ink(.plain), design.ink)
+        XCTAssertEqual(design.ink(.variable), design.ink)
         XCTAssertEqual(design.ink(.inserted), design.added)
         XCTAssertEqual(design.ink(.deleted), design.removed)
         XCTAssertNotEqual(design.ink(.keyword), design.accent, "code is never waiting for anyone")

@@ -328,7 +328,7 @@ final class ChatPerf: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
             if meter.quietFor >= 0.35 { return }
         }
-        throw Waited(what: "the main thread going quiet")
+        throw NeverSaw("the main thread going quiet")
     }
 
     /// From the newest row up through the history, a step a frame, until no
@@ -443,14 +443,9 @@ final class ChatPerf: XCTestCase {
         let deadline = Date().addingTimeInterval(seconds)
         if ProcessInfo.processInfo.environment["AMUX_MAC_PERF_TRACE"] != nil { print("waiting for \(what)") }
         while !check() {
-            if Date() > deadline { throw Waited(what: what) }
+            if Date() > deadline { throw NeverSaw(what) }
             try await Task.sleep(for: .milliseconds(20))
         }
-    }
-
-    private struct Waited: LocalizedError {
-        let what: String
-        var errorDescription: String? { "never saw \(what)" }
     }
 }
 

@@ -193,7 +193,7 @@ fn worker(net: &Net) -> AgentKey {
 }
 
 /// Takes changes on every wake until `check` holds over the held rows.
-async fn until(host: &mut Host, chat: &Chat, what: &str, check: impl Fn(&Chat) -> bool) {
+async fn until(host: &mut Host, chat: &Chat, what: &str, mut check: impl FnMut(&Chat) -> bool) {
     let wake = Wake::Chat(chat.id());
     let found = tokio::time::timeout(PATIENCE, async {
         loop {
@@ -347,18 +347,20 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     })
     .await;
     // The call's row is in the turn's work, which folds away once the
-    // turn ends: open every finished turn to find it.
+    // turn ends: open every finished turn to find it, and keep the row
+    // found, since the turn may end before the rows are read again.
+    let mut decided = None;
     until(&mut host, &chat, "the decision as a row", |chat| {
         open_finished_turns(chat);
-        chat.feed().rows.iter().any(|row| row.decision.is_some())
+        decided = chat
+            .feed()
+            .rows
+            .into_iter()
+            .find(|row| row.decision.is_some());
+        decided.is_some()
     })
     .await;
-    let decided = chat
-        .feed()
-        .rows
-        .into_iter()
-        .find(|row| row.decision.is_some())
-        .expect("the decision lands as a row");
+    let decided = decided.expect("the decision lands as a row");
     assert_eq!(decided.id, card.item_key);
 
     // Questions: one pick per question, in order.
@@ -1439,6 +1441,65 @@ async fn a_review_page_outside_a_repository_says_so_and_sends_nothing() {
     );
     drop(open);
     drop(chat);
+    net.shutdown().await.unwrap();
+}
+
+/// A review page left open beside the chat: the comment sent from it stops
+/// being a draft there once the agent takes the message.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_review_page_shows_its_round_was_sent() {
+    let topology = Topology::new().host("desk").agent(
+        AgentDecl::new("worker", "desk")
+            .kind(FakeKind::Claude)
+            .cwd("project")
+            .branch("main")
+            .steps(vec![
+                text("turn one"),
+                Step::TurnEnd,
+                text("looked at it"),
+                Step::TurnEnd,
+            ])
+            .prompt("go"),
+    );
+    let net = Net::start(topology).await.unwrap();
+    let folder = net.host("desk").unwrap().work.join("project");
+    let (runtime, mut host) = open(&net).await;
+    let chat = opened(&runtime, &worker(&net)).await;
+    until(&mut host, &chat, "the first turn to end", |chat| {
+        ended(chat)
+    })
+    .await;
+    std::fs::write(folder.join("notes.md"), "one\ntwo\n").unwrap();
+    assert_eq!(chat.open_review(None, false).await, ReviewOutcome::Done);
+    let page = chat.review_page().expect("the page is open");
+    let snapshot = page.page().header.expect("a summary").snapshot;
+    let comment = ReviewChange::Comment {
+        anchor: ui_view::ReviewAnchor {
+            commit: snapshot,
+            path: "notes.md".into(),
+            start: 1,
+            end: 1,
+        },
+        text: "Say one what?".into(),
+    };
+    assert_eq!(chat.edit_review(vec![comment]).await, ReviewOutcome::Done);
+    let states = |page: &ui_view::ReviewPage| -> Vec<ui_view::ReviewCommentState> {
+        (page.rows.iter())
+            .filter_map(|row| match &row.of {
+                ui_view::ReviewRowOf::Comment(comment) => Some(comment.state),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(states(&page.page()), [ui_view::ReviewCommentState::Draft]);
+
+    chat.send_with_review(&Draft::words("one question"))
+        .await
+        .unwrap();
+    until(&mut host, &chat, "the comment sent", |_| {
+        states(&page.page()) == [ui_view::ReviewCommentState::Sent { round: 1 }]
+    })
+    .await;
     net.shutdown().await.unwrap();
 }
 

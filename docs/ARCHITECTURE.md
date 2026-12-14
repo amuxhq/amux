@@ -506,7 +506,8 @@ Crash recovery, a daemon update and a reboot after power loss all run this
 code. A clean shutdown (`Daemon::shutdown`) stops serving and every store
 writer, flushes each store to the drive, and sets the clean flag as its very
 last write; the agents keep running and wait out their grace for the next
-daemon.
+daemon. It first waits for an agent process it has only just started to say
+Hello, since the next daemon finds its agents by the locks they hold.
 
 ## Remote hosts and the cloud
 

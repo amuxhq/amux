@@ -152,8 +152,6 @@ struct Moved {
 /// The names of the repository's files.
 #[derive(Default)]
 struct NamesHeld {
-    /// The top of the repository they are of.
-    top: String,
     names: Names,
     asking: bool,
     /// Never read, or the agent changed files since.
@@ -562,8 +560,25 @@ impl Files {
     /// come after, in the changes.
     pub async fn read(&self, link: &FileLink) -> Result<FilePage, FilesProblem> {
         let path = ui_view::file_path(&self.start, &link.path);
-        let read =
-            (read_drawn(&self.files, &path).await).map_err(|error| problem(&error, false))?;
+        let first = async {
+            if self.agent.is_some() {
+                // The page says where the file is in the agent's repository.
+                self.begin().await;
+            }
+        };
+        let (read, ()) = tokio::join!(read_drawn(&self.files, &path), first);
+        let mut read = read.map_err(|error| problem(&error, false));
+        if matches!(read, Err(FilesProblem::Gone)) && path != link.path {
+            // A message names a file from the top of the agent's repository,
+            // which the agent's folder can be anywhere below.
+            let top = self.held().folders.repository.clone();
+            let from_top = top.map(|top| ui_view::file_path(&top, &link.path));
+            if let Some(from_top) = from_top.filter(|from_top| *from_top != path) {
+                read = (read_drawn(&self.files, &from_top).await)
+                    .map_err(|error| problem(&error, false));
+            }
+        }
+        let read = read?;
         let mut page = {
             let held = self.held();
             ui_view::file_page(link, read.head, read.bytes, read.cut, &held.folders)
@@ -713,10 +728,14 @@ impl Files {
         };
         let answer = self.files.repository(&top).await;
         let mut held = self.held();
+        if held.repository().as_ref() != Some(&top) {
+            // The look has gone on to another repository, whose names are
+            // asked for by themselves.
+            return;
+        }
         held.names.asking = false;
         match answer {
             Ok(answer) => {
-                held.names.top = answer.root;
                 held.names.names = Names::new(answer.files);
                 held.names.problem = None;
             }
@@ -735,11 +754,16 @@ impl Files {
             return;
         };
         let cased = words.chars().any(char::is_uppercase);
+        // A search ended while its answer was being read keeps none of it.
+        let wanted = |held: &Held| held.words.as_deref().map(str::trim) == Some(&words);
         let mut first = true;
         let answer = async {
             let mut found = self.files.search(&top, &words, cased).await?;
             while let Some(some) = found.message().await? {
                 let mut held = self.held();
+                if !wanted(&held) {
+                    return Ok(());
+                }
                 if std::mem::take(&mut first) {
                     held.text.begin(&words);
                 }
@@ -752,6 +776,9 @@ impl Files {
         }
         .await;
         let mut held = self.held();
+        if !wanted(&held) {
+            return;
+        }
         if first {
             held.text.begin(&words);
         }
@@ -863,6 +890,14 @@ async fn follow(files: Weak<Files>, mut fleet: watch::Receiver<()>, mut seen: Se
         }
         if back && files.held().home_root.is_none() && files.held().root.is_some() {
             files.begin().await;
+        }
+        let again = {
+            let mut held = files.held();
+            let failed = held.names.problem.is_some() || held.text.problem.is_some();
+            (back && failed).then(|| held.words.take()).flatten()
+        };
+        if let Some(words) = again {
+            files.search(Some(&words));
         }
     }
 }
@@ -1100,10 +1135,12 @@ impl Text {
                 _ => self.files.push((found.file.clone(), vec![found])),
             }
         }
-        /// What a device stops at.
+        /// What a device stops at, in all and in one file.
         const MOST_LINES: usize = 1_000;
-        let lines: usize = self.files.iter().map(|(_, matches)| matches.len()).sum();
-        self.more = lines >= MOST_LINES;
+        const MOST_OF_FILE: usize = 100;
+        let of_each = || self.files.iter().map(|(_, matches)| matches.len());
+        self.more =
+            of_each().sum::<usize>() >= MOST_LINES || of_each().any(|lines| lines >= MOST_OF_FILE);
     }
 }
 

@@ -216,6 +216,8 @@ fn a_search_is_asked_as_it_is_typed_and_let_go_by_esc() {
         view.key(&state, key(KeyCode::Char('o')), theme()),
         [ChatEffect::Files(FilesAsk::Search(Some("o".into())))]
     );
+    // With nothing found yet there is nowhere to go.
+    view.key(&state, key(KeyCode::Down), theme());
     let (rows, _) = shown(&mut view, &state, WIDE);
     find(&rows, "/ o");
     assert_eq!(

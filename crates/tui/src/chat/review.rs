@@ -470,6 +470,28 @@ impl Page {
         {
             self.mark = None;
         }
+        self.reseat();
+    }
+
+    /// Keeps the comment being written on screen when the row it was under
+    /// has gone, as when its file is folded or the code moved: it goes under
+    /// the next line of its place, else its file's head, else the cursor.
+    fn reseat(&mut self) {
+        let Some(composing) = &self.composing else {
+            return;
+        };
+        if self.row_index(&composing.under).is_some() {
+            return;
+        }
+        let anchor = &composing.anchor;
+        let at = (anchor.lines.filter(|lines| lines.end > 0))
+            .and_then(|lines| self.line_of(&anchor.path, lines.end))
+            .or_else(|| self.row_index(&format!("f/{}", anchor.path)))
+            .unwrap_or(self.cursor);
+        let under = self.page.rows.get(at).map(|row| row.key.clone());
+        if let (Some(composing), Some(under)) = (&mut self.composing, under) {
+            composing.under = under;
+        }
     }
 
     /// The row nearest the one the cursor was on, which has gone: the next
@@ -723,10 +745,11 @@ impl Page {
         };
     }
 
-    /// The answer to the last edit sent: a comment being saved closes, or
-    /// stays open with its words and why it did not land.
-    pub fn edited(&mut self, result: Result<(), String>) {
-        let Some(composing) = self.composing.as_mut().filter(|c| c.saving) else {
+    /// The answer to an edit of `comments`: one being saved closes, or stays
+    /// open with its words and why it did not land.
+    pub fn edited(&mut self, comments: &[Vec<u8>], result: Result<(), String>) {
+        let saving = self.composing.as_mut();
+        let Some(composing) = saving.filter(|c| c.saving && comments.contains(&c.id)) else {
             return;
         };
         match result {

@@ -197,7 +197,9 @@ impl ListAt {
     /// rests on.
     pub fn step(&mut self, by: isize, len: usize, skip: impl Fn(usize) -> bool) {
         self.loose = false;
-        let last = len.saturating_sub(1);
+        let Some(last) = len.checked_sub(1) else {
+            return;
+        };
         let mut at = self.row.min(last).saturating_add_signed(by).min(last);
         while at > 0 && at < last && skip(at) {
             at = at.saturating_add_signed(by.signum());

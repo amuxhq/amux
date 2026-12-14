@@ -99,7 +99,7 @@ fn unreadable(asked: &str, error: &io::Error) -> Status {
             format!("amux's account on this device may not read {asked}"),
         ),
         _ => refusal(
-            ErrorCode::FailedPrecondition,
+            ErrorCode::Internal,
             format!("{asked} could not be read: {error}"),
         ),
     }
@@ -191,7 +191,8 @@ fn entries(asked: &str, home: Option<&Path>) -> Result<ListFolderResponse, Statu
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
         .filter(|name| name != ".git")
         .collect();
-    names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+    // A home holds more of these than of anything a person looks for.
+    names.sort_by_cached_key(|name| (name.starts_with('.'), name.to_lowercase(), name.clone()));
     let cut = names.len() > MOST_ENTRIES;
     names.truncate(MOST_ENTRIES);
     let entries = names
@@ -225,6 +226,8 @@ fn entry(folder: &Path, name: String, home: Option<&Path>, joins: bool) -> Folde
     let inside_is_private = home == Some(folder) && asks_to_look(&name);
     let repository =
         kind == FolderEntryKind::Folder && !inside_is_private && path.join(".git").exists();
+    // What is in a linked folder is not in this repository.
+    let joins = joins && !inside_is_private && !path.is_symlink();
     let name = match joins && kind == FolderEntryKind::Folder && !repository {
         true => joined(&path, name),
         false => name,

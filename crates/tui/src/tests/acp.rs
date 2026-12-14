@@ -572,7 +572,7 @@ fn an_acp_agents_landed_edit_is_coloured_as_its_files_code() {
     let keyword = lines[1]
         .spans
         .iter()
-        .find(|span| span.content == "fn")
+        .find(|span| span.content.trim_end() == "fn")
         .map(|span| span.style);
     assert_eq!(
         keyword,

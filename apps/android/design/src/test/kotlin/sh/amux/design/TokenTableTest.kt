@@ -33,6 +33,9 @@ class TokenTableTest {
             Triple("type", 0x885A01, 0xE5C07B),
             Triple("function", 0x2859D7, 0x61AFEF),
             Triple("comment", 0x62626A, 0x898E98),
+            Triple("property", 0xBB233E, 0xE06C75),
+            Triple("operator", 0x006A87, 0x56B6C2),
+            Triple("punctuation", 0x5E5E66, 0xABB2BF),
         )
 
         val actual = AmuxDesign.App.colours
@@ -81,6 +84,9 @@ class TokenTableTest {
             type            #885A01  #E5C07B
             function        #2859D7  #61AFEF
             comment         #62626A  #898E98
+            property        #BB233E  #E06C75
+            operator        #006A87  #56B6C2
+            punctuation     #5E5E66  #ABB2BF
 
             metric           value
             cardRadius      16

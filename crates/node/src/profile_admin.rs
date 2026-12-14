@@ -15,7 +15,6 @@ use wire::{
     TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
-use crate::ProfileId;
 use crate::account_service::OverHttps;
 use crate::api::Caller;
 use crate::edge::Edge;
@@ -23,6 +22,7 @@ use crate::front_door::{failed, info};
 use crate::grpc::status;
 use crate::registry::Registry;
 use crate::sign_in::{self, Profiles as _};
+use crate::{ProfileId, crashes, reports};
 
 /// The administration service of the profile whose socket serves it, or
 /// called in process.
@@ -270,10 +270,8 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<wire::SubmitReportRequest>,
     ) -> Result<Response<wire::SubmitReportResponse>, Status> {
-        let response = self
-            .registry
-            .runtime(self.profile)?
-            .submit_report(request.into_inner())
+        let runtime = self.registry.runtime(self.profile)?;
+        let response = reports::submit(&*runtime, request.into_inner())
             .await
             .map_err(|error| crate::grpc::status(error.to_wire()))?;
         Ok(Response::new(response))
@@ -298,10 +296,8 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<wire::SendCrashRequest>,
     ) -> Result<Response<wire::SendCrashResponse>, Status> {
-        let sent = self
-            .registry
-            .runtime(self.profile)?
-            .send_crash(&request.into_inner().report_path)
+        let runtime = self.registry.runtime(self.profile)?;
+        let sent = crashes::send(&*runtime, &request.into_inner().report_path)
             .await
             .map_err(|error| crate::grpc::status(error.to_wire()))?;
         Ok(Response::new(sent))

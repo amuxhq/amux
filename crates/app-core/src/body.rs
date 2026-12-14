@@ -311,7 +311,7 @@ impl Body {
         let mut chats = self.chats.values();
         self.settings.half_written()
             || self.reports.half_written()
-            || chats.any(|chat| chat.composer.half_written())
+            || chats.any(|chat| chat.composer.half_written() || chat.asks.holds())
             || front.is_some_and(|at| {
                 at.fleet.half_written()
                     || (pages.contains(&Page::NewAgent) && at.new_agent.half_written())

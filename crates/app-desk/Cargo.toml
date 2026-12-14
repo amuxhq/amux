@@ -9,7 +9,6 @@ autotests = false
 
 [dependencies]
 app-core = { workspace = true }
-ui-view = { workspace = true }
 uniffi = { workspace = true }
 
 [dev-dependencies]

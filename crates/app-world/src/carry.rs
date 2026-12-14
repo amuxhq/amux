@@ -88,7 +88,7 @@ impl Call {
                 );
                 let at = devices
                     .iter()
-                    .position(|device| device.id.0[..] == host[..]);
+                    .position(|device| device.shell.id.0[..] == host[..]);
                 at.expect("a call goes to a host there is")
             }
         };
@@ -155,7 +155,7 @@ impl Inside {
                 let here = call.from == call.to;
                 call.fail(match here {
                     true => Failed::Broke,
-                    false => Failed::Uncertain(devices[call.to].name.clone()),
+                    false => Failed::Uncertain(devices[call.to].shell.name.clone()),
                 })
             })
             .collect()
@@ -171,7 +171,7 @@ impl Place {
             let refused = match () {
                 () if !inside.net.is_up(from) => Some(Failed::NoDaemon),
                 () if from != to && !inside.connected(from, to) => {
-                    Some(Failed::Unreachable(inside.devices[to].name.clone()))
+                    Some(Failed::Unreachable(inside.devices[to].shell.name.clone()))
                 }
                 () => None,
             };
@@ -182,16 +182,13 @@ impl Place {
                     None
                 }
                 None => match std::mem::replace(&mut call.stage, Stage::Over) {
-                    Stage::Leaving(request) => {
-                        let roots = inside.devices[to].roots.clone();
-                        Some((Here::new(self, to, roots), request))
-                    }
+                    Stage::Leaving(request) => Some((to, request)),
                     _ => unreachable!("a call arrives once"),
                 },
             }
         });
-        if let Some((here, request)) = arriving {
-            let answering = answer(here, request);
+        if let Some((to, request)) = arriving {
+            let answering = answer(Here::new(self, to), request);
             self.with(|inside| {
                 let call = inside.calls.get_mut(&key).expect("the call is there");
                 call.stage = Stage::Answering(answering);

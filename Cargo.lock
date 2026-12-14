@@ -408,15 +408,20 @@ dependencies = [
 name = "app-world"
 version = "0.1.0"
 dependencies = [
+ "agent",
+ "agent-core",
  "app-core",
  "app-desk",
  "app-driver",
  "app-test",
  "daemon-core",
  "futures-util",
+ "git-facts",
  "interpret",
  "models",
  "node",
+ "prost",
+ "settings",
  "store",
  "tempfile",
  "ui-state",

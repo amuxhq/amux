@@ -1719,7 +1719,7 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
             let Some(runtime) = runtime.upgrade() else {
                 return;
             };
-            crate::create::make_worktree(&*runtime, &repo, &name).await
+            crate::create::make_worktree(runtime.workspaces(), &repo, &name).await
         }
         // Carried out by the driver itself, between the core's outputs.
         Job::Workspace(_) => return,
@@ -1755,7 +1755,13 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
                 return;
             };
             let agent = uuid::Uuid::from_bytes(agent.0);
-            crate::create::respecify(&*runtime, agent, bootstrap, snapshot.as_deref())
+            crate::create::respecify(
+                &runtime.launch(),
+                runtime.own_roots(),
+                agent,
+                bootstrap,
+                snapshot.as_deref(),
+            )
         }
     };
     feed(&inputs, Input::JobDone { job, result }).await;

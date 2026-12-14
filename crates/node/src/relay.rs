@@ -20,8 +20,10 @@ use wire::{
     SendInputResponse, SendMessageResponse, ctl_frame, envelope, send_input_response, sender,
 };
 
+use crate::api::Caller;
 use crate::driver::{Ask, Delivered};
 use crate::handle::Host;
+use crate::own_agents;
 use crate::runtime::{AgentId, ProfileRuntime, Sent, core_agent, ms, registry_error};
 
 /// How long an input waits for the agent to be connected.
@@ -181,13 +183,31 @@ async fn own_agent(host: &impl Host, agent_id: &[u8]) -> Result<AgentId, RelayEr
     }
 }
 
+/// AgentService.SendInput: what a person says to one of this host's agents,
+/// or an agent to its own child, and the verdict its interpreter gives.
+pub async fn send_input(
+    host: &impl Relays,
+    caller: &Caller,
+    request: &SendInputRequest,
+) -> Result<SendInputResponse, wire::Error> {
+    let refusal = "an agent sends input only to its own children";
+    let id = own_agents::acting_on(host, caller, &request.agent_id, refusal).await?;
+    // Input from its parent engages the child, as a message does.
+    own_agents::heard_from(host, id, caller)
+        .await
+        .map_err(|error| error.to_wire())?;
+    relay_input(host, request)
+        .await
+        .map_err(|error| error.to_wire())
+}
+
 /// Relays a person's input and returns the interpreter's verdict. An exited
 /// agent is answered here; one that refuses as exiting is from then on
 /// treated as leaving, so a resume waits for it. Every way a person sends
 /// input comes here, from this host's clients or carried from another's, so
 /// this is where input to an agent with no process, or to one leaving of its
 /// own accord, wakes it if it is or ends up suspended (see [`wake_with`]).
-pub async fn send_input(
+async fn relay_input(
     host: &impl Relays,
     request: &SendInputRequest,
 ) -> Result<SendInputResponse, RelayError> {
@@ -318,12 +338,13 @@ impl Relays for ProfileRuntime {
 }
 
 impl ProfileRuntime {
-    /// Sends a person's input to one of this host's agents.
+    /// Sends a person's input to one of this host's agents, for a test.
+    #[cfg(any(test, feature = "testing"))]
     pub async fn send_input(
         &self,
         request: &SendInputRequest,
     ) -> Result<SendInputResponse, RelayError> {
-        send_input(self, request).await
+        relay_input(self, request).await
     }
 
     /// Hands an input or an agent message to the agent over its control

@@ -1,0 +1,190 @@
+//! What a device's daemon keeps beside its core: the person's settings,
+//! what its providers offer, and the workspaces its agents run in.
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use daemon_core::HostId;
+use node::handle::Roots;
+use node::host_settings::HostSettings;
+use node::{Launch, Offers, SettingsOptions, Workspaces};
+use prost::Message as _;
+use settings::experiments::{Enabled, Experiment};
+use uuid::Uuid;
+
+/// Every device's, by its id, for the world and for the work the devices'
+/// cores hand out.
+pub(crate) type Shells = Rc<RefCell<BTreeMap<HostId, Rc<Shell>>>>;
+
+pub(crate) struct Shell {
+    pub(crate) name: String,
+    pub(crate) id: HostId,
+    pub(crate) roots: Roots,
+    pub(crate) settings: HostSettings,
+    pub(crate) offers: Offers,
+    pub(crate) workspaces: Arc<Workspaces>,
+    experiments: Enabled,
+    /// The device's entry is to be said again, as something it is made of
+    /// may have moved.
+    pub(crate) moved: Cell<bool>,
+}
+
+impl Shell {
+    /// A device's daemon's, its files under `dir`.
+    pub(crate) fn new(name: &str, id: HostId, dir: &Path, running: &[&'static Experiment]) -> Self {
+        let home = dir.join("home");
+        fs::create_dir_all(&home).expect("a home for the machine");
+        let settings = HostSettings::new(SettingsOptions {
+            home: Some(home.clone()),
+            ..SettingsOptions::default()
+        });
+        let providers = dir.join(node::PROVIDERS);
+        fs::create_dir_all(&providers).expect("a folder for what the providers offer");
+        for own in wire::agents::own() {
+            let offer = offer(own.kind).encode_to_vec();
+            fs::write(providers.join(own.id), offer).expect("what the provider offers is kept");
+        }
+        let worktrees = dir.join(node::WORKTREES);
+        // No wt here, whatever the machine the test runs on has.
+        let workspaces = Workspaces::new(Uuid::from_bytes(id.0), worktrees, Some(dir.join("wt")));
+        let experiments = Enabled::of(running);
+        Self {
+            name: name.to_owned(),
+            id,
+            roots: Roots {
+                agents: dir.join("agents"),
+                home: Some(home),
+            },
+            offers: Offers::load(dir, &launch(&settings, &experiments)),
+            settings,
+            workspaces: Arc::new(workspaces),
+            experiments,
+            moved: Cell::new(true),
+        }
+    }
+
+    pub(crate) fn runs(&self, experiment: &Experiment) -> bool {
+        self.experiments.is_on(experiment)
+    }
+
+    /// Where a person's own files are.
+    pub(crate) fn home(&self) -> PathBuf {
+        self.roots.home.clone().expect("a device here has a home")
+    }
+
+    /// What an agent starts with as the device is set up now.
+    pub(crate) fn launch(&self) -> Launch {
+        launch(&self.settings, &self.experiments)
+    }
+
+    /// The person's settings changed.
+    pub(crate) fn changed(&self) {
+        self.offers.remembered_changed(&self.launch());
+        self.moved.set(true);
+    }
+
+    /// The device as its own list of devices has it.
+    pub(crate) fn entry(
+        &self,
+        generation: u64,
+        recent: &store::RecentDirectories,
+    ) -> wire::HostEntry {
+        let launch = self.launch();
+        let here = wire::trusted::Reach::Here(wire::Here {});
+        let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name.clone(), here);
+        let host = entry.host.get_or_insert_default();
+        host.version = env!("CARGO_PKG_VERSION").to_owned();
+        host.set_platform(wire::Platform::Macos);
+        let made_by_amux = |folder: &Path| self.workspaces.made_by_amux(folder);
+        // Nobody here has used a provider outside amux.
+        let outside = Vec::new();
+        wire::HostEntry {
+            generation,
+            providers: self.offers.on_host(&launch),
+            folders: node::repositories::folders(
+                &launch.repositories,
+                recent,
+                outside,
+                made_by_amux,
+            ),
+            ..entry
+        }
+    }
+}
+
+fn launch(settings: &HostSettings, experiments: &Enabled) -> Launch {
+    let config = settings.current();
+    // Nothing runs it: an agent's provider here says what a test has it say.
+    // It is there to be found, as an installed provider is.
+    let program = std::env::current_exe().expect("a test is a program");
+    let program = program.to_string_lossy().into_owned();
+    Launch {
+        new_agent: config.new_agent,
+        repositories: config.repositories,
+        agent: config.agent,
+        claude_command: program.clone(),
+        codex_command: program,
+        // A test's machine may be as slow as it likes.
+        agent_step_budget_micros: agent_core::StepBudget::UNLIMITED.micros,
+        experiments: experiments.clone(),
+        ..Launch::default()
+    }
+}
+
+/// What a provider says it offers: enough of each for a person to choose
+/// between.
+fn offer(kind: wire::Kind) -> wire::ProviderOffer {
+    let model = |value: &str, name: &str, default| wire::OfferedModel {
+        value: value.to_owned(),
+        display_name: name.to_owned(),
+        efforts: ["low", "medium", "high"].map(str::to_owned).to_vec(),
+        default_effort: Some("medium".to_owned()),
+        resolved_model: value.to_owned(),
+        default,
+        ..wire::OfferedModel::default()
+    };
+    let permission = |value: &str, name: &str, normal, never_asks| wire::OfferedPermission {
+        value: value.to_owned(),
+        display_name: name.to_owned(),
+        normal,
+        never_asks,
+        ..wire::OfferedPermission::default()
+    };
+    let (models, permissions) = match kind {
+        wire::Kind::Codex => (
+            vec![
+                model("gpt-5", "GPT-5", true),
+                model("gpt-5-mini", "GPT-5 mini", false),
+            ],
+            vec![
+                permission("auto", "Auto", true, false),
+                permission("full-access", "Full access", false, true),
+            ],
+        ),
+        _ => (
+            vec![
+                model("opus", "Opus", true),
+                model("sonnet", "Sonnet", false),
+            ],
+            vec![
+                permission("default", "Ask first", true, false),
+                permission("bypassPermissions", "Never ask", false, true),
+            ],
+        ),
+    };
+    wire::ProviderOffer {
+        catalogue: Some(wire::Catalogue {
+            models,
+            permissions,
+            ..wire::Catalogue::default()
+        }),
+        signed_in: true,
+        provider_version: "1.0.0".to_owned(),
+        asked_at_ms: app_test::START,
+        ..wire::ProviderOffer::default()
+    }
+}

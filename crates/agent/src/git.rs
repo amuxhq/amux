@@ -6,7 +6,7 @@ use std::path::Path;
 /// Reads the folder's facts once. `base` is the branch the agent's worktree
 /// was made from, when its host made one. Outside a repository, or without
 /// git, there are none.
-pub(crate) async fn read(cwd: &Path, base: Option<&str>) -> Option<wire::Git> {
+pub async fn read(cwd: &Path, base: Option<&str>) -> Option<wire::Git> {
     match git_facts::facts(cwd, base).await {
         Ok(read) => read.map(|facts| to_wire(cwd, facts)),
         Err(error) => {

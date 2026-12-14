@@ -151,8 +151,14 @@ public struct FileScreen: View {
     @ViewBuilder
     private var about: some View {
         let cut = file.page.flatMap { $0.cut && file.text != nil ? $0 : nil }
-        if cut != nil || file.hasSource {
+        if cut != nil || file.hasSource || file.problem != nil {
             VStack(alignment: .leading, spacing: Space.s) {
+                if let problem = file.problem {
+                    Text(FilesWords.notReadAgain(problem, on: subject.device))
+                        .designFont(.caption, design)
+                        .foregroundStyle(design.removed.color)
+                        .identified("file.notReadAgain")
+                }
                 if file.hasSource {
                     Picker(String(localized: "View"), selection: $file.source) {
                         Text("Preview").tag(false)

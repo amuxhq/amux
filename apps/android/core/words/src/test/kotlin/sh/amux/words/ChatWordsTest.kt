@@ -739,7 +739,6 @@ class ChatWordsTest {
         assertEquals("Since main", ChatWords.reviewAgainst(header))
         assertEquals("Uncommitted", ChatWords.reviewAgainst(header.copy(baseBranch = "")))
         assertEquals("Since your last review", ChatWords.reviewAgainst(header.copy(view = ReviewView.SINCE_LAST)))
-        assertEquals("3 files · +9 \u22122 · 2 drafts · 1 sent", ChatWords.reviewCounts(header))
         assertEquals("Review · 1 comment", ChatWords.reviewChip(ReviewChip(comments = 1u, moved = false)))
         assertEquals("Discard 3 drafts?", ChatWords.discardDrafts(3))
         assertEquals("1 of 3 read", ChatWords.reviewRead(header))

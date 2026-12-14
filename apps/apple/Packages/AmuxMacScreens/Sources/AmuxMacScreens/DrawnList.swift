@@ -187,6 +187,8 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
     private var cursor: String?
     /// The row the arrow keys are on while the list has the keyboard.
     private var own: String?
+    /// The row last pressed, which the arrow keys go on from.
+    private var pressed: String?
     private var hovered: Int?
     private var actions = DrawnListActions()
 
@@ -210,6 +212,7 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
         table.hover = { [weak self] in self?.hover($0) }
         table.press = { [weak self] row, x, aside in self?.press(row, x: x, aside: aside) }
         table.key = { [weak self] in self?.key($0) ?? false }
+        table.left = { [weak self] in self?.letGo() }
         table.contextMenu = { [weak self] in
             guard let self, rows.indices.contains($0) else { return nil }
             return actions.menu(rows[$0])
@@ -230,6 +233,7 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
             table.backgroundColor = ground
         }
         table.setAccessibilityLabel(label)
+        if let cursor, self.cursor != cursor { letGo() }
         let before = rows
         let stays = before.count == next.count && zip(before, next).allSatisfy { $0.id == $1.id && $0.height == $1.height }
         rows = next
@@ -260,14 +264,19 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
     /// folder opening leaves the rest as they are; a list about something
     /// else is made anew.
     private func change(from before: [DrawnRow]) {
-        let difference = rows.map(\.id).difference(from: before.map(\.id))
-        let heights = Dictionary(before.map { ($0.id, $0.height) }) { $1 }
-        guard difference.count < 400, rows.allSatisfy({ heights[$0.id] ?? $0.height == $0.height }) else {
+        let same = { (a: DrawnRow, b: DrawnRow) in a.id == b.id && a.height == b.height }
+        let head = zip(before, rows).prefix { same($0, $1) }.count
+        let tail = zip(before.dropFirst(head).reversed(), rows.dropFirst(head).reversed()).prefix { same($0, $1) }.count
+        let went = before[head..<before.count - tail], came = rows[head..<rows.count - tail]
+        let heights = Dictionary(went.map { ($0.id, $0.height) }) { $1 }
+        // Finding what two long lists share takes longer than drawing one.
+        guard went.count + came.count < 1_000, came.allSatisfy({ heights[$0.id] ?? $0.height == $0.height }) else {
             return table.reloadData()
         }
+        let difference = came.map(\.id).difference(from: went.map(\.id))
         table.beginUpdates()
-        table.removeRows(at: IndexSet(difference.removals.map(Self.offset)), withAnimation: [])
-        table.insertRows(at: IndexSet(difference.insertions.map(Self.offset)), withAnimation: [])
+        table.removeRows(at: IndexSet(difference.removals.map { head + Self.offset($0) }), withAnimation: [])
+        table.insertRows(at: IndexSet(difference.insertions.map { head + Self.offset($0) }), withAnimation: [])
         table.endUpdates()
         let shown = table.rows(in: table.visibleRect)
         for index in shown.location..<shown.location + shown.length { refresh(index) }
@@ -298,7 +307,17 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
         let row = rows[index]
         cell.show(
             row, lit: row.id == lit, cursor: row.id == (own ?? cursor), hovered: index == hovered,
-            press: { [weak self] in self?.actions.press(row, false) })
+            press: { [weak self] in self?.actions.press(row, false) },
+            act: { [weak self] in self?.actions.act(row) },
+            twist: actions.twist.map { twist in { twist(row) } })
+    }
+
+    /// The keyboard goes on elsewhere.
+    private func letGo() {
+        pressed = nil
+        guard let old = own else { return }
+        own = nil
+        if let at = rows.firstIndex(where: { $0.id == old }) { refresh(at) }
     }
 
     private func hover(_ index: Int?) {
@@ -314,6 +333,8 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
         guard rows.indices.contains(index) else { return }
         let row = rows[index]
         guard row.stops || row.shape == .note else { return }
+        letGo()
+        pressed = row.id
         if row.act != nil, let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? DrawnRowView,
             cell.actFrame.map({ x >= $0.minX }) == true
         {
@@ -327,7 +348,7 @@ final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDeleg
 
     /// The keys while the list itself has them, after a press in it.
     private func key(_ event: NSEvent) -> Bool {
-        let at = own ?? lit
+        let at = own ?? pressed ?? lit
         func on(_ id: String?) {
             let old = rows.firstIndex { $0.id == own }
             own = id
@@ -376,7 +397,14 @@ private final class DrawnTable: NSTableView {
     var press: (Int, CGFloat, Bool) -> Void = { _, _, _ in }
     var key: (NSEvent) -> Bool = { _ in false }
     var contextMenu: (Int) -> NSMenu? = { _ in nil }
+    /// Something else has the keyboard.
+    var left: () -> Void = {}
     private var tracking: NSTrackingArea?
+
+    override func resignFirstResponder() -> Bool {
+        left()
+        return super.resignFirstResponder()
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
@@ -441,8 +469,18 @@ private final class DrawnRowView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ row: DrawnRow, lit: Bool, cursor: Bool, hovered: Bool, press: @escaping () -> Void) {
+    func show(
+        _ row: DrawnRow, lit: Bool, cursor: Bool, hovered: Bool, press: @escaping () -> Void,
+        act: @escaping () -> Void, twist: (() -> Void)?
+    ) {
         self.press = press
+        var offered: [NSAccessibilityCustomAction] = []
+        if let name = row.act { offered.append(NSAccessibilityCustomAction(name: name) { act(); return true }) }
+        if let open = row.open, let twist {
+            let name = open ? String(localized: "Fold") : String(localized: "Open")
+            offered.append(NSAccessibilityCustomAction(name: name) { twist(); return true })
+        }
+        setAccessibilityCustomActions(offered)
         guard self.row != row || self.lit != lit || self.cursor != cursor || self.hovered != hovered else { return }
         if self.row.id != row.id || self.row.busy != row.busy {
             spinner.isHidden = !row.busy

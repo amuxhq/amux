@@ -111,6 +111,15 @@ final class ReviewPageTests: XCTestCase {
         XCTAssertNil(index.change(after: 10, forward: false))
     }
 
+    /// All of a file opens at the line being read in its change.
+    func testAWholeFileOpensAtTheLineReadInItsChange() throws {
+        let index = index([StillReview.File("a.rs", " one\n-two\n three"), StillReview.File("b.rs", " one")])
+        let removed = try XCTUnwrap(index.change(after: 0, forward: true)).top
+        XCTAssertEqual(index.lineLeft(atY: 0, in: "a.rs"), 1)
+        XCTAssertEqual(index.lineLeft(atY: removed + 1, in: "a.rs"), 2, "after a line taken out, the next one there")
+        XCTAssertNil(index.lineLeft(atY: 0, in: "b.rs"), "it is another file being read")
+    }
+
     func testTheHeadNamesWhatTheLineAtTheTopIsIn() throws {
         let file = StillReview.File("a.rs", " use x;\n# fn open | impl Store\n+    let y = 1;")
         let index = index([file])

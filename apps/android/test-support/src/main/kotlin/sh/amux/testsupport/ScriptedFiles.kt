@@ -87,7 +87,7 @@ class ScriptedFiles(
 
     override fun showAllFound(path: String) = Unit
 
-    override suspend fun readFile(link: FileLink): FileRead {
+    override suspend fun readFile(link: FileLink, fromTop: Boolean): FileRead {
         filesRead += link
         if (holdsFile) CompletableDeferred<Unit>().also { heldFile = it }.await()
         val page = pages[link.path] ?: return FileRead.Problem(FilesProblem.Gone)

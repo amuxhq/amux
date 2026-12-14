@@ -53,7 +53,7 @@ internal class ScriptedLook : FilesSource {
     }
 
     override fun showAllFound(path: String) {}
-    override suspend fun readFile(link: FileLink): FileRead {
+    override suspend fun readFile(link: FileLink, fromTop: Boolean): FileRead {
         filesRead += link
         return file.await()
     }

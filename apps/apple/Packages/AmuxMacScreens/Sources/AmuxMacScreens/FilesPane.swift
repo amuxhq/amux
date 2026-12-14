@@ -122,6 +122,9 @@ public struct FilesPane: View {
         VStack(spacing: 0) {
             WindowBar(leading: context.back == nil ? 12 : 8) { bar }
             if let page = tab.file?.page, page.cut, tab.file?.text != nil { strip(FilesWords.cut(page)) }
+            if let file = tab.file, file.page != nil, let problem = file.problem {
+                strip(FilesWords.notReadAgain(problem, on: context.device), ink: Palette.failure)
+            }
             if let notice = tab.notice { strip(notice, ink: Palette.failure) }
             HStack(spacing: 0) {
                 if let file = tab.file {
@@ -374,6 +377,8 @@ struct FoldersList: View {
     let context: FilesContext
     var ground = Palette.nsContent
     @State private var cursor: String?
+    /// What the words before these found, until these have an answer.
+    @State private var last: FilesFound?
 
     private var model: FilesModel { tab.model }
     private var repository: Bool { model.tree?.repository ?? (context.newAgent == nil) }
@@ -381,7 +386,7 @@ struct FoldersList: View {
     var body: some View {
         // Another search of the same files, over the window, is not this one's.
         let found = model.found.flatMap { $0.words == tab.words && !tab.words.isEmpty ? $0 : nil }
-        let rows = tab.words.isEmpty ? tree : found.map { FilesRows.found($0, on: context.device) } ?? []
+        let rows = tab.words.isEmpty ? tree : (found ?? last).map { FilesRows.found($0, on: context.device) } ?? []
         VStack(spacing: 0) {
             FindField(
                 prompt: FilesWords.search(repository: repository), hint: context.newAgent == nil ? "⌘P" : "",
@@ -411,11 +416,15 @@ struct FoldersList: View {
             }
         }
         .onAppear { if !tab.words.isEmpty { model.search(tab.words) } }
+        .onChange(of: found) { _, found in
+            if let found { last = found }
+        }
         .onChange(of: model.found == nil) { _, closed in
             if closed, !tab.words.isEmpty { model.search(tab.words) }
         }
         .onChange(of: tab.words) { _, words in
             cursor = nil
+            if words.isEmpty { last = nil }
             model.search(words.isEmpty ? nil : words)
         }
     }

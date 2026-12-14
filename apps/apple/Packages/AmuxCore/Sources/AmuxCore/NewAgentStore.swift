@@ -57,8 +57,11 @@ public final class NewAgentStore {
     /// The agents the chosen host offers, in its order; empty until it has
     /// said.
     public private(set) var agents: [HostProvider] = []
-    public private(set) var directory = ""
-    /// Whether the folder is in a repository, where whoever chose it said.
+    public private(set) var directory = "" {
+        didSet { inRepository = nil }
+    }
+    /// Whether the folder is in a repository, where whoever chose it said;
+    /// another folder's is not known from it.
     private var inRepository: Bool?
     /// The chosen agent's id; nil while the host lists none.
     public private(set) var provider: String?

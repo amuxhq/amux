@@ -869,14 +869,6 @@ object ChatWords {
     /** What an agent's changes are counted against: `"Since main"`, or `"Uncommitted"` with no base branch. */
     private fun against(base: String): String = if (base.isEmpty()) "Uncommitted" else "Since $base"
 
-    /** `"3 files · +12 −4 · 2 drafts · 1 sent"`: the view's counts and the review's comments. */
-    fun reviewCounts(header: ReviewHeader): String {
-        val parts = mutableListOf(files(header.files.toInt()), "+${header.added} \u2212${header.removed}")
-        if (header.drafts > 0u) parts += if (header.drafts == 1u) "1 draft" else "${header.drafts} drafts"
-        if (header.sent > 0u) parts += "${header.sent} sent"
-        return parts.joinToString(" · ")
-    }
-
     /** Said above the files. */
     fun reviewBanner(banner: ReviewBanner): String = when (banner) {
         ReviewBanner.ChangedSinceYouStarted ->

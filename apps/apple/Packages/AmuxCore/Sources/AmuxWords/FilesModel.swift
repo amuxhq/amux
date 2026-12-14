@@ -124,8 +124,8 @@ public final class FilesModel {
 
     /// A file on this device, for a page to read and show; `fromTop` of the
     /// agent's repository when a review names it.
-    public func open(_ link: FileLink, fromTop: Bool = false) -> OpenFile {
-        OpenFile(link) { [source] in await source.read($0, fromTop: fromTop) }
+    public func open(_ link: FileLink, fromTop: Bool = false, top: Int? = nil) -> OpenFile {
+        OpenFile(link, top: top) { [source] in await source.read($0, fromTop: fromTop) }
     }
 
     public func save(_ path: String, to destination: URL) async -> FilesProblem? {

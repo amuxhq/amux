@@ -41,6 +41,7 @@ public final class OpenFile {
     public let link: FileLink
     /// The file as it was last read; kept while it is read again.
     public private(set) var page: FilePage?
+    /// Why the last read came to nothing.
     public private(set) var problem: FilesProblem?
     public private(set) var reading = false
     /// A prose file shows its source rather than its prose, which it opens
@@ -56,9 +57,11 @@ public final class OpenFile {
     /// Where a pick that reaches further started.
     @ObservationIgnored private var from: Int?
 
-    /// `ask` reads the file; nothing is asked until ``read()``.
-    public init(_ link: FileLink, ask: @escaping @MainActor (FileLink) async -> FileAnswer) {
+    /// `ask` reads the file; nothing is asked until ``read()``. It opens
+    /// with `top` at its top, where the link names no line.
+    public init(_ link: FileLink, top: Int? = nil, ask: @escaping @MainActor (FileLink) async -> FileAnswer) {
         self.link = link
+        self.top = top
         self.ask = ask
         source = link.line != nil
     }
@@ -82,7 +85,6 @@ public final class OpenFile {
                 picked = Int(line)...Int(max(line, page.lastLine ?? line))
             }
         case .problem(let problem):
-            page = nil
             self.problem = problem
         }
     }

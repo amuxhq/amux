@@ -832,6 +832,18 @@ public struct ReviewSectionIndex {
         return nil
     }
 
+    /// The line of the file as it now is to open all of it at, coming from
+    /// `y`: the line being read, or after lines the change removed the next
+    /// one still there. Nil where `y` is in another file.
+    public func lineLeft(atY y: CGFloat, in path: String) -> UInt32? {
+        guard let index = sectionIndex(containing: max(0, y)), sections[index].path == path else { return nil }
+        let section = sections[index]
+        for row in section.rows[firstRowIndex(in: section, endingAfter: y - section.top)...] {
+            if case .line(let line) = row.of, let number = line.newLine { return number }
+        }
+        return nil
+    }
+
     /// The first changed line of the run of them after `y`, or of the last
     /// one before it.
     public func change(after y: CGFloat, forward: Bool) -> (key: String, top: CGFloat)? {

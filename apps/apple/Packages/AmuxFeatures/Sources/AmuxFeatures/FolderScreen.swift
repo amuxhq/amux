@@ -45,6 +45,8 @@ public struct FolderScreen: View {
     let act: (FilesAction) -> Void
     @State private var words: String
     @State private var searching: Bool
+    /// What the words before these found, until these have an answer.
+    @State private var last: FilesFound?
     @State private var screen: CGFloat?
     @FocusState private var focused: Bool
 
@@ -62,6 +64,7 @@ public struct FolderScreen: View {
     }
 
     private var page: FolderPage? { files.folders[path] }
+    private var found: FilesFound? { files.found.flatMap { $0.words == words ? $0 : nil } }
     /// Until the device answers, an agent's folder is taken for a
     /// repository's, which it mostly is.
     private var repository: Bool { page?.repository ?? subject.agent }
@@ -70,7 +73,7 @@ public struct FolderScreen: View {
         ZStack {
             Ground()
             if searching {
-                FilesFoundList(found: files.found.flatMap { $0.words == words ? $0 : nil }, words: words, subject: subject) {
+                FilesFoundList(found: found ?? last, words: words, subject: subject) {
                     switch $0 {
                     case .open(let file): file.folder ? act(.folder(file.path)) : act(.file(FileLink(path: file.path)))
                     case .line(let file, let line): act(.file(FileLink(path: file, line: line)))
@@ -105,6 +108,9 @@ public struct FolderScreen: View {
         }
         .onChange(of: focused) { if focused, !searching { searching = true; search() } }
         .onChange(of: words) { if searching { search() } }
+        .onChange(of: found) { _, found in
+            if let found { last = found }
+        }
         .accessibilityElement(children: .contain)
         .reported("folder", value: searching ? "search" : page?.shown ?? "reading")
     }
@@ -127,6 +133,7 @@ public struct FolderScreen: View {
         focused = false
         searching = false
         words = ""
+        last = nil
         files.search(nil)
     }
 

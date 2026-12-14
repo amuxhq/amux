@@ -71,6 +71,11 @@ public enum FilesWords {
         }
     }
 
+    /// Over the file as it was last read, when reading it again failed.
+    public static func notReadAgain(_ why: FilesProblem, on device: String) -> String {
+        String(localized: "Couldn’t read it again. \(problem(why, on: device, folder: false))")
+    }
+
     /// More about a problem, when there is something to do about it.
     public static func detail(_ problem: FilesProblem) -> String? {
         switch problem {

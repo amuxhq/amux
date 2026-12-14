@@ -50,6 +50,22 @@ final class FilesModelTests: XCTestCase {
         XCTAssertNil(model.found)
     }
 
+    /// A device out of reach takes nothing off the page it was read from.
+    func testAFileThatCannotBeReadAgainStaysAsItWas() async {
+        var answers: [FileAnswer] = [
+            .page(FilePage(
+                path: "/a/b.rs", name: "b.rs", place: "b.rs", crumbs: [], size: 4, cut: false, scopes: [],
+                body: .text(text: "one\n"))),
+            .problem(.gone),
+        ]
+        let file = OpenFile(FileLink(path: "b.rs")) { _ in answers.removeFirst() }
+        await file.read()
+        XCTAssertNil(file.problem)
+        await file.read()
+        XCTAssertEqual(file.problem, .gone)
+        XCTAssertEqual(file.lines, "one\n")
+    }
+
     func testLinesTakenOutAreMarkedOnTheLineAfterThem() {
         let marks = FileMarks(
             path: "a.rs", changed: nil, lines: [MarkedLines(start: 3, count: 2, removed: 0), MarkedLines(start: 9, count: 0, removed: 4)])

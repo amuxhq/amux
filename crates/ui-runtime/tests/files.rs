@@ -244,6 +244,17 @@ async fn a_page_of_a_device_searches_from_the_folder_it_shows() {
         files.iter().any(|it| it.path == main).then_some(())
     })
     .await;
+
+    // The page the look began on is still the device's home.
+    look.files.browse("");
+    let home = look
+        .see("home", |now| {
+            let page = now.folders.iter().find(|page| page.asked.is_empty())?;
+            (!page.path.is_empty()).then(|| page.path.clone())
+        })
+        .await;
+    assert_ne!(home, site);
+    assert!(!site.starts_with(&home), "the test's repository is not under home");
     look.net.shutdown().await.unwrap();
 }
 

@@ -43,7 +43,9 @@ interface FilesSource : AutoCloseable {
     /** Searches from the folder a page shows: all of its repository, or outside one what it lists. */
     fun searchFrom(path: String, words: String)
     fun showAllFound(path: String)
-    suspend fun readFile(link: FileLink): FileRead
+
+    /** Reads a file; [fromTop] when the link names it from the top of the agent's repository, as a review does. */
+    suspend fun readFile(link: FileLink, fromTop: Boolean): FileRead
 
     /** Writes the whole file at [path] to [to] on this phone; null once it is there. */
     suspend fun saveFile(path: String, to: String): FilesProblem?
@@ -93,8 +95,8 @@ class Files internal constructor(
 
     override fun showAllFound(path: String) = withOpen(Unit) { it.showAllFound(path = path) }
 
-    override suspend fun readFile(link: FileLink): FileRead =
-        when (val read = ticketed { it.readFile(link = link) }) {
+    override suspend fun readFile(link: FileLink, fromTop: Boolean): FileRead =
+        when (val read = ticketed { if (fromTop) it.readFromTop(link = link) else it.readFile(link = link) }) {
             is ActResult.File -> FileRead.Page(read.v1)
             else -> FileRead.Problem(problemOf(read))
         }

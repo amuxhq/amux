@@ -355,6 +355,18 @@ final class NewAgentTests: XCTestCase {
         XCTAssertFalse(store.offersWorkspace, "what the folder's page said of it")
         store.choose(directory: "/somewhere")
         XCTAssertTrue(store.offersWorkspace, "a folder nobody has listed may be in one")
+
+        // What was said of a folder on one device says nothing of another's.
+        let other = HostId(UUID())
+        store.choose(directory: "/notes", inRepository: true)
+        store.point(at: other)
+        XCTAssertTrue(store.directory.isEmpty)
+        store.listed(
+            .success(Directories(
+                recent: [Directory(path: "/notes", name: "notes", repository: nil)], repositories: [], history: [])),
+            asked: store.asking())
+        XCTAssertEqual(store.directory, "/notes")
+        XCTAssertFalse(store.offersWorkspace)
     }
 
     private let codex = Catalogue(

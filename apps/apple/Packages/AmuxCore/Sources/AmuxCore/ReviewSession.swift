@@ -362,9 +362,11 @@ public final class ReviewSession {
         act(changing: false) { await $0.reviewLines(path, lines) }
     }
 
-    /// What in the change matches `words`.
+    /// What in the change matches `words`. A view showing it draws again as
+    /// more of the change is read.
     public func find(_ words: String) -> ReviewFound? {
-        closed ? nil : source.findInReview(words)
+        _ = revision
+        return closed ? nil : source.findInReview(words)
     }
 
     // MARK: - Choosing

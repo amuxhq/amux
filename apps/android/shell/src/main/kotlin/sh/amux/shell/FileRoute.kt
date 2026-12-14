@@ -41,14 +41,9 @@ internal fun FileRoute(route: Route.File, stores: StoreBundle, router: Router) {
     val lease = rememberFilesLease(stores, of, retryNonce = opens)
     val files = lease?.getOrNull()?.model
     val look = files?.state?.collectAsState()?.value ?: FilesState()
-    // The review names files from the top of the repository, which the look has to say first.
-    val root = look.root
-    val link = when {
-        !route.fromTop -> route.link
-        root == null -> null
-        else -> route.link.copy(path = "${root.trimEnd('/')}/${route.link.path}")
+    val session = remember(route.link, files) {
+        files?.let { FileSession(route.link, it, scope, fromTop = route.fromTop) }
     }
-    val session = remember(link, files) { if (link == null || files == null) null else FileSession(link, files, scope) }
     val read = session?.state?.collectAsState()?.value ?: FileSessionState()
     LaunchedEffect(session) { session?.read() }
     var unshared by remember { mutableStateOf<FilesProblem?>(null) }
@@ -62,7 +57,7 @@ internal fun FileRoute(route: Route.File, stores: StoreBundle, router: Router) {
             device = deviceName(stores, of),
             page = page,
             marks = page?.let { look.marks[it.path] },
-            problem = read.problem ?: lease?.problem ?: look.problem.takeIf { link == null },
+            problem = read.problem ?: lease?.problem,
             unshared = unshared,
             pick = if (takesReplies) FilePick.Message else FilePick.Copy,
             marksLink = !route.fromTop,
@@ -70,12 +65,8 @@ internal fun FileRoute(route: Route.File, stores: StoreBundle, router: Router) {
         onAction = { action ->
             when (action) {
                 FileAction.Back -> router.pop()
-                FileAction.Refresh -> when {
-                    files == null -> opens += 1
-                    session == null -> scope.launch { files.refresh() }
-                    else -> session.read()
-                }
-                is FileAction.OpenFolder -> router.toFolder(of, action.path, root)
+                FileAction.Refresh -> if (session == null) opens += 1 else session.read()
+                is FileAction.OpenFolder -> router.toFolder(of, action.path, look.root)
                 is FileAction.Share -> scope.launch {
                     unshared = files?.let { ShellPlatform.sharePage(context, action.page, save = it::save) }
                 }

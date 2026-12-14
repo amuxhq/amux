@@ -127,6 +127,9 @@ struct Held {
     /// The folder the tree shows; what it starts at once that is known.
     root: Option<String>,
     home_root: Option<String>,
+    /// The folder whose page a search was begun on; none searches from the
+    /// tree's top.
+    searched: Option<String>,
     /// The folders shown on pages of their own, the last last.
     pages: Vec<String>,
     names: NamesHeld,
@@ -693,7 +696,8 @@ impl Files {
         {
             let mut held = self.held();
             let before = held.repository();
-            held.root = Some(path.to_owned());
+            // A page whose folder has not answered yet is the look's top.
+            held.searched = (!path.is_empty()).then(|| path.to_owned());
             if held.repository() != before {
                 // What was read is of another repository.
                 held.names = NamesHeld {
@@ -951,13 +955,18 @@ impl Held {
         }
     }
 
+    /// The folder a search looks from.
+    fn searched_from(&self) -> Option<&str> {
+        self.searched.as_deref().or(self.root.as_deref())
+    }
+
     /// The top of the repository searched.
     fn repository(&self) -> Option<String> {
         match &self.folders.repository {
             Some(top) => Some(top.clone()),
             None => {
-                let root = self.root.as_deref()?;
-                self.folders.repository_of(root).map(str::to_owned)
+                let from = self.searched_from()?;
+                self.folders.repository_of(from).map(str::to_owned)
             }
         }
     }
@@ -982,8 +991,8 @@ impl Held {
             };
         }
         let Some(top) = top else {
-            let root = self.root.clone().unwrap_or_default();
-            let files = self.folders.filter(&root, typed);
+            let from = self.searched_from().unwrap_or_default();
+            let files = self.folders.filter(from, typed);
             return FilesFound {
                 files_total: files.len() as u32,
                 files,

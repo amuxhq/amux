@@ -707,8 +707,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         switch part {
         case .onlyChanges: session.onlyChanges(file.path)
         case .wholeFile:
-            let read = index.lineRead(atY: top + painter.headHeight)
-            touches.wholeFile(file.path, read.flatMap { $0.file.path == file.path ? $0.line.newLine : nil })
+            touches.wholeFile(file.path, index.lineLeft(atY: top + painter.headHeight, in: file.path))
         case .read:
             selectionFeedback.selectionChanged()
             if let next = session.mark(file.path, read: !file.read) {

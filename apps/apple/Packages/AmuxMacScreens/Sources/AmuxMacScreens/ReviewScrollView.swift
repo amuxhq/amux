@@ -1056,9 +1056,8 @@ final class ReviewFeedView: NSScrollView {
         case .wholeFile:
             // The same line, at the same height: the file opens where the
             // reader was.
-            let read = index.lineRead(atY: contentView.bounds.minY + painter.headHeight)
-            let here = read.flatMap { $0.file.path == file.path ? $0.line.newLine : nil }
-            review.reading.wholeFile(file.path, here)
+            review.reading.wholeFile(
+                file.path, index.lineLeft(atY: contentView.bounds.minY + painter.headHeight, in: file.path))
         case .read:
             if let next = review.mark(file.path, read: !file.read) {
                 go(to: "f/\(next)")

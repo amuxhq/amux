@@ -605,7 +605,11 @@ private struct FilePageHost: View {
         .onAppear {
             guard file == nil, let model = stores.files(place) else { return }
             files = model
-            file = model.open(link, fromTop: fromTop)
+            // A review's file opens at the line being read there, with
+            // nothing picked.
+            file = fromTop
+                ? model.open(FileLink(path: link.path), fromTop: true, top: link.line.map(Int.init))
+                : model.open(link)
         }
     }
 

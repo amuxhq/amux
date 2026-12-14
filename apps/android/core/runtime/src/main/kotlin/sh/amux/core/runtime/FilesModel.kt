@@ -79,14 +79,15 @@ class FilesModel(
     fun showAllFound(path: String) = source.showAllFound(path)
 
     /** The files read last, the latest last, for a page come back to. A file can be megabytes, so only a few. */
-    private val pages = LinkedHashMap<FileLink, FilePage>()
+    private val pages = LinkedHashMap<Pair<FileLink, Boolean>, FilePage>()
 
     /** The file at [link] as it was last read, without asking. */
-    fun kept(link: FileLink): FilePage? = pages[link]
+    fun kept(link: FileLink, fromTop: Boolean = false): FilePage? = pages[link to fromTop]
 
-    suspend fun read(link: FileLink): FileRead = source.readFile(link).also { read ->
-        pages.remove(link)
-        if (read is FileRead.Page) pages[link] = read.page
+    /** Reads the file at [link], which is from the top of the agent's repository when [fromTop]. */
+    suspend fun read(link: FileLink, fromTop: Boolean = false): FileRead = source.readFile(link, fromTop).also { read ->
+        pages.remove(link to fromTop)
+        if (read is FileRead.Page) pages[link to fromTop] = read.page
         if (pages.size > PAGES_KEPT) pages.remove(pages.keys.first())
     }
 
@@ -121,8 +122,9 @@ class FileSession(
     private val link: FileLink,
     private val files: FilesModel,
     private val scope: CoroutineScope,
+    private val fromTop: Boolean = false,
 ) {
-    private val _state = MutableStateFlow(FileSessionState(page = files.kept(link)))
+    private val _state = MutableStateFlow(FileSessionState(page = files.kept(link, fromTop)))
     val state: StateFlow<FileSessionState> = _state.asStateFlow()
 
     private var latest: Job? = null
@@ -132,7 +134,7 @@ class FileSession(
         latest?.cancel()
         _state.update { it.copy(reading = true) }
         return scope.launch {
-            _state.value = when (val read = files.read(link)) {
+            _state.value = when (val read = files.read(link, fromTop)) {
                 is FileRead.Page -> FileSessionState(page = read.page)
                 is FileRead.Problem -> _state.value.copy(reading = false, problem = read.problem)
             }

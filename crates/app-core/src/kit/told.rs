@@ -4,6 +4,7 @@
 //! state at that moment.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ui_state::{AgentKey, Connection, FleetMsg, FleetState};
 use wire::inventory_event;
@@ -13,7 +14,7 @@ use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, Flight};
 use super::line::{Line, Stopped};
-use super::session::{Catalogues, Depth, SessionFollow, SessionWant};
+use super::session::{Blob, Catalogues, Depth, SessionFollow, SessionWant};
 use super::trace::{Trace, Traced};
 use super::{ChatId, ProfileId};
 
@@ -239,6 +240,16 @@ impl Told {
     /// A chat, while it is followed.
     pub fn session(&self, chat: &ChatId) -> Option<&SessionFollow> {
         self.sessions.get(chat)
+    }
+
+    /// An attachment's bytes, whichever chat they came with.
+    pub fn blob(&self, hash: &[u8]) -> Option<Arc<[u8]>> {
+        self.sessions
+            .values()
+            .find_map(|session| match session.blob(hash) {
+                Some(Blob::Ready(bytes)) => Some(bytes.clone()),
+                _ => None,
+            })
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = (&ChatId, &SessionFollow)> {

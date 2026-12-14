@@ -3,6 +3,7 @@
 //! it, and so what each chat is wanted for.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::accounts::Accounts;
 use crate::act::{Act, Gone};
@@ -337,6 +338,14 @@ pub struct Core<S: Shape> {
     nav: S::Nav,
     body: Body,
     kit: Kit,
+}
+
+impl<S: Shape> Core<S> {
+    /// A picture's or a file's bytes, once they are here: too large to be
+    /// on the screen, which names them by their hash.
+    pub fn blob(&self, hash: &[u8]) -> Option<Arc<[u8]>> {
+        self.kit.told().blob(hash)
+    }
 }
 
 impl<S: Shape> App for Core<S> {

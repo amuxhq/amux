@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::{Act, Body, Core, News, Screen, Shape, Wanted};
-pub use screen::{DeskFrame, DeskPart};
+pub use screen::{DeskChanges, DeskFrame, DeskPart};
+
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
 

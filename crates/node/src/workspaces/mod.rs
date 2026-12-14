@@ -271,7 +271,7 @@ impl Workspaces {
             .map_or(Ok(()), |holder| holder.stop_when_unheld(workspace))
     }
 
-    pub fn environment(&self, workspace: &Key) -> Result<Option<Environment>, String> {
+    pub(crate) fn environment(&self, workspace: &Key) -> Result<Option<Environment>, String> {
         self.holder(workspace.kind)
             .map_or(Ok(None), |holder| holder.environment(workspace))
     }

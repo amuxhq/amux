@@ -72,7 +72,11 @@ impl App for Probe {
             Input::Answer { call, result } => self.heard.push((call, Heard::Answer(result))),
             Input::Event { call, event } => self.heard.push((call, Heard::Event(event))),
             Input::Ended { call, why } => self.heard.push((call, Heard::Ended(why))),
-            Input::Start | Input::Due | Input::Host(_) | Input::FileRead { .. } => {}
+            Input::Start
+            | Input::Due
+            | Input::Host(_)
+            | Input::FileRead { .. }
+            | Input::Kept { .. } => {}
         }
     }
 

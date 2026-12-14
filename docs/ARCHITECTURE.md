@@ -255,6 +255,17 @@ three groups:
   pages, the inventory, messaging between agents, blob reads, and the two
   outboxes (deliveries to parents, and pushes).
 
+What a service decides beyond the core (reviews, changed files, the file
+browser, starting an agent, attachments, drafts, usage) is a function in its
+own module of `node` that takes a
+[`Host`](../crates/node/src/handle.rs): the core to ask, the store to read,
+where the files are, the time and an id source. It speaks `amux.v1`'s types
+and finishes without a tokio runtime, so a test calls the function the
+daemon calls over a core it steps itself
+([`without_a_runtime.rs`](../crates/node/tests/without_a_runtime.rs)). The
+tonic services in `node::api` settle the caller, call it and turn its error
+into a status.
+
 ### The two handles
 
 The daemon holds exactly two kinds of per-thing state, and persists
@@ -932,7 +943,7 @@ The allowed sets encode the layering above:
 | `testnet` | `agent-dir`, `net-harness`, `node`, `os`, `provider-fakes`, `shot`, `source-tree`, `test-chats`, `tui` | drives a served net from outside: the control verbs and the client journeys, the terminal client in tmux and its screens drawn through `shot` |
 | `shot` | `interpret`, `os`, `settings`, `source-tree`, `tui`, `ui-code`, `ui-state`, `ui-view`, `wire` | the terminal client's named states and storybook, drawn to PNG |
 | `fake-amux` | `agent-dir`, `node`, `os` | the real supervisor over a scripted daemon |
-| `chat-bench` | `agent-dir`, `app-bridge`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-runtime`, `ui-view`, `wire` | the terminal client's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
+| `chat-bench` | `agent-dir`, `app-bridge`, `app-core`, `app-desk`, `app-driver`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the terminal client's, the apps' core's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
 
 The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks

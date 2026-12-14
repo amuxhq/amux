@@ -44,6 +44,7 @@ pub mod onboarding;
 mod outbox;
 mod outside;
 pub mod own_agents;
+pub mod pairing;
 mod peer_calls;
 mod plain_paths;
 mod prices;

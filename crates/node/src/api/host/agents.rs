@@ -147,20 +147,9 @@ impl AgentService for Agents {
             });
             record_input(&runtime, &caller, first, Some(false));
         }
-        // A person's agent started from a paired device, the phone or
-        // another computer, is what finishes the onboarding's first-agent
-        // step on this host.
-        if let Caller::Person {
-            at: At::Paired(device),
-            ..
-        } = caller
-            && let Ok(agent) = uuid::Uuid::from_slice(&created.agent_id)
-            && let Err(error) = runtime.onboarding().agent_from_device(
-                runtime.profile(),
-                agent,
-                &runtime.host_entry_name(device).unwrap_or_default(),
-            )
-        {
+        let name = |device| runtime.host_entry_name(device).unwrap_or_default();
+        let onboarding = runtime.onboarding();
+        if let Err(error) = onboarding.agent_made(runtime.profile(), &caller, &created, name) {
             tracing::warn!(%error, "recording the first agent from a device");
         }
         Ok(Response::new(CreateAgentResponse {

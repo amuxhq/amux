@@ -63,7 +63,7 @@ impl Two {
     }
 }
 
-fn refused(answer: Result<impl std::fmt::Debug, Failure>) -> wire::Error {
+pub(crate) fn refused(answer: Result<impl std::fmt::Debug, Failure>) -> wire::Error {
     match answer {
         Err(Failure::Refused(error)) => error,
         other => panic!("it was refused: {other:?}"),
@@ -337,6 +337,46 @@ fn a_rename_held_is_not_yet_so() {
     two.w.release(held);
     two.w.settle();
     assert_eq!(two.pocket.name_of(&agent), "login");
+}
+
+#[test]
+fn a_devices_files_are_named_searched_and_read_from_another() {
+    let mut on = two();
+    on.studio.write("code/src/login.rs", "fn login() {}\n");
+    on.studio.write("code/empty", "");
+    on.studio.repo("code");
+
+    let names = on.ask(wire::ListRepositoryFilesRequest {
+        path: "~/code/src".to_owned(),
+    });
+    assert_eq!(names.unwrap().files, ["empty", "src/login.rs"]);
+
+    let at = Address::Host(on.pocket.profile(), on.studio.host_id());
+    let search = wire::SearchTextRequest {
+        path: "~/code".to_owned(),
+        text: "login".to_owned(),
+        match_case: false,
+    };
+    let call = follow(&mut on.w, &mut on.app, at.clone(), search);
+    let found = events::<wire::SearchTextRequest>(&on.app, call);
+    assert_eq!(found[0].matches[0].line, 1);
+
+    let read = |on: &mut Two, path: &str| {
+        let path = path.to_owned();
+        let call = follow(
+            &mut on.w,
+            &mut on.app,
+            at.clone(),
+            wire::ReadFileRequest { path },
+        );
+        events::<wire::ReadFileRequest>(&on.app, call).len()
+    };
+    assert_eq!(
+        read(&mut on, "~/code/src/login.rs"),
+        2,
+        "its head, its bytes"
+    );
+    assert_eq!(read(&mut on, "~/code/empty"), 1, "its head alone");
 }
 
 #[test]

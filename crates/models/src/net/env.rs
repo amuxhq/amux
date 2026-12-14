@@ -24,7 +24,12 @@
 //! network: a dial is answered with a link when the link between the two
 //! is whole and both ends run, and is silence otherwise, until the link
 //! can carry it or the core gives up on it. Nothing brings a link up but a
-//! dial.
+//! dial. A host that unpaired another lets go of its links and refuses it
+//! from then on, and the other hears that it did.
+//!
+//! Two hosts pair over a connection of their own, as one asks the other
+//! ([`Net::ask_peer`]): what their cores say goes from one to the other in
+//! order, until either ends it or the link between them is cut.
 //!
 //! Time is the net's clock and moves only when it is advanced: a timer
 //! armed for now is a delivery at once, one armed for later fires when the
@@ -42,15 +47,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_core::{Agent, AgentValue, ConnId, Resumed};
+use daemon_core::blobs::BLOBS;
+use daemon_core::pairing::{Asking, Opened, PairFailure};
 use daemon_core::payload::{
-    Answer, CallError, CarrierKind, ClientRequest, JobResult, MessageRefusal, PeerFailure,
-    PeerReply, PeerRequest, PeerWrite, Response, Status, report_envelope,
+    Answer, CallError, CarrierKind, ClientRequest, JobResult, MessageRefusal, PairMessage,
+    PeerFailure, PeerReply, PeerRequest, PeerWrite, Response, Status, report_envelope,
 };
 use daemon_core::reach::{AttemptOutcome, Dialling};
-use daemon_core::trust::TrustChange;
+use daemon_core::trust::{Reachability, TrustChange, TrustChanged};
 use daemon_core::{
     AgentId, AttemptId, CallId, Daemon, Ended, Fingerprint, HostId, Input, Job, JobId, LinkId,
-    Output, Presence, Settings, StartOptions, StepBudget, TimerId,
+    Output, PairingId, Presence, Settings, ShellWork, StartOptions, StepBudget, TimerId,
 };
 use interpret::testkind::TestKind;
 use prost::Message as _;
@@ -261,6 +268,7 @@ pub struct HostState {
     /// The ids its driver gives calls arriving from clients and peers.
     next_call: u64,
     next_link: u64,
+    next_pairing: u64,
     pub(super) journals: BTreeMap<AgentId, Journal>,
 }
 
@@ -358,6 +366,8 @@ pub enum Lane {
     Job(usize, JobId),
     /// What a host's driver hears of its link to another host, in order.
     Link(usize, usize),
+    /// What a pairing conversation brings a host from its other side.
+    Pairing(usize, PairingId),
     /// A host's own driver telling its core what it saw at once.
     Local(usize),
     /// A call a host made, on its way to the host it went to.
@@ -427,6 +437,15 @@ struct World {
     /// The dials out, from a host to the host it dials, each under its
     /// core's attempt; a core has one out to a host at a time.
     dialling: BTreeMap<(usize, usize), AttemptId>,
+    /// The hosts each host has unpaired and not paired with since: it
+    /// refuses their dials, and says why.
+    unpaired: BTreeSet<(usize, usize)>,
+    /// The other side of each pairing conversation, by the side that has
+    /// not ended its own.
+    pairings: BTreeMap<(usize, PairingId), (usize, PairingId)>,
+    /// How each conversation that came to nothing did, until who asked
+    /// takes it.
+    fell_through: BTreeMap<(usize, PairingId), PairFailure>,
     outgoing: BTreeMap<(usize, CallId), Outgoing>,
     /// Calls a host serves for a peer: the caller and its id for each.
     served: BTreeMap<(usize, CallId), (usize, CallId)>,
@@ -479,6 +498,9 @@ struct Canon<'a> {
     lanes: Vec<(Lane, Vec<DeliveryCanon<'a>>)>,
     /// Without the attempts: each is the one its core has out to the host.
     dialling: Vec<(usize, usize)>,
+    unpaired: &'a BTreeSet<(usize, usize)>,
+    pairings: &'a BTreeMap<(usize, PairingId), (usize, PairingId)>,
+    fell_through: &'a BTreeMap<(usize, PairingId), PairFailure>,
     outgoing: Vec<((usize, CallId), &'a Outgoing)>,
     served: Vec<((usize, CallId), (usize, CallId))>,
     clients: &'a BTreeMap<(usize, CallId), ClientCall>,
@@ -641,6 +663,9 @@ impl World {
             resumes: &self.resumes,
             lanes,
             dialling: self.dialling.keys().copied().collect(),
+            unpaired: &self.unpaired,
+            pairings: &self.pairings,
+            fell_through: &self.fell_through,
             outgoing,
             served: self
                 .served
@@ -771,6 +796,9 @@ impl<C: Cores> Net<C> {
                 told: BTreeMap::new(),
                 lanes: BTreeMap::new(),
                 dialling: BTreeMap::new(),
+                unpaired: BTreeSet::new(),
+                pairings: BTreeMap::new(),
+                fell_through: BTreeMap::new(),
                 outgoing: BTreeMap::new(),
                 served: BTreeMap::new(),
                 clients: BTreeMap::new(),
@@ -804,6 +832,7 @@ impl<C: Cores> Net<C> {
             timers: BTreeMap::new(),
             next_call: 0,
             next_link: 0,
+            next_pairing: 0,
             journals: BTreeMap::new(),
         });
         self.w.hosts.len() - 1
@@ -1152,7 +1181,9 @@ impl<C: Cores> Net<C> {
         self.transition(|t| {
             t.w.links[l].severed = true;
             t.pass_link_time(NOTICED_AFTER_MS);
-            t.link_down(l);
+            t.link_down(l, wire::LinkCloseReason::Unspecified);
+            let (a, b) = (t.w.links[l].a, t.w.links[l].b);
+            t.break_pairings(|near, far| (near, far) == (a, b) || (near, far) == (b, a));
         });
     }
 
@@ -1163,6 +1194,40 @@ impl<C: Cores> Net<C> {
             t.w.links[l].severed = false;
             t.answer_dials(l);
         });
+    }
+
+    /// Whether a connection `near` opens reaches `far`: a link may carry it,
+    /// whether the two are paired or not, and both run.
+    pub fn reaches(&self, near: usize, far: usize) -> bool {
+        self.w.links.iter().any(|link| {
+            let between = [(near, far), (far, near)].contains(&(link.a, link.b));
+            between && !link.severed
+        }) && self.is_up(near)
+            && self.is_up(far)
+    }
+
+    /// `near` asks `far` to pair over a connection of its own, for the call
+    /// `asking` names. `shown` is what `far` says it is, and `back` how it
+    /// may reach `near` again.
+    pub fn ask_peer(
+        &mut self,
+        near: usize,
+        asking: Asking,
+        far: usize,
+        shown: wire::PairingIdentity,
+        back: Option<Reachability>,
+    ) -> PairingId {
+        let asked = Opened::Asked {
+            local: shown,
+            reachability: back,
+            admitted: true,
+        };
+        self.transition(|t| t.ask_peer(near, asking, far, asked))
+    }
+
+    /// Why the conversation `near` opened came to nothing, once it has.
+    pub fn fell_through(&mut self, near: usize, asked: PairingId) -> Option<PairFailure> {
+        self.w.fell_through.remove(&(near, asked))
     }
 
     /// A client's call on the host, stepped at once as its driver hands it
@@ -1712,9 +1777,11 @@ impl<C: Cores> Transition<'_, C> {
         self.w.dialling.retain(|(near, _), _| *near != h);
         for l in 0..self.w.links.len() {
             if self.w.links[l].a == h || self.w.links[l].b == h {
-                self.link_down(l);
+                self.link_down(l, wire::LinkCloseReason::Unspecified);
             }
         }
+        self.break_pairings(|near, far| near == h || far == h);
+        self.w.pairings.retain(|(near, _), _| *near != h);
         let calls: Vec<(usize, CallId)> = self
             .w
             .outgoing
@@ -1811,9 +1878,55 @@ impl<C: Cores> Transition<'_, C> {
         let Some(far) = self.host_index(to) else {
             return;
         };
+        if self.w.unpaired.contains(&(far, near))
+            && self.w.hosts[far].up
+            && (self.link_between(near, far)).is_some_and(|l| !self.w.links[l].severed)
+        {
+            self.refuse(near, to, attempt);
+            return;
+        }
         self.w.dialling.insert((near, far), attempt);
         if let Some(l) = self.link_between(near, far) {
             self.answer_dials(l);
+        }
+    }
+
+    /// Answers the dial of a host that the one it dials has unpaired.
+    fn refuse(&mut self, near: usize, to: HostId, attempt: AttemptId) {
+        let refused = Input::AttemptEnded {
+            host: to,
+            attempt,
+            outcome: AttemptOutcome::Revoked,
+        };
+        self.push(Lane::Local(near), host(near, refused));
+    }
+
+    /// The host trusts another no more, or again, as its core has just
+    /// stored: its shell lets go of the links the other has here, each
+    /// saying why, and refuses its dials.
+    fn trust_changed(&mut self, h: usize, other: HostId, changed: &TrustChanged) {
+        let Some(far) = self.host_index(other) else {
+            return;
+        };
+        match changed {
+            TrustChanged::Paired(_) => {
+                self.w.unpaired.remove(&(h, far));
+            }
+            TrustChanged::Removed(_) => {
+                self.w.unpaired.insert((h, far));
+                let own = self.plan.hosts[h].id;
+                if let Some(l) = self.link_between(h, far)
+                    && self.w.links[l].live.is_some()
+                {
+                    let revoked = Input::PeerRevoked { host: own };
+                    self.push(Lane::Link(far, h), host(far, revoked));
+                    self.link_down(l, wire::LinkCloseReason::UserRevoked);
+                }
+                if let Some(attempt) = self.w.dialling.remove(&(far, h)) {
+                    self.refuse(far, own, attempt);
+                }
+            }
+            TrustChanged::Remembered | TrustChanged::Unchanged => {}
         }
     }
 
@@ -1851,16 +1964,15 @@ impl<C: Cores> Transition<'_, C> {
             .position(|link| (link.a, link.b) == (near, far) || (link.a, link.b) == (far, near))
     }
 
-    /// The link goes as a dead connection does: each end that runs hears
-    /// it go, and every call between them breaks.
-    fn link_down(&mut self, l: usize) {
+    /// The link goes: each end that runs hears it go, and why if that was
+    /// said, and every call between them breaks.
+    fn link_down(&mut self, l: usize, reason: wire::LinkCloseReason) {
         let Some(ids) = self.w.links[l].live.take() else {
             return;
         };
         let (a, b) = (self.w.links[l].a, self.w.links[l].b);
         for (near, far, link) in [(a, b, ids.0), (b, a, ids.1)] {
             if self.w.hosts[near].up {
-                let reason = wire::LinkCloseReason::Unspecified;
                 self.push(
                     Lane::Link(near, far),
                     host(near, Input::LinkDown { link, reason }),
@@ -1878,6 +1990,74 @@ impl<C: Cores> Transition<'_, C> {
             .collect();
         for (caller, call) in calls {
             self.break_call(caller, call);
+        }
+    }
+
+    // --- pairing ------------------------------------------------------------
+
+    fn ask_peer(&mut self, near: usize, asking: Asking, far: usize, asked: Opened) -> PairingId {
+        let mut id = |h: usize| {
+            self.w.hosts[h].next_pairing += 1;
+            PairingId(self.w.hosts[h].next_pairing)
+        };
+        let (here, there) = ((near, id(near)), (far, id(far)));
+        self.w.pairings.extend([(here, there), (there, here)]);
+        let opened = |(h, session): (usize, PairingId), opened| {
+            host(h, Input::PairingOpened { session, opened })
+        };
+        // The connection opens there before anything is said on it.
+        self.push(Lane::Pairing(far, there.1), opened(there, asked));
+        let Delivery::Host(_, Dbg(asks)) = opened(here, Opened::Asker(Box::new(asking))) else {
+            unreachable!("a host's input");
+        };
+        self.feed(near, asks);
+        here.1
+    }
+
+    /// What a host's core says in a pairing conversation sets off for the
+    /// other side, if that has not ended it.
+    fn say_to_peer(&mut self, h: usize, session: PairingId, message: PairMessage) {
+        let Some(&there) = self.w.pairings.get(&(h, session)) else {
+            return;
+        };
+        if self.w.pairings.contains_key(&there) {
+            let (far, session) = there;
+            let said = Input::PairingMessage { session, message };
+            self.push(Lane::Pairing(far, session), host(far, said));
+        }
+    }
+
+    /// A host's core ends its side of a pairing conversation: the other
+    /// side hears it over, and why.
+    fn pairing_ended(&mut self, h: usize, session: PairingId, failure: Option<PairFailure>) {
+        let Some(there) = self.w.pairings.remove(&(h, session)) else {
+            return;
+        };
+        if let Some(failure) = &failure {
+            self.w.fell_through.insert((h, session), failure.clone());
+        }
+        if self.w.pairings.contains_key(&there) {
+            let (far, session) = there;
+            let status = failure;
+            let closed = Input::PairingClosed { session, status };
+            self.push(Lane::Pairing(far, session), host(far, closed));
+        }
+    }
+
+    /// The connection under every pairing conversation `between` picks, by
+    /// its two hosts, breaks: each side that runs hears it go.
+    fn break_pairings(&mut self, between: impl Fn(usize, usize) -> bool) {
+        let broken: Vec<(usize, PairingId)> = self
+            .w
+            .pairings
+            .iter()
+            .filter(|((near, _), (far, _))| between(*near, *far))
+            .map(|(side, _)| *side)
+            .collect();
+        for (h, session) in broken {
+            let status = None;
+            let closed = Input::PairingClosed { session, status };
+            self.push(Lane::Pairing(h, session), host(h, closed));
         }
     }
 
@@ -2125,6 +2305,10 @@ impl<C: Cores> Transition<'_, C> {
                 Output::HangUp { call } => self.hang_up(h, call),
                 Output::Answer { call, response } => self.answered(h, call, response),
                 Output::EndCall { call, status } => self.ended(h, call, status),
+                Output::Shell(ShellWork::Trust {
+                    changed: Some((other, changed)),
+                    ..
+                }) => self.trust_changed(h, other, &changed),
                 Output::Shell(work) => {
                     let host = self.plan.hosts[h].id;
                     if let Some(ground) = self.cores.ground() {
@@ -2187,8 +2371,10 @@ impl<C: Cores> Transition<'_, C> {
                         self.w.dialling.remove(&(h, far));
                     }
                 }
+                Output::Pair { session, message } => self.say_to_peer(h, session, message),
+                Output::PairEnded { session, failure } => self.pairing_ended(h, session, failure),
                 // Channels are the links' own here: a call is carried
-                // whenever its link is up. Pairing, relays and the shell's
+                // whenever its link is up. Relays and the shell's other
                 // bookkeeping have no part in a net of cores.
                 Output::Channel(_)
                 | Output::DropRoute { .. }
@@ -2198,8 +2384,6 @@ impl<C: Cores> Transition<'_, C> {
                 | Output::Ingested { .. }
                 | Output::Drained { .. }
                 | Output::Retained(_)
-                | Output::Pair { .. }
-                | Output::PairEnded { .. }
                 | Output::RefuseResumed { .. }
                 | Output::PeerAddresses { .. }
                 | Output::ObservedAddress { .. }
@@ -2427,7 +2611,7 @@ impl<C: Cores> Transition<'_, C> {
                         process.agent,
                     );
                     if let Some(ground) = self.cores.ground() {
-                        ground.write_blob(&dir, &hash, &bytes);
+                        ground.write_blob(&dir.join(BLOBS), &hash, &bytes);
                     }
                 }
                 // A process playing a recorded journal writes that instead.

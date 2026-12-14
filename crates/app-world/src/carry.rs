@@ -1,8 +1,10 @@
 //! An app's calls on their way: to the host that answers them, through what
 //! answers them there, and back.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use app_core::kit::{Address, CallId, Failure, NotSent, Request, Response};
@@ -13,6 +15,7 @@ use crate::Place;
 use crate::answer::answer;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
+use crate::machine::{person, person_of};
 
 /// One call of one app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -23,6 +26,10 @@ pub(crate) struct Key {
 
 /// What a host is answering, message by message.
 pub(crate) type Answering = Pin<Box<dyn Stream<Item = Result<Response, wire::Error>>>>;
+
+/// What an app has said since on a call that goes both ways, as the host that
+/// answers it reads it.
+pub(crate) type Written = Rc<RefCell<VecDeque<Request>>>;
 
 /// How far a call has got.
 pub(crate) enum Stage {
@@ -48,6 +55,9 @@ pub(crate) struct Call {
     address: Address,
     pub(crate) stream: bool,
     pub(crate) stage: Stage,
+    /// What the app wrote on it that has not left the device.
+    pub(crate) writing: VecDeque<Request>,
+    written: Written,
     pub(crate) coming: VecDeque<Came>,
 }
 
@@ -71,25 +81,22 @@ impl Call {
         request: Request,
         stream: bool,
     ) -> Self {
-        let own = devices[from].profile();
-        let to = match &address {
-            Address::Installation => from,
-            Address::Profile(profile) => {
-                assert_eq!(
-                    *profile, own,
-                    "a call names a profile its device has not got"
-                );
-                from
-            }
+        let position = |id: &[u8]| {
+            let mut devices = devices.iter();
+            devices.position(|device| device.shell.id.0[..] == *id)
+        };
+        let own = |profile: &[u8]| {
+            let install = &devices[from].shell.install;
+            let here = position(profile);
+            here.filter(|at| Rc::ptr_eq(&devices[*at].shell.install, install))
+                .expect("a call names a profile its device has or had")
+        };
+        let (from, to) = match &address {
+            Address::Installation => (from, from),
+            Address::Profile(profile) => (own(profile), own(profile)),
             Address::Host(profile, host) => {
-                assert_eq!(
-                    *profile, own,
-                    "a call names a profile its device has not got"
-                );
-                let at = devices
-                    .iter()
-                    .position(|device| device.shell.id.0[..] == host[..]);
-                at.expect("a call goes to a host there is")
+                let to = position(host).expect("a call goes to a host there is");
+                (own(profile), to)
             }
         };
         Self {
@@ -98,8 +105,15 @@ impl Call {
             address,
             stream,
             stage: Stage::Leaving(request),
+            writing: VecDeque::new(),
+            written: Written::default(),
             coming: VecDeque::new(),
         }
+    }
+
+    /// Whether the installation answers it, above any profile.
+    pub(crate) fn of_install(&self) -> bool {
+        matches!(self.address, Address::Installation)
     }
 
     /// Ends the call for `why`. What its host had answered and the app not
@@ -155,10 +169,18 @@ impl Inside {
                 let here = call.from == call.to;
                 call.fail(match here {
                     true => Failed::Broke,
-                    false => Failed::Uncertain(devices[call.to].shell.name.clone()),
+                    false => Failed::Uncertain(devices[call.to].shell.name()),
                 })
             })
             .collect()
+    }
+}
+
+impl Call {
+    /// The next thing the app wrote reaches the host.
+    pub(crate) fn write(&mut self) {
+        let next = self.writing.pop_front();
+        self.written.borrow_mut().extend(next);
     }
 }
 
@@ -169,9 +191,11 @@ impl Place {
             let call = &inside.calls[&key];
             let (from, to) = (call.from, call.to);
             let refused = match () {
+                // Nothing here stops a whole installation and leaves it so.
+                () if call.of_install() => None,
                 () if !inside.net.is_up(from) => Some(Failed::NoDaemon),
                 () if from != to && !inside.connected(from, to) => {
-                    Some(Failed::Unreachable(inside.devices[to].shell.name.clone()))
+                    Some(Failed::Unreachable(inside.devices[to].shell.name()))
                 }
                 () => None,
             };
@@ -182,13 +206,17 @@ impl Place {
                     None
                 }
                 None => match std::mem::replace(&mut call.stage, Stage::Over) {
-                    Stage::Leaving(request) => Some((to, request)),
+                    Stage::Leaving(request) => Some((from, to, request, call.written.clone())),
                     _ => unreachable!("a call arrives once"),
                 },
             }
         });
-        if let Some((to, request)) = arriving {
-            let answering = answer(Here::new(self, to), request);
+        if let Some((from, to, request, written)) = arriving {
+            let who = match from == to {
+                true => person(),
+                false => self.with(|inside| person_of(&inside.devices[from].shell)),
+            };
+            let answering = answer(Here::new(self, to), who, request, written);
             self.with(|inside| {
                 let call = inside.calls.get_mut(&key).expect("the call is there");
                 call.stage = Stage::Answering(answering);

@@ -9,7 +9,7 @@ use wire::{ByteKey, Kind, Lifecycle};
 
 use crate::accounts::Accounts;
 use crate::act::{Act, Gone};
-use crate::asks::Asks;
+use crate::asks::{Asks, Questions};
 use crate::card::Card;
 use crate::composer::{Around, Composer, ComposerNews};
 use crate::crashes::Crashes;
@@ -49,6 +49,8 @@ pub trait Shape {
     /// What is on screen that no other app has: how it is laid out, and
     /// what stands around the pages.
     type Frame: Parts + Clone + Default + PartialEq;
+
+    const QUESTIONS: Questions;
 
     /// Whether an update may restart the app in front of the person, once
     /// they have left it alone: a terminal comes back in place.
@@ -110,6 +112,7 @@ pub struct Body {
     pub reports: Reports,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
+    questions: Questions,
     manner: Manner,
     news: Vec<News>,
 }
@@ -146,6 +149,12 @@ impl Chat {
     pub fn gone(&self) -> Option<Gone> {
         self.around.gone
     }
+
+    /// Nothing written to it reaches another agent, or comes back later.
+    fn lose(&mut self, gone: Gone, cx: &mut Cx<'_>) {
+        self.around.gone = Some(gone);
+        self.composer.let_go(cx);
+    }
 }
 
 impl Body {
@@ -162,7 +171,14 @@ impl Body {
                 }
             }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
-            Act::Asks(id, act) => self.in_chat(&id, |chat| chat.asks.act(&id, act, cx)),
+            Act::Asks(id, act) => {
+                let way = self.questions;
+                self.in_chat(&id, |chat| {
+                    if chat.around.gone.is_none() {
+                        chat.asks.act(&id, act, way, cx);
+                    }
+                });
+            }
             Act::Card(id, act) => self.in_chat(&id, |chat| chat.card.act(&id, act, cx)),
             Act::Review(id, act) => self.in_chat(&id, |chat| chat.review.act(&id, act, cx)),
             Act::Files(id, act) => self.in_chat(&id, |chat| chat.files.act(&id, act, cx)),
@@ -193,9 +209,17 @@ impl Body {
 
     /// What every app does about something that happened.
     fn hear(&mut self, news: &News, cx: &mut Cx<'_>) {
-        if let News::Composer(chat, ComposerNews::AskName) = news {
-            let ask = FleetAct::Rename(chat.agent.clone());
-            self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
+        match news {
+            News::Composer(chat, ComposerNews::AskName) => {
+                let ask = FleetAct::Rename(chat.agent.clone());
+                self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
+            }
+            News::Deleted(id) => {
+                // Its row may still be listed for a moment.
+                self.in_chat(id, |chat| chat.lose(Gone::Deleted, cx));
+                forget_draft(id, cx);
+            }
+            _ => {}
         }
     }
 
@@ -238,9 +262,10 @@ impl Body {
             chat.feed = Feed::default();
             let starting = (self.profiles.get(&id.profile))
                 .is_some_and(|profile| profile.new_agent.is_starting(&id.agent));
-            if starting || told.session(id).is_some_and(undecided) {
-                // A message that may not have arrived waits for the person
-                // to decide, and the chat for news of it.
+            if starting || chat.asks.holds() || told.session(id).is_some_and(undecided) {
+                // A half-written answer waits while its ask is open, and a
+                // message or an answer that may not have arrived for the
+                // person to decide: the chat goes on hearing of them.
                 interest.session.depth = interest.session.depth.max(Depth::Narrow);
                 interest.keep = true;
             }
@@ -277,12 +302,20 @@ impl Body {
     }
 
     /// Whether a restart now would cost the person something they have begun
-    /// to write. Each feature that takes words answers for itself.
-    fn half_written(&self) -> bool {
+    /// to write. Each feature that takes words answers for itself. What was
+    /// left behind with its page or chat closed is kept, and holds nothing
+    /// back.
+    fn half_written(&self, pages: &BTreeSet<Page>) -> bool {
+        let front = self.accounts.current();
+        let front = front.and_then(|id| self.profiles.get(id));
         let mut chats = self.chats.values();
         self.settings.half_written()
             || self.reports.half_written()
             || chats.any(|chat| chat.composer.half_written())
+            || front.is_some_and(|at| {
+                at.fleet.half_written()
+                    || (pages.contains(&Page::NewAgent) && at.new_agent.half_written())
+            })
     }
 
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
@@ -314,11 +347,12 @@ impl Body {
             cx.follow(Follow::Inventory(id.profile.clone()));
             let interest = cx.interest(id);
             if chat.around.gone.is_none() {
-                chat.around.gone = gone_from(id, cx.told());
-                if chat.around.gone.is_some() {
-                    // Nothing written to it reaches another agent, or comes
-                    // back later.
-                    chat.composer.let_go(cx);
+                let gone = gone_from(id, cx.told());
+                if let Some(gone) = gone {
+                    chat.lose(gone, cx);
+                }
+                if gone == Some(Gone::Deleted) {
+                    forget_draft(id, cx);
                 }
             }
             if chat.around.gone.is_some() {
@@ -330,7 +364,9 @@ impl Body {
             }
             let tools = &interest.tools;
             chat.feed.settle(id, chat.around.open, cx);
-            chat.asks.settle(id, tools, cx);
+            if let Some(why) = chat.asks.settle(id, self.questions, chat.around.open, cx) {
+                chat.composer.turned_away(why);
+            }
             chat.card.settle(id, tools, cx);
             chat.review.settle(id, tools, cx);
             chat.files.settle(id, tools, cx);
@@ -429,7 +465,11 @@ impl Body {
                 start: (self.profiles.get(&id.profile))
                     .and_then(|profile| profile.new_agent.unsure(id)),
                 composer: chat.composer.view(id, &chat.around, told)?,
-                asks: chat.asks.view(id, told),
+                // Nobody is left to answer.
+                asks: match chat.around.gone {
+                    None => chat.asks.view(id, self.questions, told),
+                    Some(_) => None,
+                },
                 card: chat.card.view(id, told),
                 review: chat.review.view(id, told),
                 files: chat.files.view(id, told),
@@ -438,6 +478,14 @@ impl Body {
             },
         })
     }
+}
+
+/// The daemon keeps what was being written to an agent until it is told
+/// not to, whatever becomes of the agent.
+fn forget_draft(chat: &ChatId, cx: &mut Cx<'_>) {
+    let nothing = wire::UpdateDraftRequest::default();
+    let outcome = cx.copy(chat).change(nothing);
+    cx.let_go(outcome);
 }
 
 /// Why a chat's agent is no longer among those its profile sees, if it is
@@ -456,12 +504,13 @@ fn gone_from(chat: &ChatId, told: &Told) -> Option<Gone> {
     })
 }
 
-/// Whether the chat holds a message of this client's nobody knows the fate
-/// of.
+/// Whether the chat holds a message or an answer of this client's nobody
+/// knows the fate of.
 fn undecided(session: &crate::kit::SessionFollow) -> bool {
     let inputs = session.state().inputs();
     inputs.iter().any(|sent| {
-        matches!(sent.what, ui_state::InputWhat::Prompt { .. })
+        use ui_state::InputWhat::{Answer, Prompt};
+        matches!(sent.what, Prompt { .. } | Answer { .. })
             && sent.state == ui_state::InputState::Uncertain
     })
 }
@@ -490,6 +539,7 @@ impl<S: Shape> App for Core<S> {
         Self {
             body: Body {
                 manner: S::manner(&config),
+                questions: S::QUESTIONS,
                 ..Body::default()
             },
             nav: S::new(config),
@@ -509,7 +559,7 @@ impl<S: Shape> App for Core<S> {
             kit.begin_round(interest);
             let mut cx = kit.cx(now);
             body.settle(&pages, &mut cx);
-            let half_written = body.half_written();
+            let half_written = body.half_written(&pages);
             body.updates
                 .settle(half_written, S::RESTARTS_IN_FRONT, &mut cx);
             let moved = S::settle(nav, body, &mut cx);

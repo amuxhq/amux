@@ -4,26 +4,30 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::rc::Rc;
 
 use app_core::kit::ChatId;
 use daemon_core::AgentId;
 use models::net::Step;
 use node::handle::Host as _;
-use node::{Caller, Surface, create, own_agents, relay};
+use node::{At, Caller, CallingAgent, HostId, Surface, create, own_agents, relay};
+use prost::Message as _;
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
 use crate::Place;
 use crate::here::Here;
-use crate::inside::Inside;
+use crate::inside::{Device, Inside};
+use crate::shell::Shell;
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
 
-/// A device. Small to pass about: it says which one, and the world holds it.
+/// A device, in one of its profiles. Small to pass about: it says which one,
+/// and the world holds it.
 #[derive(Clone, Copy, Debug)]
 pub struct Machine {
-    place: Place,
+    pub(crate) place: Place,
     pub(crate) at: usize,
 }
 
@@ -40,7 +44,37 @@ impl Machine {
         self.place.with(f)
     }
 
-    /// The one profile the device has.
+    /// Adds a profile to the device: the device in it.
+    pub fn add_profile(&self, label: &str) -> Machine {
+        let at = self.place.with(|inside| {
+            let install = inside.devices[self.at].shell.install.clone();
+            inside.add_profile(&install, label)
+        });
+        self.place.settle();
+        Machine { at, ..*self }
+    }
+
+    /// The device in the profile of this id.
+    pub fn in_profile(&self, id: &[u8]) -> Machine {
+        let at = self.place.with(|inside| {
+            let install = &inside.devices[self.at].shell.install;
+            let is = |device: &Device| {
+                device.shell.id.0 == *id && Rc::ptr_eq(&device.shell.install, install)
+            };
+            inside.devices.iter().position(is)
+        });
+        Machine {
+            at: at.expect("the device has or had the profile"),
+            ..*self
+        }
+    }
+
+    /// The device's profiles as its daemon lists them, oldest first.
+    pub fn profiles(&self) -> Vec<wire::Profile> {
+        self.here().shell.install.listed()
+    }
+
+    /// The profile's id.
     pub fn profile(&self) -> Vec<u8> {
         self.place.with(|inside| inside.devices[self.at].profile())
     }
@@ -101,6 +135,40 @@ impl Machine {
         assert!(ran.status.success(), "git {args:?}: {said}");
     }
 
+    /// Somebody uses a provider in the folder at `path` under the person's
+    /// home, with no amux.
+    pub fn used_outside(&self, path: &str) {
+        let folder = self.home().join(path);
+        self.here().shell.used_outside(folder);
+        self.said_again();
+    }
+
+    /// What the device says of one of its providers.
+    pub fn provider(&self, id: &str) -> Option<wire::ProviderOnHost> {
+        let here = self.here();
+        let providers = here.shell.offers.on_host(&here.shell.launch());
+        providers.into_iter().find(|at| at.provider == id)
+    }
+
+    /// Has the device say this of a provider from now on: one it has, or
+    /// one more.
+    pub fn says_of_provider(&self, said: wire::ProviderOnHost) {
+        let id = said.provider.clone();
+        self.here().shell.says_of(&id, Some(said));
+        self.said_again();
+    }
+
+    /// Takes that back: one it had no other account of is gone.
+    pub fn says_no_more_of(&self, id: &str) {
+        self.here().shell.says_of(id, None);
+        self.said_again();
+    }
+
+    fn said_again(&self) {
+        self.place.with(|inside| inside.say_entries());
+        self.place.settle();
+    }
+
     /// Starts an agent called `name`, with nothing said to it yet.
     pub fn agent(&self, name: &str) -> AgentKey {
         self.agent_in(name, "~")
@@ -125,6 +193,38 @@ impl Machine {
     pub fn start_agent(&self, request: wire::CreateAgentRequest) -> AgentKey {
         let here = self.here();
         let made = self.place.finish(create::create(&here, &person(), request));
+        let made = made.unwrap_or_else(|error| panic!("the agent starts: {}", error.message));
+        self.place.settle();
+        AgentKey {
+            host: made.host_id,
+            agent: made.agent_id,
+        }
+    }
+
+    /// The agent, which runs on this device, starts another on `on`.
+    pub fn starts(&self, agent: &AgentKey, on: Machine, name: &str) -> AgentKey {
+        let rows = self.store(|store| store.agents().expect("the store reads"));
+        let row = rows.into_iter().find(|row| row.agent.agent == agent.agent);
+        let row = row.expect("the agent is there");
+        let caller = Caller::Agent {
+            agent: CallingAgent {
+                host: self.here().id(),
+                agent: uuid::Uuid::from_slice(&agent.agent).expect("an agent's id"),
+            },
+            name: row.name,
+            incarnation: row.incarnation,
+            provider: row.provider,
+            permission: None,
+        };
+        let request = wire::CreateAgentRequest {
+            name: Some(name.to_owned()),
+            folder: "~".to_owned(),
+            provider: "claude".to_owned(),
+            ..wire::CreateAgentRequest::default()
+        };
+        let made = self
+            .place
+            .finish(create::create(&on.here(), &caller, request));
         let made = made.unwrap_or_else(|error| panic!("the agent starts: {}", error.message));
         self.place.settle();
         AgentKey {
@@ -172,10 +272,26 @@ impl Machine {
 
     /// What the agent is called on this device.
     pub fn name_of(&self, agent: &AgentKey) -> String {
+        self.row_of(agent).name
+    }
+
+    /// The agent as this device lists it.
+    pub fn row_of(&self, agent: &AgentKey) -> wire::Agent {
         let rows = self.store(|store| store.agents().expect("the store reads"));
         let mut rows = rows.into_iter();
         let row = rows.find(|row| row.agent.agent == agent.agent);
-        row.expect("the agent is there").name
+        node::to_wire(&row.expect("the agent is there"))
+    }
+
+    /// The settings the agent's provider was started with.
+    pub fn started_with(&self, agent: &AgentKey) -> wire::AgentSettings {
+        let id = uuid::Uuid::from_slice(&agent.agent).expect("an agent's id");
+        let dir = self.here().shell.roots.agent(id);
+        let spec = fs::read(node::spec_path(&dir, 1)).expect("it was started here");
+        let spec = wire::AgentSpec::decode(spec.as_slice()).expect("its spec reads");
+        spec.config
+            .and_then(|config| config.settings)
+            .unwrap_or_default()
     }
 
     /// The agent says this and ends its turn: the one under way, or one it
@@ -274,4 +390,12 @@ impl Machine {
 /// Who uses every app here: the person whose devices these are.
 pub(crate) fn person() -> Caller {
     Caller::person_here(Surface::Mac)
+}
+
+/// The same person, as a device they are not at hears of them from `theirs`.
+pub(crate) fn person_of(theirs: &Shell) -> Caller {
+    Caller::Person {
+        at: At::Paired(HostId::from_bytes(theirs.id.0)),
+        surface: Surface::Mac,
+    }
 }

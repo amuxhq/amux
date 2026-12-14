@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use prost::Message as _;
 use ui_state::{
-    BlobStatus, Connection, InputId, InputOutcome, Key, Msg, SessionState, Unread, Work,
+    BlobStatus, Connection, InputId, InputOutcome, InputWhat, Key, Msg, SessionState, Unread, Work,
 };
 use wire::dump::{ClientSessionEvents, ClientSessionHistory, ClientTraced, client_traced};
 use wire::{Agent, HostEntry, Input, SessionEvent, session_event};
@@ -127,8 +127,17 @@ pub struct SessionFollow {
     fetching: BTreeMap<Vec<u8>, Asked<wire::GetBlobResponse>>,
     catalogue: Catalogue,
     /// What this app sent and has not heard of.
-    sending: Vec<(InputId, Outcome<wire::SendInputResponse>)>,
+    sending: Vec<Sending>,
+    /// Messages behind the one on its way. Two calls at once may arrive in
+    /// either order, and what a person wrote arrives in theirs.
+    behind: VecDeque<Input>,
     reported: bool,
+}
+
+struct Sending {
+    id: InputId,
+    message: bool,
+    outcome: Outcome<wire::SendInputResponse>,
 }
 
 impl SessionFollow {
@@ -150,6 +159,7 @@ impl SessionFollow {
             fetching: BTreeMap::new(),
             catalogue: Catalogue::default(),
             sending: Vec::new(),
+            behind: VecDeque::new(),
             reported: false,
         }
     }
@@ -178,7 +188,7 @@ impl SessionFollow {
 
     /// Something sent has not been answered, so this must not be let go.
     pub(super) fn busy(&self) -> bool {
-        !self.sending.is_empty()
+        !self.sending.is_empty() || !self.behind.is_empty()
     }
 
     /// What it was told since the trace began, as a report carries it, with
@@ -404,13 +414,22 @@ impl SessionFollow {
 
     /// Sends an input already drawn as on its way.
     pub(super) fn carry(&mut self, flight: &mut Flight, input: Input) {
+        let message = matches!(InputWhat::of(&input), InputWhat::Prompt { .. });
+        if message && self.sending.iter().any(|sent| sent.message) {
+            self.behind.push_back(input);
+            return;
+        }
         let id = input.input_id.clone();
         let request = wire::SendInputRequest {
             agent_id: self.at.agent.agent.clone(),
             input: Some(input),
         };
         let to = Address::Host(self.at.profile.clone(), self.at.agent.host.clone());
-        self.sending.push((id, flight.change(to, request)));
+        self.sending.push(Sending {
+            id,
+            message,
+            outcome: flight.change(to, request),
+        });
     }
 
     /// Draws an input as on its way without sending it: something else
@@ -431,20 +450,26 @@ impl SessionFollow {
     }
 
     pub(super) fn discard(&mut self, now: Ms, flight: &mut Flight, id: InputId) {
+        self.behind.retain(|input| input.input_id != id);
         self.apply(now, flight, Msg::Discard(id));
     }
 
     fn hear_sent(&mut self, now: Ms, flight: &mut Flight) {
         let mut landed = Vec::new();
-        self.sending.retain_mut(|(id, outcome)| {
-            let Some(result) = outcome.take(flight) else {
+        self.sending.retain_mut(|sent| {
+            let Some(result) = sent.outcome.take(flight) else {
                 return true;
             };
-            landed.push((id.clone(), outcome_of(result)));
+            landed.push((sent.id.clone(), outcome_of(result)));
             false
         });
         for (id, outcome) in landed {
             self.apply(now, flight, Msg::Sent(id, outcome));
+        }
+        if !self.sending.iter().any(|sent| sent.message)
+            && let Some(next) = self.behind.pop_front()
+        {
+            self.carry(flight, next);
         }
     }
 

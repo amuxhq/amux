@@ -256,6 +256,11 @@ impl NewAgent {
         self.starts.iter().any(|start| start.agent == *agent)
     }
 
+    /// Something is written on the page.
+    pub fn half_written(&self) -> bool {
+        !self.page.message.is_blank()
+    }
+
     /// How the message waiting on the page begins, for the list of agents.
     pub fn begins(&self) -> Option<String> {
         let message = &self.page.message;

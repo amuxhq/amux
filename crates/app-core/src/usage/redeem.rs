@@ -58,8 +58,8 @@ impl Usage {
             return;
         };
         let accounts = self.accounts(profile, cx.told());
-        let named = accounts.iter().flat_map(|view| &view.accounts);
-        let named = named.filter(|held| held.key.0 == account).last();
+        let mut named = accounts.iter().flat_map(|view| &view.accounts);
+        let named = named.rfind(|held| held.key.0 == account);
         let Some(provider) = named.map(|held| held.provider.clone()) else {
             return;
         };

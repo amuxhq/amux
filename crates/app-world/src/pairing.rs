@@ -3,6 +3,7 @@
 //! outside is how one reaches another: the local network a test puts two
 //! on, and an SSH that asks what a test has it ask.
 
+use std::collections::BTreeMap;
 use std::future::{pending, poll_fn};
 use std::net::{IpAddr, SocketAddr};
 use std::task::Poll;
@@ -12,7 +13,7 @@ use daemon_core::host_set::Candidate;
 use daemon_core::pairing::{Asking, INVITATION_SECRET_LEN, OverSsh, PairFailure};
 use daemon_core::payload::{self, CallError, ClientRequest};
 use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustStore};
-use daemon_core::{CallId, HostId, Input};
+use daemon_core::{CallId, Daemon, HostId, Input};
 use futures_util::stream::{LocalBoxStream, StreamExt as _, poll_fn as stream_of};
 use models::net::address_of;
 use node::handle::{Host as _, worked_out};
@@ -26,6 +27,7 @@ use wire::{AddFailed, AddFailure, AddStage, ErrorCode};
 use crate::carry::{Answering, Written};
 use crate::here::Here;
 use crate::inside::{Device, Inside};
+use crate::install;
 
 impl Device {
     /// What it shows a device it is to pair with.
@@ -41,7 +43,7 @@ impl Device {
                 .cycle()
                 .take(PUBKEY_LEN)
                 .collect(),
-            name: self.shell.name.clone(),
+            name: self.shell.name(),
             platform: wire::Platform::Macos as i32,
         }
     }
@@ -65,33 +67,42 @@ impl Inside {
     }
 
     pub(crate) fn nearby(&mut self, a: usize, b: usize) {
-        self.connect(a, b);
         self.near.push((a, b));
-        for device in [a, b] {
-            self.look_around(device);
-        }
-        self.heard_net();
+        self.look_around();
     }
 
-    /// The device's daemon hears who is on its local network.
-    pub(crate) fn look_around(&mut self, at: usize) {
-        let near = self.near.iter().filter_map(|&(a, b)| match at {
-            _ if at == a => Some(b),
-            _ if at == b => Some(a),
-            _ => None,
-        });
-        let found = near.map(|other| {
-            let shown = self.devices[other].shown();
-            let host = self.devices[other].shell.id;
-            Candidate {
-                host,
-                platform: shown.platform(),
-                name: shown.name,
-                addrs: vec![address_of(host).to_string()],
+    /// The daemon of every device on a local network hears who else is. Each
+    /// profile of a device is a host of its own there.
+    pub(crate) fn look_around(&mut self) {
+        let near: Vec<_> = self
+            .near
+            .iter()
+            .flat_map(|&(a, b)| [(a, b), (b, a)])
+            .collect();
+        let mut found = BTreeMap::<usize, Vec<Candidate>>::new();
+        for (a, b) in near {
+            let [here, there] = [a, b].map(|at| {
+                let install = self.devices[at].shell.install.clone();
+                self.of_install(&install)
+            });
+            for &at in &here {
+                for &other in &there {
+                    self.connect(at, other);
+                    let shown = self.devices[other].shown();
+                    let host = self.devices[other].shell.id;
+                    found.entry(at).or_default().push(Candidate {
+                        host,
+                        platform: shown.platform(),
+                        name: shown.name,
+                        addrs: vec![address_of(host).to_string()],
+                    });
+                }
             }
-        });
-        let found = found.collect();
-        self.net.feed(at, Input::Candidates { found });
+        }
+        for (at, found) in found {
+            self.net.feed(at, Input::Candidates { found });
+        }
+        self.heard_net();
     }
 
     pub(crate) fn reaches_over_ssh(&mut self, from: usize, to: usize, asks: &[(&str, &str)]) {
@@ -116,7 +127,7 @@ impl Pairs for Here {
 
     fn trusted<R>(&self, read: impl FnOnce(&TrustStore) -> R) -> R {
         let read = self.look(|inside| {
-            let read = |daemon: &daemon_core::Daemon| read(daemon.trust());
+            let read = |daemon: &Daemon| read(daemon.trust());
             inside.net.with_daemon(self.at, read)
         });
         read.expect("a daemon that answers runs")
@@ -194,7 +205,7 @@ impl Pairs for Here {
     async fn over_ssh(&self, known: Known) -> Vec<wire::SshMachine> {
         self.look(|inside| {
             let reached = inside.ssh.iter().filter(|ssh| ssh.from == self.at);
-            let names = reached.map(|ssh| inside.devices[ssh.to].shell.name.clone());
+            let names = reached.map(|ssh| inside.devices[ssh.to].shell.install.name.clone());
             let new = names.filter(|name| !known.has(name));
             new.map(|name| wire::SshMachine {
                 target: name.clone(),
@@ -233,27 +244,39 @@ impl Here {
     }
 }
 
-/// The asks waiting on the device, now and whenever they move.
+/// The asks waiting in any profile of the device, now and whenever they
+/// move.
 pub(crate) fn asks(here: Here) -> Answering {
     let mut said = None;
     Box::pin(stream_of(move |_| {
-        let now = here.look(|inside| {
-            let profile = inside.devices[here.at].profile();
-            let profile = Uuid::from_slice(&profile).expect("a profile's id");
-            let ask = inside
-                .net
-                .with_daemon(here.at, |daemon| daemon.pairing().status().ask.clone());
-            let asks = ask.flatten().map(|ask| pairing::waiting_ask(profile, ask));
-            wire::SubscribeAsksResponse {
-                asks: asks.into_iter().collect(),
-            }
+        let asks = here.look(|inside| {
+            let profiles = inside.of_install(&here.shell.install).into_iter();
+            let asks = profiles.filter_map(|at| {
+                let read = |daemon: &Daemon| daemon.pairing().status().ask.clone();
+                let ask = inside.net.with_daemon(at, read)??;
+                let profile = Uuid::from_bytes(inside.devices[at].shell.id.0);
+                Some(pairing::waiting_ask(profile, ask))
+            });
+            asks.collect::<Vec<_>>()
         });
+        let now = wire::SubscribeAsksResponse { asks };
         if said.as_ref() == Some(&now) {
             return Poll::Pending;
         }
         said = Some(now.clone());
         Poll::Ready(Some(Ok(Response::PairingAsks(Box::new(now)))))
     }))
+}
+
+/// Answers an ask in the profile it waits in.
+pub(crate) async fn answer_ask(
+    here: &Here,
+    request: wire::AnswerAskRequest,
+) -> Result<wire::AnswerAskResponse, wire::Error> {
+    let profile = install::there(here, &request.profile_id)?;
+    let at = here.look(|inside| inside.device_of(profile));
+    let there = Here::new(here.place, at.expect("the profile is there"));
+    pairing::answer_ask(&there, request).await
 }
 
 pub(crate) fn ask_to_pair(here: Here, request: wire::AskToPairRequest) -> Answering {
@@ -315,8 +338,9 @@ async fn add(
     };
     tell(News::Doing(AddStage::Connect as i32)).await;
     let found = here.look(|inside| {
-        let named =
-            |ssh: &&Ssh| ssh.from == here.at && inside.devices[ssh.to].shell.name == machine.target;
+        let named = |ssh: &&Ssh| {
+            ssh.from == here.at && inside.devices[ssh.to].shell.install.name == machine.target
+        };
         let ssh = inside.ssh.iter().find(named)?;
         Some((ssh.to, ssh.asks.clone()))
     });

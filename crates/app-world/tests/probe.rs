@@ -161,6 +161,14 @@ pub(crate) fn events<R: Carried>(app: &TestApp<Probe>, of: CallId) -> Vec<R::Ans
         .collect()
 }
 
+/// How a stream ended, once it has.
+pub(crate) fn ended(app: &TestApp<Probe>, of: CallId) -> Option<Heard> {
+    let AllHeard(heard) = app.screen();
+    let mut heard = heard.iter().rev();
+    let last = heard.find(|(call, heard)| *call == of && matches!(heard, Heard::Ended(_)));
+    last.map(|(_, heard)| heard.clone())
+}
+
 /// What a person sends an agent.
 pub(crate) fn says(agent: &AgentKey, text: &str) -> wire::SendInputRequest {
     wire::SendInputRequest {

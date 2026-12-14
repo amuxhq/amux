@@ -79,7 +79,11 @@ fn ended_because(app: &TestApp<Probe>, of: CallId) -> Reason {
 
 impl Two {
     fn asks_the_studio(&mut self) -> CallId {
-        let host_id = self.studio.host_id();
+        self.asks(self.studio)
+    }
+
+    fn asks(&mut self, far: Machine) -> CallId {
+        let host_id = far.host_id();
         let of = wire::ask_to_pair_request::Of::HostId(host_id);
         let request = wire::AskToPairRequest { of: Some(of) };
         let call = opens(&mut self.here, own(self.laptop), request);
@@ -124,6 +128,20 @@ impl Two {
         ask(&mut self.w, app, Address::Installation, request).map(drop)
     }
 
+    /// The laptop's person says the numbers match, which is answered once
+    /// the other's does.
+    fn says_yes_here(&mut self, token: Vec<u8>) {
+        let yes = wire::PairYes::default();
+        let request = wire::AnswerAskRequest {
+            profile_id: self.laptop.profile(),
+            token,
+            answer: Some(wire::answer_ask_request::Answer::Pair(yes)),
+        };
+        let to = Address::Installation;
+        self.here.press_stale(Do::Ask(to, request.request()));
+        self.w.settle();
+    }
+
     fn peers(&mut self) -> [Vec<String>; 2] {
         let w = &mut self.w;
         [
@@ -149,18 +167,7 @@ fn two_that_say_the_numbers_match_are_paired_and_connected() {
     assert_eq!(Some(waiting.number), compare.number);
     assert_eq!(waiting.peer.unwrap().name, "laptop");
 
-    two.here.press_stale(Do::Ask(
-        Address::Installation,
-        wire::AnswerAskRequest {
-            profile_id: two.laptop.profile(),
-            token: compare.token,
-            answer: Some(wire::answer_ask_request::Answer::Pair(
-                wire::PairYes::default(),
-            )),
-        }
-        .request(),
-    ));
-    two.w.settle();
+    two.says_yes_here(compare.token);
     assert_eq!(
         two.peers(),
         [Vec::<String>::new(), Vec::new()],
@@ -246,6 +253,23 @@ fn who_holds_an_invitations_link_pairs_with_one_yes() {
     let paired = shown(&two).and_then(|said| said.news);
     assert!(matches!(paired, Some(InviteNews::Paired(peer)) if peer.name == "laptop"));
     assert_eq!(two.peers(), [["studio".to_owned()], ["laptop".to_owned()]]);
+}
+
+#[test]
+fn an_ask_to_any_profile_waits_and_is_answered_there() {
+    let mut two = two(9);
+    let work = two.studio.add_profile("work");
+    let asking = two.asks(work);
+    let [waiting] = two.waiting().try_into().expect("one ask waits");
+    assert_eq!(waiting.profile_id, work.profile());
+    let token = two.compares(asking).token;
+    two.says_yes_here(token);
+    two.says(work, waiting.token, true).unwrap();
+    let last = said::<wire::AskToPairRequest>(&two.here, asking).pop();
+    assert!(matches!(last.unwrap().news, Some(AskNews::Paired(_))));
+    let request = wire::ListPeersRequest {};
+    let peers = ask(&mut two.w, &mut two.there, own(two.studio), request).unwrap();
+    assert!(peers.peers.is_empty(), "the other profile trusts nobody");
 }
 
 #[test]

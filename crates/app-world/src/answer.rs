@@ -11,24 +11,22 @@ use std::future::Future;
 
 use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
-use futures_util::{StreamExt as _, stream};
+use futures_util::{StreamExt as _, TryFutureExt as _, TryStreamExt as _, stream};
 use node::handle::Host as _;
 use node::reports::Reports as _;
 use node::{
-    CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
+    Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
     pairing, relay, usage,
 };
 use settings::experiments;
 
 use crate::carry::{Answering, Written};
 use crate::here::Here;
-use crate::machine::person;
-use crate::pairing as pairs;
+use crate::{install, pairing as pairs};
 
-/// Starts answering `request` on `here`, which reads what the app says after
-/// it from `written`.
-pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answering {
-    let who = person();
+/// Starts answering `request` on `here`, asked for by `who`. What the app
+/// says after it is read from `written`.
+pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written) -> Answering {
     /// The answer of the function the node's own service calls.
     macro_rules! carried {
         ($call:ident, $answer:expr) => {
@@ -101,7 +99,7 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         Request::Invite(request) => pairs::invite(here, *request),
         Request::AddOverSsh(request) => pairs::add_over_ssh(here, *request, written),
         Request::AnswerAsk(request) => one(async move {
-            let answered = pairing::answer_ask(&here, *request).await?;
+            let answered = pairs::answer_ask(&here, *request).await?;
             Ok(Response::AnswerAsk(Box::new(answered)))
         }),
         Request::Unpair(request) => one(async move {
@@ -132,7 +130,12 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         }),
 
         Request::CreateAgent(request) => one(async move {
-            let agent = Some(create::create(&here, &who, *request).await?);
+            let agent = create::create(&here, &who, *request).await?;
+            let onboarding = &here.shell.install.onboarding;
+            onboarding
+                .agent_made(here.id(), &who, &agent, |device| here.name(device))
+                .expect("the first agent from a device is kept");
+            let agent = Some(agent);
             let made = wire::CreateAgentResponse { agent };
             Ok(Response::CreateAgent(Box::new(made)))
         }),
@@ -194,6 +197,45 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         Request::ListFolder(request) => {
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }
+        Request::ListRepositoryFiles(request) => carried!(
+            ListRepositoryFiles,
+            files::list_repository_files(&here, &who, *request)
+        ),
+        Request::SearchText(request) => Box::pin(
+            async move { files::search_text(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|found| Response::SearchText(Box::new(found))),
+        ),
+        Request::ReadFile(request) => Box::pin(
+            async move { files::read_file(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::ReadFile(Box::new(part))),
+        ),
+
+        Request::GetInstallation(_) => one(async move {
+            let version = node::version().to_owned();
+            let installation = Some(wire::Installation { version });
+            let installation = wire::GetInstallationResponse { installation };
+            Ok(Response::GetInstallation(Box::new(installation)))
+        }),
+        Request::Profiles(_) => Box::pin(install::profiles(here)),
+        Request::CreateProfile(request) => one(async move {
+            let created = install::create(&here, &request);
+            Ok(Response::CreateProfile(Box::new(created)))
+        }),
+        Request::RenameProfile(request) => one(async move {
+            let renamed = install::rename(&here, &request)?;
+            Ok(Response::RenameProfile(Box::new(renamed)))
+        }),
+        Request::DeleteProfile(request) => one(async move {
+            let deleted = install::delete(&here, &request)?;
+            Ok(Response::DeleteProfile(Box::new(deleted)))
+        }),
+        Request::Setup(request) => Box::pin(install::setup(here, &request)),
+        Request::AnswerSetup(request) => one(async move {
+            let answered = install::answer_setup(&here, &request)?;
+            Ok(Response::AnswerSetup(Box::new(answered)))
+        }),
 
         Request::RefreshLimits(_) => one(async move {
             here.act(|inside| inside.refresh_limits(here.at));
@@ -242,10 +284,7 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
             Ok(Response::SendCrash(Box::new(sent)))
         }),
 
-        request @ (Request::ListRepositoryFiles(_)
-        | Request::SearchText(_)
-        | Request::ReadFile(_)
-        | Request::OpenReview(_)
+        request @ (Request::OpenReview(_)
         | Request::EditReview(_)
         | Request::GetReviewFiles(_)
         | Request::GetChanges(_)
@@ -259,18 +298,11 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         | Request::RedeemSignIn(_)
         | Request::OfferSignIn(_)
         | Request::AnswerSignInOffer(_)
-        | Request::Profiles(_)
-        | Request::Setup(_)
         | Request::SignIn(_)
-        | Request::GetInstallation(_)
         | Request::WebSignInLink(_)
         | Request::Shutdown(_)
-        | Request::CreateProfile(_)
         | Request::BindProfile(_)
-        | Request::RenameProfile(_)
-        | Request::DeleteProfile(_)
-        | Request::AnswerSignIn(_)
-        | Request::AnswerSetup(_)) => {
+        | Request::AnswerSignIn(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())
         }
     }

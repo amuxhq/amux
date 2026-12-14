@@ -1,7 +1,7 @@
 use app_core::kit::{ChatId, Effect, Shared};
 use app_core::new_agent::NotMade;
+use app_core::usage::UsageView;
 use app_core::{ScreenMoved, SharedMoved, parts};
-use ui_view::UsageView;
 
 parts! {
     /// The window.

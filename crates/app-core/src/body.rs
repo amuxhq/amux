@@ -152,6 +152,12 @@ impl Chat {
     pub fn gone(&self) -> Option<Gone> {
         self.around.gone
     }
+
+    /// Nothing written to it reaches another agent, or comes back later.
+    fn lose(&mut self, gone: Gone, cx: &mut Cx<'_>) {
+        self.around.gone = Some(gone);
+        self.composer.let_go(cx);
+    }
 }
 
 impl Body {
@@ -221,6 +227,11 @@ impl Body {
                 if let Some(setting) = AgentSetting::named(*command) {
                     self.in_chat(chat, |chat| chat.card.pick_from(setting));
                 }
+            }
+            News::Deleted(id) => {
+                // Its row may still be listed for a moment.
+                self.in_chat(id, |chat| chat.lose(Gone::Deleted, cx));
+                forget_draft(id, cx);
             }
             _ => {}
         }
@@ -305,12 +316,20 @@ impl Body {
     }
 
     /// Whether a restart now would cost the person something they have begun
-    /// to write. Each feature that takes words answers for itself.
-    fn half_written(&self) -> bool {
+    /// to write. Each feature that takes words answers for itself. What was
+    /// left behind with its page or chat closed is kept, and holds nothing
+    /// back.
+    fn half_written(&self, pages: &BTreeSet<Page>) -> bool {
+        let front = self.accounts.current();
+        let front = front.and_then(|id| self.profiles.get(id));
         let mut chats = self.chats.values();
         self.settings.half_written()
             || self.reports.half_written()
             || chats.any(|chat| chat.composer.half_written() || chat.asks.half_written())
+            || front.is_some_and(|at| {
+                at.fleet.half_written()
+                    || (pages.contains(&Page::NewAgent) && at.new_agent.half_written())
+            })
     }
 
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
@@ -343,11 +362,12 @@ impl Body {
             cx.follow(Follow::Inventory(id.profile.clone()));
             let interest = cx.interest(id);
             if chat.around.gone.is_none() {
-                chat.around.gone = gone_from(id, cx.told());
-                if chat.around.gone.is_some() {
-                    // Nothing written to it reaches another agent, or comes
-                    // back later.
-                    chat.composer.let_go(cx);
+                let gone = gone_from(id, cx.told());
+                if let Some(gone) = gone {
+                    chat.lose(gone, cx);
+                }
+                if gone == Some(Gone::Deleted) {
+                    forget_draft(id, cx);
                 }
             }
             if chat.around.gone.is_some() {
@@ -476,6 +496,14 @@ impl Body {
     }
 }
 
+/// The daemon keeps what was being written to an agent until it is told
+/// not to, whatever becomes of the agent.
+fn forget_draft(chat: &ChatId, cx: &mut Cx<'_>) {
+    let nothing = wire::UpdateDraftRequest::default();
+    let outcome = cx.copy(chat).change(nothing);
+    cx.let_go(outcome);
+}
+
 /// Why a chat's agent is no longer among those its profile sees, if it is
 /// not. Only a current list says so.
 fn gone_from(chat: &ChatId, told: &Told) -> Option<Gone> {
@@ -548,7 +576,7 @@ impl<S: Shape> App for Core<S> {
             kit.begin_round(interest);
             let mut cx = kit.cx(now);
             body.settle(&pages, &mut cx);
-            let half_written = body.half_written();
+            let half_written = body.half_written(&pages);
             body.updates
                 .settle(half_written, S::RESTARTS_IN_FRONT, &mut cx);
             let moved = S::settle(nav, body, &mut cx);

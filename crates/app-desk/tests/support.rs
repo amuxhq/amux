@@ -1,17 +1,17 @@
 //! One person at one device with one agent: where most tests start.
 
-use app_core::asks::Questions;
-use app_core::card::Overview;
+use app_core::accounts::AccountsAct;
 use app_core::composer::{ComposerAct, ComposerView, QueuedView, UnderwayView};
-use app_core::kit::{ChatId, Cx, Effect, FileBytes, HostFacts, Input, Kind, Offer, Told, Words};
+use app_core::fleet::{AgentListView, AgentQuestion, AgentRow, AgentView, AgentsView, FleetAct};
+use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Output, Request, Response, Words};
 use app_core::message::{MessageAct, Picked};
-use app_core::new_agent::Manner;
-use app_core::{Act, Body, ChatPane, Core, FieldId, News, Shape, Wanted, Why};
-use app_desk::{Desk as DeskShape, DeskConfig, DeskCore, DeskFrame, DeskIntent, Place};
+use app_core::{Act, ChatPane, FieldId, Offer, Page};
+use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
-use app_world::{Held, Machine, Step, Tool, ToolClass, World};
+use app_world::{Ask, Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
 use ui_view::{ProsePart, RowKind, Segment};
+use wire::ByteKey;
 
 pub struct Desk {
     pub w: World,
@@ -160,7 +160,7 @@ impl Desk {
     }
 
     /// Presses what is on screen, and lets come what comes of it.
-    pub fn press(&mut self, offer: &Offer<Act, Why>) {
+    pub fn press(&mut self, offer: &Offer) {
         self.app.press(offer);
         self.w.settle();
     }
@@ -302,103 +302,208 @@ fn source(text: &[ProsePart]) -> String {
     text.iter().filter_map(ProsePart::source).collect()
 }
 
-/// An app that puts questions one after another, as the phones and the
-/// terminal do, with the card in a pane as in the terminal or pulled in over
-/// the chat as on the phones.
-pub enum Small<const PANE: bool> {}
-
-impl<const PANE: bool> Shape for Small<PANE> {
-    type Config = DeskConfig;
-    type Nav = Place;
-    type Intent = DeskIntent;
-    type Frame = DeskFrame;
-
-    const QUESTIONS: Questions = Questions::OneByOne;
-    const OVERVIEW: Overview = if PANE {
-        Overview::Pane
-    } else {
-        Overview::PulledIn
-    };
-    const RESTARTS_IN_FRONT: bool = false;
-
-    fn new(config: DeskConfig) -> Place {
-        DeskShape::new(config)
-    }
-
-    fn manner(config: &DeskConfig) -> Manner {
-        DeskShape::manner(config)
-    }
-
-    fn go(place: &mut Place, body: &mut Body, intent: DeskIntent, cx: &mut Cx<'_>) {
-        DeskShape::go(place, body, intent, cx);
-    }
-
-    fn said(place: &mut Place, body: &mut Body, news: News, cx: &mut Cx<'_>) {
-        DeskShape::said(place, body, news, cx);
-    }
-
-    fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
-        DeskShape::settle(place, body, cx)
-    }
-
-    fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {
-        DeskShape::wanted(place, body, facts)
-    }
-
-    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
-        DeskShape::frame(place, body, told)
-    }
-}
-
-/// A person at such an app, in the chat of an agent on the same device.
-pub struct Other<const PANE: bool> {
+/// Somebody with the list of agents in front of them.
+pub struct Home {
     pub w: World,
+    /// Where the agents run.
     pub studio: Machine,
-    pub agent: AgentKey,
-    pub app: TestApp<Core<Small<PANE>>>,
+    /// Where the person is.
+    pub here: Machine,
+    pub app: TestApp<DeskCore>,
 }
 
-pub type Phone = Other<false>;
-
-pub fn on_a_phone() -> Phone {
-    elsewhere()
-}
-
-pub fn in_a_terminal() -> Other<true> {
-    elsewhere()
-}
-
-fn elsewhere<const PANE: bool>() -> Other<PANE> {
+/// At the device the agents run on.
+pub fn at_home() -> Home {
     let mut w = World::new(1);
     let studio = w.machine("studio");
-    let agent = studio.agent("fix-login");
-    let mut app = w.attach::<Core<Small<PANE>>>(studio);
-    app.press_stale(DeskIntent::OpenChat(studio.chat(&agent)));
-    w.settle();
-    Other {
-        w,
-        studio,
-        agent,
-        app,
-    }
+    Home::start(w, studio, studio)
 }
 
-impl<const PANE: bool> Other<PANE> {
-    /// Opens this agent's chat.
-    pub fn open(&mut self, agent: &AgentKey) {
-        self.agent = agent.clone();
-        let chat = self.studio.chat(agent);
-        self.app.press_stale(DeskIntent::OpenChat(chat));
+/// At another device.
+pub fn home_from_afar() -> Home {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    let laptop = w.machine("laptop");
+    w.pair(studio, laptop);
+    Home::start(w, studio, laptop)
+}
+
+impl Home {
+    pub fn start(mut w: World, studio: Machine, here: Machine) -> Self {
+        let app = look_at_the_list(&mut w, here);
+        Home {
+            w,
+            studio,
+            here,
+            app,
+        }
+    }
+
+    /// An app on another of the person's devices, or a second one here.
+    pub fn another(&mut self, at: Machine) -> TestApp<DeskCore> {
+        look_at_the_list(&mut self.w, at)
+    }
+
+    /// Starts an agent a second after the last thing that happened.
+    pub fn agent(&mut self, name: &str) -> AgentKey {
+        self.w.advance(1000);
+        let agent = self.studio.agent(name);
+        self.w.settle();
+        agent
+    }
+
+    /// The agent is given something to do and is at it.
+    pub fn works(&mut self, agent: &AgentKey) {
+        self.w.advance(1000);
+        self.studio.say(agent, "go on");
         self.w.settle();
     }
 
-    /// Presses what is on screen, and lets come what comes of it.
-    pub fn press(&mut self, offer: &Offer<Act, Why>) {
+    /// The agent is given something to do and asks before it goes on.
+    pub fn asks(&mut self, agent: &AgentKey) {
+        self.works(agent);
+        self.does(agent, &[asks_first()]);
+    }
+
+    /// The agent is given something to do and does it.
+    pub fn finishes(&mut self, agent: &AgentKey, saying: &str) {
+        self.works(agent);
+        self.studio.agent_says(agent, saying);
+        self.w.settle();
+    }
+
+    pub fn does(&mut self, agent: &AgentKey, steps: &[Step]) {
+        self.studio.agent_does(agent, steps);
+        self.w.settle();
+    }
+
+    pub fn act(&mut self, act: FleetAct) {
+        let profile = ByteKey(self.here.profile());
+        self.app.press_stale(Act::Fleet(profile, act));
+        self.w.settle();
+    }
+
+    pub fn press(&mut self, offer: &Offer) {
         self.app.press(offer);
         self.w.settle();
     }
 
-    pub fn pane(&self) -> &ChatPane {
-        &self.app.screen().chats[&self.studio.chat(&self.agent)]
+    pub fn open(&mut self, agent: &AgentKey) {
+        let open = row(&self.app, agent).menu.open.clone();
+        self.press(&open);
     }
+
+    pub fn search(&mut self, words: &str) {
+        let field = FieldId::AgentSearch(ByteKey(self.here.profile()));
+        self.app.write_over(&field, words);
+        self.w.settle();
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        names(&self.app)
+    }
+
+    pub fn row(&self, agent: &AgentKey) -> &AgentRow {
+        row(&self.app, agent)
+    }
+
+    pub fn list(&self) -> &AgentListView {
+        list(&self.app)
+    }
+
+    pub fn around(&self) -> &AgentsView {
+        around(&self.app)
+    }
+
+    pub fn question(&self) -> &AgentQuestion {
+        let question = self.around().question.as_ref();
+        question.expect("something is asked")
+    }
+
+    /// The agent as its chat, which is open, shows it.
+    pub fn in_chat(&self, agent: &AgentKey) -> &AgentView {
+        let chats = &self.app.screen().chats;
+        let chat = chats.get(&self.here.chat(agent));
+        &chat.expect("its chat is open").agent
+    }
+}
+
+fn look_at_the_list(w: &mut World, at: Machine) -> TestApp<DeskCore> {
+    let mut app = w.attach::<DeskCore>(at);
+    let profile = AccountsAct::Switch(ByteKey(at.profile()));
+    app.press_stale(Act::Accounts(profile));
+    app.press_stale(DeskIntent::OpenPage(Page::Fleet));
+    w.settle();
+    app
+}
+
+pub fn list(app: &TestApp<DeskCore>) -> &AgentListView {
+    let list = app.screen().pages.fleet.as_ref();
+    list.expect("the list is on screen")
+}
+
+pub fn around(app: &TestApp<DeskCore>) -> &AgentsView {
+    let around = app.screen().pages.agents.as_ref();
+    around.expect("there is a profile")
+}
+
+/// The agents listed, in order.
+pub fn names(app: &TestApp<DeskCore>) -> Vec<String> {
+    let rows = app.screen().agents.iter();
+    rows.map(|row| row.row.card.name.clone()).collect()
+}
+
+pub fn row<'a>(app: &'a TestApp<DeskCore>, agent: &AgentKey) -> &'a AgentRow {
+    let mut rows = app.screen().agents.iter();
+    rows.find(|row| row.row.card.agent == *agent)
+        .expect("the agent is listed")
+}
+
+/// The agent asks before it runs something.
+pub fn asks_first() -> Step {
+    Step::Ask(Ask::Permission(Tool {
+        name: None,
+        class: ToolClass::Consequential,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    }))
+}
+
+/// The agent's provider runs a subagent of its own.
+pub fn provider_subagent() -> Step {
+    Step::Tool(Tool {
+        name: Some("Agent".to_owned()),
+        class: ToolClass::Consequential,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
+/// The list in front of somebody whose daemon says this of an agent, which
+/// no world can have one be.
+pub fn told_of(agent: wire::Agent) -> TestApp<DeskCore> {
+    use wire::inventory_event::Of;
+    let mut app = TestApp::<DeskCore>::bare(DeskConfig::default());
+    let profile = AccountsAct::Switch(ByteKey(vec![1]));
+    app.press_stale(Act::Accounts(profile));
+    app.press_stale(DeskIntent::OpenPage(Page::Fleet));
+    let follows = |asked: &Output| match asked {
+        Output::Open {
+            call,
+            request: Request::Inventory(_),
+            ..
+        } => Some(*call),
+        _ => None,
+    };
+    let call = app.asked().iter().find_map(follows);
+    let call = call.expect("the app follows the list");
+    for of in [Of::Agent(agent), Of::CaughtUp(wire::CaughtUp::default())] {
+        let event = Some(wire::InventoryEvent { of: Some(of) });
+        let told = wire::SubscribeInventoryResponse { event };
+        let event = Response::Inventory(Box::new(told));
+        app.step(Input::Event { call, event });
+    }
+    app
 }

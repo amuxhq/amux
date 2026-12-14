@@ -115,16 +115,10 @@ impl Here {
         Ok(self.shell.wire_settings())
     }
 
-    fn name(&self, host: HostId) -> String {
-        self.look(|inside| {
-            let device = inside
-                .devices
-                .iter()
-                .find(|device| device.shell.id.0 == *host.as_bytes());
-            device.map_or_else(
-                || format!("host {host}"),
-                |device| device.shell.name.clone(),
-            )
+    pub(crate) fn name(&self, host: HostId) -> String {
+        self.look(|inside| match inside.device_of(host) {
+            Some(at) => inside.devices[at].shell.name(),
+            None => format!("host {host}"),
         })
     }
 }
@@ -259,10 +253,7 @@ impl node::blobs::Fetches for Here {
         });
         async move {
             let there = self.look(|inside| {
-                let devices = &inside.devices;
-                let to = devices
-                    .iter()
-                    .position(|device| device.shell.id.0 == *owner.as_bytes());
+                let to = inside.device_of(owner);
                 to.filter(|to| inside.connected(self.at, *to))
             });
             let Some(there) = there.map(|to| Here::new(self.place, to)) else {
@@ -316,6 +307,7 @@ impl Starts for Here {
         let kept = self.shell.settings.remember(&picked);
         if kept.expect("the settings are in memory").is_some() {
             self.shell.changed();
+            self.nudge();
         }
     }
 }

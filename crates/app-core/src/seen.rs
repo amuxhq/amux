@@ -34,17 +34,14 @@ impl Seen {
 }
 
 /// Whether what the agent finished last, as its row says, is among the words
-/// on screen. A chat just opened may still be at what it said before.
+/// on screen. A chat just opened may still be at what it said before, and one
+/// whose device is away stays there.
 fn shows_the_news(chat: &ChatId, told: &Told) -> bool {
     let Some(session) = told.session(chat) else {
         return false;
     };
-    let transcript = session.state().transcript();
-    let finished = session.state().agent().unseen_turn;
-    let newest = transcript.turns().next_back();
-    finished == 0
-        || match transcript.turn(finished) {
-            Some(turn) => turn.finished(),
-            None => newest.is_some_and(|turn| turn.id() > finished),
-        }
+    let state = session.state();
+    let finished = state.agent().unseen_turn;
+    let turn = state.transcript().turn(finished);
+    finished == 0 || state.caught_up() || turn.is_some_and(|turn| turn.finished())
 }

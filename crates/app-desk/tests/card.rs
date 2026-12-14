@@ -14,9 +14,8 @@ use wire::{
     TaskListEntry, TaskListStatus, ToolServer, ToolServerStatus,
 };
 
-use crate::support::{
-    Desk, Other, at_the_desk, far_away, in_a_terminal, on_a_phone, tool, while_it_works,
-};
+use crate::elsewhere::{Other, in_a_terminal, on_a_phone};
+use crate::support::{Desk, at_the_desk, far_away, tool, while_it_works};
 
 impl Desk {
     fn card(&self) -> &CardView {

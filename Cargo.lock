@@ -304,6 +304,7 @@ dependencies = [
  "app-test",
  "app-world",
  "prost",
+ "serde_json",
  "ui-state",
  "ui-view",
  "uniffi",

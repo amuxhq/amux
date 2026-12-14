@@ -15,7 +15,8 @@ use wire::{
     claude_input, permission_answer,
 };
 
-use crate::support::{Desk, Phone, far_away, on_a_phone, while_it_works};
+use crate::elsewhere::{Phone, on_a_phone};
+use crate::support::{Desk, far_away, while_it_works};
 
 /// Long enough for an ask to have been read.
 const READ_MS: i64 = 500;

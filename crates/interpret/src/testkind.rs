@@ -3,6 +3,7 @@
 //!
 //! Facts arrive on the stream channel as `{"type": …}`: `ready`, `user`
 //! (a prompt's reflection, or `envelope` for an injected message's),
+//! `steered` (the reflection of the prompt sent into the turn),
 //! `text`/`text_done` (a streamed message), `tool`/`tool_result`,
 //! `ask`/`ask_closed`, `turn_start`, `turn_end` and `model`; for a
 //! provider subagent it runs, `subagent_start`, `subagent_text` and
@@ -78,6 +79,10 @@ pub struct State<const FORGET: bool> {
     /// The encoded [`Snapshot`] of the last `stands` fact.
     #[serde(default)]
     stands: Vec<u8>,
+    /// The attachments, encoded, of each prompt handed to the provider with
+    /// some and not reflected yet, by its input id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attached: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
 }
 
 /// The message a fact carries in hex under `key`.
@@ -179,11 +184,18 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     sender: Some(crate::shared::person()),
                     ..Default::default()
                 };
+                let attached = &mut state.attached;
+                let at = attached.iter().position(|(of, _)| *of == input_id);
+                let attachments = at.map(|at| attached.remove(at).1);
+                let attachments = attachments.into_iter().flatten();
                 shared.item(
                     emit,
                     ItemDraft {
                         key: id.clone(),
                         text: text_of(&value, "text"),
+                        attachments: attachments
+                            .filter_map(|one| wire::Attachment::decode(one.as_slice()).ok())
+                            .collect(),
                         from_person: !input_id.is_empty() && shared.from_person(&entry),
                         input_id,
                         body: body(claude_item::Kind::Prompt(wire::Prompt::default())),
@@ -195,6 +207,25 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 // opens.
                 if shared.turn().is_some_and(|turn| turn.opened_by.is_empty()) {
                     shared.opened_by(&id);
+                }
+            }
+            "steered" => {
+                if let Some(entry) = shared.steer_reflected(|_| true) {
+                    let key = format!("steered:{}", crate::to_hex(&entry.input_id));
+                    shared.item(
+                        emit,
+                        ItemDraft {
+                            key: key.clone(),
+                            from_person: shared.from_person(&entry),
+                            text: entry.text,
+                            attachments: entry.attachments,
+                            input_id: entry.input_id,
+                            body: body(claude_item::Kind::Steer(wire::Steer {})),
+                            complete: true,
+                            ..Default::default()
+                        },
+                    );
+                    shared.steered(&key);
                 }
             }
             "text" => {
@@ -298,6 +329,10 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 if child.is_empty() {
                     shared.set_capabilities(*said.capabilities.clone().unwrap_or_default());
                     shared.set_jobs(said.jobs.clone().unwrap_or_default().jobs);
+                    let notice = said.notice.as_ref().and_then(|notice| notice.of.clone());
+                    if let Some(wire::notice::Of::Blocked(why)) = notice {
+                        shared.stopped_by(why);
+                    }
                     state.stands = said.encode_to_vec();
                 } else {
                     let mut sub = shared.subagent(emit, &child);
@@ -538,7 +573,14 @@ impl<const FORGET: bool> TestKind<FORGET> {
         match arm {
             claude_input::Of::Prompt(prompt) => {
                 if let Some(entry) = shared.admit_prompt(emit, &id, prompt, person()) {
-                    emit.effect(write(&entry.text));
+                    emit.effect(hand(&mut state.attached, &entry));
+                }
+            }
+            claude_input::Of::SendNow(now) => {
+                let running = shared.is_busy();
+                let entry = shared.send_now(emit, &id, &now.queued_input_id, running);
+                if entry.is_some() {
+                    emit.effect(Effect::ProviderWrite(br#"{"type":"steer"}"#.to_vec()));
                 }
             }
             claude_input::Of::Withdraw(withdraw) => {
@@ -600,26 +642,24 @@ impl<const FORGET: bool> TestKind<FORGET> {
         of: wire::child_input::Of,
     ) {
         let shared = &mut state.shared;
+        let stop = |shared: &mut Shared<ClaudeAsk>, emit: &mut Emit, stop: wire::StopJob| {
+            let stop = wire::ClaudeInput {
+                of: Some(claude_input::Of::StopJob(stop)),
+            };
+            emit.effect(written(&stop.encode_to_vec()));
+            shared.accept(emit, &id, false);
+        };
         let answer = match of {
             wire::child_input::Of::Input(input) => match input.decode_body() {
                 Some(wire::KindInput::Claude(wire::ClaudeInput {
                     of: Some(claude_input::Of::Answer(answer)),
                 })) => answer,
                 Some(wire::KindInput::Claude(wire::ClaudeInput {
-                    of: Some(claude_input::Of::StopJob(_)),
-                })) => {
-                    emit.effect(written(&input.body));
-                    return shared.accept(emit, &id, false);
-                }
+                    of: Some(claude_input::Of::StopJob(job)),
+                })) => return stop(shared, emit, job),
                 _ => return shared.reject(emit, &id, Refusal::Unsupported),
             },
-            wire::child_input::Of::StopJob(stop) => {
-                let stop = wire::ClaudeInput {
-                    of: Some(claude_input::Of::StopJob(stop)),
-                };
-                emit.effect(written(&stop.encode_to_vec()));
-                return shared.accept(emit, &id, false);
-            }
+            wire::child_input::Of::StopJob(job) => return stop(shared, emit, job),
         };
         let Some(child) = shared.subagent_child(agent_id).map(str::to_owned) else {
             return shared.reject(emit, &id, Refusal::Unsupported);
@@ -663,9 +703,16 @@ fn written(body: &[u8]) -> Effect {
     )
 }
 
-fn write(text: &str) -> Effect {
+/// A prompt as the provider is told it; its attachments wait for the
+/// reflection.
+fn hand(attached: &mut Vec<(Vec<u8>, Vec<Vec<u8>>)>, entry: &wire::QueuedInput) -> Effect {
+    if !entry.attachments.is_empty() {
+        let encoded = entry.attachments.iter().map(|one| one.encode_to_vec());
+        attached.push((entry.input_id.clone(), encoded.collect()));
+    }
     Effect::ProviderWrite(
-        serde_json::to_vec(&serde_json::json!({ "type": "user", "text": text })).expect("json"),
+        serde_json::to_vec(&serde_json::json!({ "type": "user", "text": entry.text }))
+            .expect("json"),
     )
 }
 
@@ -683,6 +730,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             wake: None,
             housekeep_after: None,
             stands: Vec::new(),
+            attached: Vec::new(),
         };
         let step = state.shared.initial_step(Self::unknown_snapshot());
         (state, step)
@@ -755,7 +803,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             Event::Git(git) => state.shared.set_git(git),
         }
         if let Some(entry) = state.shared.next_queued() {
-            emit.effect(write(&entry.text));
+            emit.effect(hand(&mut state.attached, &entry));
         }
         state.report();
         let body = state.body();

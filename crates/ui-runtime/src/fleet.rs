@@ -141,6 +141,9 @@ pub(crate) struct Inner {
     closed: AtomicBool,
     /// Never locked while the model is, nor the model while this is.
     sessions: Mutex<HashMap<AgentKey, Slot>>,
+    /// Held while a session is put on or off screen. Locked before
+    /// `sessions`, never while it is held.
+    screen: Mutex<()>,
     foreground: AtomicBool,
     /// Shared by every session, so a catalogue is fetched once per hash.
     catalogues: Arc<Catalogues>,
@@ -185,6 +188,38 @@ impl Inner {
         self.sessions
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Puts a session a chat was just opened on on screen, at `window`.
+    fn show(&self, session: &Session, window: Window) {
+        let _screen = self.screen.lock().unwrap_or_else(|p| p.into_inner());
+        session.set_window(window.tail, window.cap, true);
+        if !self.foreground.load(Ordering::Acquire) {
+            session.set_foreground(true);
+        }
+    }
+
+    /// Takes the agent's session off screen, narrowed to its warm window or
+    /// the fleet's few rows, unless a chat shows it. Whether one does is
+    /// read with the screen held: chats close and open on different
+    /// threads, and one opened since its last chat closed would otherwise
+    /// be left on screen hearing of no changes.
+    fn hide(&self, agent: &AgentKey) {
+        let _screen = self.screen.lock().unwrap_or_else(|p| p.into_inner());
+        let (session, window) = {
+            let sessions = self.sessions();
+            let Some(slot) = sessions.get(agent).filter(|slot| slot.viewers == 0) else {
+                return;
+            };
+            let Some(session) = slot.session.get().cloned() else {
+                return;
+            };
+            (session, slot.warm_window.unwrap_or(HELD))
+        };
+        session.set_window(window.tail, window.cap, false);
+        if !self.foreground.load(Ordering::Acquire) {
+            session.set_foreground(false);
+        }
     }
 
     fn apply(&self, msg: FleetMsg) {
@@ -520,6 +555,7 @@ impl Fleet {
             changed,
             closed: AtomicBool::new(false),
             sessions: Mutex::new(HashMap::new()),
+            screen: Mutex::new(()),
             foreground: AtomicBool::new(true),
             catalogues: Arc::default(),
             drafts: Drafts::default(),
@@ -702,7 +738,7 @@ impl Fleet {
                 return Err(error);
             }
         };
-        session.set_window(window.tail, window.cap, true);
+        self.inner.show(&session, window);
         // A session on an agent still being made opens on the tail once it
         // streams; there is nothing older to page in.
         let wanted = if !session.agent_exists() {
@@ -713,9 +749,6 @@ impl Fleet {
                 .transcript()
                 .tail_wanted(window.tail as usize)
         };
-        if !self.inner.foreground.load(Ordering::Acquire) {
-            session.set_foreground(true);
-        }
         let wanted = (wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
         Ok((session, wanted))
     }
@@ -769,7 +802,7 @@ impl Fleet {
             .state()
             .agent(agent)
             .is_some_and(|entry| entry.lifecycle() == Lifecycle::Live);
-        let narrow = {
+        {
             let mut sessions = self.inner.sessions();
             let Some(slot) = sessions.get_mut(agent) else {
                 return;
@@ -782,23 +815,12 @@ impl Fleet {
             // or its host refuses it: what becomes of its first message
             // lands there.
             let starting = slot.session.get().is_some_and(|s| s.starting());
-            if slot.warm > 0 {
-                let window = slot.warm_window.unwrap_or(HELD);
-                slot.session.get().cloned().map(|s| (s, window))
-            } else {
-                if !live && !starting {
-                    sessions.remove(agent);
-                    return;
-                }
-                slot.session.get().cloned().map(|s| (s, HELD))
-            }
-        };
-        if let Some((session, window)) = narrow {
-            session.set_window(window.tail, window.cap, false);
-            if !self.inner.foreground.load(Ordering::Acquire) {
-                session.set_foreground(false);
+            if slot.warm == 0 && !live && !starting {
+                sessions.remove(agent);
+                return;
             }
         }
+        self.inner.hide(agent);
     }
 
     /// Moves an open viewer off screen into the warm pool: stops change
@@ -807,7 +829,7 @@ impl Fleet {
     /// [`Self::reopen_warm`] restores it without a backfill RPC. Every `park`
     /// is paired with [`Self::reopen_warm`] or [`Self::unpark`].
     pub fn park(&self, agent: &AgentKey, window: Window) {
-        let session = {
+        {
             let mut sessions = self.inner.sessions();
             let Some(slot) = sessions.get_mut(agent) else {
                 return;
@@ -815,17 +837,8 @@ impl Fleet {
             slot.viewers = slot.viewers.saturating_sub(1);
             slot.warm += 1;
             slot.warm_window = Some(window);
-            if slot.viewers > 0 {
-                return;
-            }
-            slot.session.get().cloned()
-        };
-        if let Some(session) = session {
-            session.set_window(window.tail, window.cap, false);
-            if !self.inner.foreground.load(Ordering::Acquire) {
-                session.set_foreground(false);
-            }
         }
+        self.inner.hide(agent);
     }
 
     /// Restores a parked warm chat back on screen synchronously without any
@@ -844,10 +857,7 @@ impl Fleet {
             slot.session.get().cloned()
         };
         if let Some(session) = session {
-            session.set_window(window.tail, window.cap, true);
-            if !self.inner.foreground.load(Ordering::Acquire) {
-                session.set_foreground(true);
-            }
+            self.inner.show(&session, window);
         }
     }
 
@@ -858,7 +868,7 @@ impl Fleet {
             .state()
             .agent(agent)
             .is_some_and(|entry| entry.lifecycle() == Lifecycle::Live);
-        let narrow = {
+        {
             let mut sessions = self.inner.sessions();
             let Some(slot) = sessions.get_mut(agent) else {
                 return;
@@ -874,14 +884,8 @@ impl Fleet {
                 sessions.remove(agent);
                 return;
             }
-            slot.session.get().cloned()
-        };
-        if let Some(session) = narrow {
-            session.set_window(HELD.tail, HELD.cap, false);
-            if !self.inner.foreground.load(Ordering::Acquire) {
-                session.set_foreground(false);
-            }
         }
+        self.inner.hide(agent);
     }
 
     /// The phone leaving (false) or returning to (true) the foreground:

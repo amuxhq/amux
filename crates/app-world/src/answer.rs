@@ -11,20 +11,21 @@ use std::future::Future;
 
 use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
-use futures_util::{StreamExt as _, stream};
+use futures_util::{StreamExt as _, TryFutureExt as _, TryStreamExt as _, stream};
 use node::handle::Host as _;
+use node::reports::Reports as _;
 use node::{
-    CatalogueError, ServeError, blobs, changes, create, drafts, files, own_agents, relay, usage,
+    Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
+    relay, usage,
 };
 use settings::experiments;
 
 use crate::carry::Answering;
 use crate::here::Here;
-use crate::machine::person;
+use crate::install;
 
-/// Starts answering `request` on `here`.
-pub(crate) fn answer(here: Here, request: Request) -> Answering {
-    let who = person();
+/// Starts answering `request` on `here`, asked for by `who`.
+pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
     /// The answer of the function the node's own service calls.
     macro_rules! carried {
         ($call:ident, $answer:expr) => {
@@ -94,7 +95,12 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         }
 
         Request::CreateAgent(request) => one(async move {
-            let agent = Some(create::create(&here, &who, *request).await?);
+            let agent = create::create(&here, &who, *request).await?;
+            let onboarding = &here.shell.install.onboarding;
+            onboarding
+                .agent_made(here.id(), &who, &agent, |device| here.name(device))
+                .expect("the first agent from a device is kept");
+            let agent = Some(agent);
             let made = wire::CreateAgentResponse { agent };
             Ok(Response::CreateAgent(Box::new(made)))
         }),
@@ -156,13 +162,94 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         Request::ListFolder(request) => {
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }
+        Request::ListRepositoryFiles(request) => carried!(
+            ListRepositoryFiles,
+            files::list_repository_files(&here, &who, *request)
+        ),
+        Request::SearchText(request) => Box::pin(
+            async move { files::search_text(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|found| Response::SearchText(Box::new(found))),
+        ),
+        Request::ReadFile(request) => Box::pin(
+            async move { files::read_file(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::ReadFile(Box::new(part))),
+        ),
 
-        request @ (Request::RefreshLimits(_)
-        | Request::RedeemReset(_)
-        | Request::ListRepositoryFiles(_)
-        | Request::SearchText(_)
-        | Request::ReadFile(_)
-        | Request::OpenReview(_)
+        Request::GetInstallation(_) => one(async move {
+            let version = node::version().to_owned();
+            let installation = Some(wire::Installation { version });
+            let installation = wire::GetInstallationResponse { installation };
+            Ok(Response::GetInstallation(Box::new(installation)))
+        }),
+        Request::Profiles(_) => Box::pin(install::profiles(here)),
+        Request::CreateProfile(request) => one(async move {
+            let created = install::create(&here, &request);
+            Ok(Response::CreateProfile(Box::new(created)))
+        }),
+        Request::RenameProfile(request) => one(async move {
+            let renamed = install::rename(&here, &request)?;
+            Ok(Response::RenameProfile(Box::new(renamed)))
+        }),
+        Request::DeleteProfile(request) => one(async move {
+            let deleted = install::delete(&here, &request)?;
+            Ok(Response::DeleteProfile(Box::new(deleted)))
+        }),
+        Request::Setup(request) => Box::pin(install::setup(here, &request)),
+        Request::AnswerSetup(request) => one(async move {
+            let answered = install::answer_setup(&here, &request)?;
+            Ok(Response::AnswerSetup(Box::new(answered)))
+        }),
+
+        Request::RefreshLimits(_) => one(async move {
+            here.act(|inside| inside.refresh_limits(here.at));
+            let asked = wire::RefreshLimitsResponse {};
+            Ok(Response::RefreshLimits(Box::new(asked)))
+        }),
+        Request::RedeemReset(request) => one(async move {
+            let came = here.act(|inside| inside.redeem(here.at, &request));
+            let outcome = came.map_err(|error| error.to_wire())? as i32;
+            let came = wire::RedeemResetResponse { outcome };
+            Ok(Response::RedeemReset(Box::new(came)))
+        }),
+
+        Request::GetSettings(_) => one(async move {
+            let settings = Some(here.shell.wire_settings());
+            let settings = wire::GetSettingsResponse { settings };
+            Ok(Response::GetSettings(Box::new(settings)))
+        }),
+        Request::UpdateSettings(request) => one(async move {
+            let settings = Some(here.update_settings(&request)?);
+            let settings = wire::UpdateSettingsResponse { settings };
+            Ok(Response::UpdateSettings(Box::new(settings)))
+        }),
+
+        Request::Dump(request) => {
+            one(async move { Ok(Response::Dump(Box::new(here.dump(&request)))) })
+        }
+        Request::SubmitReport(request) => one(async move {
+            let sent = node::reports::submit(&here, *request).await;
+            let sent = sent.map_err(|error| error.to_wire())?;
+            Ok(Response::SubmitReport(Box::new(sent)))
+        }),
+        Request::ReportCrash(request) => one(async move {
+            let app = node::Program::Mac;
+            let kept = crashes::report(&here, app, &request.diagnostic);
+            let (_, kept) = kept.map_err(|error| error.to_wire())?;
+            if here.sends_by_itself() {
+                // The node leaves how it went unsaid too.
+                let _ = crashes::send(&here, &kept.report_path).await;
+            }
+            Ok(Response::ReportCrash(Box::new(kept)))
+        }),
+        Request::SendCrash(request) => one(async move {
+            let sent = crashes::send(&here, &request.report_path).await;
+            let sent = sent.map_err(|error| error.to_wire())?;
+            Ok(Response::SendCrash(Box::new(sent)))
+        }),
+
+        request @ (Request::OpenReview(_)
         | Request::EditReview(_)
         | Request::GetReviewFiles(_)
         | Request::GetChanges(_)
@@ -178,10 +265,6 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         | Request::GetDeviceIdentity(_)
         | Request::ListSshMachines(_)
         | Request::ListPeers(_)
-        | Request::Dump(_)
-        | Request::SubmitReport(_)
-        | Request::ReportCrash(_)
-        | Request::SendCrash(_)
         | Request::SignOut(_)
         | Request::RedeemSignIn(_)
         | Request::Unpair(_)
@@ -189,22 +272,13 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         | Request::DevicesSeen(_)
         | Request::OfferSignIn(_)
         | Request::AnswerSignInOffer(_)
-        | Request::Profiles(_)
         | Request::PairingAsks(_)
-        | Request::Setup(_)
         | Request::SignIn(_)
-        | Request::GetInstallation(_)
-        | Request::GetSettings(_)
         | Request::WebSignInLink(_)
         | Request::Shutdown(_)
         | Request::AnswerAsk(_)
-        | Request::CreateProfile(_)
         | Request::BindProfile(_)
-        | Request::RenameProfile(_)
-        | Request::DeleteProfile(_)
-        | Request::AnswerSignIn(_)
-        | Request::UpdateSettings(_)
-        | Request::AnswerSetup(_)) => {
+        | Request::AnswerSignIn(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())
         }
     }

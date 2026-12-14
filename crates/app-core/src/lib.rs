@@ -27,16 +27,18 @@ pub mod message;
 pub mod new_agent;
 pub mod pane;
 pub mod previews;
+pub mod reports;
 pub mod review;
 pub mod seen;
 pub mod settings;
 pub mod setup;
 pub mod terminals;
+pub mod updates;
 pub mod usage;
 
 mod export;
 
-pub use act::{Act, Control, FieldId, Gone, Offer, Why};
+pub use act::{Act, Control, FieldId, Gone, NotTaken, Offer, Why};
 pub use body::{Body, Chat, Core, News, Profile, Shape, Wanted};
 pub use pane::{
     ChatPane, ChatPart, ChatParts, Page, PagePart, Pages, Screen, ScreenMoved, SharedMoved, Tool,

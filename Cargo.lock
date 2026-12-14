@@ -286,7 +286,9 @@ name = "app-core"
 version = "0.1.0"
 dependencies = [
  "attachments",
+ "jiff",
  "prost",
+ "serde_json",
  "sha2",
  "ui-state",
  "ui-view",
@@ -301,6 +303,7 @@ dependencies = [
  "app-core",
  "app-test",
  "app-world",
+ "serde_json",
  "ui-state",
  "ui-view",
  "uniffi",
@@ -422,6 +425,7 @@ dependencies = [
  "models",
  "node",
  "prost",
+ "serde_json",
  "settings",
  "store",
  "tempfile",

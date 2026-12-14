@@ -3,7 +3,12 @@
 
 mod agents;
 mod composer;
+mod crashes;
 mod feed;
 mod fleet;
+mod reports;
 mod seen;
+mod settings;
 mod support;
+mod updates;
+mod usage;

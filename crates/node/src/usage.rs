@@ -26,7 +26,7 @@ use crate::runtime::ProfileRuntime;
 const FRESH_MS: i64 = 10_000;
 
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum UsageError {
+pub enum UsageError {
     #[error("the edges rise, two or more, each on a quarter of an hour")]
     Edges,
     #[error("the store: {0}")]
@@ -42,7 +42,7 @@ pub(crate) enum UsageError {
 }
 
 impl UsageError {
-    pub(crate) fn to_wire(&self) -> wire::Error {
+    pub fn to_wire(&self) -> wire::Error {
         let code = match self {
             Self::Edges | Self::NoResets(_) => ErrorCode::InvalidArgument,
             Self::Store(_) => ErrorCode::Internal,

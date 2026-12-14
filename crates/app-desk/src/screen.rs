@@ -1,4 +1,6 @@
-use app_core::kit::{ChatId, Effect};
+use app_core::kit::{ChatId, Effect, Shared};
+use app_core::new_agent::NotMade;
+use app_core::usage::UsageView;
 use app_core::{ScreenMoved, SharedMoved, parts};
 
 parts! {
@@ -7,6 +9,15 @@ parts! {
     DeskFrame by DeskPart {
         /// The chat in the middle of it.
         chat: Chat(Option<ChatId>),
+        /// What is left of the provider accounts of the profile in front,
+        /// in sight without the page: the one nearest its limit, and the
+        /// rest beside it.
+        usage: Usage(Option<Shared<UsageView>>),
+        /// How the message waiting on the New Agent page begins.
+        waiting: Waiting(Option<String>),
+        /// An agent that was not started, while the person was busy with
+        /// something else.
+        not_made: NotMade(Option<NotMade>),
     }
 }
 

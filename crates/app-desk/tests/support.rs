@@ -45,13 +45,30 @@ pub fn far_away_after_a_long_chat() -> Desk {
     let mut w = World::new(1);
     let studio = w.machine("studio");
     let laptop = w.machine("laptop");
-    let mut there = Desk::start(w, studio, studio);
-    there.say("the first thing");
-    there.long_chat();
-    there.leave();
-    let Desk { mut w, agent, .. } = there;
+    let agent = long_chat(studio);
     w.pair(studio, laptop);
     Desk::open_at(w, studio, laptop, agent)
+}
+
+/// A long chat on the machine the person is at, just opened.
+pub fn at_a_long_chat() -> Desk {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    let agent = long_chat(studio);
+    Desk::open_at(w, studio, studio, agent)
+}
+
+/// An agent with more turns than an app loads at once, or a device keeps of
+/// another's chat before anybody reads back in it.
+fn long_chat(studio: Machine) -> AgentKey {
+    let agent = studio.agent("fix-login");
+    studio.say(&agent, "the first thing");
+    studio.agent_says(&agent, "answer 0");
+    for n in 1..=70 {
+        studio.say(&agent, &format!("question {n}"));
+        studio.agent_says(&agent, &format!("answer {n}"));
+    }
+    agent
 }
 
 /// The same, with the agent in the middle of a turn.
@@ -279,17 +296,6 @@ fn source(text: &[ProsePart]) -> String {
     text.iter().filter_map(ProsePart::source).collect()
 }
 
-impl Desk {
-    /// More turns than an app loads at once, or a device keeps of another's
-    /// chat before anybody reads back in it.
-    pub fn long_chat(&mut self) {
-        for n in 1..=70 {
-            self.say(&format!("question {n}"));
-            self.agent_says(&format!("answer {n}"));
-        }
-    }
-}
-
 /// Somebody with the list of agents in front of them.
 pub struct Home {
     pub w: World,
@@ -473,7 +479,7 @@ pub fn provider_subagent() -> Step {
 /// no world can have one be.
 pub fn told_of(agent: wire::Agent) -> TestApp<DeskCore> {
     use wire::inventory_event::Of;
-    let mut app = TestApp::<DeskCore>::bare(DeskConfig {});
+    let mut app = TestApp::<DeskCore>::bare(DeskConfig::default());
     let profile = AccountsAct::Switch(ByteKey(vec![1]));
     app.press_stale(Act::Accounts(profile));
     app.press_stale(DeskIntent::OpenPage(Page::Fleet));

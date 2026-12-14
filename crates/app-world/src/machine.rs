@@ -4,22 +4,26 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::rc::Rc;
 
 use app_core::kit::ChatId;
 use daemon_core::AgentId;
 use models::net::Step;
 use node::handle::Host as _;
-use node::{Caller, CallingAgent, Surface, create, own_agents, relay};
+use node::{At, Caller, CallingAgent, HostId, Surface, create, own_agents, relay};
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
 use crate::Place;
 use crate::here::Here;
+use crate::inside::{Device, Inside};
+use crate::shell::Shell;
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
 
-/// A device. Small to pass about: it says which one, and the world holds it.
+/// A device, in one of its profiles. Small to pass about: it says which one,
+/// and the world holds it.
 #[derive(Clone, Copy, Debug)]
 pub struct Machine {
     place: Place,
@@ -35,7 +39,41 @@ impl Machine {
         Here::new(self.place, self.at)
     }
 
-    /// The one profile the device has.
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+        self.place.with(f)
+    }
+
+    /// Adds a profile to the device: the device in it.
+    pub fn add_profile(&self, label: &str) -> Machine {
+        let at = self.place.with(|inside| {
+            let install = inside.devices[self.at].shell.install.clone();
+            inside.add_profile(&install, label)
+        });
+        self.place.settle();
+        Machine { at, ..*self }
+    }
+
+    /// The device in the profile of this id.
+    pub fn in_profile(&self, id: &[u8]) -> Machine {
+        let at = self.place.with(|inside| {
+            let install = &inside.devices[self.at].shell.install;
+            let is = |device: &Device| {
+                device.shell.id.0 == *id && Rc::ptr_eq(&device.shell.install, install)
+            };
+            inside.devices.iter().position(is)
+        });
+        Machine {
+            at: at.expect("the device has or had the profile"),
+            ..*self
+        }
+    }
+
+    /// The device's profiles as its daemon lists them, oldest first.
+    pub fn profiles(&self) -> Vec<wire::Profile> {
+        self.here().shell.install.listed()
+    }
+
+    /// The profile's id.
     pub fn profile(&self) -> Vec<u8> {
         self.place.with(|inside| inside.devices[self.at].profile())
     }
@@ -224,6 +262,47 @@ impl Machine {
         });
     }
 
+    /// Work of the agent's used this many tokens of `model`, half of them
+    /// said by it.
+    pub fn agent_uses(&self, agent: &AgentKey, model: &str, tokens: u64) {
+        self.place.with(|inside| {
+            let id = AgentId::from_slice(&agent.agent).expect("an agent's id");
+            inside.net.provider_says(
+                id,
+                &serde_json::json!({
+                    "type": "spent",
+                    "model": model,
+                    "input_tokens": tokens / 2,
+                    "output_tokens": tokens - tokens / 2,
+                }),
+            );
+        });
+    }
+
+    /// The device's `provider` signs in to this account.
+    pub fn signs_in_to(&self, provider: &str, email: &str) {
+        self.place
+            .with(|inside| inside.signs_in(self.at, provider, Some(email)));
+    }
+
+    /// The device's `provider` signs out.
+    pub fn signs_out_of(&self, provider: &str) {
+        self.place
+            .with(|inside| inside.signs_in(self.at, provider, None));
+    }
+
+    /// The device's settings, as its daemon has them.
+    pub fn settings(&self) -> wire::Settings {
+        self.here().shell.wire_settings()
+    }
+
+    /// Somebody changes the device's settings from another app.
+    pub fn change_settings(&self, change: &wire::UpdateSettingsRequest) {
+        self.here()
+            .update_settings(change)
+            .expect("the change takes");
+    }
+
     /// Reads what the device's store holds.
     pub fn store<R>(&self, read: impl FnOnce(&Sqlite) -> R) -> R {
         self.place
@@ -260,4 +339,12 @@ impl Machine {
 /// Who uses every app here: the person whose devices these are.
 pub(crate) fn person() -> Caller {
     Caller::person_here(Surface::Mac)
+}
+
+/// The same person, as a device they are not at hears of them from `theirs`.
+pub(crate) fn person_of(theirs: &Shell) -> Caller {
+    Caller::Person {
+        at: At::Paired(HostId::from_bytes(theirs.id.0)),
+        surface: Surface::Mac,
+    }
 }

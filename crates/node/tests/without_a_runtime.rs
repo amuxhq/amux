@@ -7,10 +7,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::pin::pin;
 use std::process::Command;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
 use daemon_core::payload::{CallError, ClientRequest, Response, Status};
@@ -26,6 +24,8 @@ use store::{AgentKey, AgentRow, Sqlite, StoreError};
 use uuid::Uuid;
 use wire::read_file_response::Part;
 use wire::{ErrorCode, ReviewView, review_edit};
+
+use crate::support::now;
 
 /// The time it always is on this host.
 const NOW_MS: i64 = 1_767_225_600_000;
@@ -159,18 +159,6 @@ impl Starts for InMemory {
     }
 
     async fn remember(&self, _picked: Picked) {}
-}
-
-/// What `work` answers, which it does without ever waiting.
-fn now<T>(work: impl Future<Output = T>) -> T {
-    assert!(
-        tokio::runtime::Handle::try_current().is_err(),
-        "no runtime is about"
-    );
-    match pin!(work).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(answer) => answer,
-        Poll::Pending => panic!("this waited for something"),
-    }
 }
 
 /// Every part of an answer, in order.

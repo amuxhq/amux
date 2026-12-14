@@ -24,7 +24,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use wire::{DumpFile, ReportCrashResponse, SendCrashResponse};
 
-use crate::reports::{NotSent, REPORT_JSON, REPORT_SCHEMA, ReportError, private_file};
+use crate::reports::{
+    self, NotSent, REPORT_JSON, REPORT_SCHEMA, Receipt, ReportError, Reports, private_file,
+};
 use crate::runtime::ProfileRuntime;
 
 /// The crash itself, beside `report.json`.
@@ -248,113 +250,125 @@ fn termination(text: &str) -> Option<String> {
     Some(format!("{who} {code}"))
 }
 
+impl Program {
+    /// The app of a caller's, where it is one the system tells of its
+    /// crashes.
+    pub fn of(surface: analytics::Client) -> Result<Self, ReportError> {
+        match surface {
+            analytics::Client::Mac => Ok(Self::Mac),
+            analytics::Client::Ios => Ok(Self::Ios),
+            _ => Err(ReportError::Invalid(
+                "only the Mac and iPhone apps report a crash".to_owned(),
+            )),
+        }
+    }
+}
+
+/// Takes what the system told an app of its own crash and keeps it as a
+/// report. The app asks its person, and [`send`] sends it on a yes, unless
+/// it goes by itself or has nowhere to go.
+pub fn report(
+    host: &impl Reports,
+    program: Program,
+    diagnostic: &[u8],
+) -> Result<(Crash, ReportCrashResponse), ReportError> {
+    let crash = Crash::from_metrickit(program, diagnostic).map_err(ReportError::Invalid)?;
+    let dir = keep(host, &crash, host.now_ms())?;
+    let answer = ReportCrashResponse {
+        report_path: dir.to_string_lossy().into_owned(),
+        ask: !host.sends_by_itself() && host.can_send(),
+    };
+    Ok((crash, answer))
+}
+
+/// Keeps a crash as a report, and says where.
+fn keep(host: &impl Reports, crash: &Crash, created_at_ms: i64) -> Result<PathBuf, ReportError> {
+    let build = match &crash.build {
+        Some(build) => format!("{} ({build})", crash.version),
+        None => crash.version.clone(),
+    };
+    let header = json!({
+        "schema_version": REPORT_SCHEMA,
+        "kind": "crash",
+        "check": crash.program.check(),
+        "build": build,
+        "created_at_ms": created_at_ms,
+        "parts": { "crash": "present" },
+    });
+    let dir = reports::new_dir(host, CRASH_DIR)?;
+    let pretty = |value: &Value| serde_json::to_vec_pretty(value).expect("JSON writes");
+    private_file(&dir.join(REPORT_JSON), &pretty(&header))?;
+    private_file(
+        &dir.join(CRASH_JSON),
+        &pretty(&serde_json::to_value(crash).expect("a crash is JSON")),
+    )?;
+    if let Err(error) = crate::install::prune_reports(host.reports()) {
+        tracing::warn!(%error, "pruning the reports");
+    }
+    Ok(dir)
+}
+
+/// Sends a crash [`report`] kept, its person having said yes.
+pub async fn send(host: &impl Reports, named: &str) -> Result<SendCrashResponse, ReportError> {
+    let dir = reports::kept(host, named)
+        .filter(|dir| named_crash(dir))
+        .ok_or_else(|| ReportError::Invalid(format!("{named} is not a crash kept here")))?;
+    Ok(match upload(host, &dir).await {
+        Ok(receipt) => SendCrashResponse {
+            id: receipt.id,
+            received_at_ms: receipt.received_at_ms,
+            not_sent: String::new(),
+        },
+        Err(why) => SendCrashResponse {
+            not_sent: why.to_string(),
+            ..SendCrashResponse::default()
+        },
+    })
+}
+
+async fn upload(host: &impl Reports, dir: &Path) -> Result<Receipt, NotSent> {
+    let read = |name: &str| {
+        std::fs::read(dir.join(name)).map_err(|error| NotSent::Unreadable(error.to_string()))
+    };
+    let crash = DumpFile {
+        name: CRASH_JSON.to_owned(),
+        contents: read(CRASH_JSON)?,
+    };
+    host.upload(read(REPORT_JSON)?, vec![crash], None).await
+}
+
 impl ProfileRuntime {
-    /// Takes what the system told an app of its own crash: counts it, keeps
-    /// it as a report, and sends it when the installation sends reports by
-    /// itself. Otherwise the app asks its person, and
-    /// [`ProfileRuntime::send_crash`] sends it on a yes.
+    /// Counts an app's own crash and takes it as [`report`] does, sending it
+    /// off the caller when the installation sends reports by itself.
     pub(crate) fn report_crash(
         self: &Arc<Self>,
         surface: analytics::Client,
         diagnostic: &[u8],
     ) -> Result<ReportCrashResponse, ReportError> {
-        let program = match surface {
-            analytics::Client::Mac => Program::Mac,
-            analytics::Client::Ios => Program::Ios,
-            _ => {
-                return Err(ReportError::Invalid(
-                    "only the Mac and iPhone apps report a crash".to_owned(),
-                ));
-            }
-        };
-        let crash = Crash::from_metrickit(program, diagnostic).map_err(ReportError::Invalid)?;
+        let (crash, answer) = report(&**self, Program::of(surface)?, diagnostic)?;
         self.analytics().record(analytics::Event::AppCrashed {
             client: surface,
             version: semver::Version::parse(&crash.version).ok(),
         });
-        let (dir, sending) = self.keep_crash(&crash, self.clock_now())?;
-        Ok(ReportCrashResponse {
-            report_path: dir.to_string_lossy().into_owned(),
-            ask: !sending && self.can_send(),
-        })
+        self.send_by_itself(Path::new(&answer.report_path));
+        Ok(answer)
     }
 
-    /// Keeps a crash as a report, and sends it off the caller when the
-    /// installation sends reports by itself: where it is, and whether it is
-    /// on its way.
-    fn keep_crash(
-        self: &Arc<Self>,
-        crash: &Crash,
-        created_at_ms: i64,
-    ) -> Result<(PathBuf, bool), ReportError> {
-        let build = match &crash.build {
-            Some(build) => format!("{} ({build})", crash.version),
-            None => crash.version.clone(),
-        };
-        let header = json!({
-            "schema_version": REPORT_SCHEMA,
-            "kind": "crash",
-            "check": crash.program.check(),
-            "build": build,
-            "created_at_ms": created_at_ms,
-            "parts": { "crash": "present" },
-        });
-        let dir = self.new_report_dir(CRASH_DIR)?;
-        let pretty = |value: &Value| serde_json::to_vec_pretty(value).expect("JSON writes");
-        private_file(&dir.join(REPORT_JSON), &pretty(&header))?;
-        private_file(
-            &dir.join(CRASH_JSON),
-            &pretty(&serde_json::to_value(crash).expect("a crash is JSON")),
-        )?;
-        if let Err(error) = crate::install::prune_reports(&self.reports) {
-            tracing::warn!(%error, "pruning the reports");
+    fn send_by_itself(self: &Arc<Self>, dir: &Path) {
+        if !self.sends_by_itself() {
+            return;
         }
-        let sending = self.reporting.automatic();
-        if sending {
-            let (me, dir) = (self.clone(), dir.clone());
-            tokio::spawn(async move {
-                match me.upload_crash(&dir).await {
-                    Ok(receipt) => {
-                        tracing::info!(report = %dir.display(), id = %receipt.id, "sent the crash");
-                    }
-                    Err(error) => {
-                        tracing::warn!(report = %dir.display(), %error, "the crash was not sent");
-                    }
+        let (me, dir) = (self.clone(), dir.to_owned());
+        tokio::spawn(async move {
+            match upload(&*me, &dir).await {
+                Ok(receipt) => {
+                    tracing::info!(report = %dir.display(), id = %receipt.id, "sent the crash");
                 }
-            });
-        }
-        Ok((dir, sending))
-    }
-
-    /// Sends a crash [`ProfileRuntime::report_crash`] kept, its person
-    /// having said yes.
-    pub(crate) async fn send_crash(&self, named: &str) -> Result<SendCrashResponse, ReportError> {
-        let dir = self
-            .kept_report(named)
-            .filter(|dir| named_crash(dir))
-            .ok_or_else(|| ReportError::Invalid(format!("{named} is not a crash kept here")))?;
-        Ok(match self.upload_crash(&dir).await {
-            Ok(receipt) => SendCrashResponse {
-                id: receipt.id,
-                received_at_ms: receipt.received_at_ms,
-                not_sent: String::new(),
-            },
-            Err(why) => SendCrashResponse {
-                not_sent: why.to_string(),
-                ..SendCrashResponse::default()
-            },
-        })
-    }
-
-    async fn upload_crash(&self, dir: &Path) -> Result<crate::reports::Receipt, NotSent> {
-        let read = |name: &str| {
-            std::fs::read(dir.join(name)).map_err(|error| NotSent::Unreadable(error.to_string()))
-        };
-        let crash = DumpFile {
-            name: CRASH_JSON.to_owned(),
-            contents: read(CRASH_JSON)?,
-        };
-        self.upload(read(REPORT_JSON)?, vec![crash], None).await
+                Err(error) => {
+                    tracing::warn!(report = %dir.display(), %error, "the crash was not sent");
+                }
+            }
+        });
     }
 
     /// Takes up the panics `amux` left under `root` since a daemon last
@@ -377,11 +391,13 @@ impl ProfileRuntime {
                 });
             let kept = panicked.and_then(|panicked| {
                 let at_ms = panicked.at_ms;
-                self.keep_crash(&panicked.into(), at_ms)
-                    .map_err(|error| error.to_string())
+                keep(&**self, &panicked.into(), at_ms).map_err(|error| error.to_string())
             });
             match kept {
-                Ok((dir, _)) => tracing::warn!(report = %dir.display(), "amux panicked before"),
+                Ok(dir) => {
+                    tracing::warn!(report = %dir.display(), "amux panicked before");
+                    self.send_by_itself(&dir);
+                }
                 Err(error) => tracing::warn!(panic = %path.display(), %error, "not kept"),
             }
             if let Err(error) = std::fs::remove_file(&path) {

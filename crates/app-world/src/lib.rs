@@ -31,6 +31,7 @@ use std::rc::Rc;
 
 use app_core::kit::{App, Handed, Kind, Ms};
 use app_test::TestApp;
+use daemon_core::payload::Status;
 use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
@@ -64,8 +65,14 @@ impl World {
 
     /// Makes the two trust each other, and connects them directly.
     pub fn pair(&mut self, a: Machine, b: Machine) {
-        self.place.with(|inside| inside.pair(a.at, b.at));
+        let calls = self.place.with(|inside| inside.pair(a.at, b.at));
         self.settle();
+        for (at, call) in calls {
+            let ended = self.place.with(|inside| inside.ended(at, call));
+            assert_eq!(ended, Some(Status::Ok), "the two are paired");
+        }
+        let connected = self.place.with(|inside| inside.connected(a.at, b.at));
+        assert!(connected, "two that pair are connected");
     }
 
     /// Opens an app on `to`.
@@ -116,10 +123,14 @@ impl World {
             if what(self) {
                 return;
             }
-            assert!(
-                self.place.step(),
-                "everything came to rest, and what was waited for is not so"
-            );
+            if !self.place.step() {
+                // Coming to rest took in what the apps last asked for.
+                assert!(
+                    what(self),
+                    "everything came to rest, and what was waited for is not so"
+                );
+                return;
+            }
         }
         panic!("what was waited for is still not so after {MOST_STEPS} steps");
     }

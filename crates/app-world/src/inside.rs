@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
 use app_test::{START, Story, TestApp, Who};
-use daemon_core::HostId;
-use daemon_core::payload::ClientRequest;
-use daemon_core::trust::{Reachability, TrustChange};
+use daemon_core::payload::{ClientRequest, Status};
+use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustChange};
+use daemon_core::{CallId, HostId};
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
 use node::handle::Roots;
@@ -203,13 +203,14 @@ impl Inside {
         at
     }
 
-    pub(crate) fn pair(&mut self, a: usize, b: usize) {
+    /// Has each trust the other; the two calls that say so.
+    pub(crate) fn pair(&mut self, a: usize, b: usize) -> [(usize, CallId); 2] {
         self.net.add_link(a, b);
-        for (here, there) in [(a, b), (b, a)] {
+        let calls = [(a, b), (b, a)].map(|(here, there)| {
             let Device { id, name, .. } = &self.devices[there];
             let trust = TrustChange::Pair {
                 host: uuid::Uuid::from_bytes(id.0),
-                pubkey: pubkey_of(*id),
+                pubkey: id.0.iter().copied().cycle().take(PUBKEY_LEN).collect(),
                 name: name.clone(),
                 platform: wire::Platform::Macos,
                 reachability: Some(Reachability::Direct {
@@ -217,10 +218,16 @@ impl Inside {
                 }),
                 introduced_by: None,
             };
-            self.net
-                .client_call(here, ClientRequest::ChangeTrust(trust));
-        }
+            let trust = ClientRequest::ChangeTrust(trust);
+            (here, self.net.client_call(here, trust))
+        });
         self.heard_net();
+        calls
+    }
+
+    /// How a call the world itself made ended.
+    pub(crate) fn ended(&mut self, at: usize, call: CallId) -> Option<Status> {
+        self.net.take_client(at, call)?.ended().cloned()
     }
 
     fn link(&self, a: usize, b: usize) -> usize {
@@ -511,17 +518,20 @@ impl Inside {
         }
     }
 
-    /// What happened, a line each, the devices and agents in it by name.
+    /// What happened, a line each.
     pub(crate) fn lines(&self) -> Vec<String> {
-        let named = self.names();
-        let lines = self.story.lines();
-        lines
-            .into_iter()
-            .map(|line| {
-                let name = |line: String, (id, name): &(String, String)| line.replace(id, name);
-                named.iter().fold(line, name)
-            })
-            .collect()
+        self.in_names(self.story.lines())
+    }
+
+    /// The lines as a person reads them: devices and agents by name, and
+    /// files by where they are on their device.
+    fn in_names(&self, lines: Vec<String>) -> Vec<String> {
+        let names = self.names();
+        let named = |line: String| {
+            let name = |line: String, (id, name): &(String, String)| line.replace(id, name);
+            names.iter().fold(line, name)
+        };
+        lines.into_iter().map(named).collect()
     }
 
     /// How a call's bytes are written for each device, its profile and its
@@ -530,10 +540,15 @@ impl Inside {
         let mut names = Vec::new();
         for (at, device) in self.devices.iter().enumerate() {
             names.push((format!("{:?}", device.id.0), device.name.clone()));
+            names.push((device.home().display().to_string(), "~".to_owned()));
             let profile = format!("{}'s profile", device.name);
             names.push((format!("{:?}", device.profile()), profile));
-            let rows = self.net.read_held(at, |store| store.agents().unwrap_or_default());
-            let named = rows.into_iter().map(|row| (format!("{:?}", row.agent.agent), row.name));
+            let rows = self
+                .net
+                .read_held(at, |store| store.agents().unwrap_or_default());
+            let named = rows
+                .into_iter()
+                .map(|row| (format!("{:?}", row.agent.agent), row.name));
             names.extend(named);
         }
         names
@@ -564,14 +579,9 @@ impl Inside {
                 Some(_) => "over",
                 None => "not made yet",
             };
-            eprintln!("still holding the {way:?} of {kind:?} at {at:?}: {state}");
+            let line = format!("still holding the {way:?} of {kind:?} at {at:?}: {state}");
+            eprintln!("{}", self.in_names(vec![line]).concat());
         }
         eprintln!("seed: {}", self.seed);
     }
-}
-
-/// A key for a device that has none of its own here, where no link checks
-/// one.
-fn pubkey_of(id: HostId) -> Vec<u8> {
-    [id.0, id.0].concat()
 }

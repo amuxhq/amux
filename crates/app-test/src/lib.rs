@@ -22,24 +22,12 @@ use app_core::kit::{
     App, Control, Effect, Given, Handed, HostNews, Input, Ms, Offer, Output, Seed, Shared, Words,
     without_memos,
 };
-use app_core::{Act, FieldId, HasFields};
+use app_core::{Act, FieldId};
 use kept::Kept;
 pub use story::{Story, Who};
 
 /// Where a test's clock starts.
 pub const START: Ms = 1_700_000_000_000;
-
-/// An app a test can run: one whose screen can be copied, read and typed
-/// into.
-pub trait Tested:
-    App<Screen: Handed + HasFields + Debug, Intent: Debug + Clone + From<Act> + 'static>
-{
-}
-
-impl<A> Tested for A where
-    A: App<Screen: Handed + HasFields + Debug, Intent: Debug + Clone + From<Act> + 'static>
-{
-}
 
 /// An app, held by the test that uses it and, in a world, by the world that
 /// answers it.
@@ -69,7 +57,11 @@ struct Inside<A: App> {
     story: Story,
 }
 
-impl<A: Tested> TestApp<A> {
+impl<A: App> TestApp<A>
+where
+    A::Screen: Handed + Debug,
+    A::Intent: Debug + Clone + 'static,
+{
     /// An app with no daemon to talk to.
     pub fn bare(config: A::Config) -> Self {
         Self::seeded([7; 32], config)
@@ -134,36 +126,6 @@ impl<A: Tested> TestApp<A> {
     pub fn step(&mut self, input: Input<A::Intent>) -> &mut Self {
         self.inside().step(input);
         self
-    }
-
-    /// The person types at the end of a field, as a native field would say
-    /// it: one letter at a time.
-    pub fn type_into(&mut self, id: &FieldId, text: &str) -> &mut Self {
-        for letter in text.chars() {
-            let mut words = {
-                let inside = self.inside.borrow();
-                let field = inside.fields.get(id).expect("the field is on screen");
-                (*field.words).clone()
-            };
-            words.text.push(letter);
-            self.edit_field(id, words);
-        }
-        self
-    }
-
-    /// The person replaces everything in a field.
-    pub fn write_over(&mut self, id: &FieldId, text: &str) -> &mut Self {
-        self.edit_field(id, Words::plain(text))
-    }
-
-    pub fn edit_field(&mut self, id: &FieldId, words: Words) -> &mut Self {
-        let rev = {
-            let mut inside = self.inside();
-            let field = inside.fields.get_mut(id).expect("the field is on screen");
-            field.words = Shared::new(words.clone());
-            field.rev
-        };
-        self.step(Input::Intent(id.typed(words, rev).into()))
     }
 
     /// The person does something the screen offers.
@@ -269,7 +231,11 @@ impl<A: Tested> TestApp<A> {
     }
 }
 
-impl<A: Tested> Inside<A> {
+impl<A: App> Inside<A>
+where
+    A::Screen: Handed + Debug,
+    A::Intent: Debug + Clone + 'static,
+{
     fn step(&mut self, input: Input<A::Intent>) {
         let mut out = Vec::new();
         // Told first, so the story of a step that panics has it.
@@ -293,10 +259,10 @@ impl<A: Tested> Inside<A> {
             "what a native app would show is not what the core shows\nshown: {copy:#?}\ncore: {fresh:#?}",
         );
         self.copy = copy.map(Rc::new);
-        self.fields_follow();
         if let Err(broken) = self.core.check() {
             panic!("{}", broken.0);
         }
+        self.fields_follow();
     }
 
     /// As native fields do: one that comes on screen takes the words, and
@@ -306,7 +272,10 @@ impl<A: Tested> Inside<A> {
         let on_screen: BTreeMap<_, _> = screen.fields().into_iter().collect();
         self.fields.retain(|id, _| on_screen.contains_key(id));
         for (id, given) in on_screen {
-            let field = self.fields.entry(id.clone()).or_insert_with(|| given.clone());
+            let field = self
+                .fields
+                .entry(id.clone())
+                .or_insert_with(|| given.clone());
             if field.rev != given.rev {
                 *field = given.clone();
             }
@@ -344,6 +313,46 @@ impl<A: Tested> Inside<A> {
             }
         });
         asked
+    }
+}
+
+/// Writing, as a native text field passes it on.
+impl<A: App> TestApp<A>
+where
+    A::Screen: Handed + Debug,
+    A::Intent: Debug + Clone + From<Act> + 'static,
+{
+    /// The person types at the end of a field, one letter at a time.
+    pub fn type_into(&mut self, id: &FieldId, text: &str) -> &mut Self {
+        for letter in text.chars() {
+            let mut words = self.written(id);
+            words.text.push(letter);
+            self.edit_field(id, words);
+        }
+        self
+    }
+
+    /// The person replaces everything in a field.
+    pub fn write_over(&mut self, id: &FieldId, text: &str) -> &mut Self {
+        self.edit_field(id, Words::plain(text))
+    }
+
+    /// What a field on screen holds.
+    pub fn written(&self, id: &FieldId) -> Words {
+        let inside = self.inside.borrow();
+        let field = inside.fields.get(id).expect("the field is on screen");
+        (*field.words).clone()
+    }
+
+    /// The person leaves this in a field.
+    pub fn edit_field(&mut self, id: &FieldId, words: Words) -> &mut Self {
+        let mut inside = self.inside();
+        let field = inside.fields.get_mut(id).expect("the field is on screen");
+        field.words = Shared::new(words.clone());
+        let typed = id.typed(words, field.rev);
+        inside.step(Input::Intent(typed.into()));
+        drop(inside);
+        self
     }
 }
 

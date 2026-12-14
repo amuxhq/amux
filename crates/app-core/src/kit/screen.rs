@@ -5,6 +5,9 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Arc;
 
+use super::field::Given;
+use crate::act::FieldId;
+
 /// Something a person can do, or why they cannot. It carries what doing it
 /// does, so native code neither builds an action nor decides whether a
 /// button is enabled. `W` is why not, which each client puts in words.
@@ -48,6 +51,11 @@ pub trait Handed: Clone + PartialEq {
     fn since(&self, was: Option<&Self>) -> Vec<Self::Change>;
     /// Brings a copy level.
     fn apply(copy: Option<Self>, changes: Vec<Self::Change>) -> Option<Self>;
+
+    /// The text fields on it.
+    fn fields(&self) -> Vec<(FieldId, Given)> {
+        Vec::new()
+    }
 }
 
 /// Something built once and shown many times. Two that are the same one are

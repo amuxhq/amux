@@ -1,4 +1,4 @@
-use app_core::kit::Broken;
+use app_core::kit::{App, Broken, Handed, Input, Ms, Offer, Output, Seed};
 
 use super::*;
 
@@ -7,31 +7,10 @@ struct Counter {
     pressed: u32,
 }
 
-#[derive(Clone, Debug)]
-struct Press;
-
-impl From<Act> for Press {
-    fn from(act: Act) -> Self {
-        panic!("a counter has no {act:?}")
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 struct Count {
     pressed: u32,
     press: Offer<()>,
-}
-
-impl From<()> for Press {
-    fn from((): ()) -> Self {
-        Press
-    }
-}
-
-impl HasFields for Count {
-    fn fields(&self) -> Vec<(FieldId, Given)> {
-        Vec::new()
-    }
 }
 
 impl Handed for Count {
@@ -51,16 +30,16 @@ impl Handed for Count {
 
 impl App for Counter {
     type Config = ();
-    type Intent = Press;
+    type Intent = ();
     type Screen = Count;
 
     fn new(_: Seed, (): ()) -> Self {
         Self { pressed: 0 }
     }
 
-    fn step(&mut self, now: Ms, input: Input<Press>, out: &mut Vec<Output>) {
+    fn step(&mut self, now: Ms, input: Input<()>, out: &mut Vec<Output>) {
         match input {
-            Input::Intent(Press) => {
+            Input::Intent(()) => {
                 self.pressed += 1;
                 out.push(Output::Wake(Some(now + 1_000)));
             }

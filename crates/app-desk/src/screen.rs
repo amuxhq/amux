@@ -1,7 +1,7 @@
 use app_core::composer::ComposerView;
 use app_core::feed::FeedView;
 use app_core::kit::{ChatId, Given, Handed, RowsMoved, Shared, move_rows, rows_moved};
-use app_core::{FieldId, HasFields};
+use app_core::FieldId;
 use ui_view::Row;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -25,16 +25,6 @@ pub enum DeskChange {
     Rows(RowsMoved<Row>),
     Feed(FeedView),
     Composer(Box<ComposerView>),
-}
-
-impl HasFields for DeskScreen {
-    fn fields(&self) -> Vec<(FieldId, Given)> {
-        let message = self.chat.as_ref().and_then(|chat| {
-            let given = chat.composer.field.clone()?;
-            Some((FieldId::Message(chat.id.clone()), given))
-        });
-        message.into_iter().collect()
-    }
 }
 
 /// The feed with none of its rows, which travel on their own.
@@ -99,5 +89,13 @@ impl Handed for DeskScreen {
             }
         }
         Some(copy)
+    }
+
+    fn fields(&self) -> Vec<(FieldId, Given)> {
+        let message = self.chat.as_ref().and_then(|chat| {
+            let given = chat.composer.field.clone()?;
+            Some((FieldId::Message(chat.id.clone()), given))
+        });
+        message.into_iter().collect()
     }
 }

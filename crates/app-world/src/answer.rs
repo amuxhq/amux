@@ -11,12 +11,12 @@ use std::future::Future;
 
 use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
-use futures_util::{StreamExt as _, stream};
+use futures_util::{StreamExt as _, TryFutureExt as _, TryStreamExt as _, stream};
 use node::handle::Host as _;
 use node::reports::Reports as _;
 use node::{
     Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
-    relay, usage,
+    relay, reviews, usage,
 };
 use settings::experiments;
 
@@ -162,6 +162,20 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
         Request::ListFolder(request) => {
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }
+        Request::ListRepositoryFiles(request) => carried!(
+            ListRepositoryFiles,
+            files::list_repository_files(&here, &who, *request)
+        ),
+        Request::SearchText(request) => Box::pin(
+            async move { files::search_text(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|found| Response::SearchText(Box::new(found))),
+        ),
+        Request::ReadFile(request) => Box::pin(
+            async move { files::read_file(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::ReadFile(Box::new(part))),
+        ),
 
         Request::GetInstallation(_) => one(async move {
             let version = node::version().to_owned();
@@ -187,6 +201,21 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
             let answered = install::answer_setup(&here, &request)?;
             Ok(Response::AnswerSetup(Box::new(answered)))
         }),
+
+        Request::GetChanges(request) => {
+            carried!(GetChanges, changes::get_changes(&here, &who, *request))
+        }
+        Request::OpenReview(request) => {
+            carried!(OpenReview, reviews::open(&here, &who, *request))
+        }
+        Request::EditReview(request) => {
+            carried!(EditReview, reviews::edit(&here, &who, *request))
+        }
+        Request::GetReviewFiles(request) => Box::pin(
+            async move { reviews::get_files(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::GetReviewFiles(Box::new(part))),
+        ),
 
         Request::RefreshLimits(_) => one(async move {
             here.act(|inside| inside.refresh_limits(here.at));
@@ -235,14 +264,7 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
             Ok(Response::SendCrash(Box::new(sent)))
         }),
 
-        request @ (Request::ListRepositoryFiles(_)
-        | Request::SearchText(_)
-        | Request::ReadFile(_)
-        | Request::OpenReview(_)
-        | Request::EditReview(_)
-        | Request::GetReviewFiles(_)
-        | Request::GetChanges(_)
-        | Request::Terminals(_)
+        request @ (Request::Terminals(_)
         | Request::CreateTerminal(_)
         | Request::RenameTerminal(_)
         | Request::CaptureTerminal(_)

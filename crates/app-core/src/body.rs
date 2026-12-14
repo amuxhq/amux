@@ -277,12 +277,20 @@ impl Body {
     }
 
     /// Whether a restart now would cost the person something they have begun
-    /// to write. Each feature that takes words answers for itself.
-    fn half_written(&self) -> bool {
+    /// to write. Each feature that takes words answers for itself. What was
+    /// left behind with its page or chat closed is kept, and holds nothing
+    /// back.
+    fn half_written(&self, pages: &BTreeSet<Page>) -> bool {
+        let front = self.accounts.current();
+        let front = front.and_then(|id| self.profiles.get(id));
         let mut chats = self.chats.values();
         self.settings.half_written()
             || self.reports.half_written()
             || chats.any(|chat| chat.composer.half_written())
+            || front.is_some_and(|at| {
+                at.fleet.half_written()
+                    || (pages.contains(&Page::NewAgent) && at.new_agent.half_written())
+            })
     }
 
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
@@ -509,7 +517,7 @@ impl<S: Shape> App for Core<S> {
             kit.begin_round(interest);
             let mut cx = kit.cx(now);
             body.settle(&pages, &mut cx);
-            let half_written = body.half_written();
+            let half_written = body.half_written(&pages);
             body.updates
                 .settle(half_written, S::RESTARTS_IN_FRONT, &mut cx);
             let moved = S::settle(nav, body, &mut cx);

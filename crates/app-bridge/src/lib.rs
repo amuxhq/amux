@@ -22,9 +22,11 @@
 uniffi::setup_scaffolding!("amux_bridge");
 
 mod account;
+mod core;
 #[cfg(unix)]
 mod unix;
 
+pub use core::{DeskApp, FileRead, attach_desk, desk_start};
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -732,15 +734,19 @@ pub fn runtime_attach(config: AttachConfig) -> Result<Arc<AmuxRuntime>, BridgeEr
     attach_impl(config).map(Arc::new).map_err(BridgeError::from)
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn attach_impl(config: AttachConfig) -> Result<AmuxRuntime, String> {
+    attach(&front_door(config)?)
+}
+
+/// Where amux on this machine answers.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn front_door(config: AttachConfig) -> Result<std::path::PathBuf, String> {
     let path = config.config.as_deref().map(std::path::Path::new);
-    let door = installer::front_door(path).map_err(|error| error.to_string())?;
-    attach(&door)
+    installer::front_door(path).map_err(|error| error.to_string())
 }
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
-fn attach_impl(_: AttachConfig) -> Result<AmuxRuntime, String> {
+fn front_door(_: AttachConfig) -> Result<std::path::PathBuf, String> {
     Err("only a desktop app attaches to amux".to_owned())
 }
 

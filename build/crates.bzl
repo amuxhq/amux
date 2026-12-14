@@ -191,6 +191,9 @@ CRATES = {
     "app-bridge": {
         "version": "0.2.0",
         "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-driver:app-driver",
             "//crates/app-embedded:app-embedded",
             "//crates/app-runtime:app-runtime",
             "//crates/app-values:app-values",

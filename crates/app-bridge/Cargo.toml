@@ -18,6 +18,9 @@ debug-tools = []
 [dependencies]
 tls = { workspace = true }
 aws-lc-rs = { workspace = true }
+app-core = { workspace = true }
+app-desk = { workspace = true }
+app-driver = { workspace = true }
 app-embedded = { workspace = true }
 app-runtime = { workspace = true }
 app-values = { workspace = true }

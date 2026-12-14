@@ -121,6 +121,21 @@ pub enum ScreenMoved<P> {
     Shared(SharedMoved),
 }
 
+impl<P> ScreenMoved<P> {
+    /// What moved of the app's own frame, and of what every app shows. They
+    /// never speak of each other, so each may be applied on its own.
+    pub fn split(moved: Vec<Self>) -> (Vec<P>, Vec<SharedMoved>) {
+        let (mut frame, mut shared) = (Vec::new(), Vec::new());
+        for one in moved {
+            match one {
+                ScreenMoved::Frame(part) => frame.push(part),
+                ScreenMoved::Shared(moved) => shared.push(moved),
+            }
+        }
+        (frame, shared)
+    }
+}
+
 /// What moved of what every app shows.
 #[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]

@@ -443,6 +443,7 @@ only, never in premerge or CI.
 ```sh
 just bench-tui               # the terminal client
 just bench-wire              # the daemon's bytes, on this host and on a copy
+just bench-core              # an app's core: what its main thread waits for
 just bench-android           # the Android app on the pinned emulator
 just bench-mac               # the Mac app, drawn offscreen
 just bench-phone             # the iPhone app on the leased golden simulator
@@ -490,6 +491,7 @@ that the opens measure stays the same from run to run.
 | `scroll back long` | Pages back from the newest turn, each timed from the key or scroll to the first frame that moved: thirty pages, or twenty on the Apple clients. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
 | `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android. The Mac opens up to five folded turns (among the rows it opened with) and the iPhone up to five runs, and both count how many they opened |
 | `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 8.3 ms of a 120 Hz frame, the longest stretch, and memory growth. The Apple clients watch for 30 s from the moment the turn is sent |
+| `type into a stream` | A key pressed about every 80 ms while the streaming turn arrives in the long chat. Measures what an app's main thread waits for the core, how long each key and each taking of changes keeps it, and how long the core is held at a time |
 | `copy up to date with <chat>` | Bytes on the link between two paired hosts while a copy catches up with a chat it last saw empty. A copy keeps itself up to date with its peer's agents before anyone opens a chat, so this is the main cost of a chat to a copy |
 | `open on this node <chat>`, `open on a copy <chat>` | Bytes a client receives opening the chat on the chat's own host and on a copy, and the bytes the copy's link carries for the open |
 | `copy catch-up after 3 heavy turns` | The long chat is open on a copy, the link is cut, three heavy turns play, and the link comes back. Measures the link's bytes and the client's bytes until the copy shows the third turn's answer |
@@ -507,6 +509,13 @@ pass is timed whole. The longest pass is the longest the thread was busy at one 
 as a frame over budget. The client dials its profile's socket through a counting proxy, so "bytes received" means
 bytes on the socket, HTTP/2 framing included. Memory is the process's footprint. With `CHAT_BENCH_SCREENS=<dir>` the
 benchmark saves what the screen showed at each measured point, to check that a run measured what it says.
+
+**The apps' core** (`chat-bench core`) is the desktop app without its window: its core (`app-desk`), run by `app-driver`
+over the host's socket in the benchmark's own process. One thread stands for the app's main thread, pressing keys and
+taking changes, and another steps the core with what the daemon says. The long chat is read back to its first turn, then
+followed. The main thread is to wait at most 1 ms for the core, and its frames leave 8.3 ms for everything it does at
+120 Hz. The longest times are wall time, and on a busy machine mostly the scheduler's: a key that kept the main thread
+for 6.9 ms had run for 0.8 ms of them. Compare the 99th percentiles, or run it on a quiet machine.
 
 **The wire** (`chat-bench wire`) uses two hosts linked in process over the QUIC link they use in production. Link bytes
 are what that link carried, encrypted and compressed: what a network between the two machines would carry. Each size

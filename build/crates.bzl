@@ -407,6 +407,9 @@ CRATES = {
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/app-bridge:app-bridge",
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-driver:app-driver",
             "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
@@ -414,6 +417,7 @@ CRATES = {
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
             "//crates/ui-runtime:ui-runtime",
+            "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",

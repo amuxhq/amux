@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_core::{Agent, AgentValue, ConnId, Resumed};
+use daemon_core::blobs::BLOBS;
 use daemon_core::payload::{
     Answer, CallError, CarrierKind, ClientRequest, JobResult, MessageRefusal, PeerFailure,
     PeerReply, PeerRequest, PeerWrite, Response, Status, report_envelope,
@@ -2427,7 +2428,7 @@ impl<C: Cores> Transition<'_, C> {
                         process.agent,
                     );
                     if let Some(ground) = self.cores.ground() {
-                        ground.write_blob(&dir, &hash, &bytes);
+                        ground.write_blob(&dir.join(BLOBS), &hash, &bytes);
                     }
                 }
                 // A process playing a recorded journal writes that instead.

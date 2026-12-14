@@ -5,7 +5,7 @@ use ui_state::Waiting;
 use wire::{AgentNameProblem, ByteKey};
 
 use crate::accounts::AccountsAct;
-use crate::asks::AsksAct;
+use crate::asks::{AskField, AsksAct};
 use crate::card::CardAct;
 use crate::composer::ComposerAct;
 use crate::crashes::CrashesAct;
@@ -61,6 +61,11 @@ pub enum Why {
     Starting,
     /// What was asked for before is still on its way.
     Working,
+    /// What was asked for before may or may not have been done.
+    NotConfirmed,
+    NothingAnswered,
+    /// A form with something missing, or that cannot be right.
+    NotFilledIn,
     Gone(Gone),
     /// No device in reach is signed in to the account.
     NoDeviceSignedIn,
@@ -136,6 +141,8 @@ pub enum FieldId {
     AgentSearch(ByteKey),
     /// The new name of an agent, in the question that asks for it.
     AgentName(ChatId),
+    /// On the ask this names, which a chat's agent has open.
+    Ask(ChatId, String, AskField),
 }
 
 impl FieldId {
@@ -172,6 +179,15 @@ impl FieldId {
                 let profile = ByteKey(agent.profile.clone());
                 Act::Fleet(profile, FleetAct::Name { words, rev })
             }
+            FieldId::Ask(chat, ask, field) => Act::Asks(
+                chat.clone(),
+                AsksAct::Typed {
+                    ask: ask.clone(),
+                    field: *field,
+                    words,
+                    rev,
+                },
+            ),
         }
     }
 }

@@ -650,6 +650,18 @@ bench-wire *ARGS:
     export TESTNET_BINARIES CHAT_BENCH_TESTNET
     exec {{bounded}} 3600 "$bench" wire "$@"
 
+# Benchmark the apps' core: what the main thread waits for it, typing while a long chat streams.
+bench-core *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    CHAT_BENCH_TESTNET=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    export TESTNET_BINARIES CHAT_BENCH_TESTNET
+    exec {{bounded}} 3600 "$bench" core "$@"
+
 # Benchmark the stateless FFI bridge (JSON round-trip vs direct Rust).
 bench-bridge *ARGS:
     #!/usr/bin/env sh

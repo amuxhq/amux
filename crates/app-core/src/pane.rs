@@ -24,7 +24,7 @@ use crate::review::ReviewView;
 use crate::settings::SettingsView;
 use crate::setup::SetupView;
 use crate::terminals::TerminalsView;
-use crate::usage::UsageView;
+use crate::usage::UsagePage;
 
 /// A page that is not of one chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
@@ -56,7 +56,7 @@ parts! {
         new_agent: NewAgent(Option<NewAgentView>),
         devices: Devices(Option<DevicesView>),
         setup: Setup(Option<SetupView>),
-        usage: Usage(Option<UsageView>),
+        usage: Usage(Option<UsagePage>),
         accounts: Accounts(Option<AccountsView>),
         settings: Settings(Option<SettingsView>),
         /// On screen whenever a crash waits for the person to say what

@@ -58,6 +58,8 @@ pub enum Why {
     /// What was asked for before is still on its way.
     Working,
     Gone(Gone),
+    /// No device in reach is signed in to the account.
+    NoDeviceSignedIn,
 }
 
 /// Why a chat can no longer be served.

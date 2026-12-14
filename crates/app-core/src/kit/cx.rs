@@ -7,7 +7,7 @@ use sha2::{Digest as _, Sha256};
 use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
 use wire::Input as AgentInput;
 
-use super::app::{Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed};
+use super::app::{Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed, Zone};
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
@@ -31,11 +31,12 @@ pub struct Interest {
 }
 
 /// What the platform last said.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostFacts {
     pub active: bool,
     pub locked: bool,
     pub foreground: bool,
+    pub zone: Zone,
 }
 
 impl Default for HostFacts {
@@ -44,6 +45,7 @@ impl Default for HostFacts {
             active: true,
             locked: false,
             foreground: true,
+            zone: Zone(jiff::tz::TimeZone::UTC),
         }
     }
 }
@@ -109,6 +111,7 @@ impl Kit {
             Input::Host(HostNews::Active(active)) => self.facts.active = active,
             Input::Host(HostNews::Locked(locked)) => self.facts.locked = locked,
             Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
+            Input::Host(HostNews::Zone(zone)) => self.facts.zone = zone,
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);

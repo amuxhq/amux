@@ -75,6 +75,8 @@ pub struct Wanted {
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
     Composer(ChatId, ComposerNews),
+    /// Somebody picked this agent from a list that is not of chats.
+    OpenChat(ChatId),
 }
 
 #[derive(Debug, Default)]
@@ -144,7 +146,10 @@ impl Body {
             Act::NewAgent(id, act) => self.profile(&id.0).new_agent.act(&id.0, act, cx),
             Act::Devices(id, act) => self.profile(&id.0).devices.act(&id.0, act, cx),
             Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
-            Act::Usage(id, act) => self.profile(&id.0).usage.act(&id.0, act, cx),
+            Act::Usage(id, act) => {
+                let news = self.profile(&id.0).usage.act(&id.0, act, cx);
+                self.news.extend(news);
+            }
             Act::Accounts(act) => self.accounts.act(act, cx),
             Act::Settings(act) => self.settings.act(act, cx),
             Act::Crashes(act) => self.crashes.act(act, cx),

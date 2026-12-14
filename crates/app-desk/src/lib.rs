@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
-use app_core::{Act, Body, Core, News, Screen, Shape, Wanted};
+use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
 pub use screen::{DeskFrame, DeskPart};
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -26,6 +26,7 @@ pub struct DeskConfig {}
 #[derive(Debug, Default)]
 pub struct Place {
     chat: Option<ChatId>,
+    pages: BTreeSet<Page>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -33,6 +34,15 @@ pub enum DeskIntent {
     Act(Act),
     OpenChat(ChatId),
     CloseChat,
+    OpenPage(Page),
+    ClosePage(Page),
+}
+
+impl Place {
+    fn open(&mut self, body: &mut Body, chat: ChatId) {
+        body.accounts.switch(chat.profile.clone());
+        self.chat = Some(chat);
+    }
 }
 
 impl From<Act> for DeskIntent {
@@ -54,21 +64,25 @@ impl Shape for Desk {
     fn go(place: &mut Place, body: &mut Body, intent: DeskIntent, cx: &mut Cx<'_>) {
         match intent {
             DeskIntent::Act(act) => body.act(act, cx),
-            DeskIntent::OpenChat(chat) => {
-                body.accounts.switch(chat.profile.clone());
-                place.chat = Some(chat);
-            }
+            DeskIntent::OpenChat(chat) => place.open(body, chat),
             DeskIntent::CloseChat => place.chat = None,
+            DeskIntent::OpenPage(page) => {
+                place.pages.insert(page);
+            }
+            DeskIntent::ClosePage(page) => {
+                place.pages.remove(&page);
+            }
         }
     }
 
-    fn said(_: &mut Place, body: &mut Body, news: News, cx: &mut Cx<'_>) {
+    fn said(place: &mut Place, body: &mut Body, news: News, cx: &mut Cx<'_>) {
         match news {
             News::Composer(chat, ComposerNews::Sent) => {
                 if let Some(at) = body.chats.get_mut(&chat) {
                     at.feed.to_newest(&chat, cx);
                 }
             }
+            News::OpenChat(chat) => place.open(body, chat),
             // Where each of these goes is built with the window.
             News::Composer(
                 _,
@@ -92,14 +106,17 @@ impl Shape for Desk {
         };
         let open = place.chat.iter();
         Wanted {
-            pages: BTreeSet::new(),
+            pages: place.pages.clone(),
             chats: open.map(|chat| (chat.clone(), interest.clone())).collect(),
         }
     }
 
-    fn frame(place: &Place, _: &Body, _: &Told) -> DeskFrame {
+    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
+        let current = body.accounts.current();
+        let profile = current.and_then(|id| Some((id, body.profiles.get(id)?)));
         DeskFrame {
             chat: place.chat.clone(),
+            usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
         }
     }
 }

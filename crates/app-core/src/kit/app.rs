@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use jiff::tz::TimeZone;
+
 use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, CallId};
@@ -118,8 +120,21 @@ pub enum HostNews {
     /// A phone put the app in the background, where its streams cannot be
     /// kept. Always in the foreground on a desk.
     Foreground(bool),
+    /// Where the person's clock is: as the app starts, and when it moves.
+    Zone(Zone),
     /// How listening goes, after [`Effect::Listen`].
     Hearing(Hearing),
+}
+
+/// A time zone. It crosses from the platform by its IANA name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Zone(pub TimeZone);
+
+impl Zone {
+    /// Universal time for a name nobody knows.
+    pub fn named(name: &str) -> Self {
+        Self(TimeZone::get(name).unwrap_or(TimeZone::UTC))
+    }
 }
 
 /// What the platform says of listening.

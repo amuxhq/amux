@@ -283,6 +283,7 @@ name = "app-core"
 version = "0.1.0"
 dependencies = [
  "attachments",
+ "jiff",
  "prost",
  "sha2",
  "ui-state",

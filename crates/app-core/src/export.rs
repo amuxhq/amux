@@ -3,15 +3,21 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use ui_view::{ChatAgents, Row};
+use ui_view::{ChatAgents, Row, UsageView};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
 use crate::composer::{QueuedView, UnderwayView};
 use crate::feed::{FeedMoved, MessageCard, MessageMark};
-use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words};
+use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words, Zone};
+use crate::usage::ActivityPage;
 
 uniffi::custom_newtype!(FileId, u32);
+
+uniffi::custom_type!(Zone, String, {
+    lower: |zone| zone.0.iana_name().unwrap_or("UTC").to_owned(),
+    try_lift: |name| Ok(Zone::named(&name)),
+});
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ChatIdView {
@@ -142,4 +148,16 @@ uniffi::custom_type!(FeedMoved, FeedMovedView, {
         inserted: lifted(view.inserted),
         changed: lifted(view.changed),
     }),
+});
+
+pub type AccountsLeft = Shared<UsageView>;
+uniffi::custom_type!(AccountsLeft, UsageView, {
+    lower: |left| (*left).clone(),
+    try_lift: |left| Ok(Shared::new(left)),
+});
+
+pub type SharedActivity = Shared<ActivityPage>;
+uniffi::custom_type!(SharedActivity, ActivityPage, {
+    lower: |page| (*page).clone(),
+    try_lift: |page| Ok(Shared::new(page)),
 });

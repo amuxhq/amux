@@ -10,7 +10,7 @@ use crate::{Act, Offer, Why};
 const COMMANDS: usize = 5;
 
 /// The composer as every client draws it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ComposerView {
     /// What stands here, as the agent is: a field, or why there is none.
     pub mode: Mode,
@@ -45,20 +45,20 @@ pub struct ComposerView {
     pub put_away_notice: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CommandOffer {
     pub command: ui_view::CommandView,
     pub pick: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct QueuedView {
     pub row: QueuedRow,
     pub withdraw: Offer,
     pub send_now: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct UnderwayView {
     pub prompt: SentPrompt,
     /// Both only for one that may not have arrived.
@@ -175,9 +175,9 @@ fn queue(
 ) -> Vec<QueuedView> {
     let rows = ui_view::queue_rows(state).into_iter();
     rows.map(|row| {
-        let id = &row.input_id.0;
+        let id = &row.input_id;
         let offer = |may: bool, act: ComposerAct| match may {
-            true if taking_back.contains(id) => Offer::Disabled(Why::Working),
+            true if taking_back.contains(&id.0) => Offer::Disabled(Why::Working),
             true => Offer::Ready(of(act)),
             false => Offer::Hidden,
         };
@@ -197,7 +197,7 @@ fn underway(
     let prompts = ui_view::prompts_underway(state).into_iter();
     prompts
         .map(|prompt| {
-            let id = &prompt.input_id.0;
+            let id = &prompt.input_id;
             let lost = prompt.underway == Underway::MayNotHaveArrived;
             let offer = |act: ComposerAct| match lost {
                 true => Offer::Ready(of(act)),

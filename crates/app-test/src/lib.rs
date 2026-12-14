@@ -289,7 +289,7 @@ where
     /// Puts a step in the story, and returns where what it asks for goes.
     fn tell(&self, input: Input<A::Intent>) -> Rc<OnceCell<Vec<Output>>> {
         let who = match &input {
-            Input::Intent(_) | Input::Host(_) => Who::Person,
+            Input::Intent(_) | Input::Host(_) | Input::FileRead { .. } => Who::Person,
             Input::Start | Input::Due => Who::App,
             Input::Answer { .. } | Input::Event { .. } | Input::Ended { .. } => Who::Host,
         };

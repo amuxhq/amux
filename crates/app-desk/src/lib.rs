@@ -1,6 +1,8 @@
 //! The desktop app, on macOS and Windows: one window with the list of
 //! agents, a chat, and the tools beside it.
 
+uniffi::setup_scaffolding!("amux_app_desk");
+
 mod screen;
 
 use std::collections::BTreeMap;
@@ -9,7 +11,7 @@ use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::{Act, Body, Core, News, Shape};
 
-pub use screen::{DeskChange, DeskScreen};
+pub use screen::{ChatPane, DeskChange, DeskScreen};
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -26,7 +28,7 @@ pub struct Place {
     chat: Option<ChatId>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeskIntent {
     Act(Act),
     OpenChat(ChatId),
@@ -95,6 +97,7 @@ impl Shape for Desk {
             chat: place.chat.as_ref().and_then(|chat| {
                 Some(screen::ChatPane {
                     id: chat.clone(),
+                    rows: body.rows(chat, told)?,
                     feed: body.feed(chat, told)?,
                     composer: body.composer(chat, told)?,
                 })

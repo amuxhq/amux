@@ -36,7 +36,7 @@ CORES_ALLOWED_LOCAL = {
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw.
     "app-core": {"attachments", "ui-state", "ui-view", "wire"},
-    "app-desk": {"app-core", "ui-view"},
+    "app-desk": {"app-core"},
     "terminal-core": {"ghostty-vt", "wire"},
 }
 

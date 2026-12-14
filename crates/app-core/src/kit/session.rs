@@ -67,7 +67,7 @@ pub struct SessionWant {
 }
 
 /// The read of older entries, for what sits at the top of a chat.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
 pub enum Older {
     #[default]
     Idle,

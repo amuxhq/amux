@@ -1,5 +1,7 @@
 //! The contract between an app's core and whatever runs it.
 
+use std::sync::Arc;
+
 use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, CallId};
@@ -51,6 +53,12 @@ pub enum Input<I> {
     Due,
     /// The platform said something only it knows.
     Host(HostNews),
+    /// The platform read a file it was asked for with [`Effect::ReadFile`],
+    /// or says why it could not.
+    FileRead {
+        source: u64,
+        read: Result<FileBytes, String>,
+    },
 }
 
 /// What the outside must do, in this order.
@@ -82,7 +90,7 @@ pub enum Output {
 }
 
 /// What only the platform can do.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Effect {
     OpenUrl(String),
     Copy(String),
@@ -96,7 +104,7 @@ pub enum Effect {
 }
 
 /// What only the platform knows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum HostNews {
     /// The app's window is the one the person is using, or a phone's app is
     /// on screen.
@@ -106,6 +114,43 @@ pub enum HostNews {
     /// A phone put the app in the background, where its streams cannot be
     /// kept. Always in the foreground on a desk.
     Foreground(bool),
+    /// How listening goes, after [`Effect::Listen`].
+    Hearing(Hearing),
+}
+
+/// What the platform says of listening.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Hearing {
+    Started,
+    /// The whole of what it has heard so far, corrections included.
+    Heard(String),
+    Ended,
+    /// The person allowed no microphone or no speech recognition.
+    Denied,
+    Unavailable,
+}
+
+/// A file's bytes, named by their SHA-256 as the agent's host names them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FileBytes {
+    pub hash: Vec<u8>,
+    pub bytes: Arc<[u8]>,
+}
+
+impl FileBytes {
+    pub fn of(bytes: Vec<u8>) -> Self {
+        use sha2::{Digest as _, Sha256};
+        Self {
+            hash: Sha256::digest(&bytes).to_vec(),
+            bytes: bytes.into(),
+        }
+    }
+}
+
+impl std::fmt::Debug for FileBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} bytes", self.bytes.len())
+    }
 }
 
 /// A rule that always holds, broken.

@@ -3,10 +3,10 @@ use ui_view::{Act as KindAct, Slash, act_input};
 use wire::{Attachment, Input, PromptInput, PromptSubmission, SendQueuedNow, WithdrawQueued};
 
 use super::{
-    Around, Commanding, Composer, ComposerAct, ComposerNews, Dictation, Hearing, Notice, Parcel,
+    Around, Commanding, Composer, ComposerAct, ComposerNews, Dictation, Notice, Parcel,
     Restarting, Withdrawing,
 };
-use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Ms, Told, Words};
+use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Told, Words};
 use crate::message::{Message, MessageAct};
 
 /// How long after a change it is kept: soon enough that a crash costs a few
@@ -41,10 +41,10 @@ impl Composer {
                     self.restart(chat, None, cx);
                 }
             }
-            ComposerAct::Withdraw(id) => self.withdraw(chat, id, cx),
+            ComposerAct::Withdraw(id) => self.withdraw(chat, id.0, cx),
             ComposerAct::SendNow(target) => {
                 let now = KindAct::SendNow(SendQueuedNow {
-                    queued_input_id: target,
+                    queued_input_id: target.0,
                 });
                 let sends_now = cx.told().session(chat).is_some_and(|session| {
                     let state = session.state();
@@ -55,8 +55,8 @@ impl Composer {
                     self.asked.extend(id);
                 }
             }
-            ComposerAct::Resend(id) => self.resend(chat, id, cx, &mut news),
-            ComposerAct::Discard(id) => cx.discard(chat, id),
+            ComposerAct::Resend(id) => self.resend(chat, id.0, cx, &mut news),
+            ComposerAct::Discard(id) => cx.discard(chat, id.0),
             ComposerAct::Stop => {
                 if can_stop(chat, cx.told()) {
                     let id = send_act(chat, KindAct::Interrupt, cx);
@@ -71,7 +71,6 @@ impl Composer {
                 }
             }
             ComposerAct::StopDictating => self.stop_dictating(cx),
-            ComposerAct::Hearing(hearing) => self.hearing(hearing),
             ComposerAct::PutAwayNotice => self.notice = None,
         }
         news
@@ -353,6 +352,11 @@ impl Composer {
         self.hear_restart(chat, cx);
         self.hear_command(chat, cx);
         self.hear_comments(chat, around, cx);
+        if self.dictating() {
+            for hearing in cx.hearing() {
+                self.hearing(hearing);
+            }
+        }
         if !around.open || around.covered || !cx.facts().foreground {
             self.stop_dictating(cx);
         }

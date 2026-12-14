@@ -1,8 +1,7 @@
-use app_core::composer::ComposerView;
-use app_core::feed::FeedView;
-use app_core::kit::{ChatId, Given, Handed, RowsMoved, Shared, move_rows, rows_moved};
 use app_core::FieldId;
-use ui_view::Row;
+use app_core::composer::ComposerView;
+use app_core::feed::{FeedMoved, FeedRows, FeedView};
+use app_core::kit::{ChatId, Given, Handed, Shared, move_rows, rows_moved};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeskScreen {
@@ -12,27 +11,28 @@ pub struct DeskScreen {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatPane {
     pub id: ChatId,
+    pub rows: FeedRows,
+    pub feed: FeedView,
+    pub composer: ComposerView,
+}
+
+/// A chat come on screen, its rows following on their own.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatOpened {
+    pub id: ChatId,
     pub feed: FeedView,
     pub composer: ComposerView,
 }
 
 /// What crosses to the native window: only what differs from what it was
-/// last handed. Applied in order.
-#[derive(Clone, Debug)]
+/// last handed, applied in order.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeskChange {
-    Chat(Option<Box<ChatPane>>),
-    /// The same chat's rows. What else stands around them is in `Feed`.
-    Rows(RowsMoved<Row>),
+    /// Another chat, with no rows yet, or none.
+    Chat(Option<ChatOpened>),
+    Rows(FeedMoved),
     Feed(FeedView),
-    Composer(Box<ComposerView>),
-}
-
-/// The feed with none of its rows, which travel on their own.
-fn around(feed: &FeedView) -> FeedView {
-    FeedView {
-        rows: Shared::default(),
-        ..feed.clone()
-    }
+    Composer(ComposerView),
 }
 
 impl Handed for DeskScreen {
@@ -40,28 +40,33 @@ impl Handed for DeskScreen {
 
     fn since(&self, was: Option<&Self>) -> Vec<DeskChange> {
         let was = was.and_then(|was| was.chat.as_ref());
-        let (Some(was), Some(now)) = (was, &self.chat) else {
-            return match (was, &self.chat) {
-                (None, None) => Vec::new(),
-                (_, now) => vec![DeskChange::Chat(now.clone().map(Box::new))],
-            };
+        let Some(now) = &self.chat else {
+            return was.map(|_| DeskChange::Chat(None)).into_iter().collect();
         };
-        if was.id != now.id {
-            return vec![DeskChange::Chat(Some(Box::new(now.clone())))];
-        }
         let mut changes = Vec::new();
-        if !was.feed.rows.is(&now.feed.rows) {
-            let moved = rows_moved(&was.feed.rows, &now.feed.rows);
+        let nothing = FeedRows::default();
+        let same = was.filter(|was| was.id == now.id);
+        let rows = same.map_or(&nothing, |was| &was.rows);
+        match same {
+            None => changes.push(DeskChange::Chat(Some(ChatOpened {
+                id: now.id.clone(),
+                feed: now.feed.clone(),
+                composer: now.composer.clone(),
+            }))),
+            Some(was) => {
+                if was.feed != now.feed {
+                    changes.push(DeskChange::Feed(now.feed.clone()));
+                }
+                if was.composer != now.composer {
+                    changes.push(DeskChange::Composer(now.composer.clone()));
+                }
+            }
+        }
+        if !rows.is(&now.rows) {
+            let moved = rows_moved(rows, &now.rows);
             if !moved.is_empty() {
                 changes.push(DeskChange::Rows(moved));
             }
-        }
-        let feed = around(&now.feed);
-        if around(&was.feed) != feed {
-            changes.push(DeskChange::Feed(feed));
-        }
-        if was.composer != now.composer {
-            changes.push(DeskChange::Composer(Box::new(now.composer.clone())));
         }
         changes
     }
@@ -69,23 +74,23 @@ impl Handed for DeskScreen {
     fn apply(copy: Option<Self>, changes: Vec<DeskChange>) -> Option<Self> {
         let mut copy = copy.unwrap_or(Self { chat: None });
         for change in changes {
-            if let DeskChange::Chat(chat) = change {
-                copy.chat = chat.map(|chat| *chat);
-                continue;
-            }
-            let Some(chat) = &mut copy.chat else { continue };
-            match change {
-                DeskChange::Chat(_) => {}
-                DeskChange::Rows(moved) => {
-                    let mut rows = (*chat.feed.rows).clone();
+            match (change, &mut copy.chat) {
+                (DeskChange::Chat(opened), chat) => {
+                    *chat = opened.map(|opened| ChatPane {
+                        id: opened.id,
+                        rows: FeedRows::default(),
+                        feed: opened.feed,
+                        composer: opened.composer,
+                    });
+                }
+                (DeskChange::Rows(moved), Some(chat)) => {
+                    let mut rows = (*chat.rows).clone();
                     move_rows(&mut rows, moved);
-                    chat.feed.rows = Shared::new(rows);
+                    chat.rows = Shared::new(rows);
                 }
-                DeskChange::Feed(feed) => {
-                    let rows = std::mem::take(&mut chat.feed.rows);
-                    chat.feed = FeedView { rows, ..feed };
-                }
-                DeskChange::Composer(composer) => chat.composer = *composer,
+                (DeskChange::Feed(feed), Some(chat)) => chat.feed = feed,
+                (DeskChange::Composer(composer), Some(chat)) => chat.composer = composer,
+                (_, None) => {}
             }
         }
         Some(copy)

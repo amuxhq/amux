@@ -14,9 +14,9 @@ use ui_view::FoldState;
 
 use crate::kit::Ms;
 
-pub use view::FeedView;
+pub use view::{FeedMoved, FeedRows, FeedView};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FeedAct {
     /// Opens or folds a turn by its line, or the running turn's earlier
     /// work by its row.

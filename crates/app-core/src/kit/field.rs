@@ -18,7 +18,7 @@ pub const FILE: char = '\u{FFFC}';
 pub struct FileId(pub u32);
 
 /// Words with files among them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct Words {
     /// [`FILE`] marks each file's place.
     pub text: String,

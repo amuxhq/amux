@@ -9,12 +9,16 @@
 //! features together. Each other module is one feature: its state, its
 //! rules and what it shows.
 
+uniffi::setup_scaffolding!("amux_app_core");
+
 pub mod act;
 pub mod body;
 pub mod composer;
 pub mod feed;
 pub mod kit;
 pub mod message;
+
+mod export;
 
 pub use act::{Act, Control, FieldId, Offer, Why};
 pub use body::{Body, Chat, Core, News, Shape};

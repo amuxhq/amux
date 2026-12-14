@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::act::Act;
 use crate::composer::{Around, Composer, ComposerNews, ComposerView};
-use crate::feed::{Feed, FeedView};
+use crate::feed::{Feed, FeedRows, FeedView};
 use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Follow, HostFacts, Input, Interest, Kit, Ms, Output, ProfileId,
     Seed, Told,
@@ -154,6 +154,10 @@ impl Body {
     pub fn composer(&self, chat: &ChatId, told: &Told) -> Option<ComposerView> {
         let at = self.chats.get(chat)?;
         at.composer.view(chat, &at.around, told)
+    }
+
+    pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
+        self.chats.get(chat)?.feed.rows(chat, told)
     }
 
     pub fn feed(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {

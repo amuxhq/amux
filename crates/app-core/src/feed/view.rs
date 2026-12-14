@@ -4,13 +4,17 @@ use ui_state::Key;
 use ui_view::{FeedCache, Row};
 
 use super::Feed;
-use crate::kit::{ChatId, Keyed, Older, Shared, Told, memos_off};
+use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
 
-/// A chat's rows, and what stands around them.
-#[derive(Clone, Debug, PartialEq)]
+/// A chat's rows in order, oldest first.
+pub type FeedRows = Shared<Vec<Shared<Row>>>;
+
+/// How they moved.
+pub type FeedMoved = RowsMoved<Row>;
+
+/// What stands around a chat's rows.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct FeedView {
-    /// In order, oldest first.
-    pub rows: Shared<Vec<Shared<Row>>>,
     pub older: Older,
     /// Nothing to show yet, for long enough to say so.
     pub loading: bool,
@@ -34,7 +38,7 @@ impl Keyed for Row {
 pub(super) struct Built {
     from: Option<(u64, u64)>,
     cache: FeedCache,
-    rows: Shared<Vec<Shared<Row>>>,
+    rows: FeedRows,
 }
 
 impl Built {
@@ -61,10 +65,10 @@ impl Built {
 }
 
 impl Feed {
-    pub fn view(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
-        let session = told.session(chat)?;
-        let state = session.state();
-        let rows = if memos_off() {
+    /// The same list as before while no row of it changed.
+    pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
+        let state = told.session(chat)?.state();
+        Some(if memos_off() {
             let mut anew = Built::default();
             anew.level(self, state);
             anew.rows
@@ -72,9 +76,13 @@ impl Feed {
             let mut built = self.built.borrow_mut();
             built.level(self, state);
             built.rows.clone()
-        };
+        })
+    }
+
+    pub fn view(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
+        let session = told.session(chat)?;
+        let state = session.state();
         Some(FeedView {
-            rows,
             older: session.older(),
             loading: self.slow,
             following: state.following(),

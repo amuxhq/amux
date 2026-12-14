@@ -22,7 +22,7 @@ mod session;
 mod told;
 mod trace;
 
-pub use app::{App, Broken, Effect, HostNews, Input, Ms, Output, Seed};
+pub use app::{App, Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed};
 pub use calls::{Kind, Request, Response};
 pub use cx::{AtAgent, AtPlace, Cx, HostFacts, Interest, Kit};
 pub use failure::{Failure, NotSent};

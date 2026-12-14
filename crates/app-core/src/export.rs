@@ -9,6 +9,7 @@ use wire::ByteKey;
 use crate::act::{Act, Offer, Why};
 use crate::composer::{QueuedView, UnderwayView};
 use crate::feed::{FeedMoved, MessageCard, MessageMark};
+use crate::fleet::{AgentRow, AgentsMoved};
 use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words};
 
 uniffi::custom_newtype!(FileId, u32);
@@ -101,6 +102,12 @@ uniffi::custom_type!(UnderwayViews, Vec<UnderwayView>, {
     try_lift: |rows| Ok(Shared::new(rows)),
 });
 
+pub type AgentKeys = Shared<Vec<AgentKey>>;
+uniffi::custom_type!(AgentKeys, Vec<AgentKey>, {
+    lower: |agents| (*agents).clone(),
+    try_lift: |agents| Ok(Shared::new(agents)),
+});
+
 /// How a chat's rows moved: those that went, those that came, then those
 /// that changed where they are, each place counted as the list stands at
 /// that moment.
@@ -117,29 +124,54 @@ pub struct PlacedRow {
     pub row: Row,
 }
 
-fn placed(rows: Vec<(usize, Shared<Row>)>) -> Vec<PlacedRow> {
-    let placed = |(at, row): (usize, Shared<Row>)| PlacedRow {
-        at: at as u32,
-        row: (*row).clone(),
-    };
-    rows.into_iter().map(placed).collect()
+/// How the list of agents moved, read as [`FeedMovedView`] is.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AgentsMovedView {
+    pub removed: Vec<u32>,
+    pub inserted: Vec<PlacedAgent>,
+    pub changed: Vec<PlacedAgent>,
 }
 
-fn lifted(rows: Vec<PlacedRow>) -> Vec<(usize, Shared<Row>)> {
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PlacedAgent {
+    pub at: u32,
+    pub row: AgentRow,
+}
+
+fn placed<T: Clone, P>(rows: Vec<(usize, Shared<T>)>, place: fn(u32, T) -> P) -> Vec<P> {
     let rows = rows.into_iter();
-    rows.map(|placed| (placed.at as usize, Shared::new(placed.row)))
+    rows.map(|(at, row)| place(at as u32, (*row).clone()))
+        .collect()
+}
+
+fn lifted<T, P>(rows: Vec<P>, of: fn(P) -> (u32, T)) -> Vec<(usize, Shared<T>)> {
+    let rows = rows.into_iter().map(of);
+    rows.map(|(at, row)| (at as usize, Shared::new(row)))
         .collect()
 }
 
 uniffi::custom_type!(FeedMoved, FeedMovedView, {
     lower: |moved| FeedMovedView {
         removed: moved.removed.iter().map(|at| *at as u32).collect(),
-        inserted: placed(moved.inserted),
-        changed: placed(moved.changed),
+        inserted: placed(moved.inserted, |at, row| PlacedRow { at, row }),
+        changed: placed(moved.changed, |at, row| PlacedRow { at, row }),
     },
     try_lift: |view| Ok(RowsMoved {
         removed: view.removed.iter().map(|at| *at as usize).collect(),
-        inserted: lifted(view.inserted),
-        changed: lifted(view.changed),
+        inserted: lifted(view.inserted, |one| (one.at, one.row)),
+        changed: lifted(view.changed, |one| (one.at, one.row)),
+    }),
+});
+
+uniffi::custom_type!(AgentsMoved, AgentsMovedView, {
+    lower: |moved| AgentsMovedView {
+        removed: moved.removed.iter().map(|at| *at as u32).collect(),
+        inserted: placed(moved.inserted, |at, row| PlacedAgent { at, row }),
+        changed: placed(moved.changed, |at, row| PlacedAgent { at, row }),
+    },
+    try_lift: |view| Ok(RowsMoved {
+        removed: view.removed.iter().map(|at| *at as usize).collect(),
+        inserted: lifted(view.inserted, |one| (one.at, one.row)),
+        changed: lifted(view.changed, |one| (one.at, one.row)),
     }),
 });

@@ -4,39 +4,34 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
 use app_test::{Disk, START, Story, TestApp, Who};
+use daemon_core::CallId;
 use daemon_core::payload::{ClientRequest, Status};
 use daemon_core::trust::{Reachability, TrustChange};
-use daemon_core::{CallId, HostId};
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
-use node::handle::Roots;
+use settings::experiments::{self, Experiment};
 
 use crate::carry::{Call, Came, Failed, Key, Stage};
 use crate::ground::Files;
 use crate::hold::{At, Held, Hold, Way};
 use crate::pairing::Ssh;
+use crate::shell::{Shell, Shells};
 
 /// A device.
 pub(crate) struct Device {
-    pub(crate) name: String,
-    pub(crate) id: HostId,
-    pub(crate) roots: Roots,
+    pub(crate) shell: Rc<Shell>,
     /// How many apps have been opened on it, to tell them apart.
     apps: usize,
 }
 
 impl Device {
-    /// Where a person's own files are on it.
-    pub(crate) fn home(&self) -> PathBuf {
-        self.roots.home.clone().expect("a device here has a home")
-    }
-
     /// The one profile it has.
     pub(crate) fn profile(&self) -> Vec<u8> {
-        let mut profile = self.id.0.to_vec();
+        let mut profile = self.shell.id.0.to_vec();
         profile.reverse();
         profile
     }
@@ -118,6 +113,7 @@ pub(crate) struct Inside {
     pub(crate) rng: Rng,
     pub(crate) net: Net<Alive<Files>>,
     pub(crate) devices: Vec<Device>,
+    shells: Shells,
     /// None once closed.
     apps: Vec<Option<Opened>>,
     pub(crate) calls: BTreeMap<Key, Call>,
@@ -142,7 +138,9 @@ impl Inside {
         let files = tempfile::tempdir().expect("a folder for the world");
         // One spelling of every path, as a host gives its own.
         let root = files.path().canonicalize().expect("the folder is there");
-        let mut net = Net::of(Alive::new(root.clone(), Files::new(root.clone())), true);
+        let shells = Shells::default();
+        let files_of = Files::new(shells.clone());
+        let mut net = Net::of(Alive::new(root.clone(), files_of), true);
         // The apps' clock and the daemons' are one.
         net.advance(START as u64 - START_MS);
         Self {
@@ -150,6 +148,7 @@ impl Inside {
             rng: Rng::new(seed),
             net,
             devices: Vec::new(),
+            shells,
             apps: Vec::new(),
             calls: BTreeMap::new(),
             near: Vec::new(),
@@ -175,6 +174,7 @@ impl Inside {
     /// Puts what the daemons just did in the story, and stops at a step
     /// none of them should have taken.
     pub(crate) fn heard_net(&mut self) {
+        self.say_entries();
         let now = self.now();
         for line in self.net.take_trace() {
             self.story.say(now, Who::Host, move || line.clone());
@@ -186,36 +186,51 @@ impl Inside {
 
     // --- devices ----------------------------------------------------------
 
-    pub(crate) fn add_machine(&mut self, name: &str) -> usize {
+    pub(crate) fn add_machine(&mut self, name: &str, running: &[&'static Experiment]) -> usize {
         let id = models::net::host_id(name);
         assert!(
-            self.devices.iter().all(|device| device.id != id),
+            self.devices.iter().all(|device| device.shell.id != id),
             "two machines are named {name}"
         );
         let at = self.net.add_host(name, id, Vec::new());
         let own = self.root.join(interpret::to_hex(&id.0));
-        let home = own.join("home");
-        std::fs::create_dir_all(&home).expect("a home for the machine");
-        self.devices.push(Device {
-            name: name.to_owned(),
-            id,
-            roots: Roots {
-                agents: own.join("agents"),
-                home: Some(home),
-            },
-            apps: 0,
-        });
+        let shell = Rc::new(Shell::new(name, id, &own, running));
+        if shell.runs(&experiments::WORKSPACES) {
+            self.net.run_workspaces(at);
+        }
+        self.shells.borrow_mut().insert(id, shell.clone());
+        self.devices.push(Device { shell, apps: 0 });
+        self.start(at);
+        at
+    }
+
+    fn start(&mut self, at: usize) {
         let entropy = self.rng.bytes();
         self.net.start_host(at, entropy);
+        self.devices[at].shell.moved.set(true);
         self.heard_net();
-        at
+    }
+
+    /// Has each device whose settings, folders or providers moved say so in
+    /// its own entry, as its daemon would.
+    fn say_entries(&mut self) {
+        for (at, device) in self.devices.iter().enumerate() {
+            if !self.net.is_up(at) || !device.shell.moved.take() {
+                continue;
+            }
+            let recent = self.net.read_held(at, |store| store.recent_directories());
+            let recent = recent.expect("the store reads");
+            let entry = device.shell.entry(self.net.generation(at), &recent);
+            self.net
+                .feed(at, daemon_core::Input::OwnHost(Box::new(entry)));
+        }
     }
 
     /// Has each trust the other; the two calls that say so.
     pub(crate) fn pair(&mut self, a: usize, b: usize) -> [(usize, CallId); 2] {
         self.connect(a, b);
         let calls = [(a, b), (b, a)].map(|(here, there)| {
-            let id = self.devices[there].id;
+            let id = self.devices[there].shell.id;
             let shown = self.devices[there].shown();
             let trust = TrustChange::Pair {
                 host: uuid::Uuid::from_bytes(id.0),
@@ -243,7 +258,7 @@ impl Inside {
         (0..self.net.links())
             .find(|l| [(a, b), (b, a)].contains(&self.net.link_ends(*l)))
             .unwrap_or_else(|| {
-                let name = |at: usize| &self.devices[at].name;
+                let name = |at: usize| &self.devices[at].shell.name;
                 panic!("{} and {} are not paired", name(a), name(b))
             })
     }
@@ -255,7 +270,10 @@ impl Inside {
     }
 
     pub(crate) fn cut(&mut self, a: usize, b: usize) -> Vec<Stage> {
-        let (here, there) = (self.devices[a].name.clone(), self.devices[b].name.clone());
+        let (here, there) = (
+            self.devices[a].shell.name.clone(),
+            self.devices[b].shell.name.clone(),
+        );
         self.say(move || format!("{here} and {there} are cut off"));
         let link = self.link(a, b);
         self.net.sever(link);
@@ -264,7 +282,10 @@ impl Inside {
     }
 
     pub(crate) fn mend(&mut self, a: usize, b: usize) {
-        let (here, there) = (self.devices[a].name.clone(), self.devices[b].name.clone());
+        let (here, there) = (
+            self.devices[a].shell.name.clone(),
+            self.devices[b].shell.name.clone(),
+        );
         self.say(move || format!("{here} and {there} can connect again"));
         let link = self.link(a, b);
         self.net.restore(link);
@@ -272,12 +293,11 @@ impl Inside {
     }
 
     pub(crate) fn restart(&mut self, at: usize) -> Vec<Stage> {
-        let name = self.devices[at].name.clone();
+        let name = self.devices[at].shell.name.clone();
         self.say(move || format!("{name}'s daemon dies and starts again"));
         self.net.stop_host(at);
         let lost = self.lose_calls(|call| call.from == at || call.to == at);
-        let entropy = self.rng.bytes();
-        self.net.start_host(at, entropy);
+        self.start(at);
         self.look_around(at);
         self.heard_net();
         lost
@@ -299,8 +319,8 @@ impl Inside {
         let device = &mut self.devices[on];
         device.apps += 1;
         let name = match device.apps {
-            1 => device.name.clone(),
-            nth => format!("{} app {nth}", device.name),
+            1 => device.shell.name.clone(),
+            nth => format!("{} app {nth}", device.shell.name),
         };
         let app = TestApp::carried(seed, config, self.now(), self.story.clone(), &name, disk);
         self.apps.push(Some(Opened {
@@ -340,7 +360,7 @@ impl Inside {
                 .extract_if(.., |key, _| key.app == at)
                 .map(|(_, call)| call),
         );
-        let name = self.devices[opened.on].name.clone();
+        let name = self.devices[opened.on].shell.name.clone();
         self.say(move || format!("an app on {name} is closed"));
         (opened.on, gone)
     }
@@ -449,7 +469,7 @@ impl Inside {
         let key = key.unwrap_or_else(|| panic!("no {kind:?} was made to lose"));
         self.say(move || format!("the held {kind:?} is lost"));
         let call = self.calls.get_mut(&key).expect("it is there");
-        let name = &self.devices[call.to].name;
+        let name = &self.devices[call.to].shell.name;
         vec![call.fail(match call.from == call.to {
             true => Failed::Broke,
             false => Failed::Uncertain(name.clone()),
@@ -564,17 +584,22 @@ impl Inside {
     fn names(&self) -> Vec<(String, String)> {
         let mut names = Vec::new();
         for (at, device) in self.devices.iter().enumerate() {
-            names.push((format!("{:?}", device.id.0), device.name.clone()));
-            names.push((device.home().display().to_string(), "~".to_owned()));
-            let profile = format!("{}'s profile", device.name);
+            names.push((
+                format!("{:?}", device.shell.id.0),
+                device.shell.name.clone(),
+            ));
+            names.push((device.shell.home().display().to_string(), "~".to_owned()));
+            let profile = format!("{}'s profile", device.shell.name);
             names.push((format!("{:?}", device.profile()), profile));
             let rows = self
                 .net
                 .read_held(at, |store| store.agents().unwrap_or_default());
-            let named = rows
-                .into_iter()
-                .map(|row| (format!("{:?}", row.agent.agent), row.name));
-            names.extend(named);
+            for row in rows {
+                // The net writes the start of an agent's id.
+                let short = interpret::to_hex(&row.agent.agent[..4]);
+                names.push((short, row.name.clone()));
+                names.push((format!("{:?}", row.agent.agent), row.name));
+            }
         }
         names
     }

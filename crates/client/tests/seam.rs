@@ -367,6 +367,11 @@ async fn a_socket_client_says_transport_while_its_daemon_is_down_and_redials_aft
         Err(other) => panic!("a down daemon is a transport failure, not {other:?}"),
         Ok(_) => panic!("nothing answers while the daemon is down"),
     }
+    match client.inventory().subscribe().await {
+        Err(client::RpcError::NoConnection(_)) => {}
+        Err(other) => panic!("a call with nothing to dial never left, not {other:?}"),
+        Ok(_) => panic!("nothing answers while the daemon is down"),
+    }
     net.restart_daemon("desk").await.unwrap();
     patience::until("the same client to redial the restarted daemon", || async {
         client

@@ -13,15 +13,27 @@ use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
 use futures_util::{StreamExt as _, stream};
 use node::handle::Host as _;
-use node::{ServeError, blobs, pairing, relay};
+use node::{
+    CatalogueError, ServeError, blobs, changes, create, drafts, files, own_agents, pairing, relay,
+    usage,
+};
+use settings::experiments;
 
 use crate::carry::{Answering, Written};
 use crate::here::Here;
+use crate::machine::person;
 use crate::pairing as pairs;
 
 /// Starts answering `request` on `here`, which reads what the app says after
 /// it from `written`.
 pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answering {
+    let who = person();
+    /// The answer of the function the node's own service calls.
+    macro_rules! carried {
+        ($call:ident, $answer:expr) => {
+            one(async move { Ok(Response::$call(Box::new($answer.await?))) })
+        };
+    }
     match request {
         Request::Inventory(_) => {
             let fleet = here.follow(ClientRequest::SubscribeInventory);
@@ -79,30 +91,10 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
             let blob = wire::GetBlobResponse { bytes };
             Ok(Response::GetBlob(Box::new(blob)))
         }),
-        Request::GetDraft(request) => one(async move {
-            let agent_id = request.agent_id;
-            let draft = match read(&here, ClientRequest::GetDraft { agent_id }).await? {
-                payload::Response::Draft(draft) => draft,
-                other => unreachable!("a draft was answered with {other:?}"),
-            };
-            let draft = wire::GetDraftResponse { draft: Some(draft) };
-            Ok(Response::GetDraft(Box::new(draft)))
-        }),
-        Request::UpdateDraft(request) => one(async move {
-            let draft = request.draft.unwrap_or_default();
-            let keep = ClientRequest::UpdateDraft {
-                agent_id: request.agent_id,
-                draft: draft.clone(),
-            };
-            here.ask(keep).await.map_err(read_failed)?;
-            let kept = wire::UpdateDraftResponse { draft: Some(draft) };
-            Ok(Response::UpdateDraft(Box::new(kept)))
-        }),
-        Request::SendInput(request) => one(async move {
-            let verdict = relay::send_input(&here, &request).await;
-            let verdict = verdict.map_err(|error| error.to_wire())?;
-            Ok(Response::SendInput(Box::new(verdict)))
-        }),
+        Request::GetDraft(request) => carried!(GetDraft, drafts::get(&here, &who, *request)),
+        Request::UpdateDraft(request) => {
+            carried!(UpdateDraft, drafts::update(&here, &who, *request))
+        }
         Request::PairingAsks(_) => pairs::asks(here),
         Request::AskToPair(request) => pairs::ask_to_pair(here, *request),
         Request::Invite(request) => pairs::invite(here, *request),
@@ -138,20 +130,72 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
             Ok(Response::ListSshMachines(Box::new(machines)))
         }),
 
-        request @ (Request::CreateAgent(_)
-        | Request::RenameAgent(_)
-        | Request::SetFiling(_)
-        | Request::MarkSeen(_)
-        | Request::ResumeAgent(_)
-        | Request::DeleteAgent(_)
-        | Request::PutBlob(_)
-        | Request::GetCatalogue(_)
-        | Request::GetActivity(_)
-        | Request::PinFolder(_)
-        | Request::RemoveFolder(_)
-        | Request::RefreshLimits(_)
+        Request::CreateAgent(request) => one(async move {
+            let agent = Some(create::create(&here, &who, *request).await?);
+            let made = wire::CreateAgentResponse { agent };
+            Ok(Response::CreateAgent(Box::new(made)))
+        }),
+        Request::SendInput(request) => {
+            carried!(SendInput, relay::send_input(&here, &who, &request))
+        }
+        Request::RenameAgent(request) => {
+            carried!(RenameAgent, own_agents::rename(&here, &who, *request))
+        }
+        Request::SetFiling(request) => {
+            carried!(SetFiling, own_agents::set_filing(&here, &who, *request))
+        }
+        Request::MarkSeen(request) => {
+            carried!(MarkSeen, own_agents::mark_seen(&here, &who, *request))
+        }
+        Request::ResumeAgent(request) => {
+            carried!(ResumeAgent, own_agents::resume(&here, &who, *request))
+        }
+        Request::DeleteAgent(request) => {
+            carried!(DeleteAgent, own_agents::delete(&here, &who, *request))
+        }
+        Request::PutBlob(request) => carried!(PutBlob, blobs::put(&here, &who, *request)),
+        Request::PreviewDelete(request) => {
+            if !here.shell.runs(&experiments::WORKSPACES) {
+                return one(async { Err(no_such_service()) });
+            }
+            carried!(
+                PreviewDelete,
+                changes::preview_delete(&here, &who, *request)
+            )
+        }
+
+        Request::GetCatalogue(request) => one(async move {
+            let provider = &request.provider;
+            let offered = here.shell.offers.catalogue(provider);
+            let offered = offered.ok_or_else(|| match provider.as_str() {
+                "" => CatalogueError::NoProvider.to_wire(),
+                other => CatalogueError::NoAgent(other.to_owned()).to_wire(),
+            })?;
+            Ok(Response::GetCatalogue(Box::new(offered)))
+        }),
+        Request::GetActivity(request) => carried!(GetActivity, usage::activity(&here, *request)),
+        Request::PinFolder(request) => one(async move {
+            let pinned = here.shell.settings.pin(&request.path, request.pinned);
+            if pinned.map_err(|error| error.to_wire())?.is_some() {
+                here.shell.changed();
+                here.nudge();
+            }
+            let pinned = wire::PinFolderResponse {};
+            Ok(Response::PinFolder(Box::new(pinned)))
+        }),
+        Request::RemoveFolder(request) => one(async move {
+            let path = request.path;
+            // The node leaves how it went unsaid too.
+            let _ = here.ask(ClientRequest::RemoveFolder { path }).await;
+            let removed = wire::RemoveFolderResponse {};
+            Ok(Response::RemoveFolder(Box::new(removed)))
+        }),
+        Request::ListFolder(request) => {
+            carried!(ListFolder, files::list_folder(&here, &who, *request))
+        }
+
+        request @ (Request::RefreshLimits(_)
         | Request::RedeemReset(_)
-        | Request::ListFolder(_)
         | Request::ListRepositoryFiles(_)
         | Request::SearchText(_)
         | Request::ReadFile(_)
@@ -159,7 +203,6 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         | Request::EditReview(_)
         | Request::GetReviewFiles(_)
         | Request::GetChanges(_)
-        | Request::PreviewDelete(_)
         | Request::Terminals(_)
         | Request::CreateTerminal(_)
         | Request::RenameTerminal(_)
@@ -202,6 +245,11 @@ fn one(answer: impl Future<Output = Result<Response, wire::Error>> + 'static) ->
 async fn read(here: &Here, request: ClientRequest) -> Result<payload::Response, wire::Error> {
     let answer = here.ask(request).await.map_err(read_failed)?;
     answer.ok_or_else(|| ServeError::Stopped.to_wire())
+}
+
+/// What an app reads of a service the daemon does not serve.
+fn no_such_service() -> wire::Error {
+    wire::Error::new(wire::ErrorCode::Unimplemented, wire::HOST_NEEDS_UPDATE)
 }
 
 fn read_failed(error: CallError) -> wire::Error {

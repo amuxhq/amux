@@ -15,7 +15,7 @@ use crate::crashes::CrashesView;
 use crate::devices::DevicesView;
 use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::FilesView;
-use crate::fleet::FleetView;
+use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
 use crate::kit::{ChatId, Given, Handed, Parts, Shared, move_rows, rows_moved};
 use crate::new_agent::NewAgentView;
 use crate::parts;
@@ -52,13 +52,17 @@ parts! {
     /// The pages on screen. One that is absent is not.
     #[derive(Default)]
     Pages by PagePart {
-        fleet: Fleet(Option<FleetView>),
+        /// The list of agents but its rows, which follow on their own.
+        fleet: Fleet(Option<AgentListView>),
         new_agent: NewAgent(Option<NewAgentView>),
         devices: Devices(Option<DevicesView>),
         setup: Setup(Option<SetupView>),
         usage: Usage(Option<UsageView>),
         accounts: Accounts(Option<AccountsView>),
         settings: Settings(Option<SettingsView>),
+        /// What there is to say about the agents wherever the person is, once
+        /// there is a profile.
+        agents: Agents(Option<AgentsView>),
         /// On screen whenever a crash waits for the person to say what
         /// becomes of it.
         crashes: Crashes(Option<CrashesView>),
@@ -70,6 +74,7 @@ parts! {
     ChatParts by ChatPart {
         feed: Feed(FeedView),
         ruler: Ruler(RulerView),
+        agent: Agent(AgentView),
         /// Why it can no longer be served, if it cannot.
         gone: Gone(Option<Gone>),
         composer: Composer(ComposerView),
@@ -102,6 +107,8 @@ impl std::ops::Deref for ChatPane {
 pub struct Screen<F> {
     pub frame: F,
     pub pages: Pages,
+    /// The rows of the list of agents.
+    pub agents: AgentRows,
     pub chats: BTreeMap<ChatId, ChatPane>,
 }
 
@@ -114,11 +121,27 @@ pub enum ScreenMoved<P> {
     Shared(SharedMoved),
 }
 
+impl<P> ScreenMoved<P> {
+    /// What moved of the app's own frame, and of what every app shows. They
+    /// never speak of each other, so each may be applied on its own.
+    pub fn split(moved: Vec<Self>) -> (Vec<P>, Vec<SharedMoved>) {
+        let (mut frame, mut shared) = (Vec::new(), Vec::new());
+        for one in moved {
+            match one {
+                ScreenMoved::Frame(part) => frame.push(part),
+                ScreenMoved::Shared(moved) => shared.push(moved),
+            }
+        }
+        (frame, shared)
+    }
+}
+
 /// What moved of what every app shows.
 #[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SharedMoved {
     Page(PagePart),
+    Agents(AgentsMoved),
     /// A chat come on screen, with no rows yet.
     Opened(ChatId, ChatParts),
     Closed(ChatId),
@@ -136,6 +159,14 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let mut shared = Vec::new();
         let pages = self.pages.moved(was.map(|was| &was.pages));
         shared.extend(pages.into_iter().map(SharedMoved::Page));
+        let nobody = AgentRows::default();
+        let were = was.map_or(&nobody, |was| &was.agents);
+        if !were.is(&self.agents) {
+            let moved = rows_moved(were, &self.agents);
+            if !moved.is_empty() {
+                shared.push(SharedMoved::Agents(moved));
+            }
+        }
         let closed = was.into_iter().flat_map(|was| was.chats.keys());
         let closed = closed.filter(|chat| !self.chats.contains_key(chat));
         shared.extend(closed.cloned().map(SharedMoved::Closed));
@@ -167,6 +198,11 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             match change {
                 ScreenMoved::Frame(part) => copy.frame.set(part),
                 ScreenMoved::Shared(SharedMoved::Page(part)) => copy.pages.set(part),
+                ScreenMoved::Shared(SharedMoved::Agents(moved)) => {
+                    let mut rows = (*copy.agents).clone();
+                    move_rows(&mut rows, moved);
+                    copy.agents = Shared::new(rows);
+                }
                 ScreenMoved::Shared(SharedMoved::Opened(id, parts)) => {
                     let rows = FeedRows::default();
                     copy.chats.insert(id, ChatPane { rows, parts });
@@ -194,6 +230,21 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let given = chat.composer.field.clone()?;
             Some((FieldId::Message(id.clone()), given))
         });
-        messages.collect()
+        let search = self.pages.fleet.as_ref();
+        let search = search.map(|list| {
+            let id = FieldId::AgentSearch(list.profile.clone());
+            (id, list.search.clone())
+        });
+        let name = self.pages.agents.as_ref().and_then(|agents| {
+            let Some(AgentQuestion::Rename { card, name, .. }) = &agents.question else {
+                return None;
+            };
+            let chat = ChatId {
+                profile: agents.profile.0.clone(),
+                agent: card.agent.clone(),
+            };
+            Some((FieldId::AgentName(chat), name.clone()))
+        });
+        messages.chain(search).chain(name).collect()
     }
 }

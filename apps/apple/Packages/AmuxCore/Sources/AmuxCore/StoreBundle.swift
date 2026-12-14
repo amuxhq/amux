@@ -689,7 +689,8 @@ public final class StoreBundle {
         return agent
     }
 
-    /// Waits for the host's answer to the start of `agent`. One it refused
+    /// Waits for the host's answer to the start of `agent`. One whose answer
+    /// was lost keeps its chat, which says so. One the host refused
     /// has no chat, and the New Agent store holds what was asked for.
     private func hear(startOf agent: AgentKey, asked: NewAgent, from profile: Profile) async {
         let refused: RefusedStart

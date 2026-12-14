@@ -8,7 +8,6 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use app_core::kit::{Address, CallId, Failure, NotSent, Request, Response};
-use client::RpcError;
 use futures_util::Stream;
 use node::reach::Unreached;
 
@@ -98,7 +97,7 @@ impl Call {
                 );
                 let at = devices
                     .iter()
-                    .position(|device| device.id.0[..] == host[..]);
+                    .position(|device| device.shell.id.0[..] == host[..]);
                 at.expect("a call goes to a host there is")
             }
         };
@@ -131,27 +130,7 @@ impl Call {
     /// A host's error as the app that called reads it: through the status
     /// it travels as, and the client library's reading of that.
     fn reads(&self, error: wire::Error) -> Failure {
-        let error = RpcError::from(node::status(error));
-        let refused = |error| match error {
-            RpcError::Refused(error) => Failure::Refused(error),
-            RpcError::Transport(words) => Failure::Unsure(words),
-        };
-        // How a pairing ended is the answer, whatever code it shares.
-        if error.pairing().is_some() {
-            return refused(error);
-        }
-        let carried = matches!(self.address, Address::Host(..));
-        match error.not_sent() {
-            // Only a host a call was carried to can have stopped trusting
-            // this one; the device's own daemon says the same of an account.
-            Some(client::NotSent::Revoked) if carried => {
-                Failure::NotSent(NotSent::Revoked(error.to_string()))
-            }
-            Some(client::NotSent::Lapsed) => Failure::NotSent(NotSent::Lapsed(error.to_string())),
-            Some(client::NotSent::Unreachable) => Failure::NotSent(NotSent::Unreachable),
-            _ if error.uncertain() => Failure::Unsure(error.to_string()),
-            _ => refused(error),
-        }
+        app_driver::failure_of(node::status(error).into(), &self.address)
     }
 
     /// Takes the next of what its host answers.
@@ -187,7 +166,7 @@ impl Inside {
                 let here = call.from == call.to;
                 call.fail(match here {
                     true => Failed::Broke,
-                    false => Failed::Uncertain(devices[call.to].name.clone()),
+                    false => Failed::Uncertain(devices[call.to].shell.name.clone()),
                 })
             })
             .collect()
@@ -211,7 +190,7 @@ impl Place {
             let refused = match () {
                 () if !inside.net.is_up(from) => Some(Failed::NoDaemon),
                 () if from != to && !inside.connected(from, to) => {
-                    Some(Failed::Unreachable(inside.devices[to].name.clone()))
+                    Some(Failed::Unreachable(inside.devices[to].shell.name.clone()))
                 }
                 () => None,
             };
@@ -222,16 +201,13 @@ impl Place {
                     None
                 }
                 None => match std::mem::replace(&mut call.stage, Stage::Over) {
-                    Stage::Leaving(request) => {
-                        let roots = inside.devices[to].roots.clone();
-                        Some((Here::new(self, to, roots), request, call.written.clone()))
-                    }
+                    Stage::Leaving(request) => Some((to, request, call.written.clone())),
                     _ => unreachable!("a call arrives once"),
                 },
             }
         });
-        if let Some((here, request, written)) = arriving {
-            let answering = answer(here, request, written);
+        if let Some((to, request, written)) = arriving {
+            let answering = answer(Here::new(self, to), request, written);
             self.with(|inside| {
                 let call = inside.calls.get_mut(&key).expect("the call is there");
                 call.stage = Stage::Answering(answering);

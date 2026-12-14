@@ -419,16 +419,18 @@ _uniffi_swift_library_transition = transition(
 
 def _uniffi_swift_bindings_impl(ctx: AnalysisContext) -> list[Provider]:
     values = ctx.actions.declare_output("values", dir = True)
+    core = ctx.actions.declare_output("core", dir = True)
     bridge = ctx.actions.declare_output("bridge", dir = True)
     headers = ctx.actions.declare_output("headers", dir = True)
     script = """set -eu
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/uniffi-swift.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 "$1" swift --library "$2" --config "$3" --out "$tmp"
-mkdir -p "$4" "$5" "$6"
+mkdir -p "$4" "$5" "$6" "$7"
 cp "$tmp/AmuxWire.swift" "$tmp/AmuxUiState.swift" "$tmp/AmuxUiView.swift" "$tmp/AmuxAppValues.swift" "$4/"
-cp "$tmp/AmuxBridge.swift" "$5/"
-cp "$tmp/"*.h "$tmp/module.modulemap" "$6/"
+cp "$tmp/AmuxAppCore.swift" "$tmp/AmuxAppDesk.swift" "$5/"
+cp "$tmp/AmuxBridge.swift" "$6/"
+cp "$tmp/"*.h "$tmp/module.modulemap" "$7/"
 """
     ctx.actions.run(
         cmd_args(
@@ -440,6 +442,7 @@ cp "$tmp/"*.h "$tmp/module.modulemap" "$6/"
             ctx.attrs.library[DefaultInfo].default_outputs[0],
             ctx.attrs.config,
             values.as_output(),
+            core.as_output(),
             bridge.as_output(),
             headers.as_output(),
         ),
@@ -447,9 +450,10 @@ cp "$tmp/"*.h "$tmp/module.modulemap" "$6/"
     )
     return [
         DefaultInfo(
-            default_outputs = [values, bridge, headers],
+            default_outputs = [values, core, bridge, headers],
             sub_targets = {
                 "values": [DefaultInfo(default_output = values)],
+                "core": [DefaultInfo(default_output = core)],
                 "bridge": [DefaultInfo(default_output = bridge)],
                 "headers": [DefaultInfo(default_output = headers)],
             },

@@ -221,6 +221,10 @@ private struct Footer: View {
                     if let signIn = chat.frame?.signIn {
                         SignInNotice(signIn: signIn, host: host)
                     }
+                    if chat.frame?.startUnknown == true {
+                        ComposerNotice(
+                            title: ChatWords.startUnknown, detail: ChatWords.startUnknownDetail(host: host))
+                    }
                     if let frame = chat.frame, !frame.queue.isEmpty {
                         QueueList(chat: chat, queue: frame.queue)
                     }

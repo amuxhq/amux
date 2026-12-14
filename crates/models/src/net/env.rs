@@ -239,6 +239,8 @@ struct HostPlan {
     trusted: Vec<HostId>,
     /// What its daemon is configured with at every start.
     settings: Settings,
+    /// Whether its daemon runs the workspaces experiment.
+    workspaces: bool,
 }
 
 /// One host: its core while it runs and its store, its agents' journals,
@@ -454,6 +456,10 @@ struct World {
     /// How many steps of its recorded journal each agent playing one has
     /// written, in any of its processes.
     played: BTreeMap<AgentId, usize>,
+    /// How much of its script each agent told its as it goes
+    /// ([`Net::go_on`]) had played when its last process ended: its next
+    /// one goes on from there, where a scripted agent's begins again.
+    told: BTreeMap<AgentId, usize>,
     failure: Option<Failure>,
 }
 
@@ -784,6 +790,7 @@ impl<C: Cores> Net<C> {
                 specs: BTreeMap::new(),
                 resumes: BTreeMap::new(),
                 played: BTreeMap::new(),
+                told: BTreeMap::new(),
                 lanes: BTreeMap::new(),
                 dialling: BTreeMap::new(),
                 unpaired: BTreeSet::new(),
@@ -808,6 +815,7 @@ impl<C: Cores> Net<C> {
             id,
             trusted,
             settings: Settings::default(),
+            workspaces: false,
         });
         let held = self.cores.added(id);
         self.w.hosts.push(HostState {
@@ -830,6 +838,12 @@ impl<C: Cores> Net<C> {
     /// on, where a story needs other than the product's.
     pub fn configure(&mut self, h: usize, settings: Settings) {
         Arc::make_mut(&mut self.plan).hosts[h].settings = settings;
+    }
+
+    /// Has the host's daemon run the workspaces experiment from its next
+    /// start on. Its work is done by the net's ground.
+    pub fn run_workspaces(&mut self, h: usize) {
+        Arc::make_mut(&mut self.plan).hosts[h].workspaces = true;
     }
 
     /// Adds a link between two hosts, down until both ends run.
@@ -857,6 +871,7 @@ impl<C: Cores> Net<C> {
         let plan = Arc::make_mut(&mut self.plan);
         let script = plan.scripts.entry(agent).or_default();
         script.extend(flatten(steps));
+        self.w.told.entry(agent).or_default();
         if let Some(&p) = self.w.running.get(&agent) {
             self.w.processes[p].provider.go_on(script);
         }
@@ -1655,6 +1670,7 @@ impl<C: Cores> Transition<'_, C> {
             generation,
             replicas: home.join("replicas"),
             budget: StepBudget::UNLIMITED,
+            workspaces: plan.workspaces,
             ..StartOptions::default()
         };
         let entry = wire::HostEntry {
@@ -2270,6 +2286,16 @@ impl<C: Cores> Transition<'_, C> {
                 Output::HangUp { call } => self.hang_up(h, call),
                 Output::Answer { call, response } => self.answered(h, call, response),
                 Output::EndCall { call, status } => self.ended(h, call, status),
+                Output::Shell(ShellWork::Trust {
+                    changed: Some((other, changed)),
+                    ..
+                }) => self.trust_changed(h, other, &changed),
+                Output::Shell(work) => {
+                    let host = self.plan.hosts[h].id;
+                    if let Some(ground) = self.cores.ground() {
+                        ground.shell(host, work);
+                    }
+                }
                 Output::DialAgent { agent } => match self.process_of(agent) {
                     Some(p) => self.push(Lane::Dial(p), Delivery::Dial(p)),
                     None => {
@@ -2328,10 +2354,6 @@ impl<C: Cores> Transition<'_, C> {
                 }
                 Output::Pair { session, message } => self.say_to_peer(h, session, message),
                 Output::PairEnded { session, failure } => self.pairing_ended(h, session, failure),
-                Output::Shell(ShellWork::Trust {
-                    changed: Some((other, changed)),
-                    ..
-                }) => self.trust_changed(h, other, &changed),
                 // Channels are the links' own here: a call is carried
                 // whenever its link is up. Relays and the shell's other
                 // bookkeeping have no part in a net of cores.
@@ -2343,7 +2365,6 @@ impl<C: Cores> Transition<'_, C> {
                 | Output::Ingested { .. }
                 | Output::Drained { .. }
                 | Output::Retained(_)
-                | Output::Shell(_)
                 | Output::RefuseResumed { .. }
                 | Output::PeerAddresses { .. }
                 | Output::ObservedAddress { .. }
@@ -2487,12 +2508,13 @@ impl<C: Cores> Transition<'_, C> {
             .rev()
             .find(|process| process.agent == agent_id)
             .map_or(0, |process| process.provider.named());
+        let told = self.w.told.get(&agent_id).copied().unwrap_or(0);
         let p = self.w.processes.len();
         self.w.processes.push(Process {
             host: h,
             agent: agent_id,
             core: None,
-            provider: Provider::start(named),
+            provider: Provider::start(named, told),
             running: true,
             conn: None,
             conns: 0,
@@ -2670,6 +2692,9 @@ impl<C: Cores> Transition<'_, C> {
         process.running = false;
         process.timers.clear();
         let (h, agent_id) = (process.host, process.agent);
+        if let Some(told) = self.w.told.get_mut(&agent_id) {
+            *told = process.provider.played();
+        }
         if let Some(checkpoint) = self.cores.end_agent(p, process) {
             self.w.resumes.insert(agent_id, checkpoint);
         }

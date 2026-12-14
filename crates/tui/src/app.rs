@@ -27,7 +27,7 @@ pub use desk::DeskConfig;
 
 use crate::chat::files::FilesAsk;
 use crate::chat::layout::CAP;
-use crate::chat::{ChatEffect, ChatView};
+use crate::chat::{ChatEffect, ChatView, START_UNKNOWN};
 use crate::clipboard::read_clipboard;
 use crate::home::{FleetEffect, Home, Place};
 use crate::setup::OfferedFolder;
@@ -324,10 +324,12 @@ pub enum AppEvent {
         name: String,
         why: String,
     },
-    /// An agent created with its first prompt; home says so when its chat
-    /// did not open at the press.
+    /// An agent created with its first prompt, or one that may have been,
+    /// the answer being lost; home says so when its chat did not open at
+    /// the press.
     Started {
-        agent: Box<Agent>,
+        agent: AgentKey,
+        made: Option<Box<Agent>>,
         open: bool,
     },
     /// The host did not make the agent home's draft started: its chat
@@ -1102,11 +1104,14 @@ impl App {
                 }
                 self.host_offers.insert(hash, catalogue);
             }
-            AppEvent::Started { agent, open } => {
+            AppEvent::Started { agent, made, open } => {
                 self.home.started();
                 if !open {
-                    self.home.select(ui_state::agent_key(&agent));
-                    self.notice(format!("started {}", agent.name), Tone::Info);
+                    self.home.select(agent);
+                    match made {
+                        Some(made) => self.notice(format!("started {}", made.name), Tone::Info),
+                        None => self.notice(START_UNKNOWN.to_owned(), Tone::Warn),
+                    }
                 }
             }
             AppEvent::StartFailed { agent, why } => {
@@ -1947,7 +1952,8 @@ impl App {
                     }
                     Some(match start.answered().await {
                         Ok(made) => AppEvent::Started {
-                            agent: Box::new(made),
+                            agent,
+                            made: made.map(Box::new),
                             open,
                         },
                         Err(why) => AppEvent::StartFailed { agent, why },
@@ -2690,6 +2696,7 @@ impl App {
                     )
                 };
                 chat.view.reach = reach;
+                chat.view.start_unknown = chat.session.start_unknown();
                 let panel_due = self.leader_pending
                     && self
                         .leader_since

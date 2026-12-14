@@ -31,9 +31,17 @@ impl Device {
     /// What it shows a device it is to pair with.
     pub(crate) fn shown(&self) -> wire::PairingIdentity {
         wire::PairingIdentity {
-            host_id: self.id.0.to_vec(),
-            pubkey: self.id.0.iter().copied().cycle().take(PUBKEY_LEN).collect(),
-            name: self.name.clone(),
+            host_id: self.shell.id.0.to_vec(),
+            pubkey: self
+                .shell
+                .id
+                .0
+                .iter()
+                .copied()
+                .cycle()
+                .take(PUBKEY_LEN)
+                .collect(),
+            name: self.shell.name.clone(),
             platform: wire::Platform::Macos as i32,
         }
     }
@@ -74,7 +82,7 @@ impl Inside {
         });
         let found = near.map(|other| {
             let shown = self.devices[other].shown();
-            let host = self.devices[other].id;
+            let host = self.devices[other].shell.id;
             Candidate {
                 host,
                 platform: shown.platform(),
@@ -141,7 +149,7 @@ impl Pairs for Here {
 
     async fn dial(&self, addr: SocketAddr, within_ms: u64) -> Result<usize, PairFailure> {
         self.reach(within_ms, |inside, at| {
-            let there = |device: &Device| address_of(device.id) == addr;
+            let there = |device: &Device| address_of(device.shell.id) == addr;
             let far = inside.devices.iter().position(there)?;
             inside.net.reaches(at, far).then_some(far)
         })
@@ -155,7 +163,12 @@ impl Pairs for Here {
         within_ms: u64,
     ) -> Result<usize, PairFailure> {
         self.reach(within_ms, |inside, at| {
-            let find = |id| inside.devices.iter().position(|device| device.id == id);
+            let find = |id| {
+                inside
+                    .devices
+                    .iter()
+                    .position(|device| device.shell.id == id)
+            };
             let (through, far) = (find(forwarder)?, find(host)?);
             let carried = inside.net.reaches(at, through) && inside.net.reaches(through, far);
             carried.then_some(far)
@@ -181,7 +194,7 @@ impl Pairs for Here {
     async fn over_ssh(&self, known: Known) -> Vec<wire::SshMachine> {
         self.look(|inside| {
             let reached = inside.ssh.iter().filter(|ssh| ssh.from == self.at);
-            let names = reached.map(|ssh| inside.devices[ssh.to].name.clone());
+            let names = reached.map(|ssh| inside.devices[ssh.to].shell.name.clone());
             let new = names.filter(|name| !known.has(name));
             new.map(|name| wire::SshMachine {
                 target: name.clone(),
@@ -205,7 +218,7 @@ impl Pairs for Here {
 
 impl Here {
     fn address(&self) -> SocketAddr {
-        self.look(|inside| address_of(inside.devices[self.at].id))
+        self.look(|inside| address_of(inside.devices[self.at].shell.id))
     }
 
     /// The device `to` finds from here, once there is a way to it.
@@ -303,7 +316,7 @@ async fn add(
     tell(News::Doing(AddStage::Connect as i32)).await;
     let found = here.look(|inside| {
         let named =
-            |ssh: &&Ssh| ssh.from == here.at && inside.devices[ssh.to].name == machine.target;
+            |ssh: &&Ssh| ssh.from == here.at && inside.devices[ssh.to].shell.name == machine.target;
         let ssh = inside.ssh.iter().find(named)?;
         Some((ssh.to, ssh.asks.clone()))
     });
@@ -319,7 +332,7 @@ async fn add(
             return Err(failed(AddStage::Connect, message));
         }
     }
-    let there = here.look(|inside| Here::new(here.place, far, inside.devices[far].roots.clone()));
+    let there = Here::new(here.place, far);
     tell(News::Found(wire::SshFound {
         version: "1.0.0".to_owned(),
         ..wire::SshFound::default()

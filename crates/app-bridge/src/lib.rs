@@ -22,9 +22,11 @@
 uniffi::setup_scaffolding!("amux_bridge");
 
 mod account;
+mod core;
 #[cfg(unix)]
 mod unix;
 
+pub use core::{DeskApp, FileRead, attach_desk, desk_start};
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -732,15 +734,19 @@ pub fn runtime_attach(config: AttachConfig) -> Result<Arc<AmuxRuntime>, BridgeEr
     attach_impl(config).map(Arc::new).map_err(BridgeError::from)
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn attach_impl(config: AttachConfig) -> Result<AmuxRuntime, String> {
+    attach(&front_door(config)?)
+}
+
+/// Where amux on this machine answers.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn front_door(config: AttachConfig) -> Result<std::path::PathBuf, String> {
     let path = config.config.as_deref().map(std::path::Path::new);
-    let door = installer::front_door(path).map_err(|error| error.to_string())?;
-    attach(&door)
+    installer::front_door(path).map_err(|error| error.to_string())
 }
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
-fn attach_impl(_: AttachConfig) -> Result<AmuxRuntime, String> {
+fn front_door(_: AttachConfig) -> Result<std::path::PathBuf, String> {
     Err("only a desktop app attaches to amux".to_owned())
 }
 
@@ -2549,8 +2555,8 @@ impl AmuxChat {
         self.read(|chat| chat.unfollow_terminals());
     }
 
-    /// A terminal is about to be opened; keys typed from now on are held for
-    /// it.
+    /// A terminal is about to be opened; what is typed or pasted from now on
+    /// is held for it.
     pub fn expect_terminal(&self) {
         self.read(|chat| chat.expect_terminal());
     }
@@ -2611,16 +2617,16 @@ impl AmuxChat {
     }
 
     pub fn terminal_row_key(&self, key: TerminalRowKey) {
-        self.on_terminal(|terminal| terminal.row_key(key));
+        self.read(|chat| chat.terminal_row_key(key));
     }
 
     /// ⌃ on the key row tapped, or double-tapped to lock it.
     pub fn terminal_control(&self, twice: bool) {
-        self.on_terminal(|terminal| terminal.tap_control(twice));
+        self.read(|chat| chat.terminal_control(twice));
     }
 
     pub fn terminal_paste(&self, text: String) {
-        self.on_terminal(|terminal| terminal.paste(text));
+        self.read(|chat| chat.paste_terminal(text));
     }
 
     /// A tap on the screen: in the command being typed it moves the cursor

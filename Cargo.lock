@@ -252,6 +252,9 @@ name = "app-bridge"
 version = "0.2.0"
 dependencies = [
  "analytics",
+ "app-core",
+ "app-desk",
+ "app-driver",
  "app-embedded",
  "app-runtime",
  "app-values",
@@ -405,15 +408,20 @@ dependencies = [
 name = "app-world"
 version = "0.1.0"
 dependencies = [
+ "agent",
+ "agent-core",
  "app-core",
  "app-desk",
+ "app-driver",
  "app-test",
- "client",
  "daemon-core",
  "futures-util",
+ "git-facts",
  "interpret",
  "models",
  "node",
+ "prost",
+ "settings",
  "store",
  "tempfile",
  "ui-state",

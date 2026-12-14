@@ -133,11 +133,38 @@ pub(crate) fn answer<R: Carried>(
     Some(answer.map(|answer| R::answer(answer).expect("the answer is this call's")))
 }
 
+/// Opens a stream, and lets everything that follows happen.
+pub(crate) fn follow<R: Carried>(
+    w: &mut World,
+    app: &mut TestApp<Probe>,
+    to: Address,
+    request: R,
+) -> CallId {
+    let before = app.asked().len();
+    app.press_stale(Do::Follow(to, request.request()));
+    let call = match &app.asked()[before..] {
+        [Output::Open { call, .. }] => *call,
+        other => panic!("one stream was opened: {other:?}"),
+    };
+    w.settle();
+    call
+}
+
+/// What a stream has said so far.
+pub(crate) fn events<R: Carried>(app: &TestApp<Probe>, of: CallId) -> Vec<R::Answer> {
+    let AllHeard(heard) = app.screen();
+    let said = heard.iter().filter_map(|(call, heard)| match heard {
+        Heard::Event(event) if *call == of => Some(event.clone()),
+        _ => None,
+    });
+    said.map(|event| R::answer(event).expect("the event is this stream's"))
+        .collect()
+}
+
 /// What a person sends an agent.
 pub(crate) fn says(agent: &AgentKey, text: &str) -> wire::SendInputRequest {
     wire::SendInputRequest {
         agent_id: agent.agent.clone(),
         input: Some(models::net::prompt(text.as_bytes(), text)),
-        ..Default::default()
     }
 }

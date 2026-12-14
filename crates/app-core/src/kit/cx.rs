@@ -11,7 +11,7 @@ use super::app::{Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
-use super::session::SessionWant;
+use super::session::{Depth, SessionWant};
 use super::told::{Follow, Told};
 use super::{ChatId, ProfileId};
 use crate::pane::Tool;
@@ -509,8 +509,16 @@ impl Cx<'_> {
     /// was asked for, and become the real ones when the daemon lists it.
     pub fn begin_agent(&mut self, chat: &ChatId, agent: wire::Agent) {
         let now = self.now;
-        let Kit { told, flight, .. } = &mut *self.kit;
+        let Kit {
+            told,
+            flight,
+            wants,
+            ..
+        } = &mut *self.kit;
         told.begin(now, flight, chat.clone(), agent);
+        // Wanted from now, though this round began before there was a chat.
+        let wanted = wants.interest.entry(chat.clone()).or_default();
+        wanted.session.depth = wanted.session.depth.max(Depth::Narrow);
     }
 
     /// Its host made it: a listing that leaves it out now says it is gone.

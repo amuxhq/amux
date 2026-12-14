@@ -15,7 +15,7 @@ use crate::files::FilesAct;
 use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
-use crate::new_agent::NewAgentAct;
+use crate::new_agent::{FoldersAct, NewAgentAct};
 use crate::previews::PreviewsAct;
 use crate::reports::ReportsAct;
 use crate::review::ReviewAct;
@@ -68,6 +68,15 @@ pub enum Why {
     NightlyNeedsIt,
     /// amux is not running on this device.
     NotRunning,
+    // Starting an agent.
+    NoDevice,
+    /// The device cannot be reached just now.
+    OutOfReach,
+    NoFolder,
+    /// The device has not said which agents it runs.
+    NoAgent,
+    /// The agent takes no images, and the message has one.
+    NoImages,
     /// The agent is of a kind this version cannot show.
     NeedsUpdate,
     /// It was started again since it was asked about.
@@ -118,6 +127,11 @@ pub enum FieldId {
     ReportNote,
     /// What is wrong with what one mark of it is round.
     ReportMark(u32),
+    /// In one profile, by its id: the first message to an agent being set
+    /// up, its name, and what a folder for it is looked for by.
+    NewAgent(ByteKey),
+    NewAgentName(ByteKey),
+    NewAgentFolder(ByteKey),
     /// What a profile's list of agents is searched for.
     AgentSearch(ByteKey),
     /// The new name of an agent, in the question that asks for it.
@@ -140,6 +154,17 @@ impl FieldId {
                 words,
                 rev,
             }),
+            FieldId::NewAgent(profile) => {
+                let typed = MessageAct::Typed { words, rev };
+                Act::NewAgent(profile.clone(), NewAgentAct::Write(typed))
+            }
+            FieldId::NewAgentName(profile) => {
+                Act::NewAgent(profile.clone(), NewAgentAct::Name { words, rev })
+            }
+            FieldId::NewAgentFolder(profile) => {
+                let typed = FoldersAct::Typed { words, rev };
+                Act::NewAgent(profile.clone(), NewAgentAct::Folders(typed))
+            }
             FieldId::AgentSearch(profile) => {
                 Act::Fleet(profile.clone(), FleetAct::Search { words, rev })
             }

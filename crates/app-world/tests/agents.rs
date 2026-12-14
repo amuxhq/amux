@@ -63,7 +63,7 @@ impl Two {
     }
 }
 
-fn refused(answer: Result<impl std::fmt::Debug, Failure>) -> wire::Error {
+pub(crate) fn refused(answer: Result<impl std::fmt::Debug, Failure>) -> wire::Error {
     match answer {
         Err(Failure::Refused(error)) => error,
         other => panic!("it was refused: {other:?}"),

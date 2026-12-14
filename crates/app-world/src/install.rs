@@ -1,0 +1,242 @@
+//! What a device's profiles share: the installation, which an app reaches
+//! above any of them.
+
+use std::cell::{Cell, RefCell};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::task::Poll;
+
+use app_core::kit::Response;
+use futures_util::Stream;
+use futures_util::stream::poll_fn;
+use node::host_settings::HostSettings;
+use node::onboarding::{Facts, Onboarding};
+use node::profiles::{self, ProfileEntry};
+use node::{Cloud, ProfileId, ProfileRefusal, ProfileState, SettingsOptions};
+use settings::experiments::{Enabled, Experiment};
+use uuid::Uuid;
+
+use crate::here::Here;
+
+pub(crate) struct Install {
+    /// What a test calls the device, and what it calls itself.
+    pub(crate) name: String,
+    dir: PathBuf,
+    pub(crate) settings: Rc<HostSettings>,
+    /// Rises as the settings change.
+    pub(crate) changes: Cell<u64>,
+    pub(crate) onboarding: Onboarding,
+    pub(crate) experiments: Enabled,
+    /// Follows agents and runs none.
+    pub(crate) phone: bool,
+    /// The profiles it has, oldest first.
+    pub(crate) profiles: RefCell<Vec<ProfileEntry>>,
+    /// Rises as the list of them moves.
+    pub(crate) moved: Cell<u64>,
+    /// How many apps have been opened on it, to tell them apart.
+    pub(crate) apps: Cell<usize>,
+}
+
+impl Install {
+    /// A device's, its files under `dir`.
+    pub(crate) fn new(
+        name: &str,
+        dir: &Path,
+        running: &[&'static Experiment],
+        phone: bool,
+    ) -> Self {
+        let home = dir.join("home");
+        fs::create_dir_all(&home).expect("a home for the machine");
+        let settings = HostSettings::new(SettingsOptions {
+            home: Some(home),
+            ..SettingsOptions::default()
+        });
+        Self {
+            name: name.to_owned(),
+            dir: dir.to_owned(),
+            settings: Rc::new(settings),
+            changes: Cell::new(0),
+            onboarding: Onboarding::open(dir),
+            experiments: Enabled::of(running),
+            phone,
+            profiles: RefCell::default(),
+            moved: Cell::new(0),
+            apps: Cell::new(0),
+        }
+    }
+
+    pub(crate) fn has(&self, profile: ProfileId) -> bool {
+        self.profiles
+            .borrow()
+            .iter()
+            .any(|entry| entry.id == profile)
+    }
+
+    pub(crate) fn moved(&self) {
+        self.moved.set(self.moved.get() + 1);
+    }
+
+    /// The profiles as an app reads them. Nobody has signed in on any.
+    pub(crate) fn listed(&self) -> Vec<wire::Profile> {
+        let listed = |entry: &ProfileEntry| {
+            node::profile_info(ProfileState {
+                id: entry.id,
+                label: entry.label.clone(),
+                socket: node::profile_dir(&self.dir, entry.id).join(node::PROFILE_SOCKET),
+                account: None,
+                cloud: Cloud::Unbound,
+            })
+        };
+        self.profiles.borrow().iter().map(listed).collect()
+    }
+
+    fn profile(&self, id: ProfileId) -> Option<wire::Profile> {
+        let mut listed = self.listed().into_iter();
+        listed.rfind(|profile| profile.id == id.as_bytes())
+    }
+}
+
+/// The profile a request names by its id's bytes.
+fn named(bytes: &[u8]) -> ProfileId {
+    Uuid::from_slice(bytes).expect("an app names a profile by the id it was given")
+}
+
+type Refused<T> = Result<T, wire::Error>;
+
+/// The list of profiles, now and whenever it moves.
+pub(crate) fn profiles(here: Here) -> impl Stream<Item = Refused<Response>> {
+    let mut said = None;
+    poll_fn(move |_| {
+        let install = &here.shell.install;
+        let now = Some(install.moved.get());
+        if said == now {
+            return Poll::Pending;
+        }
+        said = now;
+        let profiles = install.listed();
+        let listed = wire::SubscribeProfilesResponse { profiles };
+        Poll::Ready(Some(Ok(Response::Profiles(Box::new(listed)))))
+    })
+}
+
+pub(crate) fn create(
+    here: &Here,
+    request: &wire::CreateProfileRequest,
+) -> wire::CreateProfileResponse {
+    let label = profiles::label(request.label.as_deref());
+    let at = here.act(|inside| inside.add_profile(&here.shell.install, label));
+    let id = here.look(|inside| Uuid::from_bytes(inside.devices[at].shell.id.0));
+    let profile = here.shell.install.profile(id);
+    wire::CreateProfileResponse { profile }
+}
+
+pub(crate) fn rename(
+    here: &Here,
+    request: &wire::RenameProfileRequest,
+) -> Refused<wire::RenameProfileResponse> {
+    let install = &here.shell.install;
+    let id = named(&request.profile_id);
+    let renamed = profiles::renamed(&install.profiles.borrow(), id, &request.name);
+    let renamed = renamed.map_err(|refusal| refusal.to_wire())?;
+    for entry in &mut *install.profiles.borrow_mut() {
+        if entry.id == id {
+            *entry = renamed.clone();
+        }
+    }
+    install.moved();
+    here.nudge();
+    let profile = install.profile(id);
+    Ok(wire::RenameProfileResponse { profile })
+}
+
+pub(crate) fn delete(
+    here: &Here,
+    request: &wire::DeleteProfileRequest,
+) -> Refused<wire::DeleteProfileResponse> {
+    let install = &here.shell.install;
+    let id = named(&request.profile_id);
+    let agents_run = here.look(|inside| inside.agents_run(id));
+    profiles::may_delete(&install.profiles.borrow(), id, agents_run)
+        .map_err(|refusal| refusal.to_wire())?;
+    // Let go of outside the world, as they tell it.
+    let lost = here.act(|inside| inside.delete_profile(install, id));
+    drop(lost);
+    Ok(wire::DeleteProfileResponse {})
+}
+
+/// The profile a setup call is about: the one it names, or the oldest.
+fn setting_up(here: &Here, wanted: &[u8]) -> Refused<ProfileId> {
+    let install = &here.shell.install;
+    if wanted.is_empty() {
+        return Ok(install.profiles.borrow()[0].id);
+    }
+    let id = named(wanted);
+    let found = install.has(id).then_some(id);
+    found.ok_or_else(|| ProfileRefusal::NoProfile(id).to_wire())
+}
+
+/// What the profile's setup is derived from. Nobody here has signed in.
+fn facts(here: &Here, profile: ProfileId) -> Facts {
+    let phone = |host: &store::TrustedHost| {
+        wire::Platform::try_from(host.platform).is_ok_and(wire::Platform::is_phone)
+    };
+    let trusted = here.look(|inside| {
+        let at = inside.device_of(profile).expect("the profile is there");
+        inside.net.read_held(at, |store| store.trusted_hosts())
+    });
+    let trusted = trusted.expect("the store reads");
+    Facts {
+        supervised: here.shell.settings.supervised(),
+        paired_phone: trusted.into_iter().find(phone).map(|host| host.name),
+        reach: wire::Reach {
+            private_address: true,
+            ..wire::Reach::default()
+        },
+        ..Facts::default()
+    }
+}
+
+/// A profile's setup, now and whenever it moves, until the profile goes.
+pub(crate) fn setup(
+    here: Here,
+    request: &wire::SubscribeOnboardingRequest,
+) -> impl Stream<Item = Refused<Response>> + use<> {
+    let mut profile = Some(setting_up(&here, &request.profile_id));
+    let mut said = None;
+    poll_fn(move |_| {
+        let id = match &profile {
+            Some(Ok(id)) if here.shell.install.has(*id) => *id,
+            Some(Err(_)) => {
+                let refused = profile.take().and_then(Result::err);
+                return Poll::Ready(refused.map(Err));
+            }
+            _ => return Poll::Ready(None),
+        };
+        let now = here.shell.install.onboarding.view(id, &facts(&here, id));
+        if said.as_ref() == Some(&now) {
+            return Poll::Pending;
+        }
+        said = Some(now.clone());
+        let onboarding = Some(now);
+        let response = wire::SubscribeOnboardingResponse { onboarding };
+        Poll::Ready(Some(Ok(Response::Setup(Box::new(response)))))
+    })
+}
+
+pub(crate) fn answer_setup(
+    here: &Here,
+    request: &wire::AnswerOnboardingRequest,
+) -> Refused<wire::AnswerOnboardingResponse> {
+    let profile = setting_up(here, &request.profile_id)?;
+    let onboarding = &here.shell.install.onboarding;
+    let facts = facts(here, profile);
+    // What is left to do is to count the step and to look for chats held
+    // outside amux, and there are none here.
+    onboarding
+        .answer(profile, request.answer.as_ref(), &facts)
+        .map_err(|refusal| refusal.to_wire())?;
+    here.nudge();
+    let onboarding = Some(onboarding.view(profile, &facts));
+    Ok(wire::AnswerOnboardingResponse { onboarding })
+}

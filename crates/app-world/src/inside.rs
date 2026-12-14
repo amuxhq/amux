@@ -10,31 +10,37 @@ use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
 use app_test::{Disk, START, Story, TestApp, Who};
 use daemon_core::payload::{ClientRequest, Status};
 use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustChange};
-use daemon_core::{AgentId, CallId};
+use daemon_core::{AgentId, CallId, HostId};
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
+use node::{ProfileId, profiles};
 use settings::experiments::{self, Experiment};
+use uuid::Uuid;
 
 use crate::carry::{Call, Came, Failed, Key, Stage};
 use crate::ground::Files;
 use crate::hold::{At, Held, Hold, Way};
+use crate::install::Install;
 use crate::provider::Providers;
 use crate::reports::{SentReport, Service};
 use crate::shell::{Shell, Shells};
 
-/// A device.
+/// A device as one of its profiles, which is a host of its own to every
+/// other: a device with two profiles is two of these, sharing what its
+/// [`Install`] holds.
 pub(crate) struct Device {
     pub(crate) shell: Rc<Shell>,
-    /// How many apps have been opened on it, to tell them apart.
-    apps: usize,
 }
 
 impl Device {
-    /// The one profile it has.
+    /// The profile's id, which is the one other hosts know it by.
     pub(crate) fn profile(&self) -> Vec<u8> {
-        let mut profile = self.shell.id.0.to_vec();
-        profile.reverse();
-        profile
+        self.shell.id.0.to_vec()
+    }
+
+    /// Whether the profile was deleted.
+    pub(crate) fn gone(&self) -> bool {
+        !self.shell.install.has(Uuid::from_bytes(self.shell.id.0))
     }
 }
 
@@ -197,21 +203,93 @@ impl Inside {
         running: &[&'static Experiment],
         phone: bool,
     ) -> usize {
-        let id = models::net::host_id(name);
         assert!(
-            self.devices.iter().all(|device| device.shell.id != id),
+            self.devices
+                .iter()
+                .all(|device| device.shell.install.name != name),
             "two machines are named {name}"
         );
-        let at = self.net.add_host(name, id, Vec::new());
+        let install = Install::new(name, &self.root.join(name), running, phone);
+        self.add_profile(&Rc::new(install), "default")
+    }
+
+    /// Adds a profile to the device, and starts its daemon.
+    pub(crate) fn add_profile(&mut self, install: &Rc<Install>, label: &str) -> usize {
+        let first = install.profiles.borrow().is_empty();
+        let id = match first {
+            true => models::net::host_id(&install.name),
+            false => HostId(self.rng.bytes()),
+        };
+        let entry = {
+            let others = install.profiles.borrow();
+            profiles::made(&others, Uuid::from_bytes(id.0), label, self.now())
+        };
+        let name = match first {
+            true => install.name.clone(),
+            false => format!("{} ({})", install.name, entry.label),
+        };
+        install.profiles.borrow_mut().push(entry);
+        let at = self.net.add_host(&name, id, Vec::new());
         let own = self.root.join(interpret::to_hex(&id.0));
-        let shell = Rc::new(Shell::new(name, id, &own, running, phone));
+        let shell = Rc::new(Shell::new(&name, id, &own, install.clone()));
         if shell.runs(&experiments::WORKSPACES) {
             self.net.run_workspaces(at);
         }
         self.shells.borrow_mut().insert(id, shell.clone());
-        self.devices.push(Device { shell, apps: 0 });
+        self.devices.push(Device { shell });
         self.start(at);
+        self.profiles_moved(install);
         at
+    }
+
+    /// Where the profile is, once deleted too.
+    pub(crate) fn device_of(&self, profile: ProfileId) -> Option<usize> {
+        let mut devices = self.devices.iter();
+        devices.position(|device| device.shell.id.0 == *profile.as_bytes())
+    }
+
+    /// The device's profiles: where each is.
+    fn of_install(&self, install: &Rc<Install>) -> Vec<usize> {
+        let is = |at: &usize| {
+            let device = &self.devices[*at];
+            Rc::ptr_eq(&device.shell.install, install) && !device.gone()
+        };
+        (0..self.devices.len()).filter(is).collect()
+    }
+
+    /// Tells the apps and each of the device's profiles which it now has.
+    fn profiles_moved(&mut self, install: &Rc<Install>) {
+        install.moved();
+        let all = self.of_install(install);
+        for &at in &all {
+            let others = all.iter().filter(|other| **other != at);
+            let hosts = others.map(|at| self.devices[*at].shell.id).collect();
+            self.net.feed(at, daemon_core::Input::OwnProfiles { hosts });
+        }
+        self.heard_net();
+    }
+
+    /// Whether the profile has agents running.
+    pub(crate) fn agents_run(&self, profile: ProfileId) -> bool {
+        let at = self.device_of(profile);
+        let mut processes = self.net.processes().iter();
+        processes.any(|process| process.running && Some(process.host) == at)
+    }
+
+    /// The profile goes, its daemon and what was under way with it.
+    pub(crate) fn delete_profile(
+        &mut self,
+        install: &Rc<Install>,
+        profile: ProfileId,
+    ) -> Vec<Stage> {
+        let at = self.device_of(profile).expect("the profile is there");
+        self.net.stop_host(at);
+        install
+            .profiles
+            .borrow_mut()
+            .retain(|entry| entry.id != profile);
+        self.profiles_moved(install);
+        self.lose_calls(|call| !call.of_install() && (call.from == at || call.to == at))
     }
 
     fn start(&mut self, at: usize) {
@@ -225,7 +303,7 @@ impl Inside {
     /// its own entry, as its daemon would.
     pub(crate) fn say_entries(&mut self) {
         for (at, device) in self.devices.iter().enumerate() {
-            if !self.net.is_up(at) || !device.shell.moved.take() {
+            if !self.net.is_up(at) || !device.shell.has_moved() {
                 continue;
             }
             let recent = self.net.read_held(at, |store| store.recent_directories());
@@ -240,11 +318,12 @@ impl Inside {
     pub(crate) fn pair(&mut self, a: usize, b: usize) -> [(usize, CallId); 2] {
         self.net.add_link(a, b);
         let calls = [(a, b), (b, a)].map(|(here, there)| {
-            let Shell { id, name, .. } = &*self.devices[there].shell;
+            let shell = &self.devices[there].shell;
+            let id = &shell.id;
             let trust = TrustChange::Pair {
                 host: uuid::Uuid::from_bytes(id.0),
                 pubkey: id.0.iter().copied().cycle().take(PUBKEY_LEN).collect(),
-                name: name.clone(),
+                name: shell.name(),
                 platform: wire::Platform::Macos,
                 reachability: Some(Reachability::Direct {
                     addrs: vec![models::net::address_of(*id)],
@@ -263,13 +342,29 @@ impl Inside {
         self.net.take_client(at, call)?.ended().cloned()
     }
 
-    fn link(&self, a: usize, b: usize) -> usize {
-        (0..self.net.links())
-            .find(|l| [(a, b), (b, a)].contains(&self.net.link_ends(*l)))
-            .unwrap_or_else(|| {
-                let name = |at: usize| &self.devices[at].shell.name;
-                panic!("{} and {} are not paired", name(a), name(b))
-            })
+    /// Whether one is the device `a` is and the other the device `b` is, in
+    /// any of their profiles.
+    fn between(&self, a: usize, b: usize, ends: (usize, usize)) -> bool {
+        let same = |one: usize, other: usize| {
+            let install = |at: usize| &self.devices[at].shell.install;
+            Rc::ptr_eq(install(one), install(other))
+        };
+        let (one, other) = ends;
+        (same(one, a) && same(other, b)) || (same(one, b) && same(other, a))
+    }
+
+    /// The links between the two devices, one for each two profiles paired.
+    fn links(&self, a: usize, b: usize) -> Vec<usize> {
+        let links = (0..self.net.links()).filter(|l| self.between(a, b, self.net.link_ends(*l)));
+        let links: Vec<usize> = links.collect();
+        let name = |at: usize| &self.devices[at].shell.install.name;
+        assert!(
+            !links.is_empty(),
+            "{} and {} are not paired",
+            name(a),
+            name(b)
+        );
+        links
     }
 
     /// Whether a call may leave the one for the other.
@@ -280,33 +375,47 @@ impl Inside {
 
     pub(crate) fn cut(&mut self, a: usize, b: usize) -> Vec<Stage> {
         let (here, there) = (
-            self.devices[a].shell.name.clone(),
-            self.devices[b].shell.name.clone(),
+            self.devices[a].shell.install.name.clone(),
+            self.devices[b].shell.install.name.clone(),
         );
         self.say(move || format!("{here} and {there} are cut off"));
-        let link = self.link(a, b);
-        self.net.sever(link);
+        let links = self.links(a, b);
+        let ends: Vec<(usize, usize)> = links.iter().map(|l| self.net.link_ends(*l)).collect();
+        for link in links {
+            self.net.sever(link);
+        }
         self.heard_net();
-        self.lose_calls(|call| [(a, b), (b, a)].contains(&(call.from, call.to)))
+        self.lose_calls(|call| {
+            let (from, to) = (call.from, call.to);
+            ends.contains(&(from, to)) || ends.contains(&(to, from))
+        })
     }
 
     pub(crate) fn mend(&mut self, a: usize, b: usize) {
         let (here, there) = (
-            self.devices[a].shell.name.clone(),
-            self.devices[b].shell.name.clone(),
+            self.devices[a].shell.install.name.clone(),
+            self.devices[b].shell.install.name.clone(),
         );
         self.say(move || format!("{here} and {there} can connect again"));
-        let link = self.link(a, b);
-        self.net.restore(link);
+        for link in self.links(a, b) {
+            self.net.restore(link);
+        }
         self.heard_net();
     }
 
     pub(crate) fn restart(&mut self, at: usize) -> Vec<Stage> {
-        let name = self.devices[at].shell.name.clone();
+        let install = self.devices[at].shell.install.clone();
+        let name = install.name.clone();
         self.say(move || format!("{name}'s daemon dies and starts again"));
-        self.net.stop_host(at);
-        let lost = self.lose_calls(|call| call.from == at || call.to == at);
-        self.start(at);
+        let all = self.of_install(&install);
+        for &at in &all {
+            self.net.stop_host(at);
+        }
+        let lost = self.lose_calls(|call| all.contains(&call.from) || all.contains(&call.to));
+        for &at in &all {
+            self.start(at);
+        }
+        self.profiles_moved(&install);
         lost
     }
 
@@ -323,11 +432,11 @@ impl Inside {
         A::Intent: Debug + Clone + 'static,
     {
         let seed: Seed = self.rng.bytes();
-        let device = &mut self.devices[on];
-        device.apps += 1;
-        let name = match device.apps {
-            1 => device.shell.name.clone(),
-            nth => format!("{} app {nth}", device.shell.name),
+        let install = &self.devices[on].shell.install;
+        install.apps.set(install.apps.get() + 1);
+        let name = match install.apps.get() {
+            1 => install.name.clone(),
+            nth => format!("{} app {nth}", install.name),
         };
         let app = TestApp::carried(seed, config, self.now(), self.story.clone(), &name, disk);
         self.apps.push(Some(Opened {
@@ -367,7 +476,7 @@ impl Inside {
                 .extract_if(.., |key, _| key.app == at)
                 .map(|(_, call)| call),
         );
-        let name = self.devices[opened.on].shell.name.clone();
+        let name = self.devices[opened.on].shell.install.name.clone();
         self.say(move || format!("an app on {name} is closed"));
         (opened.on, gone)
     }
@@ -586,8 +695,6 @@ impl Inside {
                 device.shell.name.clone(),
             ));
             names.push((device.shell.home().display().to_string(), "~".to_owned()));
-            let profile = format!("{}'s profile", device.shell.name);
-            names.push((format!("{:?}", device.profile()), profile));
             let rows = self
                 .net
                 .read_held(at, |store| store.agents().unwrap_or_default());

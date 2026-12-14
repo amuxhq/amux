@@ -4,24 +4,27 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::rc::Rc;
 
 use app_core::kit::ChatId;
 use daemon_core::AgentId;
 use models::net::Step;
 use node::handle::Host as _;
-use node::{Caller, Surface, create, own_agents, relay};
+use node::{At, Caller, HostId, Surface, create, own_agents, relay};
 use prost::Message as _;
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
 use crate::Place;
 use crate::here::Here;
-use crate::inside::Inside;
+use crate::inside::{Device, Inside};
+use crate::shell::Shell;
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
 
-/// A device. Small to pass about: it says which one, and the world holds it.
+/// A device, in one of its profiles. Small to pass about: it says which one,
+/// and the world holds it.
 #[derive(Clone, Copy, Debug)]
 pub struct Machine {
     place: Place,
@@ -41,7 +44,37 @@ impl Machine {
         self.place.with(f)
     }
 
-    /// The one profile the device has.
+    /// Adds a profile to the device: the device in it.
+    pub fn add_profile(&self, label: &str) -> Machine {
+        let at = self.place.with(|inside| {
+            let install = inside.devices[self.at].shell.install.clone();
+            inside.add_profile(&install, label)
+        });
+        self.place.settle();
+        Machine { at, ..*self }
+    }
+
+    /// The device in the profile of this id.
+    pub fn in_profile(&self, id: &[u8]) -> Machine {
+        let at = self.place.with(|inside| {
+            let install = &inside.devices[self.at].shell.install;
+            let is = |device: &Device| {
+                device.shell.id.0 == *id && Rc::ptr_eq(&device.shell.install, install)
+            };
+            inside.devices.iter().position(is)
+        });
+        Machine {
+            at: at.expect("the device has or had the profile"),
+            ..*self
+        }
+    }
+
+    /// The device's profiles as its daemon lists them, oldest first.
+    pub fn profiles(&self) -> Vec<wire::Profile> {
+        self.here().shell.install.listed()
+    }
+
+    /// The profile's id.
     pub fn profile(&self) -> Vec<u8> {
         self.place.with(|inside| inside.devices[self.at].profile())
     }
@@ -325,4 +358,12 @@ impl Machine {
 /// Who uses every app here: the person whose devices these are.
 pub(crate) fn person() -> Caller {
     Caller::person_here(Surface::Mac)
+}
+
+/// The same person, as a device they are not at hears of them from `theirs`.
+pub(crate) fn person_of(theirs: &Shell) -> Caller {
+    Caller::Person {
+        at: At::Paired(HostId::from_bytes(theirs.id.0)),
+        surface: Surface::Mac,
+    }
 }

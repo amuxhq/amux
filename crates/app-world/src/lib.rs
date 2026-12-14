@@ -22,6 +22,7 @@ mod ground;
 mod here;
 mod hold;
 mod inside;
+mod install;
 mod machine;
 mod provider;
 mod reports;

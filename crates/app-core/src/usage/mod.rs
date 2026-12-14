@@ -14,7 +14,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use activity::Activity;
 use redeem::{Came, Redeeming};
 use ui_state::{AgentKey, FleetState, HostId};
-use ui_view::{ActivityRange, Reach, UsageAccount, UsageView};
+pub use ui_view::UsageView;
+use ui_view::{ActivityRange, Reach, UsageAccount};
 pub use view::{
     AccountLine, AccountPage, ActivityPage, AgentLine, RangeLine, RedeemQuestion, RedeemStanding,
     ResetLine, Summed, UsagePage,

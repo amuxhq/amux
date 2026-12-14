@@ -3,4 +3,5 @@
 mod agents;
 mod between;
 mod chat;
+mod installation;
 mod probe;

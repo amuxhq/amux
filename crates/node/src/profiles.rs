@@ -226,6 +226,23 @@ fn free_label(profiles: &[ProfileEntry], wanted: &str) -> String {
         .expect("some suffix is free")
 }
 
+/// A profile made at `now_ms` beside `profiles`, called `label` or the first
+/// of `label-2`, `label-3`… none of them is called.
+pub fn made(profiles: &[ProfileEntry], id: ProfileId, label: &str, now_ms: i64) -> ProfileEntry {
+    ProfileEntry {
+        id,
+        label: free_label(profiles, label),
+        // After every profile already made, even one made in the same
+        // millisecond: listed oldest first, profiles are in the order they
+        // were made, and the first, which commands use by default, never
+        // falls to which random id sorts lower.
+        created_ms: profiles
+            .iter()
+            .map(|entry| entry.created_ms.saturating_add(1))
+            .fold(now_ms, i64::max),
+    }
+}
+
 /// Creates a profile under a fresh id, built under a dotted name no
 /// listing reads and renamed into place with its profile file, so neither
 /// a crash nor a listing meanwhile sees half a profile. The label is made
@@ -268,18 +285,7 @@ fn create_as(data_dir: &Path, id: ProfileId, label: &str) -> io::Result<ProfileE
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as i64);
-    let entry = ProfileEntry {
-        id,
-        label: free_label(&profiles, label),
-        // After every profile already made, even one made in the same
-        // millisecond: listed oldest first, profiles are in the order they
-        // were made, and the first, which commands use by default, never
-        // falls to which random id sorts lower.
-        created_ms: profiles
-            .iter()
-            .map(|entry| entry.created_ms.saturating_add(1))
-            .fold(now_ms, i64::max),
-    };
+    let entry = made(&profiles, id, label, now_ms);
     write_entry_in(&staging, &entry)?;
     os::fs::rename_patiently(&staging, &dir)?;
     crate::install::sync_dir(&data_dir.join(PROFILES))?;

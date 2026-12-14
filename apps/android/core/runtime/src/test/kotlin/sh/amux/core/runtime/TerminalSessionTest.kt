@@ -163,6 +163,24 @@ class TerminalSessionTest {
     }
 
     @Test
+    fun whatWasTypedOutOfReachIsSaidNotToBeSentUntilAnotherTerminalIsOpened() = runTest {
+        val chat = TerminalChat()
+        val session = TerminalSession(chat, this)
+        chat.outcome.complete(TerminalOutcome.Done)
+        session.open("a", new = false, cols = 20, rows = 3, dark = false)
+        session.apply(null, null, unsent = true)
+        assertTrue(session.state.value.unsent)
+        session.apply(null, delta(header("a"), true, 0 to "back"))
+        assertTrue("its screen coming back sends nothing of it", session.state.value.unsent)
+        session.apply(null, null, unsent = false)
+        assertFalse(session.state.value.unsent)
+        session.apply(null, null, unsent = true)
+        session.open("b", new = false, cols = 20, rows = 3, dark = false)
+        assertFalse(session.state.value.unsent)
+        runCurrent()
+    }
+
+    @Test
     fun aTerminalItsComputerLostIsSaidGone() = runTest {
         val chat = TerminalChat()
         val session = TerminalSession(chat, this)

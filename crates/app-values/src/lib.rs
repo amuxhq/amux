@@ -235,6 +235,11 @@ pub struct ChatDelta {
     /// What moved in the terminal open on the chat.
     #[uniffi(default = None)]
     pub terminal: Option<TerminalDelta>,
+    /// Whether what was typed last at the terminal asked for or open was
+    /// dropped, its host being out of reach, when that moved. It is false
+    /// for a terminal as it is asked for.
+    #[uniffi(default = None)]
+    pub terminal_unsent: Option<bool>,
     /// Where the person's messages are in the whole chat, oldest first, the
     /// ones not loaded among them; not sent before the chat knows.
     #[uniffi(default = None)]

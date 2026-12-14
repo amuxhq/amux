@@ -516,6 +516,29 @@ final class ReviewSessionTests: XCTestCase {
         XCTAssertEqual(chat.terminals, [[100, 30]])
     }
 
+    /// Keys dropped at a terminal out of reach are said to be, its last
+    /// screen here or not, until something typed is sent again or another
+    /// terminal is asked for.
+    func testWhatWasTypedAtATerminalOutOfReachIsSaidNotToBeSent() async {
+        let model = ChatModel()
+        model.connect(ReviewChat())
+        await model.reading?.value
+        func heard(_ unsent: Bool) {
+            model.apply(ChatDelta(
+                chat: 0, keys: nil, rows: [], frame: nil, ask: nil, overview: nil, settings: nil, agents: nil,
+                review: nil, keptDraft: nil, terminalUnsent: unsent))
+        }
+        model.openTerminal("a", new: false, cols: 80, rows: 24, dark: true)
+        XCTAssertNil(TerminalWords.under(nil, unsent: model.terminalUnsent))
+        heard(true)
+        XCTAssertEqual(TerminalWords.under(nil, unsent: model.terminalUnsent), "What you typed wasn’t sent")
+        heard(false)
+        XCTAssertFalse(model.terminalUnsent)
+        heard(true)
+        model.openTerminal("b", new: false, cols: 80, rows: 24, dark: true)
+        XCTAssertFalse(model.terminalUnsent, "another terminal has dropped nothing")
+    }
+
     /// Left before the chat opened, neither is asked for.
     func testWhatWasLeftBeforeTheChatOpenedIsNotAskedFor() async {
         let model = ChatModel()

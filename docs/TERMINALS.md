@@ -78,6 +78,15 @@ or typed; losing the focus moves nothing. The terminal takes the top view's size
 reflows it to the phone, and leaving gives the size back. A lower view draws
 the grid at the size it has, says whose it is, and offers to take it back.
 
+### Typing while it opens
+
+What is typed, pasted or pressed on a phone's key row while a terminal opens
+waits in one queue and reaches the shell in order once its device answers. A
+terminal opened again whose device has not answered within a second is out of
+reach: what waited is dropped, and so is anything typed until it answers, so a
+command never runs minutes later with nobody looking. The app says that what was
+typed was not sent, until something typed is sent again.
+
 ## The service
 
 `amux.experimental.Terminals1`, on the device that holds the workspace, for

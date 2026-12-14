@@ -12253,6 +12253,18 @@
         }
       }
     },
+    "What you typed wasn’t sent" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/TerminalWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you typed wasn’t sent"
+          }
+        }
+      }
+    },
     "When %@ is next on" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
       "extractionState" : "manual",

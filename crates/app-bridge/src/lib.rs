@@ -2549,8 +2549,8 @@ impl AmuxChat {
         self.read(|chat| chat.unfollow_terminals());
     }
 
-    /// A terminal is about to be opened; keys typed from now on are held for
-    /// it.
+    /// A terminal is about to be opened; what is typed or pasted from now on
+    /// is held for it.
     pub fn expect_terminal(&self) {
         self.read(|chat| chat.expect_terminal());
     }
@@ -2611,16 +2611,16 @@ impl AmuxChat {
     }
 
     pub fn terminal_row_key(&self, key: TerminalRowKey) {
-        self.on_terminal(|terminal| terminal.row_key(key));
+        self.read(|chat| chat.terminal_row_key(key));
     }
 
     /// ⌃ on the key row tapped, or double-tapped to lock it.
     pub fn terminal_control(&self, twice: bool) {
-        self.on_terminal(|terminal| terminal.tap_control(twice));
+        self.read(|chat| chat.terminal_control(twice));
     }
 
     pub fn terminal_paste(&self, text: String) {
-        self.on_terminal(|terminal| terminal.paste(text));
+        self.read(|chat| chat.paste_terminal(text));
     }
 
     /// A tap on the screen: in the command being typed it moves the cursor

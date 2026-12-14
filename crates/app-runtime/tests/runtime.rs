@@ -1853,10 +1853,13 @@ struct Drawn {
     header: Option<app_runtime::values::TerminalHeader>,
     lines: Vec<app_runtime::values::TerminalLine>,
     terminals: Option<app_runtime::values::TerminalListView>,
+    /// What was typed last was dropped.
+    unsent: bool,
 }
 
 impl Drawn {
     fn take(&mut self, delta: ChatDelta) {
+        self.unsent = delta.terminal_unsent.unwrap_or(self.unsent);
         if let Some(list) = delta.terminals {
             self.terminals = Some(list);
         }
@@ -2081,16 +2084,17 @@ async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
     net.shutdown().await.unwrap();
 }
 
-/// Opening takes a moment, and what happens meanwhile counts: keys typed
-/// reach the new shell, a size taken is the one it gets, and a terminal
+/// Opening takes a moment, and what happens meanwhile counts: what is typed,
+/// pasted and pressed on the phone's key row reaches the new shell, in
+/// order, a size taken is the one it gets, and a terminal
 /// left before it opened is never shown nor held at this view's size.
 /// Copying a long command's output gives all of it, history never scrolled
 /// to included. The tab of a terminal left for another tab still ends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     use app_runtime::values::{
-        TerminalCopyOf, TerminalKeyPress, TerminalOutcome, TerminalPoint, TerminalRunState,
-        TerminalSelection,
+        TerminalCopyOf, TerminalKeyPress, TerminalOutcome, TerminalPoint, TerminalRowKey,
+        TerminalRunState, TerminalSelection,
     };
     let topology = Topology::new()
         .host_decl(net_harness::HostDecl {
@@ -2116,7 +2120,10 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     chat.expect_terminal();
     chat.press_terminal(typed("seq "));
     let (opened, ()) = tokio::join!(chat.open_terminal(None, true, 80, 24, true), async {
-        chat.press_terminal(typed("1 900"));
+        chat.paste_terminal("1 00".to_owned());
+        chat.terminal_row_key(TerminalRowKey::Left);
+        chat.terminal_row_key(TerminalRowKey::Left);
+        chat.press_terminal(typed("9"));
         chat.resize_terminal(90, 30);
     });
     assert!(
@@ -2218,5 +2225,85 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     let id = drawn.terminals.as_ref().unwrap().terminals[0].id.clone();
     assert_eq!(opened, TerminalOutcome::Opened { id: id.clone() });
     assert_eq!(chat.end_terminal(&id).await, TerminalOutcome::Done);
+    net.shutdown().await.unwrap();
+}
+
+/// What is typed at a terminal left open on a host that is away is dropped
+/// once the host has had its moment to answer, and the chat says so: it
+/// never runs when the host is back, whenever that is. Typed again then, it
+/// runs, and the chat stops saying so.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_typed_at_a_terminal_out_of_reach_never_runs_later() {
+    use app_runtime::values::{
+        TerminalKeyPress, TerminalOutcome, TerminalRowKey, TerminalRunState,
+    };
+    let topology = Topology::new()
+        .host("desk")
+        .host_decl(net_harness::HostDecl {
+            name: "studio".to_owned(),
+            experiments: vec!["terminals".to_owned()],
+            ..net_harness::HostDecl::default()
+        })
+        .link("desk", "studio")
+        .agent(
+            AgentDecl::new("worker", "studio")
+                .kind(FakeKind::Claude)
+                .steps(vec![text("hello"), Step::TurnEnd])
+                .prompt("go"),
+        );
+    let mut net = Net::start(topology).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let chat = opened(&runtime, &worker(&net)).await;
+    let mut drawn = Drawn::default();
+    let typed = |text: &str| TerminalKeyPress::Text {
+        text: text.to_owned(),
+    };
+    let at_prompt = |drawn: &Drawn| {
+        drawn
+            .header
+            .as_ref()
+            .is_some_and(|header| header.connected && header.item.state == TerminalRunState::Prompt)
+    };
+    let opened = chat.open_terminal(None, true, 80, 24, true).await;
+    let TerminalOutcome::Opened { id } = opened else {
+        panic!("not opened: {opened:?}");
+    };
+    drawn_until(&mut host, &chat, &mut drawn, "the prompt", at_prompt).await;
+
+    // The tab left for another, and come back to with the host away.
+    chat.close_terminal(false);
+    net.sever_link("desk", "studio").unwrap();
+    net.wait_link("desk", "studio", false).await.unwrap();
+    chat.expect_terminal();
+    chat.press_terminal(typed("echo e"));
+    let opened = chat
+        .open_terminal(Some(id.clone()), false, 80, 24, true)
+        .await;
+    assert_eq!(opened, TerminalOutcome::Opened { id });
+    chat.paste_terminal("ar".to_owned());
+    chat.press_terminal(typed("ly"));
+    chat.terminal_row_key(TerminalRowKey::Space);
+    chat.press_terminal(typed("\r"));
+    drawn_until(&mut host, &chat, &mut drawn, "the keys dropped", |drawn| {
+        drawn.unsent
+    })
+    .await;
+    chat.press_terminal(typed("echo still-away\r"));
+
+    net.restore_link("desk", "studio").await.unwrap();
+    drawn.header = None;
+    drawn_until(&mut host, &chat, &mut drawn, "the host back", at_prompt).await;
+    assert!(drawn.unsent, "it still says so once the host is back");
+    chat.press_terminal(typed("echo now\r"));
+    drawn_until(&mut host, &chat, &mut drawn, "the new command", |drawn| {
+        drawn.text().iter().any(|line| line == "now")
+    })
+    .await;
+    assert!(!drawn.unsent, "what was typed last was sent");
+    let screen = drawn.text().join("\n");
+    assert!(
+        !screen.contains("early") && !screen.contains("still-away"),
+        "{screen}"
+    );
     net.shutdown().await.unwrap();
 }

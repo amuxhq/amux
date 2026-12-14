@@ -556,6 +556,7 @@ public final class ChatModel: TerminalSurface {
         if let page = opening.review { reviewPage?.apply(page) }
         if let list = opening.terminals { terminals = list }
         if let moved = opening.terminal { terminalMoved(moved) }
+        if let unsent = opening.terminalUnsent { terminalUnsent = unsent }
         openingIn = true
         let early = self.early
         self.early = []
@@ -590,6 +591,7 @@ public final class ChatModel: TerminalSurface {
         else if let patch = delta.reviewPatch { reviewPage?.apply(patch) }
         if let list = delta.terminals { terminals = list }
         if let moved = delta.terminal { terminalMoved(moved) }
+        if let unsent = delta.terminalUnsent { terminalUnsent = unsent }
         // A row changes when an attachment it shows lands or fails.
         if !delta.rows.isEmpty { openIfLanded() }
         if let marks = delta.marks { self.marks = marks }
@@ -1485,6 +1487,9 @@ public final class ChatModel: TerminalSurface {
     public private(set) var terminal: TerminalScreen?
     /// Why opening a terminal came to nothing; cleared by the next open.
     public private(set) var terminalProblem: String?
+    /// What was typed last at the terminal was dropped, its device being out
+    /// of reach.
+    public private(set) var terminalUnsent = false
     /// The screen each terminal opened on the chat was left with, by its
     /// id: what it draws, opened again, until it answers.
     private var screens: [String: TerminalScreen] = [:]
@@ -1528,6 +1533,7 @@ public final class ChatModel: TerminalSurface {
         source.expectTerminal()
         let opening = terminalOpenings
         terminalProblem = nil
+        terminalUnsent = false
         terminal?.leave()
         terminal = new ? nil : id.flatMap { screens[$0] }
         terminal?.reopen()
@@ -1591,6 +1597,7 @@ public final class ChatModel: TerminalSurface {
         terminal?.leave()
         terminal = nil
         terminalProblem = nil
+        terminalUnsent = false
     }
 
     private func terminalMoved(_ moved: TerminalDelta) {

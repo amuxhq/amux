@@ -20,6 +20,8 @@
 //! lasts that long past its turn's end starts housekeeping once, writing
 //! `housekeep`, and the provider's `housekept` ends it.
 //!
+//! `spent` says what work used of the account, as tokens of one `model`.
+//!
 //! It also runs provider subagents, each named by the fact's `child`:
 //! `sub_start` (with the `call` that started it, its `title`, and `by`, the
 //! subagent that made the call when it is nested), `sub_text`/
@@ -356,6 +358,15 @@ impl<const FORGET: bool> TestKind<FORGET> {
             "wakeup_cancelled" => shared.wakeup_gone(&id),
             "housekeeping" => state.housekeep_after = value.get("after").and_then(Value::as_i64),
             "housekept" => shared.housekeeping_ended(),
+            "spent" => {
+                let tokens = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+                shared.usage().spent(wire::Spent {
+                    model: text_of(&value, "model"),
+                    input_tokens: tokens("input_tokens"),
+                    output_tokens: tokens("output_tokens"),
+                    ..wire::Spent::default()
+                });
+            }
             "subagent_start" => {
                 shared
                     .subagent(emit, &text_of(&value, "agent"))

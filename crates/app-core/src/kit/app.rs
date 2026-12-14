@@ -2,9 +2,12 @@
 
 use std::sync::Arc;
 
+use jiff::tz::TimeZone;
+
 use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, CallId};
+use crate::reports::Area;
 
 /// Milliseconds since 1970. Only what runs a core reads a clock.
 pub type Ms = i64;
@@ -96,7 +99,7 @@ pub enum Output {
 }
 
 /// What only the platform can do.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum Effect {
     OpenUrl(String),
     Copy(String),
@@ -105,12 +108,25 @@ pub enum Effect {
     ReadFile {
         source: u64,
     },
+    /// Read one picture of the frozen screen with these areas of it blacked
+    /// out, answered as [`Effect::ReadFile`] is.
+    ReadPicture {
+        source: u64,
+        hidden: Vec<Area>,
+    },
+    /// Hand this file or folder of the device's to the system to share.
+    Share(String),
     /// Open a file of the chat's, whose bytes the app holds by its hash.
     ShowFile(wire::BlobRef),
     /// Listen and say what is heard, asking the person first if they have
     /// not allowed it.
     Listen,
     StopListening,
+    /// Start again, as the version that took this one's place, on what is on
+    /// screen now. `quietly` opens behind whatever else the person is in.
+    Restart {
+        quietly: bool,
+    },
     /// Keep something of the app's own between its runs, off the main
     /// thread and in the order asked; no bytes forgets it. A name is the
     /// feature's own, as in `new-agent/…`. The app may be killed at any
@@ -138,8 +154,32 @@ pub enum HostNews {
     /// A phone put the app in the background, where its streams cannot be
     /// kept. Always in the foreground on a desk.
     Foreground(bool),
+    /// The person pressed, clicked or scrolled somewhere in the app, said now
+    /// and then while they go on.
+    Touched,
+    /// This build's version, as the app starts.
+    Version(String),
+    /// The version of amux that is in place to restart into; none once there
+    /// is none. Never said by an app that cannot be replaced.
+    Update(Option<String>),
+    /// Where the person's clock is: as the app starts, and when it moves.
+    Zone(Zone),
+    /// This app stopped the last time it ran, as the system wrote it down.
+    /// Said once for each crash.
+    Crashed(Vec<u8>),
     /// How listening goes, after [`Effect::Listen`].
     Hearing(Hearing),
+}
+
+/// A time zone. It crosses from the platform by its IANA name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Zone(pub TimeZone);
+
+impl Zone {
+    /// Universal time for a name nobody knows.
+    pub fn named(name: &str) -> Self {
+        Self(TimeZone::get(name).unwrap_or(TimeZone::UTC))
+    }
 }
 
 /// What the platform says of listening.

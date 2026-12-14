@@ -7,11 +7,11 @@ use sha2::{Digest as _, Sha256};
 use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
 use wire::Input as AgentInput;
 
-use super::app::{Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed};
+use super::app::{Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed, Zone};
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
-use super::session::SessionWant;
+use super::session::{Depth, SessionWant};
 use super::told::{Follow, Told};
 use super::{ChatId, ProfileId};
 use crate::pane::Tool;
@@ -31,11 +31,19 @@ pub struct Interest {
 }
 
 /// What the platform last said.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostFacts {
     pub active: bool,
     pub locked: bool,
     pub foreground: bool,
+    pub zone: Zone,
+    /// When the person last did anything in the app, or it came to them or
+    /// went from them.
+    pub touched: Ms,
+    /// This build's.
+    pub version: String,
+    /// What there is to restart into.
+    pub update: Option<String>,
 }
 
 impl Default for HostFacts {
@@ -44,6 +52,10 @@ impl Default for HostFacts {
             active: true,
             locked: false,
             foreground: true,
+            zone: Zone(jiff::tz::TimeZone::UTC),
+            touched: 0,
+            version: String::new(),
+            update: None,
         }
     }
 }
@@ -60,6 +72,7 @@ pub struct Kit {
     read: BTreeMap<u64, Result<FileBytes, String>>,
     kept: BTreeMap<String, Option<Vec<u8>>>,
     hearing: Vec<Hearing>,
+    crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
     wants: Wants,
 }
@@ -83,6 +96,7 @@ impl Kit {
             read: BTreeMap::new(),
             kept: BTreeMap::new(),
             hearing: Vec::new(),
+            crashed: Vec::new(),
             armed: None,
             wants: Wants::default(),
         }
@@ -101,16 +115,28 @@ impl Kit {
     pub fn hear<I>(&mut self, now: Ms, input: Input<I>) -> Option<I> {
         let mut act = None;
         match input {
-            Input::Start => {}
-            Input::Intent(intent) => act = Some(intent),
+            Input::Start => self.facts.touched = now,
+            Input::Intent(intent) => {
+                self.facts.touched = now;
+                act = Some(intent);
+            }
             Input::Answer { call, result } => self.flight.answered(call, result),
             Input::Event { call, event } => self.flight.said(call, event),
             Input::Ended { call, why } => self.flight.ended(call, why),
             // Cleared here, so whoever still wants a time arms it anew.
             Input::Due => self.armed = None,
-            Input::Host(HostNews::Active(active)) => self.facts.active = active,
-            Input::Host(HostNews::Locked(locked)) => self.facts.locked = locked,
+            Input::Host(HostNews::Active(active)) => {
+                (self.facts.active, self.facts.touched) = (active, now);
+            }
+            Input::Host(HostNews::Locked(locked)) => {
+                (self.facts.locked, self.facts.touched) = (locked, now);
+            }
+            Input::Host(HostNews::Touched) => self.facts.touched = now,
+            Input::Host(HostNews::Version(version)) => self.facts.version = version,
+            Input::Host(HostNews::Update(version)) => self.facts.update = version,
             Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
+            Input::Host(HostNews::Zone(zone)) => self.facts.zone = zone,
+            Input::Host(HostNews::Crashed(crash)) => self.crashed.push(crash),
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);
@@ -353,6 +379,11 @@ impl Cx<'_> {
         std::mem::take(&mut self.kit.hearing)
     }
 
+    /// The crashes of this app's the platform has just told of.
+    pub fn crashed(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.kit.crashed)
+    }
+
     pub fn effect(&mut self, effect: Effect) {
         self.kit.flight.push(Output::Effect(effect));
     }
@@ -478,8 +509,16 @@ impl Cx<'_> {
     /// was asked for, and become the real ones when the daemon lists it.
     pub fn begin_agent(&mut self, chat: &ChatId, agent: wire::Agent) {
         let now = self.now;
-        let Kit { told, flight, .. } = &mut *self.kit;
+        let Kit {
+            told,
+            flight,
+            wants,
+            ..
+        } = &mut *self.kit;
         told.begin(now, flight, chat.clone(), agent);
+        // Wanted from now, though this round began before there was a chat.
+        let wanted = wants.interest.entry(chat.clone()).or_default();
+        wanted.session.depth = wanted.session.depth.max(Depth::Narrow);
     }
 
     /// Its host made it: a listing that leaves it out now says it is gone.

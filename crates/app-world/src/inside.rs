@@ -18,6 +18,8 @@ use settings::experiments::{self, Experiment};
 use crate::carry::{Call, Came, Failed, Key, Stage};
 use crate::ground::Files;
 use crate::hold::{At, Held, Hold, Way};
+use crate::provider::Providers;
+use crate::reports::{SentReport, Service};
 use crate::shell::{Shell, Shells};
 
 /// A device.
@@ -124,6 +126,10 @@ pub(crate) struct Inside {
     /// What the agents have written to their providers, taken as a test
     /// asks for it.
     pub(crate) written: Vec<(AgentId, Vec<u8>)>,
+    pub(crate) providers: Providers,
+    pub(crate) service: Service,
+    /// What the account service took, oldest first.
+    pub(crate) sent_reports: Vec<SentReport>,
     /// The devices' files, each under its own id.
     root: PathBuf,
     /// Last, so that nothing here still uses a file as they go.
@@ -154,6 +160,9 @@ impl Inside {
             sleeping: BTreeSet::new(),
             story: Story::default(),
             written: Vec::new(),
+            providers: Providers::default(),
+            service: Service::default(),
+            sent_reports: Vec::new(),
             root,
             _files: files,
         }

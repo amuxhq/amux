@@ -75,15 +75,14 @@ impl Machine {
     /// The agent's provider says `fact`, as `interpret::testkind` lists
     /// them.
     pub fn says(&self, agent: &AgentKey, fact: Value) {
-        self.place
-            .with(|inside| inside.net.provider_says(id(agent), &fact));
+        self.with(|inside| inside.net.provider_says(id(agent), &fact));
         self.place.settle();
     }
 
     /// What people have had the agent do besides read a message, oldest
     /// first: their answers, their settings and the jobs they stopped.
     pub fn asked_of(&self, agent: &AgentKey) -> Vec<wire::claude_input::Of> {
-        let written = self.place.with(|inside| {
+        let written = self.with(|inside| {
             let new = inside.net.take_written();
             inside.written.extend(new);
             inside.written.clone()

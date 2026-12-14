@@ -3,6 +3,7 @@
 use app_core::asks::{AnswerKey, AskField, AsksAct, AsksView, FormEntry, Questions};
 use app_core::composer::Notice;
 use app_core::kit::{Cx, Effect, HostFacts, Kind, Offer, Told};
+use app_core::new_agent::Manner;
 use app_core::{Act, Body, Core, FieldId, News, Shape, Wanted, Why};
 use app_desk::{Desk as DeskShape, DeskConfig, DeskFrame, DeskIntent, Place};
 use app_test::TestApp;
@@ -923,9 +924,14 @@ impl Shape for Steps {
     type Frame = DeskFrame;
 
     const QUESTIONS: Questions = Questions::OneByOne;
+    const RESTARTS_IN_FRONT: bool = false;
 
     fn new(config: DeskConfig) -> Place {
         DeskShape::new(config)
+    }
+
+    fn manner(config: &DeskConfig) -> Manner {
+        DeskShape::manner(config)
     }
 
     fn go(place: &mut Place, body: &mut Body, intent: DeskIntent, cx: &mut Cx<'_>) {

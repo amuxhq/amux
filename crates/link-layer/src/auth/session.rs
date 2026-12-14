@@ -14,6 +14,9 @@ pub enum SessionError {
     Config(String),
     #[error("auth request error: {0}")]
     Request(String),
+    /// The cloud answered, and its answer was no.
+    #[error("auth request error: {0}")]
+    Refused(String),
     #[error("no session token returned")]
     NoSessionToken,
 }
@@ -140,7 +143,7 @@ fn refused(error: &ErrorResponse) -> SessionError {
         .as_deref()
         .map(|description| format!(": {description}"))
         .unwrap_or_default();
-    SessionError::Request(format!("{}{description}", error.error))
+    SessionError::Refused(format!("{}{description}", error.error))
 }
 
 /// A device sign-in under way (RFC 8628 response shape): the code the person
@@ -222,7 +225,7 @@ impl DeviceSignIn {
                 },
             }
             if Instant::now() >= self.deadline {
-                return Err(SessionError::Request(
+                return Err(SessionError::Refused(
                     "the sign-in code expired before it was approved".into(),
                 ));
             }

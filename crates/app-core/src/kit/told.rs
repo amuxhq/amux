@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use prost::Message as _;
 use ui_state::{AgentKey, Connection, FleetMsg, FleetState};
 use wire::inventory_event;
 
@@ -257,6 +258,15 @@ impl Told {
 
     pub fn sessions(&self) -> impl Iterator<Item = (&ChatId, &SessionFollow)> {
         self.sessions.iter()
+    }
+
+    /// What the chats of this profile that are followed were told, as a
+    /// report carries them.
+    pub fn records(&self, profile: &ProfileId) -> Vec<Vec<u8>> {
+        let chats = self.sessions.iter();
+        let chats = chats.filter(|(chat, _)| chat.profile == *profile);
+        let records = chats.map(|(_, session)| session.record().encode_to_vec());
+        records.collect()
     }
 
     pub(super) fn session_mut(&mut self, chat: &ChatId) -> Option<&mut SessionFollow> {

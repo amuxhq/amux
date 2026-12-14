@@ -1253,10 +1253,6 @@ mod tests {
         // An Initial: a long header with the fixed bit set.
         let mut initial = [0; 64];
         initial[0] = 0xc0;
-        linked
-            .laptop_net
-            .send_to(&encode_forwarded(linked.desk, &initial), linked.relay)
-            .unwrap();
         let until = |path: Option<Path>| {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             while paths.socket.carrying(laptop) != path {
@@ -1269,9 +1265,13 @@ mod tests {
             }
         };
         {
-            // Holding the machines still, so the move is seen before it is
-            // put right.
+            // Holding the machines still from before the packet is sent, so
+            // the move is seen before it is put right.
             let _held = paths.lock();
+            linked
+                .laptop_net
+                .send_to(&encode_forwarded(linked.desk, &initial), linked.relay)
+                .unwrap();
             until(Some(Path::Forwarded(RELAY)));
         }
         until(lan);

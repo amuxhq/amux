@@ -126,7 +126,7 @@ async fn a_file_of_any_size_is_read_whole() {
 
     let (head, whole) = read(&mut files, &path).await;
     assert_eq!(head.size, bytes.len() as u64);
-    assert_eq!(head.path, shown(&path.canonicalize().unwrap()));
+    assert_eq!(head.path, shown(&os::fs::canonical(&path).unwrap()));
     assert!(head.modified_ms > 0);
     assert_eq!(head.repository, None);
     assert!(whole == bytes, "{} bytes of {}", whole.len(), bytes.len());
@@ -150,7 +150,7 @@ async fn a_folder_says_what_git_ignores_and_a_repository_lists_the_rest() {
             ("target/debug/app", ""),
         ],
     );
-    let root = shown(&work.canonicalize().unwrap());
+    let root = shown(&os::fs::canonical(&work).unwrap());
     let mut files = host.files(Who::PersonHere);
     let mut list = async |path: &Path| {
         let request = ListFolderRequest { path: shown(path) };

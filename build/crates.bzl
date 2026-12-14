@@ -1280,6 +1280,7 @@ CRATES = {
         "dev": [
             "//crates/installer:installer",
             "//crates/net-harness:net-harness",
+            "//crates/os:os",
             "//crates/provider-fakes:provider-fakes",
             "//crates/replay-support:replay-support",
             "//third-party/rust:serde_json",

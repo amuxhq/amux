@@ -12,6 +12,8 @@ public protocol TerminalSurface: AnyObject {
     var terminals: TerminalListView? { get }
     /// Why the terminal could not be opened.
     var terminalProblem: String? { get }
+    /// What was typed last was dropped, the terminal being out of reach.
+    var terminalUnsent: Bool { get }
 
     /// The last screen of a terminal opened here before, or the open one's;
     /// nil for one not opened yet.

@@ -191,6 +191,9 @@ CRATES = {
     "app-bridge": {
         "version": "0.2.0",
         "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-driver:app-driver",
             "//crates/app-embedded:app-embedded",
             "//crates/app-runtime:app-runtime",
             "//crates/app-values:app-values",
@@ -373,13 +376,17 @@ CRATES = {
     "app-world": {
         "version": "0.1.0",
         "deps": [
+            "//crates/agent-core:agent-core",
+            "//crates/agent:agent",
             "//crates/app-core:app-core",
+            "//crates/app-driver:app-driver",
             "//crates/app-test:app-test",
-            "//crates/client:client",
             "//crates/daemon-core:daemon-core",
+            "//crates/git-facts:git-facts",
             "//crates/interpret:interpret",
             "//crates/models:models",
             "//crates/node:node",
+            "//crates/settings:settings",
             "//crates/store:store",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
@@ -410,6 +417,9 @@ CRATES = {
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/app-bridge:app-bridge",
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-driver:app-driver",
             "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
@@ -417,6 +427,7 @@ CRATES = {
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
             "//crates/ui-runtime:ui-runtime",
+            "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",

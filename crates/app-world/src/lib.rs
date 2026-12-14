@@ -24,20 +24,24 @@ mod hold;
 mod inside;
 mod machine;
 mod says;
+mod shell;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Debug;
+use std::pin::pin;
 use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
 use app_core::kit::{App, Handed, Kind, Ms};
-use app_test::TestApp;
+use app_test::{Disk, TestApp};
 use daemon_core::payload::Status;
 use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
 pub use models::net::{Step, Tool, ToolClass};
+pub use settings::experiments::{self, Experiment};
 
 /// How much may happen before everything has come to rest. Far more than any
 /// test's story, so running out means two things answer each other for ever.
@@ -59,7 +63,12 @@ impl World {
 
     /// Adds a device and starts its daemon.
     pub fn machine(&mut self, name: &str) -> Machine {
-        let at = self.place.with(|inside| inside.add_machine(name));
+        self.machine_running(name, &[])
+    }
+
+    /// The same, its daemon running these experiments.
+    pub fn machine_running(&mut self, name: &str, running: &[&'static Experiment]) -> Machine {
+        let at = self.place.with(|inside| inside.add_machine(name, running));
         self.settle();
         Machine::new(self.place, at)
     }
@@ -93,11 +102,12 @@ impl World {
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
-        self.place.with(|inside| inside.attach(to.at, config))
+        self.place
+            .with(|inside| inside.attach(to.at, config, Disk::new()))
     }
 
     /// Closes the app and opens it again on the same device, with nothing
-    /// kept but what the device holds.
+    /// kept but what its daemon holds and what it kept there itself.
     pub fn relaunch<A>(&mut self, app: TestApp<A>) -> TestApp<A>
     where
         A: App + 'static,
@@ -108,7 +118,7 @@ impl World {
         let (at, calls) = self.place.with(|inside| inside.close(&app));
         drop(calls);
         self.place
-            .with(|inside| inside.attach(at, A::Config::default()))
+            .with(|inside| inside.attach(at, A::Config::default(), app.disk()))
     }
 
     /// Lets everything that is ready happen, until nothing is. No time
@@ -124,14 +134,12 @@ impl World {
             if what(self) {
                 return;
             }
-            if !self.place.step() {
-                // Coming to rest took in what the apps last asked for.
-                assert!(
-                    what(self),
-                    "everything came to rest, and what was waited for is not so"
-                );
-                return;
-            }
+            // The last look may itself have made it so: a call is held as it
+            // is picked up.
+            assert!(
+                self.place.step() || what(self),
+                "everything came to rest, and what was waited for is not so"
+            );
         }
         panic!("what was waited for is still not so after {MOST_STEPS} steps");
     }
@@ -271,6 +279,19 @@ impl Place {
             }
         }
         panic!("nothing came to rest in {MOST_STEPS} steps");
+    }
+
+    /// Lets things happen until `work` is done, and what it came to.
+    pub(crate) fn finish<T>(self, work: impl Future<Output = T>) -> T {
+        let mut work = pin!(work);
+        let mut cx = Context::from_waker(Waker::noop());
+        for _ in 0..MOST_STEPS {
+            if let Poll::Ready(done) = work.as_mut().poll(&mut cx) {
+                return done;
+            }
+            assert!(self.step(), "everything came to rest, and this is not done");
+        }
+        panic!("this is still not done after {MOST_STEPS} steps");
     }
 
     /// Lets one thing happen; false when nothing is ready to.

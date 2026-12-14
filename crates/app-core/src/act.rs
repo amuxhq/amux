@@ -2,7 +2,7 @@
 //! what it is done to. An app adds its own ways of getting about.
 
 use ui_state::Waiting;
-use wire::ByteKey;
+use wire::{AgentNameProblem, ByteKey};
 
 use crate::accounts::AccountsAct;
 use crate::asks::AsksAct;
@@ -58,6 +58,11 @@ pub enum Why {
     /// What was asked for before is still on its way.
     Working,
     Gone(Gone),
+    /// The agent is of a kind this version cannot show.
+    NeedsUpdate,
+    /// It was started again since it was asked about.
+    StartedAgain,
+    NotAName(AgentNameProblem),
 }
 
 /// Why a chat can no longer be served.
@@ -74,6 +79,10 @@ pub enum Gone {
 pub enum FieldId {
     /// The message to a chat's agent.
     Message(ChatId),
+    /// What a profile's list of agents is searched for.
+    AgentSearch(ByteKey),
+    /// The new name of an agent, in the question that asks for it.
+    AgentName(ChatId),
 }
 
 impl FieldId {
@@ -83,6 +92,13 @@ impl FieldId {
             FieldId::Message(chat) => {
                 let typed = MessageAct::Typed { words, rev };
                 Act::Composer(chat.clone(), ComposerAct::Write(typed))
+            }
+            FieldId::AgentSearch(profile) => {
+                Act::Fleet(profile.clone(), FleetAct::Search { words, rev })
+            }
+            FieldId::AgentName(agent) => {
+                let profile = ByteKey(agent.profile.clone());
+                Act::Fleet(profile, FleetAct::Name { words, rev })
             }
         }
     }

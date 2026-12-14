@@ -58,6 +58,7 @@ pub struct Kit {
     /// What the platform read and heard, for whoever asked to take as it
     /// settles.
     read: BTreeMap<u64, Result<FileBytes, String>>,
+    kept: BTreeMap<String, Option<Vec<u8>>>,
     hearing: Vec<Hearing>,
     armed: Option<Ms>,
     wants: Wants,
@@ -80,6 +81,7 @@ impl Kit {
             told: Told::default(),
             facts: HostFacts::default(),
             read: BTreeMap::new(),
+            kept: BTreeMap::new(),
             hearing: Vec::new(),
             armed: None,
             wants: Wants::default(),
@@ -112,6 +114,9 @@ impl Kit {
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);
+            }
+            Input::Kept { name, bytes } => {
+                self.kept.insert(name, bytes);
             }
         }
         self.told.hear(now, &mut self.flight);
@@ -161,6 +166,7 @@ impl Kit {
         }
         // What nobody took was for something that is gone.
         self.read.clear();
+        self.kept.clear();
         self.hearing.clear();
         out.extend(self.flight.drain());
     }
@@ -320,9 +326,25 @@ impl Cx<'_> {
         self.hand_over(outcome, |_, _| {});
     }
 
+    /// The chat of this profile the person is reading, if they are reading
+    /// one: what its agent has finished counts as seen.
+    pub fn reading(&mut self, profile: &ProfileId, agent: Option<&AgentKey>) {
+        self.kit.told.reading(self.now, profile, agent);
+    }
+
+    /// What was seen here that the agents' hosts have yet to be told.
+    pub fn seen_here(&mut self, profile: &ProfileId) -> Vec<(AgentKey, u64)> {
+        self.kit.told.seen_here(profile)
+    }
+
     /// The file the platform was asked to read as `source`, once it has.
     pub fn file_read(&mut self, source: u64) -> Option<Result<FileBytes, String>> {
         self.kit.read.remove(&source)
+    }
+
+    /// What [`Effect::ReadKept`] found under this name, once it has looked.
+    pub fn kept(&mut self, name: &str) -> Option<Option<Vec<u8>>> {
+        self.kit.kept.remove(name)
     }
 
     /// What the platform said of listening since this was last asked: for

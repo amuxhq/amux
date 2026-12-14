@@ -23,7 +23,6 @@
 
 use std::sync::{Arc, Weak};
 
-use store::AgentRow;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::agent_service_server::AgentService;
@@ -36,8 +35,10 @@ use wire::{
 
 use crate::api::Entry;
 use crate::api::caller::{At, Caller, for_a_caller};
+use crate::changes::own_agent;
 use crate::grpc::{status, upgrade, wire_error};
-use crate::runtime::{AgentId, ProfileRuntime};
+use crate::own_agents;
+use crate::runtime::ProfileRuntime;
 use crate::telemetry::{self, InputShape};
 
 /// How long a send's id is: the caller's own, which the recipient's items
@@ -68,44 +69,6 @@ struct Agents {
 impl Agents {
     fn runtime(&self) -> Result<Arc<ProfileRuntime>, Status> {
         upgrade(&self.runtime)
-    }
-}
-
-/// One of this host's own agents, as a call names it.
-struct Own {
-    id: AgentId,
-    row: AgentRow,
-}
-
-/// The agent `agent_id` names, when it is one of this host's own: an agent
-/// this node holds only a copy of is its own host's to answer for, so it
-/// is not found here, and the refusal names that host, so a client that
-/// sent the call to the wrong host learns where to send it.
-async fn own_agent(
-    runtime: &ProfileRuntime,
-    agent_id: &[u8],
-) -> Result<(AgentId, AgentRow), Status> {
-    let id = crate::grpc::agent_id(agent_id)?;
-    let row = crate::changes::own_row(runtime, id)
-        .await
-        .map_err(|error| status(error.to_wire()))?;
-    Ok((id, row))
-}
-
-impl Agents {
-    /// The runtime, the caller and the own agent a call names, once the
-    /// caller may act on it.
-    async fn acting_on<T>(
-        &self,
-        request: &Request<T>,
-        agent_id: &[u8],
-        refusal: &str,
-    ) -> Result<(Arc<ProfileRuntime>, Caller, Own), Status> {
-        let caller = Caller::of(request)?;
-        let runtime = self.runtime()?;
-        let (id, row) = own_agent(&runtime, agent_id).await?;
-        caller.person_or_parent(&row, refusal).map_err(status)?;
-        Ok((runtime, caller, Own { id, row }))
     }
 }
 
@@ -209,18 +172,11 @@ impl AgentService for Agents {
         &self,
         request: Request<RenameAgentRequest>,
     ) -> Result<Response<RenameAgentResponse>, Status> {
-        let (runtime, _, own) = self
-            .acting_on(
-                &request,
-                &request.get_ref().agent_id,
-                "an agent renames only its own children",
-            )
-            .await?;
-        runtime
-            .rename(own.id, &request.get_ref().name)
+        let caller = Caller::of(&request)?;
+        own_agents::rename(&*self.runtime()?, &caller, request.into_inner())
             .await
-            .map(|agent| Response::new(RenameAgentResponse { agent: Some(agent) }))
-            .map_err(|error| status(error.to_wire()))
+            .map(Response::new)
+            .map_err(status)
     }
 
     async fn set_filing(
@@ -228,145 +184,72 @@ impl AgentService for Agents {
         request: Request<SetFilingRequest>,
     ) -> Result<Response<SetFilingResponse>, Status> {
         let caller = Caller::of(&request)?;
-        let Some(filing) = daemon_core::Filing::from_wire(request.get_ref().filing()) else {
-            return Err(status(wire_error(
-                ErrorCode::InvalidArgument,
-                "a filing is open, pinned or closed",
-            )));
-        };
-        // An agent closes its own children, as it ends their work; filing
-        // them any other way is the person's.
-        if matches!(caller, Caller::Agent { .. }) && filing != daemon_core::Filing::Closed {
-            return Err(status(wire_error(
-                ErrorCode::PermissionDenied,
-                "only the person pins or un-settles an agent",
-            )));
-        }
-        let (runtime, _, own) = self
-            .acting_on(
-                &request,
-                &request.get_ref().agent_id,
-                "an agent settles only its own children",
-            )
-            .await?;
-        runtime
-            .file(own.id, filing)
+        own_agents::set_filing(&*self.runtime()?, &caller, request.into_inner())
             .await
-            .map(|agent| Response::new(SetFilingResponse { agent: Some(agent) }))
-            .map_err(|error| status(error.to_wire()))
+            .map(Response::new)
+            .map_err(status)
     }
 
     async fn mark_seen(
         &self,
         request: Request<MarkSeenRequest>,
     ) -> Result<Response<MarkSeenResponse>, Status> {
-        // What the person has seen is theirs to say, even of an agent's own
-        // child.
-        if matches!(Caller::of(&request)?, Caller::Agent { .. }) {
-            return Err(status(wire_error(
-                ErrorCode::PermissionDenied,
-                "only the person says what they have seen",
-            )));
-        }
-        let request = request.get_ref();
-        let runtime = self.runtime()?;
-        let (id, _) = own_agent(&runtime, &request.agent_id).await?;
-        runtime
-            .mark_seen(id, request.turn)
+        let caller = Caller::of(&request)?;
+        own_agents::mark_seen(&*self.runtime()?, &caller, request.into_inner())
             .await
-            .map(|()| Response::new(MarkSeenResponse {}))
-            .map_err(|error| status(error.to_wire()))
+            .map(Response::new)
+            .map_err(status)
     }
 
     async fn resume_agent(
         &self,
         request: Request<ResumeAgentRequest>,
     ) -> Result<Response<ResumeAgentResponse>, Status> {
-        let (runtime, caller, own) = self
-            .acting_on(
-                &request,
-                &request.get_ref().agent_id,
-                "an agent resumes only its own children",
-            )
-            .await?;
+        let caller = Caller::of(&request)?;
         let request = request.into_inner();
-        let first = first_prompt(
-            telemetry::kind_coded(own.row.kind, own.row.provider.as_str()),
-            request.initial_prompt.as_ref(),
-        );
-        let bootstrap = request
-            .initial_prompt
-            .map(|prompt| crate::spec::prompt_bootstrap(prompt, caller.sender()))
-            .transpose()
-            .map_err(|error| status(error.to_wire()))?;
-        // A parent resuming its child engages it: the child's reports are
-        // for the incarnation its host stated.
-        runtime
-            .heard_from(own.id, &caller)
+        let runtime = self.runtime()?;
+        let prompt = request.initial_prompt.clone();
+        let resumed = own_agents::resume(&*runtime, &caller, request)
             .await
-            .map_err(|error| status(error.to_wire()))?;
-        let resumed = runtime
-            .resume(own.id, bootstrap)
-            .await
-            .map_err(|error| status(error.to_wire()))?;
-        record_input(&runtime, &caller, first, Some(false));
-        Ok(Response::new(ResumeAgentResponse {
-            agent: Some(resumed),
-        }))
+            .map_err(status)?;
+        if let Some(agent) = &resumed.agent {
+            let kind = telemetry::kind(agent.kind(), &agent.provider);
+            let first = first_prompt(kind, prompt.as_ref());
+            record_input(&runtime, &caller, first, Some(false));
+        }
+        Ok(Response::new(resumed))
     }
 
     async fn delete_agent(
         &self,
         request: Request<DeleteAgentRequest>,
     ) -> Result<Response<DeleteAgentResponse>, Status> {
-        let (runtime, _, own) = self
-            .acting_on(
-                &request,
-                &request.get_ref().agent_id,
-                "an agent deletes only its own children",
-            )
-            .await?;
-        // The consent covers only the uncommitted changes of a workspace
-        // the delete removes; the host looks for them itself as it does.
-        // It is the workspaces experiment's, read whether or not the
-        // experiment is on: without it no workspace is removed.
-        let discard = wire::experimental::DELETE_CONSENT
-            .get(&request.get_ref().experimental)
-            .is_some_and(|consent| consent.discard_changes);
-        runtime
-            .delete_discarding(own.id, discard)
+        let caller = Caller::of(&request)?;
+        own_agents::delete(&*self.runtime()?, &caller, request.into_inner())
             .await
-            .map(|()| Response::new(DeleteAgentResponse {}))
-            .map_err(|error| status(error.to_wire()))
+            .map(Response::new)
+            .map_err(status)
     }
 
     async fn send_input(
         &self,
         request: Request<SendInputRequest>,
     ) -> Result<Response<wire::SendInputResponse>, Status> {
-        let (runtime, caller, own) = self
-            .acting_on(
-                &request,
-                &request.get_ref().agent_id,
-                "an agent sends input only to its own children",
-            )
-            .await?;
+        let caller = Caller::of(&request)?;
         let request = request.into_inner();
+        let runtime = self.runtime()?;
         // An ACP agent is counted by its program, which its row names; the
         // other kinds' inputs name theirs.
+        let row = own_agent(&*runtime, &request.agent_id)
+            .await
+            .map_err(status)?;
         let shape = request
             .input
             .as_ref()
-            .and_then(|input| InputShape::of(input, own.row.provider.as_str()));
-        // Input from its parent engages the child, as a message does.
-        runtime
-            .heard_from(own.id, &caller)
+            .and_then(|input| InputShape::of(input, row.provider.as_str()));
+        let verdict = crate::relay::send_input(&*runtime, &caller, &request)
             .await
-            .map_err(|error| status(error.to_wire()))?;
-        let verdict = runtime
-            .send_input(&request)
-            .await
-            .map_err(|error| status(error.to_wire()))?;
+            .map_err(status)?;
         record_input(&runtime, &caller, shape, telemetry::accepted(&verdict));
         Ok(Response::new(verdict))
     }
@@ -395,12 +278,14 @@ impl AgentService for Agents {
         let runtime = self.runtime()?;
         // Any agent may message any agent, so the only question about the
         // recipient is whether it is this host's to deliver to.
-        let (id, _) = own_agent(&runtime, &request.agent_id).await?;
+        own_agent(&*runtime, &request.agent_id)
+            .await
+            .map_err(status)?;
+        let id = crate::grpc::agent_id(&request.agent_id)?;
         // A message from its parent engages the child: its reports are for
         // the incarnation the parent's host stated. The core records it only
         // for the recipient's own parent.
-        runtime
-            .heard_from(id, &caller)
+        own_agents::heard_from(&*runtime, id, &caller)
             .await
             .map_err(|error| status(error.to_wire()))?;
         runtime
@@ -415,19 +300,9 @@ impl AgentService for Agents {
         request: Request<PutBlobRequest>,
     ) -> Result<Response<PutBlobResponse>, Status> {
         let caller = Caller::of(&request)?;
-        let put = request.into_inner();
-        // The owner holds the limit, whoever carried the bytes here: refused
-        // before anything is looked up, in the limit's own words.
-        crate::blobs::within_limit(&put).map_err(|error| status(error.to_wire()))?;
-        let runtime = self.runtime()?;
-        let (_, row) = own_agent(&runtime, &put.agent_id).await?;
-        caller
-            .person_or_parent(&row, "an agent adds files only to its own children")
-            .map_err(status)?;
-        runtime
-            .put_blob(put)
+        crate::blobs::put(&*self.runtime()?, &caller, request.into_inner())
             .await
-            .map(|blob| Response::new(PutBlobResponse { blob: Some(blob) }))
-            .map_err(|error| status(error.to_wire()))
+            .map(Response::new)
+            .map_err(status)
     }
 }

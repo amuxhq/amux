@@ -130,6 +130,8 @@ data class TerminalScreenState(
     val notOffered: Boolean = false,
     /** Its device has the open terminal no more. */
     val gone: Boolean = false,
+    /** What was typed last was dropped, its device being out of reach. */
+    val unsent: Boolean = false,
     /** Why the last terminal asked for did not open. */
     val failure: String? = null,
     /** Why the last thing asked of the terminal came to nothing. */
@@ -536,6 +538,7 @@ private fun TerminalTopBar(
     val reaches = header != null && header.connected && !state.gone
     val under = when {
         header == null || state.gone -> null
+        state.unsent && !header.exited -> stringResource(R.string.terminal_unsent)
         !header.connected && !header.exited -> stringResource(R.string.terminal_reconnecting)
         else -> PlaceNames.path(header.item.cwd)
     }

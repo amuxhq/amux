@@ -65,10 +65,11 @@ impl Provider {
     /// A provider that has just started and says it is ready, its ids
     /// going on from `named`, the last its session's earlier processes
     /// named: a provider's ids are unique within its session, so a resumed
-    /// one never names an item the session already closed.
-    pub(crate) fn start(named: u64) -> Self {
+    /// one never names an item the session already closed. It plays its
+    /// script from the step `at`.
+    pub(crate) fn start(named: u64, at: usize) -> Self {
         Self {
-            at: 0,
+            at,
             said: VecDeque::from([Said::Fact(fact(json!({"type": "ready"})))]),
             holding: None,
             asked: Vec::new(),
@@ -77,6 +78,11 @@ impl Provider {
             alive: true,
             next: named,
         }
+    }
+
+    /// How many steps of its script it has played.
+    pub(crate) fn played(&self) -> usize {
+        self.at
     }
 
     /// The last id it named.
@@ -433,7 +439,7 @@ mod tests {
             Step::WaitFor { path: "go".into() },
             Step::TurnEnd,
         ]);
-        let mut provider = Provider::start(0);
+        let mut provider = Provider::start(0, 0);
         let mut gates = BTreeSet::new();
         assert_eq!(facts(&mut provider, &script, &gates), ["ready"]);
         provider.take(

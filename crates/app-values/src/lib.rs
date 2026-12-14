@@ -235,6 +235,11 @@ pub struct ChatDelta {
     /// What moved in the terminal open on the chat.
     #[uniffi(default = None)]
     pub terminal: Option<TerminalDelta>,
+    /// Whether what was typed last at the terminal asked for or open was
+    /// dropped, its host being out of reach, when that moved. It is false
+    /// for a terminal as it is asked for.
+    #[uniffi(default = None)]
+    pub terminal_unsent: Option<bool>,
     /// Where the person's messages are in the whole chat, oldest first, the
     /// ones not loaded among them; not sent before the chat knows.
     #[uniffi(default = None)]
@@ -353,6 +358,11 @@ pub struct ChatFrame {
     /// The runtime no longer serves this chat: the agent is gone.
     #[uniffi(default = None)]
     pub ended: Option<String>,
+    /// The answer to this agent's start was lost, and the fleet does not
+    /// list it: nobody here knows whether it started. A notice above the
+    /// composer says so.
+    #[uniffi(default = false)]
+    pub start_unknown: bool,
     /// The chip the composer shows while the agent's review holds drafts,
     /// from the review's entry on the agent's row.
     #[uniffi(default = None)]
@@ -1118,7 +1128,9 @@ pub struct HeldFile {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum StartOutcome {
-    /// The host made the agent.
+    /// The host made the agent, or its answer was lost and it may have: the
+    /// agent's chat has the message and says which
+    /// ([`ChatFrame::start_unknown`]), so nothing comes back to start again.
     Started { agent: AgentKey },
     /// The host did not make it, and why. Its chat is ended; the new-agent
     /// screen comes back with `asked`, the message and choices as sent.

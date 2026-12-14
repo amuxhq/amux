@@ -221,6 +221,9 @@ pub(crate) struct Inner {
 enum Making {
     /// The create has not answered; `listed` once the fleet lists the agent.
     Asked { listed: bool },
+    /// The answer to the create was lost and the fleet does not list the
+    /// agent: nobody here knows whether it was made.
+    Lost,
     /// The agent was made, and the fleet does not list it yet.
     Made,
     /// The agent exists and is listed: the session streams it.
@@ -947,10 +950,38 @@ impl Session {
     /// may stream now, the create having answered already.
     pub(crate) fn listed(&self) -> bool {
         self.inner.step(|making| match making {
-            Making::Asked { listed: false } => Some(Making::Asked { listed: true }),
+            Making::Asked { listed: false } | Making::Lost => Some(Making::Asked { listed: true }),
             Making::Made => Some(Making::Open),
             _ => None,
         })
+    }
+
+    /// The answer to the create was lost: true when the fleet lists the
+    /// agent all the same, so it was made. Otherwise the session says it is
+    /// not known ([`Session::start_unknown`]) until the fleet does.
+    pub(crate) fn answer_lost(&self) -> bool {
+        self.inner.step(|making| match making {
+            Making::Asked { listed: false } => Some(Making::Lost),
+            _ => None,
+        });
+        self.inner.changed.send_replace(());
+        !self.start_unknown()
+    }
+
+    /// Waits until the fleet lists an agent whose create lost its answer:
+    /// false when the session went first, which this does not keep alive.
+    pub(crate) fn found(&self) -> impl Future<Output = bool> + Send + use<> {
+        let mut making = self.inner.making.subscribe();
+        async move {
+            let found = making.wait_for(|making| *making != Making::Lost).await;
+            found.is_ok()
+        }
+    }
+
+    /// Whether nobody here knows if the session's agent was made: the
+    /// answer to its create was lost, and the fleet does not list it.
+    pub fn start_unknown(&self) -> bool {
+        *self.inner.making.borrow() == Making::Lost
     }
 
     /// The new agent's first message went, or did not: the files attached
@@ -1008,7 +1039,7 @@ impl Session {
     pub fn starting(&self) -> bool {
         matches!(
             *self.inner.making.borrow(),
-            Making::Asked { .. } | Making::Made
+            Making::Asked { .. } | Making::Lost | Making::Made
         )
     }
 
@@ -1659,7 +1690,7 @@ impl Session {
             let mut held = self.inner.held();
             let making = *self.inner.making.borrow();
             match making {
-                Making::Asked { .. } => {
+                Making::Asked { .. } | Making::Lost => {
                     let blob = BlobRef {
                         hash: Sha256::digest(&bytes).to_vec(),
                         size: bytes.len() as u64,
@@ -1851,7 +1882,7 @@ async fn pump(inner: Arc<Inner>, stream: Option<EventStream<SessionEvent>>, ende
                     inner.apply(Msg::Connection(Connection::Live));
                     stream = Some(opened);
                 }
-                Err(RpcError::Transport(_)) => {
+                Err(error) if error.is_transport() => {
                     inner.note(DriverEvent::SubscribeFailed);
                     if !wait {
                         inner.apply(Msg::Connection(Connection::Reconnecting));

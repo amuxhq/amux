@@ -13,10 +13,11 @@ use store::usage::STRETCH_MS;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use wire::{
-    ActivityAgent, ActivityRow, ErrorCode, GetActivityResponse, RedeemOutcome, RedeemResetRequest,
-    RedeemResetResponse,
+    ActivityAgent, ActivityRow, ErrorCode, GetActivityRequest, GetActivityResponse, RedeemOutcome,
+    RedeemResetRequest, RedeemResetResponse,
 };
 
+use crate::handle::Host;
 use crate::offers::{CatalogueError, PROVIDERS};
 use crate::runtime::ProfileRuntime;
 
@@ -57,53 +58,56 @@ impl UsageError {
     }
 }
 
-impl ProfileRuntime {
-    /// What this host's own agents used between each two of `edges_ms`,
-    /// each row costed, with the agents the rows name.
-    pub(crate) async fn activity(
-        &self,
-        edges_ms: Vec<i64>,
-    ) -> Result<GetActivityResponse, UsageError> {
-        let rising = edges_ms.windows(2).all(|pair| pair[0] < pair[1]);
-        let kept = edges_ms.iter().all(|edge| edge % STRETCH_MS == 0);
-        if edges_ms.len() < 2 || !rising || !kept {
-            return Err(UsageError::Edges);
-        }
-        let (used, agents) = self
-            .read_rows(move |store| store.activity(&edges_ms))
-            .await?;
-        let rows = used
-            .into_iter()
-            .filter_map(|used| {
-                let agent = agents.iter().position(|agent| agent.agent == used.agent)?;
-                Some(ActivityRow {
-                    bucket: used.stretch as u32,
-                    agent: agent as u32,
-                    cost_micros: crate::prices::cost(&used),
-                    account_key: used.account,
-                    model: used.model,
-                    input_tokens: used.input_tokens,
-                    cache_read_tokens: used.cache_read_tokens,
-                    cache_write_tokens: used.cache_write_tokens,
-                    output_tokens: used.output_tokens,
-                    reasoning_tokens: used.reasoning_tokens,
-                    work_ms: used.work_ms,
-                })
-            })
-            .collect();
-        let agents = agents
-            .into_iter()
-            .map(|agent| ActivityAgent {
-                agent_id: agent.agent,
-                provider: agent.provider,
-                name: agent.name,
-                repository: agent.repository,
-                deleted: agent.deleted,
-            })
-            .collect();
-        Ok(GetActivityResponse { rows, agents })
+/// HostService.GetActivity: what this host's own agents used between each
+/// two of the edges asked for, each row costed, with the agents the rows
+/// name.
+pub async fn activity(
+    host: &impl Host,
+    request: GetActivityRequest,
+) -> Result<GetActivityResponse, wire::Error> {
+    let edges_ms = request.edges_ms;
+    let rising = edges_ms.windows(2).all(|pair| pair[0] < pair[1]);
+    let kept = edges_ms.iter().all(|edge| edge % STRETCH_MS == 0);
+    if edges_ms.len() < 2 || !rising || !kept {
+        return Err(UsageError::Edges.to_wire());
     }
+    let (used, agents) = host
+        .read(move |store| store.activity(&edges_ms))
+        .await
+        .map_err(|error| UsageError::Store(error).to_wire())?;
+    let rows = used
+        .into_iter()
+        .filter_map(|used| {
+            let agent = agents.iter().position(|agent| agent.agent == used.agent)?;
+            Some(ActivityRow {
+                bucket: used.stretch as u32,
+                agent: agent as u32,
+                cost_micros: crate::prices::cost(&used),
+                account_key: used.account,
+                model: used.model,
+                input_tokens: used.input_tokens,
+                cache_read_tokens: used.cache_read_tokens,
+                cache_write_tokens: used.cache_write_tokens,
+                output_tokens: used.output_tokens,
+                reasoning_tokens: used.reasoning_tokens,
+                work_ms: used.work_ms,
+            })
+        })
+        .collect();
+    let agents = agents
+        .into_iter()
+        .map(|agent| ActivityAgent {
+            agent_id: agent.agent,
+            provider: agent.provider,
+            name: agent.name,
+            repository: agent.repository,
+            deleted: agent.deleted,
+        })
+        .collect();
+    Ok(GetActivityResponse { rows, agents })
+}
 
+impl ProfileRuntime {
     /// Asks each provider that has limits for them again, in the
     /// background, unless it answered moments ago.
     pub(crate) fn refresh_limits(&self) {

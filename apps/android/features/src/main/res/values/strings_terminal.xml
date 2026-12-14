@@ -6,6 +6,7 @@
     <string name="terminal_grid_spoken">Terminal screen</string>
     <string name="terminal_opening">Opening a terminal</string>
     <string name="terminal_reconnecting">Reconnecting…</string>
+    <string name="terminal_unsent">What you typed wasn’t sent</string>
     <string name="terminal_gone">This terminal has ended.</string>
     <string name="terminal_not_offered">Terminals are off on this agent’s device. They are an experiment in its amux settings.</string>
     <string name="terminal_try_again">Try Again</string>

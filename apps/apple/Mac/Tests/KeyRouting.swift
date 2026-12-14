@@ -137,15 +137,54 @@ final class KeyRouting: XCTestCase {
         XCTAssertNotNil(chat.ask, "nor in a terminal")
         terminal.removeFromSuperview()
         stage.window.makeFirstResponder(nil)
-        spin(0.4)
+        spin(0.8)
         send(stage.window, Self.escape)
         spin()
         XCTAssertNil(chat.ask, "with no field in the way, Escape refuses with the first refusal, which takes no note")
         chat.ask = Self.ask
-        spin(0.4)
+        spin(0.8)
         send(stage.window, Self.return)
         spin()
         XCTAssertNil(chat.ask, "and Return answers")
+    }
+
+    /// A Return meant for a message, or for the ask before this one, lands
+    /// on an ask nobody has read: it answers only once the ask has stood a
+    /// while with no key pressed. The wait here is longer than the app's, so
+    /// that a busy machine is not taken for a pause in the typing.
+    func testAnAskTakesReturnAndEscapeOnlyOnceTheTypingHasStopped() {
+        let chat = StillChat(rows: [], frame: nil, ask: nil)
+        let stage = staged(AskAlone(chat: chat, wait: .seconds(2)))
+        defer { close(stage) }
+        spin()
+        func pass(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        chat.ask = Self.ask
+        pass(0.2)
+        press(stage.window, Self.return)
+        pass(0.1)
+        press(stage.window, Self.escape)
+        pass(0.1)
+        XCTAssertNotNil(chat.ask, "a key as the ask appears answers nothing")
+        for _ in 0..<12 {
+            pass(0.2)
+            press(stage.window, Self.typed("a"))
+        }
+        press(stage.window, Self.return)
+        pass(0.1)
+        XCTAssertNotNil(chat.ask, "nor does one at the end of words typed on past it")
+        pass(2.5)
+        // The next ask takes this one's place in the same card.
+        var next = Self.ask
+        next.key = "b"
+        chat.ask = next
+        pass(0.2)
+        press(stage.window, Self.return)
+        pass(0.1)
+        XCTAssertEqual(chat.ask?.key, "b", "each ask waits for itself")
+        pass(2.5)
+        press(stage.window, Self.return)
+        spin()
+        XCTAssertNil(chat.ask, "and once it has been there to read, Return answers")
     }
 
     // MARK: - The composer
@@ -412,6 +451,21 @@ final class KeyRouting: XCTestCase {
         }
     }
 
+    /// An ask with nothing else in the window to type in.
+    private struct AskAlone: View {
+        let chat: StillChat
+        let wait: Duration
+
+        var body: some View {
+            VStack {
+                if let ask = chat.ask {
+                    AskCardView(card: ask, chat: chat, wait: wait)
+                }
+            }
+            .padding()
+        }
+    }
+
     /// A message being written, its files held here.
     @Observable
     final class Box: DraftSurface {
@@ -618,6 +672,15 @@ final class KeyRouting: XCTestCase {
 
     private func send(_ window: NSWindow, _ key: Key) {
         window.sendEvent(key.event(window))
+    }
+
+    /// `key` as the system hands it on: to the app first, where what
+    /// watches its keys sees it, then to the window, which the app does not
+    /// pass it on to itself while the window is not the key one.
+    private func press(_ window: NSWindow, _ key: Key) {
+        let event = key.event(window)
+        NSApp.sendEvent(event)
+        window.sendEvent(event)
     }
 
     /// Runs the main loop for `seconds`, and on until nothing is waiting on

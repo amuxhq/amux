@@ -968,6 +968,11 @@ public struct ChatStanding: View {
                 kind: "sign-in", title: ChatWords.needsSignIn(signIn.providerName),
                 detail: ChatWords.signInDetail(signIn, host: subject.host))
         }
+        if model.frame?.startUnknown == true {
+            FootCard(
+                kind: "start-unknown", title: ChatWords.startUnknown,
+                detail: ChatWords.startUnknownDetail(host: subject.host))
+        }
         if showing != .plus {
             ChatDock(model: model, host: subject.host)
         }

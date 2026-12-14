@@ -433,6 +433,24 @@ class ChatComposerTest {
     }
 
     @Test
+    fun aStartNobodyHeardTheEndOfIsSaidAboveTheComposer() {
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatComposer(
+                    state = ChatComposerState(
+                        composer = ComposerView(mode = Composer.Send),
+                        host = "studio",
+                        startUnknown = true,
+                    ),
+                    callbacks = ChatComposerCallbacks(),
+                )
+            }
+        }
+        composeRule.onNodeWithTag(ChatComposerTags.START_UNKNOWN).assertIsDisplayed()
+        composeRule.onNodeWithText("The connection dropped before studio answered. If it did start, this chat carries on.").assertIsDisplayed()
+    }
+
+    @Test
     fun signInAttachmentsModelChipAndDockWork() {
         var openedSettings = false
         val changed = mutableListOf<Draft>()

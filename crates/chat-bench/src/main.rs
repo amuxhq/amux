@@ -16,6 +16,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 mod bridge_bench;
+mod core_bench;
 mod proxy;
 mod screen;
 mod served;
@@ -51,6 +52,14 @@ enum Command {
         #[arg(long, default_value_t = 3)]
         runs: usize,
         #[arg(long, default_value = "target/bench/wire.json")]
+        out: PathBuf,
+    },
+    /// The apps' core under a driver: how long the main thread waits for it,
+    /// and is kept by it, typing while a long chat streams.
+    Core {
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
+        #[arg(long, default_value = "target/bench/core.json")]
         out: PathBuf,
     },
     /// Stateless FFI bridge micro-benchmarks: JSON round-trip vs direct Rust
@@ -89,6 +98,9 @@ fn run(command: Command) -> anyhow::Result<()> {
         }),
         Command::Wire { runs, out } => bench("wire", runs, &out, |recorder| {
             Box::pin(wire_bench::run(recorder))
+        }),
+        Command::Core { runs, out } => bench("core", runs, &out, |recorder| {
+            Box::pin(core_bench::run(recorder))
         }),
         Command::Bridge { runs, out } => bench("bridge", runs, &out, |recorder| {
             Box::pin(bridge_bench::run(recorder))

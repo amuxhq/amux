@@ -2,3 +2,5 @@
 // screen that imports AmuxCore reads rows, cards and hosts by the names their
 // Rust definitions give them.
 @_exported import AmuxValues
+// And the library's own calls.
+@_exported import AmuxBridge

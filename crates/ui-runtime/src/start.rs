@@ -24,6 +24,12 @@
 //! stored stays held, and its message comes back whole with why, so sending
 //! it again tries the file again.
 //!
+//! A create whose answer was lost refused nothing: the host may have made the
+//! agent, and a second start would be a second agent. So its chat stays as it
+//! is and says it is not known ([`Session::start_unknown`]), and nothing is
+//! sent until the fleet lists the agent, from when the start goes on as if it
+//! had been answered.
+//!
 //! An agent its host refuses to make has no chat to give anything back, so
 //! [`NotMade`] carries what was written in it after the first message, sent
 //! or not, and the files held for it, for the client to put after the
@@ -73,7 +79,7 @@ impl FirstMessage {
 pub struct Start {
     pub key: AgentKey,
     fleet: Arc<Inner>,
-    answer: JoinHandle<Result<Agent, Box<NotMade>>>,
+    answer: JoinHandle<Result<Option<Agent>, Box<NotMade>>>,
 }
 
 /// An agent its host did not make: why, and what the person wrote in its
@@ -106,11 +112,12 @@ pub fn joined(drafts: impl IntoIterator<Item = wire::Draft>) -> wire::Draft {
 }
 
 impl Start {
-    /// The agent as its host made it, or why it was not made. The fleet
+    /// The agent as its host made it, or why it was not made; None when the
+    /// answer was lost, which the agent's chat says from then on. The fleet
     /// holds a refused agent's session until this says so, however soon the
     /// host answered, so its chat always opens first; a chat still showing
     /// it reads as ended.
-    pub async fn answered(self) -> Result<Agent, Box<NotMade>> {
+    pub async fn answered(self) -> Result<Option<Agent>, Box<NotMade>> {
         let answer = self.answer.await.unwrap_or_else(|error| {
             Err(Box::new(NotMade {
                 error: RpcError::Transport(format!("the start stopped: {error}")),
@@ -219,7 +226,7 @@ impl Starting {
         self,
         mut request: CreateAgentRequest,
         first: FirstMessage,
-    ) -> Result<Agent, Box<NotMade>> {
+    ) -> Result<Option<Agent>, Box<NotMade>> {
         if !self.with_files && !first.is_blank() {
             request.initial_prompt = Some(wire::PromptSubmission {
                 input_id: first.input_id.clone(),
@@ -233,22 +240,72 @@ impl Starting {
             .agents()
             .create(request)
             .await;
-        let agent = match made {
+        match made {
             Ok(agent) => {
-                self.fleet.made_start(&self.key);
-                agent
+                self.made(first).await;
+                Ok(Some(agent))
+            }
+            Err(error) if left(&error) => {
+                if self.session.answer_lost() {
+                    let agent = self.session.state().agent().clone();
+                    self.made(first).await;
+                    return Ok(Some(agent));
+                }
+                let client = self.fleet.client().clone();
+                self.fleet.drafts().made(client, &self.key);
+                tokio::spawn(self.once_listed(first));
+                Ok(None)
             }
             Err(error) => {
-                let unsent = self.fleet.drafts().failed(&self.key, error.uncertain());
+                let unsent = self.fleet.drafts().failed(&self.key);
                 let (sent, files) = self.session.refuse(error.clone(), &first.input_id);
-                return Err(Box::new(NotMade {
+                Err(Box::new(NotMade {
                     error,
                     sent,
                     unsent,
                     files,
-                }));
+                }))
             }
-        };
+        }
+    }
+
+    /// Goes on with a start whose answer was lost once the fleet lists its
+    /// agent, however long that takes. Holds neither the fleet nor the
+    /// session meanwhile: the wait is over with them.
+    fn once_listed(self, first: FirstMessage) -> impl Future<Output = ()> + Send + use<> {
+        let found = self.session.found();
+        let Starting {
+            fleet,
+            key,
+            host,
+            session,
+            drawn,
+            with_files,
+        } = self;
+        let (fleet, session) = (Arc::downgrade(&fleet), Arc::downgrade(&session));
+        async move {
+            if !found.await {
+                return;
+            }
+            let (Some(fleet), Some(session)) = (fleet.upgrade(), session.upgrade()) else {
+                return;
+            };
+            let starting = Starting {
+                fleet,
+                key,
+                host,
+                session,
+                drawn,
+                with_files,
+            };
+            starting.made(first).await;
+        }
+    }
+
+    /// The agent exists: its session streams once the fleet lists it, and
+    /// what of its first message did not go with the create goes.
+    async fn made(&self, first: FirstMessage) {
+        self.fleet.made_start(&self.key);
         // Words alone went with the create, which took them.
         if !self.with_files
             && let Some(drawn) = &self.drawn
@@ -269,7 +326,6 @@ impl Starting {
         self.session.first_gone().await;
         let client = self.fleet.client().clone();
         self.fleet.drafts().made(client, &self.key);
-        Ok(agent)
     }
 
     /// Sends the first message, `drawn` in its session, which stores its
@@ -295,9 +351,16 @@ impl Starting {
             attachments: first.attachments,
         };
         let drafts = self.fleet.drafts();
-        let draft = joined([kept].into_iter().chain(drafts.held(&self.key)));
-        drafts.keep(self.fleet.client().clone(), &self.key, draft);
+        let client = self.fleet.client().clone();
+        let left = drafts.kept(&client, &self.key).await;
+        let draft = joined([kept].into_iter().chain(left));
+        drafts.keep(client, &self.key, draft);
     }
+}
+
+/// Whether a create that failed may have reached the host all the same.
+fn left(error: &RpcError) -> bool {
+    error.uncertain() && !matches!(error, RpcError::NoConnection(_))
 }
 
 fn accepted() -> SendInputResponse {
@@ -311,6 +374,22 @@ fn accepted() -> SendInputResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a create that went out and was lost may have made an agent. One
+    /// with no connection to go out on, or that the node could not carry to
+    /// its host, made none.
+    #[test]
+    fn only_a_create_that_left_may_have_made_an_agent() {
+        let lost = wire::Error::new(wire::ErrorCode::Aborted, "the link failed");
+        assert!(left(&RpcError::Refused(lost)));
+        assert!(left(&RpcError::Transport("connection reset".into())));
+        assert!(!left(&RpcError::NoConnection("no such file".into())));
+        let unreachable = wire::ErrorReason::HostUnreachable;
+        assert!(!left(&RpcError::Refused(wire::Error::because(
+            unreachable,
+            "desk is not reachable"
+        ))));
+    }
 
     /// A new agent's row, until the fleet lists it, is the one asked for:
     /// starting, under the kind its host starts the provider as.

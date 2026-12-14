@@ -23,6 +23,7 @@ mod crashes;
 pub mod create;
 mod daemon;
 mod delegation;
+pub mod drafts;
 mod driver;
 mod dump;
 mod edge;
@@ -32,20 +33,21 @@ pub use front_door::{FrontDoor, info as profile_info};
 mod generation;
 mod grpc;
 pub mod handle;
-mod host_settings;
+pub mod host_settings;
 pub use host_settings::SettingsOptions;
 mod hosts;
 mod install;
 mod names;
 mod offers;
-mod onboarding;
+pub mod onboarding;
 mod outbox;
 mod outside;
+pub mod own_agents;
 mod peer_calls;
 mod plain_paths;
 mod prices;
 mod profile_admin;
-mod profiles;
+pub mod profiles;
 pub mod reach;
 mod registry;
 pub mod relay;
@@ -54,7 +56,7 @@ mod relay_host;
 pub mod release;
 mod replicas;
 mod reports;
-mod repositories;
+pub mod repositories;
 mod retention;
 pub mod reviews;
 mod runtime;
@@ -67,9 +69,9 @@ mod ssh_machines;
 pub mod supervisor;
 mod telemetry;
 mod terminals;
-mod usage;
+pub mod usage;
 mod window;
-mod workspaces;
+pub mod workspaces;
 
 pub use activation::{ActivationError, ActivationPipe, InheritedPipe, PIPE_ENV, PREPARED};
 pub use api::{At, Caller, CallingAgent, Owner, Surface};
@@ -111,7 +113,7 @@ pub use link_layer::pairing::qr::{QrPairingError, QrPairingPayload, parse_pair_l
 pub use link_layer::pairing::ssh::relay_stdio_to_unix_socket;
 pub use link_layer::pairing::ssh::{read_message, ssh_stdio, write_message};
 pub use link_layer::platform::firewall;
-pub use offers::{CatalogueError, HostCatalogue, PROVIDERS};
+pub use offers::{CatalogueError, HostCatalogue, Offers, PROVIDERS};
 pub use outbox::{
     DrainReport, HttpSender, NoopSender, Push, PushCloud, PushFuture, PushRecipient, PushSender,
 };
@@ -127,7 +129,7 @@ pub use runtime::{
     ProfileRuntime, RegistryError, Stopped, locked, to_wire,
 };
 pub use serve::{MAX_PAGE, ServeError};
-pub use spec::Picked;
+pub use spec::{Picked, path as spec_path};
 pub use telemetry::Telemetry;
 pub use workspaces::{WORKTREES, Workspaces};
 

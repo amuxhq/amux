@@ -11,6 +11,8 @@ amux_uniffi_kotlin_bindings(
         "amux_ui_state.kt": "sh/amux/uistate/amux_ui_state.kt",
         "amux_ui_view.kt": "sh/amux/uiview/amux_ui_view.kt",
         "amux_values.kt": "sh/amux/appvalues/amux_values.kt",
+        "amux_app_core.kt": "sh/amux/appcore/amux_app_core.kt",
+        "amux_app_desk.kt": "sh/amux/appdesk/amux_app_desk.kt",
         "Values.kt": "sh/amux/values/Values.kt",
         "amux_bridge.kt": "sh/amux/bridge/amux_bridge.kt",
     },
@@ -24,6 +26,8 @@ amux_jvm_library(
         ":uniffi-kotlin[amux_ui_state.kt]",
         ":uniffi-kotlin[amux_ui_view.kt]",
         ":uniffi-kotlin[amux_values.kt]",
+        ":uniffi-kotlin[amux_app_core.kt]",
+        ":uniffi-kotlin[amux_app_desk.kt]",
         ":uniffi-kotlin[Values.kt]",
     ],
     exported_deps = [

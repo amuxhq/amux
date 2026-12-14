@@ -29,7 +29,7 @@ use agent_dir::Clock;
 use agent_dir::local_socket::{self, Closer, LocalListener, LocalStream};
 use daemon_core::Refusal;
 pub use daemon_core::ingest::{INGEST_BATCH, KEPT_SEGMENTS};
-use daemon_core::payload::{CallError, ClientRequest, Response};
+use daemon_core::payload::{CallError, ClientRequest};
 use os::process::ProcessRef;
 use store::{AgentKey, AgentRow, Sqlite, StoreError};
 use tokio::io::{ReadHalf, WriteHalf};
@@ -37,8 +37,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 use wire::{
-    Agent, AgentHello, AgentSpec, Bootstrap, CtlFrame, DumpPart, ErrorCode, Kind,
-    SendInputResponse, ctl_frame,
+    Agent, AgentHello, AgentSpec, CtlFrame, DumpPart, ErrorCode, Kind, SendInputResponse, ctl_frame,
 };
 
 use crate::handle::{Host, Roots};
@@ -46,7 +45,7 @@ use crate::install::{AGENTS, private_dir};
 use crate::outbox::PushSender;
 use crate::profiles::ProfileId;
 use crate::retention::Retention;
-use crate::spec;
+use crate::{own_agents, spec};
 
 pub type AgentId = Uuid;
 
@@ -1147,61 +1146,6 @@ impl ProfileRuntime {
         });
     }
 
-    /// Hands a registry call to the core and waits for its answer: the
-    /// agent's row, or nothing, as a delete answers.
-    async fn registry(
-        &self,
-        id: AgentId,
-        request: ClientRequest,
-    ) -> Result<Option<Agent>, RegistryError> {
-        match self.ask(request).await {
-            Ok(Some(Response::Agent(agent))) => Ok(Some(*agent)),
-            Ok(Some(other)) => Err(RegistryError::Core(format!(
-                "a registry call was answered with {other:?}"
-            ))),
-            Ok(None) => Ok(None),
-            Err(error) => Err(registry_error(id, error)),
-        }
-    }
-
-    /// Tells the core that `caller` is calling on one of this host's
-    /// agents, `id`, before the node passes on what it asks (a message,
-    /// input or a resume): when the caller is the agent's parent, the
-    /// agent's row records the incarnation the caller's host stated, which
-    /// the agent's reports are for. A person states nothing.
-    pub(crate) async fn heard_from(
-        &self,
-        id: AgentId,
-        caller: &crate::api::Caller,
-    ) -> Result<(), RegistryError> {
-        let crate::api::Caller::Agent {
-            agent, incarnation, ..
-        } = caller
-        else {
-            return Ok(());
-        };
-        let request = ClientRequest::HeardFromCaller {
-            agent: core_agent(id),
-            caller: (
-                daemon_core::HostId(agent.host.into_bytes()),
-                core_agent(agent.agent),
-            ),
-            incarnation: *incarnation,
-        };
-        self.registry(id, request).await.map(|_| ())
-    }
-
-    /// A registry call answered with the agent's row.
-    async fn registry_row(
-        &self,
-        id: AgentId,
-        request: ClientRequest,
-    ) -> Result<Agent, RegistryError> {
-        self.registry(id, request)
-            .await?
-            .ok_or_else(|| RegistryError::Core("a registry call was answered with no row".into()))
-    }
-
     // --- spawn and resume ------------------------------------------------
 
     /// Keeps a person's model or effort as what this host's later agents
@@ -1310,61 +1254,14 @@ impl ProfileRuntime {
         let _ = self.ask(ClientRequest::RemoveFolder { path }).await;
     }
 
-    /// An agent's unsent draft, as this machine's clients last saved it.
-    pub async fn draft(&self, agent_id: &[u8]) -> wire::Draft {
-        let request = ClientRequest::GetDraft {
-            agent_id: agent_id.to_vec(),
-        };
-        match self.ask(request).await {
-            Ok(Some(Response::Draft(draft))) => draft,
-            _ => wire::Draft::default(),
-        }
-    }
-
-    /// Keeps an agent's unsent draft for this machine's clients; an empty
-    /// one forgets it.
-    pub async fn update_draft(&self, agent_id: &[u8], draft: &wire::Draft) {
-        let request = ClientRequest::UpdateDraft {
-            agent_id: agent_id.to_vec(),
-            draft: draft.clone(),
-        };
-        let _ = self.ask(request).await;
-    }
-
-    /// Starts an exited agent's next incarnation, its queue seeded by
-    /// `bootstrap` when one is given: the core waits for a dying process to
-    /// release the directory, and `spec.<n+1>` is written from the current
-    /// configuration and the settings the agent last ran with.
-    pub async fn resume(
-        &self,
-        id: AgentId,
-        bootstrap: Option<Bootstrap>,
-    ) -> Result<Agent, RegistryError> {
-        // An agent the store does not hold is the core's to refuse; the
-        // core asks for the next spec once the previous process has ended.
-        let resume = daemon_core::Resume {
-            agent: core_agent(id),
-            bootstrap,
-            if_suspended: false,
-        };
-        self.registry_row(id, ClientRequest::ResumeAgent(Box::new(resume)))
-            .await
-    }
-
-    /// Resumes a suspended agent as [`Self::resume`] does, with nothing to
+    /// Starts a suspended agent again as a resume does, with nothing to
     /// seed its queue: the input that woke it is handed to the new process
     /// once it is connected. The core decides it is still suspended once
     /// any process it waits out is gone; one that is not is refused as
     /// [`RegistryError::NotSuspended`], or [`RegistryError::Live`] when it
     /// is running.
     pub async fn wake(&self, id: AgentId) -> Result<Agent, RegistryError> {
-        let resume = daemon_core::Resume {
-            agent: core_agent(id),
-            bootstrap: None,
-            if_suspended: true,
-        };
-        self.registry_row(id, ClientRequest::ResumeAgent(Box::new(resume)))
-            .await
+        own_agents::start_again(self, id, None, true).await
     }
 
     /// Starts the process the core asked for: the handle at once, so the
@@ -1579,68 +1476,12 @@ impl ProfileRuntime {
         ))
     }
 
-    // --- file, delete, rename --------------------------------------------
-
-    /// Files an agent as the person asked. Closing a live agent stops its
-    /// process now: the running turn is cancelled the provider's own way
-    /// and the agent exits, resumable; a stop that overruns the stop
-    /// deadline kills. Its children, on this host or another, are closed
-    /// with it by the family rule once their host sees its row.
-    pub async fn file(
-        &self,
-        id: AgentId,
-        filing: daemon_core::Filing,
-    ) -> Result<Agent, RegistryError> {
-        let agent = core_agent(id);
-        self.registry_row(id, ClientRequest::SetFiling { agent, filing })
-            .await
-    }
-
-    /// The person has seen the agent's finished turns up to `turn`.
-    pub async fn mark_seen(&self, id: AgentId, turn: u64) -> Result<(), RegistryError> {
-        let agent = core_agent(id);
-        self.registry(id, ClientRequest::MarkSeen { agent, turn })
-            .await
-            .map(drop)
-    }
-
     /// Kills a live agent's process group at once, writing nothing more,
     /// as the stop deadline does. For tearing a runtime down: no client
     /// call reaches it.
     pub async fn kill_agent(&self, id: AgentId) -> Result<Agent, RegistryError> {
         let agent = core_agent(id);
-        self.registry_row(id, ClientRequest::KillAgent { agent })
-            .await
-    }
-
-    /// Deletes an agent: stops its process if live, then removes its rows
-    /// and its directory. Its children, on this host or another, follow by
-    /// the family rule once their host sees it gone. A delete whose caller
-    /// goes away still finishes. A workspace it removes keeps its changes:
-    /// one with uncommitted work stays on disk, no longer amux's.
-    pub async fn delete(&self, id: AgentId) -> Result<(), RegistryError> {
-        self.delete_discarding(id, false).await
-    }
-
-    /// [`ProfileRuntime::delete`], where `discard` says whether the person
-    /// agreed to lose the uncommitted changes of a workspace it removes.
-    pub async fn delete_discarding(&self, id: AgentId, discard: bool) -> Result<(), RegistryError> {
-        let agent = core_agent(id);
-        self.registry(id, ClientRequest::DeleteAgent { agent, discard })
-            .await
-            .map(drop)
-    }
-
-    /// Renames an agent. The row takes the name now and the next
-    /// incarnation's spec when it is resumed; a spec already written keeps
-    /// the name it was spawned with. A live Codex agent is told, so its
-    /// thread takes the name.
-    pub async fn rename(&self, id: AgentId, name: &str) -> Result<Agent, RegistryError> {
-        name_refusal(name)?;
-        let agent = core_agent(id);
-        let name = name.to_owned();
-        self.registry_row(id, ClientRequest::RenameAgent { agent, name })
-            .await
+        own_agents::row(self, id, ClientRequest::KillAgent { agent }).await
     }
 
     // --- the sweep ---------------------------------------------------------

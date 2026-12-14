@@ -213,7 +213,7 @@ impl<I> Inner<I> {
         let end = match self.places.conn(&to).await {
             Ok(conn) => carry::run(conn, request, says, &hear)
                 .await
-                .map_err(|status| failure::of_call(status, &to)),
+                .map_err(|status| failure::of_call(status.into(), &to)),
             Err(why) => Err(why),
         };
         self.flying().calls.remove(&call);

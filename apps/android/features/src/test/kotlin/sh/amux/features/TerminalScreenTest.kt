@@ -116,6 +116,13 @@ class TerminalScreenTest {
     }
 
     @Test
+    fun whatWasTypedOutOfReachIsSaidNotToBeSent() {
+        show(header.copy(connected = false), state = TerminalScreenState(unsent = true))
+
+        compose.onNodeWithText("What you typed wasn’t sent").assertIsDisplayed()
+    }
+
+    @Test
     fun aScreenReaderSendsACommandByItsWords() {
         val sent = mutableListOf<TerminalCaptureOf>()
         fun line(mark: TerminalMarkView?) = TerminalLine(spans = emptyList(), wrapped = false, mark = mark, links = emptyList())

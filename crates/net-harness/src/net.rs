@@ -128,6 +128,10 @@ pub const REAL_PATIENCE: Duration = Duration::from_secs(240);
 /// a client's idle connection to the dead listener may last.
 pub const LAN_PORT_PATIENCE: Duration = Duration::from_secs(150);
 
+/// How long a restart waits for its host's last daemon to let go of its
+/// front door: a task's cancelling, on however busy a machine.
+const FRONT_DOOR_PATIENCE: Duration = Duration::from_secs(30);
+
 /// How long a net's agents outlive their daemon: long enough to ride out a
 /// daemon restart, short enough that an agent a failed run leaves behind
 /// goes away on its own. A host down for longer ends every agent on it,

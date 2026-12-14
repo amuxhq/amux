@@ -28,7 +28,7 @@ const CONNECT_PATIENCE_MS: i64 = 5_000;
 
 #[derive(Clone)]
 pub(crate) struct Here {
-    place: Place,
+    pub(crate) place: Place,
     pub(crate) at: usize,
     pub(crate) shell: Rc<Shell>,
 }
@@ -55,7 +55,7 @@ impl Here {
     }
 
     /// Calls this device's core, for as long as what is returned is kept.
-    fn calls(&self, request: ClientRequest) -> Calling {
+    fn calling(&self, request: ClientRequest) -> Calling {
         Calling {
             place: self.place,
             at: self.at,
@@ -68,23 +68,27 @@ impl Here {
         &self,
         request: ClientRequest,
     ) -> impl Stream<Item = Result<Response, CallError>> + use<> {
-        let calling = self.calls(request);
-        let mut said = std::collections::VecDeque::new();
-        stream_of(move |_| {
-            said.extend(calling.heard());
-            if let Some(response) = said.pop_front() {
-                return Poll::Ready(Some(Ok(response)));
-            }
-            match calling.ended() {
-                None => Poll::Pending,
-                Some(Status::Ok) => Poll::Ready(None),
-                Some(Status::Failed(error)) => Poll::Ready(Some(Err(error))),
-            }
-        })
+        self.calling(request).said()
+    }
+
+    /// The device's core call `request` makes, and everything it answers.
+    pub(crate) fn opens(
+        &self,
+        request: ClientRequest,
+    ) -> (
+        CallId,
+        impl Stream<Item = Result<Response, CallError>> + use<>,
+    ) {
+        let calling = self.calling(request);
+        (calling.call, calling.said())
     }
 
     /// Waits until `what` is there, or the clock reaches `until`.
-    async fn waits<R>(&self, until: i64, what: impl Fn(&mut Inside) -> Option<R>) -> Option<R> {
+    pub(crate) async fn waits<R>(
+        &self,
+        until: i64,
+        what: impl Fn(&mut Inside) -> Option<R>,
+    ) -> Option<R> {
         poll_fn(|_| {
             self.look(|inside| match what(inside) {
                 Some(found) => Poll::Ready(Some(found)),
@@ -131,6 +135,22 @@ struct Calling {
 }
 
 impl Calling {
+    /// Everything the core answers, as it comes, until it ends the call.
+    fn said(self) -> impl Stream<Item = Result<Response, CallError>> + use<> {
+        let mut said = std::collections::VecDeque::new();
+        stream_of(move |_| {
+            said.extend(self.heard());
+            if let Some(response) = said.pop_front() {
+                return Poll::Ready(Some(Ok(response)));
+            }
+            match self.ended() {
+                None => Poll::Pending,
+                Some(Status::Ok) => Poll::Ready(None),
+                Some(Status::Failed(error)) => Poll::Ready(Some(Err(error))),
+            }
+        })
+    }
+
     fn heard(&self) -> Vec<Response> {
         self.place
             .with(|inside| inside.net.hear_client(self.at, self.call))
@@ -180,7 +200,7 @@ impl Host for Here {
     }
 
     async fn ask(&self, request: ClientRequest) -> Result<Option<Response>, CallError> {
-        let calling = self.calls(request);
+        let calling = self.calling(request);
         let ended = poll_fn(|_| calling.ended().map_or(Poll::Pending, Poll::Ready)).await;
         match ended {
             Status::Ok => Ok(calling.heard().pop()),

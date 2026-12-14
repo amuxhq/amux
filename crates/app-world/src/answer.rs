@@ -11,21 +11,22 @@ use std::future::Future;
 
 use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
-use futures_util::{StreamExt as _, stream};
+use futures_util::{StreamExt as _, TryFutureExt as _, TryStreamExt as _, stream};
 use node::handle::Host as _;
 use node::reports::Reports as _;
 use node::{
     Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
-    relay, usage,
+    pairing, relay, reviews, usage,
 };
 use settings::experiments;
 
-use crate::carry::Answering;
+use crate::carry::{Answering, Written};
 use crate::here::Here;
-use crate::install;
+use crate::{install, pairing as pairs};
 
-/// Starts answering `request` on `here`, asked for by `who`.
-pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
+/// Starts answering `request` on `here`, asked for by `who`. What the app
+/// says after it is read from `written`.
+pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written) -> Answering {
     /// The answer of the function the node's own service calls.
     macro_rules! carried {
         ($call:ident, $answer:expr) => {
@@ -93,6 +94,40 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
         Request::UpdateDraft(request) => {
             carried!(UpdateDraft, drafts::update(&here, &who, *request))
         }
+        Request::PairingAsks(_) => pairs::asks(here),
+        Request::AskToPair(request) => pairs::ask_to_pair(here, *request),
+        Request::Invite(request) => pairs::invite(here, *request),
+        Request::AddOverSsh(request) => pairs::add_over_ssh(here, *request, written),
+        Request::AnswerAsk(request) => one(async move {
+            let answered = pairs::answer_ask(&here, *request).await?;
+            Ok(Response::AnswerAsk(Box::new(answered)))
+        }),
+        Request::Unpair(request) => one(async move {
+            let unpaired = pairing::unpair(&here, *request).await?;
+            Ok(Response::Unpair(Box::new(unpaired)))
+        }),
+        Request::SetIgnored(request) => one(async move {
+            let ignored = pairing::set_ignored(&here, *request).await?;
+            Ok(Response::SetIgnored(Box::new(ignored)))
+        }),
+        Request::DevicesSeen(_) => one(async move {
+            let seen = pairing::devices_seen(&here).await?;
+            Ok(Response::DevicesSeen(Box::new(seen)))
+        }),
+        Request::ListPeers(_) => one(async move {
+            let peers = pairing::list_peers(&here);
+            let peers = wire::ListPeersResponse { peers };
+            Ok(Response::ListPeers(Box::new(peers)))
+        }),
+        Request::GetDeviceIdentity(_) => one(async move {
+            let identity = Some(pairing::device_identity(&here));
+            let identity = wire::GetDeviceIdentityResponse { identity };
+            Ok(Response::GetDeviceIdentity(Box::new(identity)))
+        }),
+        Request::ListSshMachines(_) => one(async move {
+            let machines = pairing::ssh_machines(&here).await;
+            Ok(Response::ListSshMachines(Box::new(machines)))
+        }),
 
         Request::CreateAgent(request) => one(async move {
             let agent = create::create(&here, &who, *request).await?;
@@ -162,6 +197,20 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
         Request::ListFolder(request) => {
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }
+        Request::ListRepositoryFiles(request) => carried!(
+            ListRepositoryFiles,
+            files::list_repository_files(&here, &who, *request)
+        ),
+        Request::SearchText(request) => Box::pin(
+            async move { files::search_text(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|found| Response::SearchText(Box::new(found))),
+        ),
+        Request::ReadFile(request) => Box::pin(
+            async move { files::read_file(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::ReadFile(Box::new(part))),
+        ),
 
         Request::GetInstallation(_) => one(async move {
             let version = node::version().to_owned();
@@ -206,6 +255,21 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
             let answered = install::answer_setup(&here, &request)?;
             Ok(Response::AnswerSetup(Box::new(answered)))
         }),
+
+        Request::GetChanges(request) => {
+            carried!(GetChanges, changes::get_changes(&here, &who, *request))
+        }
+        Request::OpenReview(request) => {
+            carried!(OpenReview, reviews::open(&here, &who, *request))
+        }
+        Request::EditReview(request) => {
+            carried!(EditReview, reviews::edit(&here, &who, *request))
+        }
+        Request::GetReviewFiles(request) => Box::pin(
+            async move { reviews::get_files(&here, &who, *request).await }
+                .try_flatten_stream()
+                .map_ok(|part| Response::GetReviewFiles(Box::new(part))),
+        ),
 
         Request::RefreshLimits(_) => one(async move {
             here.act(|inside| inside.refresh_limits(here.at));
@@ -254,30 +318,19 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
             Ok(Response::SendCrash(Box::new(sent)))
         }),
 
-        request @ (Request::ListRepositoryFiles(_)
-        | Request::SearchText(_)
-        | Request::ReadFile(_)
-        | Request::OpenReview(_)
-        | Request::EditReview(_)
-        | Request::GetReviewFiles(_)
-        | Request::GetChanges(_)
-        | Request::Terminals(_)
+        Request::Shutdown(_) => one(async move {
+            let heard = wire::ShutdownResponse {};
+            // Let go of outside the world, as they tell it.
+            let lost = here.act(|inside| inside.shut_down(&here.shell.install));
+            drop(lost);
+            Ok(Response::Shutdown(Box::new(heard)))
+        }),
+
+        request @ (Request::Terminals(_)
         | Request::CreateTerminal(_)
         | Request::RenameTerminal(_)
         | Request::CaptureTerminal(_)
-        | Request::AttachTerminal(_)
-        | Request::AskToPair(_)
-        | Request::Invite(_)
-        | Request::AddOverSsh(_)
-        | Request::GetDeviceIdentity(_)
-        | Request::ListSshMachines(_)
-        | Request::ListPeers(_)
-        | Request::Unpair(_)
-        | Request::SetIgnored(_)
-        | Request::DevicesSeen(_)
-        | Request::PairingAsks(_)
-        | Request::Shutdown(_)
-        | Request::AnswerAsk(_)) => {
+        | Request::AttachTerminal(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())
         }
     }

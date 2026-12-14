@@ -246,3 +246,16 @@ fn an_offer_made_while_the_devices_are_apart_arrives_once_they_are_not() {
     two.answer(false).unwrap();
     assert_eq!(two.offered(), []);
 }
+
+#[test]
+fn an_offer_goes_with_the_pairing() {
+    let mut two = two();
+    two.offer().unwrap();
+    let here = Address::Profile(two.desk.profile());
+    let unpair = wire::UnpairRequest {
+        host_id: two.phone.host_id(),
+        ..wire::UnpairRequest::default()
+    };
+    ask(&mut two.w, &mut two.on_desk, here, unpair).unwrap();
+    assert_eq!(two.offered(), []);
+}

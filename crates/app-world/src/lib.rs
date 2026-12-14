@@ -25,6 +25,7 @@ mod hold;
 mod inside;
 mod install;
 mod machine;
+mod pairing;
 mod provider;
 mod reports;
 mod says;
@@ -46,7 +47,7 @@ use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
-pub use models::net::{Step, Tool, ToolClass};
+pub use models::net::{Ask, Step, Tool, ToolClass};
 use node::account_service::AccountError;
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
@@ -77,7 +78,17 @@ impl World {
 
     /// The same, its daemon running these experiments.
     pub fn machine_running(&mut self, name: &str, running: &[&'static Experiment]) -> Machine {
-        let at = self.place.with(|inside| inside.add_machine(name, running));
+        self.add(name, running, false)
+    }
+
+    /// Adds a phone: it has a daemon of its own, and runs no agents.
+    pub fn phone(&mut self, name: &str) -> Machine {
+        self.add(name, &[], true)
+    }
+
+    fn add(&mut self, name: &str, running: &[&'static Experiment], phone: bool) -> Machine {
+        let add = |inside: &mut Inside| inside.add_machine(name, running, phone);
+        let at = self.place.with(add);
         self.settle();
         Machine::new(self.place, at)
     }
@@ -92,6 +103,20 @@ impl World {
         }
         let connected = self.place.with(|inside| inside.connected(a.at, b.at));
         assert!(connected, "two that pair are connected");
+    }
+
+    /// Puts the two on one local network, where each finds the other, paired
+    /// or not.
+    pub fn nearby(&mut self, a: Machine, b: Machine) {
+        self.place.with(|inside| inside.nearby(a.at, b.at));
+        self.settle();
+    }
+
+    /// Lets the person at `from` reach `to` over SSH, by its name. ssh puts
+    /// each of `asks` to them first, and goes on for one reply alone.
+    pub fn reaches_over_ssh(&mut self, from: Machine, to: Machine, asks: &[(&str, &str)]) {
+        self.place
+            .with(|inside| inside.reaches_over_ssh(from.at, to.at, asks));
     }
 
     /// Changes an account as its provider has it, which the devices signed
@@ -371,6 +396,7 @@ impl Place {
             None => return false,
             Some(Next::Net(lane)) => self.with(|inside| inside.deliver(lane)),
             Some(Next::Arrive(call)) => self.arrive(call),
+            Some(Next::Write(call)) => self.with(|inside| inside.write(call)),
             Some(Next::Hear(call)) => drop(self.with(|inside| inside.hear(call))),
             Some(Next::Post(at)) => self.with(|inside| inside.post(at)),
             Some(Next::Due(app)) => self.with(|inside| inside.due(app)),

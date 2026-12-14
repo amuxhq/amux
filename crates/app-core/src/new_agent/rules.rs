@@ -160,7 +160,7 @@ impl NewAgent {
         else {
             return;
         };
-        self.page.device = Device::On(agent.host.clone());
+        self.page.device = Device::On(agent.host);
         self.page.folder = Some(Folder {
             path: row.folder.clone(),
             in_repository: None,
@@ -173,24 +173,12 @@ impl NewAgent {
         self.page.new_workspace = false;
         self.page.why = None;
         self.page.start_afresh();
-        let chat = ChatId {
-            profile: profile.clone(),
-            agent,
-        };
-        let Some(session) = told.session(&chat) else {
-            return;
-        };
-        let runs = ui_view::settings(session.state());
-        let model = runs.models.into_iter().find(|model| model.current);
-        let effort = runs.efforts.into_iter().find(|effort| effort.current);
-        let mut permissions = runs.permissions.into_iter();
-        let permission = permissions.find(|at| at.current && !at.custom);
-        let mode = runs.modes.into_iter().find(|at| at.current && !at.unlisted);
+        let settings = row.status().settings.clone().unwrap_or_default();
         self.page.chosen = NewAgentChoices {
-            model: model.map(|model| model.value),
-            effort: effort.map(|effort| effort.value),
-            permission: permission.map(|permission| permission.value),
-            mode: mode.map(|mode| mode.value),
+            model: settings.model,
+            effort: settings.effort,
+            permission: settings.permission,
+            mode: settings.mode,
         };
         let chosen = &self.page.chosen;
         self.page.copied = (chosen.model.clone(), chosen.effort.clone());

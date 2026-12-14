@@ -106,7 +106,7 @@ fn each_profile_has_its_own_agents_and_pairings() {
     one.w.pair(work, pocket);
     let agent = work.agent("fix-login");
     assert_eq!(one.desk.agents(), []);
-    assert_eq!(work.agents(), [agent.clone()]);
+    assert_eq!(work.agents(), std::slice::from_ref(&agent));
     assert_eq!(pocket.name_of(&agent), "fix-login");
 
     // A profile with an agent running stays.
@@ -210,4 +210,18 @@ fn a_trial_is_offered_once_an_agent_has_done_something_for_a_free_account() {
     one.w
         .at_account("ada@example.com", |account| account.pays = true);
     assert_eq!(offered(&one), 0);
+}
+
+#[test]
+fn a_device_told_to_shut_down_answers_and_stops_until_it_is_started() {
+    let mut one = one();
+    one.ask(wire::ShutdownRequest {}).unwrap();
+    assert!(matches!(
+        ended(&one.app, one.profiles),
+        Some(Heard::Ended(Some(_)))
+    ));
+    let late = one.ask(wire::GetInstallationRequest {});
+    assert_eq!(late, Err(Failure::NotSent(NotSent::Unreachable)));
+    one.w.restart_daemon(one.desk);
+    one.ask(wire::GetInstallationRequest {}).unwrap();
 }

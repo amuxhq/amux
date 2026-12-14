@@ -260,7 +260,8 @@ CRATES = {
             "//crates/app-world:app-world",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
-            "//crates/wire:wire"
+            "//crates/wire:wire",
+            "//third-party/rust:serde_json"
         ]
     },
     "app-driver": {

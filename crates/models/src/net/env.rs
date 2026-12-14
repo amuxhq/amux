@@ -849,6 +849,13 @@ impl<C: Cores> Net<C> {
         }
     }
 
+    /// The agent's provider says this fact of the test kind's, beside its
+    /// script.
+    pub fn provider_says(&mut self, agent: AgentId, said: &serde_json::Value) {
+        let p = self.w.running[&agent];
+        self.w.processes[p].provider.adds(said);
+    }
+
     /// Names an agent whose process plays a recorded journal: on its
     /// provider's lane it writes the journal's next step and nudges its
     /// daemon, as a process whose provider said that much would, while its

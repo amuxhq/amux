@@ -24,6 +24,8 @@ pub(crate) struct Shell {
     pub(crate) name: String,
     pub(crate) id: HostId,
     pub(crate) roots: Roots,
+    /// Where its reports are kept, one folder each.
+    pub(crate) reports: PathBuf,
     pub(crate) settings: HostSettings,
     pub(crate) offers: Offers,
     pub(crate) workspaces: Arc<Workspaces>,
@@ -60,6 +62,7 @@ impl Shell {
                 home: Some(home),
             },
             offers: Offers::load(dir, &launch(&settings, &experiments)),
+            reports: dir.join("reports"),
             settings,
             workspaces: Arc::new(workspaces),
             experiments,
@@ -87,6 +90,22 @@ impl Shell {
         self.moved.set(true);
     }
 
+    /// The name the person gave it, or its own.
+    pub(crate) fn name(&self) -> String {
+        let given = self.settings.current().host_name;
+        given.unwrap_or_else(|| self.name.clone())
+    }
+
+    /// The settings as an app reads them.
+    pub(crate) fn wire_settings(&self) -> wire::Settings {
+        node::host_settings::to_wire(
+            &self.settings.current(),
+            &self.name(),
+            self.settings.supervised(),
+            &self.experiments.in_effect(),
+        )
+    }
+
     /// The device as its own list of devices has it.
     pub(crate) fn entry(
         &self,
@@ -95,7 +114,7 @@ impl Shell {
     ) -> wire::HostEntry {
         let launch = self.launch();
         let here = wire::trusted::Reach::Here(wire::Here {});
-        let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name.clone(), here);
+        let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name(), here);
         let host = entry.host.get_or_insert_default();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
         host.set_platform(wire::Platform::Macos);

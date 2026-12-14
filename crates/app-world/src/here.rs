@@ -29,7 +29,7 @@ const CONNECT_PATIENCE_MS: i64 = 5_000;
 #[derive(Clone)]
 pub(crate) struct Here {
     place: Place,
-    at: usize,
+    pub(crate) at: usize,
     pub(crate) shell: Rc<Shell>,
 }
 
@@ -40,12 +40,12 @@ impl Here {
     }
 
     /// Looks at the world, changing nothing another call waits for.
-    fn look<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+    pub(crate) fn look<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
         self.place.with(f)
     }
 
     /// Changes the world.
-    fn act<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+    pub(crate) fn act<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
         self.place.with(|inside| {
             let done = f(inside);
             inside.asked += 1;
@@ -101,6 +101,18 @@ impl Here {
     /// What the device is made of moved, with nothing asked of its core.
     pub(crate) fn nudge(&self) {
         self.act(|_| ());
+    }
+
+    /// Changes the device's settings, and says what they are now.
+    pub(crate) fn update_settings(
+        &self,
+        change: &wire::UpdateSettingsRequest,
+    ) -> Result<wire::Settings, wire::Error> {
+        let changed = self.shell.settings.update(change);
+        changed.map_err(|error| error.to_wire())?;
+        self.shell.changed();
+        self.nudge();
+        Ok(self.shell.wire_settings())
     }
 
     fn name(&self, host: HostId) -> String {

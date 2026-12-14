@@ -20,6 +20,7 @@ interpret = { workspace = true, features = ["testkind"] }
 models = { workspace = true }
 node = { workspace = true, features = ["testing"] }
 prost = { workspace = true }
+serde_json = { workspace = true }
 settings = { workspace = true }
 store = { workspace = true }
 tempfile = { workspace = true }

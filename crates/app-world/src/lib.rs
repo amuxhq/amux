@@ -23,6 +23,8 @@ mod here;
 mod hold;
 mod inside;
 mod machine;
+mod provider;
+mod reports;
 mod shell;
 
 use std::cell::{Cell, RefCell};
@@ -40,6 +42,8 @@ pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
 pub use models::net::{Step, Tool, ToolClass};
+pub use provider::{ProviderAccount, SESSION, WEEK};
+pub use reports::{SentReport, Service};
 pub use settings::experiments::{self, Experiment};
 
 /// How much may happen before everything has come to rest. Far more than any
@@ -82,6 +86,28 @@ impl World {
         }
         let connected = self.place.with(|inside| inside.connected(a.at, b.at));
         assert!(connected, "two that pair are connected");
+    }
+
+    /// Changes an account as its provider has it, which the devices signed
+    /// in to it know once they next ask.
+    pub fn at_provider(
+        &mut self,
+        provider: &str,
+        email: &str,
+        change: impl FnOnce(&mut ProviderAccount),
+    ) {
+        self.place
+            .with(|inside| change(inside.provider_account(provider, email)));
+    }
+
+    /// What the account service does with reports from now on.
+    pub fn reports_go_to(&mut self, service: Service) {
+        self.place.with(|inside| inside.service = service);
+    }
+
+    /// The reports the account service took, oldest first.
+    pub fn sent_reports(&self) -> Vec<SentReport> {
+        self.place.with(|inside| inside.sent_reports.clone())
     }
 
     /// Opens an app on `to`.

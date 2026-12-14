@@ -200,6 +200,13 @@ impl Provider {
         self.play(script);
     }
 
+    /// It says this, whatever its script is at.
+    pub(crate) fn adds(&mut self, said: &Value) {
+        if self.alive {
+            self.said.push_back(Said::Fact(fact(said.clone())));
+        }
+    }
+
     /// Asked to finish: what it already said stands, and it exits.
     pub(crate) fn close(&mut self) {
         if self.alive {

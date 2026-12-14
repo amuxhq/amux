@@ -393,6 +393,7 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
             "//third-party/rust:prost",
+            "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
             "//third-party/rust:uuid"
         ],

@@ -423,6 +423,7 @@ dependencies = [
  "models",
  "node",
  "prost",
+ "serde_json",
  "settings",
  "store",
  "tempfile",

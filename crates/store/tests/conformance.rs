@@ -859,6 +859,7 @@ fn a_reset_replaces_the_block_and_keeps_older_rows_for_get() {
                     ..snapshot(Phase::Idle, None, 50)
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -884,6 +885,7 @@ fn a_reset_replaces_the_block_and_keeps_older_rows_for_get() {
                     ..snapshot(Phase::Working, Some("more"), 60)
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -915,6 +917,7 @@ fn a_delta_joins_above_and_only_live_records_move_the_cursor() {
                     ..snapshot(Phase::Idle, None, 1)
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -992,6 +995,7 @@ fn an_older_snapshot_never_overwrites_a_newer_envelope() {
                     ..snapshot(Phase::Idle, Some("newer"), 1)
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -1054,7 +1058,11 @@ fn cut_reads_snapshot_rows_and_marker_together() {
     let store = fresh();
     let agent = own("a");
     let mut store = with_agent(store, &agent);
-    assert_eq!(store.cut(&agent, 5, usize::MAX).unwrap(), Cut::default());
+    let empty = Cut {
+        marks: Some(Vec::new()),
+        ..Cut::default()
+    };
+    assert_eq!(store.cut(&agent, 5, usize::MAX).unwrap(), empty);
     let step = Step {
         items: vec![item("k1", ""), item("k2", ""), item("k3", "")],
         snapshot: Some(snapshot(Phase::Idle, None, 1)),
@@ -1099,6 +1107,7 @@ fn cut_reads_snapshot_rows_and_marker_together() {
                 tail: vec![],
                 snapshot: Snapshot::default(),
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -1126,6 +1135,7 @@ fn a_reset_under_another_generation_takes_the_envelope_even_at_revision_zero() {
                     ..snapshot(Phase::Working, Some("old generation"), 1)
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -1140,6 +1150,7 @@ fn a_reset_under_another_generation_takes_the_envelope_even_at_revision_zero() {
                 tail: vec![],
                 snapshot: snapshot(Phase::Idle, None, 7),
                 generation: 2,
+                marks: None,
             },
         )
         .unwrap();
@@ -1163,6 +1174,7 @@ fn a_hosts_generation_is_recorded_as_its_inventory_reports_it() {
                 tail: vec![origin_item("k", 1, 1, "")],
                 snapshot: Snapshot::default(),
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -1255,6 +1267,7 @@ fn an_inventory_put_keeps_a_replicas_last_activity() {
                     ..snapshot(Phase::Idle, None, 4_000)
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();

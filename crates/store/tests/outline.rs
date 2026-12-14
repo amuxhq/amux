@@ -545,6 +545,7 @@ fn a_copy_that_joined_mid_turn_keeps_the_opener_its_end_carries() {
             turns: Vec::new(),
             snapshot: wire::Snapshot::default(),
             generation: 1,
+            marks: None,
         },
     )
     .unwrap();
@@ -617,8 +618,14 @@ fn an_outline_catch_up_keeps_only_what_it_brought_of_a_turn_that_ended() {
         .after(&agent(), held, store::PAGE_BYTES)
         .unwrap()
         .unwrap();
-    copy.absorb(&agent(), Absorb::Outline { entries: missing })
-        .unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::Outline {
+            entries: missing,
+            marks: None,
+        },
+    )
+    .unwrap();
     assert_eq!(
         copy.turn_whole(&agent(), 1).unwrap(),
         Some(false),
@@ -649,6 +656,7 @@ fn a_fetched_turn_makes_an_outline_turn_whole() {
             turns: vec![entry],
             snapshot: wire::Snapshot::default(),
             generation: 1,
+            marks: None,
         },
     )
     .unwrap();
@@ -708,6 +716,7 @@ fn an_entries_page_joins_a_copys_block_below_it() {
             turns,
             snapshot: wire::Snapshot::default(),
             generation: 1,
+            marks: None,
         },
     )
     .unwrap();
@@ -759,6 +768,7 @@ fn followed(turns: u64, work: usize) -> (Origin, Sqlite, tempfile::TempDir) {
             turns: Vec::new(),
             snapshot: wire::Snapshot::default(),
             generation: 1,
+            marks: None,
         },
     )
     .unwrap();
@@ -952,8 +962,14 @@ fn a_turn_is_whole_only_over_items_in_their_final_state() {
         .after(&agent(), held, store::PAGE_BYTES)
         .unwrap()
         .unwrap();
-    copy.absorb(&agent(), Absorb::Outline { entries: missing })
-        .unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::Outline {
+            entries: missing,
+            marks: None,
+        },
+    )
+    .unwrap();
     let w1 = origin.store.get(&agent(), "w1").unwrap().unwrap().order;
     let last = origin
         .store
@@ -1005,6 +1021,7 @@ fn a_reset_drops_what_a_copy_held_of_a_running_turn_below_its_tail() {
             turns: Vec::new(),
             snapshot: wire::Snapshot::default(),
             generation: 1,
+            marks: None,
         },
     )
     .unwrap();
@@ -1112,6 +1129,7 @@ fn a_sweep_to_no_floor_removes_an_outlined_turn_whose_last_item_it_does_not_hold
             turns: Vec::new(),
             snapshot: wire::Snapshot::default(),
             generation: 1,
+            marks: None,
         },
     )
     .unwrap();

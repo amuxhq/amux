@@ -9,7 +9,7 @@ use link_layer::routing::core_host;
 use store::{AgentKey, StoreError};
 use wire::{
     Agent, ErrorCode, GetItemRequest, Item, ListEntriesRequest, ListEntriesResponse,
-    ListItemsRequest, ListItemsResponse,
+    ListItemsRequest, ListItemsResponse, ListMessagesRequest, ListMessagesResponse,
 };
 
 use crate::driver::{Answers, Ask, Delivered};
@@ -116,6 +116,32 @@ impl ProfileRuntime {
             .call(Ask::ListEntries(request.clone()), 1)
             .await;
         entries(answers).await
+    }
+
+    /// Previews of a few of the person's messages, oldest first. A copy asks
+    /// the agent's host for those it does not hold.
+    pub async fn list_messages(
+        &self,
+        request: &ListMessagesRequest,
+    ) -> Result<ListMessagesResponse, ServeError> {
+        let answers = self
+            .driver()
+            .call(Ask::ListMessages(request.clone()), 1)
+            .await;
+        messages(answers).await
+    }
+
+    /// Previews of the person's messages to one of this host's own agents,
+    /// for the paired host `from`. An agent this host only replicates is
+    /// not found.
+    pub(crate) async fn peer_list_messages(
+        &self,
+        from: crate::HostId,
+        request: ListMessagesRequest,
+    ) -> Result<ListMessagesResponse, ServeError> {
+        let request = PeerRead::ListMessages(request);
+        let answers = self.driver().peer_call(core_host(from), request, 1).await;
+        messages(answers).await
     }
 
     /// A page of older outline entries of one of this host's own agents,
@@ -286,6 +312,13 @@ async fn fetched(answers: Answers) -> Result<ListItemsResponse, ServeError> {
 async fn entries(answers: Answers) -> Result<ListEntriesResponse, ServeError> {
     match unary(answers).await? {
         Response::Entries(page) => Ok(page),
+        _ => Err(ServeError::Stopped),
+    }
+}
+
+async fn messages(answers: Answers) -> Result<ListMessagesResponse, ServeError> {
+    match unary(answers).await? {
+        Response::Messages(page) => Ok(page),
         _ => Err(ServeError::Stopped),
     }
 }

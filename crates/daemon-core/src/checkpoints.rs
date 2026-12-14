@@ -206,6 +206,7 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
             ClientRequest::SubscribeSession { .. }
                 | ClientRequest::ListEntries(_)
                 | ClientRequest::ListItems(_)
+                | ClientRequest::ListMessages(_)
                 | ClientRequest::GetItem(_)
                 | ClientRequest::SubscribeInventory
                 | ClientRequest::GetBlob(_)

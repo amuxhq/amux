@@ -113,6 +113,7 @@ fn replica(store: &mut Sqlite, agent: &AgentKey, rows: u64, at_ms: i64) {
                     ..Default::default()
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -213,6 +214,7 @@ fn retention_of_a_replica_block_under_the_floor_takes_only_the_stale_rows_below_
                     ..Default::default()
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();
@@ -287,6 +289,7 @@ fn retention_of_a_replica_drops_rows_a_reset_left_below_the_block_before_trimmin
                     ..Default::default()
                 },
                 generation: 1,
+                marks: None,
             },
         )
         .unwrap();

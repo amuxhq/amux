@@ -58,7 +58,7 @@
       <text class="s" x="225" y="387" text-anchor="middle">item 121</text>
 
       <path class="arrow" d="M100,435 H350" marker-end="url(#ah)"/>
-      <text class="s" x="225" y="427" text-anchor="middle">ListItems(agent, before: 111, page_size: 50)</text>
+      <text class="s" x="225" y="427" text-anchor="middle">ListEntries(agent, before: 111, page_size: 50)</text>
       <path class="arrow" d="M350,465 H100" marker-end="url(#ah)"/>
       <text class="s" x="225" y="480" text-anchor="middle">items 61…110 (a plain store read)</text>
 </svg>

@@ -196,6 +196,7 @@ pub enum ActResult {
     CommandOutcome(CommandOutcome),
     ActOutcome(ActOutcome),
     PageOutcome(PageOutcome),
+    Messages(Vec<crate::MessageCard>),
     File(FilePage),
     ReviewOutcome(ReviewOutcome),
     ReviewPage(Option<ReviewPage>),

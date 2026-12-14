@@ -678,6 +678,7 @@ fn spec<I: Interpreter>(spec: &FixtureSpec) -> AgentSpec {
                 prompt: Some(prompt(text)),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }

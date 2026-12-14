@@ -1011,6 +1011,7 @@ fn a_parents_message_that_resumes_its_child_reaches_claude_labelled() {
                 })),
                 ..Default::default()
             })),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -2943,6 +2944,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                 }),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -4189,6 +4191,7 @@ fn continuing() -> wire::AgentSpec {
                 }),
                 ..Default::default()
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }

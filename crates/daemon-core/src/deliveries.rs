@@ -834,6 +834,7 @@ impl Daemon {
             agent,
             bootstrap: Some(Bootstrap {
                 of: Some(bootstrap::Of::AgentMessage(envelope.clone())),
+                ..Default::default()
             }),
             if_suspended: false,
         };

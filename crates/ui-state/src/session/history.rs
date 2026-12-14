@@ -89,7 +89,14 @@ impl SessionState {
                     })
                 })
                 .collect();
-            Transcript::restore(kind, held.items, turns, held.gap_revisions, held.exhausted)
+            Transcript::restore(
+                kind,
+                held.items,
+                turns,
+                held.gap_revisions,
+                held.exhausted,
+                held.marks.map(|marks| marks.orders),
+            )
         };
         let mut arrivals = Arrivals {
             moved_on: session.arrivals_moved_on,
@@ -285,6 +292,9 @@ fn transcript(transcript: &Transcript) -> ClientTranscript {
             })
             .collect(),
         gap_revisions: transcript.gap_revisions().cloned().collect(),
+        marks: transcript.marks().map(|orders| wire::Marks {
+            orders: orders.to_vec(),
+        }),
     }
 }
 

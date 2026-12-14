@@ -266,6 +266,137 @@ async fn an_unreachable_origin_is_an_error_never_an_empty_page() {
     assert_eq!(session.state().transcript().len(), 3);
 }
 
+/// A chat of forty rows opened on its newest three, the person's messages
+/// at 2, 20 and 39.
+async fn open_far(clock: &ManualClock) -> (Arc<Session>, Calls, Feed<wire::SessionEvent>) {
+    let (client, mut calls) = runtime();
+    let open = tokio::spawn(Session::open(client, agent(KIND), 3, 3, clock.clone()));
+    let (_, feed) = calls.subscribe_session().await;
+    feed.send(snapshot(KIND, 40, &[]));
+    feed.send(wire::SessionEvent {
+        of: Some(wire::session_event::Of::Marks(wire::Marks {
+            orders: vec![2, 20, 39],
+        })),
+    });
+    for order in 38..=40 {
+        feed.send(ev(message_or_text(order)));
+    }
+    feed.send(caught_up(40));
+    let session = Arc::new(open.await.unwrap().expect("the session opens"));
+    until(session.changed(), || {
+        session.state().caught_up().then_some(())
+    })
+    .await;
+    (session, calls, feed)
+}
+
+fn message_or_text(order: u64) -> wire::Item {
+    wire::Item {
+        from_person: [2, 20, 39].contains(&order),
+        ..text_item(KIND, order, order, &format!("row {order}"))
+    }
+}
+
+fn page(from: u64, to: u64, exhausted: bool) -> wire::ListEntriesResponse {
+    let entry = |order| wire::Entry {
+        of: Some(wire::entry::Of::Item(message_or_text(order))),
+    };
+    wire::ListEntriesResponse {
+        entries: (from..=to).rev().map(entry).collect(),
+        exhausted,
+    }
+}
+
+/// Going to a message far above the window reads the pages between at their
+/// largest until the window reaches it, though the window was at its cap
+/// when the reader left the newest row. Going to one it holds reads nothing.
+#[tokio::test]
+async fn going_to_a_far_message_pages_until_the_window_reaches_it() {
+    let clock = ManualClock::new(0);
+    let (session, mut calls, _feed) = open_far(&clock).await;
+    let go = |order| {
+        let session = session.clone();
+        tokio::spawn(async move { session.page_to(order).await })
+    };
+    assert_eq!(go(39).await.unwrap(), Ok(true));
+    calls.none().await;
+    session.follow(false);
+
+    let far = go(20);
+    for (below, from) in [(38, 25), (25, 11)] {
+        let (request, reply) = calls.list_entries().await;
+        assert_eq!(
+            (request.before_order, request.page_size),
+            (Some(below), 500)
+        );
+        reply.send(Ok(page(from, below - 1, false))).ok();
+    }
+    assert_eq!(far.await.unwrap(), Ok(true));
+    calls.none().await;
+    assert_eq!(session.state().oldest_entry(), Some(11));
+
+    // The owner has trimmed past the oldest message since.
+    let gone = go(2);
+    let (_, reply) = calls.list_entries().await;
+    reply.send(Ok(page(5, 10, true))).ok();
+    assert_eq!(gone.await.unwrap(), Ok(false));
+    assert_eq!(session.state().transcript().marks(), Some(&[20, 39][..]));
+}
+
+#[tokio::test]
+async fn going_to_a_message_whose_host_is_away_says_so() {
+    let clock = ManualClock::new(0);
+    let (session, mut calls, _feed) = open_far(&clock).await;
+    session.follow(false);
+    let far = tokio::spawn({
+        let session = session.clone();
+        async move { session.page_to(2).await }
+    });
+    let (_, reply) = calls.list_entries().await;
+    reply.send(Err(unreachable())).ok();
+    assert_eq!(far.await.unwrap(), Err(PageError::OriginUnreachable));
+}
+
+#[tokio::test]
+async fn previews_of_loaded_messages_need_no_call_and_the_rest_take_one() {
+    let clock = ManualClock::new(0);
+    let (session, mut calls, _feed) = open_far(&clock).await;
+    let held = session.message_previews(&[39]).await;
+    assert_eq!((held.len(), held[0].text.as_str()), (1, "row 39"));
+    calls.none().await;
+
+    let asked = tokio::spawn({
+        let session = session.clone();
+        async move { session.message_previews(&[2, 20, 39]).await }
+    });
+    let (request, reply) = calls.list_messages().await;
+    assert_eq!(request.orders, [2, 20], "only those not loaded");
+    let theirs = |order| wire::MessagePreview {
+        order,
+        ..Default::default()
+    };
+    reply
+        .send(Ok(wire::ListMessagesResponse {
+            messages: vec![theirs(2), theirs(20)],
+        }))
+        .ok();
+    let mut orders: Vec<u64> = asked
+        .await
+        .unwrap()
+        .iter()
+        .map(|preview| preview.order)
+        .collect();
+    orders.sort();
+    assert_eq!(orders, [2, 20, 39]);
+
+    // The others' host is away: the one held still comes.
+    let asked = tokio::spawn(async move { session.message_previews(&[2, 39]).await });
+    let (_, reply) = calls.list_messages().await;
+    reply.send(Err(unreachable())).ok();
+    let held: Vec<u64> = asked.await.unwrap().iter().map(|one| one.order).collect();
+    assert_eq!(held, [39]);
+}
+
 #[tokio::test]
 async fn an_append_whose_base_is_not_held_is_answered_with_get() {
     let clock = ManualClock::new(0);

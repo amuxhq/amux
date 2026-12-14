@@ -1567,6 +1567,25 @@ final class MacPromptCell: MacFeedCell {
         contentDirty = true
     }
 
+    /// Lights the bubble and lets it fade back.
+    func brighten() {
+        guard let layer = bubble.layer else { return }
+        let fade = CAKeyframeAnimation(keyPath: "backgroundColor")
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let lit = Palette.nsContent.blended(withFraction: 0.26, of: Palette.nsText) ?? Palette.nsWell
+            fade.values = [lit.cgColor, lit.cgColor, Palette.nsWell.cgColor]
+        }
+        fade.keyTimes = [0, 0.27, 1]
+        fade.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
+        fade.duration = 0.96
+        layer.add(fade, forKey: "brighten")
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        bubble.layer?.removeAnimation(forKey: "brighten")
+    }
+
     private func bubbleSize(forWidth width: CGFloat) -> NSSize {
         let widest = max(80, width - Metrics.reading / 5)
         let size = message.size(within: max(20, widest - 2 * Self.inset.width))

@@ -139,11 +139,17 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     return;
                 }
                 let input_id = shared.reflect_prompt().unwrap_or_default();
+                let entry = wire::QueuedInput {
+                    input_id: input_id.clone(),
+                    sender: Some(crate::shared::person()),
+                    ..Default::default()
+                };
                 shared.item(
                     emit,
                     ItemDraft {
                         key: id.clone(),
                         text: text_of(&value, "text"),
+                        from_person: !input_id.is_empty() && shared.from_person(&entry),
                         input_id,
                         body: body(claude_item::Kind::Prompt(wire::Prompt::default())),
                         complete: true,
@@ -418,6 +424,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 key: agent_message_key(&envelope.id),
                 text: crate::shared::words(&envelope),
                 input_id: envelope.id.clone(),
+                from_person: crate::shared::is_person(envelope.from.as_ref()),
                 body: body(claude_item::Kind::AgentMessage(agent_message_body(
                     &envelope,
                 ))),

@@ -674,8 +674,8 @@ def main() -> int:
             running = {}
             bounds = (args.slow, args.terminate_after, local)
             if args.together and not ignored_mode:
-                names = [name for name, _ in selected_tests]
-                for names in filter(None, (names[i::max_workers] for i in range(max_workers))):
+                every = [name for name, _ in selected_tests]
+                for names in filter(None, (every[i::max_workers] for i in range(max_workers))):
                     running[pool.submit(run_together, binary, names, *bounds)] = False
             else:
                 for name, is_ignored in selected_tests:

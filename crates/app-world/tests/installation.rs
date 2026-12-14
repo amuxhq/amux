@@ -106,7 +106,7 @@ fn each_profile_has_its_own_agents_and_pairings() {
     one.w.pair(work, pocket);
     let agent = work.agent("fix-login");
     assert_eq!(one.desk.agents(), []);
-    assert_eq!(work.agents(), [agent.clone()]);
+    assert_eq!(work.agents(), std::slice::from_ref(&agent));
     assert_eq!(pocket.name_of(&agent), "fix-login");
 
     // A profile with an agent running stays.

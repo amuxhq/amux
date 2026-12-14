@@ -110,6 +110,11 @@ impl Composer {
         news
     }
 
+    /// What was said in the composer's place was not taken.
+    pub fn turned_away(&mut self, why: Refusal) {
+        self.notice = Some(Notice::NotSent(why));
+    }
+
     fn write(
         &mut self,
         chat: &ChatId,

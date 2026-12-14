@@ -1,14 +1,17 @@
 //! One person at one device with one agent: where most tests start.
 
+use app_core::accounts::AccountsAct;
 use app_core::composer::{ComposerAct, ComposerView, QueuedView, UnderwayView};
-use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Words};
+use app_core::fleet::{AgentListView, AgentQuestion, AgentRow, AgentView, AgentsView, FleetAct};
+use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Output, Request, Response, Words};
 use app_core::message::{MessageAct, Picked};
-use app_core::{Act, ChatPane, FieldId};
-use app_desk::{DeskCore, DeskIntent};
+use app_core::{Act, ChatPane, FieldId, Offer, Page};
+use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
-use app_world::{Held, Machine, Step, Tool, ToolClass, World};
+use app_world::{Ask, Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
 use ui_view::{AttachmentView, ProsePart, RowKind, Segment};
+use wire::ByteKey;
 
 pub struct Desk {
     pub w: World,
@@ -308,4 +311,210 @@ fn said(text: &[Segment]) -> String {
 
 fn source(text: &[ProsePart]) -> String {
     text.iter().filter_map(ProsePart::source).collect()
+}
+
+/// Somebody with the list of agents in front of them.
+pub struct Home {
+    pub w: World,
+    /// Where the agents run.
+    pub studio: Machine,
+    /// Where the person is.
+    pub here: Machine,
+    pub app: TestApp<DeskCore>,
+}
+
+/// At the device the agents run on.
+pub fn at_home() -> Home {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    Home::start(w, studio, studio)
+}
+
+/// At another device.
+pub fn home_from_afar() -> Home {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    let laptop = w.machine("laptop");
+    w.pair(studio, laptop);
+    Home::start(w, studio, laptop)
+}
+
+impl Home {
+    pub fn start(mut w: World, studio: Machine, here: Machine) -> Self {
+        let app = look_at_the_list(&mut w, here);
+        Home {
+            w,
+            studio,
+            here,
+            app,
+        }
+    }
+
+    /// An app on another of the person's devices, or a second one here.
+    pub fn another(&mut self, at: Machine) -> TestApp<DeskCore> {
+        look_at_the_list(&mut self.w, at)
+    }
+
+    /// Starts an agent a second after the last thing that happened.
+    pub fn agent(&mut self, name: &str) -> AgentKey {
+        self.w.advance(1000);
+        let agent = self.studio.agent(name);
+        self.w.settle();
+        agent
+    }
+
+    /// The agent is given something to do and is at it.
+    pub fn works(&mut self, agent: &AgentKey) {
+        self.w.advance(1000);
+        self.studio.say(agent, "go on");
+        self.w.settle();
+    }
+
+    /// The agent is given something to do and asks before it goes on.
+    pub fn asks(&mut self, agent: &AgentKey) {
+        self.works(agent);
+        self.does(agent, &[asks_first()]);
+    }
+
+    /// The agent is given something to do and does it.
+    pub fn finishes(&mut self, agent: &AgentKey, saying: &str) {
+        self.works(agent);
+        self.studio.agent_says(agent, saying);
+        self.w.settle();
+    }
+
+    pub fn does(&mut self, agent: &AgentKey, steps: &[Step]) {
+        self.studio.agent_does(agent, steps);
+        self.w.settle();
+    }
+
+    pub fn act(&mut self, act: FleetAct) {
+        let profile = ByteKey(self.here.profile());
+        self.app.press_stale(Act::Fleet(profile, act));
+        self.w.settle();
+    }
+
+    pub fn press(&mut self, offer: &Offer) {
+        self.app.press(offer);
+        self.w.settle();
+    }
+
+    pub fn open(&mut self, agent: &AgentKey) {
+        let open = row(&self.app, agent).menu.open.clone();
+        self.press(&open);
+    }
+
+    pub fn search(&mut self, words: &str) {
+        let field = FieldId::AgentSearch(ByteKey(self.here.profile()));
+        self.app.write_over(&field, words);
+        self.w.settle();
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        names(&self.app)
+    }
+
+    pub fn row(&self, agent: &AgentKey) -> &AgentRow {
+        row(&self.app, agent)
+    }
+
+    pub fn list(&self) -> &AgentListView {
+        list(&self.app)
+    }
+
+    pub fn around(&self) -> &AgentsView {
+        around(&self.app)
+    }
+
+    pub fn question(&self) -> &AgentQuestion {
+        let question = self.around().question.as_ref();
+        question.expect("something is asked")
+    }
+
+    /// The agent as its chat, which is open, shows it.
+    pub fn in_chat(&self, agent: &AgentKey) -> &AgentView {
+        let chats = &self.app.screen().chats;
+        let chat = chats.get(&self.here.chat(agent));
+        &chat.expect("its chat is open").agent
+    }
+}
+
+fn look_at_the_list(w: &mut World, at: Machine) -> TestApp<DeskCore> {
+    let mut app = w.attach::<DeskCore>(at);
+    let profile = AccountsAct::Switch(ByteKey(at.profile()));
+    app.press_stale(Act::Accounts(profile));
+    app.press_stale(DeskIntent::OpenPage(Page::Fleet));
+    w.settle();
+    app
+}
+
+pub fn list(app: &TestApp<DeskCore>) -> &AgentListView {
+    let list = app.screen().pages.fleet.as_ref();
+    list.expect("the list is on screen")
+}
+
+pub fn around(app: &TestApp<DeskCore>) -> &AgentsView {
+    let around = app.screen().pages.agents.as_ref();
+    around.expect("there is a profile")
+}
+
+/// The agents listed, in order.
+pub fn names(app: &TestApp<DeskCore>) -> Vec<String> {
+    let rows = app.screen().agents.iter();
+    rows.map(|row| row.row.card.name.clone()).collect()
+}
+
+pub fn row<'a>(app: &'a TestApp<DeskCore>, agent: &AgentKey) -> &'a AgentRow {
+    let mut rows = app.screen().agents.iter();
+    rows.find(|row| row.row.card.agent == *agent)
+        .expect("the agent is listed")
+}
+
+/// The agent asks before it runs something.
+pub fn asks_first() -> Step {
+    Step::Ask(Ask::Permission(Tool {
+        name: None,
+        class: ToolClass::Consequential,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    }))
+}
+
+/// The agent's provider runs a subagent of its own.
+pub fn provider_subagent() -> Step {
+    Step::Tool(Tool {
+        name: Some("Agent".to_owned()),
+        class: ToolClass::Consequential,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
+/// The list in front of somebody whose daemon says this of an agent, which
+/// no world can have one be.
+pub fn told_of(agent: wire::Agent) -> TestApp<DeskCore> {
+    use wire::inventory_event::Of;
+    let mut app = TestApp::<DeskCore>::bare(DeskConfig::default());
+    let profile = AccountsAct::Switch(ByteKey(vec![1]));
+    app.press_stale(Act::Accounts(profile));
+    app.press_stale(DeskIntent::OpenPage(Page::Fleet));
+    let follows = |asked: &Output| match asked {
+        Output::Open {
+            call,
+            request: Request::Inventory(_),
+            ..
+        } => Some(*call),
+        _ => None,
+    };
+    let call = app.asked().iter().find_map(follows);
+    let call = call.expect("the app follows the list");
+    for of in [Of::Agent(agent), Of::CaughtUp(wire::CaughtUp::default())] {
+        let event = Some(wire::InventoryEvent { of: Some(of) });
+        let told = wire::SubscribeInventoryResponse { event };
+        let event = Response::Inventory(Box::new(told));
+        app.step(Input::Event { call, event });
+    }
+    app
 }

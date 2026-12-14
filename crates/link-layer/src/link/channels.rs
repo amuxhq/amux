@@ -1110,6 +1110,13 @@ mod tests {
                 unanswered()
             }
 
+            async fn fetch_messages(
+                &self,
+                _: Request<wire::FetchMessagesRequest>,
+            ) -> Answer<wire::FetchMessagesResponse> {
+                unanswered()
+            }
+
             async fn fetch_blob(
                 &self,
                 _: Request<wire::FetchBlobRequest>,

@@ -20,7 +20,7 @@ use crate::review::ReviewSession;
 use crate::terminal::{TerminalSession, TerminalsFollow, reaching};
 use crate::values::{
     ActOutcome, AskMoved, BranchView, ChatDelta, ChatFrame, CommandOutcome, Draft, LiveMoved,
-    PageOutcome, ProviderLabel, ReviewChange, ReviewOutcome, SendOutcome,
+    MessageCard, MessageMark, PageOutcome, ProviderLabel, ReviewChange, ReviewOutcome, SendOutcome,
 };
 
 /// The terminal open on a chat, or on its way.
@@ -428,7 +428,8 @@ impl Chat {
             || delta.review_patch.is_some()
             || delta.kept_draft.is_some()
             || delta.terminals.is_some()
-            || delta.terminal.is_some();
+            || delta.terminal.is_some()
+            || delta.marks.is_some();
         moved.then_some(delta)
     }
 
@@ -497,6 +498,7 @@ impl Chat {
             kept_draft: self.kept_draft_once(),
             terminals: None,
             terminal: None,
+            marks: sent.marks(marks(state)),
         }
     }
 
@@ -1058,6 +1060,23 @@ impl Chat {
         }
     }
 
+    /// Pages in everything between the window and the person's message at
+    /// `order`. Nothing arriving is a chat that no longer goes back to it.
+    pub async fn page_to(&self, order: u64) -> PageOutcome {
+        match self.session.page_to(order).await {
+            Ok(reached) => PageOutcome::Arrived(reached.into()),
+            Err(PageError::OriginUnreachable) => PageOutcome::OriginUnreachable,
+            Err(PageError::Rpc(error)) => PageOutcome::Failed(error.to_string()),
+        }
+    }
+
+    /// The person's messages at `orders` as small cards. Those nobody can
+    /// give now, the agent's device being away, are missing.
+    pub async fn messages(&self, orders: &[u64]) -> Vec<MessageCard> {
+        let previews = self.session.message_previews(orders).await;
+        previews.into_iter().map(card).collect()
+    }
+
     /// Why an attachment would be refused before anything of it is read or
     /// stored, in words naming the file: over the size every host takes, or
     /// a picture or file the agent takes none of, which would have the
@@ -1133,6 +1152,32 @@ struct Views {
     card: Option<ui_view::AskCard>,
     agents: ui_view::ChatAgents,
     live: Option<ui_view::LiveRow>,
+}
+
+/// Where the person's messages are, each with the row that draws it.
+fn marks(state: &SessionState) -> Vec<MessageMark> {
+    let transcript = state.transcript();
+    let orders = transcript.marks().unwrap_or_default();
+    let mark = |order: &u64| MessageMark {
+        order: *order,
+        row: transcript.at(*order).map(|held| held.item.key.clone()),
+    };
+    orders.iter().map(mark).collect()
+}
+
+/// A preview as the words its card draws, at most about what two lines hold.
+fn card(preview: wire::MessagePreview) -> MessageCard {
+    const MOST: usize = 200;
+    let words = |text: &str| -> String {
+        let start = text.chars().take(MOST * 2).collect::<String>();
+        ui_view::plain_words(&start).chars().take(MOST).collect()
+    };
+    MessageCard {
+        order: preview.order,
+        at_ms: preview.at_ms,
+        text: words(&preview.text),
+        answer: words(&preview.answer),
+    }
 }
 
 /// The branch `git` is on, with its base unless that is the branch itself.

@@ -68,6 +68,7 @@ fn reset_from(origin: &Sqlite, order: u64, generation: u64) -> Absorb {
         tail: origin.suffix_from(&agent(), order).unwrap(),
         snapshot: origin.agent(&agent()).unwrap().unwrap().snapshot.unwrap(),
         generation,
+        marks: None,
     }
 }
 

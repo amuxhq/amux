@@ -1323,7 +1323,7 @@ impl ProfileRuntime {
         let resolved = spec::resolve(kind, &provider, &filled, &request.args);
         let bootstrap = request
             .initial_prompt
-            .map(spec::prompt_bootstrap)
+            .map(|prompt| spec::prompt_bootstrap(prompt, caller.sender()))
             .transpose()?;
         let mut folder = request.folder;
         if folder.is_empty()

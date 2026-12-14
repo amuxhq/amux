@@ -1,4 +1,5 @@
-//! The one line a fleet row quotes from what an agent said.
+//! The one line a fleet row quotes from what an agent said, and the start of
+//! a longer text as the plain words a small card shows.
 //!
 //! The agent's host reads it from each reply as the reply is written, so a
 //! row can say it with no stream open, and a client that holds the chat
@@ -25,6 +26,26 @@ pub fn said_line(text: &str, attachments: &[Attachment]) -> Option<String> {
         .find(|line| !line.is_empty())
         .or_else(|| attachments.iter().find_map(attachment_name))
         .map(|line| clipped(&line))
+}
+
+/// `text` run together as plain words, for a card that wraps them over its
+/// own few lines: the markdown of each line read rather than shown, code
+/// fences and attachment placeholders dropped.
+pub fn plain_words(text: &str) -> String {
+    let mut words = String::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            continue;
+        }
+        let line = markdown_words(&line.replace(attachments::PLACEHOLDER, ""));
+        for word in without_direction_controls(&line).split_whitespace() {
+            if !words.is_empty() {
+                words.push(' ');
+            }
+            words.push_str(word);
+        }
+    }
+    words
 }
 
 fn clipped(line: &str) -> String {
@@ -101,6 +122,13 @@ mod tests {
             Some("Done, all green")
         );
         assert_eq!(said_line("  \n\n", &[]), None);
+    }
+
+    #[test]
+    fn a_longer_text_runs_together_as_its_words() {
+        let reply = "## Done\n\n- **all** green\n\n```sh\njust test\n```\n\u{FFFC} see [it](x)";
+        assert_eq!(plain_words(reply), "Done all green just test see it");
+        assert_eq!(plain_words("\u{FFFC}\n "), "");
     }
 
     #[test]

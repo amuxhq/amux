@@ -1702,6 +1702,7 @@ impl State {
                     emit,
                     ItemDraft {
                         key: key.clone(),
+                        from_person: self.shared.from_person(&entry),
                         text: entry.text,
                         attachments: entry.attachments,
                         input_id: entry.input_id,

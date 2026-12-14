@@ -236,6 +236,13 @@ message Item {
   // The turn open when the item was first emitted; zero between turns (a
   // loose item). Kept from the key's first commit, like order.
   uint64 turn = 10;
+  // A person sent these words to this agent: a prompt, a command, one sent
+  // into a running turn, or a message through amux. Never what another
+  // agent wrote, a provider subagent's task, or what amux itself sent the
+  // provider. The interpreter judges it by who sent the input, never by its
+  // words or body, so a reader filters nothing. Kept from the key's first
+  // commit, like order.
+  bool from_person = 11;
 }
 
 // The one delta: extends `text` on an open item. Sent only live, after

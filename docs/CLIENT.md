@@ -202,6 +202,11 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
 - `has_older()` is true while the oldest held order is above 1 and neither a page came back exhausted nor the
   window was trimmed since. Orders start at one and are dense, so a window that reaches order one has everything.
 - The window also indexes items by input id (a prompt's reflection).
+- **The marks** (`Transcript::marks`) are the orders of the person's messages over the whole chat, the window or
+  not: what the opening said, with each item from a person added as it arrives, held ones among them.
+  `message_preview(order)` reads one the window holds. A Reset's or a reload's marks are swapped in with its
+  rows, and once a page comes back exhausted the marks below the oldest row held go: those messages were trimmed
+  while the chat was open. `None` is a copy that was never told, and a client then shows none.
 - **The running turn is one unit**, as an opening carries it: what opened and steered it, its earlier
   work, and its newest items. A chat that opened on it mid-way holds a gap where the earlier work is: between the
   turn's first order and the head the orders not held form at most one stretch (`Transcript::running_gap`), and
@@ -334,6 +339,8 @@ record, what opened and steered it, and its newest items; `tail` and `cap` count
 | `take_changes()` | `Changes { keys, turns, reloaded, session }` since the last take, each key and turn once: what a retained list needs to reconfigure only changed cells (a turn's record moving changes the line a feed draws for it without changing an item). |
 | `set_entry(agent)`, `set_host(host)` | Feed the chat its inventory row and host from the fleet. |
 | `page_older()` | Fetch a page of older entries; see [paging](#paging). |
+| `page_to(order)` | Stop following and page down to the person's message at `order`, 500 entries at a time, until the window holds it; false when the chat no longer goes back that far. |
+| `message_previews(orders)` | What those messages and their answers start with: from the window where it holds them, the rest asked of the node at once. One nobody can give now is missing. |
 | `open_turn(turn)`, `close_turn(turn)` | Read a finished turn's work the reader opened, or the running turn's earlier work, or stop; see [opening a turn](#opening-a-turn). |
 | `send(input)`, `send_prompt(text, attachments)` | Send under a fresh input id; returns `Sent { id, outcome }`. |
 | `resume_with(draft)` | ResumeAgent with the draft as the next incarnation's first prompt; on failure the draft is discarded from the state and handed back to the composer. |

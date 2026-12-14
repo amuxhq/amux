@@ -178,6 +178,14 @@ private struct AppCommands: Commands {
             Button("Previous Agent") { step(-1) }
                 .keyboardShortcut(.upArrow, modifiers: [.option, .command])
                 .disabled(!ready)
+            Divider()
+            // Up and down the person's own messages in the open chat.
+            Button("Previous Message") { model.feed?.step(-1) }
+                .keyboardShortcut(.upArrow, modifiers: [.control, .command])
+                .disabled(!hasMessages)
+            Button("Next Message") { model.feed?.step(1) }
+                .keyboardShortcut(.downArrow, modifiers: [.control, .command])
+                .disabled(!hasMessages)
         }
         CommandMenu("Agent") {
             AgentCommandItems(commands: ready ? main : nil)
@@ -185,6 +193,10 @@ private struct AppCommands: Commands {
     }
 
     private var ready: Bool { model.stores != nil && model.setup?.content == nil }
+
+    private var hasMessages: Bool {
+        ready && model.place.surface == .agents && model.chat?.marks.isEmpty == false
+    }
 
     private func exists(_ agent: AgentKey) -> Bool { model.row(agent) != nil }
 

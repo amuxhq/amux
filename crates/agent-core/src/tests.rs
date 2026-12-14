@@ -43,6 +43,7 @@ fn spec(one_shot: bool, prompt: Option<&str>) -> AgentSpec {
                     ..Default::default()
                 }),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }

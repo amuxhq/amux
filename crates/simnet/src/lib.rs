@@ -839,6 +839,7 @@ impl World for SimNet {
         let input_id = sim.ids.bytes::<16>();
         let bootstrap = prompt.map(|text| wire::Bootstrap {
             of: Some(wire::bootstrap::Of::Prompt(submission(&input_id, text))),
+            ..Default::default()
         });
         let what = format!("{agent} to resume");
         registry_call(

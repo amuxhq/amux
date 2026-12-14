@@ -76,6 +76,22 @@ impl Caller {
         }
     }
 
+    /// The caller as the sender of what it wrote, on a message and on the
+    /// first prompt of an agent it starts.
+    pub(crate) fn sender(&self) -> wire::Sender {
+        let value = match self {
+            Self::Person { .. } => wire::sender::Value::Person(wire::Person::default()),
+            Self::Agent { agent, name, .. } => wire::sender::Value::Agent(wire::AgentSender {
+                agent: Some(wire::AgentRef {
+                    host_id: agent.host.as_bytes().to_vec(),
+                    agent_id: agent.agent.as_bytes().to_vec(),
+                }),
+                name: name.clone(),
+            }),
+        };
+        wire::Sender { value: Some(value) }
+    }
+
     /// One of `host`'s own agents, which is this host's when it called on
     /// its tools socket, as that host's row states it.
     pub(crate) fn agent_of(

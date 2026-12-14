@@ -18,12 +18,15 @@ use wire::{
 
 use crate::runtime::{Launch, RegistryError};
 
-/// A client's first prompt as what seeds the new incarnation's queue.
+/// The first prompt `from` wrote as what seeds the new incarnation's queue.
 ///
 /// Daemons never read a later prompt, which goes to the interpreter as it
 /// is, but a first prompt starts with them: one holding an attachment this
 /// build cannot read is refused here, before any agent starts for it.
-pub fn prompt_bootstrap(prompt: PromptSubmission) -> Result<Bootstrap, RegistryError> {
+pub fn prompt_bootstrap(
+    prompt: PromptSubmission,
+    from: wire::Sender,
+) -> Result<Bootstrap, RegistryError> {
     let readable = prompt
         .prompt
         .as_ref()
@@ -33,6 +36,7 @@ pub fn prompt_bootstrap(prompt: PromptSubmission) -> Result<Bootstrap, RegistryE
     }
     Ok(Bootstrap {
         of: Some(bootstrap::Of::Prompt(prompt)),
+        prompt_from: Some(from),
     })
 }
 

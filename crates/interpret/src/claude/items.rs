@@ -1474,6 +1474,7 @@ pub(crate) fn agent_message_item(envelope: &Envelope) -> ItemDraft {
         text: crate::shared::words(envelope),
         attachments: crate::shared::attachments(envelope).to_vec(),
         input_id: envelope.id.clone(),
+        from_person: crate::shared::is_person(envelope.from.as_ref()),
         body: item_body(claude_item::Kind::AgentMessage(agent_message_body(
             envelope,
         ))),

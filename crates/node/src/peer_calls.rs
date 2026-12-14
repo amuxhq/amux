@@ -12,8 +12,8 @@
 use daemon_core::payload::{Answer, PeerFailure, PeerReply, PeerRequest};
 use tonic::{Code, Status};
 use wire::{
-    ErrorCode, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest, IntroduceRequest,
-    UnpairPeerRequest,
+    ErrorCode, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest, FetchMessagesRequest,
+    IntroduceRequest, UnpairPeerRequest,
 };
 
 use crate::HostId;
@@ -63,6 +63,18 @@ impl ProfileRuntime {
                         PeerReply::Entries(wire::ListEntriesResponse {
                             entries: page.entries,
                             exhausted: page.exhausted,
+                        })
+                    }),
+                PeerRequest::ListMessages(request) => client
+                    .peer
+                    .fetch_messages(FetchMessagesRequest {
+                        agent_id: request.agent_id,
+                        orders: request.orders,
+                    })
+                    .await
+                    .map(|answer| {
+                        PeerReply::Messages(wire::ListMessagesResponse {
+                            messages: answer.into_inner().messages,
                         })
                     }),
                 PeerRequest::DeliverReport(report) => client

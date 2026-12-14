@@ -39,6 +39,7 @@ pub(crate) fn drafts(kind: Kind, turns: &[PastTurn]) -> Vec<ItemDraft> {
                 key: format!("continued:{n}:prompt"),
                 text: turn.prompt.clone(),
                 at_ms: turn.at_ms,
+                from_person: true,
                 body: prompt(),
                 complete: true,
                 ..Default::default()
@@ -70,6 +71,7 @@ pub fn history(kind: Kind, turns: &[PastTurn], now_ms: i64) -> wire::Step {
         .map(|draft| wire::Item {
             key: draft.key,
             text: draft.text,
+            from_person: draft.from_person,
             attachments: draft.attachments,
             kind: kind as i32,
             body: draft.body,

@@ -2701,6 +2701,7 @@ fn reply_of(response: Response) -> Option<PeerReply> {
     match response {
         Response::Fetched(fetched) => Some(PeerReply::Fetched(fetched)),
         Response::Entries(entries) => Some(PeerReply::Entries(entries)),
+        Response::Messages(messages) => Some(PeerReply::Messages(messages)),
         _ => None,
     }
 }
@@ -2740,6 +2741,7 @@ fn peer_request(request: &PeerRequest) -> &'static str {
         PeerRequest::DeliverReport(_) => "DeliverReport",
         PeerRequest::ListItems(_) => "ListItems",
         PeerRequest::ListEntries(_) => "ListEntries",
+        PeerRequest::ListMessages(_) => "ListMessages",
         PeerRequest::Introduce(_) => "Introduce",
         PeerRequest::UnpairPeer { .. } => "UnpairPeer",
     }

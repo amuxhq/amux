@@ -6,7 +6,9 @@ use app_core::{Act, Gone};
 use app_world::Step;
 use ui_view::ChatProblem;
 
-use crate::support::{Desk, at_the_desk, far_away, far_away_after_a_long_chat, text, tool};
+use crate::support::{
+    Desk, at_a_long_chat, at_the_desk, far_away, far_away_after_a_long_chat, text, tool,
+};
 
 impl Desk {
     fn feed(&mut self, act: FeedAct) {
@@ -200,10 +202,7 @@ fn there_are_marks_for_three_messages_and_not_for_two() {
 
 #[test]
 fn a_mark_far_above_what_is_loaded_is_reached() {
-    let mut desk = at_the_desk();
-    desk.say("the first thing");
-    desk.long_chat();
-    let mut desk = desk.quit_and_open();
+    let mut desk = at_a_long_chat();
     let first = desk.pane().ruler.marks[0].clone();
     assert_eq!(first.row, None, "it is not loaded");
     desk.feed(FeedAct::Message(first.order));

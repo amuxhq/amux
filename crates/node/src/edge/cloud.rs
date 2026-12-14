@@ -33,6 +33,7 @@ use tracing::Instrument;
 use super::status::{Relay, RelayCarrier, RuntimeStatus};
 use super::token::{StoredToken, forget_token, load_token, store_token};
 use crate::Clock;
+use crate::account_service::OverHttps;
 use crate::driver::CoreLinks;
 
 const CLOUD_ROUTING_ESTABLISHMENT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -400,7 +401,7 @@ fn sync_account_in_background(account: &Arc<super::account::Account>) {
     if let Some(session_token) = account.session_token() {
         let account = account.clone();
         tokio::spawn(async move {
-            if let Err(error) = account.read_account(&session_token).await {
+            if let Err(error) = account.read_account(&OverHttps, &session_token).await {
                 tracing::debug!(%error, "reading the account after fetching relay credentials");
             }
         });

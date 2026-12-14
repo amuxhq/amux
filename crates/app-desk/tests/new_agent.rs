@@ -1011,6 +1011,24 @@ fn return_asks_for_a_folder_where_there_is_none() {
     assert_eq!(desk.laptop.agents(), []);
 }
 
+#[test]
+fn it_begins_in_the_first_folder_a_device_lists_where_nothing_was_started() {
+    let mut w = World::new(1);
+    let laptop = w.machine("laptop");
+    laptop.write("old/a.md", "a");
+    laptop.used_outside("old");
+    let app = w.attach::<DeskCore>(laptop);
+    let mut desk = Desk {
+        w,
+        laptop,
+        studio: laptop,
+        app,
+    };
+    desk.w.settle();
+    desk.open_page();
+    assert_eq!(desk.folder(), Some("old"));
+}
+
 // --- a workspace of its own ----------------------------------------------------
 
 #[test]
@@ -1723,21 +1741,13 @@ fn a_first_message_that_could_not_go_waits_as_that_agents_draft() {
 #[test]
 fn an_agent_like_another_takes_its_place_and_settings_which_nobody_picked() {
     let mut desk = two_devices();
-    let mut request = wire::CreateAgentRequest {
+    let like = desk.studio.start_agent(wire::CreateAgentRequest {
         name: Some("like-first".to_owned()),
         folder: "~/api".to_owned(),
         provider: "codex".to_owned(),
         ..wire::CreateAgentRequest::default()
-    };
-    request.settings = ui_view::create_request(
-        "codex",
-        &ui_view::NewAgentChoices {
-            model: Some("gpt-5-mini".to_owned()),
-            ..Default::default()
-        },
-    )
-    .settings;
-    let like = desk.studio.start_agent(request);
+    });
+    desk.studio.agent_runs_on(&like, "gpt-5-mini");
     desk.w.settle();
     desk.write("and the logout");
     desk.go(DeskIntent::OpenChat(desk.laptop.chat(&like)));

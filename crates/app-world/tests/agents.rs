@@ -101,7 +101,7 @@ fn an_agent_started_from_another_device_runs_with_its_first_words() {
         host: made.host_id,
         agent: made.agent_id,
     };
-    assert_eq!(two.studio.agents(), [agent.clone()]);
+    assert_eq!(two.studio.agents(), std::slice::from_ref(&agent));
     assert_eq!(two.studio.prompts_of(&agent), ["fix the login"]);
     assert_eq!(two.row(&agent).folder, two.studio.home().to_str().unwrap());
 }

@@ -15,11 +15,14 @@ use wire::{
     TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
-use crate::ProfileId;
+use crate::account_service::OverHttps;
 use crate::api::Caller;
 use crate::edge::Edge;
 use crate::front_door::{failed, info};
+use crate::grpc::status;
 use crate::registry::Registry;
+use crate::sign_in::{self, Profiles as _};
+use crate::{ProfileId, crashes, reports};
 
 /// The administration service of the profile whose socket serves it, or
 /// called in process.
@@ -40,6 +43,28 @@ impl ProfileAdmin {
 
     fn edge(&self) -> Result<std::sync::Arc<Edge>, Status> {
         Ok(self.registry.edge(self.profile)?)
+    }
+
+    /// Signs the profile in with a ticket a paired device had minted for it.
+    async fn redeem(
+        &self,
+        edge: &Edge,
+        ticket: &str,
+        cloud_url: &str,
+    ) -> Result<wire::Profile, Status> {
+        let installation = self.registry.installation()?;
+        let client = edge.sign_in_client();
+        let profile = sign_in::redeem(
+            &OverHttps,
+            &installation,
+            self.profile,
+            client,
+            ticket,
+            cloud_url,
+        )
+        .await
+        .map_err(status)?;
+        Ok(installation.shown(profile)?)
     }
 }
 
@@ -77,7 +102,10 @@ impl ProfileAdminService for ProfileAdmin {
         request: Request<OfferSignInRequest>,
     ) -> Result<Response<OfferSignInResponse>, Status> {
         let host = host(&request.into_inner().host_id)?;
-        self.edge()?.offer_sign_in(host)?;
+        let edge = self.edge()?;
+        edge.offers()
+            .offer(host, edge.is_trusted(host))
+            .map_err(status)?;
         Ok(Response::new(OfferSignInResponse {}))
     }
 
@@ -87,7 +115,7 @@ impl ProfileAdminService for ProfileAdmin {
     ) -> Result<Response<Self::SubscribeSignInOffersStream>, Status> {
         use futures_util::StreamExt as _;
         Ok(Response::new(Box::pin(
-            self.edge()?.watch_sign_in_offers().map(Ok),
+            self.edge()?.offers().watch().map(Ok),
         )))
     }
 
@@ -111,16 +139,8 @@ impl ProfileAdminService for ProfileAdmin {
             }));
         }
         let (ticket, cloud_url) = edge.take_sign_in_ticket(host).await?;
-        let state = crate::edge::sign_in_offers::redeem_and_bind(
-            &self.registry,
-            self.profile,
-            &edge,
-            ticket,
-            cloud_url,
-        )
-        .await?;
         Ok(Response::new(AnswerSignInOfferResponse {
-            profile: Some(info(state)),
+            profile: Some(self.redeem(&edge, &ticket, &cloud_url).await?),
         }))
     }
 
@@ -182,17 +202,9 @@ impl ProfileAdminService for ProfileAdmin {
             .with
             .ok_or_else(|| failed(ErrorCode::InvalidArgument, "name the ticket"))?;
         let edge = self.edge()?;
-        edge.takes_an_account()?;
-        let state = crate::edge::sign_in_offers::redeem_and_bind(
-            &self.registry,
-            self.profile,
-            &edge,
-            with.ticket,
-            with.cloud_url,
-        )
-        .await?;
+        edge.offers().takes_an_account().map_err(status)?;
         Ok(Response::new(RedeemSignInResponse {
-            profile: Some(info(state)),
+            profile: Some(self.redeem(&edge, &with.ticket, &with.cloud_url).await?),
         }))
     }
 
@@ -258,10 +270,8 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<wire::SubmitReportRequest>,
     ) -> Result<Response<wire::SubmitReportResponse>, Status> {
-        let response = self
-            .registry
-            .runtime(self.profile)?
-            .submit_report(request.into_inner())
+        let runtime = self.registry.runtime(self.profile)?;
+        let response = reports::submit(&*runtime, request.into_inner())
             .await
             .map_err(|error| crate::grpc::status(error.to_wire()))?;
         Ok(Response::new(response))
@@ -286,10 +296,8 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<wire::SendCrashRequest>,
     ) -> Result<Response<wire::SendCrashResponse>, Status> {
-        let sent = self
-            .registry
-            .runtime(self.profile)?
-            .send_crash(&request.into_inner().report_path)
+        let runtime = self.registry.runtime(self.profile)?;
+        let sent = crashes::send(&*runtime, &request.into_inner().report_path)
             .await
             .map_err(|error| crate::grpc::status(error.to_wire()))?;
         Ok(Response::new(sent))

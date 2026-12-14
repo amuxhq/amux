@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
+use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
 pub use screen::{DeskChanges, DeskFrame, DeskPart};
 
@@ -63,6 +64,8 @@ impl Shape for Desk {
     type Intent = DeskIntent;
     type Frame = DeskFrame;
 
+    const RESTARTS_IN_FRONT: bool = false;
+
     fn new(_: DeskConfig) -> Place {
         Place::default()
     }
@@ -95,6 +98,7 @@ impl Shape for Desk {
                     at.feed.to_newest(&chat, cx);
                 }
             }
+            News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) => place.open(body, chat),
             // What was written is shown where the person was waiting for it.
             // Anyone busy elsewhere is told, and stays where they are.
@@ -147,13 +151,15 @@ impl Shape for Desk {
         }
     }
 
-    fn frame(place: &Place, body: &Body, _: &Told) -> DeskFrame {
+    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
         let current = body.accounts.current();
-        let waiting = current.and_then(|id| body.profiles.get(id)?.new_agent.begins());
+        let profile = current.and_then(|id| Some((id, body.profiles.get(id)?)));
+        let waiting = profile.and_then(|(_, at)| at.new_agent.begins());
         DeskFrame {
             waiting,
             not_made: place.not_made.clone(),
             chat: place.chat.clone(),
+            usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
         }
     }
 }

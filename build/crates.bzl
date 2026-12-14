@@ -237,7 +237,9 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
+            "//third-party/rust:jiff",
             "//third-party/rust:prost",
+            "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
             "//third-party/rust:uniffi"
         ],
@@ -249,6 +251,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/app-core:app-core",
+            "//crates/ui-view:ui-view",
             "//third-party/rust:uniffi"
         ],
         "when": {},
@@ -392,6 +395,7 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
             "//third-party/rust:prost",
+            "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
             "//third-party/rust:uuid"
         ],

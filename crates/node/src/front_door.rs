@@ -2,16 +2,12 @@
 //! profiles, finds each one's client socket, creates, names, deletes and
 //! signs them in, and manages the installation.
 
-use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
 
 use agent_dir::local_socket::LocalListener;
 use futures_util::stream::FuturesUnordered;
 use futures_util::{Stream, StreamExt as _};
-use link_layer::auth::session::DeviceSignIn;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
@@ -22,16 +18,18 @@ use wire::{
     CreateProfileRequest, CreateProfileResponse, DeleteProfileRequest, DeleteProfileResponse,
     Empty, ErrorCode, GetInstallationRequest, GetInstallationResponse, GetSettingsRequest,
     GetSettingsResponse, ListProfilesRequest, ListProfilesResponse, RenameProfileRequest,
-    RenameProfileResponse, ShutdownRequest, ShutdownResponse, SignInEvent, SignInRequest,
-    SignInResponse, SubscribeAsksRequest, SubscribeAsksResponse, SubscribeOnboardingRequest,
+    RenameProfileResponse, ShutdownRequest, ShutdownResponse, SignInRequest, SignInResponse,
+    SubscribeAsksRequest, SubscribeAsksResponse, SubscribeOnboardingRequest,
     SubscribeOnboardingResponse, SubscribeProfilesRequest, SubscribeProfilesResponse,
-    UpdateSettingsRequest, UpdateSettingsResponse, sign_in_event,
+    UpdateSettingsRequest, UpdateSettingsResponse,
 };
 
 use crate::Tier;
+use crate::account_service::OverHttps;
 use crate::edge::{Cloud, Relay};
 use crate::grpc::{self, status, wire_error};
 use crate::registry::{ProfileRefusal, ProfileState, Registry, SignIn};
+use crate::sign_in::{self, Asking};
 
 /// A profile as the front door describes it.
 pub fn info(state: ProfileState) -> wire::Profile {
@@ -92,17 +90,20 @@ pub struct FrontDoor {
     registry: Registry,
     /// Sign-ins waiting for their client to say whether to adopt a profile
     /// that holds data.
-    asking: Arc<Mutex<HashMap<Uuid, oneshot::Sender<bool>>>>,
+    asking: Asking,
 }
 
 impl FrontDoor {
     pub(crate) fn new(registry: Registry) -> FrontDoor {
         FrontDoor {
             registry,
-            asking: Arc::default(),
+            asking: Asking::default(),
         }
     }
 }
+
+/// How many events of a sign-in wait for its client to read them.
+const SIGN_IN_AHEAD: usize = 4;
 
 type EventStream<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 
@@ -113,79 +114,6 @@ fn receiving<T: Send + 'static>(received: mpsc::Receiver<Result<T, Status>>) -> 
         received,
         |mut received| async move { received.recv().await.map(|item| (item, received)) },
     ))
-}
-
-fn ms_since_epoch(time: std::time::SystemTime) -> i64 {
-    time.duration_since(UNIX_EPOCH).map_or(0, |since| {
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-    })
-}
-
-/// A device sign-in run to its end: the approved code's token bound to the
-/// profile, asking the client first when the profile holds data. `None`
-/// when the client went away or declined.
-async fn finish_sign_in(
-    registry: Registry,
-    asking: Arc<Mutex<HashMap<Uuid, oneshot::Sender<bool>>>>,
-    events: &mpsc::Sender<Result<SignInResponse, Status>>,
-    device: DeviceSignIn,
-    request: SignInRequest,
-    profile: Option<Uuid>,
-    cloud_url: String,
-) -> Result<Option<wire::Profile>, Status> {
-    let session_token = tokio::select! {
-        token = device.finish() => token
-            .map_err(|error| failed(ErrorCode::Unauthenticated, error.to_string()))?,
-        () = events.closed() => return Ok(None),
-    };
-    let mut adopt = request.adopt_non_pristine;
-    loop {
-        let sign_in = SignIn {
-            profile,
-            cloud_url: cloud_url.clone(),
-            session_token: session_token.clone(),
-            adopt,
-        };
-        let bound = tokio::select! {
-            biased;
-            () = events.closed() => return Ok(None),
-            bound = registry.bind(sign_in) => bound,
-        };
-        match bound {
-            Ok(state) => return Ok(Some(info(state))),
-            Err(ProfileRefusal::HoldsData) if !adopt => {
-                let id = Uuid::new_v4();
-                let (answer, answered) = oneshot::channel();
-                asking.lock().unwrap().insert(id, answer);
-                let named = registry
-                    .list()?
-                    .into_iter()
-                    .find(|state| Some(state.id) == profile)
-                    .map(info);
-                let asked = sign_in_response(sign_in_event::Of::Adopt(wire::SignInAdopt {
-                    sign_in_id: id.as_bytes().to_vec(),
-                    profile: named,
-                }));
-                let yes = events.send(Ok(asked)).await.is_ok()
-                    && tokio::select! {
-                        yes = answered => yes.unwrap_or(false),
-                        () = events.closed() => false,
-                    };
-                asking.lock().unwrap().remove(&id);
-                if !yes {
-                    return Ok(None);
-                }
-                adopt = true;
-            }
-            Err(refusal) => return Err(refusal.into()),
-        }
-    }
-}
-
-fn sign_in_response(of: sign_in_event::Of) -> SignInResponse {
-    SignInResponse {
-        event: Some(SignInEvent { of: Some(of) }),
-    }
 }
 
 impl From<ProfileRefusal> for Status {
@@ -216,8 +144,7 @@ fn waiting_ask(id: Uuid, ask: daemon_core::pairing::WaitingAsk) -> wire::Waiting
 }
 
 fn profile_id(bytes: &[u8]) -> Result<Uuid, Status> {
-    Uuid::from_slice(bytes)
-        .map_err(|_| failed(ErrorCode::InvalidArgument, "a profile id is 16 bytes"))
+    sign_in::profile_id(bytes).map_err(status)
 }
 
 #[tonic::async_trait]
@@ -327,7 +254,11 @@ impl InstallationService for FrontDoor {
     ) -> Result<Response<wire::WebSignInLinkResponse>, Status> {
         let request = request.into_inner();
         let edge = self.registry.edge(profile_id(&request.profile_id)?)?;
-        let url = edge.web_sign_in_link(&request.path).await?;
+        let url = edge
+            .account()
+            .web_link(&OverHttps, &request.path)
+            .await
+            .map_err(status)?;
         Ok(Response::new(wire::WebSignInLinkResponse { url }))
     }
 
@@ -433,64 +364,24 @@ impl InstallationService for FrontDoor {
         &self,
         request: Request<SignInRequest>,
     ) -> Result<Response<Self::SignInStream>, Status> {
-        let request = request.into_inner();
-        let profile = request.profile_id.as_deref().map(profile_id).transpose()?;
-        if let Some(id) = profile
-            && !self.registry.list()?.iter().any(|state| state.id == id)
-        {
-            return Err(ProfileRefusal::NoProfile(id).into());
-        }
-        let cloud_url = match request.cloud_url.trim() {
-            "" => settings::DEFAULT_CLOUD_URL.to_owned(),
-            url => url.trim_end_matches('/').to_owned(),
-        };
-        let host_id = profile.map(|id| id.simple().to_string());
-        let device =
-            DeviceSignIn::start(&cloud_url, &self.registry.host_name()?, host_id.as_deref())
-                .await
-                .map_err(|error| failed(ErrorCode::Unavailable, error.to_string()))?;
-        let code = sign_in_response(sign_in_event::Of::Code(wire::SignInCode {
-            verification_uri_complete: device
-                .verification_uri_complete
-                .clone()
-                .unwrap_or_else(|| device.verification_uri.clone()),
-            verification_uri: device.verification_uri.clone(),
-            user_code: device.user_code.clone(),
-            expires_at_ms: ms_since_epoch(device.expires_at),
-        }));
-        let (events, received) = mpsc::channel(4);
-        events
-            .send(Ok(code))
-            .await
-            .expect("the receiver is held here");
-        let (registry, asking) = (self.registry.clone(), self.asking.clone());
-        tokio::spawn(async move {
-            let finished = finish_sign_in(
-                registry, asking, &events, device, request, profile, cloud_url,
-            )
-            .await;
-            let last = match finished {
-                Ok(Some(profile)) => Ok(sign_in_response(sign_in_event::Of::SignedIn(profile))),
-                Ok(None) => Err(failed(ErrorCode::Cancelled, "not signed in")),
-                Err(status) => Err(status),
-            };
-            let _ = events.send(last).await;
-        });
-        Ok(Response::new(receiving(received)))
+        let registry = self.registry.clone();
+        let events = sign_in::start(
+            OverHttps,
+            move || registry.installation(),
+            self.asking.clone(),
+            request.into_inner(),
+        )
+        .await
+        .map_err(status)?;
+        // A task of its own sees the client leave and gives the sign-in up.
+        Ok(grpc::streamed(Box::pin(events), SIGN_IN_AHEAD))
     }
 
     async fn answer_sign_in(
         &self,
         request: Request<AnswerSignInRequest>,
     ) -> Result<Response<AnswerSignInResponse>, Status> {
-        let request = request.into_inner();
-        let id = Uuid::from_slice(&request.sign_in_id)
-            .map_err(|_| failed(ErrorCode::InvalidArgument, "a sign-in id is 16 bytes"))?;
-        let answer =
-            self.asking.lock().unwrap().remove(&id).ok_or_else(|| {
-                failed(ErrorCode::NotFound, "no sign-in is waiting for that answer")
-            })?;
-        let _ = answer.send(request.adopt);
+        self.asking.answer(request.get_ref()).map_err(status)?;
         Ok(Response::new(AnswerSignInResponse {}))
     }
 

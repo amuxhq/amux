@@ -699,6 +699,12 @@ impl Composer {
         }
     }
 
+    /// Whether a message is being written, or something of one would be lost
+    /// if the app started again now.
+    pub fn half_written(&self) -> bool {
+        !self.message.is_blank() || self.holds()
+    }
+
     /// Whether forgetting this chat now would lose something.
     pub fn holds(&self) -> bool {
         let unkept = match &self.draft.kept {

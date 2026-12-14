@@ -24,11 +24,13 @@ use crate::kit::{
 use crate::new_agent::{Manner, NewAgent, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
 use crate::previews::Previews;
+use crate::reports::Reports;
 use crate::review::Review;
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::Setup;
 use crate::terminals::Terminals;
+use crate::updates::Updates;
 use crate::usage::Usage;
 
 /// How long a chat somebody left is kept as it was: going back to it soon
@@ -47,6 +49,10 @@ pub trait Shape {
     /// What is on screen that no other app has: how it is laid out, and
     /// what stands around the pages.
     type Frame: Parts + Clone + Default + PartialEq;
+
+    /// Whether an update may restart the app in front of the person, once
+    /// they have left it alone: a terminal comes back in place.
+    const RESTARTS_IN_FRONT: bool;
 
     fn new(config: Self::Config) -> Self::Nav;
 
@@ -85,6 +91,8 @@ pub enum News {
     NewAgent(NewAgentNews),
     /// Somebody picked this agent from a list that is not of chats.
     OpenChat(ChatId),
+    /// From now on reports go by themselves.
+    AlwaysReport,
     /// They tapped a notification about a terminal of its.
     OpenTerminal(ChatId, u64),
     /// Its agent was settled from here, or will be once its device is back.
@@ -98,6 +106,8 @@ pub struct Body {
     pub accounts: Accounts,
     pub settings: Settings,
     pub crashes: Crashes,
+    pub updates: Updates,
+    pub reports: Reports,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     manner: Manner,
@@ -169,10 +179,15 @@ impl Body {
             }
             Act::Devices(id, act) => self.profile(&id.0).devices.act(&id.0, act, cx),
             Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
-            Act::Usage(id, act) => self.profile(&id.0).usage.act(&id.0, act, cx),
+            Act::Usage(id, act) => {
+                let news = self.profile(&id.0).usage.act(&id.0, act, cx);
+                self.news.extend(news);
+            }
             Act::Accounts(act) => self.accounts.act(act, cx),
             Act::Settings(act) => self.settings.act(act, cx),
-            Act::Crashes(act) => self.crashes.act(act, cx),
+            Act::Crashes(act) => self.news.extend(self.crashes.act(act)),
+            Act::Updates(act) => self.updates.act(act, cx),
+            Act::Reports(act) => self.reports.act(act, self.accounts.current(), cx),
         }
     }
 
@@ -251,11 +266,23 @@ impl Body {
 
     fn settle(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
         self.accounts.settle(pages.contains(&Page::Accounts), cx);
-        self.settings.settle(pages.contains(&Page::Settings), cx);
-        self.crashes.settle(cx);
+        let current = self.accounts.current();
+        self.settings
+            .settle(pages.contains(&Page::Settings), current, cx);
+        self.crashes.settle(current, cx);
+        self.reports.settle(current, cx);
         self.settle_profiles(pages, cx);
         self.settle_chats(cx);
         self.settle_seen(cx);
+    }
+
+    /// Whether a restart now would cost the person something they have begun
+    /// to write. Each feature that takes words answers for itself.
+    fn half_written(&self) -> bool {
+        let mut chats = self.chats.values();
+        self.settings.half_written()
+            || self.reports.half_written()
+            || chats.any(|chat| chat.composer.half_written())
     }
 
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
@@ -354,12 +381,14 @@ impl Body {
     }
 
     /// The pages on screen, and what is said wherever the person is.
-    fn pages(&self, wanted: &Wanted, told: &Told) -> Pages {
+    fn pages(&self, wanted: &Wanted, told: &Told, facts: &HostFacts) -> Pages {
         let pages = &wanted.pages;
         let mut chats = wanted.chats.iter();
         let in_front = chats.find(|(_, interest)| interest.in_front);
         let reading = in_front.map(|(chat, _)| chat.clone());
-        let current = self.accounts.current();
+        let front = self.accounts.current();
+        let fleet = front.and_then(|id| told.fleet(id).newest());
+        let current = front;
         let current = current.and_then(|id| Some((id, self.profiles.get(id)?)));
         let of = |page| current.filter(|_| pages.contains(&page));
         let has = |page| pages.contains(&page).then_some(());
@@ -370,9 +399,12 @@ impl Body {
             setup: of(Page::Setup).map(|(id, at)| at.setup.view(id, told)),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(told)),
-            settings: has(Page::Settings).map(|()| self.settings.view(told)),
+            settings: has(Page::Settings).map(|()| self.settings.view()),
             agents: current.map(|(id, at)| at.fleet.around(id, reading, told)),
-            crashes: self.crashes.view(told),
+            crashes: self.crashes.view(),
+            report: self.reports.view(front),
+            export: has(Page::Settings).map(|()| self.reports.export(front)),
+            update: self.updates.view(facts, fleet),
         }
     }
 
@@ -477,6 +509,9 @@ impl<S: Shape> App for Core<S> {
             kit.begin_round(interest);
             let mut cx = kit.cx(now);
             body.settle(&pages, &mut cx);
+            let half_written = body.half_written();
+            body.updates
+                .settle(half_written, S::RESTARTS_IN_FRONT, &mut cx);
             let moved = S::settle(nav, body, &mut cx);
             let news = std::mem::take(&mut body.news);
             if news.is_empty() && !moved {
@@ -501,7 +536,7 @@ impl<S: Shape> App for Core<S> {
         let panes = open.filter_map(|(id, _)| Some((id.clone(), body.pane(id, told)?)));
         Screen {
             frame: S::frame(nav, body, told),
-            pages: body.pages(&wanted, told),
+            pages: body.pages(&wanted, told, kit.facts()),
             agents: body.agents(&wanted.pages, told),
             chats: panes.collect(),
         }

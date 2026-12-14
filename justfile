@@ -171,6 +171,10 @@ checks:
 fast *ARGS:
     {{bounded}} 1200 scripts/py -B scripts/fast.py "$@"
 
+# Type-check crates and their test code without linking or running them: the crates named, or those changed against origin/main.
+typecheck *CRATES:
+    {{bounded}} 1200 scripts/py -B scripts/fast.py --typecheck root//build/platforms:{{host_platform}}-testing-dev "$@"
+
 # Run tests for one named workspace crate.
 test-crate CRATE:
     {{bounded}} 3600 {{buck2}} test //crates/{{CRATE}}: --exclude live -- --timeout 3600

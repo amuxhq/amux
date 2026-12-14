@@ -197,14 +197,19 @@ impl Inside {
 
     // --- devices ----------------------------------------------------------
 
-    pub(crate) fn add_machine(&mut self, name: &str, running: &[&'static Experiment]) -> usize {
+    pub(crate) fn add_machine(
+        &mut self,
+        name: &str,
+        running: &[&'static Experiment],
+        phone: bool,
+    ) -> usize {
         assert!(
             self.devices
                 .iter()
                 .all(|device| device.shell.install.name != name),
             "two machines are named {name}"
         );
-        let install = Install::new(name, &self.root.join(name), running);
+        let install = Install::new(name, &self.root.join(name), running, phone);
         self.add_profile(&Rc::new(install), "default")
     }
 
@@ -296,7 +301,7 @@ impl Inside {
 
     /// Has each device whose settings, folders or providers moved say so in
     /// its own entry, as its daemon would.
-    fn say_entries(&mut self) {
+    pub(crate) fn say_entries(&mut self) {
         for (at, device) in self.devices.iter().enumerate() {
             if !self.net.is_up(at) || !device.shell.has_moved() {
                 continue;

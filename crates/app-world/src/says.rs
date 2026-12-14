@@ -55,6 +55,11 @@ impl Machine {
         self.says(agent, json!({ "type": "offers", "catalogue": hex(offers) }));
     }
 
+    /// The agent runs on this model from here on.
+    pub fn agent_runs_on(&self, agent: &AgentKey, model: &str) {
+        self.says(agent, json!({ "type": "model", "model": model }));
+    }
+
     /// The agent starts a subagent that runs inside it, with a chat of its
     /// own. `child` is the agent's own name for it.
     pub fn starts_inside(&self, agent: &AgentKey, child: &str) -> AgentKey {

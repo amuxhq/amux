@@ -9,6 +9,7 @@ mod crashes;
 mod elsewhere;
 mod feed;
 mod fleet;
+mod new_agent;
 mod reports;
 mod seen;
 mod settings;

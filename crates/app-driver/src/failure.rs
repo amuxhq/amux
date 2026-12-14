@@ -6,11 +6,13 @@ use tonic::Status;
 
 /// How a call to `to` that ended in `status` is to be read.
 pub(crate) fn of_call(status: Status, to: &Address) -> Failure {
-    let error = RpcError::from(status);
-    // There was nothing for the call to leave on.
-    if matches!(error, RpcError::NoConnection(_)) {
+    // The socket could not be dialled, so there was nothing for the call to
+    // leave on. The client library reads this as a lost connection, which
+    // may have carried the call.
+    if never_connected(&status) {
         return Failure::NotSent(NotSent::Unreachable);
     }
+    let error = RpcError::from(status);
     // How a pairing ended is what the person waits to hear, and its reason
     // is in the error's details. It shares the codes of a call that was not
     // carried, as it too is about a device that may not be reached.
@@ -26,7 +28,7 @@ pub(crate) fn of_call(status: Status, to: &Address) -> Failure {
         Some(client::NotSent::Lapsed) => Failure::NotSent(NotSent::Lapsed(error.to_string())),
         Some(client::NotSent::Unreachable) => Failure::NotSent(NotSent::Unreachable),
         None if error.uncertain() => Failure::Unsure(match error {
-            RpcError::Transport(words) | RpcError::NoConnection(words) => words,
+            RpcError::Transport(words) => words,
             RpcError::Refused(error) => error.message,
         }),
         None => refused(error),
@@ -36,9 +38,7 @@ pub(crate) fn of_call(status: Status, to: &Address) -> Failure {
 /// How a call is to be read whose profile could not be opened to make it.
 pub(crate) fn of_opening(error: RpcError) -> Failure {
     match error {
-        RpcError::Transport(_) | RpcError::NoConnection(_) => {
-            Failure::NotSent(NotSent::Unreachable)
-        }
+        RpcError::Transport(_) => Failure::NotSent(NotSent::Unreachable),
         error => refused(error),
     }
 }
@@ -47,6 +47,16 @@ fn refused(error: RpcError) -> Failure {
     match error {
         RpcError::Refused(error) => Failure::Refused(error),
         RpcError::Transport(words) => Failure::Unsure(words),
-        RpcError::NoConnection(_) => Failure::NotSent(NotSent::Unreachable),
     }
+}
+
+fn never_connected(status: &Status) -> bool {
+    let mut cause = std::error::Error::source(status);
+    while let Some(error) = cause {
+        if error.is::<tonic::ConnectError>() {
+            return true;
+        }
+        cause = error.source();
+    }
+    false
 }

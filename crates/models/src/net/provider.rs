@@ -170,6 +170,10 @@ impl Provider {
                             self.ask_closed(ask);
                         }
                     }
+                    Some("steer") if self.turn => {
+                        self.said
+                            .push_back(Said::Fact(fact(json!({"type": "steered"}))));
+                    }
                     Some("interrupt") if self.turn => self.end_turn_early(script),
                     _ => {}
                 }

@@ -41,6 +41,15 @@ impl Machine {
         self.says(agent, json!({ "type": "stands", "snapshot": hex(stands) }));
     }
 
+    /// The same of a subagent that runs inside it, by the agent's own name
+    /// for it.
+    pub fn stands_inside(&self, agent: &AgentKey, child: &str, stands: &wire::Snapshot) {
+        self.says(
+            agent,
+            json!({ "type": "stands", "child": child, "snapshot": hex(stands) }),
+        );
+    }
+
     /// What the agent offers to be set to.
     pub fn agent_offers(&self, agent: &AgentKey, offers: &wire::Catalogue) {
         self.says(agent, json!({ "type": "offers", "catalogue": hex(offers) }));

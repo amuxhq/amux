@@ -95,6 +95,8 @@ enum State {
     /// The platform is reading it.
     Reading {
         source: u64,
+        /// Whether the agent takes images, as it was picked.
+        takes_images: bool,
     },
     /// Read, and not with the agent yet.
     Here(FileBytes),
@@ -175,6 +177,7 @@ impl Message {
                         };
                         let state = State::Reading {
                             source: picked.source,
+                            takes_images,
                         };
                         placed.push(self.hold(blob_attachment(blob, image), state));
                         continue;
@@ -238,7 +241,7 @@ impl Message {
     }
 
     /// Takes a file out for good, saying which and why.
-    fn drop_file(&mut self, id: FileId, why: String) -> Option<NotAttached> {
+    fn drop_file(&mut self, id: FileId, why: NotAttachedWhy) -> Option<NotAttached> {
         let attached = self.files.remove(&id)?;
         // One the person had already taken out goes without a word.
         if !self.words().files.contains(&id) {
@@ -248,7 +251,7 @@ impl Message {
         self.field.give(left);
         Some(NotAttached {
             name: name_of(&attached.attachment),
-            why: NotAttachedWhy::Failed(why),
+            why,
         })
     }
 
@@ -257,10 +260,19 @@ impl Message {
     pub fn store(&mut self, with: Option<&ChatId>, cx: &mut Cx<'_>) -> Option<NotAttached> {
         let mut failed = Vec::new();
         for (id, attached) in &mut self.files {
-            if let State::Reading { source } = attached.state {
+            if let State::Reading {
+                source,
+                takes_images,
+            } = attached.state
+            {
                 match cx.file_read(source) {
+                    Some(Ok(file))
+                        if !takes_images && attachments::native_image(&file.bytes).is_some() =>
+                    {
+                        failed.push((*id, NotAttachedWhy::NoImages));
+                    }
                     Some(Ok(file)) => attached.read(file),
-                    Some(Err(why)) => failed.push((*id, why)),
+                    Some(Err(why)) => failed.push((*id, NotAttachedWhy::Failed(why))),
                     None => {}
                 }
             }
@@ -285,7 +297,9 @@ impl Message {
                 }
                 State::Storing(outcome) => match cx.heard(outcome) {
                     Some(Ok(_)) => attached.state = State::Stored,
-                    Some(Err(why)) => failed.push((*id, why.to_string())),
+                    Some(Err(why)) => {
+                        failed.push((*id, NotAttachedWhy::Failed(why.to_string())));
+                    }
                     None => {}
                 },
                 State::Reading { .. } | State::Stored => {}
@@ -462,8 +476,8 @@ impl Message {
 
     /// Nothing more comes of it: no file is waited for.
     pub fn let_go(&mut self, cx: &mut Cx<'_>) {
-        for (_, attached) in std::mem::take(&mut self.files) {
-            if let State::Storing(outcome) = attached.state {
+        for attached in self.files.values_mut() {
+            if let State::Storing(outcome) = std::mem::replace(&mut attached.state, State::Stored) {
                 cx.let_go(outcome);
             }
         }

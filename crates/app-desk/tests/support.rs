@@ -8,7 +8,7 @@ use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
-use ui_view::{ProsePart, RowKind, Segment};
+use ui_view::{AttachmentView, ProsePart, RowKind, Segment};
 
 pub struct Desk {
     pub w: World,
@@ -76,12 +76,14 @@ pub fn while_it_works() -> Desk {
 }
 
 impl Desk {
-    fn start(w: World, studio: Machine, here: Machine) -> Self {
+    /// The same, in a world made for the test.
+    pub fn start(w: World, studio: Machine, here: Machine) -> Self {
         let agent = studio.agent("fix-login");
         Self::open_at(w, studio, here, agent)
     }
 
-    fn open_at(mut w: World, studio: Machine, here: Machine, agent: AgentKey) -> Self {
+    /// The same, with an agent the test started itself.
+    pub fn open_at(mut w: World, studio: Machine, here: Machine, agent: AgentKey) -> Self {
         let app = w.attach::<DeskCore>(here);
         let chat = here.chat(&agent);
         let mut desk = Desk {
@@ -164,6 +166,16 @@ impl Desk {
         &self.pane().composer
     }
 
+    /// The names of the files among the words.
+    pub fn files(&self) -> Vec<String> {
+        let chips = self.composer().chips.iter();
+        let names = chips.filter_map(|chip| match &chip.view {
+            AttachmentView::File(blob) | AttachmentView::Image(blob) => Some(blob.name.clone()),
+            _ => None,
+        });
+        names.collect()
+    }
+
     /// Presses Send and lets nothing happen yet.
     pub fn press_send(&mut self) {
         let send = self.composer().send.clone();
@@ -225,10 +237,15 @@ impl Desk {
 
     /// The person picks a file where the caret is, or at the end.
     pub fn pick(&mut self, name: &str, size: u64, at: Option<u32>) -> Vec<Effect> {
+        self.pick_as(name, "text/plain", size, at)
+    }
+
+    /// The same, of a type the platform says it is.
+    pub fn pick_as(&mut self, name: &str, mime: &str, size: u64, at: Option<u32>) -> Vec<Effect> {
         let file = Picked {
             source: 1,
             name: name.to_owned(),
-            mime: "text/plain".to_owned(),
+            mime: mime.to_owned(),
             size,
         };
         self.app.effects();

@@ -17,7 +17,11 @@ pub enum ReviewAct {
 pub struct ReviewView {}
 
 #[derive(Debug, Default)]
-pub struct Review {}
+pub struct Review {
+    /// The comments that wait, still being read while they have no
+    /// attachment.
+    pub waiting: Option<Comments>,
+}
 
 impl Review {
     pub fn act(&mut self, _chat: &ChatId, _act: ReviewAct, _cx: &mut Cx<'_>) {}
@@ -26,7 +30,7 @@ impl Review {
 
     /// The comments that go with the next message.
     pub fn comments(&self) -> Option<Comments> {
-        None
+        self.waiting.clone()
     }
 
     pub fn view(&self, _chat: &ChatId, _told: &Told) -> Option<ReviewView> {

@@ -1,12 +1,16 @@
-use ui_state::{Composer as Mode, InputOutcome, InputState, InputWhat, Refusal, RefusalReason};
+use ui_state::{
+    Composer as Mode, InputOutcome, InputState, InputWhat, ItemClass, JobStop, PhaseView, Refusal,
+    RefusalReason, SessionState,
+};
 use ui_view::{Act as KindAct, Slash, act_input};
-use wire::{Attachment, Input, PromptInput, PromptSubmission, SendQueuedNow, WithdrawQueued};
+use wire::{Input, PromptInput, PromptSubmission, SendQueuedNow, StopJob, WithdrawQueued};
 
 use super::{
-    Around, Commanding, Composer, ComposerAct, ComposerNews, Dictation, Notice, Parcel, Restarting,
-    Withdrawing,
+    Around, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated, Dictation, First,
+    Notice, Parcel, Restarting, Withdrawing,
 };
-use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Told, Words};
+use crate::Why;
+use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, Told, Words};
 use crate::message::{Message, MessageAct};
 
 /// How long after a change it is kept: soon enough that a crash costs a few
@@ -30,21 +34,25 @@ impl Composer {
         // copied and put away, and goes nowhere.
         let harmless = matches!(
             act,
-            ComposerAct::Write(MessageAct::Typed { .. }) | ComposerAct::PutAwayNotice
+            ComposerAct::Write(MessageAct::Typed { .. })
+                | ComposerAct::Discard(_)
+                | ComposerAct::PutAwayNotice
         );
         if around.gone.is_some() && !harmless {
             return news;
         }
         match act {
             ComposerAct::Write(act) => self.write(chat, act, cx, &mut news),
-            ComposerAct::Send if self.may_send(chat, around, cx.told()) => {
-                self.send(chat, around, cx, &mut news);
+            ComposerAct::Send => {
+                if self.may_send(chat, around, cx.told()) {
+                    self.send(chat, around, cx, &mut news);
+                }
             }
-            ComposerAct::Send => {}
-            ComposerAct::SendOnceAttached if !self.message.attached() => self.once_attached = true,
-            ComposerAct::SendOnceAttached => {
-                return self.act(chat, ComposerAct::Send, around, cx);
-            }
+            ComposerAct::SendOnceAttached => match self.send_offer(chat, around, cx.told()) {
+                Offer::Disabled(Why::StillAttaching) => self.once_attached = true,
+                Offer::Ready(()) => self.send(chat, around, cx, &mut news),
+                Offer::Hidden | Offer::Disabled(_) => {}
+            },
             ComposerAct::Restart => {
                 if self.mode(chat, cx.told()) == Some(Mode::Resume) && self.restarting.is_none() {
                     self.restart(chat, None, cx);
@@ -64,18 +72,35 @@ impl Composer {
                     self.asked.extend(id);
                 }
             }
-            ComposerAct::Resend(id) => self.resend(chat, id.0, cx, &mut news),
-            ComposerAct::Discard(id) => cx.discard(chat, id.0),
+            ComposerAct::Resend(id) => self.resend(chat, id.0, around, cx, &mut news),
+            ComposerAct::Discard(id) => {
+                if unconfirmed(chat, &id.0, cx.told()).is_some() {
+                    cx.discard(chat, id.0);
+                }
+            }
             ComposerAct::Stop => {
-                if can_stop(chat, cx.told()) {
-                    let id = send_act(chat, KindAct::Interrupt, cx);
+                if let Offer::Ready(stop) = stop(chat, cx.told()) {
+                    let id = send_act(chat, stop, cx);
                     self.asked.extend(id);
+                }
+            }
+            ComposerAct::Recall => {
+                let last = cx.told().session(chat);
+                let last = last.and_then(|session| last_message(session.state()));
+                if let Some(last) = last
+                    && self.takes_words(chat, cx.told())
+                    && self.message.words().is_empty()
+                {
+                    self.message.field_mut().give(Words::plain(last));
                 }
             }
             ComposerAct::Dictate => {
                 if self.takes_words(chat, cx.told()) && !self.dictating() {
                     self.dictation = Dictation::Starting;
-                    self.dictated_onto = Some(self.message.words().clone());
+                    self.dictated = Some(Dictated {
+                        onto: self.message.words().clone(),
+                        with: self.message.words().clone(),
+                    });
                     cx.effect(Effect::Listen);
                 }
             }
@@ -94,10 +119,6 @@ impl Composer {
     ) {
         if !self.takes_words(chat, cx.told()) {
             return;
-        }
-        // The person writes over what was heard: their edit stands.
-        if matches!(act, MessageAct::Typed { .. }) {
-            self.stop_dictating(cx);
         }
         if matches!(act, MessageAct::Quote { .. } | MessageAct::Refer { .. }) {
             news.push(ComposerNews::TakeKeys);
@@ -131,12 +152,33 @@ impl Composer {
         !self.message.is_blank() || self.comments(around).is_some()
     }
 
+    /// Whether what is written can go, or why not.
+    pub(super) fn send_offer(&self, chat: &ChatId, around: &Around, told: &Told) -> Offer<(), Why> {
+        if let Some(gone) = around.gone {
+            return Offer::Disabled(Why::Gone(gone));
+        }
+        let read = |waiting: &Comments| waiting.attachment.is_some();
+        Offer::Disabled(match self.mode(chat, told) {
+            None | Some(Mode::Native { .. } | Mode::Ended) => return Offer::Hidden,
+            Some(Mode::Waiting(waiting)) => Why::NotCurrent(waiting),
+            Some(Mode::Send | Mode::Resume) if self.restarting.is_some() => Why::Starting,
+            Some(Mode::Send | Mode::Resume) if self.commanding.is_some() => Why::Working,
+            Some(Mode::Send | Mode::Resume) if !self.has_message(around) => Why::NothingWritten,
+            Some(Mode::Send | Mode::Resume)
+                if !self.message.attached() || !self.comments(around).is_none_or(read) =>
+            {
+                Why::StillAttaching
+            }
+            Some(Mode::Send | Mode::Resume) => return Offer::Ready(()),
+        })
+    }
+
     fn may_send(&self, chat: &ChatId, around: &Around, told: &Told) -> bool {
-        matches!(self.mode(chat, told), Some(Mode::Send | Mode::Resume))
-            && self.has_message(around)
-            && self.message.attached()
-            && self.restarting.is_none()
-            && self.commanding.is_none()
+        matches!(self.send_offer(chat, around, told), Offer::Ready(()))
+    }
+
+    pub(super) fn waits_for_files(&self) -> bool {
+        self.once_attached
     }
 
     fn send(
@@ -150,13 +192,13 @@ impl Composer {
         self.once_attached = false;
         self.notice = None;
         let running = self.mode(chat, cx.told()) == Some(Mode::Send);
-        if self.message.words().text.starts_with('/') && self.command(chat, running, cx, news) {
+        if self.message.words().text.trim_start().starts_with('/')
+            && self.command(chat, running, cx, news)
+        {
             return;
         }
-        let comments = self
-            .comments(around)
-            .map(|waiting| waiting.attachment.clone());
-        let prompt = with_comments(self.message.prompt(), comments.clone());
+        let comments = self.comments(around).cloned();
+        let prompt = with_comments(self.message.prompt(), &comments);
         // Checked once more: a file may have been put in while the agent
         // took images, or come with words put back.
         let Some(session) = cx.told().session(chat) else {
@@ -167,7 +209,8 @@ impl Composer {
             return;
         }
         let id = if !running {
-            self.restart(chat, Some(prompt), cx)
+            let typed = Some(self.message.words().clone());
+            self.restart(chat, Some((prompt, typed)), cx)
         } else if made(chat, cx.told()) {
             self.message.take(cx).let_go(cx);
             send_act(chat, KindAct::Prompt(prompt), cx)
@@ -203,13 +246,19 @@ impl Composer {
         let typed = self.message.words().clone();
         match ui_view::slash(session.state(), &typed.text) {
             Slash::Prompt => return false,
-            Slash::Pick(command) if !running => self.notice = Some(Notice::NotRunning(command)),
+            Slash::Pick(command) | Slash::Unknown { command, .. } if !running => {
+                self.notice = Some(Notice::NotRunning(command));
+            }
             Slash::Pick(command) => {
                 self.message.field_mut().clear();
                 news.push(ComposerNews::Pick(command));
             }
             Slash::Set(_) if !running => {
-                let effort = typed.text.trim_start_matches('/').starts_with("effort");
+                let effort = typed
+                    .text
+                    .trim_start()
+                    .trim_start_matches('/')
+                    .starts_with("effort");
                 self.notice = Some(Notice::NotRunning(if effort {
                     ui_view::ClientCommand::Effort
                 } else {
@@ -259,30 +308,33 @@ impl Composer {
     }
 
     /// Starts the exited agent again. The words stay in the field until
-    /// that has worked.
+    /// that has worked; `with` is the message it starts with, and the words
+    /// in the field that message is made of.
     fn restart(
         &mut self,
         chat: &ChatId,
-        prompt: Option<PromptInput>,
+        with: Option<(PromptInput, Option<Words>)>,
         cx: &mut Cx<'_>,
     ) -> Option<Vec<u8>> {
-        let id = prompt.as_ref().map(|_| cx.new_id());
-        let initial_prompt = prompt.zip(id.clone()).map(|(prompt, input_id)| {
-            show_prompt(chat, &input_id, prompt.clone(), cx);
+        let with = with.map(|(prompt, typed)| First {
+            id: cx.new_id(),
+            prompt,
+            typed,
+        });
+        let initial_prompt = with.as_ref().map(|first| {
+            show_prompt(chat, &first.id, first.prompt.clone(), cx);
             PromptSubmission {
-                input_id,
-                prompt: Some(prompt),
+                input_id: first.id.clone(),
+                prompt: Some(first.prompt.clone()),
                 experimental: Default::default(),
             }
         });
+        let id = with.as_ref().map(|first| first.id.clone());
         let outcome = cx.agent(chat).change(wire::ResumeAgentRequest {
             initial_prompt,
             ..Default::default()
         });
-        self.restarting = Some(Restarting {
-            with: id.clone().map(|id| (id, self.message.words().clone())),
-            outcome,
-        });
+        self.restarting = Some(Restarting { with, outcome });
         id
     }
 
@@ -295,52 +347,68 @@ impl Composer {
         let Some(row) = queue.iter().find(|row| row.entry.input_id == target) else {
             return;
         };
-        let already = self.withdrawing.iter().any(|one| one.target == target);
+        let mut asked = self.withdrawing.iter();
+        let already = asked.any(|one| one.target == target && !one.unsure);
         if already || !state.can_send() {
             return;
         }
         let (text, attachments) = (row.entry.text.clone(), row.entry.attachments.clone());
+        let turn = state.transcript().running_turn().map(|turn| turn.record.id);
         let back = KindAct::Withdraw(WithdrawQueued {
             queued_input_id: target.clone(),
         });
         if let Some(id) = send_act(chat, back, cx) {
+            let before = self.withdrawing.iter().position(|one| one.target == target);
+            let before = before.map(|at| self.withdrawing.remove(at));
+            let again = before.is_some();
+            if let Some(before) = before {
+                cx.discard(chat, before.id);
+            }
             self.withdrawing.push(Withdrawing {
                 id,
                 target,
                 text,
                 attachments,
+                turn,
+                unsure: false,
+                again,
             });
         }
     }
 
+    /// Sends a message again that may not have arrived. Review comments it
+    /// carried go as they now read, if they still wait.
     fn resend(
         &mut self,
         chat: &ChatId,
         id: Vec<u8>,
+        around: &Around,
         cx: &mut Cx<'_>,
         news: &mut Vec<ComposerNews>,
     ) {
-        let Some(session) = cx.told().session(chat) else {
+        let Some(mut prompt) = unconfirmed(chat, &id, cx.told()) else {
             return;
         };
-        let state = session.state();
-        let Some(sent) = state.inputs().get(&id) else {
+        let mode = self.mode(chat, cx.told());
+        if !may_resend(mode.as_ref(), self.restarting.is_some()) {
             return;
-        };
-        let InputWhat::Prompt { text, attachments } = sent.what.clone() else {
+        }
+        let mut comments = None;
+        if take_comments(&mut prompt) {
+            comments = self.comments(around).cloned();
+            prompt = with_comments(prompt, &comments);
+        }
+        cx.discard(chat, id);
+        if prompt.text.is_empty() {
+            // Comments alone, which wait no longer.
             return;
+        }
+        let id = match mode {
+            Some(Mode::Resume) => self.restart(chat, Some((prompt, None)), cx),
+            _ => send_act(chat, KindAct::Prompt(prompt), cx),
         };
-        let prompt = PromptInput { text, attachments };
-        match state.composer() {
-            Mode::Send => {
-                cx.discard(chat, id);
-                send_act(chat, KindAct::Prompt(prompt), cx);
-            }
-            Mode::Resume if self.restarting.is_none() => {
-                cx.discard(chat, id);
-                self.restart(chat, Some(prompt), cx);
-            }
-            _ => return,
+        if comments.is_some() {
+            self.carried = id.zip(comments);
         }
         news.push(ComposerNews::Sent);
     }
@@ -352,6 +420,8 @@ impl Composer {
         let made = made(chat, cx.told());
         if let Some(unattached) = self.message.store(made.then_some(chat), cx) {
             self.notice = Some(Notice::NotAttached(unattached));
+            // It waited to go with that file, so it does not go without.
+            self.once_attached = false;
         }
         if made {
             self.send_parcels(chat, cx);
@@ -361,6 +431,12 @@ impl Composer {
         self.hear_restart(chat, cx);
         self.hear_command(chat, cx);
         self.hear_comments(chat, around, cx);
+        let dictated = self.dictated.as_ref();
+        if dictated.is_some_and(|dictated| dictated.with != *self.message.words()) {
+            // Words typed, put in or come back since would be lost under
+            // what is heard next: they stand, and listening ends.
+            self.stop_dictating(cx);
+        }
         if self.dictating() {
             for hearing in cx.hearing() {
                 self.hearing(hearing);
@@ -372,9 +448,10 @@ impl Composer {
         if !around.open {
             // They left: what waited for a file stays written here.
             self.once_attached = false;
-        } else if self.once_attached && self.message.attached() {
-            self.once_attached = false;
-            if self.may_send(chat, around, cx.told()) {
+        } else if self.once_attached {
+            let offer = self.send_offer(chat, around, cx.told());
+            self.once_attached = offer == Offer::Disabled(Why::StillAttaching);
+            if offer == Offer::Ready(()) {
                 self.send(chat, around, cx, &mut news);
             }
         }
@@ -400,7 +477,7 @@ impl Composer {
                 return;
             }
             let parcel = self.parcels.remove(0);
-            let prompt = with_comments(parcel.message.prompt(), parcel.comments);
+            let prompt = with_comments(parcel.message.prompt(), &parcel.comments);
             if let Some(input) = input_of(chat, parcel.id, KindAct::Prompt(prompt), cx.told()) {
                 cx.carry(chat, input);
             }
@@ -479,30 +556,43 @@ impl Composer {
         let mut back = Vec::new();
         let mut done = Vec::new();
         let mut notice = None;
-        self.withdrawing.retain(|one| {
+        self.withdrawing.retain_mut(|one| {
             match state.input_state(&one.id) {
                 Some(InputState::Sent | InputState::Queued) => return true,
                 Some(InputState::Uncertain) if !state.caught_up() => return true,
                 Some(InputState::Settled) => {
                     back.push((one.text.clone(), one.attachments.clone()));
+                    let carried = self.carried.as_ref();
+                    if carried.is_some_and(|(carrier, _)| *carrier == one.target) {
+                        self.carried = None;
+                    }
                 }
-                // The answer was lost, and the chat is current again:
-                // where the message is now says what happened.
-                Some(InputState::Uncertain) => {
-                    let waits = state
-                        .queue()
-                        .iter()
-                        .any(|row| row.entry.input_id == one.target);
-                    let taken = state.transcript().key_for_input(&one.target).is_some();
-                    if waits {
-                        notice = Some(Notice::NotConfirmed);
-                    } else if taken {
+                Some(InputState::Rejected(why))
+                    if !one.again || why.reason != RefusalReason::NotQueued =>
+                {
+                    notice = Some(no_longer(why));
+                }
+                // The answer was lost: where the message is says what
+                // happened, now or once the chat has heard.
+                Some(InputState::Uncertain | InputState::Rejected(_)) => {
+                    let queue = state.queue();
+                    let turn = state.transcript().running_turn().map(|turn| turn.record.id);
+                    if queue.iter().any(|row| row.entry.input_id == one.target) {
+                        if !one.unsure {
+                            notice = Some(Notice::NotConfirmed);
+                        }
+                        one.unsure = true;
+                        return true;
+                    } else if state.transcript().key_for_input(&one.target).is_some() {
                         notice = Some(Notice::NoLongerWaiting);
+                    } else if turn.is_some() && turn != one.turn {
+                        // It may be what the agent works on, and not drawn
+                        // yet.
+                        return true;
                     } else {
                         back.push((one.text.clone(), one.attachments.clone()));
                     }
                 }
-                Some(InputState::Rejected(why)) => notice = Some(no_longer(why)),
                 None => {}
             }
             done.push(one.id.clone());
@@ -519,6 +609,9 @@ impl Composer {
             done.push(id.clone());
             false
         });
+        if !back.is_empty() && self.notice == Some(Notice::NotConfirmed) {
+            self.notice = None;
+        }
         for (text, attachments) in back.into_iter().rev() {
             self.message.put_back(&text, &attachments);
         }
@@ -546,23 +639,27 @@ impl Composer {
                 if let Some(agent) = answer.agent {
                     cx.agent_is(chat, agent);
                 }
-                if let Some((id, typed)) = with {
-                    cx.sent(chat, id, accepted());
-                    self.gone(&typed, cx);
+                if let Some(first) = with {
+                    cx.sent(chat, first.id, accepted());
+                    self.gone(first.typed.as_ref(), cx);
                 }
             }
             // It may have started, and have the message: the chat looks for
             // it once current, and the words are there to send again.
             Err(Failure::Unsure(_)) => match with {
-                Some((id, typed)) => {
-                    cx.sent(chat, id, InputOutcome::Lost);
-                    self.gone(&typed, cx);
+                Some(first) => {
+                    cx.sent(chat, first.id, InputOutcome::Lost);
+                    self.gone(first.typed.as_ref(), cx);
                 }
                 None => self.notice = Some(Notice::NotConfirmed),
             },
             Err(why) => {
-                if let Some((id, _)) = with {
-                    cx.discard(chat, id);
+                if let Some(first) = with {
+                    cx.discard(chat, first.id);
+                    if first.typed.is_none() {
+                        let PromptInput { text, attachments } = &first.prompt;
+                        self.message.put_back(text, attachments);
+                    }
                 }
                 self.notice = Some(Notice::NotRestarted(why.to_string()));
             }
@@ -570,8 +667,8 @@ impl Composer {
     }
 
     /// What was typed has gone somewhere else, unless it was changed since.
-    fn gone(&mut self, typed: &Words, cx: &mut Cx<'_>) {
-        if self.message.words() == typed {
+    fn gone(&mut self, typed: Option<&Words>, cx: &mut Cx<'_>) {
+        if Some(self.message.words()) == typed {
             self.message.take(cx).let_go(cx);
             self.draft.save_at = Some(cx.now);
         }
@@ -605,7 +702,7 @@ impl Composer {
             return;
         };
         match landed {
-            Ok(()) => self.gone(&typed, cx),
+            Ok(()) => self.gone(Some(&typed), cx),
             Err(notice) => self.notice = Some(notice),
         }
     }
@@ -613,16 +710,15 @@ impl Composer {
     /// Comments that went with a message show again once it is known that
     /// they did not go, or once its host lists others.
     fn hear_comments(&mut self, chat: &ChatId, around: &Around, cx: &Cx<'_>) {
-        let Some((id, attachment)) = &self.carried else {
+        let Some((id, comments)) = &self.carried else {
             return;
         };
         let state = cx.told().session(chat).map(|session| session.state());
         let hidden = match state.and_then(|state| state.input_state(id)) {
             Some(InputState::Sent) => true,
-            Some(InputState::Queued | InputState::Settled) => around
-                .comments
-                .as_ref()
-                .is_some_and(|waiting| waiting.attachment == *attachment),
+            Some(InputState::Queued | InputState::Settled) => {
+                around.comments.as_ref() == Some(comments)
+            }
             Some(InputState::Uncertain | InputState::Rejected(_)) | None => false,
         };
         if !hidden {
@@ -721,12 +817,6 @@ impl Composer {
             || !self.withdrawing.is_empty()
     }
 
-    /// The last attempt to keep what is written failed, so quitting now
-    /// would lose it.
-    pub fn at_risk(&self) -> bool {
-        self.draft.failed
-    }
-
     /// The agent is gone: nothing more is asked of it, and what was written
     /// to it is kept nowhere.
     pub fn let_go(&mut self, cx: &mut Cx<'_>) {
@@ -754,10 +844,9 @@ impl Composer {
 
     fn stop_dictating(&mut self, cx: &mut Cx<'_>) {
         if self.dictating() {
-            self.dictation = Dictation::Off;
-            self.dictated_onto = None;
             cx.effect(Effect::StopListening);
         }
+        self.heard_out(Dictation::Off);
     }
 
     fn hearing(&mut self, hearing: Hearing) {
@@ -768,19 +857,25 @@ impl Composer {
         match hearing {
             Hearing::Started => self.dictation = Dictation::Listening,
             Hearing::Heard(heard) => {
-                let Some(onto) = &self.dictated_onto else {
+                let Some(Dictated { onto, with }) = &mut self.dictated else {
                     return;
                 };
                 let space = onto.is_empty() || onto.text.ends_with(char::is_whitespace);
                 let space = if space || heard.is_empty() { "" } else { " " };
                 let text = format!("{}{space}{}", onto.text, heard.replace(FILE, ""));
-                let words = Words::placed(&text, onto.files.iter().copied());
-                self.message.field_mut().give(words);
+                *with = Words::placed(&text, onto.files.iter().copied());
+                self.message.field_mut().give(with.clone());
             }
-            Hearing::Ended => self.dictation = Dictation::Off,
-            Hearing::Denied => self.dictation = Dictation::Denied,
-            Hearing::Unavailable => self.dictation = Dictation::Unavailable,
+            Hearing::Ended => self.heard_out(Dictation::Off),
+            Hearing::Denied => self.heard_out(Dictation::Denied),
+            Hearing::Unavailable => self.heard_out(Dictation::Unavailable),
         }
+    }
+
+    /// The platform no longer listens. What was heard stays.
+    fn heard_out(&mut self, why: Dictation) {
+        self.dictation = why;
+        self.dictated = None;
     }
 }
 
@@ -790,16 +885,59 @@ fn made(chat: &ChatId, told: &Told) -> bool {
         .is_some_and(|fleet| fleet.listed(&chat.agent).is_some())
 }
 
-/// Whether there is a turn to end: one under way, or one waiting on a
-/// question the stop would dismiss.
-pub(super) fn can_stop(chat: &ChatId, told: &Told) -> bool {
-    told.session(chat).is_some_and(|session| {
-        let state = session.state();
-        !state.native()
-            && state.can_send()
-            && (state.phase() == ui_state::PhaseView::Working
-                || ui_view::ask_card(state).is_some_and(|card| card.stops_turn))
-    })
+/// What stopping does here: ends the turn under way, or the one waiting on a
+/// question the stop would dismiss; a subagent its parent runs is stopped
+/// itself.
+pub(super) fn stop(chat: &ChatId, told: &Told) -> Offer<KindAct, Why> {
+    let Some(session) = told.session(chat) else {
+        return Offer::Hidden;
+    };
+    let state = session.state();
+    match state.native_stop() {
+        JobStop::Offered { key } | JobStop::Refused { key, .. } => {
+            return Offer::Ready(KindAct::StopJob(StopJob { key }));
+        }
+        JobStop::Stopping => return Offer::Disabled(Why::Working),
+        JobStop::Unavailable => {}
+    }
+    let turn = state.phase() == PhaseView::Working
+        || ui_view::ask_card(state).is_some_and(|card| card.stops_turn);
+    match state.can_send() && turn {
+        true => Offer::Ready(KindAct::Interrupt),
+        false => Offer::Hidden,
+    }
+}
+
+/// The newest message anybody wrote in the chat, without its files.
+pub(super) fn last_message(state: &SessionState) -> Option<String> {
+    let mut items = state.transcript().iter().rev();
+    let last = items.find(|held| matches!(held.class, ItemClass::Prompt | ItemClass::Steer))?;
+    Some(last.item.text.replace(FILE, "").trim().to_owned())
+}
+
+/// A message of this app's nobody knows the fate of, as it was sent.
+fn unconfirmed(chat: &ChatId, id: &[u8], told: &Told) -> Option<PromptInput> {
+    let state = told.session(chat)?.state();
+    let sent = state.inputs().get(id)?;
+    match (&sent.what, &sent.state) {
+        // Until the chat is current it is still being looked for.
+        (InputWhat::Prompt { text, attachments }, InputState::Uncertain) if state.caught_up() => {
+            Some(PromptInput {
+                text: text.clone(),
+                attachments: attachments.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Whether a message can be sent again as the chat stands.
+pub(super) fn may_resend(mode: Option<&Mode>, restarting: bool) -> bool {
+    match mode {
+        Some(Mode::Send) => true,
+        Some(Mode::Resume) => !restarting,
+        _ => false,
+    }
 }
 
 fn input_of(chat: &ChatId, input_id: Vec<u8>, act: KindAct, told: &Told) -> Option<Input> {
@@ -820,12 +958,24 @@ pub(crate) fn show_prompt(chat: &ChatId, id: &[u8], prompt: PromptInput, cx: &mu
     }
 }
 
-fn with_comments(mut prompt: PromptInput, comments: Option<Attachment>) -> PromptInput {
-    if let Some(comments) = comments {
+fn with_comments(mut prompt: PromptInput, comments: &Option<Comments>) -> PromptInput {
+    if let Some(attachment) = comments.as_ref().and_then(|one| one.attachment.clone()) {
         prompt.text.push(FILE);
-        prompt.attachments.push(comments);
+        prompt.attachments.push(attachment);
     }
     prompt
+}
+
+/// Takes the review comments [`with_comments`] put last out again. Whether
+/// there were any.
+fn take_comments(prompt: &mut PromptInput) -> bool {
+    let last = prompt.attachments.last();
+    let carried = last.is_some_and(|last| attachments::sent_review::entry(last).is_some());
+    if carried {
+        prompt.attachments.pop();
+        prompt.text.pop();
+    }
+    carried
 }
 
 pub(crate) fn accepted() -> InputOutcome {

@@ -12,6 +12,7 @@ use app_world::{Ask, Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
 use ui_view::{ProsePart, RowKind, Segment};
 use wire::ByteKey;
+use wire::inventory_event::Of;
 
 pub struct Desk {
     pub w: World,
@@ -478,11 +479,18 @@ pub fn provider_subagent() -> Step {
 /// The list in front of somebody whose daemon says this of an agent, which
 /// no world can have one be.
 pub fn told_of(agent: wire::Agent) -> TestApp<DeskCore> {
-    use wire::inventory_event::Of;
     let mut app = TestApp::<DeskCore>::bare(DeskConfig::default());
     let profile = AccountsAct::Switch(ByteKey(vec![1]));
     app.press_stale(Act::Accounts(profile));
     app.press_stale(DeskIntent::OpenPage(Page::Fleet));
+    for of in [Of::Agent(agent), Of::CaughtUp(wire::CaughtUp::default())] {
+        tell(&mut app, of);
+    }
+    app
+}
+
+/// Its daemon says more of what the list is made from.
+pub fn tell(app: &mut TestApp<DeskCore>, of: Of) {
     let follows = |asked: &Output| match asked {
         Output::Open {
             call,
@@ -493,11 +501,8 @@ pub fn told_of(agent: wire::Agent) -> TestApp<DeskCore> {
     };
     let call = app.asked().iter().find_map(follows);
     let call = call.expect("the app follows the list");
-    for of in [Of::Agent(agent), Of::CaughtUp(wire::CaughtUp::default())] {
-        let event = Some(wire::InventoryEvent { of: Some(of) });
-        let told = wire::SubscribeInventoryResponse { event };
-        let event = Response::Inventory(Box::new(told));
-        app.step(Input::Event { call, event });
-    }
-    app
+    let event = Some(wire::InventoryEvent { of: Some(of) });
+    let told = wire::SubscribeInventoryResponse { event };
+    let event = Response::Inventory(Box::new(told));
+    app.step(Input::Event { call, event });
 }

@@ -28,6 +28,13 @@ pub(crate) struct Shell {
     pub(crate) offers: Offers,
     pub(crate) workspaces: Arc<Workspaces>,
     experiments: Enabled,
+    /// Follows agents and runs none.
+    phone: bool,
+    /// Folders its person used a provider in with no amux, newest first.
+    outside: RefCell<Vec<PathBuf>>,
+    /// What it says of a provider in place of its own account of it, or
+    /// beside those it has.
+    providers: RefCell<BTreeMap<String, wire::ProviderOnHost>>,
     /// The device's entry is to be said again, as something it is made of
     /// may have moved.
     pub(crate) moved: Cell<bool>,
@@ -35,7 +42,13 @@ pub(crate) struct Shell {
 
 impl Shell {
     /// A device's daemon's, its files under `dir`.
-    pub(crate) fn new(name: &str, id: HostId, dir: &Path, running: &[&'static Experiment]) -> Self {
+    pub(crate) fn new(
+        name: &str,
+        id: HostId,
+        dir: &Path,
+        running: &[&'static Experiment],
+        phone: bool,
+    ) -> Self {
         let home = dir.join("home");
         fs::create_dir_all(&home).expect("a home for the machine");
         let settings = HostSettings::new(SettingsOptions {
@@ -63,6 +76,9 @@ impl Shell {
             settings,
             workspaces: Arc::new(workspaces),
             experiments,
+            phone,
+            outside: RefCell::default(),
+            providers: RefCell::default(),
             moved: Cell::new(true),
         }
     }
@@ -87,6 +103,36 @@ impl Shell {
         self.moved.set(true);
     }
 
+    /// Its person used a provider in `folder` with no amux.
+    pub(crate) fn used_outside(&self, folder: PathBuf) {
+        self.outside.borrow_mut().insert(0, folder);
+        self.moved.set(true);
+    }
+
+    pub(crate) fn says_of(&self, provider: &str, said: Option<wire::ProviderOnHost>) {
+        let mut providers = self.providers.borrow_mut();
+        match said {
+            Some(said) => providers.insert(provider.to_owned(), said),
+            None => providers.remove(provider),
+        };
+        self.moved.set(true);
+    }
+
+    fn providers(&self, launch: &Launch) -> Vec<wire::ProviderOnHost> {
+        if self.phone {
+            return Vec::new();
+        }
+        let mut said = self.providers.borrow().clone();
+        let mut providers = self.offers.on_host(launch);
+        for provider in &mut providers {
+            if let Some(said) = said.remove(&provider.provider) {
+                *provider = said;
+            }
+        }
+        providers.extend(said.into_values());
+        providers
+    }
+
     /// The device as its own list of devices has it.
     pub(crate) fn entry(
         &self,
@@ -98,13 +144,20 @@ impl Shell {
         let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name.clone(), here);
         let host = entry.host.get_or_insert_default();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
-        host.set_platform(wire::Platform::Macos);
+        host.set_platform(match self.phone {
+            true => wire::Platform::Ios,
+            false => wire::Platform::Macos,
+        });
         let made_by_amux = |folder: &Path| self.workspaces.made_by_amux(folder);
-        // Nobody here has used a provider outside amux.
-        let outside = Vec::new();
+        let nothing = store::RecentDirectories::default();
+        let outside = self.outside.borrow();
+        let mut outside = node::repositories::folders(&outside, &nothing, Vec::new(), |_| false);
+        for folder in &mut outside {
+            folder.set_kind(wire::FolderKind::History);
+        }
         wire::HostEntry {
             generation,
-            providers: self.offers.on_host(&launch),
+            providers: self.providers(&launch),
             folders: node::repositories::folders(
                 &launch.repositories,
                 recent,
@@ -154,6 +207,27 @@ fn offer(kind: wire::Kind) -> wire::ProviderOffer {
         never_asks,
         ..wire::OfferedPermission::default()
     };
+    let modes = match kind {
+        wire::Kind::Codex => Vec::new(),
+        // Planning is one of Claude's permissions, said as a mode.
+        _ => vec![
+            wire::OfferedMode {
+                value: "default".to_owned(),
+                display_name: wire::permissions::NORMAL_NAME.to_owned(),
+                normal: true,
+                ..wire::OfferedMode::default()
+            },
+            wire::OfferedMode {
+                value: wire::permissions::PLAN.to_owned(),
+                display_name: wire::permissions::PLAN_NAME.to_owned(),
+                plans: true,
+                holds_permission: true,
+                after_permission: "default".to_owned(),
+                not_planning: "default".to_owned(),
+                ..wire::OfferedMode::default()
+            },
+        ],
+    };
     let (models, permissions) = match kind {
         wire::Kind::Codex => (
             vec![
@@ -176,10 +250,19 @@ fn offer(kind: wire::Kind) -> wire::ProviderOffer {
             ],
         ),
     };
+    let first = |model: &wire::OfferedModel| model.default.then(|| model.value.clone());
+    let usual = |at: &wire::OfferedPermission| at.normal.then(|| at.value.clone());
+    let new_agent = wire::AgentSettings {
+        model: models.iter().find_map(first),
+        permission: permissions.iter().find_map(usual),
+        ..wire::AgentSettings::default()
+    };
     wire::ProviderOffer {
         catalogue: Some(wire::Catalogue {
+            new_agent: Some(new_agent),
             models,
             permissions,
+            modes,
             ..wire::Catalogue::default()
         }),
         signed_in: true,

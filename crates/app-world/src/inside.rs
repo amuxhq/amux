@@ -178,7 +178,12 @@ impl Inside {
 
     // --- devices ----------------------------------------------------------
 
-    pub(crate) fn add_machine(&mut self, name: &str, running: &[&'static Experiment]) -> usize {
+    pub(crate) fn add_machine(
+        &mut self,
+        name: &str,
+        running: &[&'static Experiment],
+        phone: bool,
+    ) -> usize {
         let id = models::net::host_id(name);
         assert!(
             self.devices.iter().all(|device| device.shell.id != id),
@@ -186,7 +191,7 @@ impl Inside {
         );
         let at = self.net.add_host(name, id, Vec::new());
         let own = self.root.join(interpret::to_hex(&id.0));
-        let shell = Rc::new(Shell::new(name, id, &own, running));
+        let shell = Rc::new(Shell::new(name, id, &own, running, phone));
         if shell.runs(&experiments::WORKSPACES) {
             self.net.run_workspaces(at);
         }
@@ -205,7 +210,7 @@ impl Inside {
 
     /// Has each device whose settings, folders or providers moved say so in
     /// its own entry, as its daemon would.
-    fn say_entries(&mut self) {
+    pub(crate) fn say_entries(&mut self) {
         for (at, device) in self.devices.iter().enumerate() {
             if !self.net.is_up(at) || !device.shell.moved.take() {
                 continue;

@@ -353,10 +353,28 @@ fn is_ask(notice: &wire::Notice) -> bool {
     matches!(notice.of, Some(wire::notice::Of::Ask(_)))
 }
 
+/// An own row's part that an inventory is told of when a commit moves it:
+/// its status, its title and its newest unseen turn.
+type Listing = (wire::AgentStatus, Option<String>, u64);
+
 /// What an inventory row repeats of the agent's snapshots. A commit or an
 /// absorb that leaves it as it was has nothing to tell an inventory.
-fn listing(row: &AgentRow) -> (wire::AgentStatus, Option<String>) {
-    (row.status.clone(), row.title.clone())
+fn listing(row: &AgentRow) -> Listing {
+    (row.status.clone(), row.title.clone(), row.unseen_turn)
+}
+
+/// Whether an ended `turn` of `row`'s is news to the person. One
+/// interrupted, stopped or killed is somebody's own doing (a stop that
+/// overran its deadline kills), and a child's is its parent's to read.
+fn lights(row: &AgentRow, turn: &Turn) -> bool {
+    use wire::TurnOutcome::{Completed, Exited, Failed};
+    let meant = turn.exit.as_ref().is_some_and(|exit| {
+        matches!(
+            exit.cause(),
+            wire::ExitCause::Stopped | wire::ExitCause::Killed
+        )
+    });
+    row.parent.is_none() && !meant && matches!(turn.outcome(), Completed | Failed | Exited)
 }
 
 fn copy_envelope(row: &mut AgentRow, snapshot: &Snapshot) {
@@ -940,6 +958,9 @@ impl Sqlite {
                         Some(row.exit()),
                     )?
                 {
+                    if lights(row, &turn) {
+                        rows.set_unseen_turn(&row.agent, turn.id, true)?;
+                    }
                     ended.push((row.agent.clone(), turn));
                 }
             }
@@ -958,6 +979,15 @@ impl Sqlite {
     /// no such row.
     pub fn set_descendants(&mut self, agent: &AgentKey, count: u32) -> Result<bool, StoreError> {
         self.write(|rows| rows.set_descendants(agent, count))
+    }
+
+    /// The person has seen an own agent's finished turns up to `turn`.
+    /// False when that changes nothing: it had none unseen, or a newer one.
+    pub fn mark_seen(&mut self, agent: &AgentKey, turn: u64) -> Result<bool, StoreError> {
+        if !self.is_own(agent) {
+            return Err(StoreError::NotOwn);
+        }
+        self.write(|rows| rows.mark_seen(agent, turn))
     }
 
     /// Writes an own row's phase and when it began, which otherwise only a
@@ -1268,7 +1298,7 @@ struct PendingAppend {
 struct Writing {
     row: AgentRow,
     /// The row's [`listing`] as the commit found it.
-    listed: (wire::AgentStatus, Option<String>),
+    listed: Listing,
     next_position: u64,
     records: Vec<Record>,
     /// The turns this commit has read or written, as their rows now hold
@@ -1818,6 +1848,16 @@ fn commit(
             },
             clock,
         )?;
+        // A turn that ran no model, such as a local command's, ends with no
+        // report; one its process's end cut short says so instead.
+        for turn in step.turns.iter().filter(|turn| turn.ended_at_ms.is_some()) {
+            let reported = step.report.as_ref().is_some_and(|of| of.turn_id == turn.id);
+            if (reported || turn.outcome() == wire::TurnOutcome::Exited) && lights(&host.row, turn)
+            {
+                host.row.unseen_turn = turn.id;
+                host.row.unseen_failed = turn.outcome() != wire::TurnOutcome::Completed;
+            }
+        }
         if let (Some(report), Some(parent)) = (&step.report, host.row.parent.clone()) {
             let (text, outcome) = host.report_of(rows, report)?;
             let row = &host.row;
@@ -2295,7 +2335,7 @@ mod tests {
     #[test]
     fn items_stored_before_the_flag_are_judged_by_what_was_kept() {
         let mut conn = Connection::open_in_memory().unwrap();
-        migrate(&mut conn, "store", &MIGRATIONS[..4]).unwrap();
+        migrate(&mut conn, "store", &MIGRATIONS[..5]).unwrap();
         let agents = [
             ("mine", "NULL", "NULL"),
             ("child", "x'01'", "NULL"),

@@ -243,6 +243,10 @@ impl Daemon {
                 self.file(call, agent, filing, out);
                 Ok(())
             }
+            ClientRequest::MarkSeen { agent, turn } => {
+                self.mark_seen(call, agent, turn, out);
+                Ok(())
+            }
             ClientRequest::KillAgent { agent } => {
                 self.kill(call, agent, out);
                 Ok(())
@@ -860,6 +864,8 @@ pub fn to_wire(row: &AgentRow) -> Agent {
             host_id: agent.host.clone(),
             agent_id: agent.agent.clone(),
         }),
+        unseen_turn: row.unseen_turn,
+        unseen_failed: row.unseen_failed,
     }
 }
 

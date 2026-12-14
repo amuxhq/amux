@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use crossterm::cursor::{Hide, Show};
 use crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use crossterm::style::ResetColor;
 use crossterm::terminal::{
@@ -143,9 +144,10 @@ pub fn shift_enter_reported() -> bool {
 }
 
 /// Bytes that put the terminal into chrome mode (alternate screen, hidden
-/// cursor, bracketed paste, and mouse capture. Bracketed paste prevents a
-/// pasted CR from submitting a partial prompt; mouse capture lets the
-/// alternate-screen feed own wheel events. Raw mode is termios, not bytes,
+/// cursor, bracketed paste, focus reports, and mouse capture. Bracketed
+/// paste prevents a pasted CR from submitting a partial prompt; focus
+/// reports say whether a chat left open is in front of the person; mouse
+/// capture lets the alternate-screen feed own wheel events. Raw mode is termios, not bytes,
 /// and is handled by the guard.
 fn write_enter_chrome(out: &mut impl Write) -> io::Result<()> {
     crossterm::execute!(
@@ -153,6 +155,7 @@ fn write_enter_chrome(out: &mut impl Write) -> io::Result<()> {
         EnterAlternateScreen,
         Hide,
         EnableBracketedPaste,
+        EnableFocusChange,
         EnableMouseCapture
     )
 }
@@ -181,6 +184,7 @@ fn write_restore(out: &mut impl Write) -> io::Result<()> {
     crossterm::execute!(
         out,
         DisableMouseCapture,
+        DisableFocusChange,
         DisableBracketedPaste,
         Show,
         LeaveAlternateScreen,
@@ -222,7 +226,7 @@ pub fn write_osc52(out: &mut impl Write, text: &str) -> io::Result<Option<String
 /// test below). Written verbatim by the async-signal-safe handler. Every
 /// sequence is a no-op on a terminal that is already sane, which is what
 /// makes writing it unconditionally safe.
-const RESTORE_BYTES: &[u8] = b"\x1b[<1u\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[?25h\x1b[?1049l\x1b[0m";
+const RESTORE_BYTES: &[u8] = b"\x1b[<1u\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[?1049l\x1b[0m";
 
 fn restore_now() {
     // Pop the keyboard-enhancement flags first, while still on the
@@ -661,7 +665,7 @@ mod tests {
         write_enter_chrome(&mut out).expect("write to vec");
         assert_eq!(
             out,
-            b"\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1015h\x1b[?1006h"
+            b"\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1004h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1015h\x1b[?1006h"
         );
     }
 

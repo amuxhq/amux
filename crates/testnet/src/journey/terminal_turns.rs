@@ -46,7 +46,8 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     )?;
 
     // A run of described commands, live: its newest step by its
-    // description, the command faint under it; the fleet row names it.
+    // description, the command faint under it; on home it is at work, in
+    // one line.
     send(journey, &pane, CHECKS)?;
     journey.wait(
         &pane,
@@ -61,18 +62,10 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     journey.home(&pane)?;
     journey.wait(
         &pane,
-        |frame| {
-            agent_row(frame, "tour").is_some_and(|at| {
-                frame
-                    .lines()
-                    .skip(at)
-                    .take(2)
-                    .any(|line| line.contains("Lint the store crate"))
-            })
-        },
-        "the fleet row naming the running command",
+        |frame| frame.contains("▾ Working 1 ") && agent_row(frame, "tour").is_some(),
+        "the agent at work on home",
     )?;
-    journey.frame(&pane, "fleet-row-command")?;
+    journey.frame(&pane, "fleet-at-work")?;
     journey.open_chat(&pane, "tour")?;
     journey.request(open_gate("lint-done"), None)?;
     journey.wait(

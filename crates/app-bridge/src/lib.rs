@@ -1700,6 +1700,13 @@ impl AmuxProfile {
         });
     }
 
+    pub fn set_front(&self, agent: Option<AgentKey>) {
+        self.with_inner(|inner| {
+            let _entered = inner.shared.handle().enter();
+            inner.app.set_front(agent);
+        });
+    }
+
     pub fn dialling(&self, hosts: Vec<ByteKey>) {
         self.with_inner(|inner| {
             inner
@@ -2465,6 +2472,12 @@ impl AmuxChat {
 
     pub fn unfollow_terminals(&self) {
         self.read(|chat| chat.unfollow_terminals());
+    }
+
+    /// A terminal is about to be opened; keys typed from now on are held for
+    /// it.
+    pub fn expect_terminal(&self) {
+        self.read(|chat| chat.expect_terminal());
     }
 
     /// Opens terminal `id` on the chat, or with none the one used last, or

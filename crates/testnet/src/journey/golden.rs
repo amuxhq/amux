@@ -467,7 +467,7 @@ mod tests {
         let elements = [
             row,
             element(
-                &format!("home.row.{AGENT}.age.volatile"),
+                "chat.overview.job.0.age.volatile",
                 [340.0, 104.0, 30.0, 14.0],
                 None,
             ),
@@ -489,7 +489,7 @@ mod tests {
             drawn.lines().collect::<Vec<_>>(),
             [
                 "home.row.<desk-work> | desk-work, Idle, desk, <age> | idle | 0,100,390,60",
-                "home.row.<desk-work>.age.volatile | <volatile>",
+                "chat.overview.job.0.age.volatile | <volatile>",
                 "hosts.fact.identity | <volatile>",
                 "home.newAgent | New Agent |  | 350,700,44,44 (disabled)",
                 "home.row.<id> |  |  | 0,0,1,1",

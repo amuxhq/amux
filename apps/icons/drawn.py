@@ -194,10 +194,13 @@ ICONS = {
     },
     "working": {
         "outline": [
-            ("s", "M12 3.5A8.5 8.5 0 1 1 3.5 12"),
-            ("f", circle(12, 12, 2)),
+            ("f", circle(5.6, 12, 1.75)),
+            ("f", circle(12, 12, 1.75)),
+            ("f", circle(18.4, 12, 1.75)),
         ],
     },
+    # Finished, and not looked at yet.
+    "done": {"outline": [("s", "M5 12.75L10 17.5L19.25 7")]},
     "needs-you": {
         "outline": [("s", BUBBLE), ("s", BANG), ("f", BANG_DOT)],
         "solid": [("sf", BUBBLE), ("k", BANG, W), ("kf", BANG_DOT)],

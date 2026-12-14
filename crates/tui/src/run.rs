@@ -72,6 +72,7 @@ async fn session(app: &mut App) -> Result<bool> {
     let mut restart = false;
     loop {
         app.housekeep();
+        app.show_front();
         let open = app.chat.as_ref().map(|chat| chat.view.agent_id.clone());
         if chat.as_ref().map(|(id, _)| id) != open.as_ref() {
             chat = app

@@ -53,6 +53,8 @@ class RowStateTest {
             members = 1u,
             descendants = 0u,
             backgroundJobs = 0u,
+            unseen = false,
+            done = false,
             closeHeld = false,
             filing = filing,
             topLevel = topLevel,
@@ -138,7 +140,33 @@ class RowStateTest {
 
         val nameless = row(Attention.IDLE, RowState.Idle, name = "", phaseSinceMs = 1_000L)
         assertEquals("New agent", nameless.name)
-        assertEquals("5m", nameless.age(Instant.ofEpochMilli(1_000L + 5L * 60_000L)))
-        assertEquals("0s", nameless.age(Instant.ofEpochMilli(500L)))
+    }
+
+    /** Bright is for what is new: an agent that asks, or stopped with something nobody has seen. */
+    @Test
+    fun onlyAnAskOrAnUnseenTurnReadsBrightAndOnlyOneWithNothingLeftRunningIsDone() {
+        val now = Instant.ofEpochMilli(1_000L)
+        fun face(attention: Attention, state: RowState, unseen: Boolean = false, done: Boolean = false): FleetCardFace {
+            val row = row(attention, state)
+            return FleetCardFace.of(row.copy(card = row.card.copy(unseen = unseen, done = done)), now)
+        }
+        val asks = face(Attention.NEEDS_YOU, RowState.NeedsYou)
+        assertEquals(FleetCardFace.Mark.NeedsYou, asks.status?.mark)
+        assertFalse(asks.dimmed)
+        val finished = face(Attention.IDLE, RowState.Idle, unseen = true, done = true)
+        assertEquals(FleetCardFace.Mark.Done, finished.status?.mark)
+        assertFalse(finished.dimmed)
+        val leftRunning = face(Attention.IDLE, RowState.Idle, unseen = true)
+        assertEquals(null, leftRunning.status)
+        assertFalse(leftRunning.dimmed)
+        val read = face(Attention.IDLE, RowState.Idle)
+        assertEquals(null, read.status)
+        assertTrue(read.dimmed)
+        val working = face(Attention.WORKING, RowState.Working)
+        assertEquals(FleetCardFace.Mark.Working, working.status?.mark)
+        assertTrue(working.dimmed)
+        val failed = face(Attention.EXITED, RowState.Exited(ExitCause.Failed("no rustup")))
+        assertEquals(FleetCardFace.Mark.Failed, failed.status?.mark)
+        assertTrue(failed.dimmed)
     }
 }

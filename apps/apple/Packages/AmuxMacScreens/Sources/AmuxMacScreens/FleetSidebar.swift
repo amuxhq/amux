@@ -2,8 +2,9 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// The threads of work the profile reaches, in the runtime's order, with
-/// the settled ones behind one row at the foot.
+/// The threads of work the profile reaches, in the runtime's order: the
+/// ones at work a line each in a section at the foot, and the settled ones
+/// behind one row under it.
 ///
 /// A row is a family's head: the agent the person started. The agents it
 /// started, and the subagents Claude or Codex run for it, are not listed:
@@ -37,17 +38,7 @@ struct FleetSidebar: View {
             if !place.settled, content.toFinish > 0 {
                 FinishSettingUp(count: content.toFinish, actions: actions)
             }
-            list
-            if !place.settled, search.isEmpty, let offer = content.offer {
-                OfferCard(
-                    card: offer, pictured: height >= Self.pictured, dismiss: { actions.dismissOffer(offer) },
-                    openTrial: actions.openTrial
-                )
-                // Each makes its own entrance.
-                .id(offer)
-                .padding(8)
-                .transition(.opacity)
-            }
+            agents
             foot
         }
         .animation(.easeOut(duration: 0.25), value: content.offer)
@@ -57,6 +48,9 @@ struct FleetSidebar: View {
         .onChange(of: place.settled) { _, settled in
             if settled { listFocused = true }
         }
+        // A card coming or going decides again whether the agents at work
+        // are listed, whatever was chosen before it.
+        .onChange(of: content.offer) { place.workingFlipped = false }
         // Edit ▸ Find asks for the search from anywhere in the window,
         // showing this sidebar first when it was away.
         .onChange(of: place.finding, initial: true) { _, finding in
@@ -82,12 +76,15 @@ struct FleetSidebar: View {
     private static let pictured: CGFloat = 560
 
     private var order: SidebarOrder {
-        SidebarOrder(fleet: fleet, place: place, searching: !search.isEmpty, selected: selected)
+        SidebarOrder(
+            fleet: fleet, place: place, searching: !search.isEmpty, offered: offer != nil, selected: selected)
     }
 
     private var rows: [FleetRow] { order.rows }
 
-    private var working: [FleetRow] { order.working }
+    /// The card over the foot: not among the settled agents, nor under what
+    /// a search finds.
+    private var offer: HomeCard? { !place.settled && search.isEmpty ? content.offer : nil }
 
     /// The window bar over the list: what it lists, and search; the search
     /// field in its place while it is used; or what the settled agents are.
@@ -125,11 +122,6 @@ struct FleetSidebar: View {
                 }
                 .buttonStyle(HoverButtonStyle())
                 .help("Search (⌘F)")
-                if !working.isEmpty {
-                    WorkingToggle(count: working.count, shown: place.working) {
-                        withAnimation(.snappy(duration: 0.2)) { place.working.toggle() }
-                    }
-                }
             }
         }
     }
@@ -166,84 +158,110 @@ struct FleetSidebar: View {
         listFocused = true
     }
 
-    @ViewBuilder private var list: some View {
-        if rows.isEmpty {
-            empty.frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// The list, the card an offer makes, and the agents at work. They take
+    /// the keys together, so the arrows go on from the list into the agents
+    /// under it, whichever of the two has any.
+    private var agents: some View {
+        let order = self.order
+        return ScrollViewReader { reader in
+            VStack(spacing: 0) {
+                list(order)
+                if let offer {
+                    OfferCard(
+                        card: offer, pictured: height >= Self.pictured, dismiss: { actions.dismissOffer(offer) },
+                        openTrial: actions.openTrial
+                    )
+                    // Each makes its own entrance.
+                    .id(offer)
+                    .padding(8)
+                    .transition(.opacity)
+                }
+                if !order.working.isEmpty { atWork(order) }
+            }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($listFocused)
+            // The keys went elsewhere, or the list did.
+            .onChange(of: listFocused) { _, focused in
+                if !focused { place.browsing = false }
+            }
+            .onDisappear { place.browsing = false }
+            .onKeyPress(.upArrow) { step(-1) }
+            .onKeyPress(.downArrow) { step(1) }
+            // Escape leaves the settled agents only while the list has the
+            // keys: elsewhere it belongs to whatever has them, an ask or a
+            // comment being written.
+            .onKeyPress(.escape) {
+                guard place.settled else { return .ignored }
+                place.settled = false
+                return .handled
+            }
+            // However the selection moved (a click, the arrows, the menu
+            // bar's Next Agent), its row is brought into view.
+            .onChange(of: selected) { _, now in
+                if let now { reader.scrollTo(now) }
+            }
+        }
+    }
+
+    @ViewBuilder private func list(_ order: SidebarOrder) -> some View {
+        if order.listed.isEmpty {
+            if order.working.isEmpty {
+                empty.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
         } else {
-            ScrollViewReader { reader in
+            ScrollView {
+                // One flat list, so a row keeps its identity when it moves
+                // between sections and redraws in its new place. No heading
+                // stands over a section: the runtime's order says it, the
+                // pinned rows carry a pin and the ones that need the person
+                // a mark, so the list reads as one inbox.
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(order.listed) { item($0, place.settled ? .settled : .card) }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            }
+            .scrollIndicators(.automatic)
+        }
+    }
+
+    /// The agents at work, which are not news until they stop: a line each
+    /// under their heading, fixed at the foot so finding one never takes
+    /// scrolling past the rest. Past a third of the sidebar they scroll on
+    /// their own.
+    private func atWork(_ order: SidebarOrder) -> some View {
+        let shown = order.workingShown
+        let under: CGFloat = 6
+        let tall = CGFloat(shown.count) * (FleetRowView.line + 2) - 2 + under
+        return VStack(spacing: 0) {
+            Rectangle().fill(Palette.line).frame(height: 1)
+            WorkingHeading(count: order.working.count, open: order.worksOpen) {
+                withAnimation(.snappy(duration: 0.2)) { place.workingFlipped.toggle() }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            if !shown.isEmpty {
                 ScrollView {
-                    // One flat list, so a row keeps its identity when it
-                    // moves between sections and redraws in its new place.
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(entries) { entry in
-                            switch entry {
-                            case .title(_, let text): SectionTitle(text: text, first: entry.id == entries.first?.id)
-                            case .row(let row): item(row)
-                            }
-                        }
+                        ForEach(shown) { item($0, .working) }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, under)
                 }
-                .scrollIndicators(.automatic)
-                .focusable()
-                .focusEffectDisabled()
-                .focused($listFocused)
-                // The keys went elsewhere, or the list did.
-                .onChange(of: listFocused) { _, focused in
-                    if !focused { place.browsing = false }
-                }
-                .onDisappear { place.browsing = false }
-                .onKeyPress(.upArrow) { step(-1) }
-                .onKeyPress(.downArrow) { step(1) }
-                // Escape leaves the settled agents only while the list has
-                // the keys: elsewhere it belongs to whatever has them, an
-                // ask or a comment being written.
-                .onKeyPress(.escape) {
-                    guard place.settled else { return .ignored }
-                    place.settled = false
-                    return .handled
-                }
-                // However the selection moved (a click, the arrows, the
-                // menu bar's Next Agent), its row is brought into view.
-                .onChange(of: selected) { _, now in
-                    if let now { reader.scrollTo(Entry.ID.row(now)) }
-                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(tall, max(height / 3, FleetRowView.line + under)))
             }
         }
     }
 
-    /// What the list draws: the section headings and their rows, in order.
-    private enum Entry: Identifiable {
-        case title(SectionKind, String)
-        case row(FleetRow)
-
-        enum ID: Hashable {
-            case title(SectionKind)
-            case row(AgentKey)
-        }
-
-        var id: ID {
-            switch self {
-            case .title(let kind, _): .title(kind)
-            case .row(let row): .row(row.card.agent)
-            }
-        }
-    }
-
-    private var entries: [Entry] {
-        if place.settled { return rows.map(Entry.row) }
-        return fleet.live.flatMap { section in
-            (title(section).map { [Entry.title(section.kind, $0)] } ?? [])
-                + section.rows.filter { !order.hidden($0) }.map(Entry.row)
-        }
-    }
-
-    private func item(_ row: FleetRow) -> some View {
+    private func item(_ row: FleetRow, _ shape: FleetRowView.Shape) -> some View {
         FleetRowView(
             row: row, now: fleet.now, selected: selected == row.card.agent,
-            quick: quick(row), slim: place.settled
+            quick: quick(row), shape: shape
         )
         .onTapGesture {
             place.open(row.card.agent, browsing: false)
@@ -257,11 +275,6 @@ struct FleetSidebar: View {
 
     /// The row lit for the open agent: its own, or its family head's.
     private var selected: AgentKey? { place.agent.flatMap(content.listed) }
-
-    /// A heading over a section: none. The runtime's order says it, the
-    /// pinned rows carry a pin and the ones that need the person say so in
-    /// their status, so the list reads as one inbox.
-    private func title(_ section: FleetSection) -> String? { nil }
 
     /// Moves the selection up or down the list, as arrow keys do in a
     /// sidebar, keeping the keys here: the chat it opens leaves its
@@ -415,13 +428,17 @@ public struct SidebarOrder {
     let place: Place
     /// A search narrows the fleet, and shows everything it finds.
     let searching: Bool
+    /// A card stands over the foot, and the agents at work fold to make
+    /// room for it.
+    let offered: Bool
     /// The row lit for the open agent: its own, or its family head's.
     let selected: AgentKey?
 
-    public init(fleet: FleetContent, place: Place, searching: Bool, selected: AgentKey?) {
+    public init(fleet: FleetContent, place: Place, searching: Bool, offered: Bool, selected: AgentKey?) {
         self.fleet = fleet
         self.place = place
         self.searching = searching
+        self.offered = offered
         self.selected = selected
     }
 
@@ -429,30 +446,33 @@ public struct SidebarOrder {
     /// settled agents, nor over what a search finds.
     var listsNewAgent: Bool { !place.settled && !searching }
 
-    /// The heads, in order: the runtime lists a family by its head alone.
-    var rows: [FleetRow] {
+    /// The rows the sidebar shows, in order: the list's, then the agents at
+    /// work under it.
+    var rows: [FleetRow] { listed + workingShown }
+
+    /// The list's rows: the settled agents, or the rest but those at work,
+    /// which a search finds among the others.
+    var listed: [FleetRow] {
         if place.settled { return fleet.settled?.rows ?? [] }
-        return heads.filter { !hidden($0) }
+        return fleet.live.filter { searching || $0.kind != .working }.flatMap(\.rows)
     }
 
-    private var heads: [FleetRow] { fleet.live.flatMap(\.rows) }
+    /// The agents at work, in a section of their own at the foot.
+    var working: [FleetRow] {
+        guard !place.settled, !searching else { return [] }
+        return fleet.live.first { $0.kind == .working }?.rows ?? []
+    }
 
-    /// The heads at work, which are not news until they stop: left out of
-    /// the list unless the person shows them, with the toggle in the bar.
-    /// A pinned head stays where the person put it, a family with a member
-    /// waiting on the person stays in view, and a search shows everything
-    /// it finds.
-    var working: [FleetRow] { heads.filter(atWork) }
+    /// Whether the agents at work are listed under their heading: unless a
+    /// card wants the room, or as the person last chose.
+    var worksOpen: Bool { offered == place.workingFlipped }
 
-    /// Whether a head is left out of the list, by the rule every client
-    /// keeps (`FleetRow.hiddenAtWork`). The open agent's never is: the row
-    /// lit for what the centre shows stays, or the arrow keys would have
+    /// The agents at work that show. Folded, the open one still does: the
+    /// row lit for what the centre shows stays, or the arrow keys would have
     /// nowhere to go on from.
-    func hidden(_ row: FleetRow) -> Bool {
-        row.hiddenAtWork(showing: place.working, searching: searching, open: selected)
+    var workingShown: [FleetRow] {
+        worksOpen ? working : working.filter { $0.card.agent == selected }
     }
-
-    private func atWork(_ row: FleetRow) -> Bool { !searching && row.atWork }
 
     /// The row `by` on from the lit one, held at the ends; with none lit,
     /// the first going down and the last going up.
@@ -512,36 +532,50 @@ struct QuickAction {
 
 /// A thread of work as a card of three lines: where it works (its
 /// repository's monogram and name, its device too when the list spans
-/// more than one, a pin when pinned) with its status, or else its age, at
-/// the right; its name; then the agent's own words for where it stands,
-/// with the provider's glyph at the right. Every row is the same height,
-/// so the list reads evenly.
+/// more than one, a pin when pinned) with its status's mark at the right;
+/// its name; then the agent's own words for where it stands, with the
+/// provider's glyph at the right. Every row is the same height, so the list
+/// reads evenly, and the ones with something new read bright.
 struct FleetRowView: View {
     let row: FleetRow
     let now: Date
     let selected: Bool
     var quick: [QuickAction] = []
-    /// One line: a settled agent, out of the way.
-    var slim = false
+    var shape = Shape.card
+
+    enum Shape {
+        case card
+        /// One line: a settled agent, out of the way.
+        case settled
+        /// One line, quieter still: an agent at work, under the heading that
+        /// says so.
+        case working
+    }
+
+    /// How tall the line of an agent at work is.
+    static let line: CGFloat = 28
 
     @State private var hovering = false
 
     var body: some View {
-        if slim { slimBody } else { fullBody }
+        if shape == .card { fullBody } else { slimBody }
     }
 
     private var slimBody: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        let working = shape == .working
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
             RepositoryTile(repository: row.card.repository, size: 14, native: row.native, quiet: true)
+                .opacity(working ? 0.7 : 1)
             Text(row.name)
-                .font(.ui(.row))
-                .foregroundStyle(Palette.text.opacity(0.75))
+                .font(.ui(working ? .body : .row))
+                .foregroundStyle(
+                    !working ? Palette.text.opacity(0.75) : selected ? Palette.text : Palette.textSecondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            trailing
+            if !working || hovering { trailing }
         }
         .padding(.horizontal, 10)
-        .frame(height: 36)
+        .frame(height: working ? Self.line : 36)
         .background(ground(selected: selected))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -579,6 +613,8 @@ struct FleetRowView: View {
                 .foregroundStyle(face.dimmed ? Palette.text.opacity(0.75) : Palette.text)
                 .lineLimit(1)
                 .frame(height: 20)
+                // Bright says it to the eye alone.
+                .accessibilityLabel(row.card.unseen ? "\(face.name), new" : face.name)
             HStack(spacing: 6) {
                 thirdLine(face)
                 Spacer(minLength: 4)
@@ -623,8 +659,8 @@ struct FleetRowView: View {
 
     @ViewBuilder private var trailing: some View { trailing(face) }
 
-    /// Under the pointer, the row's own actions; else its status where it
-    /// has one worth saying, else its age.
+    /// Under the pointer, the row's own actions; else its status's mark,
+    /// where it has one.
     @ViewBuilder private func trailing(_ face: FleetCardFace) -> some View {
         if hovering, !quick.isEmpty {
             HStack(spacing: 0) {
@@ -643,15 +679,14 @@ struct FleetRowView: View {
             // Buttons with no words: centred on the row's words, not hung
             // from their baseline.
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
-        } else if let status = face.status, let mark = status.mark {
-            // A state that needs something is drawn, not said: the icon
-            // names it, the colour says how urgent, and the third line says
-            // the rest.
-            Icon(Self.icon(mark), size: 14, optical: false)
+        } else if let status = face.status {
+            // Drawn, not said: the icon names it, the colour says how
+            // urgent, and the third line says the rest.
+            Icon(Self.icon(status.mark), size: 14, optical: false)
                 .foregroundStyle(color(status.tone))
                 .frame(width: 22, height: 22)
                 .background {
-                    if mark == .needsYou { Circle().fill(color(status.tone).opacity(0.14)) }
+                    if status.mark == .needsYou { Circle().fill(color(status.tone).opacity(0.14)) }
                 }
                 .padding(.vertical, -3)
                 // Centred over the provider's 12-point mark below, the
@@ -660,48 +695,36 @@ struct FleetRowView: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
                 .help(status.word)
                 .accessibilityLabel(status.word)
-        } else if let status = face.status {
-            HStack(spacing: 4) {
-                if status.since != nil {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(status.text(at: context.date))
-                            .monospacedDigit()
-                    }
-                } else {
-                    Text(status.word)
-                }
-            }
-            // Work going on is the normal state and reads as plain words.
-            .font(.ui(.meta))
-            .foregroundStyle(color(status.tone))
-            .lineLimit(1)
-        } else {
-            Text(row.age(at: now))
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textTertiary)
-                .monospacedDigit()
         }
     }
 
     private static func icon(_ mark: FleetCardFace.Mark) -> AmuxIcon {
         switch mark {
         case .needsYou: .needsYou
+        case .working: .working
+        case .done: .done
         case .failed: .failed
         case .offline: .offline
         }
     }
 
     /// The row in full, for the tooltip, its name first: the one line the
-    /// row cuts short.
+    /// row cuts short. The one place that says how long.
     private var described: String {
-        [row.name, face.words?.text ?? "", "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
+        let age = row.age(at: now)
+        return [
+            row.name, face.words?.text ?? "",
+            "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))",
+            row.state == .working ? "Working for \(age)" : "\(age) ago",
+        ]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     private func color(_ tone: FleetCardFace.Tone) -> Color {
         switch tone {
         case .you: Palette.you
-        case .working: Palette.working
+        case .working: Palette.textTertiary
+        case .done: Palette.text
         case .failure: Palette.failure
         case .caution: Palette.caution
         case .quiet: Palette.textSecondary
@@ -747,34 +770,33 @@ private struct FootRow: View {
     }
 }
 
-/// Shows or hides the agents at work, which are not news until they stop:
-/// "2 working", in the rows' own word rather than a glyph to learn, lit
-/// while they are shown. The agent open in the centre stays listed either
-/// way.
-private struct WorkingToggle: View {
+/// The heading over the agents at work, "Working 3", which folds and unfolds
+/// them.
+private struct WorkingHeading: View {
     let count: Int
-    let shown: Bool
+    let open: Bool
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
-            Text("Working \(count)")
-                .font(.ui(.meta, weight: .medium))
-                .monospacedDigit()
-                // Smaller than "Search" beside it, so centred it rides a
-                // point above that word's baseline; this puts them on one.
-                .offset(y: 1)
-            .foregroundStyle(shown ? Palette.text : Palette.textSecondary)
-            .padding(.horizontal, 7)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(shown ? Palette.selection : .clear))
+            HStack(spacing: 6) {
+                // As far from its word as a tile from its name under it.
+                Icon(.working, size: 14, optical: false).foregroundStyle(Palette.textTertiary)
+                    .padding(.trailing, 2)
+                Text("Working")
+                Spacer()
+                Text("\(count)").foregroundStyle(Palette.textTertiary).monospacedDigit()
+                Icon(open ? .chevronDown : .chevronRight, size: 12).foregroundStyle(Palette.textTertiary)
+            }
+            .font(.ui(.meta, weight: .medium))
+            .foregroundStyle(Palette.textSecondary)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
             .contentShape(Rectangle())
         }
         .buttonStyle(HoverButtonStyle())
-        .help(shown ? "Hide the agents at work" : (count == 1 ? "Show the agent at work" : "Show the \(count) agents at work"))
-        .accessibilityLabel(shown ? "Hide agents at work" : "Show \(count) agents at work")
+        .accessibilityLabel("\(count) working")
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
 }
 

@@ -11,8 +11,6 @@ amux_rust_library(
     tool = True,
     deps = DEPS,
     rustc_flags = OPTIMISED,
-    test_timeouts = TIMEOUTS,
-    test_whole_worker = True,
 )
 
 amux_rust_test(

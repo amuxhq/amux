@@ -1295,6 +1295,38 @@ parent always, one from any other agent unless it is closed, by the
 person, by its parent's stop, or by finishing as a one-shot child (refused
 `REFUSAL_AGENT_CLOSED`), and a child's report never.
 
+### Seen turns
+
+Every agent row carries `unseen_turn`: the newest turn of the agent's own that
+ended with something for the person and that no client has shown them, by its
+turn id, or 0. The agent's host keeps it and the inventory replicates it, so
+looking at a chat on one device quiets its row on every other.
+
+- **Set** in the transaction that stores the turn's end. A turn that completed
+  or failed counts, and so does one cut short because the agent's process
+  died. One the person interrupted, or that stopping the agent ended, does
+  not: they know. Nor does one the daemon killed, as a stop that overran its
+  deadline does. Nor do a provider's housekeeping, which is no turn, and a
+  subagent's turns, which are its parent's business.
+- **Cleared** by `MarkSeen`, which names the turn shown. A turn that ended
+  since stays unseen, so a call that arrives late never hides news. Only a
+  person's client may call it.
+- **Seen** means the agent's chat was in front of the person: in the window in
+  use on a computer, with the app in front on a phone. Scrolling to the end is
+  not asked for, and neither is proof that somebody was there: walking away
+  from a chat left in front counts.
+
+A client treats the chat in front as seen at once, without waiting for the
+answer. When the agent's host is out of reach the client holds the call until
+it is back, and a client that quits first forgets it.
+
+`unseen_failed` says that the turn failed or was cut short: the row asks to be
+read, but is not ticked off as done.
+
+One field answers whether there is news. The alternative, the last turn that
+ended beside the last one seen, is two columns that say the same thing only
+when read together, and needs its own rule for the turns that do not count.
+
 ### The family rule
 
 A host enforces family rules only for its own agents, from the parent's row as
@@ -1412,7 +1444,7 @@ for an agent here and for one of a paired host.
   refused with `PERMISSION_DENIED` otherwise, and the node lets an
   agent read only its own children's conversations, files and drafts. `SetFiling`
   for an agent only closes: pinning and filing open are the person's, and so
-  are `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
+  are `MarkSeen`, `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
 - The reviews experiment's `Reviews1` refuses an agent with
   `PERMISSION_DENIED`, even for its own children: a review is a person's, and an agent reads what it is sent. It is never mounted on an
   agent's tools socket, so there it answers `UNIMPLEMENTED`.

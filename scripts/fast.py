@@ -9,6 +9,9 @@ those unit tests (plus integration tests with `--integration`) and Clippy in
 and whole-workspace integration tails.
 
     fast.py [--base REF] [--integration] [--no-lint] [--dry-run] [CRATE_OR_TARGET...]
+
+With `--typecheck PLATFORM` it only type-checks those crates and their test
+code, without linking or running anything (`just typecheck`).
 """
 
 from __future__ import annotations
@@ -155,11 +158,30 @@ def test_targets(packages: list[str], root: Path, *, include_integration: bool =
     return [t for t in out if t.endswith(":unit") or t.endswith("-unit")]
 
 
+def typecheck_command(packages: list[str], platform: str, root: Path) -> list[str]:
+    """The build of the `[check]` output of every library, binary and test binary in `packages`."""
+    targets = subprocess.check_output(
+        [*BUCK2, "uquery", f"kind('^rust_(library|binary)$', set({' '.join(packages)}))"],
+        cwd=root,
+        text=True,
+        stderr=subprocess.DEVNULL,
+    ).split()
+    return [
+        *BUCK2,
+        "build",
+        "--target-platforms",
+        platform,
+        "--skip-incompatible-targets",
+        *[f"{t}[check]" for t in targets],
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run fast Buck2 unit tests + clippy on changed crates and scripts")
     parser.add_argument("--base", default="origin/main", help="git ref to diff HEAD against (default: origin/main)")
     parser.add_argument("--integration", action="store_true", help="include integration test targets of changed crates")
     parser.add_argument("--no-lint", action="store_true", help="skip clippy")
+    parser.add_argument("--typecheck", metavar="PLATFORM", help="only type-check, for this Buck2 target platform")
     parser.add_argument("--dry-run", action="store_true", help="print commands without executing them")
     parser.add_argument("crates", nargs="*", help="optional crate names or Buck2 patterns (default: changed vs --base)")
     args = parser.parse_args(argv)
@@ -172,6 +194,17 @@ def main(argv: list[str] | None = None) -> int:
         crates = affected_crates(changed, ROOT)
         packages = [f"//crates/{c}:" for c in crates]
         script_targets = affected_script_tests(changed, ROOT)
+
+    if args.typecheck:
+        if not packages:
+            print(f"typecheck: no changed Rust crates vs {args.base}")
+            return 0
+        print(f"typecheck: packages = {' '.join(packages)}", flush=True)
+        command = typecheck_command(packages, args.typecheck, ROOT)
+        if args.dry_run:
+            print(f"typecheck (dry-run): {' '.join(command)}")
+            return 0
+        return subprocess.run(command, cwd=ROOT).returncode
 
     if not packages and not script_targets:
         print(f"fast: no changed Rust crates or scripts vs {args.base}")

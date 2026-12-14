@@ -343,6 +343,13 @@ impl AgentService for Fleet {
         }
     }
 
+    async fn mark_seen(
+        &self,
+        _: Request<wire::MarkSeenRequest>,
+    ) -> Result<Response<wire::MarkSeenResponse>, Status> {
+        Err(Status::unimplemented("mark seen"))
+    }
+
     async fn resume_agent(
         &self,
         _: Request<wire::ResumeAgentRequest>,

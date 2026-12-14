@@ -14,18 +14,31 @@ import XCTest
 final class KeyRouting: XCTestCase {
     // MARK: - The agents list
 
-    func testTheOpenAgentStaysListedWhileItWorks() {
-        let fleet = FleetContent(sections: [Self.section([Self.row(1, .idle), Self.row(2, .working), Self.row(3, .idle)])])
-        let away = SidebarOrder(fleet: fleet, place: Place(agent: Self.key(1)), searching: false, selected: Self.key(1))
-        XCTAssertEqual(away.rows.map(\.card.agent), [Self.key(1), Self.key(3)], "an agent at work is left out")
-        XCTAssertEqual(away.working.count, 1)
-        let open = SidebarOrder(fleet: fleet, place: Place(agent: Self.key(2)), searching: false, selected: Self.key(2))
-        XCTAssertEqual(
-            open.rows.map(\.card.agent), [Self.key(1), Self.key(2), Self.key(3)], "but not while it is the one open")
-        XCTAssertEqual(open.step(1), .agent(Self.key(3)), "and the arrows go on from it")
-        XCTAssertEqual(open.step(-1), .agent(Self.key(1)))
-        XCTAssertEqual(away.step(1), .agent(Self.key(3)), "past the agents left out")
-        XCTAssertEqual(SidebarOrder(fleet: fleet, place: Place(), searching: false, selected: nil).step(1), .agent(Self.key(1)))
+    func testTheArrowsGoOnFromTheListIntoTheAgentsAtWork() {
+        let fleet = FleetContent(sections: [
+            Self.section([Self.row(1, .idle), Self.row(3, .idle)]),
+            Self.section([Self.row(2, .working), Self.row(4, .working)], .working),
+        ])
+        func order(_ open: UInt8?, offered: Bool = false, flipped: Bool = false) -> SidebarOrder {
+            var place = Place(agent: open.map(Self.key))
+            place.workingFlipped = flipped
+            return SidebarOrder(
+                fleet: fleet, place: place, searching: false, offered: offered, selected: open.map(Self.key))
+        }
+        XCTAssertEqual(order(1).rows.map(\.card.agent), [1, 3, 2, 4].map(Self.key))
+        XCTAssertEqual(order(3).step(1), .agent(Self.key(2)), "under the list, the agents at work")
+        XCTAssertEqual(order(2).step(-1), .agent(Self.key(3)))
+        XCTAssertEqual(order(nil).step(1), .agent(Self.key(1)))
+
+        // A card takes their room, until the person asks for them.
+        XCTAssertEqual(order(1, offered: true).rows.map(\.card.agent), [1, 3].map(Self.key))
+        XCTAssertEqual(order(1, offered: true).working.count, 2)
+        XCTAssertEqual(order(1, offered: true, flipped: true).rows.count, 4)
+        XCTAssertEqual(order(1, flipped: true).rows.count, 2, "and with none, they fold when asked")
+
+        let open = order(4, flipped: true)
+        XCTAssertEqual(open.rows.map(\.card.agent), [1, 3, 4].map(Self.key), "the one open stays")
+        XCTAssertEqual(open.step(-1), .agent(Self.key(3)), "and the arrows go on from it")
     }
 
     /// Down from the search goes into what it found and leaves the keys
@@ -482,6 +495,7 @@ final class KeyRouting: XCTestCase {
             members: 1,
             descendants: 0,
             backgroundJobs: 0,
+            unseen: false, done: false,
             closeHeld: false,
             filing: filing,
             topLevel: true,
@@ -500,8 +514,8 @@ final class KeyRouting: XCTestCase {
         }
     }
 
-    private static func section(_ rows: [FleetRow]) -> FleetSection {
-        FleetSection(kind: .live, families: UInt32(rows.count), foldedByDefault: false, rows: rows)
+    private static func section(_ rows: [FleetRow], _ kind: SectionKind = .live) -> FleetSection {
+        FleetSection(kind: kind, families: UInt32(rows.count), foldedByDefault: false, rows: rows)
     }
 
     /// A command to allow, with two refusals: the first takes no note.

@@ -38,7 +38,7 @@ final class LiveWorkTests: XCTestCase {
             provider: "claude", providerName: "Claude", attention: .working, state: .working, exitCause: nil,
             branch: nil, folder: "", repository: nil, phaseSinceMs: 0, host: "studio", hostReach: .online(.direct),
             place: "amux", placeAndDevice: "amux", familyAttention: .working, members: 1, descendants: 0,
-            backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: false, native: false)
+            backgroundJobs: 0, unseen: false, done: false, closeHeld: false, filing: .open, topLevel: false, native: false)
     }
 
     func testNothingUnderWayHasNoTab() {

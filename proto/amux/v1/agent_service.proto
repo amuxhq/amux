@@ -39,6 +39,9 @@ service AgentService {
   // Sets the agent's filing: open, pinned or closed. Closing a live agent
   // stops it, resumable, and closes its children with it.
   rpc SetFiling(SetFilingRequest) returns (SetFilingResponse);
+  // The person has the agent's chat in front of them, or had: its finished
+  // turns up to the one named are seen. A person's call only.
+  rpc MarkSeen(MarkSeenRequest) returns (MarkSeenResponse);
   // Spawns the agent's directory again, filed open when it was closed.
   rpc ResumeAgent(ResumeAgentRequest) returns (ResumeAgentResponse);
   // Removes the agent for good, stopping it first when it is live. Its
@@ -159,6 +162,16 @@ message SetFilingRequest {
 message SetFilingResponse {
   Agent agent = 1;
 }
+
+message MarkSeenRequest {
+  bytes agent_id = 1;
+  // The newest turn the client showed, as Agent.unseen_turn named it. A
+  // newer one that finished meanwhile stays unseen, and saying it twice
+  // changes nothing.
+  uint64 turn = 2;
+}
+
+message MarkSeenResponse {}
 
 // The composer of an exited chat sends its draft through initial_prompt.
 message ResumeAgentRequest {

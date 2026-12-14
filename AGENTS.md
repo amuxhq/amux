@@ -26,11 +26,18 @@ freely, and nothing gets a shim for a shape no release shipped.
   hang to diagnose.
 - While iterating, use the fast inner loop — do **not** run `just premerge` as
   an edit-compile-test loop:
+  - `just typecheck [CRATE...]` type-checks crates and their test code; with no
+    names, the changed ones.
   - `just fast` runs unit tests + Clippy only for changed Rust crates (and
     matching script tests for changed `scripts/`); pass `--integration` or
     crate names when needed.
   - For targeted suites or single tests, run `just test //crates/<crate>:` or
-    `scripts/buck2 run //crates/<crate>:integration -- ^<suite>::`.
+    `scripts/buck2 run //crates/<crate>:integration -- ^<suite>::` (`:unit --
+    <test name>` for a unit test).
+- Never run `cargo check`, `test`, `nextest`, `clippy`, `build` or `run`
+  directly: each worktree then grows its own `target/`, tens of GB that Buck2's
+  shared cache avoids. Use the recipes above. Recipes that run Cargo
+  themselves are fine.
 - Reserve `just premerge` for **once right before landing**: every check and
   every test, through Buck2's cache, so only what the change affects runs. A
   failing golden is re-recorded in the same change (`just goldens`), after

@@ -133,6 +133,25 @@ impl World {
         );
     }
 
+    /// Asks from the daemon, under `id`, for the terminal to close.
+    fn asks_to_close(&mut self, id: u64) {
+        self.step(In::FromDaemon(
+            DAEMON,
+            TerminalControlRequest {
+                id,
+                of: Some(terminal_control_request::Of::Close(true)),
+            },
+        ));
+    }
+
+    /// What the close asked for under `id` did, if it has been answered.
+    fn closed_as(&self, id: u64) -> Option<TerminalClosed> {
+        self.daemon.iter().find_map(|event| match event {
+            terminal_control_event::Of::Answer(answer) if answer.id == id => Some(answer.closed()),
+            _ => None,
+        })
+    }
+
     fn frames(&self, id: ConnId) -> Vec<&TerminalFrame> {
         self.views[&id]
             .iter()
@@ -225,6 +244,45 @@ fn a_view_that_only_goes_away_ends_nothing() {
     assert_eq!(world.hung_up, 0);
 }
 
+#[test]
+fn a_terminal_nobody_views_is_closed_at_its_prompt() {
+    let mut world = World::at_prompt();
+    world.step(In::DaemonOpened(DAEMON));
+    world.asks_to_close(7);
+    assert_eq!(world.closed_as(7), Some(TerminalClosed::Ended));
+    assert_eq!(world.hung_up, 1);
+    // Asked again as it ends, and once its shell has gone.
+    world.asks_to_close(8);
+    assert_eq!(world.closed_as(8), Some(TerminalClosed::Gone));
+    world.step(In::Exited(Some(0)));
+    world.asks_to_close(9);
+    assert_eq!(world.closed_as(9), Some(TerminalClosed::Gone));
+    assert_eq!(world.hung_up, 1);
+}
+
+/// Another device opens the terminal while the close is on its way.
+#[test]
+fn a_close_that_crosses_a_view_opening_keeps_the_shell() {
+    let mut world = World::at_prompt();
+    world.step(In::DaemonOpened(DAEMON));
+    world.opens(PHONE, "iPhone", 40, 30);
+    world.asks_to_close(7);
+    assert_eq!(world.closed_as(7), Some(TerminalClosed::Kept));
+    assert_eq!(world.hung_up, 0);
+    world.types(PHONE, "ls\r");
+    assert_eq!(world.typed.last(), Some(&Out::WritePty(b"ls\r".to_vec())));
+}
+
+#[test]
+fn a_close_that_crosses_a_command_starting_keeps_the_shell() {
+    let mut world = World::at_prompt();
+    world.step(In::DaemonOpened(DAEMON));
+    world.prints(STARTS);
+    world.asks_to_close(7);
+    assert_eq!(world.closed_as(7), Some(TerminalClosed::Kept));
+    assert_eq!(world.hung_up, 0);
+}
+
 /// Without marks the system has to be asked whether a command runs. Whatever
 /// comes before its answer counts.
 #[test]
@@ -232,33 +290,43 @@ fn a_shell_without_marks_is_closed_by_what_holds_when_the_answer_comes() {
     let unmarked = || {
         let mut world = World::new();
         world.prints("$ ");
-        world.opens(MAC, "Mac", 80, 24);
+        world.step(In::DaemonOpened(DAEMON));
         world.wait(0);
         world.hold_answer = true;
-        world.says(MAC, CLOSE);
-        assert_eq!((world.hung_up, world.closed.as_slice()), (0, &[][..]));
+        world.asks_to_close(7);
+        assert_eq!(world.closed_as(7), None);
         world
     };
 
     let mut idle = unmarked();
     idle.step(In::Foreground(Some(true)));
+    assert_eq!(idle.closed_as(7), Some(TerminalClosed::Ended));
     assert_eq!(idle.hung_up, 1);
 
     let mut viewed = unmarked();
     viewed.opens(PHONE, "iPhone", 40, 30);
     viewed.step(In::Foreground(Some(true)));
-    assert_eq!((viewed.hung_up, viewed.closed), (0, vec![MAC]));
+    assert_eq!(viewed.closed_as(7), Some(TerminalClosed::Kept));
+    assert_eq!(viewed.hung_up, 0);
 
     let mut busy = unmarked();
     busy.step(In::Foreground(Some(false)));
-    assert_eq!((busy.hung_up, busy.closed), (0, vec![MAC]));
+    assert_eq!(busy.closed_as(7), Some(TerminalClosed::Kept));
+    assert_eq!(busy.hung_up, 0);
+
+    // Windows cannot say, and a shell that never marked its prompt is then
+    // never known to be at it.
+    let mut unknown = unmarked();
+    unknown.step(In::Foreground(None));
+    assert_eq!(unknown.closed_as(7), Some(TerminalClosed::Kept));
+    assert_eq!(unknown.hung_up, 0);
 }
 
 #[test]
 fn a_shell_that_outlives_its_hang_up_is_killed() {
     let mut world = World::at_prompt();
-    world.opens(MAC, "Mac", 80, 24);
-    world.says(MAC, CLOSE);
+    world.step(In::DaemonOpened(DAEMON));
+    world.asks_to_close(7);
     world.wait(2_999);
     assert_eq!(world.killed, 0);
     world.wait(1);

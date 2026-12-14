@@ -32,14 +32,15 @@ use ghostty_vt::{
     Event, Key, KeyPress, MarkId, Mods, MouseAction, MouseButton, MouseEvent, Screen, Terminal,
 };
 use wire::experimental::{
-    TerminalCapture, TerminalCaptureRequest, TerminalClientMessage, TerminalCommandMark,
-    TerminalControlAnswer, TerminalControlEvent, TerminalControlRequest, TerminalCursor,
-    TerminalCursorShape, TerminalExited, TerminalFetchRows, TerminalFrame, TerminalHostMessage,
-    TerminalInput, TerminalKey, TerminalKeyCode, TerminalModes, TerminalMouse, TerminalMouseAction,
-    TerminalMouseButton, TerminalOpen, TerminalOutputRows, TerminalPoint, TerminalRow,
-    TerminalRowRange, TerminalRows, TerminalSize, TerminalSpec, TerminalState, TerminalStyle,
-    TerminalSummary, TerminalViewState, terminal_capture_request, terminal_client_message,
-    terminal_control_event, terminal_control_request, terminal_host_message, terminal_input,
+    TerminalCapture, TerminalCaptureRequest, TerminalClientMessage, TerminalClosed,
+    TerminalCommandMark, TerminalControlAnswer, TerminalControlEvent, TerminalControlRequest,
+    TerminalCursor, TerminalCursorShape, TerminalExited, TerminalFetchRows, TerminalFrame,
+    TerminalHostMessage, TerminalInput, TerminalKey, TerminalKeyCode, TerminalModes, TerminalMouse,
+    TerminalMouseAction, TerminalMouseButton, TerminalOpen, TerminalOutputRows, TerminalPoint,
+    TerminalRow, TerminalRowRange, TerminalRows, TerminalSize, TerminalSpec, TerminalState,
+    TerminalStyle, TerminalSummary, TerminalViewState, terminal_capture_request,
+    terminal_client_message, terminal_control_event, terminal_control_request,
+    terminal_host_message, terminal_input,
 };
 
 use crate::commands::Commands;
@@ -185,6 +186,15 @@ impl View {
     }
 }
 
+/// Who asked for the terminal to end if nobody uses it.
+#[derive(Clone, Copy)]
+enum Closer {
+    /// A view the person closed, itself the one view that does not count.
+    View(ConnId),
+    /// The daemon, for a person with no view of it, by its request.
+    Daemon(ConnId, u64),
+}
+
 /// The screen as of one version, with what every frame of it shares.
 struct Snapshot {
     version: u64,
@@ -232,8 +242,8 @@ pub struct TerminalCore {
     foreground: Option<bool>,
     /// An answer is on its way.
     asked: bool,
-    /// Views closed on purpose, waiting for that answer.
-    closing: Vec<ConnId>,
+    /// Closes waiting for that answer.
+    closing: Vec<Closer>,
     /// What the last poll found, for a shell whose marks do not say.
     polled_at_prompt: Option<bool>,
     output_ended: bool,
@@ -341,8 +351,8 @@ impl TerminalCore {
             In::Foreground(foreground) => {
                 self.asked = false;
                 self.foreground = foreground;
-                for id in std::mem::take(&mut self.closing) {
-                    self.close(id, out);
+                for closer in std::mem::take(&mut self.closing) {
+                    self.close(closer, out);
                 }
                 self.draw(out);
             }
@@ -559,7 +569,7 @@ impl TerminalCore {
             // Said again after the view was let go of, it closes nothing.
             Of::Close(true) => {
                 if self.view(id).is_some() {
-                    self.want_close(id, out);
+                    self.want_close(Closer::View(id), out);
                 }
             }
             Of::Close(false) => {}
@@ -744,7 +754,11 @@ impl TerminalCore {
                 self.end(out);
                 answer.ended = true;
             }
-            Some(Of::End(false)) | None => {}
+            // Answered by `close`, which may first have to ask.
+            Some(Of::Close(true)) => {
+                return self.want_close(Closer::Daemon(from, request.id), out);
+            }
+            Some(Of::End(false) | Of::Close(false)) | None => {}
             Some(Of::Rename(name)) => {
                 let name = name.trim().to_string();
                 self.name = (!name.is_empty()).then_some(name);
@@ -779,28 +793,56 @@ impl TerminalCore {
 
     /// Closes at once where the marks say whether a command runs, else once
     /// the system has said.
-    fn want_close(&mut self, id: ConnId, out: &mut Vec<Out>) {
+    fn want_close(&mut self, closer: Closer, out: &mut Vec<Out>) {
         if self.commands.outputs {
-            self.close(id, out);
+            self.close(closer, out);
         } else {
-            self.closing.push(id);
+            self.closing.push(closer);
             self.ask_foreground(out);
         }
     }
 
-    /// The person closed view `id`: ends the shell if it waits at its prompt
-    /// with nobody else looking. Both are looked at here, in the step that
-    /// hangs up: asked any earlier, a view could open or a command start in
-    /// between, and its shell end under it.
-    fn close(&mut self, id: ConnId, out: &mut Vec<Out>) {
-        if self.views.iter().all(|v| v.id == id) && self.at_prompt() {
-            tracing::info!("the last view closed at the prompt: ending");
+    /// Ends the shell if it waits at its prompt with nobody else looking.
+    /// Both are looked at here, in the step that hangs up: asked any earlier,
+    /// a view could open or a command start in between, and its shell end
+    /// under it.
+    fn close(&mut self, closer: Closer, out: &mut Vec<Out>) {
+        let closing_view = match closer {
+            Closer::View(id) => Some(id),
+            Closer::Daemon(..) => None,
+        };
+        let over = self.kill_at.is_some() || self.shell_exit.is_some();
+        let unwatched = self.views.iter().all(|v| Some(v.id) == closing_view);
+        let ends = unwatched && self.at_prompt();
+        if ends && !over {
+            tracing::info!("closed at the prompt with no other view: ending");
+        }
+        match closer {
             // The view stays to hear the exit.
-            self.end(out);
-        } else if let Some(index) = self.views.iter().position(|v| v.id == id) {
-            self.views.remove(index);
-            out.push(Out::Close(id));
-            self.stack_changed(out);
+            Closer::View(_) if ends => self.end(out),
+            Closer::View(id) => {
+                if let Some(index) = self.views.iter().position(|v| v.id == id) {
+                    self.views.remove(index);
+                    out.push(Out::Close(id));
+                    self.stack_changed(out);
+                }
+            }
+            Closer::Daemon(daemon, request) => {
+                let closed = if over {
+                    TerminalClosed::Gone
+                } else if ends {
+                    self.end(out);
+                    TerminalClosed::Ended
+                } else {
+                    TerminalClosed::Kept
+                };
+                let answer = TerminalControlAnswer {
+                    id: request,
+                    closed: closed as i32,
+                    ..Default::default()
+                };
+                self.tell(daemon, terminal_control_event::Of::Answer(answer), out);
+            }
         }
     }
 

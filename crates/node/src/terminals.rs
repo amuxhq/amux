@@ -27,9 +27,10 @@ use agent_dir::{read_message, write_message};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::sync::{mpsc, oneshot, watch};
 use wire::experimental::{
-    TerminalConnect, TerminalControlAnswer, TerminalControlEvent, TerminalControlHello,
-    TerminalControlRequest, TerminalOpen, TerminalSize, TerminalSpec, TerminalState,
-    TerminalSummary, terminal_connect, terminal_control_event, terminal_control_request,
+    TerminalClosed, TerminalConnect, TerminalControlAnswer, TerminalControlEvent,
+    TerminalControlHello, TerminalControlRequest, TerminalOpen, TerminalSize, TerminalSpec,
+    TerminalState, TerminalSummary, terminal_connect, terminal_control_event,
+    terminal_control_request,
 };
 
 /// The folder of a profile's terminals, beside `agents/`.
@@ -152,6 +153,16 @@ impl Terminal {
     /// Asks the terminal's process; none when it has gone.
     pub async fn ask(&self, of: terminal_control_request::Of) -> Option<TerminalControlAnswer> {
         self.request(of)?.await.ok()
+    }
+
+    /// Ends the terminal if its shell waits at its prompt with no view, which
+    /// its process decides. None when the process lives and its answer was
+    /// lost, so nobody knows which it did.
+    pub async fn close(&self) -> Option<TerminalClosed> {
+        match self.ask(terminal_control_request::Of::Close(true)).await {
+            Some(answer) => Some(answer.closed()),
+            None => (!agent_dir::locked(&self.dir)).then_some(TerminalClosed::Gone),
+        }
     }
 
     fn request(

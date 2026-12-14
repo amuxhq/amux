@@ -9,7 +9,7 @@ public struct DevicePlaces: Equatable, Sendable {
     public var repositories: [Directory]
     /// Where agents on it worked lately.
     public var recent: [Directory]
-    /// Where Claude Code and Codex ran on it lately, outside amux.
+    /// Where the person’s chats outside amux ran on it lately.
     public var history: [Directory]
 
     public init(

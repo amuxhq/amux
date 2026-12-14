@@ -50,7 +50,7 @@ you.close | Close |  | 342,82,40,36
  | Dark |  | 257,543,49,47
  | System |  | 305,543,65,47
  | Share Usage, Counts and choices. Never your chats, code, or file names. | 1 | 30,602,342,56
- | Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names. | 0 | 30,676,342,56
+ | Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names. | 0 | 30,676,342,56
  | Notifications, Off |  | 16,742,370,47
  | Name, <device> |  | 16,789,370,47
  | Fingerprint, <key> |  | 14,848,344,76

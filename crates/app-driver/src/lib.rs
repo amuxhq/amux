@@ -18,5 +18,6 @@ mod runner;
 mod wake;
 
 pub use driver::Driver;
+pub use failure::of_call as failure_of;
 pub use runner::{Changes, Runner};
 pub use wake::{Wake, Woken};

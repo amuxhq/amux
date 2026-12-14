@@ -30,7 +30,15 @@ fn opens(w: &mut World, on: Machine, agent: &AgentKey) -> TestApp<DeskCore> {
 
 fn write(app: &mut TestApp<DeskCore>, on: Machine, agent: &AgentKey, text: &str) {
     app.type_into(&FieldId::Message(on.chat(agent)), text);
-    let send = app.screen().chat.as_ref().unwrap().composer.send.clone();
+    let send = app
+        .screen()
+        .chats
+        .values()
+        .next()
+        .unwrap()
+        .composer
+        .send
+        .clone();
     app.press(&send);
 }
 
@@ -153,7 +161,7 @@ fn an_app_opened_again_reads_what_its_device_holds() {
     w.settle();
 
     let mut desk = w.relaunch(desk);
-    assert!(desk.screen().chat.is_none());
+    assert!(desk.screen().chats.is_empty());
     desk.press_stale(DeskIntent::OpenChat(studio.chat(&a)));
     w.settle();
     assert_eq!(read(&desk), ["> hello"]);

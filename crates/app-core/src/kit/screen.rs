@@ -58,6 +58,53 @@ pub trait Handed: Clone + PartialEq {
     }
 }
 
+/// Values shown together and handed over one at a time, each when it is
+/// another than it was. Made by [`parts!`](crate::parts).
+pub trait Parts {
+    type Part;
+    /// The parts that differ from `was`, or all of them.
+    fn moved(&self, was: Option<&Self>) -> Vec<Self::Part>;
+    fn set(&mut self, part: Self::Part);
+}
+
+/// Writes a set of parts and the enum that carries one of them.
+#[macro_export]
+macro_rules! parts {
+    ($(#[$meta:meta])* $whole:ident by $part:ident {
+        $($(#[$about:meta])* $field:ident: $Variant:ident($ty:ty),)*
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq, uniffi::Record)]
+        pub struct $whole {
+            $($(#[$about])* pub $field: $ty,)*
+        }
+
+        #[allow(clippy::large_enum_variant, reason = "made, carried and drawn once")]
+        #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+        pub enum $part {
+            $($Variant($ty),)*
+        }
+
+        impl $crate::kit::Parts for $whole {
+            type Part = $part;
+
+            fn moved(&self, was: Option<&Self>) -> Vec<$part> {
+                let mut moved = Vec::new();
+                $(if was.is_none_or(|was| was.$field != self.$field) {
+                    moved.push($part::$Variant(self.$field.clone()));
+                })*
+                moved
+            }
+
+            fn set(&mut self, part: $part) {
+                match part {
+                    $($part::$Variant(value) => self.$field = value,)*
+                }
+            }
+        }
+    };
+}
+
 /// Something built once and shown many times. Two that are the same one are
 /// equal without looking inside.
 #[derive(Debug)]

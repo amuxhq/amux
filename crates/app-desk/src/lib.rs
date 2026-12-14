@@ -5,15 +5,19 @@ uniffi::setup_scaffolding!("amux_app_desk");
 
 mod screen;
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
+use app_core::accounts::AccountsAct;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
-use app_core::{Act, Body, Core, News, Shape};
-pub use screen::{ChatPane, DeskChange, DeskScreen};
+use app_core::{Act, Body, Core, News, Screen, Shape, Wanted};
+pub use screen::{DeskFrame, DeskPart};
+use wire::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
+
+pub type DeskScreen = Screen<DeskFrame>;
 
 #[derive(Debug)]
 pub enum Desk {}
@@ -44,7 +48,7 @@ impl Shape for Desk {
     type Config = DeskConfig;
     type Nav = Place;
     type Intent = DeskIntent;
-    type Screen = DeskScreen;
+    type Frame = DeskFrame;
 
     fn new(_: DeskConfig) -> Place {
         Place::default()
@@ -53,7 +57,11 @@ impl Shape for Desk {
     fn go(place: &mut Place, body: &mut Body, intent: DeskIntent, cx: &mut Cx<'_>) {
         match intent {
             DeskIntent::Act(act) => body.act(act, cx),
-            DeskIntent::OpenChat(chat) => place.chat = Some(chat),
+            DeskIntent::OpenChat(chat) => {
+                let profile = ByteKey(chat.profile.clone());
+                body.act(Act::Accounts(AccountsAct::Switch(profile)), cx);
+                place.chat = Some(chat);
+            }
             DeskIntent::CloseChat => place.chat = None,
         }
     }
@@ -77,32 +85,25 @@ impl Shape for Desk {
         false
     }
 
-    fn interest(place: &Place, facts: &HostFacts) -> BTreeMap<ChatId, Interest> {
+    fn wanted(place: &Place, _: &Body, facts: &HostFacts) -> Wanted {
         let interest = Interest {
-            keep: false,
             session: SessionWant {
                 depth: Depth::Wide,
                 open: true,
             },
             in_front: facts.active && !facts.locked,
-            attach: None,
+            ..Interest::default()
         };
         let open = place.chat.iter();
-        open.map(|chat| (chat.clone(), interest.clone())).collect()
+        Wanted {
+            pages: BTreeSet::new(),
+            chats: open.map(|chat| (chat.clone(), interest.clone())).collect(),
+        }
     }
 
-    fn screen(place: &Place, body: &Body, told: &Told) -> DeskScreen {
-        DeskScreen {
-            chat: place.chat.as_ref().and_then(|chat| {
-                Some(screen::ChatPane {
-                    id: chat.clone(),
-                    rows: body.rows(chat, told)?,
-                    feed: body.feed(chat, told)?,
-                    ruler: body.ruler(chat, told)?,
-                    gone: body.chats.get(chat)?.gone(),
-                    composer: body.composer(chat, told)?,
-                })
-            }),
+    fn frame(place: &Place, _: &Body, _: &Told) -> DeskFrame {
+        DeskFrame {
+            chat: place.chat.clone(),
         }
     }
 }

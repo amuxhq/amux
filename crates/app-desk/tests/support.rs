@@ -3,8 +3,8 @@
 use app_core::composer::{ComposerAct, ComposerView, QueuedView, UnderwayView};
 use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Words};
 use app_core::message::{MessageAct, Picked};
-use app_core::{Act, FieldId};
-use app_desk::{ChatPane, DeskCore, DeskIntent};
+use app_core::{Act, ChatPane, FieldId};
+use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
@@ -140,7 +140,7 @@ impl Desk {
     }
 
     pub fn pane(&self) -> &ChatPane {
-        self.app.screen().chat.as_ref().expect("a chat is open")
+        self.app.screen().chats.get(&self.chat).expect("it is open")
     }
 
     pub fn composer(&self) -> &ComposerView {

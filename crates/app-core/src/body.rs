@@ -2,15 +2,30 @@
 //! and the features in a chat. An app says only how a person gets about in
 //! it, and so what each chat is wanted for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::accounts::Accounts;
 use crate::act::{Act, Gone};
-use crate::composer::{Around, Composer, ComposerNews, ComposerView};
-use crate::feed::{Feed, FeedRows, FeedView, RulerView};
+use crate::asks::Asks;
+use crate::card::Card;
+use crate::composer::{Around, Composer, ComposerNews};
+use crate::crashes::Crashes;
+use crate::devices::Devices;
+use crate::feed::Feed;
+use crate::files::Files;
+use crate::fleet::Fleet;
 use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Follow, Have, HostFacts, Input, Interest, Kit, Ms, Output,
-    ProfileId, Seed, Told,
+    Parts, ProfileId, Seed, Told,
 };
+use crate::new_agent::NewAgent;
+use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
+use crate::previews::Previews;
+use crate::review::Review;
+use crate::settings::Settings;
+use crate::setup::Setup;
+use crate::terminals::Terminals;
+use crate::usage::Usage;
 
 /// How long a chat somebody left is kept as it was: going back to it soon
 /// after shows it at once.
@@ -25,7 +40,9 @@ pub trait Shape {
     type Config;
     type Nav;
     type Intent: From<Act>;
-    type Screen: PartialEq;
+    /// What is on screen that no other app has: how it is laid out, and
+    /// what stands around the pages.
+    type Frame: Parts + Clone + Default + PartialEq;
 
     fn new(config: Self::Config) -> Self::Nav;
 
@@ -40,11 +57,18 @@ pub trait Shape {
     /// chat whose agent went, a profile chosen. Says whether it moved.
     fn settle(nav: &mut Self::Nav, body: &mut Body, cx: &mut Cx<'_>) -> bool;
 
-    /// What each chat is wanted for, from where the person is and nothing
-    /// else.
-    fn interest(nav: &Self::Nav, facts: &HostFacts) -> BTreeMap<ChatId, Interest>;
+    /// What is on screen and what else is needed, from where the person is.
+    fn wanted(nav: &Self::Nav, body: &Body, facts: &HostFacts) -> Wanted;
 
-    fn screen(nav: &Self::Nav, body: &Body, told: &Told) -> Self::Screen;
+    fn frame(nav: &Self::Nav, body: &Body, told: &Told) -> Self::Frame;
+}
+
+/// What an app wants of everything.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wanted {
+    /// The pages on screen, of the profile in front where they are of one.
+    pub pages: BTreeSet<Page>,
+    pub chats: BTreeMap<ChatId, Interest>,
 }
 
 /// Something that happened in a feature, for the rest of the app.
@@ -55,8 +79,23 @@ pub enum News {
 
 #[derive(Debug, Default)]
 pub struct Body {
+    pub accounts: Accounts,
+    pub settings: Settings,
+    pub crashes: Crashes,
+    pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     news: Vec<News>,
+}
+
+/// One profile's features. What is half done in a profile waits there while
+/// another is in front.
+#[derive(Debug, Default)]
+pub struct Profile {
+    pub fleet: Fleet,
+    pub new_agent: NewAgent,
+    pub devices: Devices,
+    pub setup: Setup,
+    pub usage: Usage,
 }
 
 /// One chat's features, with what the person left in each.
@@ -64,6 +103,12 @@ pub struct Body {
 pub struct Chat {
     pub composer: Composer,
     pub feed: Feed,
+    pub asks: Asks,
+    pub card: Card,
+    pub review: Review,
+    pub files: Files,
+    pub terminals: Terminals,
+    pub previews: Previews,
     around: Around,
     /// When the person left it.
     left: Option<Ms>,
@@ -76,23 +121,44 @@ impl Chat {
 }
 
 impl Body {
-    /// Hands what the person did to the feature it is for.
+    /// Hands what the person did to the feature it is for. A chat that is
+    /// no longer kept has nothing it could be done to.
     pub fn act(&mut self, act: Act, cx: &mut Cx<'_>) {
-        let (Act::Composer(id, _) | Act::Feed(id, _)) = &act;
-        let id = id.clone();
-        let Some(chat) = self.chats.get_mut(&id) else {
-            return;
-        };
         match act {
-            Act::Composer(_, act) => {
+            Act::Composer(id, act) => {
+                let Some(chat) = self.chats.get_mut(&id) else {
+                    return;
+                };
                 for one in chat.composer.act(&id, act, &chat.around, cx) {
                     self.news.push(News::Composer(id.clone(), one));
                 }
             }
-            Act::Feed(_, act) => {
-                chat.feed.act(&id, act, cx);
-            }
+            Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
+            Act::Asks(id, act) => self.in_chat(&id, |chat| chat.asks.act(&id, act, cx)),
+            Act::Card(id, act) => self.in_chat(&id, |chat| chat.card.act(&id, act, cx)),
+            Act::Review(id, act) => self.in_chat(&id, |chat| chat.review.act(&id, act, cx)),
+            Act::Files(id, act) => self.in_chat(&id, |chat| chat.files.act(&id, act, cx)),
+            Act::Terminals(id, act) => self.in_chat(&id, |chat| chat.terminals.act(&id, act, cx)),
+            Act::Previews(id, act) => self.in_chat(&id, |chat| chat.previews.act(&id, act, cx)),
+            Act::Fleet(id, act) => self.profile(&id.0).fleet.act(&id.0, act, cx),
+            Act::NewAgent(id, act) => self.profile(&id.0).new_agent.act(&id.0, act, cx),
+            Act::Devices(id, act) => self.profile(&id.0).devices.act(&id.0, act, cx),
+            Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
+            Act::Usage(id, act) => self.profile(&id.0).usage.act(&id.0, act, cx),
+            Act::Accounts(act) => self.accounts.act(act, cx),
+            Act::Settings(act) => self.settings.act(act, cx),
+            Act::Crashes(act) => self.crashes.act(act, cx),
         }
+    }
+
+    fn in_chat(&mut self, id: &ChatId, act: impl FnOnce(&mut Chat)) {
+        if let Some(chat) = self.chats.get_mut(id) {
+            act(chat);
+        }
+    }
+
+    fn profile(&mut self, id: &ProfileId) -> &mut Profile {
+        self.profiles.entry(id.clone()).or_default()
     }
 
     /// What every chat is wanted for: what the app says, and what would be
@@ -131,7 +197,31 @@ impl Body {
         wanted
     }
 
-    fn settle(&mut self, cx: &mut Cx<'_>) {
+    fn settle(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
+        self.accounts.settle(pages.contains(&Page::Accounts), cx);
+        self.settings.settle(pages.contains(&Page::Settings), cx);
+        self.crashes.settle(cx);
+        self.settle_profiles(pages, cx);
+        self.settle_chats(cx);
+    }
+
+    fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
+        let current = self.accounts.current().cloned();
+        if let Some(current) = &current {
+            cx.follow(Follow::Inventory(current.clone()));
+            self.profile(current);
+        }
+        for (id, profile) in &mut self.profiles {
+            let shown = |page| current.as_ref() == Some(id) && pages.contains(&page);
+            profile.fleet.settle(id, shown(Page::Fleet), cx);
+            profile.new_agent.settle(id, shown(Page::NewAgent), cx);
+            profile.devices.settle(id, shown(Page::Devices), cx);
+            profile.setup.settle(id, shown(Page::Setup), cx);
+            profile.usage.settle(id, shown(Page::Usage), cx);
+        }
+    }
+
+    fn settle_chats(&mut self, cx: &mut Cx<'_>) {
         let mut gone = Vec::new();
         for (id, chat) in &mut self.chats {
             cx.follow(Follow::Inventory(id.profile.clone()));
@@ -151,7 +241,16 @@ impl Body {
                 }
                 continue;
             }
+            let tools = &interest.tools;
             chat.feed.settle(id, chat.around.open, cx);
+            chat.asks.settle(id, tools, cx);
+            chat.card.settle(id, tools, cx);
+            chat.review.settle(id, tools, cx);
+            chat.files.settle(id, tools, cx);
+            chat.terminals.settle(id, tools, cx);
+            chat.previews.settle(id, tools, cx);
+            chat.around.covered = chat.asks.covers(id, cx.told());
+            chat.around.comments = chat.review.comments();
             for one in chat.composer.settle(id, &chat.around, cx) {
                 self.news.push(News::Composer(id.clone(), one));
             }
@@ -168,26 +267,42 @@ impl Body {
         }
     }
 
-    pub fn composer(&self, chat: &ChatId, told: &Told) -> Option<ComposerView> {
-        let at = self.chats.get(chat)?;
-        at.composer.view(chat, &at.around, told)
+    /// The pages on screen.
+    fn pages(&self, pages: &BTreeSet<Page>, told: &Told) -> Pages {
+        let current = self.accounts.current();
+        let current = current.and_then(|id| Some((id, self.profiles.get(id)?)));
+        let of = |page| current.filter(|_| pages.contains(&page));
+        let has = |page| pages.contains(&page).then_some(());
+        Pages {
+            fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
+            new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, told)),
+            devices: of(Page::Devices).map(|(id, at)| at.devices.view(id, told)),
+            setup: of(Page::Setup).map(|(id, at)| at.setup.view(id, told)),
+            usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
+            accounts: has(Page::Accounts).map(|()| self.accounts.view(told)),
+            settings: has(Page::Settings).map(|()| self.settings.view(told)),
+            crashes: self.crashes.view(told),
+        }
     }
 
-    pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
-        self.chats.get(chat)?.feed.rows(chat, told)
-    }
-
-    pub fn ruler(&self, chat: &ChatId, told: &Told) -> Option<RulerView> {
-        self.chats.get(chat)?.feed.ruler(chat, told)
-    }
-
-    pub fn feed(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
-        self.chats.get(chat)?.feed.view(chat, told)
-    }
-
-    /// The profiles whose fleets the chats here belong to.
-    pub fn profiles(&self) -> impl Iterator<Item = &ProfileId> {
-        self.chats.keys().map(|chat| &chat.profile)
+    /// A chat as it is on screen: absent until its agent is known.
+    fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
+        let chat = self.chats.get(id)?;
+        Some(ChatPane {
+            rows: chat.feed.rows(id, told)?,
+            parts: ChatParts {
+                feed: chat.feed.view(id, told)?,
+                ruler: chat.feed.ruler(id, told)?,
+                gone: chat.around.gone,
+                composer: chat.composer.view(id, &chat.around, told)?,
+                asks: chat.asks.view(id, told),
+                card: chat.card.view(id, told),
+                review: chat.review.view(id, told),
+                files: chat.files.view(id, told),
+                terminals: chat.terminals.view(id, told),
+                previews: chat.previews.view(id, told),
+            },
+        })
     }
 }
 
@@ -227,7 +342,7 @@ pub struct Core<S: Shape> {
 impl<S: Shape> App for Core<S> {
     type Config = S::Config;
     type Intent = S::Intent;
-    type Screen = S::Screen;
+    type Screen = Screen<S::Frame>;
 
     fn new(seed: Seed, config: S::Config) -> Self {
         Self {
@@ -244,11 +359,11 @@ impl<S: Shape> App for Core<S> {
         }
         for round in 0.. {
             assert!(round < ROUNDS, "the app never settles: {:?}", body.news);
-            let wanted = S::interest(nav, kit.facts());
-            let interest = body.interest(wanted, kit.told(), now);
+            let Wanted { pages, chats } = S::wanted(nav, body, kit.facts());
+            let interest = body.interest(chats, kit.told(), now);
             kit.begin_round(interest);
             let mut cx = kit.cx(now);
-            body.settle(&mut cx);
+            body.settle(&pages, &mut cx);
             let moved = S::settle(nav, body, &mut cx);
             let news = std::mem::take(&mut body.news);
             if news.is_empty() && !moved {
@@ -261,8 +376,17 @@ impl<S: Shape> App for Core<S> {
         kit.finish(now, out);
     }
 
-    fn screen(&self) -> S::Screen {
-        S::screen(&self.nav, &self.body, self.kit.told())
+    fn screen(&self) -> Screen<S::Frame> {
+        let Self { nav, body, kit } = self;
+        let told = kit.told();
+        let Wanted { pages, chats } = S::wanted(nav, body, kit.facts());
+        let open = chats.iter().filter(|(_, interest)| interest.session.open);
+        let panes = open.filter_map(|(id, _)| Some((id.clone(), body.pane(id, told)?)));
+        Screen {
+            frame: S::frame(nav, body, told),
+            pages: body.pages(&pages, told),
+            chats: panes.collect(),
+        }
     }
 
     fn check(&self) -> Result<(), Broken> {

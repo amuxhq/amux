@@ -301,6 +301,7 @@ dependencies = [
  "ui-state",
  "ui-view",
  "uniffi",
+ "wire",
 ]
 
 [[package]]

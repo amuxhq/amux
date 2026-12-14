@@ -14,6 +14,7 @@ use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking
 use super::session::SessionWant;
 use super::told::{Follow, Told};
 use super::{ChatId, ProfileId};
+use crate::pane::Tool;
 
 /// What each chat is wanted for. Four facts and not one, because they have
 /// different consequences: a chat that is kept is not thereby seen.
@@ -25,8 +26,8 @@ pub struct Interest {
     pub session: SessionWant,
     /// Truly before the person's eyes: only this marks what it says read.
     pub in_front: bool,
-    /// The one terminal view of it on screen.
-    pub attach: Option<u64>,
+    /// What of it is on screen beside its words, or over them.
+    pub tools: BTreeSet<Tool>,
 }
 
 /// What the platform last said.

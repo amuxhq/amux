@@ -9,7 +9,7 @@ use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
 use app_test::{START, Story, TestApp, Who};
 use daemon_core::payload::{ClientRequest, Status};
 use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustChange};
-use daemon_core::{CallId, HostId};
+use daemon_core::{AgentId, CallId, HostId};
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
 use node::handle::Roots;
@@ -125,6 +125,9 @@ pub(crate) struct Inside {
     /// When what is being answered next wants to look at the clock.
     pub(crate) sleeping: BTreeSet<Ms>,
     pub(crate) story: Story,
+    /// What the agents have written to their providers, taken as a test
+    /// asks for it.
+    pub(crate) written: Vec<(AgentId, Vec<u8>)>,
     /// The devices' files, each under its own id.
     root: PathBuf,
     /// Last, so that nothing here still uses a file as they go.
@@ -151,6 +154,7 @@ impl Inside {
             asked: 0,
             sleeping: BTreeSet::new(),
             story: Story::default(),
+            written: Vec::new(),
             root,
             _files: files,
         }

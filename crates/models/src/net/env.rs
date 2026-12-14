@@ -449,6 +449,8 @@ pub struct Net<C = AsValues> {
     w: World,
     /// One line per delivery, when tracing.
     trace: Vec<String>,
+    /// What the agents wrote to their providers, when tracing.
+    written: Vec<(AgentId, Vec<u8>)>,
     /// Deliveries made.
     steps: u64,
 }
@@ -770,6 +772,7 @@ impl<C: Cores> Net<C> {
                 failure: None,
             },
             trace: Vec::new(),
+            written: Vec::new(),
             steps: 0,
         }
     }
@@ -832,6 +835,18 @@ impl<C: Cores> Net<C> {
         if let Some(&p) = self.w.running.get(&agent) {
             self.w.processes[p].provider.go_on(script);
         }
+    }
+
+    /// The agent's provider says this now, whatever its script is at.
+    pub fn provider_says(&mut self, agent: AgentId, fact: &serde_json::Value) {
+        let p = self.w.running[&agent];
+        self.w.processes[p].provider.says(fact);
+    }
+
+    /// Takes what has been written to the agents' providers, oldest first,
+    /// when tracing.
+    pub fn take_written(&mut self) -> Vec<(AgentId, Vec<u8>)> {
+        std::mem::take(&mut self.written)
     }
 
     /// Names an agent whose process plays a recorded journal: on its
@@ -1238,12 +1253,14 @@ impl<C: Cores> Net<C> {
             cores,
             w,
             trace,
+            written,
             ..
         } = self;
         f(&mut Transition {
             plan: plan.as_ref(),
             w,
             trace,
+            written,
             cores,
             steps,
         })
@@ -1280,6 +1297,7 @@ struct Transition<'a, C> {
     plan: &'a Plan,
     w: &'a mut World,
     trace: &'a mut Vec<String>,
+    written: &'a mut Vec<(AgentId, Vec<u8>)>,
     cores: &'a mut C,
     steps: u64,
 }
@@ -2399,6 +2417,11 @@ impl<C: Cores> Transition<'_, C> {
                 }
                 Out::WriteProvider(effect) => {
                     let process = &mut self.w.processes[p];
+                    if self.plan.tracing
+                        && let interpret::Effect::ProviderWrite(bytes) = &effect
+                    {
+                        self.written.push((process.agent, bytes.clone()));
+                    }
                     let script = self
                         .plan
                         .scripts

@@ -9,6 +9,7 @@ use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
 use crate::Place;
+use crate::inside::Inside;
 
 /// How long an agent outlives its daemon.
 const GRACE_MS: u32 = 60_000;
@@ -26,6 +27,10 @@ pub struct Machine {
 impl Machine {
     pub(crate) fn new(place: Place, at: usize) -> Self {
         Self { place, at }
+    }
+
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+        self.place.with(f)
     }
 
     /// The one profile the device has.

@@ -301,6 +301,7 @@ dependencies = [
  "ui-state",
  "ui-view",
  "uniffi",
+ "wire",
 ]
 
 [[package]]
@@ -414,6 +415,8 @@ dependencies = [
  "interpret",
  "models",
  "node",
+ "prost",
+ "serde_json",
  "store",
  "tempfile",
  "ui-state",

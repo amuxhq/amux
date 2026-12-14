@@ -14,17 +14,17 @@ use daemon_core::payload::{self, CallError, ClientRequest, Status};
 use futures_util::{StreamExt as _, stream};
 use node::handle::Host as _;
 use node::{
-    CatalogueError, ServeError, blobs, changes, create, drafts, files, own_agents, relay, usage,
+    Caller, CatalogueError, ServeError, blobs, changes, create, drafts, files, own_agents, relay,
+    usage,
 };
 use settings::experiments;
 
 use crate::carry::Answering;
 use crate::here::Here;
-use crate::machine::person;
+use crate::install;
 
-/// Starts answering `request` on `here`.
-pub(crate) fn answer(here: Here, request: Request) -> Answering {
-    let who = person();
+/// Starts answering `request` on `here`, asked for by `who`.
+pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
     /// The answer of the function the node's own service calls.
     macro_rules! carried {
         ($call:ident, $answer:expr) => {
@@ -94,7 +94,12 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         }
 
         Request::CreateAgent(request) => one(async move {
-            let agent = Some(create::create(&here, &who, *request).await?);
+            let agent = create::create(&here, &who, *request).await?;
+            let onboarding = &here.shell.install.onboarding;
+            onboarding
+                .agent_made(here.id(), &who, &agent, |device| here.name(device))
+                .expect("the first agent from a device is kept");
+            let agent = Some(agent);
             let made = wire::CreateAgentResponse { agent };
             Ok(Response::CreateAgent(Box::new(made)))
         }),
@@ -157,6 +162,31 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }
 
+        Request::GetInstallation(_) => one(async move {
+            let version = node::version().to_owned();
+            let installation = Some(wire::Installation { version });
+            let installation = wire::GetInstallationResponse { installation };
+            Ok(Response::GetInstallation(Box::new(installation)))
+        }),
+        Request::Profiles(_) => Box::pin(install::profiles(here)),
+        Request::CreateProfile(request) => one(async move {
+            let created = install::create(&here, &request);
+            Ok(Response::CreateProfile(Box::new(created)))
+        }),
+        Request::RenameProfile(request) => one(async move {
+            let renamed = install::rename(&here, &request)?;
+            Ok(Response::RenameProfile(Box::new(renamed)))
+        }),
+        Request::DeleteProfile(request) => one(async move {
+            let deleted = install::delete(&here, &request)?;
+            Ok(Response::DeleteProfile(Box::new(deleted)))
+        }),
+        Request::Setup(request) => Box::pin(install::setup(here, &request)),
+        Request::AnswerSetup(request) => one(async move {
+            let answered = install::answer_setup(&here, &request)?;
+            Ok(Response::AnswerSetup(Box::new(answered)))
+        }),
+
         request @ (Request::RefreshLimits(_)
         | Request::RedeemReset(_)
         | Request::ListRepositoryFiles(_)
@@ -189,22 +219,15 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         | Request::DevicesSeen(_)
         | Request::OfferSignIn(_)
         | Request::AnswerSignInOffer(_)
-        | Request::Profiles(_)
         | Request::PairingAsks(_)
-        | Request::Setup(_)
         | Request::SignIn(_)
-        | Request::GetInstallation(_)
         | Request::GetSettings(_)
         | Request::WebSignInLink(_)
         | Request::Shutdown(_)
         | Request::AnswerAsk(_)
-        | Request::CreateProfile(_)
         | Request::BindProfile(_)
-        | Request::RenameProfile(_)
-        | Request::DeleteProfile(_)
         | Request::AnswerSignIn(_)
-        | Request::UpdateSettings(_)
-        | Request::AnswerSetup(_)) => {
+        | Request::UpdateSettings(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())
         }
     }

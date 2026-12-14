@@ -1,5 +1,5 @@
-//! What a device's daemon keeps beside its core: the person's settings,
-//! what its providers offer, and the workspaces its agents run in.
+//! What one profile of a device keeps beside its core: what its providers
+//! offer, and the workspaces its agents run in.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -11,37 +11,39 @@ use std::sync::Arc;
 use daemon_core::HostId;
 use node::handle::Roots;
 use node::host_settings::HostSettings;
-use node::{Launch, Offers, SettingsOptions, Workspaces};
+use node::{Launch, Offers, Workspaces};
 use prost::Message as _;
 use settings::experiments::{Enabled, Experiment};
 use uuid::Uuid;
 
-/// Every device's, by its id, for the world and for the work the devices'
+use crate::install::Install;
+
+/// Every profile's, by its id, for the world and for the work the devices'
 /// cores hand out.
 pub(crate) type Shells = Rc<RefCell<BTreeMap<HostId, Rc<Shell>>>>;
 
 pub(crate) struct Shell {
+    /// What a test calls it: its device, and which profile when it is not
+    /// the first.
     pub(crate) name: String,
     pub(crate) id: HostId,
+    pub(crate) install: Rc<Install>,
     pub(crate) roots: Roots,
-    pub(crate) settings: HostSettings,
+    /// The device's, which its profiles share.
+    pub(crate) settings: Rc<HostSettings>,
     pub(crate) offers: Offers,
     pub(crate) workspaces: Arc<Workspaces>,
-    experiments: Enabled,
+    /// Which of the device's changes of settings it has taken in.
+    heard: Cell<u64>,
     /// The device's entry is to be said again, as something it is made of
     /// may have moved.
     pub(crate) moved: Cell<bool>,
 }
 
 impl Shell {
-    /// A device's daemon's, its files under `dir`.
-    pub(crate) fn new(name: &str, id: HostId, dir: &Path, running: &[&'static Experiment]) -> Self {
-        let home = dir.join("home");
-        fs::create_dir_all(&home).expect("a home for the machine");
-        let settings = HostSettings::new(SettingsOptions {
-            home: Some(home.clone()),
-            ..SettingsOptions::default()
-        });
+    /// A profile's, its files under `dir`.
+    pub(crate) fn new(name: &str, id: HostId, dir: &Path, install: Rc<Install>) -> Self {
+        let settings = install.settings.clone();
         let providers = dir.join(node::PROVIDERS);
         fs::create_dir_all(&providers).expect("a folder for what the providers offer");
         for own in wire::agents::own() {
@@ -51,24 +53,24 @@ impl Shell {
         let worktrees = dir.join(node::WORKTREES);
         // No wt here, whatever the machine the test runs on has.
         let workspaces = Workspaces::new(Uuid::from_bytes(id.0), worktrees, Some(dir.join("wt")));
-        let experiments = Enabled::of(running);
         Self {
             name: name.to_owned(),
             id,
             roots: Roots {
                 agents: dir.join("agents"),
-                home: Some(home),
+                home: settings.home().map(Path::to_owned),
             },
-            offers: Offers::load(dir, &launch(&settings, &experiments)),
+            offers: Offers::load(dir, &launch(&settings, &install.experiments)),
             settings,
             workspaces: Arc::new(workspaces),
-            experiments,
+            heard: Cell::new(install.changes.get()),
+            install,
             moved: Cell::new(true),
         }
     }
 
     pub(crate) fn runs(&self, experiment: &Experiment) -> bool {
-        self.experiments.is_on(experiment)
+        self.install.experiments.is_on(experiment)
     }
 
     /// Where a person's own files are.
@@ -78,13 +80,30 @@ impl Shell {
 
     /// What an agent starts with as the device is set up now.
     pub(crate) fn launch(&self) -> Launch {
-        launch(&self.settings, &self.experiments)
+        launch(&self.settings, &self.install.experiments)
     }
 
-    /// The person's settings changed.
+    /// The person's settings changed, for every profile of the device.
     pub(crate) fn changed(&self) {
-        self.offers.remembered_changed(&self.launch());
-        self.moved.set(true);
+        let changes = &self.install.changes;
+        changes.set(changes.get() + 1);
+    }
+
+    /// Whether the device's entry is to be said again, with what the
+    /// settings changed taken in.
+    pub(crate) fn has_moved(&self) -> bool {
+        let changes = self.install.changes.get();
+        if self.heard.replace(changes) != changes {
+            self.offers.remembered_changed(&self.launch());
+            return true;
+        }
+        self.moved.take()
+    }
+
+    /// What the device calls itself, in every profile.
+    pub(crate) fn called(&self) -> String {
+        let given = self.settings.current().host_name;
+        given.unwrap_or_else(|| self.install.name.clone())
     }
 
     /// The device as its own list of devices has it.
@@ -95,7 +114,7 @@ impl Shell {
     ) -> wire::HostEntry {
         let launch = self.launch();
         let here = wire::trusted::Reach::Here(wire::Here {});
-        let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name.clone(), here);
+        let mut entry = wire::HostEntry::trusted_host(self.id.0, self.called(), here);
         let host = entry.host.get_or_insert_default();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
         host.set_platform(wire::Platform::Macos);

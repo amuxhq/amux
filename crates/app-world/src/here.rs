@@ -29,7 +29,7 @@ const CONNECT_PATIENCE_MS: i64 = 5_000;
 #[derive(Clone)]
 pub(crate) struct Here {
     place: Place,
-    at: usize,
+    pub(crate) at: usize,
     pub(crate) shell: Rc<Shell>,
 }
 
@@ -40,12 +40,12 @@ impl Here {
     }
 
     /// Looks at the world, changing nothing another call waits for.
-    fn look<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+    pub(crate) fn look<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
         self.place.with(f)
     }
 
     /// Changes the world.
-    fn act<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+    pub(crate) fn act<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
         self.place.with(|inside| {
             let done = f(inside);
             inside.asked += 1;
@@ -103,16 +103,10 @@ impl Here {
         self.act(|_| ());
     }
 
-    fn name(&self, host: HostId) -> String {
-        self.look(|inside| {
-            let device = inside
-                .devices
-                .iter()
-                .find(|device| device.shell.id.0 == *host.as_bytes());
-            device.map_or_else(
-                || format!("host {host}"),
-                |device| device.shell.name.clone(),
-            )
+    pub(crate) fn name(&self, host: HostId) -> String {
+        self.look(|inside| match inside.device_of(host) {
+            Some(at) => inside.devices[at].shell.called(),
+            None => format!("host {host}"),
         })
     }
 }
@@ -247,10 +241,7 @@ impl node::blobs::Fetches for Here {
         });
         async move {
             let there = self.look(|inside| {
-                let devices = &inside.devices;
-                let to = devices
-                    .iter()
-                    .position(|device| device.shell.id.0 == *owner.as_bytes());
+                let to = inside.device_of(owner);
                 to.filter(|to| inside.connected(self.at, *to))
             });
             let Some(there) = there.map(|to| Here::new(self.place, to)) else {
@@ -304,6 +295,7 @@ impl Starts for Here {
         let kept = self.shell.settings.remember(&picked);
         if kept.expect("the settings are in memory").is_some() {
             self.shell.changed();
+            self.nudge();
         }
     }
 }

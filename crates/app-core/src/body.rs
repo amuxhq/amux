@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::act::Act;
+use crate::act::{Act, Gone};
 use crate::composer::{Around, Composer, ComposerNews, ComposerView};
-use crate::feed::{Feed, FeedRows, FeedView};
+use crate::feed::{Feed, FeedRows, FeedView, RulerView};
 use crate::kit::{
-    App, Broken, ChatId, Cx, Depth, Follow, HostFacts, Input, Interest, Kit, Ms, Output, ProfileId,
-    Seed, Told,
+    App, Broken, ChatId, Cx, Depth, Follow, Have, HostFacts, Input, Interest, Kit, Ms, Output,
+    ProfileId, Seed, Told,
 };
 
 /// How long a chat somebody left is kept as it was: going back to it soon
@@ -69,6 +69,12 @@ pub struct Chat {
     left: Option<Ms>,
 }
 
+impl Chat {
+    pub fn gone(&self) -> Option<Gone> {
+        self.around.gone
+    }
+}
+
 impl Body {
     /// Hands what the person did to the feature it is for.
     pub fn act(&mut self, act: Act, cx: &mut Cx<'_>) {
@@ -103,6 +109,7 @@ impl Body {
         for (id, chat) in &mut self.chats {
             let interest = wanted.entry(id.clone()).or_default();
             chat.around.open = interest.session.open;
+            interest.keep |= chat.composer.holds();
             if interest.session.depth == Depth::Wide {
                 chat.left = None;
                 continue;
@@ -110,13 +117,16 @@ impl Body {
             let left = *chat.left.get_or_insert(now);
             if now < left + LINGER_MS {
                 interest.session.depth = Depth::Wide;
-            } else if told.session(id).is_some_and(undecided) {
+                continue;
+            }
+            // Where the reader was went with what they were reading.
+            chat.feed = Feed::default();
+            if told.session(id).is_some_and(undecided) {
                 // A message that may not have arrived waits for the person
                 // to decide, and the chat for news of it.
                 interest.session.depth = interest.session.depth.max(Depth::Narrow);
                 interest.keep = true;
             }
-            interest.keep |= chat.composer.holds();
         }
         wanted
     }
@@ -125,15 +135,20 @@ impl Body {
         let mut gone = Vec::new();
         for (id, chat) in &mut self.chats {
             cx.follow(Follow::Inventory(id.profile.clone()));
-            let fleet = cx.told().fleet(&id.profile);
-            let known = fleet
-                .newest()
-                .is_none_or(|fleet| fleet.agent(&id.agent).is_some());
             let interest = cx.interest(id);
-            if !known {
-                // The agent was deleted, and what was written to it.
-                chat.composer.let_go(cx);
-                gone.push(id.clone());
+            if chat.around.gone.is_none() {
+                chat.around.gone = gone_from(id, cx.told());
+                if chat.around.gone.is_some() {
+                    // Nothing written to it reaches another agent, or comes
+                    // back later.
+                    chat.composer.let_go(cx);
+                }
+            }
+            if chat.around.gone.is_some() {
+                // What was read and written stays up until they leave.
+                if !interest.session.open {
+                    gone.push(id.clone());
+                }
                 continue;
             }
             chat.feed.settle(id, chat.around.open, cx);
@@ -162,6 +177,10 @@ impl Body {
         self.chats.get(chat)?.feed.rows(chat, told)
     }
 
+    pub fn ruler(&self, chat: &ChatId, told: &Told) -> Option<RulerView> {
+        self.chats.get(chat)?.feed.ruler(chat, told)
+    }
+
     pub fn feed(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
         self.chats.get(chat)?.feed.view(chat, told)
     }
@@ -170,6 +189,22 @@ impl Body {
     pub fn profiles(&self) -> impl Iterator<Item = &ProfileId> {
         self.chats.keys().map(|chat| &chat.profile)
     }
+}
+
+/// Why a chat's agent is no longer among those its profile sees, if it is
+/// not. Only a current list says so.
+fn gone_from(chat: &ChatId, told: &Told) -> Option<Gone> {
+    let Have::Have(fleet) = told.fleet(&chat.profile) else {
+        return None;
+    };
+    if fleet.agent(&chat.agent).is_some() {
+        return None;
+    }
+    let host = fleet.host(&chat.agent.host);
+    Some(match host.is_some_and(|host| host.trusted().is_some()) {
+        true => Gone::Deleted,
+        false => Gone::Unlinked,
+    })
 }
 
 /// Whether the chat holds a message of this client's nobody knows the fate

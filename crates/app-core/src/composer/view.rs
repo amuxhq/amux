@@ -92,6 +92,7 @@ impl Composer {
         let of = |act: ComposerAct| Act::Composer(chat.clone(), act);
         let mode = state.composer();
         let writes = self.takes_words(chat, told);
+        let here = around.gone.is_none();
         let send = self
             .send_offer(&mode, around)
             .map(|()| of(ComposerAct::Send));
@@ -121,11 +122,12 @@ impl Composer {
             },
             send,
             restart: match (&mode, &self.restarting) {
+                _ if !here => Offer::Hidden,
                 (Mode::Resume, None) => Offer::Ready(of(ComposerAct::Restart)),
                 (Mode::Resume, Some(_)) => Offer::Disabled(Why::Starting),
                 _ => Offer::Hidden,
             },
-            stop: if rules::can_stop(chat, told) {
+            stop: if here && rules::can_stop(chat, told) {
                 Offer::Ready(of(ComposerAct::Stop))
             } else {
                 Offer::Hidden
@@ -139,7 +141,7 @@ impl Composer {
             queue: lists.queue.clone(),
             underway: lists.underway.clone(),
             dictation: self.dictation.clone(),
-            dictate: match (writes, self.dictating()) {
+            dictate: match (writes && here, self.dictating()) {
                 (false, _) => Offer::Hidden,
                 (true, true) => Offer::Ready(of(ComposerAct::StopDictating)),
                 (true, false) => Offer::Ready(of(ComposerAct::Dictate)),
@@ -155,6 +157,9 @@ impl Composer {
 
     fn send_offer(&self, mode: &Mode, around: &Around) -> crate::kit::Offer<(), Why> {
         use crate::kit::Offer::{Disabled, Hidden, Ready};
+        if let Some(gone) = around.gone {
+            return Disabled(Why::Gone(gone));
+        }
         match mode {
             Mode::Native { .. } | Mode::Ended => Hidden,
             Mode::Waiting(waiting) => Disabled(Why::NotCurrent(*waiting)),

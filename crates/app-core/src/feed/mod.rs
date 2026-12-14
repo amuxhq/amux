@@ -2,18 +2,34 @@
 //!
 //! The rows hold still while somebody reads back and keep up while they
 //! watch. What they opened stays open. Where the list is scrolled to is the
-//! native list's own; it says only whether the reader is at the newest row.
+//! native list's own; it says where the reader is each time they move it.
+//!
+//! `rules` is what happens, `messages` going back to something the person
+//! said, `view` what is shown.
 
+mod messages;
 mod rules;
 mod view;
 
 use std::cell::RefCell;
 
+pub use messages::{Jump, MessageCard, MessageMark, RulerView};
 use ui_state::Key;
-use ui_view::FoldState;
+use ui_view::{ChatAgents, FoldState};
 pub use view::{FeedMoved, FeedRows, FeedView};
+use wire::{BlobRef, ByteKey};
 
-use crate::kit::Ms;
+use crate::kit::{Memo, Ms};
+
+/// Where a reader is in a chat's history.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Spot {
+    /// The row at the line they read from, near the top of what they see.
+    pub row: Key,
+    /// How far below that line the row begins, in the client's own units:
+    /// less than nothing when part of it is above.
+    pub below: i32,
+}
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FeedAct {
@@ -26,17 +42,42 @@ pub enum FeedAct {
     Group(Key),
     /// Opens or folds one row's detail.
     Detail(Key),
-    /// Whether the reader is at the newest row, as their list says.
-    AtNewest(bool),
+    /// The reader moved their list: whether they are at its newest row, and
+    /// where they are.
+    Reading {
+        newest: bool,
+        at: Option<Spot>,
+    },
     /// Back to the newest row and following it.
     ToNewest,
     /// They came to the oldest row held.
     Older,
+    /// To one of the person's messages, however far back.
+    Message(u64),
+    /// Back to the message being answered, then a message at a time.
+    PreviousMessage,
+    /// On a message at a time, then to the end of the last one's answer.
+    NextMessage,
+    /// They look over the person's messages, at this one.
+    LookAt(u64),
+    LookAway,
+    /// To one step, opening what hides it.
+    Step(Key),
+    /// A picture or file came on screen: its bytes are wanted.
+    Fetch(ByteKey),
+    /// To open a picture or file, once it is here.
+    Open(BlobRef),
+    /// A link an agent wrote.
+    Link(String),
 }
 
-/// What an act here means to the rest of the app.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FeedNews {}
+/// Why the reader was not taken where they asked.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum NotRead {
+    /// Only this device has the older messages, and it cannot be reached.
+    Unreachable(String),
+    Failed,
+}
 
 #[derive(Debug, Default)]
 pub struct Feed {
@@ -48,5 +89,10 @@ pub struct Feed {
     slow: bool,
     /// Moves each time the list must go to its newest row, wherever it is.
     to_newest: u64,
+    at: Option<Spot>,
+    messages: messages::Messages,
+    /// Opens once its bytes are here.
+    opening: Option<BlobRef>,
     built: RefCell<view::Built>,
+    agents: Memo<(u64, u64), ChatAgents>,
 }

@@ -26,6 +26,15 @@ impl Composer {
         cx: &mut Cx<'_>,
     ) -> Vec<ComposerNews> {
         let mut news = Vec::new();
+        // What was written to an agent that is gone can still be read,
+        // copied and put away, and goes nowhere.
+        let harmless = matches!(
+            act,
+            ComposerAct::Write(MessageAct::Typed { .. }) | ComposerAct::PutAwayNotice
+        );
+        if around.gone.is_some() && !harmless {
+            return news;
+        }
         match act {
             ComposerAct::Write(act) => self.write(chat, act, cx, &mut news),
             ComposerAct::Send if self.may_send(chat, around, cx.told()) => {
@@ -685,8 +694,10 @@ impl Composer {
         self.draft.failed
     }
 
-    /// The agent is gone, and everything written to it with it.
+    /// The agent is gone: nothing more is asked of it, and what was written
+    /// to it is kept nowhere.
     pub fn let_go(&mut self, cx: &mut Cx<'_>) {
+        self.stop_dictating(cx);
         self.message.let_go(cx);
         for parcel in &mut self.parcels {
             parcel.message.let_go(cx);

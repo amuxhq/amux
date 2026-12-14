@@ -99,6 +99,8 @@ pub enum Effect {
     ReadFile {
         source: u64,
     },
+    /// Open a file of the chat's, whose bytes the app holds by its hash.
+    ShowFile(wire::BlobRef),
     /// Listen and say what is heard, asking the person first if they have
     /// not allowed it.
     Listen,

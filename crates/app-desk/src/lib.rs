@@ -98,6 +98,8 @@ impl Shape for Desk {
                     id: chat.clone(),
                     rows: body.rows(chat, told)?,
                     feed: body.feed(chat, told)?,
+                    ruler: body.ruler(chat, told)?,
+                    gone: body.chats.get(chat)?.gone(),
                     composer: body.composer(chat, told)?,
                 })
             }),

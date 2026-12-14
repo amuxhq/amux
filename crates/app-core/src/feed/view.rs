@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
 use ui_state::Key;
-use ui_view::{FeedCache, Row};
+use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, Row};
 
-use super::Feed;
+use super::{Feed, Jump, NotRead, Spot};
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
 
 /// A chat's rows in order, oldest first.
@@ -15,6 +15,11 @@ pub type FeedMoved = RowsMoved<Row>;
 /// What stands around a chat's rows.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct FeedView {
+    /// Why the chat is not current, if it is not.
+    pub problem: Option<ChatProblem>,
+    pub activity: Option<ActivityNotice>,
+    /// How the agents its calls opened stand now.
+    pub agents: Shared<ChatAgents>,
     pub older: Older,
     /// Nothing to show yet, for long enough to say so.
     pub loading: bool,
@@ -24,6 +29,13 @@ pub struct FeedView {
     pub new_activity: bool,
     /// The list goes to its newest row each time this moves.
     pub to_newest: u64,
+    /// The list goes to this row each time its number moves.
+    pub jump: Option<Jump>,
+    /// Why the reader was not taken where they asked.
+    pub not_read: Option<NotRead>,
+    /// Where the reader left the chat, for a list made anew; nothing for
+    /// one that opens at its newest row.
+    pub left_at: Option<Spot>,
 }
 
 impl Keyed for Row {
@@ -82,12 +94,27 @@ impl Feed {
     pub fn view(&self, chat: &ChatId, told: &Told) -> Option<FeedView> {
         let session = told.session(chat)?;
         let state = session.state();
+        let fleet = told.fleet_so_far(&chat.profile)?;
+        let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
+        let reach = ui_view::reach(fleet, here, &chat.agent.host);
+        let host = state.host().map(wire::HostEntry::name);
+        let agents = self.agents.get(
+            (state.revision(), told.fleet_revision(&chat.profile)),
+            || ui_view::chat_agents(state, fleet),
+        );
+        let activity = state.activity();
         Some(FeedView {
+            problem: ui_view::chat_problem(state, reach, host),
+            activity: activity.map(|activity| ui_view::activity_notice(&activity, &agents.live)),
+            agents,
             older: session.older(),
             loading: self.slow,
             following: state.following(),
             new_activity: state.arrivals_held(),
             to_newest: self.to_newest,
+            jump: self.messages.jump.clone(),
+            not_read: self.messages.not_read.clone(),
+            left_at: self.at.clone().filter(|_| !state.following()),
         })
     }
 }

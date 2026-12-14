@@ -1,7 +1,7 @@
-use app_core::FieldId;
 use app_core::composer::ComposerView;
-use app_core::feed::{FeedMoved, FeedRows, FeedView};
+use app_core::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use app_core::kit::{ChatId, Given, Handed, Shared, move_rows, rows_moved};
+use app_core::{FieldId, Gone};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeskScreen {
@@ -13,6 +13,9 @@ pub struct ChatPane {
     pub id: ChatId,
     pub rows: FeedRows,
     pub feed: FeedView,
+    pub ruler: RulerView,
+    /// Why it can no longer be served, if it cannot.
+    pub gone: Option<Gone>,
     pub composer: ComposerView,
 }
 
@@ -21,6 +24,9 @@ pub struct ChatPane {
 pub struct ChatOpened {
     pub id: ChatId,
     pub feed: FeedView,
+    pub ruler: RulerView,
+    /// Why it can no longer be served, if it cannot.
+    pub gone: Option<Gone>,
     pub composer: ComposerView,
 }
 
@@ -32,6 +38,8 @@ pub enum DeskChange {
     Chat(Option<ChatOpened>),
     Rows(FeedMoved),
     Feed(FeedView),
+    Ruler(RulerView),
+    Gone(Option<Gone>),
     Composer(ComposerView),
 }
 
@@ -51,11 +59,19 @@ impl Handed for DeskScreen {
             None => changes.push(DeskChange::Chat(Some(ChatOpened {
                 id: now.id.clone(),
                 feed: now.feed.clone(),
+                ruler: now.ruler.clone(),
+                gone: now.gone,
                 composer: now.composer.clone(),
             }))),
             Some(was) => {
                 if was.feed != now.feed {
                     changes.push(DeskChange::Feed(now.feed.clone()));
+                }
+                if was.ruler != now.ruler {
+                    changes.push(DeskChange::Ruler(now.ruler.clone()));
+                }
+                if was.gone != now.gone {
+                    changes.push(DeskChange::Gone(now.gone));
                 }
                 if was.composer != now.composer {
                     changes.push(DeskChange::Composer(now.composer.clone()));
@@ -80,6 +96,8 @@ impl Handed for DeskScreen {
                         id: opened.id,
                         rows: FeedRows::default(),
                         feed: opened.feed,
+                        ruler: opened.ruler,
+                        gone: opened.gone,
                         composer: opened.composer,
                     });
                 }
@@ -89,6 +107,8 @@ impl Handed for DeskScreen {
                     chat.rows = Shared::new(rows);
                 }
                 (DeskChange::Feed(feed), Some(chat)) => chat.feed = feed,
+                (DeskChange::Ruler(ruler), Some(chat)) => chat.ruler = ruler,
+                (DeskChange::Gone(gone), Some(chat)) => chat.gone = gone,
                 (DeskChange::Composer(composer), Some(chat)) => chat.composer = composer,
                 (_, None) => {}
             }

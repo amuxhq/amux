@@ -3,12 +3,12 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use ui_view::Row;
+use ui_view::{ChatAgents, Row};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
 use crate::composer::{QueuedView, UnderwayView};
-use crate::feed::FeedMoved;
+use crate::feed::{FeedMoved, MessageCard, MessageMark};
 use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words};
 
 uniffi::custom_newtype!(FileId, u32);
@@ -75,6 +75,24 @@ pub type QueuedViews = Shared<Vec<QueuedView>>;
 uniffi::custom_type!(QueuedViews, Vec<QueuedView>, {
     lower: |rows| (*rows).clone(),
     try_lift: |rows| Ok(Shared::new(rows)),
+});
+
+pub type MessageMarks = Shared<Vec<MessageMark>>;
+uniffi::custom_type!(MessageMarks, Vec<MessageMark>, {
+    lower: |marks| (*marks).clone(),
+    try_lift: |marks| Ok(Shared::new(marks)),
+});
+
+pub type MessageCards = Shared<Vec<MessageCard>>;
+uniffi::custom_type!(MessageCards, Vec<MessageCard>, {
+    lower: |cards| (*cards).clone(),
+    try_lift: |cards| Ok(Shared::new(cards)),
+});
+
+pub type SharedAgents = Shared<ChatAgents>;
+uniffi::custom_type!(SharedAgents, ChatAgents, {
+    lower: |agents| (*agents).clone(),
+    try_lift: |agents| Ok(Shared::new(agents)),
 });
 
 pub type UnderwayViews = Shared<Vec<UnderwayView>>;

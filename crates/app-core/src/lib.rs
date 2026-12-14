@@ -20,5 +20,5 @@ pub mod message;
 
 mod export;
 
-pub use act::{Act, Control, FieldId, Offer, Why};
+pub use act::{Act, Control, FieldId, Gone, Offer, Why};
 pub use body::{Body, Chat, Core, News, Shape};

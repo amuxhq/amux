@@ -21,6 +21,7 @@ use ui_state::InputId;
 pub use view::{ComposerView, QueuedView, UnderwayView};
 use wire::{Attachment, ByteKey};
 
+use crate::act::Gone;
 use crate::kit::{Memo, Ms, Outcome, Words};
 use crate::message::{Message, MessageAct, NotAttached};
 
@@ -119,6 +120,7 @@ pub struct Around {
     pub open: bool,
     /// Something stands where the field would be, such as a question.
     pub covered: bool,
+    pub gone: Option<Gone>,
     pub comments: Option<Comments>,
 }
 

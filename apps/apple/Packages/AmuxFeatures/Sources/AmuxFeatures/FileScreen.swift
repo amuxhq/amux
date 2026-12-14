@@ -4,116 +4,193 @@ import AmuxWords
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A file on an agent's computer, read there when the page opens: code as
-/// coloured, numbered lines opened on the one the agent named, prose as the
-/// chat draws it, a picture as itself. Lines wrap, since a phone has no room
-/// to scroll both ways.
+/// What a file's page asks of whoever pushed it.
+public struct FileActions {
+    /// A file this one links to.
+    let open: (FileLink) -> Void
+    /// A folder above it, from its trail.
+    let folder: (String) -> Void
+    /// Names the lines in the agent's message; nil where there is no agent
+    /// to write to.
+    let addToMessage: ((FilePage, ClosedRange<Int>) -> Void)?
+    /// The file in the agent's review, by its path on the device.
+    let review: ((FilePage) -> Void)?
+
+    public init(
+        open: @escaping (FileLink) -> Void = { _ in }, folder: @escaping (String) -> Void = { _ in },
+        addToMessage: ((FilePage, ClosedRange<Int>) -> Void)? = nil, review: ((FilePage) -> Void)? = nil
+    ) {
+        self.open = open
+        self.folder = folder
+        self.addToMessage = addToMessage
+        self.review = review
+    }
+}
+
+/// A file on a device, read there when the page opens: code as coloured,
+/// numbered lines opened on the one that was named, prose as the chat draws
+/// it, a picture as itself. Lines wrap, since a phone has no room to scroll
+/// both ways, and two fingers set their size.
 ///
-/// Its whole path is at the top: an agent's short path says little about
-/// which copy of a file it is.
+/// A tap on a line's number picks it and a tap on another stretches to it;
+/// the foot then puts them in the agent's message.
 public struct FileScreen: View {
     @Environment(\.design) private var design
     @Environment(\.codeHighlighting) private var highlighting
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(CodeSize.key) private var kept = 0.0
     @Bindable var file: OpenFile
-    /// Opens a file this one links to.
-    let open: (FileLink) -> Void
+    /// What the agent changed in it.
+    let marks: FileMarks?
+    let subject: FilesSubject
+    let actions: FileActions
     /// A picture opened to its full size.
     @State private var preview: URL?
+    @State private var screen: CGFloat?
+    /// The function or type being read.
+    @State private var scope: String?
 
-    public init(file: OpenFile, open: @escaping (FileLink) -> Void) {
+    public init(file: OpenFile, marks: FileMarks? = nil, subject: FilesSubject, actions: FileActions = FileActions()) {
         self.file = file
-        self.open = open
+        self.marks = marks
+        self.subject = subject
+        self.actions = actions
     }
 
     public var body: some View {
         ZStack(alignment: .top) {
             Ground()
-            if file.page != nil {
-                VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if let crumbs = file.page?.crumbs, crumbs.count > 1 {
+                    FileTrail(crumbs: crumbs) { actions.folder($0.path) }
+                }
+                if file.page != nil {
                     about
                     content
+                } else if let problem = file.problem {
+                    ScrollView { FilesProblemNote(problem: problem, device: subject.device, folder: false) }
+                        .refreshable { await file.read() }
+                } else {
+                    FilesLoading()
                 }
-            } else if let failure = file.failure {
-                failed(failure)
-            } else {
-                PagePlaceholder(.waiting(String(localized: "Reading the file")), identifier: "file")
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .navigationTitle(file.name)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
+        .overlay(alignment: .bottom) { foot }
         .backBar()
         .toolbar { bar }
         .attachmentPreview($preview)
-        .task { if file.page == nil, file.failure == nil { await file.read() } }
+        .task { if file.page == nil, file.problem == nil { await file.read() } }
         .accessibilityElement(children: .contain)
-        .reported("file", value: file.page?.path ?? file.failure ?? "reading")
+        .reported("file", value: file.page?.path ?? (file.problem == nil ? "reading" : "problem"))
     }
+
+    // MARK: - The bar
+
+    private var changed: LinesChanged? { marks?.changed.flatMap { $0.isCounted ? $0 : nil } }
+    private var reading: String? { file.lines == nil ? nil : scope }
+    private var reviews: Bool { changed != nil && actions.review != nil }
 
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        if let shared = SharedFile(file) {
-            ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: shared, preview: SharePreview(file.name)) {
-                    Icon(.share, fixed: true).foregroundStyle(design.ink.color)
+        ToolbarItem(placement: .topBarLeading) {
+            BarTitle(title: file.name, screen: screen, buttons: shared == nil && !reviews ? 1 : 2) {
+                HStack(spacing: Space.s) {
+                    if let changed { Delta(added: changed.added, removed: changed.removed) }
+                    if let reading {
+                        Text(verbatim: reading)
+                    } else if changed == nil {
+                        Text(verbatim: subject.device)
+                    }
                 }
-                .accessibilityLabel("Share")
-                .identified("file.share", label: String(localized: "Share"))
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .identified(
+                "file.title", label: file.name,
+                value: [changed.map { ReviewWords.delta($0.added, $0.removed) }, reading ?? (changed == nil ? subject.device : nil)]
+                    .compactMap { $0 }.joined(separator: " "))
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { Task { await file.read() } } label: {
-                Icon(.refreshCw, fixed: true).foregroundStyle(design.ink.color)
+        // A changed file leads to its change; any other goes to another app.
+        if reviews, let page = file.page {
+            ToolbarItem(placement: .topBarTrailing) {
+                BarButton(.review, label: FilesWords.showInReview, identifier: "file.review") { actions.review?(page) }
             }
-            .disabled(file.reading)
-            .accessibilityLabel("Read Again")
-            .identified("file.again", label: String(localized: "Read Again"))
+        } else if let shared {
+            ToolbarItem(placement: .topBarTrailing) { share(shared) { Icon(.share, fixed: true).foregroundStyle(design.ink.color) } }
         }
+        ToolbarItem(placement: .topBarTrailing) { more }
     }
 
-    /// Where the file is, what is not shown of it, and the switch between
-    /// prose and its source.
-    private var about: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Text(verbatim: file.path)
-                .designFont(.monoSmall, design)
-                .foregroundStyle(design.inkMuted.color)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .identified("file.path", value: file.path)
-            if let page = file.page, page.cut, file.text != nil {
-                Text(ChatWords.fileCut(page))
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .identified("file.cut")
-            }
-            if file.hasSource {
-                Picker(String(localized: "View"), selection: $file.source) {
-                    Text("Preview").tag(false)
-                    Text("Source").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .identified("file.view", value: file.source ? "source" : "preview")
-            }
+    private var shared: SharedFile? { SharedFile(file) }
+
+    private func share(_ shared: SharedFile, @ViewBuilder label: () -> some View) -> some View {
+        ShareLink(item: shared, preview: SharePreview(file.name), label: label)
+            .accessibilityLabel("Share")
+            .identified("file.share", label: String(localized: "Share"))
+    }
+
+    private var more: some View {
+        Menu {
+            Button { Task { await file.read() } } label: { Label(FilesWords.refresh, icon: .refreshCw) }
+            Button { UIPasteboard.general.string = file.path } label: { Label("Copy Path", icon: .copy) }
+            if reviews, let shared { share(shared) { Label("Share", icon: .share) } }
+        } label: {
+            Icon(.ellipsis, fixed: true)
+                .foregroundStyle(design.ink.color)
+                .accessibilityLabel("More")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.vertical, Space.s)
+        .accessibilityLabel("More")
+        .identified("file.more", label: String(localized: "More"))
+    }
+
+    // MARK: - The file
+
+    /// What is not shown of it, and the switch between prose and its source.
+    @ViewBuilder
+    private var about: some View {
+        let cut = file.page.flatMap { $0.cut && file.text != nil ? $0 : nil }
+        if cut != nil || file.hasSource {
+            VStack(alignment: .leading, spacing: Space.s) {
+                if file.hasSource {
+                    Picker(String(localized: "View"), selection: $file.source) {
+                        Text("Preview").tag(false)
+                        Text("Source").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .identified("file.view", value: file.source ? "source" : "preview")
+                }
+                if let cut {
+                    Text(FilesWords.cut(cut))
+                        .designFont(.caption, design)
+                        .foregroundStyle(design.inkMuted.color)
+                        .identified("file.cut")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, design.metrics.gutter)
+            .padding(.vertical, Space.s)
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        let theme = IOSFeedTheme.of(design: design, dynamicTypeSize: typeSize)
+        let size = CodeSize.drawn(kept, at: typeSize)
         if let lines = file.lines {
             FileLines(
-                text: lines, path: file.path, line: file.page?.line, lastLine: file.page?.lastLine,
-                theme: theme, highlighting: highlighting)
+                text: lines, file: file, marks: marks, size: size, design: design, type: typeSize,
+                highlighting: highlighting, scope: $scope)
                 .ignoresSafeArea(edges: .bottom)
         } else if let prose = file.prose {
             ScrollView {
-                FileProse(markdown: prose, theme: theme, highlighting: highlighting, open: open)
+                FileProse(
+                    markdown: prose, theme: .of(design: design, dynamicTypeSize: typeSize, scale: size / CodeSize.drawn(0, at: typeSize)),
+                    highlighting: highlighting, size: size, open: actions.open)
                     .padding(.horizontal, design.metrics.gutter)
                     .padding(.vertical, Space.m)
             }
+            .refreshable { await file.read() }
         } else if case .image(_, let bytes) = file.page?.body, let image = UIImage(data: bytes) {
             Button { preview = Self.copied(bytes, name: file.name) } label: {
                 Image(uiImage: image).resizable().scaledToFit()
@@ -125,30 +202,44 @@ public struct FileScreen: View {
             .accessibilityLabel(file.name)
             .identified("file.image", label: file.name)
         } else if let page = file.page {
-            Text(ChatWords.fileNotShown(page))
-                .designFont(.body, design)
-                .foregroundStyle(design.inkMuted.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, design.metrics.gutter)
-                .identified("file.other")
+            ScrollView {
+                Text(FilesWords.notShown(page))
+                    .designFont(.body, design)
+                    .foregroundStyle(design.inkMuted.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, design.metrics.gutter)
+                    .padding(.top, Space.m)
+                    .identified("file.other")
+            }
+            .refreshable { await file.read() }
         }
     }
 
-    private func failed(_ reason: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Couldn’t open this file")
-                .designFont(.screenTitle, design)
-                .foregroundStyle(design.ink.color)
-            Text(reason)
-                .designFont(.detail, design)
-                .foregroundStyle(design.removed.color)
-                .textSelection(.enabled)
+    /// What can be done with the lines picked.
+    private var foot: some View {
+        picked.frame(maxWidth: .infinity).modifier(FootFade(shown: file.picked != nil && file.lines != nil))
+    }
+
+    private static let picking = (lines: "file.picked", clear: "file.unpick", act: "file.add")
+
+    @ViewBuilder
+    private var picked: some View {
+        if let lines = file.picked, file.lines != nil, let page = file.page {
+            if let add = actions.addToMessage {
+                PickedBar(
+                    words: FilesWords.lines(lines), action: FilesWords.addToMessage, identifiers: Self.picking,
+                    clear: file.unpick
+                ) { add(page, lines) }
+            } else {
+                PickedBar(
+                    words: FilesWords.lines(lines), action: FilesWords.copy, identifiers: Self.picking,
+                    clear: file.unpick
+                ) {
+                    UIPasteboard.general.string = file.pickedText
+                    file.unpick()
+                }
+            }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, design.metrics.gutter)
-        .padding(.top, Space.l)
-        .identified("file.failure", value: reason)
     }
 
     /// A copy the system's viewer can open, in a folder of its own so two

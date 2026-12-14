@@ -786,8 +786,6 @@ public enum ChatWords {
                 : String(localized: "Refreshing moved \(count) drafts. Any whose lines were edited are now on their files.")
         case .mergeUnderway:
             String(localized: "A merge or rebase was under way, so conflicted files hold their markers.")
-        case .notOffered:
-            String(localized: "This agent’s device doesn’t offer reviews. Its reviews experiment is off, or its amux is older than reviews.")
         case .notARepository: String(localized: "This agent’s folder isn’t a git repository, so it has no review.")
         case .roundGone:
             String(localized: "The round’s snapshot is gone from the agent’s device. Its comments show with the code saved with them.")
@@ -805,20 +803,6 @@ public enum ChatWords {
         case .snapshotFailed: String(localized: "Try Again")
         default: nil
         }
-    }
-
-    /// Said over a file too long to read whole.
-    public static func fileCut(_ page: FilePage) -> String {
-        String(localized: "Only the start of this \(size(page.size)) file is shown.")
-    }
-
-    /// Said in place of a file there is no drawing of.
-    public static func fileNotShown(_ page: FilePage) -> String {
-        String(localized: "There is no preview of this file (\(size(page.size))).")
-    }
-
-    private static func size(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
     }
 
     public static let reviewOpening = String(localized: "Opening the review…")
@@ -873,30 +857,69 @@ public enum ChatWords {
         start == end ? String(localized: "Line \(start)") : String(localized: "Lines \(start)–\(end)")
     }
 
-    /// What a gap holds: "12 hidden lines", or after the file's last hunk,
-    /// "The rest of the file".
-    public static func reviewGap(_ gap: ReviewGap) -> String {
-        guard let hidden = gap.hidden else { return String(localized: "The rest of the file") }
-        return hidden == 1 ? String(localized: "1 hidden line") : String(localized: "\(hidden) hidden lines")
+    /// The field a comment is written in: "Comment on 2 lines", "Comment on
+    /// line 41", and "Comment on the file", which has no lines.
+    public static func reviewCommentOn(start: UInt32, end: UInt32) -> String {
+        if start == 0 { return String(localized: "Comment on the file") }
+        return start == end
+            ? String(localized: "Comment on line \(start)") : String(localized: "Comment on \(end - start + 1) lines")
     }
 
-    /// What one of a gap's asks loads: "Up to fn open", "Down to the end of
-    /// fn open", or "20 lines up".
-    public static func reviewMore(_ ask: ReviewContextAsk, up: Bool) -> String {
-        let count = ask.end >= ask.start ? ask.end - ask.start + 1 : 0
-        switch (ask.definition, up) {
-        case (let label?, true): return String(localized: "Up to \(label)")
-        case (let label?, false): return String(localized: "Down to the end of \(label)")
-        case (nil, true): return String(localized: "\(lines(count)) up")
-        case (nil, false): return String(localized: "\(lines(count)) down")
+    /// What a list of files does not show in letters: "New file, 3 added,
+    /// read".
+    public static func reviewFileState(_ file: ReviewFileHead) -> String {
+        var parts: [String] = []
+        switch file.status {
+        case .added: parts.append(String(localized: "New file"))
+        case .deleted: parts.append(String(localized: "Deleted"))
+        default: break
+        }
+        if let old = file.oldPath { parts.append(reviewRenamedFrom(old)) }
+        if file.added > 0 { parts.append(String(localized: "\(file.added) added")) }
+        if file.removed > 0 { parts.append(String(localized: "\(file.removed) removed")) }
+        if file.comments > 0 { parts.append(comments(Int(file.comments))) }
+        if file.read { parts.append(String(localized: "read")) }
+        return parts.joined(separator: ", ")
+    }
+
+    /// A break small enough to open in one press: "Show 12 lines".
+    public static func reviewShow(_ lines: UInt32) -> String {
+        lines == 1 ? String(localized: "Show 1 line") : String(localized: "Show \(lines) lines")
+    }
+
+    /// What opens the definition a break is in: "Whole function".
+    public static func reviewWhole(_ whole: ReviewWhole) -> String {
+        switch whole.of {
+        case .function: String(localized: "Whole function")
+        case .type: String(localized: "Whole type")
+        case .value: String(localized: "Whole value")
         }
     }
 
-    /// The foot of a page holding drafts, which goes back to the chat whose
-    /// next message sends them: "Done · 3 drafts".
-    public static func reviewDone(drafts: UInt32) -> String {
-        drafts == 1 ? String(localized: "Done · 1 draft") : String(localized: "Done · \(drafts) drafts")
+    /// Below the code above a break, and above the code below it.
+    public static let reviewMoreBelow = String(localized: "Show more below")
+    public static let reviewMoreAbove = String(localized: "Show more above")
+
+    /// On a file more lines were opened in.
+    public static let reviewOnlyChanges = String(localized: "Show only the changes")
+    public static let reviewWholeFile = String(localized: "Open the whole file")
+    public static let reviewMarkRead = String(localized: "Mark as read")
+    public static let reviewMarkUnread = String(localized: "Mark as unread")
+
+    /// "2 of 9 read".
+    public static func reviewRead(_ header: ReviewHeader) -> String {
+        String(localized: "\(header.read) of \(header.files) read")
     }
+
+    public static let reviewSearch = String(localized: "Search the changes")
+    public static let reviewNothingFound = String(localized: "Nothing in this change matches.")
+    public static let reviewFoundFiles = String(localized: "Files")
+    public static let reviewFoundDefinitions = String(localized: "Functions and types")
+    public static let reviewFoundLines = String(localized: "In the changes")
+
+    /// "3 comments", beside the way back to the message that sends them.
+    public static func reviewWaiting(drafts: UInt32) -> String { comments(Int(drafts)) }
+    public static let reviewWriteMessage = String(localized: "Write Message")
 
     /// A selection nothing can be written on: across files, or with no line.
     public static let reviewOneFile = String(localized: "Select lines in one file")

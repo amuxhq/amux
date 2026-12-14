@@ -273,6 +273,7 @@ final class AppModel {
         starting = nil
         for page in pages.values { page.close() }
         pages = [:]
+        deviceFiles = nil
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -409,7 +410,8 @@ final class AppModel {
             let kept = recent.firstIndex { $0.agent == agent && $0.chat.model === model }
             let entry = kept.map { recent.remove(at: $0) } ?? {
                 let host = self.row(agent).map { PlaceNames.host($0.hostName) } ?? "its device"
-                return (agent, MacChat(model: model, host: host), ChatFeedView())
+                let files: @MainActor () -> FilesModel? = { [weak stores] in stores?.files(.agent(agent)) }
+                return (agent, MacChat(model: model, host: host, look: files), ChatFeedView())
             }()
             recent.removeAll { $0.agent == agent }
             recent.append(entry)
@@ -465,9 +467,14 @@ final class AppModel {
         starting?.summon()
     }
 
-    /// The same, for an agent on a device.
-    func newAgent(on host: [UInt8]) {
+    /// The same, for an agent on a device, in a folder of it when one is
+    /// given.
+    func newAgent(on host: [UInt8], in folder: String? = nil) {
         if let id = HostId(bytes: host) { stores?.point(at: id) }
+        if let folder {
+            let inRepository = deviceFiles.flatMap { $0.host == host ? $0.tab.model.isInRepository(folder) : nil }
+            stores?.newAgent.choose(directory: folder, inRepository: inRepository)
+        }
         newAgent()
     }
 
@@ -542,20 +549,93 @@ final class AppModel {
     /// device, the files beside it loading with it.
     func openPage(_ link: FileLink, from agent: AgentKey) async {
         guard let chat, let row = row(agent) else { return }
-        let read = await chat.model.source.readFile(link)
+        guard let files = chat.files else { return }
+        let read = await files.source.read(link, fromTop: false)
         // Another chat was opened while the file was read: its tab would
         // open there.
         guard place.agent == agent, self.chat === chat else { return }
-        guard case .success(let read) = read else {
-            // Unreadable: the File tab says why.
-            chat.open(file: link)
-            place.show(.file)
+        guard case .page(let read) = read else {
+            // Unreadable: the Files tab says why.
+            openFile(link)
             return
         }
         let device = PlaceNames.host(row.hostName)
         guard let previews else { return }
         let page = previews.page(file: read.path, name: read.name, agent: agent, device: device) { chat.model.source }
         show(page, from: agent)
+    }
+
+    // MARK: - Files
+
+    /// Shows the open agent's folders: the Files tab looked at last, or a
+    /// new one.
+    func openFiles() {
+        guard let chat, let tab = filesTab ?? chat.openFiles() else { return }
+        place.show(.files(tab))
+    }
+
+    /// Opens a file of the open agent's in the Files tab there is, in place
+    /// of the one it shows, or `aside` in a tab of its own. `top` is the
+    /// line to open it at when the link names none.
+    func openFile(_ link: FileLink, aside: Bool = false, fromTop: Bool = false, top: UInt32? = nil) {
+        guard let chat, let tab = (aside ? nil : filesTab) ?? chat.openFiles() else { return }
+        chat.filesTabs[tab]?.open(link, fromTop: fromTop, top: top)
+        place.show(.files(tab))
+    }
+
+    /// Shows a folder of the open agent's in its Files tab.
+    func showFolder(_ path: String) {
+        openFiles()
+        guard let tab = filesTab, let files = chat?.filesTabs[tab] else { return }
+        files.look(path)
+        files.floating = files.file != nil
+    }
+
+    /// The Files tab showing, else the last opened.
+    private var filesTab: UUID? {
+        func id(_ tab: Tool?) -> UUID? { if case .files(let id)? = tab { id } else { nil } }
+        return id(place.tab) ?? id(place.tabs.last(where: \.isFiles))
+    }
+
+    func closeFiles(_ id: UUID) {
+        chat?.closeFiles(id)
+        place.close(.files(id))
+    }
+
+    /// Names a file's lines in the open agent's message, and leaves the
+    /// person writing it.
+    func addToMessage(_ page: FilePage, _ lines: ClosedRange<Int>?) {
+        place.toolsWide = false
+        chat?.model.addReference(to: page, lines: lines)
+    }
+
+    /// Shows what the open agent changed in a file.
+    func showInReview(_ page: FilePage) {
+        place.show(.review)
+        chat?.openReviewPage()
+        chat?.model.reviewPage?.include(page.place)
+        chat?.reviewPage?.reading.go(to: page.place)
+    }
+
+    /// The files of the device whose page is open, kept while it is.
+    @ObservationIgnored private var deviceFiles: (host: [UInt8], tab: FilesTab)?
+
+    func files(of host: [UInt8]) -> FilesTab? {
+        if let deviceFiles, deviceFiles.host == host { return deviceFiles.tab }
+        guard let id = HostId(bytes: host), let model = stores?.files(.device(id)) else { return nil }
+        let tab = FilesTab(model)
+        deviceFiles = (host, tab)
+        return tab
+    }
+
+    /// Makes the text of the tool showing larger or smaller: a page's own
+    /// in a browser tab, and the code's everywhere else.
+    func resizeText(_ step: CodeSize.Step) {
+        if place.showsTools, case .browser(let id)? = place.tab {
+            pages[id]?.zoom(larger: step == .reset ? nil : step == .larger)
+        } else {
+            UserDefaults.standard.set(CodeSize.stepped(CodeSize.current, step), forKey: CodeSize.key)
+        }
     }
 
     func closeBrowser(_ id: UUID) {
@@ -579,7 +659,7 @@ final class AppModel {
         if let chat = recent.first(where: { $0.agent == agent })?.chat {
             for tab in chat.terminalTabs.keys { close(terminal: tab, in: chat) }
             chat.closeReviewPage()
-            chat.closeFile()
+            for tab in chat.filesTabs.keys { chat.closeFiles(tab) }
         }
         place.forgetTools(of: agent)
     }

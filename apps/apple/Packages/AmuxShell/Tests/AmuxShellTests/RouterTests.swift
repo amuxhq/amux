@@ -46,9 +46,38 @@ final class RouterTests: XCTestCase {
         router.composing = false
         router.open(.changes(chat))
         XCTAssertNil(router.chatOnScreen, "the page on show is another one")
+        router.open(.message(chat))
+        XCTAssertEqual(router.chatOnScreen, chat, "its message is being written, over a file")
         router.setPath([.conversation(chat)], for: .agents)
         router.select(.hosts)
         XCTAssertNil(router.chatOnScreen)
+    }
+
+    /// A folder above a file is gone back to when the file was reached
+    /// through it, and opened when the chat named the file.
+    func testGoingUpToAFolderGoesBackToItWhereItIsBeneath() {
+        let router = Router()
+        let chat = agent()
+        let top = Route.folder(.agent(chat), ""), inner = Route.folder(.agent(chat), "/src/crates")
+        let file = Route.file(.agent(chat), FileLink(path: "/src/crates/a.rs"))
+        for route in [.conversation(chat), top, inner, file] { router.open(route) }
+        router.goUp(to: top)
+        XCTAssertEqual(router.path, [.conversation(chat), top])
+        router.setPath([.conversation(chat), file], for: .agents)
+        router.goUp(to: inner)
+        XCTAssertEqual(router.path, [.conversation(chat), file, inner])
+    }
+
+    /// The folder New Agent was asked for from goes with that one asking.
+    func testAnAgentAskedForFromAFolderStartsThereThatOnce() {
+        let router = Router()
+        let folder = FolderOnDevice(host: machine, path: "/src/amux", inRepository: true)
+        router.compose(in: folder)
+        XCTAssertTrue(router.composing)
+        XCTAssertEqual(router.composingIn, folder)
+        router.composing = false
+        router.composing = true
+        XCTAssertNil(router.composingIn)
     }
 
     /// A notification that can't say who it is about opens the fleet.

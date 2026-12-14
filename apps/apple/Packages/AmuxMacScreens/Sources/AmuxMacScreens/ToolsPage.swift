@@ -8,8 +8,9 @@ import SwiftUI
 /// can't be opened stays listed and says why. Terminal starts a new one, and
 /// holds a row for each of the workspace's terminals no tab shows.
 public struct ToolsPage: View {
-    /// Whether the agent has a folder of its own to review.
-    let reviews: Bool
+    /// Whether the agent has a folder of its own, to review and to look
+    /// through.
+    let folder: Bool
     /// The workspace's terminals; nil until its device has said whether it
     /// offers them.
     let terminals: TerminalListView?
@@ -19,20 +20,23 @@ public struct ToolsPage: View {
     /// The device pages open on; nil when the agent cannot be previewed.
     let device: String?
     let openReview: @MainActor () -> Void
+    let openFiles: @MainActor () -> Void
     /// Opens one of those, or with none named a new terminal.
     let openTerminal: @MainActor (String?) -> Void
     let openBrowser: @MainActor () -> Void
 
     public init(
-        reviews: Bool, terminals: TerminalListView?, untabbed: [TerminalItem] = [], device: String?,
-        openReview: @escaping @MainActor () -> Void, openTerminal: @escaping @MainActor (String?) -> Void,
+        folder: Bool, terminals: TerminalListView?, untabbed: [TerminalItem] = [], device: String?,
+        openReview: @escaping @MainActor () -> Void, openFiles: @escaping @MainActor () -> Void,
+        openTerminal: @escaping @MainActor (String?) -> Void,
         openBrowser: @escaping @MainActor () -> Void
     ) {
-        self.reviews = reviews
+        self.folder = folder
         self.terminals = terminals
         self.untabbed = untabbed
         self.device = device
         self.openReview = openReview
+        self.openFiles = openFiles
         self.openTerminal = openTerminal
         self.openBrowser = openBrowser
     }
@@ -51,8 +55,9 @@ public struct ToolsPage: View {
 
     private var tools: some View {
         VStack(spacing: 8) {
-            if reviews {
+            if folder {
                 ToolRow(symbol: .review, title: "Review", detail: "The agent’s changes", open: openReview)
+                ToolRow(symbol: .folder, title: FilesWords.files, detail: "The agent’s folder", open: openFiles)
             }
             ToolRow(
                 symbol: .terminal, title: "Terminal",

@@ -177,9 +177,9 @@ thread. A chat is a `ChatModel` over an open `Chat`:
 - A file the agent named is a link inside the app only: the run carries a
   private `amux-open-file` address that `NativeText` writes and
   `OpenableLink` refuses, so an agent cannot write one itself. A tap pushes
-  `Route.file` over the chat, or over a file that links to it, and the page
-  reads the file through the chat when it opens and when asked; nothing is
-  kept. Ask cards link no files, since a tap there picks an answer.
+  `Route.file` over the chat, or over a file that links to it
+  ([Files](#files)). Ask cards link no files, since a tap there picks an
+  answer.
 - An attachment is checked against the stated limit, 64 MB of content
   (`wire::ATTACHMENT_SIZE_LIMIT`, which the phone asks the library for),
   before anything is read or uploaded, and one over it is refused in words
@@ -432,9 +432,11 @@ opens each one.
 New Agent lists the host's repositories (the folders its person pinned)
 first, then the folders its agents worked in lately that are not among them,
 then where Claude Code and Codex ran there, all read from the host's entry in
-the inventory, and prefills where an agent worked last. Typing searches them
-all. A pin beside each folder keeps it among the host's repositories or lets it
-go; the host's entry then says so.
+the inventory, and prefills where an agent worked last. The folder is chosen on
+its own page with one field, which searches them all, completes a path as it is
+typed, or starts from the host's folders from home (`FolderPicker`). A folder's
+menu keeps it among the host's repositories or lets it go; the host's entry
+then says so.
 
 The agents offered are the ones the host's entry lists (`HostView.providers`):
 Claude and Codex, each built-in agent that speaks ACP whose program the host
@@ -490,6 +492,27 @@ are the shell's. Dragging the space bar moves the shell's cursor, with the
 arrow keys that takes. VoiceOver reads the screen's text as the grid's value,
 and has an action for each command on it, to copy its output or send it to
 the chat.
+
+## Files
+
+The folders, the search and the file pages of one agent, or of one device,
+draw one look through its files ([FILES.md](FILES.md)), which `FilesModel`
+turns into state. `Route.folder` and `Route.file` are pushed over what opened
+them: the chat card, a device's page, the review, or another file. A folder's
+page (`FolderScreen`) pushes the folders in it, its trail goes to the ones
+above, and the search at its foot covers the page while it is in use.
+
+A file's page (`FileScreen`) reads when it opens and when the person asks, and
+keeps showing the page read before meanwhile. Its code is one text view
+(`FileTextView`), so its words can be selected and searched across lines, and
+it lays out and colours only what is about to show. Only the numbers pick
+lines. Both it and the review measure and wrap code with `CodeMetrics` and
+`CodeWrap` (`AmuxReview`), as the Mac does.
+
+**One size for code.** `CodeSize` is the size code is drawn at in files,
+reviews and terminals. Until a person pinches it follows the phone's text
+size, up to 20 points, past which a line holds too few columns to read; a
+pinch over any code (`CodePinch`) sets it for all three.
 
 ## Foreground, background and pushes
 
@@ -1002,6 +1025,8 @@ leaf. Every name is a leaf.
 | `menuButton` | Leaf, `Leaves/MenuButton.swift` | SwiftUI's `Menu` does not pass its name or identifier to the button VoiceOver reaches |
 | `workingMotion` | Leaf, `Leaves/WorkingMotion.swift` | The activity line's rule and the working marks, animated by SwiftUI, kept a phone's main thread about 16% busy with nothing arriving and froze while it was busy |
 | `fileLines` | Leaf, `Leaves/FileLines.swift` | A file of megabytes opens at a line far down it, with words selected and searched across lines. SwiftUI selects only within one `Text`, and a lazy stack guesses the height of every wrapped line above. Argued, not measured |
+| `codeStrips` | Leaf, `Leaves/CodeStrips.swift` | The review's code is drawn in strips that stay where they are in the page, so a scroll moves what is drawn and draws only what comes on screen. `ReviewPerfTests` measures it |
+| `codeType` | Leaf, `Leaves/CodeType.swift` | A pinch over code sets its size as the fingers move, and must not take the scroll's touches; it is UIKit's recognizer on the UIKit views that draw code. Argued, not measured |
 | `terminalGridView` | Leaf, `Leaves/TerminalGridView.swift` | A terminal takes every key as it is typed, tells a tap from a hold, a scroll and a pinch on one grid of cells, and draws a screen that changes many times a second. SwiftUI has no text input without a text field. Argued, not measured |
 | `attachmentPreview` | Leaf, `Leaves/AttachmentPreview.swift` | An opened attachment covers the screen and is pulled down to go. The system's preview draws the file in another process that keeps every drag from the app, and its own swipe down never fires for a picture; on a sheet, its pan took the sheet's swipe. So a picture is drawn by the app, zoomable, and other files keep the system's preview under a bar that takes the pull. Argued, not measured |
 
@@ -1163,25 +1188,14 @@ list under it, faster the deeper in, stretching the selection as lines come
 under it. A tap selects one line and a tap on another line of the file
 stretches it; VoiceOver selects with an action on a line.
 
-The hit test is SwiftUI's. Each line reports its frame in the list's named
-coordinate space through a preference key as it lays out, into a dictionary
-keyed by row that the page holds without observing; the finger's place is
-looked up there. Because the stack is lazy, that is the screenful plus
-whatever the reader has scrolled past, not the whole change. The edge run moves the
-list through `ScrollPosition`, whose `scrollTo(y:)` measures from the top of
-what the list shows under the bar rather than from its content offset.
-
-The gesture is UIKit's. SwiftUI's `LongPressGesture` sequenced before a
-zero-distance `DragGesture` selected, but driven in the simulator it kept a
-swipe that began on a line from scrolling the page at all, whether attached
-as the content's gesture or as a simultaneous one, and it reports no place
-until the finger moves, so a still hold selected nothing. A
-`UILongPressGestureRecognizer` brought in through
-`UIGestureRecognizerRepresentable` fails as soon as the finger moves before
-the hold is up, which leaves the touch to the scroll view, and once held it
-reports where the finger is until it lifts. It recognizes alongside every
-recognizer but the scroll view's pan, so holding a file's head still opens
-its menu.
+The page is a scroll view that draws its own rows (`ReviewFeedView`), so it
+knows which line is under a finger from the rows' places, however far the
+reader has scrolled. A `UILongPressGestureRecognizer` fails as soon as the
+finger moves before the hold is up, which leaves the touch to the scroll
+view, and once held it reports where the finger is until it lifts. SwiftUI's
+`LongPressGesture` sequenced before a zero-distance `DragGesture` kept a
+swipe that began on a line from scrolling the page at all, and reported no
+place until the finger moved, so a still hold selected nothing.
 
 What would reopen it: SwiftUI's sequenced gesture leaving a scroll view's
 pan alone, which a swipe from a line on the review page shows at once.

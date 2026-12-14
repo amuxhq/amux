@@ -1,88 +1,57 @@
+import AmuxReview
 import AmuxValues
 import AmuxWords
 import SwiftUI
 
 /// The tool window's Review tab over the agent's review, read and written
-/// at the agent's host, drawn as the runtime composed it: the view shown
-/// and the switch to the other in the bar, what the page says above the
-/// files, then each file under a sticky head with its hunks, the lines
-/// between them that more context loads, and the comments where they sit.
+/// at the agent's host, drawn as the runtime composed it: what it compares
+/// and how much is read in the bar, then each file under a head that stays,
+/// with its changes, the lines left out between them, and the comments
+/// where they sit. A list of the files and the definitions touched stands
+/// beside it where there is room, and floats over it where there is not.
 ///
 /// A click on a line picks it and opens a comment on it; dragging across
-/// lines, or their numbers, picks them all, within the file it began in,
-/// with the list running under a pointer held at its top or bottom edge;
-/// Shift-click takes in more. From the keyboard, the arrow keys move a line at a time and
-/// Shift with them takes in more, Return opens a comment on what is
-/// picked, and Escape steps back out. Every draft written here rides on
-/// the chat's next message under the composer's chip.
+/// lines picks them all, within the file it began in, with the page running
+/// under a pointer held at its top or bottom edge; Shift-click takes in
+/// more. From the keyboard, the arrow keys move a line at a time and Shift
+/// with them takes in more, Return opens a comment on what is picked, and
+/// Escape steps back out. Every draft written here rides on the chat's next
+/// message under the composer's chip.
 struct ReviewPagePane: View {
     let review: any ReviewPageSurface
+    /// The chat is out of sight, so its composer is asked for from here.
+    var writeMessage: (@MainActor () -> Void)?
     @State private var discarding = false
     @State private var startingOver = false
-    /// The list of files has a column of its own wherever there is room for
-    /// one: the person's choice, the same in every review.
+    /// The list has a column of its own wherever there is room for one: the
+    /// person's choice, the same in every review.
     @AppStorage("reviewFileColumn") private var column = true
-    /// Whether the pane has room for that column.
     @State private var roomy = false
-    /// The list floats over the code, in a pane without the room: for the
-    /// moment only, so it says nothing about the column.
-    @State private var floating = false
 
-    private var following: FollowedFile { review.reading.following }
+    /// The narrowest pane that has room for the list beside the code.
+    private static let room: CGFloat = 800
+
+    private var reading: ReviewReading { review.reading }
 
     var body: some View {
         let header = review.page.header
         let banners = review.page.banners
-        let opening = review.page.opening
-        let empty = review.page.empty
-        let sections = review.sections
-        let files = ReviewFiles(sections)
-        pane(
-            header: header,
-            banners: banners,
-            opening: opening,
-            empty: empty,
-            hasRows: !sections.isEmpty,
-            files: files.count > 1 ? files : nil
-        ) { go(to: $0) }
-        .onGeometryChange(for: Bool.self) { $0.size.width >= ReviewFiles.room } action: { roomy in
-            self.roomy = roomy
-            if roomy { floating = false }
-        }
-    }
-
-    private func pane(
-        header: ReviewHeader?,
-        banners: [ReviewBanner],
-        opening: Bool,
-        empty: ReviewEmpty?,
-        hasRows: Bool,
-        files: ReviewFiles?,
-        open: @escaping @MainActor (ReviewFiles.File) -> Void
-    ) -> some View {
+        let lists = header != nil && !review.page.rows.isEmpty
         VStack(spacing: 0) {
-            WindowBar(leading: 8) { bar(header: header, banners: banners, opening: opening, lists: files != nil) }
+            WindowBar(leading: 8) { bar(header, banners: banners, lists: lists) }
             if header != nil {
                 ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
                     BannerRow(banner: banner, act: { review.refresh() })
                 }
             }
             HStack(spacing: 0) {
-                content(header: header, banners: banners, opening: opening, empty: empty, hasRows: hasRows)
+                content(header, banners: banners)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .topTrailing) {
-                        if floating, !roomy, let files {
-                            floatingList(files) { file in
-                                floating = false
-                                open(file)
-                            }
-                        }
-                    }
-                if column, roomy, let files {
+                    .overlay(alignment: .topTrailing) { if reading.floating, !roomy, lists { floatingMap } }
+                    .overlay(alignment: .bottom) { waiting(header) }
+                if column, roomy, lists {
                     Rectangle().fill(Palette.line).frame(width: 1)
-                    ReviewFileList(files: files, following: following, open: open)
-                        .frame(width: ReviewFiles.column - 1)
-                        .frame(maxHeight: .infinity)
+                    ReviewMapPane(review: review).frame(width: ReviewMapPane.column - 1)
                 }
             }
             if let notice = review.notice {
@@ -95,90 +64,81 @@ struct ReviewPagePane: View {
                     .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
             }
         }
-        .confirmationDialog(
-            ChatWords.discardDrafts(header?.drafts ?? 0), isPresented: $discarding
-        ) {
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.room } action: { now in
+            roomy = now
+            if now { reading.floating = false }
+        }
+        .onChange(of: reading.finds) { if roomy { column = true } else { reading.floating = true } }
+        .focusedSceneValue(\.findInTool, lists ? finds : nil)
+        .focusedSceneValue(\.reviewMoves, lists ? moves : nil)
+        .confirmationDialog(ChatWords.discardDrafts(header?.drafts ?? 0), isPresented: $discarding) {
             Button("Discard Drafts", role: .destructive) { review.discardDrafts() }
         } message: {
             Text(ChatWords.discardDraftsDetail)
         }
         .confirmationDialog(ChatWords.startOverQuestion, isPresented: $startingOver) {
-            Button("Start Over", role: .destructive) {
-                review.startOver()
-            }
+            Button("Start Over", role: .destructive) { review.startOver() }
         } message: {
             Text(ChatWords.startOverDetail)
         }
     }
 
-    // MARK: - The files
+    private var finds: @MainActor () -> Void { { reading.find() } }
 
-    /// Brings a file's head to the top, its changes showing.
-    private func go(to file: ReviewFiles.File) {
-        following.hold(file.key)
-        following.unfolding = file.head.folded
-        if file.head.folded {
-            review.toggleFile(file.head.path)
-        }
-        review.reading.feed.scrollToFile(key: file.key)
+    private var moves: ReviewMoves {
+        ReviewMoves(change: { reading.feed.step(change: $0) }, file: { reading.feed.step(file: $0) })
     }
 
+    // MARK: - The list
+
     /// The list over the code, gone with a click anywhere else.
-    private func floatingList(
-        _ files: ReviewFiles, open: @escaping @MainActor (ReviewFiles.File) -> Void
-    ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-        return ZStack(alignment: .topTrailing) {
-            Color.clear.contentShape(Rectangle()).onTapGesture { floating = false }
-            ReviewFileList(files: files, following: following, onCard: true, open: open)
-                .frame(width: ReviewFiles.floating, height: min(files.contentHeight, 480))
-                .background(shape.fill(Palette.card))
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(Palette.line))
-                .elevation(.floating)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .padding(8)
-            Button("Close") { floating = false }
-                .keyboardShortcut(.cancelAction)
-                .hidden()
-        }
+    private var floatingMap: some View {
+        let map = ReviewMapPane(review: review, ground: Palette.nsCard, went: { reading.floating = false })
+        return FloatingList(height: max(map.height, 220), close: { reading.floating = false }) { map }
     }
 
     // MARK: - The bar
 
-    @ViewBuilder private func bar(
-        header: ReviewHeader?, banners: [ReviewBanner], opening: Bool, lists: Bool
-    ) -> some View {
+    @ViewBuilder private func bar(_ header: ReviewHeader?, banners: [ReviewBanner], lists: Bool) -> some View {
         if let header {
             ViewSwitch(header: header, show: { review.show($0) })
+            Counts(changed: LinesChanged(added: header.added, removed: header.removed))
+                .help(ChatWords.reviewCounts(header))
             Spacer(minLength: 6)
             if review.waiting > 0 { ProgressView().controlSize(.mini) }
-            if header.files > 0 { counts(header, lists: lists) }
+            if header.files > 0 {
+                Text(ChatWords.reviewRead(header))
+                    .font(.ui(.meta).monospacedDigit())
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.trailing, 4)
+            }
+            BarButton(symbol: .refreshCw, help: FilesWords.refresh, size: 14) { review.refresh() }
+            if lists {
+                let shown = roomy ? column : reading.floating
+                BarButton(
+                    symbol: .list, help: shown ? "Hide the files" : "Show the files", active: shown, size: 15
+                ) { if roomy { column.toggle() } else { reading.floating.toggle() } }
+            }
             menu(header)
-        } else if opening {
-            // The tab above names the tool; nothing is open to say more.
-            Spacer()
-        } else {
+        } else if !review.page.opening {
             // Nothing could be opened: why, in a word, beside the way to
             // ask again. The note below says it in full.
             Text(Self.unopened(banners))
                 .font(.ui(.meta))
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
+                .padding(.leading, 6)
             Spacer(minLength: 6)
             if review.waiting > 0 { ProgressView().controlSize(.mini) }
-            Button("Try Again") { review.refresh() }
-                .buttonStyle(HoverButtonStyle())
-                .font(.ui(.meta))
-                .fixedSize()
-                .help("Open the review again")
+            BarButton(symbol: .refreshCw, help: FilesWords.refresh, size: 14) { review.refresh() }
         }
     }
 
     /// Why no review opened, as the bar says it.
     static func unopened(_ banners: [ReviewBanner]) -> String {
         switch banners.first {
-        case .notOffered?: "Reviews are off on this device"
         case .notARepository?: "Not a git repository"
         case .unreachable?: "The device can’t be reached"
         case .snapshotFailed?: "No snapshot of the changes"
@@ -186,44 +146,13 @@ struct ReviewPagePane: View {
         }
     }
 
-    /// What changed, then how many files it is in, which shows or hides the
-    /// list of them where the page has more than one.
-    private func counts(_ header: ReviewHeader, lists: Bool) -> some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 6) {
-                if header.added > 0 { Text("+\(header.added)").foregroundStyle(Palette.added) }
-                if header.removed > 0 { Text("−\(header.removed)").foregroundStyle(Palette.removed) }
-            }
-            .help(ChatWords.reviewCounts(header))
-            if lists {
-                let shown = roomy ? column : floating
-                Button {
-                    if roomy { column.toggle() } else { floating.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Icon(.list, size: 14, optical: false)
-                        Text(ChatWords.files(Int(header.files)))
-                    }
-                    .foregroundStyle(shown ? Palette.text : Palette.textSecondary)
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle(active: shown))
-                .help(shown ? "Hide the files" : "Show the files")
-            } else {
-                Text(ChatWords.files(Int(header.files))).foregroundStyle(Palette.textSecondary)
-            }
-        }
-        .font(.ui(.meta))
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-    }
-
     private func menu(_ header: ReviewHeader) -> some View {
         Menu {
-            Button("Refresh") { review.refresh() }
+            // Their keys are the menu bar's, whose commands these are.
+            Button("Next Change") { reading.feed.step(change: true) }
+            Button("Previous Change") { reading.feed.step(change: false) }
+            Button("Next File") { reading.feed.step(file: true) }
+            Button("Previous File") { reading.feed.step(file: false) }
             Divider()
             Button("Discard Drafts…") { discarding = true }.disabled(!header.discardDrafts)
             Button("Start Over…") { startingOver = true }.disabled(!header.startOver)
@@ -240,13 +169,22 @@ struct ReviewPagePane: View {
         .help("More")
     }
 
+    /// The comments waiting, and the way to the message that carries them,
+    /// while the chat is hidden behind the review.
+    @ViewBuilder private func waiting(_ header: ReviewHeader?) -> some View {
+        if let writeMessage, let drafts = header?.drafts, drafts > 0, !review.writing {
+            BottomBar(words: ChatWords.reviewWaiting(drafts: drafts)) {
+                Button(ChatWords.reviewWriteMessage, action: writeMessage)
+                    .buttonStyle(PillButtonStyle(prominent: true, small: true))
+            }
+        }
+    }
+
     // MARK: - The page
 
-    @ViewBuilder private func content(
-        header: ReviewHeader?, banners: [ReviewBanner], opening: Bool, empty: ReviewEmpty?, hasRows: Bool
-    ) -> some View {
+    @ViewBuilder private func content(_ header: ReviewHeader?, banners: [ReviewBanner]) -> some View {
         if header == nil {
-            if opening {
+            if review.page.opening {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text(ChatWords.reviewOpening).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
@@ -262,7 +200,7 @@ struct ReviewPagePane: View {
                 }
                 .padding(24)
             }
-        } else if !hasRows, let empty {
+        } else if review.page.rows.isEmpty, let empty = review.page.empty {
             CentreNote(
                 symbol: empty == .nothing ? .circleCheck : .diff, text: ChatWords.reviewEmpty(empty),
                 action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil, act: { review.show(.all) })
@@ -274,112 +212,71 @@ struct ReviewPagePane: View {
     }
 }
 
-/// The page's rows a file at a time: its head, which stays at the top while
-/// its rows scroll under it, then its rows.
-struct FileSection: Identifiable {
-    struct Item: Identifiable {
-        let index: Int
-        let id: String
-    }
+/// The lines a change added and took away.
+struct Counts: View {
+    let changed: LinesChanged
 
-    let id: String
-    /// The head's index; none for rows before the first file.
-    let head: Int?
-    var rows: [Item]
-
-    /// The rows of the file a row is in: from its head to the next.
-    static func range(of row: Int, in rows: [ReviewRow]) -> Range<Int> {
-        let isHead = { (at: Int) -> Bool in
-            if case .file = rows[at].of { return true }
-            return false
+    var body: some View {
+        HStack(spacing: 5) {
+            if changed.added > 0 { Text("+\(changed.added)").foregroundStyle(Palette.added) }
+            if changed.removed > 0 { Text("−\(changed.removed)").foregroundStyle(Palette.removed) }
         }
-        var start = row
-        while start > 0, !isHead(start) { start -= 1 }
-        var end = row + 1
-        while end < rows.count, !isHead(end) { end += 1 }
-        return start..<end
-    }
-
-    static func of(_ rows: [ReviewRow]) -> [FileSection] {
-        var sections: [FileSection] = []
-        for (index, row) in rows.enumerated() {
-            if case .file = row.of {
-                sections.append(FileSection(id: row.key, head: index, rows: []))
-            } else {
-                if sections.isEmpty { sections.append(FileSection(id: "", head: nil, rows: [])) }
-                sections[sections.count - 1].rows.append(Item(index: index, id: row.key))
-            }
-        }
-        return sections
+        .font(.ui(.meta).monospacedDigit())
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 
-/// What a drag picking lines needs on every movement and every scrolled
-/// frame. Held by reference and not observed, so neither redraws the page.
-@MainActor
-final class Drawing {
-    /// Each drawn line's frame in the list, by its row's key.
-    var frames: [String: CGRect] = [:]
-    /// Each row's index in the page, by key, as the drag began.
-    var places: [String: Int] = [:]
-    var scroll: ScrollGeometry?
-    /// The pointer's height in the list's visible frame, while it drags.
-    var pointer: CGFloat?
-    /// The rows of the file the pick began in.
-    var file: Range<Int>?
-    /// The line the pick reaches now.
-    var reached: Int?
-    /// The press was not on a line, so this drag picks nothing.
-    var missed = false
-    /// The list running under a pointer held at an edge.
-    var running: Task<Void, Never>?
+/// A list over the pane it is of, where there is no room for it beside:
+/// gone with a click anywhere else, or Escape.
+struct FloatingList<Content: View>: View {
+    /// How tall it would be with nothing in the way.
+    let height: CGFloat
+    let close: @MainActor () -> Void
+    @ViewBuilder let content: Content
 
-    /// How deep the band at each edge is where the list runs.
-    static let edge: CGFloat = 36
-    /// How fast it runs with the pointer at or past the edge, in points a
-    /// second, and as the pointer enters the band.
-    static let fastest: CGFloat = 1200
-    static let slowest: CGFloat = 120
-
-    func end() {
-        running?.cancel()
-        running = nil
-        pointer = nil
-        file = nil
-        reached = nil
-        missed = false
-    }
-
-    /// The line under a height in the list. Within a file, a pointer past
-    /// the file's first or last drawn line holds at it, and one over a
-    /// comment or a hunk's band holds where it was.
-    func line(at y: CGFloat, within file: Range<Int>?) -> Int? {
-        let lines = frames.compactMap { key, frame in places[key].map { ($0, frame) } }
-            .filter { file?.contains($0.0) ?? true }
-        if let under = lines.first(where: { $0.1.minY <= y && y < $0.1.maxY }) { return under.0 }
-        guard file != nil else { return nil }
-        if let first = lines.min(by: { $0.0 < $1.0 }), y < first.1.minY { return first.0 }
-        if let last = lines.max(by: { $0.0 < $1.0 }), y >= last.1.maxY { return last.0 }
-        return nil
-    }
-
-    /// How fast the list runs under the pointer, from how far into an edge
-    /// band it is: up at the top, down at the bottom, none between.
-    func edgeSpeed() -> CGFloat {
-        guard let pointer, let scroll, file != nil else { return 0 }
-        let top = scroll.contentInsets.top
-        let bottom = scroll.containerSize.height - scroll.contentInsets.bottom
-        let into: CGFloat
-        if pointer < top + Self.edge {
-            into = -(top + Self.edge - pointer)
-        } else if pointer > bottom - Self.edge {
-            into = pointer - (bottom - Self.edge)
-        } else {
-            return 0
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        ZStack(alignment: .topTrailing) {
+            Color.clear.contentShape(Rectangle()).onTapGesture(perform: close)
+            content
+                .frame(width: 284)
+                .frame(maxHeight: height)
+                .background(shape.fill(Palette.card))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Palette.line))
+                .elevation(.floating)
+                .padding(.top, 8)
+                .padding(.trailing, 10)
+                .padding(.bottom, 12)
+            Button("Close", action: close)
+                .keyboardShortcut(.cancelAction)
+                .hidden()
         }
-        let depth = min(1, abs(into) / Self.edge)
-        let speed = Self.slowest + (Self.fastest - Self.slowest) * depth
-        return into < 0 ? -speed : speed
+    }
+}
+
+/// What can be done with what is picked or waiting, over the foot of a
+/// page of code.
+struct BottomBar<Buttons: View>: View {
+    let words: String
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        HStack(spacing: 6) {
+            Text(words)
+                .font(.ui(.body).monospacedDigit())
+                .foregroundStyle(Palette.textSecondary)
+                .padding(.horizontal, 8)
+            buttons
+        }
+        .padding(6)
+        .background(shape.fill(Palette.card))
+        .overlay(shape.strokeBorder(Palette.line))
+        .elevation(.floating)
+        .fixedSize()
+        .padding(.bottom, 16)
     }
 }
 
@@ -461,7 +358,6 @@ private struct BannerRow: View {
         case .roundGone: .triangleAlert
         case .snapshotFailed: .circleAlert
         case .unreachable: .offline
-        case .notOffered: .ban
         case .notARepository: .folder
         }
     }
@@ -506,183 +402,104 @@ struct NothingSince: View {
     }
 }
 
-/// Where a hunk sits in the code: `impl Store › fn open`.
-private struct HunkHeadRow: View {
-    let hunk: ReviewHunkHead
+/// Rows of a change drawn as the page draws them, to read only: the code a
+/// comment was written on, and the changes a round sent.
+struct PaintedRows: NSViewRepresentable {
+    let rows: [ReviewRow]
+    /// Stands on a card, whose ground shows between the lines.
+    var ground = Palette.nsContent
+    @AppStorage(CodeSize.key) private var size = CodeSize.usual
 
-    var body: some View {
-        Text(hunk.scope.isEmpty ? "⋯" : hunk.scope.joined(separator: " › "))
-            .font(.mono(.small))
-            .foregroundStyle(Palette.textTertiary)
-            .lineLimit(1)
-            .truncationMode(.head)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.hover)
+    init(_ rows: [ReviewRow]) { self.rows = rows }
+
+    init(code: [ReviewCodeLine], ground: NSColor) {
+        rows = code.enumerated().map { ReviewRow(key: "\($0)", of: .line($1)) }
+        self.ground = ground
+    }
+
+    func makeNSView(context: Context) -> PaintedRowsView { PaintedRowsView() }
+
+    func updateNSView(_ view: PaintedRowsView, context: Context) {
+        view.show(rows, size: CGFloat(CodeSize.clamped(size)), ground: ground)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PaintedRowsView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0, width.isFinite else { return nil }
+        return CGSize(width: width, height: nsView.height(width: width))
     }
 }
 
-/// Lines between what is shown: how many, and the asks that load more of
-/// them, up from the code below or down from the code above.
-struct GapRow: View {
-    let gap: ReviewGap
-    let more: (ReviewContextAsk) -> Void
+final class PaintedRowsView: NSView {
+    private var rows: [ReviewRow] = []
+    private var size: CGFloat = 0
+    private var ground = Palette.nsContent
+    private let lines = ReviewLineCache()
+    private var index = ReviewSectionIndex(bottomPadding: 0)
+    private var painter: ReviewPainter?
+    private var painted: CGFloat = 0
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(ChatWords.reviewGap(gap))
-                .foregroundStyle(Palette.textTertiary)
-                .lineLimit(1)
-                .padding(.leading, 12)
-            Spacer(minLength: 6)
-            if gap.loading {
-                ProgressView().controlSize(.mini).padding(.trailing, 6)
-            } else {
-                if let down = gap.down { ask(down, up: false) }
-                if let up = gap.up { ask(up, up: true) }
+    override var isFlipped: Bool { true }
+
+    func show(_ rows: [ReviewRow], size: CGFloat, ground: NSColor) {
+        guard self.rows != rows || self.size != size else { return }
+        self.rows = rows
+        self.size = size
+        self.ground = ground
+        painter = nil
+        lines.clear()
+        invalidateIntrinsicContentSize()
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        painter = nil
+        needsDisplay = true
+    }
+
+    func height(width: CGFloat) -> CGFloat {
+        lay(width)
+        return index.totalHeight
+    }
+
+    private func lay(_ width: CGFloat) {
+        guard painter == nil || painted != width else { return }
+        painted = width
+        let digits = rows.reduce(0) { most, row in
+            if case .line(let line) = row.of { max(most, String(line.newLine ?? line.oldLine ?? 0).count) } else { most }
+        }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            painter = .mac(
+                width: width, size: size, digits: digits,
+                dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua, lines: lines)
+        }
+        index.sync(
+            sections: [ReviewSectionInput(path: "", revision: 0, rowOffset: 0, rows: rows)], forceRebuildAll: true
+        ) { [painter] row, measured, dropping in
+            painter?.height(of: row, measured: measured, dropping: dropping, unmeasured: 0) ?? 0
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(
+            rows.compactMap { if case .line(let line) = $0.of { line.text } else { nil } }.joined(separator: "\n"))
+    }
+
+    override func draw(_ dirty: NSRect) {
+        lay(bounds.width)
+        guard let painter, let context = NSGraphicsContext.current?.cgContext else { return }
+        index.forEachVisibleItem(in: dirty.minY, maxY: dirty.maxY, width: bounds.width) { item, frame in
+            guard case .row(_, _, _, let row) = item else { return }
+            switch row.of {
+            case .line(let line):
+                painter.draw(line, key: row.key, revision: 0, dropping: 0, in: frame, picked: false, context)
+            case .break(let gap):
+                let face = ReviewBreakFace(
+                    gap, width: frame.width, height: frame.height, faces: painter.faces, metrics: painter.metrics,
+                    compact: false)
+                painter.draw(gap, face: face, in: frame, hovered: nil, context)
+            case .noLines(_, let why): painter.note(ChatWords.reviewNoLines(why), in: frame, inset: 14, context)
+            case .file, .loading, .comment: break
             }
-        }
-        .font(.ui(.meta))
-        .padding(.trailing, 6)
-        .frame(height: 28)
-        .background(Palette.inset)
-    }
-
-    private func ask(_ ask: ReviewContextAsk, up: Bool) -> some View {
-        Button {
-            more(ask)
-        } label: {
-            HStack(spacing: 4) {
-                Icon(up ? .arrowUp : .arrowDown, size: 11)
-                Text(ChatWords.reviewMore(ask, up: up)).lineLimit(1)
-            }
-            .foregroundStyle(Palette.textSecondary)
-            .padding(.horizontal, 6)
-            .frame(height: 22)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoverButtonStyle())
-    }
-}
-
-/// One line of code, with its numbers: the compared commit's and the
-/// snapshot's. A changed line takes its tint across the numbers, with a
-/// bar of its colour down the edge, and the words that differ from its
-/// partner on the other side are marked more strongly. A line a comment
-/// covers has its numbers in the accent.
-private struct CodeLineRow: View {
-    let line: ReviewCodeLine
-    let selected: Bool
-    /// Lines can be picked here to comment on; a round only reads.
-    var picks = true
-    @State private var hovering = false
-
-    var body: some View {
-        // One line each, cut where the pane ends: wrapped code reads as
-        // new lines of the file.
-        let (indent, code) = PatchText.split(line.text)
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(line.oldLine.map(String.init) ?? "")
-                .frame(width: 32, alignment: .trailing)
-            Text(line.newLine.map(String.init) ?? "")
-                .frame(width: 32, alignment: .trailing)
-                .padding(.trailing, 6)
-            Text(sign).frame(width: 16).foregroundStyle(signTint)
-            if !indent.isEmpty { Text(indent).fixedSize() }
-            Text(Self.code(line, dropping: line.text.count - code.count))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(line.commented ? Palette.accent : Palette.textTertiary)
-        .font(.mono(.small))
-        .padding(.vertical, 1)
-        .background(tint)
-        .overlay(alignment: .leading) {
-            switch line.kind {
-            case .added: Rectangle().fill(Palette.added).frame(width: 2)
-            case .removed: Rectangle().fill(Palette.removed).frame(width: 2)
-            case .context: EmptyView()
-            }
-        }
-        .overlay(selected ? Palette.accent.opacity(0.14) : (hovering ? Palette.hover : .clear))
-        .contentShape(Rectangle())
-        .onHover { if picks { hovering = $0 } }
-        .help(picks ? "Click or drag to comment. Shift-click to take in more lines." : "")
-    }
-
-    /// The code after its indent: each run in its token's colour, and the
-    /// changed words on the line's green or red. A line too long for the
-    /// pane wraps between tokens: text breaks only at spaces, and code like
-    /// `self.hello.wait().await` has none, so without a break offered at
-    /// each token's edge such a line would be cut mid-word wherever the
-    /// width ran out.
-    static func code(_ line: ReviewCodeLine, dropping count: Int) -> AttributedString {
-        guard !line.runs.isEmpty else {
-            var plain = AttributedString(breakable(String(line.text.dropFirst(count))))
-            plain.foregroundColor = Palette.text
-            return plain
-        }
-        var left = count
-        var text = AttributedString()
-        let utf8 = line.text.utf8
-        var cursor = utf8.startIndex
-        for run in line.runs {
-            let end = utf8.index(cursor, offsetBy: Int(run.len), limitedBy: utf8.endIndex) ?? utf8.endIndex
-            guard end > cursor else { continue }
-            let slice = line.text[cursor..<end]
-            cursor = end
-            let cut = min(left, slice.count)
-            left -= cut
-            let rest = String(slice.dropFirst(cut))
-            guard !rest.isEmpty else { continue }
-            var piece = AttributedString(breakable(rest) + Self.mayBreak)
-            piece.foregroundColor = Palette.syntax(run.kind) ?? Palette.text
-            if run.changed {
-                piece.backgroundColor = (line.kind == .removed ? Palette.removed : Palette.added).opacity(0.26)
-            }
-            text += piece
-        }
-        return text
-    }
-
-    /// Where a line may wrap, drawn as nothing.
-    static let mayBreak = "\u{200B}"
-
-    /// `code` with a place to wrap after each punctuation mark that ends a
-    /// token: a path's dots and colons, a call's brackets, a list's commas.
-    static func breakable(_ code: String) -> String {
-        var out = ""
-        out.reserveCapacity(code.count)
-        for char in code {
-            out.append(char)
-            if ".,:;([{)]}/".contains(char) { out += mayBreak }
-        }
-        return out
-    }
-
-    private var sign: String {
-        switch line.kind {
-        case .added: "+"
-        case .removed: "−"
-        case .context: " "
-        }
-    }
-
-    private var signTint: Color {
-        switch line.kind {
-        case .added: Palette.added
-        case .removed: Palette.removed
-        case .context: Palette.textSecondary
-        }
-    }
-
-    private var tint: Color {
-        switch line.kind {
-        case .added: Palette.added.opacity(PatchText.wash)
-        case .removed: Palette.removed.opacity(PatchText.wash)
-        case .context: .clear
         }
     }
 }
@@ -816,27 +633,10 @@ struct CommentCard: View {
     }
 
     private var snippet: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(comment.snippet.enumerated()), id: \.offset) { _, line in
-                let (indent, code) = PatchText.split(line.text)
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(line.kind == .added ? "+" : (line.kind == .removed ? "−" : " "))
-                        .frame(width: 14)
-                        .foregroundStyle(
-                            line.kind == .added
-                                ? Palette.added : (line.kind == .removed ? Palette.removed : Palette.textTertiary))
-                    if !indent.isEmpty { Text(indent).fixedSize() }
-                    Text(CodeLineRow.code(line, dropping: line.text.count - code.count))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .font(.mono(.small))
-                .padding(.vertical, 1)
-            }
-        }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 4)
-        .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.inset))
+        PaintedRows(code: comment.snippet, ground: Palette.nsInset)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.inset))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.well, style: .continuous))
     }
 }
 
@@ -844,7 +644,7 @@ struct CommentCard: View {
 /// (Return saves, Shift-Return starts a line, Escape steps back), and
 /// Cancel and Comment.
 struct CommentWriter: View {
-    /// "Lines 41–42", "On the file"; nil when editing a comment in place.
+    /// "Comment on 2 lines"; nil when editing a comment in place.
     let on: String?
     @Binding var words: String
     let save: () -> Void
@@ -856,10 +656,7 @@ struct CommentWriter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let on {
-                Text(on).font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
-            }
-            TextField("Add a comment", text: $words, selection: $selection, axis: .vertical)
+            TextField(on ?? "Add a comment", text: $words, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...8)
                 .focused($focused)
@@ -892,8 +689,7 @@ struct CommentWriter: View {
         }
         .overlay {
             if framed {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.16))
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.accent)
             }
         }
         .padding(.horizontal, framed ? 10 : 0)
@@ -1006,14 +802,19 @@ public struct ReviewRoundSheet: View {
                     ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
                         BannerRow(banner: banner, act: {})
                     }
-                    ForEach(FileSection.of(page.rows)) { section in
+                    ForEach(RoundFile.of(page.rows)) { file in
                         Section {
-                            ForEach(section.rows) { item in row(page.rows[item.index]) }
+                            ForEach(Array(file.parts.enumerated()), id: \.offset) { _, part in
+                                switch part {
+                                case .comment(let comment): CommentCard(comment: comment)
+                                case .code(let rows): PaintedRows(rows)
+                                }
+                            }
                         } header: {
-                            if let at = section.head, case .file(let file) = page.rows[at].of {
+                            if let head = file.head {
                                 HStack(spacing: 6) {
-                                    FileName(path: file.path, from: file.oldPath).layoutPriority(1)
-                                    if !file.inChange {
+                                    FileName(path: head.path, from: head.oldPath).layoutPriority(1)
+                                    if !head.inChange {
                                         Text(ChatWords.reviewOutsideChange)
                                             .foregroundStyle(Palette.textTertiary)
                                             .lineLimit(1)
@@ -1048,21 +849,41 @@ public struct ReviewRoundSheet: View {
             }
         }
     }
+}
 
-    /// A round's rows are its whole diff under its files' heads, with its
-    /// comments; drawn as the page draws them, to read only.
-    @ViewBuilder private func row(_ row: ReviewRow) -> some View {
-        switch row.of {
-        case .comment(let comment): CommentCard(comment: comment)
-        case .line(let line): CodeLineRow(line: line, selected: false, picks: false)
-        case .hunk(let hunk): HunkHeadRow(hunk: hunk)
-        case .noLines(_, let why):
-            Text(ChatWords.reviewNoLines(why))
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textTertiary)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-        case .file, .gap, .loading: EmptyView()
+/// A file of a round that was sent: its head, then its changes with the
+/// comments between them.
+struct RoundFile: Identifiable {
+    enum Part: Equatable {
+        case comment(ReviewCommentRow)
+        case code([ReviewRow])
+    }
+
+    let id: String
+    /// None for rows before the first file.
+    let head: ReviewFileHead?
+    private(set) var parts: [Part] = []
+
+    static func of(_ rows: [ReviewRow]) -> [RoundFile] {
+        var files: [RoundFile] = []
+        for row in rows {
+            if case .file(let head) = row.of {
+                files.append(RoundFile(id: row.key, head: head))
+                continue
+            }
+            if files.isEmpty { files.append(RoundFile(id: "", head: nil)) }
+            files[files.count - 1].add(row)
+        }
+        return files
+    }
+
+    private mutating func add(_ row: ReviewRow) {
+        if case .comment(let comment) = row.of {
+            parts.append(.comment(comment))
+        } else if case .code(let rows)? = parts.last {
+            parts[parts.count - 1] = .code(rows + [row])
+        } else {
+            parts.append(.code([row]))
         }
     }
 }

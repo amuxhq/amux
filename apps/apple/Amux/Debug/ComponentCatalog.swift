@@ -19,6 +19,7 @@ struct ComponentExample: Identifiable {
         case composer = "Composer"
         case chat = "Chat"
         case review = "Review"
+        case files = "Files"
         case fleet = "Fleet"
         case hosts = "Hosts"
         case usage = "Usage"
@@ -59,7 +60,7 @@ struct ComponentExample: Identifiable {
 /// row kind, every ask card, the composer's states and the chat's own.
 @MainActor
 enum ComponentCatalog {
-    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + file + newAgent + fleet + hosts + usage + pairing + settings + report + terminal
+    static let examples: [ComponentExample] = rows + asks + composer + chat + overview + review + files + newAgent + fleet + hosts + usage + pairing + settings + report + terminal
 
     static func example(id: String) -> ComponentExample? {
         examples.first { $0.id == id }
@@ -932,39 +933,111 @@ extension ComponentCatalog {
 }
 
 extension ComponentCatalog {
-    // MARK: - A file
+    // MARK: - Files
 
-    /// A file the agent named, pushed over its chat.
-    private static func file(_ id: String, _ link: FileLink, _ answer: OpenFile.Answer) -> ComponentExample {
-        ComponentExample(id: "file.\(id)", family: .chat, canvas: CGSize(width: 390, height: 844)) {
-            Pushed { FileScreen(file: OpenFile(link) { _ in answer }) { _ in } }
+    private static let onBuildBox = FilesSubject(device: "build-box", agent: true, branch: "main")
+    private static let buildBox = FilesSubject(device: "build-box", agent: false)
+
+    /// A folder's page, pushed as the app pushes it.
+    private static func folder(
+        _ id: String, _ path: String = "", subject: FilesSubject = onBuildBox, searching: Bool = false, words: String = "",
+        size: DynamicTypeSize = .large, look: @escaping @MainActor () -> StillLook = { .relay() },
+        setUp: @escaping @MainActor (StillLook) -> Void = { _ in }
+    ) -> ComponentExample {
+        ComponentExample(
+            id: "folder.\(id)", family: .files, canvas: CGSize(width: 390, height: 844), dynamicTypeSize: size
+        ) {
+            let look = look()
+            let _ = setUp(look)
+            Pushed {
+                Kept(look.model()) { files in
+                    FolderScreen(files: files, path: path.isEmpty ? "" : "\(look.top)/\(path)", subject: subject,
+                                 searching: searching, words: words) { _ in }
+                }
+            }
         }
     }
 
-    fileprivate static let file: [ComponentExample] = {
-        let code = (1...60).map { n in
-            n % 9 == 0 ? "" : "    let step_\(n) = dial(address, Duration::from_millis(\(n * 50))).await?; // attempt \(n)"
-        }.joined(separator: "\n")
-        func page(_ path: String, _ body: FileBody, line: UInt32? = nil, last: UInt32? = nil, size: UInt64 = 4_096)
-            -> OpenFile.Answer
-        {
-            .page(FilePage(
-                path: path, name: (path as NSString).lastPathComponent, size: size, cut: false, line: line,
-                lastLine: last, body: body))
+    /// A file's page, over the agent's folder or a device's own.
+    private static func file(
+        _ id: String, _ link: FileLink, subject: FilesSubject = onBuildBox, size: DynamicTypeSize = .large,
+        setUp: @escaping @MainActor (StillLook) -> Void = { _ in }, opened: @escaping @MainActor (OpenFile) -> Void = { _ in }
+    ) -> ComponentExample {
+        ComponentExample(
+            id: "file.\(id)", family: .files, canvas: CGSize(width: 390, height: 844), dynamicTypeSize: size
+        ) {
+            let look = StillLook.relay()
+            let _ = setUp(look)
+            let files = look.model()
+            let file = files.open(link)
+            let _ = opened(file)
+            Pushed {
+                Kept((files, file)) { files, file in
+                    FileScreen(
+                        file: file, marks: subject.agent ? look.marks.first { $0.path == file.page?.path } : nil, subject: subject,
+                        actions: FileActions(
+                            addToMessage: subject.agent ? { _, _ in } : nil, review: subject.agent ? { _ in } : nil))
+                }
+            }
         }
+    }
+
+    fileprivate static let files: [ComponentExample] = {
+        let link = FileLink(path: StillReview.link)
+        let long = "crates/relay/tests"
         return [
+            folder("top"),
+            folder("inside", "crates/relay/src"),
+            folder("loading", setUp: { $0.silent = true }),
+            folder("empty", "crates/relay/tests/fixtures"),
+            folder("offline", setUp: { $0.problems[""] = .offline }),
+            folder("gone", "crates/relay/src", setUp: { $0.problems["crates/relay/src"] = .gone }),
+            folder("not-allowed", "Library", subject: buildBox, look: { .places() }) {
+                $0.problems["Library"] = .notAllowed
+            },
+            folder("ask", "Documents", subject: buildBox, look: { .places() }) { $0.problems["Documents"] = .ask },
+            folder("long-names", long),
+            folder("large-text", "crates/relay", size: .accessibility3),
+            folder("large-text-long-names", long, size: .accessibility3),
+            folder("device", subject: buildBox, look: { .places() }),
+            folder("search-start", searching: true),
+            folder("search", searching: true, words: "link"),
+            folder("search-nothing", searching: true, words: "quaternion"),
+            folder("search-large-text", searching: true, words: "link", size: .accessibility3),
+            folder("filter", subject: buildBox, searching: true, words: "do", look: { .places() }),
+            file("code", FileLink(path: StillReview.link, line: 35, lastLine: 37)),
+            file("changed", link),
+            file("prose", FileLink(path: "docs/IOS.md")),
+            file("source", FileLink(path: "docs/IOS.md"), opened: { $0.source = true }),
+            file("other", FileLink(path: "docs/assets/relay-hello.png")),
+            file("cut", link) { $0.pages[StillReview.link]?.cut = true },
+            file("loading", link) { $0.silent = true },
+            file("offline", link) { $0.problems[StillReview.link] = .offline },
+            file("gone", FileLink(path: "src/gone.rs")),
+            file("not-allowed", link, subject: buildBox) { $0.problems[StillReview.link] = .notAllowed },
+            file("device", FileLink(path: StillReview.link, line: 35, lastLine: 35), subject: buildBox),
             file(
-                "code", FileLink(path: "src/dial.rs", line: 30, lastLine: 32),
-                page("/Users/sam/src/amux/crates/relay/src/dial.rs", .text(text: code), line: 30, last: 32)),
-            file(
-                "prose", FileLink(path: "docs/plan.md"),
-                page("/Users/sam/src/amux/docs/plan.md", .prose(markdown: Markdown(words: "Retry with a cap.")))),
-            file(
-                "other", FileLink(path: "target/amux.zip"),
-                page("/Users/sam/src/amux/target/amux.zip", .other, size: 18_400_000)),
-            file("missing", FileLink(path: "src/gone.rs"), .failed("there is no file at /Users/sam/src/amux/src/gone.rs")),
+                "long-name",
+                FileLink(path: "crates/relay/tests/a_link_cut_before_its_hello_was_answered_comes_back_with_every_frame_in_order.rs")
+            ) { look in
+                look.pages[look.paths.first { $0.hasPrefix("crates/relay/tests/a_link") }!] = look.pages[StillReview.link]
+            },
+            file("large-text", FileLink(path: StillReview.link, line: 35, lastLine: 37), size: .accessibility3),
         ]
     }()
+}
+
+/// Holds what an example's page is drawn from for as long as it is drawn.
+private struct Kept<Value, Content: View>: View {
+    @State private var value: Value
+    let content: (Value) -> Content
+
+    init(_ value: Value, @ViewBuilder content: @escaping (Value) -> Content) {
+        _value = State(initialValue: value)
+        self.content = content
+    }
+
+    var body: some View { content(value) }
 }
 
 extension ComponentCatalog {
@@ -973,21 +1046,34 @@ extension ComponentCatalog {
     /// The agent's review page, drawn from pages the shared runtime would
     /// hand over, with a scripted chat behind it whose acts change nothing.
     private static func review(
-        _ id: String, height: CGFloat = 844, size: DynamicTypeSize = .large,
-        page: @escaping @MainActor () -> ReviewPage, writing: Bool = false,
-        editing: (@MainActor (ReviewPage) -> ReviewCommentRow?)? = nil,
+        _ id: String, size: DynamicTypeSize = .large, page: @escaping @MainActor () -> ReviewPage,
+        opening: String? = nil, writing: Bool = false, editing: (@MainActor (ReviewPage) -> ReviewCommentRow?)? = nil,
         setUp: @escaping @MainActor (ReviewSession) -> Void = { _ in }
     ) -> ComponentExample {
         ComponentExample(
-            id: "review.\(id)", family: .review, canvas: CGSize(width: 390, height: height),
-            dynamicTypeSize: size
+            id: "review.\(id)", family: .review, canvas: CGSize(width: 390, height: 844), dynamicTypeSize: size
         ) {
             // In a navigation stack, as the app pushes it, so its bar is the
             // system's.
             Pushed {
-                CatalogReviewPage(page: page(), setUp: setUp) { session in
-                    ReviewScreen(session: session, writing: writing, editing: editing?(session.page)) {}
+                Kept(ReviewStory.session(page(), setUp: setUp)) { session in
+                    ReviewScreen(
+                        session: session, opening: opening, writing: writing, editing: editing?(session.page),
+                        actions: ReviewActions())
                 }
+            }
+        }
+    }
+
+    /// The map, which the page raises as a sheet.
+    private static func map(
+        _ id: String, words: String = "", size: DynamicTypeSize = .large
+    ) -> ComponentExample {
+        ComponentExample(
+            id: "review.\(id)", family: .review, canvas: CGSize(width: 390, height: 844), dynamicTypeSize: size
+        ) {
+            Kept(ReviewStory.session(StillReview.flake(read: [StillReview.link]))) { session in
+                ReviewMapSheet(session: session, reading: StillReview.test, words: words) { _ in }
             }
         }
     }
@@ -1003,368 +1089,80 @@ extension ComponentCatalog {
 
     fileprivate static let review: [ComponentExample] = {
         typealias R = ReviewStory
+        let test = StillReview.test
         return [
-            review("page") { R.page() },
-            review("selection", page: { R.page() }, setUp: R.selectTwoLines),
-            review("comment", page: { R.page() }, writing: true, setUp: R.selectTwoLines),
-            review("editing", page: { R.page() }, editing: R.firstComment),
-            review("folded") { R.page(folded: true) },
-            review("since-last") { R.sinceLast() },
-            review("drafts-stale") { R.page(banners: [.changedSinceYouStarted]) },
-            review("moved-drafts") { R.page(banners: [.movedDrafts(count: 2)]) },
-            review("empty") { R.empty() },
-            review("nothing-since") { R.nothingSince() },
-            review("not-offered") { R.notOffered() },
+            review("page") { StillReview.flake() },
+            review("comment-shown", page: { StillReview.flake(read: [StillReview.link]) }, opening: test),
+            review("selection", page: { StillReview.flake() }, opening: test, setUp: R.selectTwoLines),
+            review("comment", page: { StillReview.flake() }, opening: test, writing: true, setUp: R.selectTwoLines),
+            review("editing", page: { StillReview.flake() }, opening: test, editing: R.firstComment),
+            review("since-last") { StillReview.flakeSince },
+            review("drafts-stale") { StillReview.flake(banners: [.changedSinceYouStarted]) },
+            review("moved-drafts") { StillReview.flake(banners: [.movedDrafts(count: 2)]) },
+            review("offline") { StillReview.flake(banners: [.unreachable]) },
+            review("no-lines") { R.noLines() },
+            review("empty") { StillReview.nothing },
             review("opening") { ReviewSession.opening },
-            review("large-text", size: .accessibility3) { R.page() },
-            round("round", page: R.round()),
+            review("large-text", size: .accessibility3, page: { StillReview.flake() }, opening: test),
+            map("map"),
+            map("map-search", words: "link"),
+            map("map-nothing", words: "quaternion"),
+            map("map-large-text", size: .accessibility3),
+            round("round", page: StillReview.flakeRound),
             round("round-text", page: nil),
-            placeholder("review.reading", family: .review, .waiting("Reading the changes"), identifier: "review"),
+            placeholder("review.reading", family: .review, .waiting("Opening the review"), identifier: "review"),
         ]
     }()
 }
 
-/// Holds one review page's session for as long as the example is drawn,
-/// over a scripted chat that has the page open.
-private struct CatalogReviewPage<Content: View>: View {
-    @State private var session: ReviewSession
-    let content: (ReviewSession) -> Content
-
-    init(
-        page: ReviewPage, setUp: @escaping @MainActor (ReviewSession) -> Void,
-        @ViewBuilder content: @escaping (ReviewSession) -> Content
-    ) {
-        let source = ScriptedChat(rows: [], frame: ScriptedChat.frame(phase: .idle))
-        source.anchorForAnySelection = ReviewStory.anchor
-        source.openedReview(page)
-        let session = ReviewSession(source: source)
-        setUp(session)
-        _session = State(initialValue: session)
-        self.content = content
-    }
-
-    var body: some View { content(session) }
-}
-
-/// An invented review of one agent's change to how its store opens: the
-/// pages the shared runtime would hand over for it.
+/// What the review's examples do to the still review they are drawn from.
 @MainActor
 enum ReviewStory {
-    static let snapshot = "5a1c0e7d9b3f42a8c6e1d0f9b7a5c3e1d2f4a6b8"
-    static let base = "b0e2d4f6a8c1e3a5c7e9b1d3f5a7c9e1b3d5f7a9"
-    static let lastRound = "3c5e7a9b1d3f5a7c9e1b3d5f7a9c1e3a5c7e9b1d"
-    static let open = "crates/store/src/open.rs"
-    static let lib = "crates/store/src/lib.rs"
-    static let lock = "Cargo.lock"
-
-    static let anchor = ReviewAnchor(commit: snapshot, path: open, start: 41, end: 42)
-
     static let sent = SentReviewRef(reviewId: [1], round: 1, inputId: [0x0a])
 
     /// What the agent read of the first round.
     static let sentText = """
-        crates/store/src/open.rs, line 41, in impl Store › pub fn open:
-        +        let conn = Connection::open(path)?;
-        Return the store’s own error, not rusqlite’s.
+        crates/relay/tests/reconnect.rs, line 39, in async fn reconnect_after_cut:
+             let link = relay.dial(&host).await?;
+        Name the host in the dial, so a failure says which one it was.
 
-        crates/store/src/open.rs, line 42, in impl Store › pub fn open:
-        +        conn.busy_timeout(BUSY)?;
-        Name it for what it waits on.
+        crates/relay/tests/reconnect.rs, line 42, in async fn reconnect_after_cut:
+        +    link.settled().await;
+        Is there a timeout on settled()? A link that never settles would hang the test.
         """
 
-    /// The removed line 41 to the added line 42 of the store's open.
-    static func selectTwoLines(_ session: ReviewSession) {
-        session.select(index(of: "l/\(open)/41/0", in: session.page))
-        session.extend(to: index(of: "l/\(open)/0/42", in: session.page))
+    static func session(
+        _ page: ReviewPage, setUp: @MainActor (ReviewSession) -> Void = { _ in }
+    ) -> ReviewSession {
+        let source = ScriptedChat(rows: [], frame: ScriptedChat.frame(phase: .idle))
+        source.anchorForAnySelection = ReviewAnchor(commit: StillReview.snapshot, path: StillReview.test, start: 41, end: 42)
+        source.findsInReview = { StillReview.found($0, in: page) }
+        source.openedReview(page)
+        let session = ReviewSession(source: source)
+        setUp(session)
+        return session
     }
 
-    static func index(of key: String, in page: ReviewPage) -> Int {
-        page.rows.firstIndex { $0.key == key } ?? 0
+    /// Two of the lines put into the test.
+    static func selectTwoLines(_ session: ReviewSession) {
+        let added = session.page.rows.indices.filter {
+            if case .line(let line) = session.page.rows[$0].of { line.path == StillReview.test && line.kind == .added } else { false }
+        }
+        guard added.count > 1 else { return }
+        session.select(added[added.count - 2])
+        session.extend(to: added[added.count - 1])
     }
 
     nonisolated static func firstComment(_ page: ReviewPage) -> ReviewCommentRow? {
         page.rows.lazy.compactMap { if case .comment(let comment) = $0.of { comment } else { nil } }.first
     }
 
-    // MARK: - Pages
-
-    /// All changes on a first look: three files, the lock file folded, and
-    /// two drafts, one on the lines it is about and one on a whole file.
-    static func page(banners: [ReviewBanner] = [], folded: Bool = false) -> ReviewPage {
-        var rows: [ReviewRow] = []
-        rows.append(head(open, added: 2, removed: 1, comments: 1, folded: folded, scope: true))
-        if !folded {
-            rows += openBody(drafts: [
-                comment([0x01], open, "Why five seconds? The phone’s store waits two.", .draft, .lines(start: 42, end: 42)),
-            ])
-        }
-        rows.append(head(lib, status: .modified, added: 3, removed: 0, comments: 1, folded: folded))
-        if !folded {
-            rows.append(comment([0x02], lib, "Keep the flags beside the open that uses them.", .draft, .file))
-            rows += libBody()
-        }
-        rows.append(head(lock, added: 4, removed: 1, flags: [.lockfile], folded: true))
-        return ReviewPage(
-            header: header(view: .all, files: 3, added: 9, removed: 2, drafts: 2, sent: 0, rounds: 0),
-            banners: banners,
-            rows: rows,
-            empty: nil,
-            toFetch: [],
-            opening: false)
-    }
-
-    /// The next look, since the last round: one file changed since, an
-    /// earlier comment sent and outdated, another whose code nearby changed,
-    /// and a draft on a new line.
-    static func sinceLast() -> ReviewPage {
-        var rows: [ReviewRow] = []
-        rows.append(head(open, added: 1, removed: 1, comments: 3, changedSinceLast: true))
-        rows.append(comment(
-            [0x0a], open, "Return the store’s own error, not rusqlite’s.", .sent(round: 1), .outdated,
-            snippet: [
-                snip(open, .removed, old: 41, "        let conn = Connection::open(path)?;"),
-            ], folded: true))
-        rows.append(gap(open, hidden: 39, up: ask(open, 1, 39, "impl Store"), down: nil))
-        rows.append(hunk(open, old: 40, new: 40, ["impl Store", "pub fn open"]))
-        rows.append(code(open, .context, old: 40, new: 40, "    pub fn open(path: &Path) -> Result<Store, StoreError> {"))
-        rows.append(code(open, .context, old: 41, new: 41, "        let conn = Connection::open_with_flags(path, FLAGS)?;"))
-        rows.append(code(open, .removed, old: 42, "        conn.busy_timeout(BUSY)?;", changed: ["BUSY"]))
-        rows.append(code(open, .added, new: 42, "        conn.busy_timeout(BUSY_WAIT)?;", changed: ["BUSY_WAIT"], commented: true))
-        rows.append(comment(
-            [0x0b], open, "Name it for what it waits on.", .sent(round: 1), .lines(start: 42, end: 42),
-            changedNear: true))
-        rows.append(comment([0x03], open, "Thanks. Two seconds matches the phone.", .draft, .lines(start: 42, end: 42)))
-        rows.append(code(open, .context, old: 43, new: 43, "        migrate(&conn)?;"))
-        rows.append(gap(open, hidden: nil, up: nil, down: ask(open, 44, 63, nil)))
-        return ReviewPage(
-            header: header(view: .sinceLast, files: 1, added: 1, removed: 1, drafts: 1, sent: 2, rounds: 1),
-            banners: [],
-            rows: rows,
-            empty: nil,
-            toFetch: [],
-            opening: false)
-    }
-
-    /// Nothing left to review.
-    static func empty() -> ReviewPage {
-        ReviewPage(
-            header: header(view: .all, files: 0, added: 0, removed: 0, drafts: 0, sent: 0, rounds: 0),
-            banners: [],
-            rows: [],
-            empty: .nothing,
-            toFetch: [],
-            opening: false)
-    }
-
-    /// Nothing changed since the last round, which still lists the comment
-    /// sent in it.
-    static func nothingSince() -> ReviewPage {
-        ReviewPage(
-            header: header(view: .sinceLast, files: 0, added: 0, removed: 0, drafts: 0, sent: 1, rounds: 1),
-            banners: [],
-            rows: [
-                head(open, added: 0, removed: 0, comments: 1),
-                comment(
-                    [0x0b], open, "Name it for what it waits on.", .sent(round: 1), .lines(start: 42, end: 42),
-                    snippet: [snip(open, .added, new: 42, "        conn.busy_timeout(BUSY)?;")]),
-            ],
-            empty: .nothingSince,
-            toFetch: [],
-            opening: false)
-    }
-
-    /// An agent whose computer runs no reviews.
-    static func notOffered() -> ReviewPage {
-        ReviewPage(header: nil, banners: [.notOffered], rows: [], empty: nil, toFetch: [], opening: false)
-    }
-
-    /// The first round, as its chip opens it: each comment it sent on its
-    /// file, with the code stored with it.
-    /// The first round as its chip opens it: its whole diff, from main to
-    /// the round's snapshot, with the two comments it sent on their lines.
-    static func round() -> ReviewPage {
-        let scope = ["impl Store", "pub fn open"]
-        return ReviewPage(
-            header: ReviewHeader(
-                baseBranch: "main", baseCommit: base, snapshot: lastRound, view: .all, comparedWith: base,
-                comparedBase: "", views: [ReviewViewTab(view: .all, files: 2)], rounds: 0, files: 2, added: 5, removed: 0,
-                drafts: 0, sent: 2, discardDrafts: false, startOver: true),
-            banners: [],
-            rows: [
-                head(open, added: 2, removed: 0, comments: 2),
-                hunk(open, old: 40, new: 40, scope),
-                code(open, .context, old: 40, new: 40, "    pub fn open(path: &Path) -> Result<Store, StoreError> {"),
-                code(open, .added, new: 41, "        let conn = Connection::open(path)?;", commented: true),
-                comment(
-                    [0x0a], open, "Return the store’s own error, not rusqlite’s.", .sent(round: 1),
-                    .lines(start: 41, end: 41), scope: scope),
-                code(open, .added, new: 42, "        conn.busy_timeout(BUSY)?;", commented: true),
-                comment(
-                    [0x0b], open, "Name it for what it waits on.", .sent(round: 1), .lines(start: 42, end: 42),
-                    scope: scope),
-                code(open, .context, old: 41, new: 43, "        migrate(&conn)?;"),
-                code(open, .context, old: 42, new: 44, "        Ok(Store { conn })"),
-                code(open, .context, old: 43, new: 45, "    }"),
-                head(lib, status: .modified, added: 3, removed: 0),
-            ] + libBody(),
-            empty: nil,
-            toFetch: [],
-            opening: false)
-    }
-
-    // MARK: - Pieces
-
-    private static func header(
-        view: ReviewView, files: UInt32, added: UInt32, removed: UInt32, drafts: UInt32, sent: UInt32,
-        rounds: UInt32
-    ) -> ReviewHeader {
-        var views = [ReviewViewTab(view: .all, files: 3)]
-        if rounds > 0 { views.append(ReviewViewTab(view: .sinceLast, files: 1)) }
-        return ReviewHeader(
-            baseBranch: "main", baseCommit: base, snapshot: snapshot, view: view,
-            comparedWith: view == .all ? base : lastRound, comparedBase: view == .all ? "" : base,
-            views: views, rounds: rounds, files: files,
-            added: added, removed: removed, drafts: drafts, sent: sent, discardDrafts: drafts > 0,
-            startOver: true)
-    }
-
-    /// The change to how the store opens: a gap above, the hunk in `impl
-    /// Store › pub fn open`, and the rest of the file below.
-    private static func openBody(drafts: [ReviewRow]) -> [ReviewRow] {
-        var rows: [ReviewRow] = [
-            gap(open, hidden: 39, up: ask(open, 1, 39, "impl Store"), down: nil),
-            hunk(open, old: 40, new: 40, ["impl Store", "pub fn open"]),
-            code(open, .context, old: 40, new: 40, "    pub fn open(path: &Path) -> Result<Store, StoreError> {"),
-            code(open, .removed, old: 41, "        let conn = Connection::open(path)?;", changed: ["open"]),
-            code(open, .added, new: 41, "        let conn = Connection::open_with_flags(path, FLAGS)?;",
-                 changed: ["open_with_flags", "FLAGS"]),
-            code(open, .added, new: 42, "        conn.busy_timeout(BUSY)?;", commented: true),
-        ]
-        rows += drafts
-        rows += [
-            code(open, .context, old: 42, new: 43, "        migrate(&conn)?;"),
-            code(open, .context, old: 43, new: 44, "        Ok(Store { conn })"),
-            code(open, .context, old: 44, new: 45, "    }"),
-            gap(open, hidden: nil, up: nil, down: ask(open, 46, 65, nil)),
-        ]
-        return rows
-    }
-
-    private static func libBody() -> [ReviewRow] {
-        [
-            gap(lib, hidden: 11, up: ask(lib, 1, 11, nil), down: nil),
-            hunk(lib, old: 12, new: 12, []),
-            code(lib, .context, old: 12, new: 12, "use rusqlite::{Connection, OpenFlags};"),
-            code(lib, .added, new: 13, "const FLAGS: OpenFlags = OpenFlags::SQLITE_OPEN_READ_WRITE;"),
-            code(lib, .added, new: 14, "/// How long a write waits on another before giving up."),
-            code(lib, .added, new: 15, "const BUSY: Duration = Duration::from_secs(5);"),
-        ]
-    }
-
-    private static func head(
-        _ path: String, status: FileStatus = .modified, added: UInt32, removed: UInt32, comments: UInt32 = 0,
-        flags: [ReviewFileFlag] = [], folded: Bool = false, changedSinceLast: Bool = false, scope: Bool = false
-    ) -> ReviewRow {
-        ReviewRow(key: "f/\(path)", of: .file(ReviewFileHead(
-            path: path,
-            oldPath: nil,
-            status: status,
-            added: added,
-            removed: removed,
-            binary: false,
-            language: "rust",
-            flags: flags,
-            folded: folded || !flags.isEmpty,
-            changedSinceLast: changedSinceLast,
-            inChange: true,
-            comments: comments,
-            outline: [])))
-    }
-
-    private static func hunk(_ path: String, old: UInt32, new: UInt32, _ scope: [String]) -> ReviewRow {
-        ReviewRow(key: "h/\(path)/\(old)/\(new)", of: .hunk(ReviewHunkHead(
-            path: path, oldCommit: base, oldStart: old, newStart: new, scope: scope)))
-    }
-
-    private static func gap(_ path: String, hidden: UInt32?, up: ReviewContextAsk?, down: ReviewContextAsk?) -> ReviewRow {
-        ReviewRow(
-            key: "g/\(path)/\(up?.start ?? down?.start ?? 0)",
-            of: .gap(ReviewGap(path: path, hidden: hidden, up: up, down: down, loading: false)))
-    }
-
-    private static func ask(_ path: String, _ start: UInt32, _ end: UInt32, _ definition: String?) -> ReviewContextAsk {
-        ReviewContextAsk(path: path, commit: snapshot, start: start, end: end, definition: definition)
-    }
-
-    private static func comment(
-        _ id: [UInt8], _ path: String, _ text: String, _ state: ReviewCommentState, _ at: ReviewCommentAt,
-        changedNear: Bool = false, snippet: [ReviewCodeLine] = [], scope: [String] = [], folded: Bool = false
-    ) -> ReviewRow {
-        ReviewRow(
-            key: "c/" + id.map { String(format: "%02x", $0) }.joined(),
-            of: .comment(ReviewCommentRow(
-                id: id, path: path, text: text, state: state, at: at, changedNear: changedNear,
-                scope: scope, snippet: snippet, folded: folded)))
-    }
-
-    private static func code(
-        _ path: String, _ kind: LineKind, old: UInt32? = nil, new: UInt32? = nil, _ text: String,
-        changed: [String] = [], commented: Bool = false
-    ) -> ReviewRow {
-        ReviewRow(key: "l/\(path)/\(old ?? 0)/\(new ?? 0)", of: .line(line(
-            path, kind, old: old, new: new, text, changed: changed, commented: commented)))
-    }
-
-    private static func snip(
-        _ path: String, _ kind: LineKind, old: UInt32? = nil, new: UInt32? = nil, _ text: String
-    ) -> ReviewCodeLine {
-        line(path, kind, old: old, new: new, text, changed: [], commented: false)
-    }
-
-    private static func line(
-        _ path: String, _ kind: LineKind, old: UInt32?, new: UInt32?, _ text: String, changed: [String],
-        commented: Bool
-    ) -> ReviewCodeLine {
-        ReviewCodeLine(
-            path: path,
-            kind: kind,
-            oldLine: old,
-            newLine: new,
-            text: text,
-            runs: runs(text, changed: changed),
-            commented: commented,
-            extra: false)
-    }
-
-    /// A line as the host would colour it: Rust's keywords, types, strings,
-    /// numbers and comments, and the words named changed.
-    private static func runs(_ text: String, changed: [String]) -> [ReviewRun] {
-        if text.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
-            return [ReviewRun(len: UInt32(text.utf8.count), kind: .comment, changed: false)]
-        }
-        let keywords: Set = ["pub", "fn", "let", "impl", "const", "use", "mut", "return"]
-        var out: [ReviewRun] = []
-        var word = ""
-        func flush() {
-            guard !word.isEmpty else { return }
-            let kind: TokenKind =
-                keywords.contains(word) ? .keyword
-                : word.first?.isUppercase == true && word != word.uppercased() ? .type
-                : word.first?.isNumber == true ? .number
-                : .plain
-            out.append(ReviewRun(len: UInt32(word.utf8.count), kind: kind, changed: changed.contains(word)))
-            word = ""
-        }
-        for character in text {
-            if character.isLetter || character.isNumber || character == "_" {
-                word.append(character)
-            } else {
-                flush()
-                out.append(ReviewRun(len: UInt32(character.utf8.count), kind: .plain, changed: false))
-            }
-        }
-        flush()
-        return out
+    /// Files with nothing to draw of them, each saying why.
+    static func noLines() -> ReviewPage {
+        StillReview.page([
+            StillReview.File("docs/assets/relay-hello.png").with { $0.status = .added; $0.noLines = .binary },
+            StillReview.File("crates/relay/src/session.rs").with { $0.loading = true },
+        ] + StillReview.flakeFiles(drafts: false))
     }
 }
 
@@ -1979,43 +1777,69 @@ extension ComponentCatalog {
         newAgent("acp-antigravity", provider: "antigravity", signedIn: true),
         newAgent("acp-no-models", provider: "local-llama", signedIn: true),
         newAgent("acp-signed-out", provider: "grok", signedIn: true),
-        newAgent("browsing", provider: "claude", signedIn: true, browsing: true),
         newAgent("signed-out", provider: "claude", signedIn: false),
         newAgent("large-text", provider: "claude", signedIn: true, size: .accessibility3, height: 2400),
         newAgent("refused", provider: "claude", signedIn: true) { store in
             store.notStarted("desk refused: ~/src/amux is not a git repository")
         },
-        newAgent("no-repositories", provider: "claude", signedIn: true, browsing: true) { store in
-            store.listed(.success(Directories(recent: [], repositories: [], history: [])), asked: store.asking())
+        newAgent("plain-folder", provider: "claude", signedIn: true) { store in
+            store.choose(directory: "~", inRepository: false)
         },
-        newAgent("unlisted", provider: "claude", signedIn: true, browsing: true) { store in
-            store.listed(.failure(RuntimeFailure("desk did not answer")), asked: store.asking())
-        },
+        picker("browsing"),
+        picker("walking", words: "~/src/"),
+        picker("home") { $0.browse() },
+        picker("path", words: "~/src/am"),
+        picker("found", words: "am"),
+        picker("unmatched", words: "quaternion"),
+        picker("missing", words: "~/nowhere/at"),
+        picker("folders-offline") { $0.browse() } look: { $0.problems[""] = .offline },
+        picker("folders-loading") { _ in } look: { $0.silent = true },
+        picker("no-folders") { _ in } look: { $0.kept = []; $0.recent = [] },
+        picker("browsing-large-text", size: .accessibility3),
     ]
 
     private static func newAgent(
-        _ id: String, provider: String, signedIn: Bool, browsing: Bool = false,
-        size: DynamicTypeSize = .large, height: CGFloat = 1100,
+        _ id: String, provider: String, signedIn: Bool, size: DynamicTypeSize = .large, height: CGFloat = 1100,
         setUp: @escaping @MainActor (NewAgentStore) -> Void = { _ in }
     ) -> ComponentExample {
         ComponentExample(
             id: "new-agent.\(id)", family: .chat, canvas: CGSize(width: 390, height: height),
             dynamicTypeSize: size,
-            readinessIdentifier: browsing ? "new-agent.browse" : "new-agent.worktree",
-            readinessValue: browsing ? "" : "on"
+            readinessIdentifier: "new-agent"
         ) {
             let (store, hosts) = CatalogFixtures.newAgent(provider: provider, signedIn: signedIn)
             let _ = setUp(store)
-            // The chooser is drawn on its own: a capture leaves out what the
-            // screen presents, and the form under it is the other stories.
-            if browsing {
-                NewAgentDirectories(model: store) { _ in }
-            } else {
-                NavigationStack {
-                    NewAgent(model: store, hosts: hosts) { _ in }
-                }
+            NavigationStack {
+                NewAgent(model: store, hosts: hosts) { _ in }
             }
         }
+    }
+
+    /// Choosing the folder, drawn on its own: a capture leaves out what the
+    /// screen presents.
+    private static func picker(
+        _ id: String, words: String = "", size: DynamicTypeSize = .large,
+        walk: @escaping @MainActor (FolderWalk) -> Void = { _ in },
+        look: @escaping @MainActor (StillLook) -> Void = { _ in }
+    ) -> ComponentExample {
+        ComponentExample(
+            id: "new-agent.\(id)", family: .files, canvas: CGSize(width: 390, height: 844), dynamicTypeSize: size
+        ) {
+            let places = StillLook.places(mark: Self.mark)
+            let _ = look(places)
+            let folders = FolderWalk(places.model())
+            let _ = folders.words = words
+            let _ = walk(folders)
+            Kept(folders) { FolderPicker(walk: $0, device: "build-box", menu: { _ in nil }, take: { _ in }) }
+        }
+    }
+
+    private static func mark(_ path: String) -> Repository? {
+        let name = (path as NSString).lastPathComponent
+        let colours: [UInt32] = [0x3B6FD4, 0xB4552D, 0x2F8F6B, 0x8A4FBF]
+        return Repository(
+            key: path, name: name, mark: "\(name.first!)\(name.last!)", tint: 0,
+            colour: colours[name.count % colours.count])
     }
 }
 
@@ -2090,16 +1914,19 @@ extension CatalogFixtures {
         let store = NewAgentStore()
         store.open(on: desk)
         store.machineOffers(offered)
+        func mark(_ name: String, _ letters: String, _ colour: UInt32) -> Repository {
+            Repository(key: name, name: name, mark: letters, tint: 0, colour: colour)
+        }
         store.listed(.success(Directories(
             recent: [
-                Directory(path: "~/src/amux", name: "amux", repository: nil),
-                Directory(path: "~/src/amuxcloud", name: "amuxcloud", repository: nil),
-                Directory(path: "~/src/promo", name: "promo", repository: nil),
+                Directory(path: "~/src/amux", name: "amux", repository: mark("amux", "AX", 0x2F6FDE)),
+                Directory(path: "~/src/amuxcloud", name: "amuxcloud", repository: mark("amuxcloud", "AC", 0x2F6FDE)),
+                Directory(path: "~/src/promo", name: "promo", repository: mark("promo", "PR", 0xC2571A)),
             ],
             repositories: [
-                Directory(path: "~/src/amux", name: "amux", repository: nil),
-                Directory(path: "~/src/dotfiles", name: "dotfiles", repository: nil),
-                Directory(path: "~/src/skills", name: "skills", repository: nil),
+                Directory(path: "~/src/amux", name: "amux", repository: mark("amux", "AX", 0x2F6FDE)),
+                Directory(path: "~/src/dotfiles", name: "dotfiles", repository: mark("dotfiles", "DF", 0x2E8B62)),
+                Directory(path: "~/src/skills", name: "skills", repository: mark("skills", "SS", 0x2E8B62)),
             ], history: [])), asked: store.asking())
         let catalogues = [
             "claude": claudeCatalogue, "codex": codexCatalogue, "opencode": acpCatalogue, "antigravity": acpCatalogue,

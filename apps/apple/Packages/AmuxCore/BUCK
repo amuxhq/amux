@@ -215,6 +215,18 @@ export_file(
 )
 
 export_file(
+    name = "StillLook.swift",
+    src = "Sources/AmuxFixtures/StillLook.swift",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "StillReview.swift",
+    src = "Sources/AmuxFixtures/StillReview.swift",
+    visibility = ["PUBLIC"],
+)
+
+export_file(
     name = "StillTerminal.swift",
     src = "Sources/AmuxFixtures/StillTerminal.swift",
     visibility = ["PUBLIC"],

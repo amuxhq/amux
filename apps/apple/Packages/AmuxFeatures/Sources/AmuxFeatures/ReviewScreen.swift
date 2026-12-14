@@ -5,51 +5,50 @@ import SwiftUI
 
 /// The agent's review, read and commented on with a thumb.
 ///
-/// Every row is the shared page's, drawn where the page puts it: a file's
-/// head, which stays pinned while its file is read and folds it; where a
-/// hunk sits in the code; its lines, with the words a line changed marked;
-/// gaps that load more of the file around a change; and the person's
-/// comments under the lines they are on, or under the file's head. Nothing
-/// is worked out again here.
+/// The change is one long page, each file under a head that stays while it
+/// is read and names the definition at the top. A tap on the head folds the
+/// file, its circle marks it read and goes on to the next, and its page
+/// opens all of it. Breaks between changes open more of the code around
+/// them, or the whole function they are in. The list button opens the map:
+/// every file and definition changed, and a search.
 ///
-/// A tap on a line selects it, a tap on another line of the same file
-/// stretches the selection to it, and holding a line then dragging draws
-/// one; a file's head is held for a comment on the whole file. The page's
-/// foot then offers the comment, which is written in a sheet that keeps the
-/// lines in sight. Tapping a comment edits or deletes it. Drafts wait on the
-/// agent's computer and show as a chip in the chat's composer, which sends
-/// them with the next message; Done goes back there.
+/// A tap on a line picks it, a tap on another line of the same file
+/// stretches to it, and holding a line then dragging draws a selection; a
+/// file's head is held for a comment on the whole file. The page's foot then
+/// offers the comment. Tapping a comment edits or deletes it. Drafts wait on
+/// the agent's device and show as a chip in the chat's composer, which sends
+/// them with the next message: Write Message goes there.
 public struct ReviewScreen: View {
     @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.reportsIdentifiedElements) private var reportsElements
     @Environment(\.reportedIdentifierPrefix) private var reportedPrefix
     @Environment(\.reportsIdentifiedElementGeometry) private var reportsGeometry
+    @AppStorage(CodeSize.key) private var kept = 0.0
     let session: ReviewSession
-    /// Back to the chat, where the chip sends the drafts.
-    let done: () -> Void
-    @State private var writing = false
+    /// The file to open the page at, by its path in the repository.
+    let opening: String?
+    let touches: ReviewActions
+    @State private var writing: Bool
     /// The comment being edited.
     @State private var editing: ReviewCommentRow?
-    @State private var note = ""
+    @State private var note: String
     @State private var asking: Asking?
-    /// Imperative scroll handle for jumping from the file menu, title tap, and
-    /// keeping commented lines visible above the comment sheet.
-    @State private var scrollController = IOSReviewScrollController()
-    /// Observed only by the toolbar `files` menu so scrolling past file headers
-    /// never re-evaluates `ReviewScreen.body`.
-    @State private var visibleFile = IOSReviewVisibleFile()
-    /// Driving-door elements reported by visible canvas rows when enabled.
+    @State private var mapping = false
+    @State private var hands = ReviewHands()
+    /// What the rows on screen are, for a driver.
     @State private var reported = ReportedElements()
     @State private var footHeight: CGFloat = 0
-    @State private var screenWidth: CGFloat?
+    @State private var screen: CGFloat?
+    @State private var opened = false
 
     public init(
-        session: ReviewSession, writing: Bool = false, editing: ReviewCommentRow? = nil,
-        done: @escaping () -> Void
+        session: ReviewSession, opening: String? = nil, writing: Bool = false, editing: ReviewCommentRow? = nil,
+        actions: ReviewActions
     ) {
         self.session = session
-        self.done = done
+        self.opening = opening
+        touches = actions
         _writing = State(initialValue: writing)
         _editing = State(initialValue: editing)
         _note = State(initialValue: editing?.text ?? "")
@@ -67,20 +66,27 @@ public struct ReviewScreen: View {
         }
     }
 
-    static let space = "review"
-
     private var page: ReviewPage { session.page }
 
     public var body: some View {
         ZStack(alignment: .bottom) {
             Ground()
             content
-            foot.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
-            if writing || editing != nil { sheet }
+            foot.modifier(FootFade(shown: footHeight > 1)).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
         .backBar()
         .toolbar { bar }
+        .sheet(isPresented: $mapping) {
+            ReviewMapSheet(session: session, reading: hands.reading) { hands.go(to: $0) }
+                .surface()
+        }
+        .onAppear { if !opened, let opening { session.include(opening) } }
+        .onChange(of: page.rows.isEmpty, initial: true) {
+            guard !opened, !page.rows.isEmpty else { return }
+            opened = true
+            if let opening { Task { hands.go(to: "f/\(opening)") } }
+        }
         .confirmationDialog(
             question, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
             titleVisibility: .visible, presenting: asking
@@ -117,74 +123,39 @@ public struct ReviewScreen: View {
     private var bar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { title }
         if page.header != nil {
-            ToolbarItem(placement: .topBarTrailing) { files }
+            ToolbarItem(placement: .topBarTrailing) {
+                BarButton(.list, label: String(localized: "Changes"), identifier: "review.files") { mapping = true }
+            }
             ToolbarItem(placement: .topBarTrailing) { more }
         }
     }
 
-    /// The title pill's width at most: what the bar leaves once the way back
-    /// and the two buttons are drawn. The bar does not shrink an item to fit;
-    /// given more than its width, it folds every item into its own menu.
-    private var titleWidth: CGFloat {
-        guard let screenWidth else { return 130 }
-        return min(220, max(96, screenWidth - 260))
-    }
-
-    /// What the title says under "Review": what the change is counted
-    /// against, or with the two views to switch between, which the switch
-    /// already names, how many files the view shows.
-    private func subtitle(_ header: ReviewHeader) -> String {
-        header.views.count > 1 ? ChatWords.files(Int(header.files)) : ChatWords.reviewAgainst(header)
-    }
-
-    /// "Review" over what it is against and its lines: "Since main · +12
-    /// −4". A tap goes back to the top, as tapping a bar does.
+    /// "Review" over what it is against and how far the reader is: "Since
+    /// main · 2 of 9 read". A tap goes back to the top, as tapping a bar
+    /// does.
     private var title: some View {
-        Button {
-            scrollController.scrollToTop()
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Review")
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                    .lineLimit(1)
-                if let header = page.header {
-                    HStack(spacing: Space.xs) {
-                        Text(verbatim: subtitle(header))
-                            .foregroundStyle(design.inkMuted.color)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Delta(added: header.added, removed: header.removed)
-                    }
-                    .designFont(.caption, design)
-                    .monospacedDigit()
-                }
+        Button { hands.scrollToTop() } label: {
+            BarTitle(title: String(localized: "Review"), screen: screen, buttons: page.header == nil ? 0 : 2) {
+                if let header = page.header, let said = subtitle(header) { Text(verbatim: said) }
             }
-            // The bar does not grow with the text: past the largest ordinary
-            // size the pill would no longer fit it.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .padding(.horizontal, Space.m)
-            .modifier(Capped(width: titleWidth))
-            .frame(height: 36)
         }
         .accessibilityLabel(titleWords)
         .accessibilityHint("Goes to the top")
         .identified("review.summary", label: titleWords)
     }
 
-    private var titleWords: String {
-        guard let header = page.header else { return String(localized: "Review") }
-        return "\(ChatWords.reviewAgainst(header)), \(ChatWords.reviewCounts(header))"
+    /// With the two views to switch between, the switch already says what
+    /// the change is against.
+    private func subtitle(_ header: ReviewHeader) -> String? {
+        let read = ChatWords.reviewRead(header)
+        if header.files == 0 { return header.views.count > 1 ? nil : ChatWords.reviewAgainst(header) }
+        return header.views.count > 1 ? read : "\(ChatWords.reviewAgainst(header)) · \(read)"
     }
 
-    /// Every file, to jump to one: its name and what it changed, the one
-    /// being read ticked.
-    private var files: some View {
-        ReviewFilesMenu(
-            heads: fileHeads,
-            visibleFile: visibleFile,
-            design: design,
-            jump: { path in scrollController.scrollToFile(path: path) })
+    private var titleWords: String {
+        guard let header = page.header else { return String(localized: "Review") }
+        return [ChatWords.reviewAgainst(header), ChatWords.reviewCounts(header), ChatWords.reviewRead(header)]
+            .joined(separator: ", ")
     }
 
     /// Refreshing, and the two that delete, each asked first.
@@ -212,58 +183,44 @@ public struct ReviewScreen: View {
         .identified("review.more", label: String(localized: "More"))
     }
 
-    private var fileHeads: [ReviewFileHead] {
-        session.fileSections.map(\.head)
-    }
-
-    private var hasAbove: Bool {
-        (page.header?.views.count ?? 0) > 1 || !page.banners.isEmpty || page.empty != nil
-    }
-
-    private var aboveSignature: UInt64 {
-        var hasher = Hasher()
-        hasher.combine(page.header?.view)
-        hasher.combine(page.header?.views)
-        hasher.combine(page.banners)
-        hasher.combine(page.empty)
-        return UInt64(bitPattern: Int64(hasher.finalize()))
-    }
-
     // MARK: - The page
-
-    static let top = "review.top"
 
     @ViewBuilder
     private var content: some View {
         if page.header == nil && page.banners.isEmpty {
             PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review")
         } else {
-            let theme = IOSFeedTheme.of(design: design, dynamicTypeSize: dynamicTypeSize)
-            let env = ReviewHostEnvironment(
-                design: design,
-                dynamicTypeSize: dynamicTypeSize,
-                reportsElements: reportsElements,
-                reportedPrefix: reportedPrefix,
-                reportsGeometry: reportsGeometry)
-            IOSReviewScrollHost(
+            let rows = !page.rows.isEmpty
+            let above = (page.header?.views.count ?? 0) > 1 || !page.banners.isEmpty || page.empty != nil
+            ReviewFeed(
                 session: session,
-                theme: theme,
-                env: env,
-                hasAbove: hasAbove,
-                aboveSignature: aboveSignature,
-                footHeight: footHeight,
-                controller: scrollController,
-                visibleFile: visibleFile,
-                reported: reported,
-                onTapLine: { tap($0) },
-                onCommentOnFile: { commentOnFile($0) },
-                onEditComment: { comment in
-                    note = comment.text
-                    editing = comment
-                },
-                buildAbove: { AnyView(above) })
+                env: ReviewHostEnvironment(
+                    design: design, dynamicTypeSize: type, size: CodeSize.drawn(kept, at: type),
+                    reportsElements: reportsElements, reportedPrefix: reportedPrefix, reportsGeometry: reportsGeometry),
+                aboveSignature: aboveSignature, footHeight: footHeight, hands: hands, reported: reported,
+                touches: ReviewTouches(
+                    tapLine: tap, commentOnFile: commentOnFile,
+                    editComment: { comment in
+                        note = comment.text
+                        writing = false
+                        editing = comment
+                        Task { hands.reveal("c/" + ReviewWords.hex(comment.id)) }
+                    },
+                    wholeFile: touches.wholeFile),
+                above: above ? { AnyView(self.above) } : nil)
+                .ignoresSafeArea(edges: .bottom)
+                .accessibilityHidden(!rows && !above)
                 .preference(key: IdentifiedElements.self, value: reported.elements)
         }
+    }
+
+    private var aboveSignature: Int {
+        var hasher = Hasher()
+        hasher.combine(page.header?.view)
+        hasher.combine(page.header?.views)
+        hasher.combine(page.banners)
+        hasher.combine(page.empty)
+        return hasher.finalize()
     }
 
     /// What stands above the files: the switch between the views, what the
@@ -314,14 +271,13 @@ public struct ReviewScreen: View {
         .identified("review.empty", label: ChatWords.reviewEmpty(empty), value: empty.rawValue)
     }
 
-    // MARK: - Selection & Comment Actions
+    // MARK: - Picking lines
 
     /// A file's head held for a comment: the selection is the head alone,
     /// which the page reads as the whole file.
     private func commentOnFile(_ index: Int) {
         session.select(index)
-        note = ""
-        writing = true
+        write()
     }
 
     /// A tap on a line: it stretches a selection begun in its file to it,
@@ -379,188 +335,127 @@ public struct ReviewScreen: View {
                     .designFont(.detail, design)
                     .foregroundStyle(design.removed.color)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, design.metrics.gutter + 6)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .frosted(RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous))
+                    .padding(.horizontal, design.metrics.gutter)
                     .identified("review.notice", label: notice)
             }
-            if let selected = session.selected {
-                selectionBar(selected)
-            } else if let header = page.header, header.drafts > 0 {
-                Button(action: done) {
-                    Text(ChatWords.reviewDone(drafts: header.drafts))
-                        .designFont(.bodyEmphasis, design)
-                        .foregroundStyle(design.ground.color)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(Capsule().fill(design.ink.color))
-                }
-                .buttonStyle(.amuxControl)
-                .accessibilityHint("Goes back to the chat, where the next message sends the drafts")
-                .identified("review.done", label: ChatWords.reviewDone(drafts: header.drafts))
-                .padding(.horizontal, design.metrics.gutter)
-            }
-        }
-        .padding(.bottom, 8)
-    }
-
-    private func selectionBar(_ selected: ClosedRange<Int>) -> some View {
-        let words = commentWords(selected)
-        return HStack(spacing: 10) {
-            Button { session.clearSelection() } label: {
-                Text("Cancel")
-                    .designFont(.body, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-            }
-            .buttonStyle(.amuxControl)
-            .identified("review.deselect", label: String(localized: "Cancel"))
-            Spacer(minLength: 0)
-            Button {
-                note = ""
-                writing = true
-            } label: {
-                Text(verbatim: words)
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(session.canComment ? design.ground.color : design.inkFaint.color)
-                    .lineLimit(1)
-                    .padding(.horizontal, 18)
-                    .frame(height: 44)
-                    .background(Capsule().fill(session.canComment ? design.ink.color : design.sunken.color))
-            }
-            .buttonStyle(.amuxControl)
-            .disabled(!session.canComment)
-            .identified("review.commentOn", label: words, enabled: session.canComment)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frosted(Capsule(), as: .glass)
-        .padding(.horizontal, design.metrics.gutter)
-    }
-
-    /// "Comment on 3 lines", "Comment on the file", or why nothing can be
-    /// written on what is selected.
-    private func commentWords(_ selected: ClosedRange<Int>) -> String {
-        guard let anchor = session.anchor else { return ChatWords.reviewOneFile }
-        if anchor.start == 0 { return String(localized: "Comment on the File") }
-        let lines = selected.filter { index in
-            page.rows.indices.contains(index) && { if case .line = page.rows[index].of { true } else { false } }()
-        }.count
-        return ChatWords.commentOn(lines: max(lines, 1))
-    }
-
-    // MARK: - Writing a comment
-
-    private var sheet: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.25)
-                .ignoresSafeArea()
-                .onTapGesture { closeSheet() }
-                .accessibilityHidden(true)
             if let editing {
-                ReviewCommentSheet(
-                    title: ChatWords.reviewCommentState(editing.state),
-                    action: String(localized: "Save"), actionId: "review.save", note: $note,
-                    cancel: closeSheet,
-                    add: {
-                        session.reword(editing.id, as: note)
-                        closeSheet()
-                    },
+                ReviewCommentField(
+                    on: ChatWords.reviewCommentState(editing.state),
                     remove: {
                         session.delete(editing.id)
-                        closeSheet()
-                    })
-            } else {
-                ReviewCommentSheet(
-                    title: session.selected.map(commentWords) ?? "",
-                    action: String(localized: "Add Comment"), actionId: "review.add", note: $note,
-                    cancel: closeSheet,
-                    add: {
-                        let written = session.comment(note)
-                        if written != nil { closeSheet() }
-                    })
+                        leaveNote()
+                    },
+                    note: $note, cancel: leaveNote
+                ) {
+                    session.reword(editing.id, as: note)
+                    leaveNote()
+                }
+                .padding(.bottom, Space.s)
+            } else if writing, let selected = session.selected, session.canComment {
+                ReviewCommentField(on: commentWords(selected), note: $note, cancel: leaveNote) {
+                    if session.comment(note) != nil { leaveNote() }
+                }
+                .padding(.bottom, Space.s)
+            } else if let selected = session.selected {
+                PickedBar(
+                    words: pickedWords(selected), action: String(localized: "Comment"), enabled: session.canComment,
+                    identifiers: ("review.selected", "review.deselect", "review.commentOn"), clear: { session.clearSelection() }, act: write)
+            } else if let drafts = page.header?.drafts, drafts > 0 {
+                waiting(drafts)
             }
-        }
-        .onAppear {
-            // The lines being written about stay in sight above the sheet.
-            let key = editing.map { "c/" + ReviewWords.hex($0.id) }
-                ?? session.selected.flatMap { page.rows.indices.contains($0.upperBound) ? page.rows[$0.upperBound].key : nil }
-            if let key { scrollController.scrollToRow(key: key, anchorFraction: 0.3) }
         }
     }
 
-    private func closeSheet() {
+    /// The comments that go with the next message, and the way to it.
+    private func waiting(_ drafts: UInt32) -> some View {
+        HStack(spacing: 10) {
+            Icon(.messageSquareText, size: 20).foregroundStyle(design.accent.color)
+            Text(verbatim: ChatWords.reviewWaiting(drafts: drafts))
+                .designFont(.body, design)
+                .foregroundStyle(design.inkMuted.color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: Space.s)
+            Button(action: touches.writeMessage) {
+                Text(ChatWords.reviewWriteMessage)
+                    .designFont(.bodyEmphasis, design)
+                    .foregroundStyle(design.ground.color)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 40)
+                    .background(Capsule().fill(design.ink.color))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.amuxControl)
+            .accessibilityHint("Goes to the chat, where the next message sends the comments")
+            .identified("review.done", label: ChatWords.reviewWriteMessage, value: "\(drafts)")
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.leading, 18)
+        .padding(.trailing, 5)
+        .padding(.vertical, 3)
+        .frosted(Capsule(), as: .glass)
+        .padding(.horizontal, design.metrics.gutter)
+        .padding(.bottom, Space.s)
+    }
+
+    private func lines(_ selected: ClosedRange<Int>) -> Int {
+        max(1, selected.count { page.rows.indices.contains($0) && page.rows[$0].isLine })
+    }
+
+    /// "3 lines", the file's name for a comment on all of it, or why nothing
+    /// can be written on what is picked.
+    private func pickedWords(_ selected: ClosedRange<Int>) -> String {
+        guard let anchor = session.anchor else { return ChatWords.reviewOneFile }
+        return anchor.start == 0 ? (anchor.path as NSString).lastPathComponent : ChatWords.lines(UInt32(lines(selected)))
+    }
+
+    /// "Comment on 3 lines", or on the file.
+    private func commentWords(_ selected: ClosedRange<Int>) -> String {
+        session.anchor?.start == 0 ? String(localized: "Comment on the File") : ChatWords.commentOn(lines: lines(selected))
+    }
+
+    private func write() {
+        note = ""
+        editing = nil
+        writing = true
+        // The lines being written about stay in sight above the keyboard.
+        if let last = session.selected?.upperBound, page.rows.indices.contains(last) {
+            let key = page.rows[last].key
+            Task { hands.reveal(key) }
+        }
+    }
+
+    private func leaveNote() {
         note = ""
         writing = false
         editing = nil
     }
 }
 
-/// Isolated toolbar file-picker menu that builds its `UIMenu` lazily on open
-/// via `UIDeferredMenuElement.uncached`, so scrolling past file heads never
-/// re-evaluates SwiftUI or allocates `UIAction`s while the menu is closed.
-private struct ReviewFilesMenu: View {
-    let heads: [ReviewFileHead]
-    let visibleFile: IOSReviewVisibleFile
-    let design: Design
-    let jump: (String) -> Void
+/// What the review asks of the pages around it.
+public struct ReviewActions {
+    /// To the chat's message, which sends the drafts.
+    let writeMessage: () -> Void
+    /// All of a file, by its path in the repository, at a line.
+    let wholeFile: (String, UInt32?) -> Void
 
-    var body: some View {
-        MenuButton(
-            name: String(localized: "Files"), identifier: "review.files",
-            deferredItems: {
-                let reading = visibleFile.path ?? heads.first?.path
-                return heads.map { head in
-                    MenuItem(
-                        title: head.path, subtitle: ReviewWords.fileSummary(head),
-                        chosen: head.path == reading
-                    ) { jump(head.path) }
-                }
-            }
-        ) {
-            Icon(.list, size: 22)
-                .foregroundStyle(design.ink.color)
-                .frame(width: 36, height: 36)
-        }
+    public init(writeMessage: @escaping () -> Void = {}, wholeFile: @escaping (String, UInt32?) -> Void = { _, _ in }) {
+        self.writeMessage = writeMessage
+        self.wholeFile = wholeFile
     }
 }
 
-/// The page's rows grouped under their files' heads, for the list to pin
-/// each head while its rows are read.
-struct ReviewSections {
-    struct Group: Identifiable {
-        let id: String
-        /// The head's row; none for rows before the first file.
-        let head: Int?
-        let rows: [Int]
-    }
-
-    let all: [Group]
-
-    init(_ rows: [ReviewRow]) {
-        var groups: [Group] = []
-        var head: Int?
-        var body: [Int] = []
-        func close() {
-            if head != nil || !body.isEmpty {
-                groups.append(Group(id: head.map { rows[$0].key } ?? "above", head: head, rows: body))
-            }
-        }
-        for index in rows.indices {
-            if case .file = rows[index].of {
-                close()
-                head = index
-                body = []
-            } else {
-                body.append(index)
-            }
-        }
-        close()
-        all = groups
-    }
+extension ReviewRow {
+    var isLine: Bool { if case .line = of { true } else { false } }
 }
 
-/// Where a finger drawing a selection is among the lines, and how fast the
-/// list runs under it at an edge.
+/// How fast the page runs under a finger drawing a selection at its edge.
 enum SelectionDrag {
     /// How deep the band at each edge is where the list runs, in points.
     static let edge: CGFloat = 56
@@ -569,29 +464,6 @@ enum SelectionDrag {
     static let fastest: CGFloat = 1400
     /// How fast it runs as the finger enters the band.
     static let slowest: CGFloat = 120
-
-    /// The line under a height in the list. Within a file, a finger past
-    /// the file's first or last line holds at it, and one over a comment or
-    /// a hunk's band holds where it was.
-    static func line(at y: CGFloat, in frames: [Int: CGRect], within file: Range<Int>?) -> Int? {
-        if let under = frames.first(where: { $0.value.minY <= y && y < $0.value.maxY })?.key,
-           file?.contains(under) ?? true {
-            return under
-        }
-        guard let file else { return nil }
-        let lines = frames.filter { file.contains($0.key) }
-        if let first = lines.min(by: { $0.key < $1.key }), y < first.value.minY { return first.key }
-        if let last = lines.max(by: { $0.key < $1.key }), y >= last.value.maxY { return last.key }
-        return nil
-    }
-
-    /// The rows from a row's file head to the next head.
-    static func file(of row: Int, in rows: [ReviewRow]) -> Range<Int> {
-        let isHead = { (row: ReviewRow) -> Bool in if case .file = row.of { true } else { false } }
-        let start = rows[...row].lastIndex(where: isHead) ?? 0
-        let end = rows[(row + 1)...].firstIndex(where: isHead) ?? rows.endIndex
-        return start..<end
-    }
 
     /// Points a second the list runs with the finger at a height between a
     /// visible top and bottom: up as a negative, nothing away from the
@@ -613,11 +485,21 @@ enum ReviewWords {
     /// "+3 −4 · 1 comment", leaving out what is nothing.
     static func fileSummary(_ head: ReviewFileHead) -> String {
         var parts: [String] = []
-        let delta = [head.added > 0 ? "+\(head.added)" : nil, head.removed > 0 ? "\u{2212}\(head.removed)" : nil]
-            .compactMap { $0 }.joined(separator: " ")
+        let delta = delta(head.added, head.removed)
         if !delta.isEmpty { parts.append(delta) }
         if head.comments > 0 { parts.append(ChatWords.comments(Int(head.comments))) }
         return parts.joined(separator: " · ")
+    }
+
+    static func delta(_ added: UInt32, _ removed: UInt32) -> String {
+        [added > 0 ? "+\(added)" : nil, removed > 0 ? "\u{2212}\(removed)" : nil].compactMap { $0 }
+            .joined(separator: " ")
+    }
+
+    /// What a driver reads of a file's head, and VoiceOver after its name.
+    static func headValue(_ head: ReviewFileHead, picked: Bool) -> String {
+        [head.folded ? "folded" : "open", head.read ? "read" : nil, picked ? "selected" : nil].compactMap { $0 }
+            .joined(separator: " ")
     }
 
     /// What a driver reads of a comment: its state, where it sits, and

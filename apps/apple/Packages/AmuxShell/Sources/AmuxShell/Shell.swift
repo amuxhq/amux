@@ -411,12 +411,16 @@ public struct Shell: View {
         switch route {
         case .conversation(let agent):
             ChatPage(agent: agent, router: router, stores: stores)
-        case .changes(let agent):
-            ChangesPage(agent: agent, router: router, stores: stores)
+        case .message(let agent):
+            ChatPage(agent: agent, writing: true, router: router, stores: stores)
+        case .changes(let agent, let path):
+            ChangesPage(agent: agent, path: path, router: router, stores: stores)
         case .terminal(let agent, let id, _):
             TerminalPageHost(agent: agent, terminal: id, router: router, stores: stores).id(route)
-        case .file(let agent, let link):
-            FilePageHost(agent: agent, link: link, router: router, stores: stores)
+        case .folder(let place, let path):
+            FolderPageHost(place: place, path: path, router: router, stores: stores)
+        case .file(let place, let link, let fromTop):
+            FilePageHost(place: place, link: link, fromTop: fromTop, router: router, stores: stores)
         case .browser(let agent, let opening):
             BrowserPageHost(agent: agent, opening: opening, router: router, stores: stores)
         case .paywall(let from):
@@ -438,6 +442,7 @@ public struct Shell: View {
                     stores.ignore(host, ignored)
                     router.pop()
                 case .subscribe: actions(.subscribe)
+                case .browse: router.open(.folder(.device(host), ""))
                 }
             }
         }
@@ -446,29 +451,85 @@ public struct Shell: View {
 
 /// An agent's review, pushed over the chat from the changes chip, the
 /// overview or the composer's review chip. It is the agent's review on its
-/// computer, read and written there; a computer that runs no reviews has the
-/// page say so.
+/// device, read and written there, and stays open under the files and the
+/// message opened from it, until the page leaves the stack.
 private struct ChangesPage: View {
     let agent: AgentKey
+    /// The file to open at.
+    let path: String?
     let router: Router
     let stores: StoreBundle
-    @State private var chat: ChatModel?
     @State private var session: ReviewSession?
 
     var body: some View {
         Group {
             if let session {
-                ReviewScreen(session: session) { router.pop() }
+                ReviewScreen(
+                    session: session, opening: path,
+                    actions: ReviewActions(
+                        writeMessage: { router.open(.message(agent)) },
+                        wholeFile: { path, line in
+                            router.open(.file(.agent(agent), FileLink(path: path, line: line), fromTop: true))
+                        }))
             } else {
-                PagePlaceholder(.waiting(String(localized: "Reading the changes")), identifier: "review")
+                PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review")
             }
         }
-        .task {
-            guard chat == nil, let model = try? stores.chat(agent) else { return }
-            chat = model
-            session = model.openReviewPage()
+        .task { if session == nil { session = (try? stores.chat(agent))?.openReviewPage() } }
+    }
+}
+
+/// A folder of an agent's or of a device's own, and what its rows open.
+private struct FolderPageHost: View {
+    let place: FilesPlace
+    let path: String
+    let router: Router
+    let stores: StoreBundle
+    @State private var files: FilesModel?
+
+    var body: some View {
+        Group {
+            if let files {
+                FolderScreen(files: files, path: path, subject: stores.subject(of: place)) { act($0, files) }
+            } else {
+                PagePlaceholder(.waiting(FilesWords.loading), identifier: "folder")
+            }
         }
-        .onDisappear { if session != nil { chat?.closeReviewPage() } }
+        .onAppear { if files == nil { files = stores.files(place) } }
+    }
+
+    private func act(_ action: FilesAction, _ files: FilesModel) {
+        switch action {
+        case .folder(let path): router.open(.folder(place, path))
+        case .above(let path): router.goUp(to: place.folder(path, in: files))
+        case .file(let link): router.open(Route.opening(link, in: place))
+        case .newAgent(let path, let inRepository):
+            guard case .device(let host) = place else { return }
+            router.compose(in: FolderOnDevice(host: host, path: path, inRepository: inRepository))
+        }
+    }
+}
+
+extension FilesPlace {
+    /// The page of the folder at `path`: the one the files start at was
+    /// asked for by no path at all.
+    @MainActor fileprivate func folder(_ path: String, in files: FilesModel) -> Route {
+        .folder(self, files.folders[""]?.path == path ? "" : path)
+    }
+}
+
+extension StoreBundle {
+    /// Whose the files at `place` are, as their pages say it.
+    fileprivate func subject(of place: FilesPlace) -> FilesSubject {
+        switch place {
+        case .agent(let agent):
+            let row = fleet.row(agent)
+            return FilesSubject(
+                device: PlaceNames.host(fleet.host(agent.hostId)?.name ?? row?.hostName ?? ""), agent: true,
+                branch: row?.card.branch)
+        case .device(let host):
+            return FilesSubject(device: PlaceNames.host(hosts.host(host)?.name ?? ""), agent: false)
+        }
     }
 }
 
@@ -514,27 +575,51 @@ private struct TerminalPageHost: View {
     }
 }
 
-/// A file on an agent's computer, pushed over its chat or over the file
-/// that named it. It is read through the chat, which stays open under it.
+/// A file on a device, pushed over the folder it is in, the chat that named
+/// it or the file that linked to it.
 private struct FilePageHost: View {
-    let agent: AgentKey
+    let place: FilesPlace
     let link: FileLink
+    var fromTop = false
     let router: Router
     let stores: StoreBundle
+    @State private var files: FilesModel?
     @State private var file: OpenFile?
 
     var body: some View {
         Group {
-            if let file {
-                FileScreen(file: file) { router.open(Route.opening($0, of: agent)) }
+            if let file, let files {
+                FileScreen(
+                    file: file, marks: file.page.flatMap { files.marks[$0.path] }, subject: stores.subject(of: place),
+                    actions: actions(files))
             } else {
-                PagePlaceholder(.waiting(String(localized: "Reading the file")), identifier: "file")
+                PagePlaceholder(.waiting(FilesWords.loading), identifier: "file")
             }
         }
-        .task {
-            guard file == nil, let model = try? stores.chat(agent) else { return }
-            file = model.file(link)
+        .onAppear {
+            guard file == nil, let model = stores.files(place) else { return }
+            files = model
+            file = model.open(link, fromTop: fromTop)
         }
+    }
+
+    private func actions(_ files: FilesModel) -> FileActions {
+        let open = { (link: FileLink) in router.open(Route.opening(link, in: place)) }
+        let folder = { (path: String) in router.goUp(to: place.folder(path, in: files)) }
+        guard case .agent(let agent) = place, let chat = try? stores.chat(agent) else {
+            return FileActions(open: open, folder: folder)
+        }
+        // A provider's subagent works in its parent's folder, whose changes
+        // are the parent's to review.
+        let native = (stores.fleet.row(agent)?.card ?? stores.profile?.card(agent))?.native == true
+        let add = { (page: FilePage, lines: ClosedRange<Int>) in
+            chat.addReference(to: page, lines: lines, typing: false)
+            file?.unpick()
+            router.open(.message(agent))
+        }
+        return FileActions(
+            open: open, folder: folder, addToMessage: chat.takesReplies ? add : nil,
+            review: native ? nil : { router.open(.changes(agent, at: $0.place)) })
     }
 }
 
@@ -557,7 +642,7 @@ private struct BrowserPageHost: View {
             if let page {
                 BrowserScreen(page: page)
             } else if let unreadable {
-                FilePageHost(agent: agent, link: unreadable, router: router, stores: stores)
+                FilePageHost(place: .agent(agent), link: unreadable, router: router, stores: stores)
             } else if unavailable {
                 PagePlaceholder(
                     .failed(
@@ -592,8 +677,8 @@ private struct BrowserPageHost: View {
         case .link(let url): return previews.page(for: agent, link: url.absoluteString)
         case .asWritten(let url): return previews.page(for: agent, asWritten: url)
         case .file(let link):
-            guard let chat = try? stores.chat(agent),
-                case .success(let read) = await chat.source.readFile(link)
+            guard let chat = try? stores.chat(agent), let files = stores.files(.agent(agent)),
+                case .page(let read) = await files.source.read(link, fromTop: false)
             else {
                 unreadable = link
                 return nil
@@ -629,6 +714,9 @@ private struct FleetReading: View {
 /// goes through the stores and the router.
 private struct ChatPage: View {
     let agent: AgentKey
+    /// The page is the message over a file or a review, with the keyboard
+    /// up.
+    let writing: Bool
     let router: Router
     let stores: StoreBundle
     /// A chat the stores already hold, as a new agent's is from the press,
@@ -654,10 +742,7 @@ private struct ChatPage: View {
     var body: some View {
         Group {
             if let model {
-                let now = standing ?? read()
-                ChatScreen(
-                    model: model, subject: now.subject, family: now.family,
-                    deleteWarning: { [agent, stores] in await stores.deleteWarning(agent) }, field: field, actions: act)
+                chat(model)
             } else {
                 PagePlaceholder(
                     failure.map { .failed(title: String(localized: "Couldn’t open this chat"), reason: $0) }
@@ -690,10 +775,10 @@ private struct ChatPage: View {
         .onAppear(perform: open)
         .onChange(of: standing?.listed) { _, present in
             guard let present else { return }
-            if present { listed = true } else if listed { router.close(.conversation(agent)) }
+            if present { listed = true } else if listed { router.close(route) }
         }
         .onChange(of: model?.frame?.ended != nil) { _, ended in
-            if ended { router.close(.conversation(agent)) }
+            if ended { router.close(route) }
         }
         // Dictation stops when the chat ends it (a send, an edit, the
         // composer going away), when the page leaves, and in the background.
@@ -706,8 +791,17 @@ private struct ChatPage: View {
         .onDisappear { speech.stop() }
     }
 
-    init(agent: AgentKey, router: Router, stores: StoreBundle) {
+    private func chat(_ model: ChatModel) -> some View {
+        let now = standing ?? read()
+        return ChatScreen(
+            model: model, subject: now.subject, family: now.family,
+            deleteWarning: { [agent, stores] in await stores.deleteWarning(agent) }, field: field,
+            writing: writing, actions: act)
+    }
+
+    init(agent: AgentKey, writing: Bool = false, router: Router, stores: StoreBundle) {
         self.agent = agent
+        self.writing = writing
         self.router = router
         self.stores = stores
         _model = State(initialValue: stores.heldChat(agent))
@@ -725,6 +819,8 @@ private struct ChatPage: View {
             failure = error.description
         }
     }
+
+    private var route: Route { writing ? .message(agent) : .conversation(agent) }
 
     private var subject: ChatSubject { standing?.subject ?? read().subject }
 
@@ -776,7 +872,7 @@ private struct ChatPage: View {
             let discarding = action == .deleteDiscardingChanges
             Task {
                 if case .success = await stores.delete(agent, discardingChanges: discarding) {
-                    router.close(.conversation(agent))
+                    router.close(route)
                 }
             }
         case .open(let other): router.open(.conversation(other))
@@ -784,6 +880,7 @@ private struct ChatPage: View {
         case .openWeb(let url): router.open(web: url, of: agent, stores.previews, else: openURL)
         case .openAsPreview(let url): router.open(.browser(agent, .asWritten(url)))
         case .review: router.open(.changes(agent))
+        case .files: router.open(.folder(.agent(agent), ""))
         case .terminal(let id): router.open(.terminal(agent, id))
         case .dictate:
             if let model { speech.toggle(model) }
@@ -1027,12 +1124,14 @@ private struct NewAgentPage: View {
 
     var body: some View {
         NavigationStack {
-            NewAgent(model: stores.newAgent, hosts: stores.hosts, first: first, field: field) { action in
+            NewAgent(
+                model: stores.newAgent, hosts: stores.hosts, first: first, field: field,
+                folders: { stores.files(.device($0)).map { FolderWalk($0) } }
+            ) { action in
                 switch action {
                 // A different machine means a different set of directories,
                 // so pointing at one asks it what it has.
                 case .point(let host): stores.point(at: host)
-                case .search: stores.searchDirectories()
                 case .pin(let directory, let on): stores.pin(directory, on)
                 case .remove(let directory): stores.remove(directory)
                 case .attach(let choice): picking = choice
@@ -1077,6 +1176,9 @@ private struct NewAgentPage: View {
         .onAppear {
             if returning {
                 returning = false
+            } else if let folder = router.composingIn {
+                stores.startNewAgent(on: folder.host)
+                stores.newAgent.choose(directory: folder.path, inRepository: folder.inRepository)
             } else {
                 stores.startNewAgent(on: stores.hosts.online.first?.id)
             }

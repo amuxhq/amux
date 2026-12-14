@@ -34,52 +34,85 @@ extension FileLink {
     }
 }
 
-/// A file being read off an agent's host, as the page that shows it holds
-/// it.
+/// A file being read off a device, as the page that shows it holds it.
 @MainActor
 @Observable
 public final class OpenFile {
-    public enum Answer: Sendable {
-        case page(FilePage)
-        /// Why not, in the host's own words.
-        case failed(String)
-    }
-
     public let link: FileLink
     /// The file as it was last read; kept while it is read again.
     public private(set) var page: FilePage?
-    public private(set) var failure: String?
+    public private(set) var problem: FilesProblem?
     public private(set) var reading = false
     /// A prose file shows its source rather than its prose, which it opens
-    /// on even from a link to a line: the line is marked in the source.
-    public var source = false
+    /// on unless the link names a line: lines are in the source alone.
+    public var source: Bool
+    /// The lines the person picked, or the link they came by named.
+    public private(set) var picked: ClosedRange<Int>?
+    /// The line at the top of the page, for coming back to it.
+    @ObservationIgnored public var top: Int?
 
-    @ObservationIgnored private let ask: @MainActor (FileLink) async -> Answer
+    @ObservationIgnored private let ask: @MainActor (FileLink) async -> FileAnswer
     @ObservationIgnored private var asked = 0
+    /// Where a pick that reaches further started.
+    @ObservationIgnored private var from: Int?
 
     /// `ask` reads the file; nothing is asked until ``read()``.
-    public init(_ link: FileLink, ask: @escaping @MainActor (FileLink) async -> Answer) {
+    public init(_ link: FileLink, ask: @escaping @MainActor (FileLink) async -> FileAnswer) {
         self.link = link
         self.ask = ask
+        source = link.line != nil
     }
 
-    /// Reads the file now, as it is on its host. A read overtaken by a
+    /// Reads the file now, as it is on its device. A read overtaken by a
     /// later one is dropped.
     public func read() async {
         asked += 1
         let mine = asked
         reading = true
+        let first = page == nil
         let answer = await ask(link)
         guard mine == asked else { return }
         reading = false
         switch answer {
         case .page(let page):
             self.page = page
-            failure = nil
-        case .failed(let why):
+            problem = nil
+            if first, let line = page.line {
+                from = Int(line)
+                picked = Int(line)...Int(max(line, page.lastLine ?? line))
+            }
+        case .problem(let problem):
             page = nil
-            failure = why
+            self.problem = problem
         }
+    }
+
+    /// Picks a line; with `extending`, every line from the one picked first
+    /// to it. Picking the only line picked again lets it go.
+    public func pick(_ line: Int, extending: Bool = false) {
+        if extending, let from {
+            picked = min(from, line)...max(from, line)
+        } else if picked == line...line {
+            unpick()
+        } else {
+            from = line
+            picked = line...line
+        }
+    }
+
+    public func unpick() {
+        from = nil
+        picked = nil
+    }
+
+    /// The picked lines as text.
+    public var pickedText: String? {
+        guard let picked, let text else { return nil }
+        // By scalar: a line ended as Windows ends them is one character with
+        // its return, which splitting by character would not see.
+        let lines = text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.indices.contains(picked.lowerBound - 1) else { return nil }
+        return lines[(picked.lowerBound - 1)..<min(picked.upperBound, lines.count)].joined(separator: "\n")
     }
 
     /// What the page is called before and after the file is read: its name.
@@ -87,7 +120,7 @@ public final class OpenFile {
         page?.name ?? link.path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? link.path
     }
 
-    /// Where the file is: on its host once read, and as written until then.
+    /// Where the file is: on its device once read, and as written until then.
     public var path: String { page?.path ?? link.path }
 
     /// The text to draw as numbered lines, and nil when the page draws

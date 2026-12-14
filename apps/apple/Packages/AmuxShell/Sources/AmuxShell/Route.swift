@@ -34,16 +34,25 @@ public enum Tab: String, Hashable, Sendable, CaseIterable, Codable {
 /// in rather than after a round trip to the host.
 public enum Route: Hashable, Sendable {
     case conversation(AgentKey)
-    /// The changes one agent has made, opened from its conversation.
-    case changes(AgentKey)
+    /// The message to an agent, over the file or the review it is being
+    /// written about: its conversation again, with the keyboard up. Going
+    /// back returns to the lines that were being read.
+    case message(AgentKey)
+    /// The changes one agent has made, opened from its conversation or, at
+    /// one of its files by its path in the repository, from that file.
+    case changes(AgentKey, at: String? = nil)
     /// A terminal of one agent's workspace, over its conversation: the one
     /// named, or the one used last. The page can move on to another
     /// terminal, so a notification's `tap` is told apart from the last one's
     /// about the same terminal, and opens what it names again.
     case terminal(AgentKey, String? = nil, tap: Int = 0)
-    /// A file on one agent's computer, opened from where the agent named
-    /// it or from another file.
-    case file(AgentKey, FileLink)
+    /// A folder of one agent's, or of a device's own; an empty path is the
+    /// one its files start at.
+    case folder(FilesPlace, String)
+    /// A file on a device, opened from its folder, from where an agent named
+    /// it or from another file. `fromTop` when its path is from the top of
+    /// the agent's repository, as a review's are.
+    case file(FilesPlace, FileLink, fromTop: Bool = false)
     /// A page of one agent's workspace, where `localhost` means its
     /// device, or an `.html` file it named, opened from its chat.
     case browser(AgentKey, BrowserOpening)
@@ -63,15 +72,24 @@ public enum Route: Hashable, Sendable {
     /// Where a file the agent named opens: an `.html` file as a page, the
     /// files beside it with it, and any other as a file.
     static func opening(_ link: FileLink, of agent: AgentKey) -> Route {
-        opensAsPage(link: link) ? .browser(agent, .file(link)) : .file(agent, link)
+        opensAsPage(link: link) ? .browser(agent, .file(link)) : .file(.agent(agent), link)
+    }
+
+    /// Where a file among the files shown opens.
+    static func opening(_ link: FileLink, in place: FilesPlace) -> Route {
+        switch place {
+        case .agent(let agent): opening(link, of: agent)
+        case .device: .file(place, link)
+        }
     }
 
     /// Which tab this page belongs under. A route opened from elsewhere takes
     /// its tab with it, so the tab bar always agrees with what is on screen.
     public var tab: Tab {
         switch self {
-        case .conversation, .changes, .file, .browser, .terminal, .closed, .usage: .agents
-        case .host: .hosts
+        case .conversation, .message, .changes, .browser, .terminal, .closed, .usage: .agents
+        case .folder(.agent, _), .file(.agent, _, _): .agents
+        case .host, .folder(.device, _), .file(.device, _, _): .hosts
         case .paywall(let from): from
         }
     }
@@ -81,8 +99,10 @@ public enum Route: Hashable, Sendable {
     public var name: String {
         switch self {
         case .conversation: "conversation"
+        case .message: "message"
         case .changes: "changes"
         case .terminal: "terminal"
+        case .folder: "folder"
         case .file: "file"
         case .browser: "browser"
         case .host: "host"

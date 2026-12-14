@@ -9,9 +9,13 @@ import SwiftUI
 public struct AgentActions {
     public var openChanges: @MainActor () -> Void
     public var openAgent: @MainActor (AgentKey) -> Void
-    /// Opens a file the agent named in the File tab.
+    /// Opens a file the agent named in the Files tab.
     public var openFile: @MainActor (FileLink) -> Void
-    public var closeFile: @MainActor () -> Void
+    public var closeFiles: @MainActor (UUID) -> Void
+    /// Opens a file found with Go to File, in a tab of its own when
+    /// `aside`, or shows a folder found.
+    public var openFound: @MainActor (_ link: FileLink, _ aside: Bool) -> Void
+    public var showFolder: @MainActor (String) -> Void
     public var closeReview: @MainActor () -> Void
     /// Closes a terminal's tab, ending one left idle at its prompt.
     public var closeTerminal: @MainActor (UUID) -> Void
@@ -28,7 +32,9 @@ public struct AgentActions {
 
     public init(
         openChanges: @escaping @MainActor () -> Void = {}, openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFile: @escaping @MainActor () -> Void = {},
+        openFile: @escaping @MainActor (FileLink) -> Void = { _ in }, closeFiles: @escaping @MainActor (UUID) -> Void = { _ in },
+        openFound: @escaping @MainActor (FileLink, Bool) -> Void = { _, _ in },
+        showFolder: @escaping @MainActor (String) -> Void = { _ in },
         closeReview: @escaping @MainActor () -> Void = {},
         closeTerminal: @escaping @MainActor (UUID) -> Void = { _ in },
         openWeb: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
@@ -39,7 +45,9 @@ public struct AgentActions {
         self.openChanges = openChanges
         self.openAgent = openAgent
         self.openFile = openFile
-        self.closeFile = closeFile
+        self.closeFiles = closeFiles
+        self.openFound = openFound
+        self.showFolder = showFolder
         self.closeReview = closeReview
         self.closeTerminal = closeTerminal
         self.openWeb = openWeb
@@ -54,8 +62,10 @@ public struct AgentActions {
 /// chat.
 public struct OpenAgentBar {
     public var family: FamilyHeader?
-    /// The name of the file open in the File tab; nil when none is.
-    public var file: String?
+    /// The Files tabs open, by their ids.
+    public var files: [UUID: FilesTab]
+    /// The agent's files, for finding one from anywhere over its chat.
+    public var lookIn: @MainActor () -> FilesModel?
     /// The workspace's terminals, once its device has said whether it
     /// offers them.
     public var terminals: TerminalListView?
@@ -69,12 +79,14 @@ public struct OpenAgentBar {
     public var actions: AgentActions
 
     public init(
-        family: FamilyHeader? = nil, file: String? = nil,
+        family: FamilyHeader? = nil, files: [UUID: FilesTab] = [:],
+        lookIn: @escaping @MainActor () -> FilesModel? = { nil },
         terminals: TerminalListView? = nil, terminalTabs: [UUID: TerminalItem] = [:],
         previewDevice: String? = nil, browserTitles: [UUID: String] = [:], actions: AgentActions = AgentActions()
     ) {
         self.family = family
-        self.file = file
+        self.files = files
+        self.lookIn = lookIn
         self.terminals = terminals
         self.terminalTabs = terminalTabs
         self.previewDevice = previewDevice

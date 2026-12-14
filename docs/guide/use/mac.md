@@ -17,7 +17,8 @@ message and press **Return**: the page becomes the agent's chat.
 The chip above the message says which folder the agent works in, and on which
 device. Click it to choose another. It opens on the folders you've started
 agents in lately, on every device; pick a device on the left to see all of
-its folders. You can also search, or type a path that isn't listed. Dragging a
+its folders. Type part of a name to find one, or a path to go straight there, or
+click **Browse** to go through the device's folders. Dragging a
 folder from Finder onto the page works too.
 
 Turn on **New workspace** to give the agent its own copy of the repository on a
@@ -62,7 +63,7 @@ name or the folder's path.
 
 ## Tools
 
-⌥⌘I shows and hides the tools beside the chat. Pick **Review**,
+⌥⌘I shows and hides the tools beside the chat. Pick **Review**, **Files**,
 **Terminal** or **Browser**; each opens in a tab, and every chat keeps its own.
 Switch tabs or chats and come back, and a tab is as you left it, a comment
 you were writing included. It stays until you close it or settle the agent.
@@ -71,6 +72,13 @@ To give them the whole window, click the expand button beside the tools button
 (⇧⌥⌘I), and again to bring the chat back. If the agent needs you while the
 chat is hidden, a mark appears beside its name; click it to see what it's
 asking.
+
+Code in Review, Files and terminals is one size: ⌘+ and ⌘− change it and ⌘0 puts
+it back, also from the **View** menu. In a browser tab the same keys zoom the
+page.
+
+[Looking through files](files.md) and [Reviewing changes](reviews.md) cover the
+first two.
 
 ## Devices
 

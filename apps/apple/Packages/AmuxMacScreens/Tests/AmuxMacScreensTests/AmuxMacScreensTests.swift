@@ -73,16 +73,16 @@ final class AmuxMacScreensTests: XCTestCase {
     }
 
     func testEachToolOpensInOneTabAfterTheLast() {
-        let page = UUID()
+        let (page, files) = (UUID(), Tool.files(UUID()))
         var place = Place(agent: AgentKey(host: [1], agent: [1]))
         place.show(.review)
         place.show(.browser(page))
-        place.show(.file)
-        XCTAssertEqual(place.tabs, [.review, .browser(page), .file])
-        XCTAssertEqual(place.tab, .file)
+        place.show(files)
+        XCTAssertEqual(place.tabs, [.review, .browser(page), files])
+        XCTAssertEqual(place.tab, files)
 
         place.show(.review)
-        XCTAssertEqual(place.tabs, [.review, .browser(page), .file], "the review has its tab already")
+        XCTAssertEqual(place.tabs, [.review, .browser(page), files], "the review has its tab already")
         XCTAssertEqual(place.tab, .review)
     }
 
@@ -124,42 +124,43 @@ final class AmuxMacScreensTests: XCTestCase {
     }
 
     func testEveryTabClosesAndTheLastShutsTheWindow() {
-        let page = UUID()
+        let (page, files) = (UUID(), Tool.files(UUID()))
         var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        for tab in [Tool.review, .file, .browser(page)] { place.show(tab) }
+        for tab in [Tool.review, files, .browser(page)] { place.show(tab) }
 
         place.select(.review)
         place.close(.review)
-        XCTAssertEqual(place.tabs, [.file, .browser(page)])
-        XCTAssertEqual(place.tab, .file, "the tab after it")
+        XCTAssertEqual(place.tabs, [files, .browser(page)])
+        XCTAssertEqual(place.tab, files, "the tab after it")
         place.close(.browser(page))
-        XCTAssertEqual(place.tab, .file, "closing another leaves the one showing")
+        XCTAssertEqual(place.tab, files, "closing another leaves the one showing")
         place.show(.review)
         place.close(.review)
-        XCTAssertEqual(place.tab, .file, "with none after it, the one before")
+        XCTAssertEqual(place.tab, files, "with none after it, the one before")
 
-        place.close(.file)
+        place.close(files)
         XCTAssertFalse(place.showsTools)
         place.toolsOpen = true
         XCTAssertNil(place.tab, "opened again, it lists the tools")
     }
 
     func testANewTabGivesWayToTheToolOpenedFromIt() {
+        let files = Tool.files(UUID())
         var place = Place(agent: AgentKey(host: [1], agent: [1]), tool: .review)
         place.show(.newTab)
         place.show(.newTab)
         XCTAssertEqual(place.tabs, [.review, .newTab], "one new tab at a time")
-        place.show(.file)
-        XCTAssertEqual(place.tabs, [.review, .file])
+        place.show(files)
+        XCTAssertEqual(place.tabs, [.review, files])
 
         place.show(.newTab)
         place.show(.review)
-        XCTAssertEqual(place.tabs, [.review, .file], "a tool already open shows, and the new tab goes")
+        XCTAssertEqual(place.tabs, [.review, files], "a tool already open shows, and the new tab goes")
         XCTAssertEqual(place.tab, .review)
 
         place.show(.newTab)
-        place.select(.file)
-        XCTAssertEqual(place.tabs, [.review, .file, .newTab], "going to another tab leaves it")
+        place.select(files)
+        XCTAssertEqual(place.tabs, [.review, files, .newTab], "going to another tab leaves it")
     }
 
     func testTabsHugTheirTitlesThenTheWidestGiveWayFirst() {
@@ -186,7 +187,7 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertFalse(place.offersTools(native: true, previews: false, terminals: false), "it has no folder to review")
         XCTAssertTrue(place.offersTools(native: true, previews: true, terminals: false))
         XCTAssertTrue(place.offersTools(native: true, previews: false, terminals: true))
-        place.show(.file)
+        place.show(.files(UUID()))
         XCTAssertTrue(place.offersTools(native: true, previews: false, terminals: false))
     }
 
@@ -286,7 +287,7 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(ExploreVerb.webSearch.symbol, .globe)
     }
 
-    // MARK: - Devices, tilde, FileSection
+    // MARK: - Devices, tilde
 
     func testADeviceOutOfReachSaysWhyNothingStartsThere() {
         let mac = HostView.fixture([1], "box", place: .thisDevice)
@@ -318,195 +319,6 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(tilde(home + "/source/amux"), "~/source/amux")
         XCTAssertEqual(tilde(home + "2/other"), home + "2/other")
         XCTAssertEqual(tilde("/var/tmp"), "/var/tmp")
-    }
-
-    func testFileSectionGroupsRowsByFileHeaderAndComputesRange() {
-        let fileA = ReviewRow(
-            key: "f/a.rs",
-            of: .file(ReviewFileHead(
-                path: "a.rs",
-                oldPath: nil,
-                status: .modified,
-                added: 1,
-                removed: 0,
-                binary: false,
-                language: "rust",
-                flags: [],
-                folded: false,
-                changedSinceLast: false,
-                inChange: true,
-                comments: 0,
-                outline: [])))
-        let hunkA = ReviewRow(
-            key: "h/a.rs/1",
-            of: .hunk(ReviewHunkHead(path: "a.rs", oldCommit: "main", oldStart: 1, newStart: 1, scope: [])))
-        let fileB = ReviewRow(
-            key: "f/b.rs",
-            of: .file(ReviewFileHead(
-                path: "b.rs",
-                oldPath: nil,
-                status: .added,
-                added: 2,
-                removed: 0,
-                binary: false,
-                language: "rust",
-                flags: [],
-                folded: false,
-                changedSinceLast: false,
-                inChange: true,
-                comments: 0,
-                outline: [])))
-
-        let rows = [fileA, hunkA, fileB]
-        let sections = FileSection.of(rows)
-        XCTAssertEqual(sections.count, 2)
-        XCTAssertEqual(sections[0].head, 0)
-        XCTAssertEqual(sections[0].rows.map(\.id), ["h/a.rs/1"])
-        XCTAssertEqual(sections[1].head, 2)
-        XCTAssertTrue(sections[1].rows.isEmpty)
-        XCTAssertEqual(FileSection.range(of: 1, in: rows), 0..<2)
-        XCTAssertEqual(FileSection.range(of: 2, in: rows), 2..<3)
-    }
-
-    func testReviewLayoutIndexIncrementalPatchHitTestAndStickyHeader() {
-        func head(_ path: String, folded: Bool = false) -> ReviewRow {
-            ReviewRow(
-                key: "f/\(path)",
-                of: .file(ReviewFileHead(
-                    path: path, oldPath: nil, status: .modified, added: 3, removed: 0,
-                    binary: false, language: "rust", flags: [], folded: folded,
-                    changedSinceLast: false, inChange: true, comments: 0, outline: [])))
-        }
-        func line(_ path: String, _ n: UInt32) -> ReviewRow {
-            ReviewRow(
-                key: "l/\(path)/\(n)",
-                of: .line(ReviewCodeLine(
-                    path: path, kind: .added, oldLine: nil, newLine: n,
-                    text: "let x = \(n);", runs: [], commented: false, extra: false)))
-        }
-        func comment(_ id: UInt8, _ path: String) -> ReviewRow {
-            ReviewRow(
-                key: "c/\(id)",
-                of: .comment(ReviewCommentRow(
-                    id: [id], path: path, text: "Check this", state: .draft,
-                    at: .lines(start: 1, end: 1), changedNear: false, scope: [], snippet: [], folded: false)))
-        }
-
-        let secA = ReviewSectionSnapshot(
-            path: "a.rs", rowOffset: 0, rows: [head("a.rs"), line("a.rs", 1), line("a.rs", 2), line("a.rs", 3)],
-            revision: 1)
-        let secB = ReviewSectionSnapshot(
-            path: "b.rs", rowOffset: 4, rows: [head("b.rs"), line("b.rs", 1), comment(1, "b.rs"), line("b.rs", 2)],
-            revision: 1)
-
-        var index = ReviewLayoutIndex()
-        index.sync(sections: [secA, secB], showNothingSince: false, writerAfterGlobal: nil)
-
-        // Section A: 34 + 3*18 = 88. Section B starts at 88: 34 + 18 + 68 + 18 = 138. Total: 226 + 12 = 238.
-        XCTAssertEqual(index.sections.count, 2)
-        XCTAssertEqual(index.sections[0].top, 0)
-        XCTAssertEqual(index.sections[0].height, 88)
-        XCTAssertEqual(index.sections[1].top, 88)
-        XCTAssertEqual(index.sections[1].height, 138)
-        XCTAssertEqual(index.totalHeight, 238)
-
-        // Hit-testing lines vs head vs comment.
-        XCTAssertNil(index.line(atY: 10, withinSection: nil), "head is not a code line")
-        XCTAssertEqual(index.line(atY: 35, withinSection: nil)?.globalIndex, 1)
-        XCTAssertEqual(index.line(atY: 75, withinSection: nil)?.globalIndex, 3)
-        // Inside section B: comment spans 88+52..88+120 (140..<208).
-        XCTAssertNil(index.line(atY: 160, withinSection: nil), "comment is not a code line")
-        XCTAssertNil(index.line(atY: 160, withinSection: 1), "drag over comment holds where it was")
-        // Clamping within section A when dragging above or below.
-        XCTAssertEqual(index.line(atY: 5, withinSection: 0)?.globalIndex, 1)
-        XCTAssertEqual(index.line(atY: 200, withinSection: 0)?.globalIndex, 3)
-
-        // Sticky header: none at y=0, pinned at y=40, pushed up at y=70 (88 - 34 = 54).
-        XCTAssertNil(index.stickyHeader(forViewportMinY: 0))
-        let stickyMid = index.stickyHeader(forViewportMinY: 40)
-        XCTAssertEqual(stickyMid?.file.path, "a.rs")
-        XCTAssertEqual(stickyMid?.y, 40)
-        let stickyPush = index.stickyHeader(forViewportMinY: 70)
-        XCTAssertEqual(stickyPush?.file.path, "a.rs")
-        XCTAssertEqual(stickyPush?.y, 54)
-
-        // Dynamic comment height reflow updates section B and totalHeight cleanly.
-        XCTAssertTrue(index.setMeasuredHeight(100, forKey: "c/1", inSection: 1).changed)
-        XCTAssertEqual(index.sections[1].height, 170)
-        XCTAssertEqual(index.totalHeight, 270)
-
-        // Incremental single-file fold of section A shifts section B up without touching B's revision.
-        let secAFolded = ReviewSectionSnapshot(path: "a.rs", rowOffset: 0, rows: [head("a.rs", folded: true)], revision: 2)
-        let secBShifted = ReviewSectionSnapshot(path: "b.rs", rowOffset: 1, rows: secB.rows, revision: 1)
-        index.sync(sections: [secAFolded, secBShifted], showNothingSince: false, writerAfterGlobal: nil)
-        XCTAssertEqual(index.sections[0].height, 34)
-        XCTAssertEqual(index.sections[1].top, 34)
-        XCTAssertEqual(index.sections[1].rowOffset, 1)
-        XCTAssertEqual(index.sections[1].height, 170)
-        XCTAssertEqual(index.totalHeight, 216)
-    }
-
-    func testReviewScrollAnchorFallbackAndPriorityOrder() {
-        func head(_ path: String) -> ReviewRow {
-            ReviewRow(
-                key: "f/\(path)",
-                of: .file(ReviewFileHead(
-                    path: path, oldPath: nil, status: .modified, added: 5, removed: 0,
-                    binary: false, language: "rust", flags: [], folded: false,
-                    changedSinceLast: false, inChange: true, comments: 0, outline: [])))
-        }
-        func line(_ path: String, _ n: UInt32) -> ReviewRow {
-            ReviewRow(
-                key: "l/\(path)/\(n)",
-                of: .line(ReviewCodeLine(
-                    path: path, kind: .added, oldLine: nil, newLine: n,
-                    text: "let x = \(n);", runs: [], commented: false, extra: false)))
-        }
-        func loading(_ path: String) -> ReviewRow {
-            ReviewRow(key: "load/\(path)", of: .loading(path: path))
-        }
-
-        // Before batch arrival: a.rs and b.rs are both showing loading placeholders.
-        var index = ReviewLayoutIndex()
-        index.sync(
-            sections: [
-                ReviewSectionSnapshot(path: "a.rs", rowOffset: 0, rows: [head("a.rs"), loading("a.rs")], revision: 1),
-                ReviewSectionSnapshot(path: "b.rs", rowOffset: 2, rows: [head("b.rs"), loading("b.rs")], revision: 1),
-                ReviewSectionSnapshot(path: "c.rs", rowOffset: 4, rows: [head("c.rs"), loading("c.rs")], revision: 1),
-            ],
-            showNothingSince: false,
-            writerAfterGlobal: nil)
-
-        // Priority order: viewing b.rs (index 1) requests b.rs FIRST, then c.rs (lookahead), then a.rs (lookbehind).
-        let priority = ReviewPriorityOrder.prioritizedPaths(
-            visibleRange: 1..<2,
-            sectionPaths: index.sections.map(\.path),
-            toFetch: ["a.rs", "b.rs", "c.rs"])
-        XCTAssertEqual(priority, ["b.rs", "c.rs", "a.rs"])
-
-        // Reader is scrolled directly onto b.rs's loading row (y = b.top + 34 + 5).
-        let loadingY = index.sections[1].top + 34 + 5
-        let anchor = index.captureAnchor(atViewportMinY: loadingY)
-        XCTAssertEqual(anchor?.rowKey, "load/b.rs")
-        XCTAssertEqual(anchor?.fileHeadKey, "f/b.rs")
-
-        // Now a.rs expands with 10 lines AND b.rs's loading row disappears (replaced by code lines).
-        let aRows = [head("a.rs")] + (1...10).map { line("a.rs", $0) }
-        let bRows = [head("b.rs")] + (1...5).map { line("b.rs", $0) }
-        index.sync(
-            sections: [
-                ReviewSectionSnapshot(path: "a.rs", rowOffset: 0, rows: aRows, revision: 2),
-                ReviewSectionSnapshot(path: "b.rs", rowOffset: aRows.count, rows: bRows, revision: 2),
-                ReviewSectionSnapshot(path: "c.rs", rowOffset: aRows.count + bRows.count, rows: [head("c.rs"), loading("c.rs")], revision: 1),
-            ],
-            showNothingSince: false,
-            writerAfterGlobal: nil)
-
-        // Anchor falls back cleanly to b.rs's file head instead of losing the reader's place.
-        let resolvedY = index.resolveAnchor(anchor!)
-        XCTAssertEqual(resolvedY, index.sections[1].top)
-        // Key-based lookup resolves c.rs's head to its new global row index after earlier files expanded.
-        XCTAssertEqual(index.location(ofKey: "f/c.rs")?.globalIndex, aRows.count + bRows.count)
     }
 
     // MARK: - Fixtures

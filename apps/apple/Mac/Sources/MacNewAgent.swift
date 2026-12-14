@@ -1,6 +1,7 @@
 import AmuxCore
 import AmuxMacScreens
 import AmuxValues
+import AmuxWords
 import Foundation
 import Observation
 
@@ -25,25 +26,19 @@ final class MacNewAgent: NewAgentSurface {
         ([stores.hosts.local].compactMap { $0 } + stores.hosts.hosts).filter(\.runsAgents).map { host in
             let folders = host.id.flatMap { model.folders[$0] } ?? NewAgentStore.Folders()
             return DevicePlaces(
-                host: host, listing: Self.listing(folders.listing), repositories: folders.repositories,
+                host: host, repositories: folders.repositories,
                 recent: folders.recent, history: folders.history)
-        }
-    }
-
-    private static func listing(_ listing: NewAgentStore.Listing) -> ListingState {
-        switch listing {
-        case .none: .none
-        case .asking: .asking
-        case .ready: .ready
-        case .unavailable: .unavailable
         }
     }
 
     var machine: [UInt8]? { model.machine?.bytes }
     var directory: String { model.directory }
-    func choose(directory: String, on host: [UInt8]) {
+    func choose(directory: String, inRepository: Bool? = nil, on host: [UInt8]) {
         if let id = HostId(bytes: host) { stores.point(at: id) }
-        model.choose(directory: directory)
+        model.choose(directory: directory, inRepository: inRepository)
+    }
+    func walk(on host: [UInt8]) -> FolderWalk? {
+        HostId(bytes: host).flatMap { stores.files(.device($0)) }.map(FolderWalk.init)
     }
     func reached(_ online: Bool) { model.machineReached(online) }
     func pin(_ directory: Directory, _ on: Bool, on host: [UInt8]) {
@@ -72,6 +67,8 @@ final class MacNewAgent: NewAgentSurface {
         get { model.newWorktree }
         set { model.newWorktree = newValue }
     }
+
+    var offersWorkspace: Bool { model.offersWorkspace }
 
     /// The first message, which goes with the agent when it starts.
     var message = Draft(parts: []) {

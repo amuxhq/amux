@@ -53,8 +53,6 @@ public protocol ChatSource: AnyObject, Sendable {
     func blob(_ hash: [UInt8]) -> Data?
     func blobFailed(_ hash: [UInt8]) -> Bool
     func fetchBlob(_ hash: [UInt8])
-    /// Reads a file the agent named off its host, as it is there now.
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure>
     /// A file a page opened from the chat asked for, by its absolute path
     /// on the agent's device.
     func pageFile(_ path: String) async -> Result<PageFile, RuntimeFailure>
@@ -79,8 +77,10 @@ public protocol ChatSource: AnyObject, Sendable {
     func openReview(baseBranch: String?, refresh: Bool) async -> ReviewOutcome?
     /// Fetches these files' bodies for the view the page shows.
     func reviewFiles(_ paths: [String]) async -> ReviewOutcome?
-    /// Loads the lines one of a gap's asks names.
-    func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome?
+    /// Loads lines of the file at `path` the page leaves out.
+    func reviewLines(_ path: String, _ lines: ReviewLines) async -> ReviewOutcome?
+    /// What in the change matches `words`; nil with no page open.
+    func findInReview(_ words: String) -> ReviewFound?
     /// Makes changes to the review, all or none; with no page open too.
     func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome?
     /// A choice made on the page; the next delta carries the page drawn so.
@@ -169,7 +169,8 @@ extension ChatSource {
     }
     public func openReview(baseBranch: String?, refresh: Bool) async -> ReviewOutcome? { .unavailable }
     public func reviewFiles(_ paths: [String]) async -> ReviewOutcome? { .unavailable }
-    public func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome? { .unavailable }
+    public func reviewLines(_ path: String, _ lines: ReviewLines) async -> ReviewOutcome? { .unavailable }
+    public func findInReview(_ words: String) -> ReviewFound? { nil }
     public func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? { .unavailable }
     public func chooseInReview(_ choice: ReviewChoice) {}
     public func prioritizeReviewFiles(_ paths: [String]) {}
@@ -878,17 +879,6 @@ public final class ChatModel: TerminalSurface {
     /// counts it; nil with nothing to count.
     public var changes: ChangeTotals? { frame?.changes }
 
-    /// A file the agent named, for a page to read and show.
-    public func file(_ link: FileLink) -> OpenFile {
-        let source = source
-        return OpenFile(link) { link in
-            switch await source.readFile(link) {
-            case .success(let page): .page(page)
-            case .failure(let failure): .failed(failure.description)
-            }
-        }
-    }
-
     private func waitForRows(_ delay: Duration) {
         if delay == .zero {
             loadingHint = true
@@ -1012,6 +1002,19 @@ public final class ChatModel: TerminalSurface {
         guard takesReplies, !words.allSatisfy(\.isWhitespace) else { return }
         draft = Bridge.quoteReply(draft: draft, words: words)
         replied += 1
+    }
+
+    /// Names lines of a file at the draft's end, for the person to go on
+    /// writing after: what the agent reads as a place in its folder, and
+    /// the chat draws as a link once sent. `typing` is false where the
+    /// message is about to open on a page of its own, not under this one.
+    public func addReference(to page: FilePage, lines: ClosedRange<Int>?, typing: Bool = true) {
+        guard takesReplies else { return }
+        let reference = fileReference(
+            path: page.place, first: lines.map { UInt32($0.lowerBound) }, last: lines.map { UInt32($0.upperBound) })
+        if let last = draft.last, !last.isWhitespace { draft += " " }
+        draft += reference + " "
+        if typing { replied += 1 }
     }
 
     public var canResume: Bool {
@@ -1816,7 +1819,6 @@ private final class Unopened: ChatSource, @unchecked Sendable {
         .failure(notOpen)
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(notOpen) }
 }
 
 extension BlobRef {

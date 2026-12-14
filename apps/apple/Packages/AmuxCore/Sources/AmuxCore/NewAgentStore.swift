@@ -29,8 +29,7 @@ public final class NewAgentStore {
         case unavailable
     }
 
-    /// How many directories a host is asked for; a list that comes back
-    /// this long may have more, so a search asks the host again.
+    /// How many directories a host is asked for.
     public static let limit: UInt32 = 200
 
     /// The folders a host offers to start an agent in.
@@ -42,7 +41,6 @@ public final class NewAgentStore {
         public fileprivate(set) var recent: [Directory] = []
         /// Where Claude Code and Codex ran on the host lately, outside amux.
         public fileprivate(set) var history: [Directory] = []
-        fileprivate var capped = false
 
         public init() {}
     }
@@ -56,14 +54,12 @@ public final class NewAgentStore {
     public var repositories: [Directory] { here.repositories }
     public var recent: [Directory] { here.recent }
     public var history: [Directory] { here.history }
-    public var capped: Bool { here.capped }
     /// The agents the chosen host offers, in its order; empty until it has
     /// said.
     public private(set) var agents: [HostProvider] = []
     public private(set) var directory = ""
-    public var query = ""
-    public var typed = ""
-    public var browsing = false
+    /// Whether the folder is in a repository, where whoever chose it said.
+    private var inRepository: Bool?
     /// The chosen agent's id; nil while the host lists none.
     public private(set) var provider: String?
     /// What the chosen host offers, per agent id, once asked.
@@ -77,6 +73,14 @@ public final class NewAgentStore {
     public var mode: String? { chosen.mode }
     /// Start it in a worktree of its own, made from the folder's repository.
     public var newWorktree = false
+    /// Whether the folder can have a workspace made from it: only a
+    /// repository can. One nobody has said is offered it, and its host
+    /// refuses what can't be done.
+    public var offersWorkspace: Bool {
+        if let inRepository { return inRepository }
+        guard let listed = (repositories + recent + history).first(where: { $0.path == directory }) else { return true }
+        return listed.repository != nil
+    }
     public private(set) var typedName: String?
     /// The agent this page's press started. Its chat opens as it is sent
     /// and the page goes; a second press while it is going starts nothing.
@@ -130,10 +134,7 @@ public final class NewAgentStore {
         folders = [:]
         agents = []
         directory = ""
-        query = ""
-        typed = ""
         typedName = nil
-        browsing = false
         provider = nil
         providerPicked = false
         usual = nil
@@ -154,8 +155,6 @@ public final class NewAgentStore {
         sent = nil
         failure = nil
         typedName = nil
-        query = ""
-        typed = ""
         usual = provider
         startAfresh()
     }
@@ -169,7 +168,6 @@ public final class NewAgentStore {
         agents = []
         if !providerPicked { provider = nil }
         directory = likely.first?.path ?? ""
-        query = ""
         failure = nil
         offers = [:]
         offerAsked = [:]
@@ -246,9 +244,6 @@ public final class NewAgentStore {
             folders.recent = lately.filter { !chosen.contains($0.path) }
             let shown = chosen.union(folders.recent.map(\.path))
             folders.history = directories.history.filter { !shown.contains($0.path) }
-            folders.capped = UInt32(
-                directories.recent.count + directories.repositories.count
-                    + directories.history.count) >= Self.limit
             folders.listing = .ready
         case .failure:
             folders.recent = worked[host] ?? []
@@ -302,8 +297,11 @@ public final class NewAgentStore {
         failure = why
     }
 
-    public func choose(directory path: String) {
+    /// `inRepository` is nil where nobody has said whether the folder is in
+    /// one.
+    public func choose(directory path: String, inRepository: Bool? = nil) {
         directory = path
+        self.inRepository = inRepository
         failure = nil
     }
 
@@ -394,22 +392,6 @@ public final class NewAgentStore {
         chosen = Bridge.newAgentPick(catalogue: offered, chosen: chosen, pick: pick)
     }
 
-    /// Whether a search is typed: the chooser then lists what matches it
-    /// in place of its repositories and recent folders.
-    public var searching: Bool {
-        !query.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    /// What the chooser shows for the search typed so far: the repositories and
-    /// recent folders that match it, repositories first.
-    public var found: [Directory] {
-        let wanted = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !wanted.isEmpty else { return [] }
-        return (repositories + recent + history).filter {
-            $0.name.lowercased().contains(wanted) || $0.path.lowercased().contains(wanted)
-        }
-    }
-
     /// Where an agent is most likely wanted, for the directory to start on
     /// and the chips under it: where agents were started lately, a
     /// repository or not, then the repositories none was.
@@ -417,15 +399,6 @@ public final class NewAgentStore {
         let all = recent + repositories
         return all.filter { $0.lastUsedMs != nil }.sorted { ($0.lastUsedMs ?? 0) > ($1.lastUsedMs ?? 0) }
             + all.filter { $0.lastUsedMs == nil }
-    }
-
-    /// Whether a search has to ask the host, because the list it gave was cut.
-    public var searchesTheMachine: Bool {
-        capped && !query.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    public var typedPath: String {
-        typed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// What the person typed. Left empty, the host names the agent and its
@@ -456,7 +429,7 @@ public final class NewAgentStore {
             hostId: machine.bytes, provider: provider ?? "", folder: directory,
             name: chosenName,
             model: model, effort: effort, permission: permission, mode: mode,
-            newWorktree: newWorktree)
+            newWorktree: newWorktree && offersWorkspace)
     }
 
     public func starts(_ agent: AgentKey) {

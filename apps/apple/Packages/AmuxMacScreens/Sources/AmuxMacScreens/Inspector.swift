@@ -8,18 +8,27 @@ import SwiftUI
 ///
 /// Each time it shows it looks at the agent's review anew. The page stays
 /// open behind another tab or chat, as it was left, until its tab closes.
-/// Where the agent's host offers no reviews, the page says so.
 public struct ChangesPane: View {
     let chat: any ChatSurface
+    /// Opens a file of the review in Files, at a line of it.
+    let wholeFile: @MainActor (_ path: String, _ line: UInt32?) -> Void
+    /// Brings the chat back with its message to write; nil while it shows.
+    let writeMessage: (@MainActor () -> Void)?
 
-    public init(chat: any ChatSurface) {
+    public init(
+        chat: any ChatSurface, wholeFile: @escaping @MainActor (_ path: String, _ line: UInt32?) -> Void = { _, _ in },
+        writeMessage: (@MainActor () -> Void)? = nil
+    ) {
         self.chat = chat
+        self.wholeFile = wholeFile
+        self.writeMessage = writeMessage
     }
 
     public var body: some View {
         Group {
             if let page = chat.reviewPage {
-                ReviewPagePane(review: page)
+                let _ = page.reading.wholeFile = wholeFile
+                ReviewPagePane(review: page, writeMessage: writeMessage)
             } else {
                 Color.clear
             }

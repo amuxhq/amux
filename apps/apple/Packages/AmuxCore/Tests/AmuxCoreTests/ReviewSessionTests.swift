@@ -19,7 +19,7 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     var anchors: [[Int]: ReviewAnchor] = [:]
     var opens: [(base: String?, refresh: Bool)] = []
     var fetches: [[String]] = []
-    var contexts: [ReviewContextAsk] = []
+    var opened: [(path: String, lines: ReviewLines)] = []
     var edits: [[ReviewChange]] = []
     var choices: [ReviewChoice] = []
     var anchorsAsked: [[Int]] = []
@@ -27,7 +27,7 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     /// The size of each terminal asked to open.
     var terminals: [[Int]] = []
     /// The model read the chat's opening.
-    var opened = false
+    var read = false
 
     func openTerminal(
         _ id: String?, new: Bool, cols: Int, rows: Int, dark: Bool
@@ -46,8 +46,8 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
         return filesAnswer ?? answering
     }
 
-    func reviewContext(_ ask: ReviewContextAsk) async -> ReviewOutcome? {
-        contexts.append(ask)
+    func reviewLines(_ path: String, _ lines: ReviewLines) async -> ReviewOutcome? {
+        opened.append((path, lines))
         return answering
     }
 
@@ -72,7 +72,7 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     // The chat around the review, which these tests do not read.
 
     func opening() -> ChatDelta {
-        opened = true
+        read = true
         return ChatDelta(
             chat: 0,
             keys: .reload([]),
@@ -112,7 +112,6 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
         .failure(RuntimeFailure("no blobs"))
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
 }
 
 /// Review pages as the shared view composes them.
@@ -126,10 +125,10 @@ enum ReviewPages {
         ReviewHeader(
             baseBranch: "main", baseCommit: base, snapshot: snapshot, view: view, comparedWith: base,
             comparedBase: "", views: [ReviewViewTab(view: .all, files: 2)], rounds: 0, files: 2, added: 3, removed: 1,
-            drafts: drafts, sent: 0, discardDrafts: drafts > 0, startOver: true)
+            read: 1, drafts: drafts, sent: 0, discardDrafts: drafts > 0, startOver: true)
     }
 
-    static func file(_ path: String) -> ReviewRow {
+    static func file(_ path: String, read: Bool = false, since: Bool = false) -> ReviewRow {
         ReviewRow(
             key: "file:\(path)",
             of: .file(ReviewFileHead(
@@ -142,10 +141,13 @@ enum ReviewPages {
                 language: "rust",
                 flags: [],
                 folded: false,
-                changedSinceLast: false,
+                read: read,
+                opened: false,
+                changedSinceLast: since,
                 inChange: true,
                 comments: 0,
-                outline: [])))
+                outline: [],
+                scopes: [])))
     }
 
     static func line(_ path: String, _ number: UInt32) -> ReviewRow {
@@ -304,22 +306,57 @@ final class ReviewSessionTests: XCTestCase {
         XCTAssertEqual(session.notice, "the agent's host answered none of the files asked for")
     }
 
-    func testMoreContextAsksForTheGapsLines() async {
+    func testOpeningABreakAsksForItsLines() async {
         let chat = ReviewChat()
         let session = ReviewSession(source: chat)
-        let ask = ReviewContextAsk(path: "a.rs", commit: P.snapshot, start: 4, end: 24, definition: "fn open")
-        _ = await session.moreContext(ask)?.value
-        XCTAssertEqual(chat.contexts, [ask])
+        let lines = ReviewLines(start: 4, end: 24, hold: "l/a.rs/24/25")
+        _ = await session.open(lines, of: "a.rs")?.value
+        XCTAssertEqual(chat.opened.map(\.path), ["a.rs"])
+        XCTAssertEqual(chat.opened.map(\.lines), [lines])
+    }
+
+    /// Reading a file through leads to the next one not read.
+    func testReadingAFileLeadsToTheNextOneUnread() async {
+        let chat = ReviewChat()
+        let session = ReviewSession(source: chat)
+        session.apply(P.page([P.file("a.rs"), P.file("b.rs", read: true), P.file("c.rs")]))
+        XCTAssertEqual(session.mark("a.rs", read: true), "c.rs")
+        _ = await session.latest?.value
+        XCTAssertEqual(chat.edits, [[.read(path: "a.rs", read: true)]])
+        XCTAssertNil(session.mark("a.rs", read: false), "a file unread again leads nowhere")
     }
 
     func testChoicesGoToTheRuntimeWhichDrawsThem() {
         let chat = ReviewChat()
         let session = ReviewSession(source: chat)
         session.show(.sinceLast)
-        session.toggleFile("Cargo.lock")
+        session.fold("Cargo.lock", false)
+        session.onlyChanges("a.rs")
         session.toggleComment([7])
-        XCTAssertEqual(chat.choices, [.view(.sinceLast), .toggleFile("Cargo.lock"), .toggleComment([7])])
+        XCTAssertEqual(chat.choices, [
+            .view(.sinceLast), .fold(path: "Cargo.lock", folded: false), .onlyChanges("a.rs"), .toggleComment([7]),
+        ])
         XCTAssertEqual(session.page, ReviewSession.opening, "nothing is drawn here until the page is handed over")
+    }
+
+    /// A file come to from Files is on the page: among all the changes when
+    /// it has not changed since the last review.
+    func testAFileComeToIsOnThePage() {
+        let chat = ReviewChat()
+        let session = ReviewSession(source: chat)
+        session.include("b.rs")
+        XCTAssertEqual(chat.choices, [], "the page is not there to look yet")
+        session.apply(P.page([P.file("a.rs")], header: P.header(view: .sinceLast)))
+        XCTAssertEqual(chat.choices, [.view(.all)])
+        session.apply(P.page([P.file("a.rs")], header: P.header(view: .sinceLast)))
+        XCTAssertEqual(chat.choices, [.view(.all)], "asked once: the person may go back")
+
+        session.apply(P.page([P.file("a.rs", since: true)], header: P.header(view: .sinceLast)))
+        session.include("a.rs")
+        XCTAssertEqual(chat.choices, [.view(.all)])
+        session.apply(P.page([P.file("a.rs")], header: P.header(view: .sinceLast)))
+        session.include("a.rs")
+        XCTAssertEqual(chat.choices, [.view(.all), .view(.all)], "there for its comments alone, without its change")
     }
 
     /// A selection is rows of the page, turned into lines by the runtime
@@ -397,7 +434,7 @@ final class ReviewSessionTests: XCTestCase {
         XCTAssertNil(session.notice, "the next act clears what the last said")
     }
 
-    /// Opening, refreshing and more context change nothing at the host: a
+    /// Opening, refreshing and opening lines change nothing at the host: a
     /// host out of reach is the page's banner to say.
     func testReadingFromAHostOutOfReachLeavesItToTheBanner() async {
         let chat = ReviewChat()
@@ -488,7 +525,7 @@ final class ReviewSessionTests: XCTestCase {
         model.leaveTerminal(opening)
         let chat = ReviewChat()
         model.connect(chat)
-        await until { chat.opened }
+        await until { chat.read }
         XCTAssertTrue(chat.opens.isEmpty)
         XCTAssertTrue(chat.terminals.isEmpty)
     }
@@ -515,17 +552,9 @@ final class ReviewSessionTests: XCTestCase {
         XCTAssertEqual(ChatWords.reviewCommentState(.sent(round: 2)), "Sent in round 2")
         XCTAssertEqual(ChatWords.reviewLines(start: 41, end: 41), "Line 41")
         XCTAssertEqual(ChatWords.reviewLines(start: 41, end: 42), "Lines 41–42")
-        XCTAssertEqual(
-            ChatWords.reviewGap(ReviewGap(path: "a.rs", hidden: 12, up: nil, down: nil, loading: false)),
-            "12 hidden lines")
-        XCTAssertEqual(
-            ChatWords.reviewGap(ReviewGap(path: "a.rs", hidden: nil, up: nil, down: nil, loading: false)),
-            "The rest of the file")
-        let step = ReviewContextAsk(path: "a.rs", commit: P.snapshot, start: 5, end: 24, definition: nil)
-        XCTAssertEqual(ChatWords.reviewMore(step, up: true), "20 lines up")
-        var definition = step
-        definition.definition = "fn open"
-        XCTAssertEqual(ChatWords.reviewMore(definition, up: false), "Down to the end of fn open")
+        XCTAssertEqual(ChatWords.reviewRead(P.header()), "1 of 2 read")
+        XCTAssertEqual(ChatWords.reviewShow(1), "Show 1 line")
+        XCTAssertEqual(ChatWords.reviewShow(12), "Show 12 lines")
         XCTAssertEqual(ChatWords.reviewBannerAction(.changedSince), "Refresh")
         XCTAssertNil(ChatWords.reviewBannerAction(.mergeUnderway))
         XCTAssertNil(ChatWords.reviewNotice(.done))
@@ -574,5 +603,4 @@ private final class ReviewChatClosing: ChatSource, @unchecked Sendable {
         .failure(RuntimeFailure("closed"))
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
 }

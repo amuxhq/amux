@@ -104,6 +104,9 @@ private struct AppCommands: Commands {
     @Bindable var model: AppModel
     /// The window in front's open agent and sidebar.
     @FocusedValue(\.mainCommands) private var main
+    /// The search of the tool showing, and the moves through its review.
+    @FocusedValue(\.findInTool) private var findInTool
+    @FocusedValue(\.reviewMoves) private var moves
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -117,11 +120,13 @@ private struct AppCommands: Commands {
             .keyboardShortcut("n")
             .disabled(!ready)
         }
-        // Find reaches the agents' search from anywhere, bringing the
-        // sidebar back to show it.
+        // Find searches the review or the files showing; with neither, it
+        // reaches the agents' search from anywhere, bringing the sidebar
+        // back to show it.
         CommandGroup(after: .pasteboard) {
             Divider()
             Button("Find…") {
+                if let findInTool { return findInTool() }
                 // A sidebar the window's width set aside for the tools
                 // comes back in their place, as its toggle brings it.
                 if let main, !main.sidebarShown, model.place.sidebar { main.toggleSidebar() }
@@ -149,6 +154,10 @@ private struct AppCommands: Commands {
             .keyboardShortcut("`", modifiers: .control)
             .disabled(!ready || !model.offersTerminals)
             Divider()
+            Button("Larger Text") { model.resizeText(.larger) }.keyboardShortcut("+")
+            Button("Smaller Text") { model.resizeText(.smaller) }.keyboardShortcut("-")
+            Button("Actual Size") { model.resizeText(.reset) }.keyboardShortcut("0")
+            Divider()
             Button("Agents") { model.place.surface = .agents }
                 .keyboardShortcut("1")
             Button("Devices") { model.place.surface = .hosts }
@@ -168,6 +177,21 @@ private struct AppCommands: Commands {
             Button("Forward") { model.place.goForward(where: exists) }
                 .keyboardShortcut("]")
                 .disabled(!model.place.canGoForward(where: exists))
+            Divider()
+            Button("Go to File…") { model.place.findingFile = true }
+                .keyboardShortcut("p")
+                .disabled(!ready || model.place.surface != .agents || model.chat == nil)
+            Divider()
+            // The keys for these, ⌥ with the arrows and ⇧ for files, are the
+            // review's own: in a message they move through its words.
+            Button("Next Change") { moves?.change(true) }
+                .disabled(moves == nil)
+            Button("Previous Change") { moves?.change(false) }
+                .disabled(moves == nil)
+            Button("Next File") { moves?.file(true) }
+                .disabled(moves == nil)
+            Button("Previous File") { moves?.file(false) }
+                .disabled(moves == nil)
             Divider()
             // Down and up the sidebar's list from wherever the keys are,
             // the composer included, whether or not the sidebar shows.

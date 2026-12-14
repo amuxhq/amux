@@ -1,12 +1,4 @@
 {
   "version": 2,
-  "files": {
-    "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift": [
-      {
-        "literal": "\"~/somewhere/else\"",
-        "reason": "Example filesystem path placeholder in TextField, not translatable prose.",
-        "count": 1
-      }
-    ]
-  }
+  "files": {}
 }

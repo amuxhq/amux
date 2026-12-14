@@ -121,13 +121,11 @@ struct AppWindow: View {
         if let chat = model.chat, let agent = model.place.agent, model.place.showsTools {
             switch model.place.tab {
             case .review:
-                ChangesPane(chat: chat)
-            case .file:
-                if let file = chat.file {
-                    FilePane(
-                        file: file, reading: chat.fileReading, open: agentActions(agent).openFile,
-                        here: model.isLocal(agent)
-                            ? .init(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) }) : nil)
+                ChangesPane(chat: chat, wholeFile: openWhole, writeMessage: backToMessage)
+            case .files(let id):
+                if let tab = chat.filesTabs[id] {
+                    FilesPane(tab: tab, context: looking(at: chat, of: agent))
+                        .id(id)
                 }
             case .browser(let id):
                 if let page = model.pages[id] {
@@ -149,9 +147,10 @@ struct AppWindow: View {
                 .id(id)
             case .newTab, nil:
                 ToolsPage(
-                    reviews: model.row(agent)?.native != true, terminals: chat.model.terminals,
+                    folder: model.row(agent)?.native != true, terminals: chat.model.terminals,
                     untabbed: chat.untabbedTerminals, device: model.previewDevice(agent),
-                    openReview: { model.place.show(.review) }, openTerminal: { model.openTerminal($0) },
+                    openReview: { model.place.show(.review) }, openFiles: { model.openFiles() },
+                    openTerminal: { model.openTerminal($0) },
                     openBrowser: { model.openBrowser(for: agent) })
             }
         }
@@ -163,6 +162,32 @@ struct AppWindow: View {
         Binding(
             get: { model.place.focusingTerminal && model.place.tab == tab },
             set: { model.place.focusingTerminal = $0 })
+    }
+
+    /// A file of the review read whole, at the line the review was at.
+    private func openWhole(_ path: String, line: UInt32?) {
+        model.openFile(FileLink(path: path, line: nil, lastLine: nil), fromTop: true, top: line)
+    }
+
+    /// Out of the way of the message, when the tool fills the window.
+    private var backToMessage: (@MainActor () -> Void)? {
+        guard model.place.showsToolsWide else { return nil }
+        let model = model
+        return { model.place.toolsWide = false }
+    }
+
+    private func looking(at chat: MacChat, of agent: AgentKey) -> FilesContext {
+        let model = model
+        var context = FilesContext(device: model.row(agent).map { PlaceNames.host($0.hostName) } ?? "")
+        context.openAside = { model.openFile($0, aside: true) }
+        if chat.takesReplies { context.addToMessage = { model.addToMessage($0, $1) } }
+        context.showInReview = { model.showInReview($0) }
+        if model.isLocal(agent) { context.here = here }
+        return context
+    }
+
+    private var here: FilesContext.Here {
+        FilesContext.Here(edit: { model.openInEditor($0) }, reveal: { model.reveal($0) })
     }
 
     /// What the card and the chat can do about the open agent.
@@ -178,13 +203,11 @@ struct AppWindow: View {
                     Task { await model.openPage(link, from: agent) }
                     return
                 }
-                model.chat?.open(file: link)
-                model.place.show(.file)
+                model.openFile(link, aside: NSApp.currentEvent?.modifierFlags.contains(.command) == true)
             },
-            closeFile: {
-                model.chat?.closeFile()
-                model.place.close(.file)
-            },
+            closeFiles: { model.closeFiles($0) },
+            openFound: { model.openFile($0, aside: $1) },
+            showFolder: { model.showFolder($0) },
             closeReview: {
                 model.chat?.closeReviewPage()
                 model.place.close(.review)
@@ -224,7 +247,8 @@ struct AppWindow: View {
     private var opened: OpenAgentBar? {
         guard model.place.surface == .agents, let agent = model.place.agent else { return nil }
         return OpenAgentBar(
-            family: model.family(agent), file: model.chat?.file?.name, terminals: model.chat?.model.terminals,
+            family: model.family(agent), files: model.chat?.filesTabs ?? [:], lookIn: { model.chat?.files },
+            terminals: model.chat?.model.terminals,
             terminalTabs: model.chat?.terminalItems ?? [:], previewDevice: model.previewDevice(agent),
             browserTitles: model.browserTitles, actions: agentActions(agent))
     }
@@ -241,7 +265,8 @@ struct AppWindow: View {
             openTrial: { model.openTrial() },
             restartToUpdate: { model.restartToUpdate() },
             newAgent: { model.newAgent() },
-            newAgentOn: { model.newAgent(on: $0) },
+            newAgentOn: { model.newAgent(on: $0, in: $1) },
+            files: { model.files(of: $0) }, showFiles: { model.place.browsingFiles = $0 }, here: here,
             search: { model.stores?.filterFleet(FleetFilter(words: $0, only: nil)) },
             act: { act, agent in Task { await model.request(act, on: agent) } },
             deleteWarning: { agent in

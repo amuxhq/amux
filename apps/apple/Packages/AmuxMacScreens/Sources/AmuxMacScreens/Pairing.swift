@@ -136,12 +136,14 @@ public struct DevicesCentre: View {
                     name: device.map { PlaceNames.host($0.name) } ?? PairingWords.someDevice,
                     icon: device.map(HostWords.symbol) ?? .laptop, started: started, actions: actions.pairing,
                     overSsh: machine.map { machine in { sheet = SheetMachine(machine) } })
+            } else if let host = content.device(id), place.browsingFiles, let files = actions.files(id) {
+                FilesPane(tab: files, context: looking(through: host)).id(id)
             } else if let host = content.device(id) {
                 HostPage(
                     host: host, now: content.fleet.now, unpair: actions.unpair, ignore: actions.ignore,
                     pairing: actions.pairing,
                     runThere: content.ssh.added.flatMap { $0.hostId == id ? $0.runThere : nil },
-                    newAgent: actions.newAgentOn)
+                    browse: { actions.showFiles(true) }, newAgent: { actions.newAgentOn($0, nil) })
                 .id(id)
             } else {
                 adding
@@ -149,6 +151,16 @@ public struct DevicesCentre: View {
         } else {
             adding
         }
+    }
+
+    /// What can be done with a device's files from its own page.
+    private func looking(through host: HostView) -> FilesContext {
+        var context = FilesContext(device: DevicePlaces(host: host).name, back: { actions.showFiles(false) })
+        if host.local { context.here = actions.here }
+        if host.providers.contains(where: \.installed) {
+            context.newAgent = { actions.newAgentOn(host.hostId, $0) }
+        }
+        return context
     }
 
     @ViewBuilder private var adding: some View {

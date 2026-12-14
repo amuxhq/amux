@@ -36,7 +36,9 @@ final class NewAgentAtLaunch: XCTestCase {
         try await until("its agents") { page.agents.contains { $0.provider == "helper" } }
         page.choose(provider: "helper")
         try await until("what one offers") { page.offer == .offered }
-        try await until("its folders") { page.places.first?.listing == .ready }
+        let walk = try XCTUnwrap(page.walk(on: try XCTUnwrap(page.machine)))
+        walk.begin()
+        try await until("its folders") { walk.choices?.loading == false }
         XCTAssertTrue(model.starting === page)
         XCTAssertEqual(page.message.words, "Fix the build", "what was written stays")
         model.setup?.close()

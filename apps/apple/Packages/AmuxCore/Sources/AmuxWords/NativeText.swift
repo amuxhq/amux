@@ -861,41 +861,11 @@ public enum NativeText {
                     contentEndUTF8 = beforeEnd
                 }
             }
-            let lineUTF8Count = utf8.distance(from: lineStartUTF8, to: contentEndUTF8)
-            let lineSlice = code[lineStartUTF8..<contentEndUTF8]
-            let lineUTF16Count = lineSlice.utf16.count
-            let spans = highlighted.lines[lineIndex]
-            if !spans.isEmpty,
-                lineIndex < highlighted.hashes.count,
-                lineUTF8Count > 0,
-                HighlightedCode.lineHash(String(lineSlice)) == highlighted.hashes[lineIndex]
-            {
-                let isAscii = lineUTF8Count == lineUTF16Count
-                var i = 0
-                while i + 2 < spans.count {
-                    let sByte = Int(spans[i])
-                    let eByte = Int(spans[i + 1])
-                    let kind = HighlightedCode.tokenKind(spans[i + 2])
-                    i += 3
-                    guard sByte >= 0, eByte > sByte, eByte <= lineUTF8Count,
-                        let tokenColor = colour(kind)
-                    else { continue }
-                    let sUTF16: Int
-                    let eUTF16: Int
-                    if isAscii {
-                        sUTF16 = sByte
-                        eUTF16 = eByte
-                    } else {
-                        let sIdx = utf8.index(lineStartUTF8, offsetBy: sByte)
-                        let eIdx = utf8.index(sIdx, offsetBy: eByte - sByte)
-                        sUTF16 = code[lineStartUTF8..<sIdx].utf16.count
-                        eUTF16 = sUTF16 + code[sIdx..<eIdx].utf16.count
-                    }
-                    out.addAttribute(
-                        .foregroundColor,
-                        value: tokenColor,
-                        range: NSRange(location: lineStartUTF16 + sUTF16, length: eUTF16 - sUTF16))
-                }
+            highlighted.tokens(of: code[lineStartUTF8..<contentEndUTF8], at: lineIndex) { token, kind in
+                guard let ink = colour(kind) else { return }
+                out.addAttribute(
+                    .foregroundColor, value: ink,
+                    range: NSRange(location: lineStartUTF16 + token.location, length: token.length))
             }
             lineIndex += 1
             if lineEndUTF8 == utf8.endIndex { break }

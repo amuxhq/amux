@@ -504,7 +504,14 @@ extension Composition: RouteLoader {
     func load(_ route: Route) {}
 
     func left(_ route: Route) {
-        if case .conversation(let agent) = route { stores.leave(agent) }
+        switch route {
+        case .conversation(let agent): stores.leave(agent)
+        // One page can be over another, opened at a file of it.
+        case .changes(let agent, _):
+            let shown = router.agentsPath.contains { if case .changes(agent, _) = $0 { true } else { false } }
+            if !shown { stores.heldChat(agent)?.closeReviewPage() }
+        default: break
+        }
     }
 }
 

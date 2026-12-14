@@ -15,6 +15,8 @@ public struct HostPage: View {
     /// What to run there before amux starts by itself when it restarts, for
     /// a machine just added.
     let runThere: String?
+    /// Opens its files.
+    let browse: @MainActor () -> Void
     let newAgent: @MainActor ([UInt8]) -> Void
     @State private var unpairing: HostView?
     @State private var removal: String?
@@ -23,6 +25,7 @@ public struct HostPage: View {
         host: HostView, now: Date = Date(), unpair: @escaping Unpair = { _, _ in nil },
         ignore: @escaping @MainActor ([UInt8], Bool) -> Void = { _, _ in },
         pairing: PairingActions = PairingActions(), runThere: String? = nil,
+        browse: @escaping @MainActor () -> Void = {},
         newAgent: @escaping @MainActor ([UInt8]) -> Void = { _ in }
     ) {
         self.host = host
@@ -31,6 +34,7 @@ public struct HostPage: View {
         self.ignore = ignore
         self.pairing = pairing
         self.runThere = runThere
+        self.browse = browse
         self.newAgent = newAgent
     }
 
@@ -135,14 +139,20 @@ public struct HostPage: View {
                 }
                 if let removal { Text(removal).foregroundStyle(Palette.failure).textSelection(.enabled) }
             }
-        } else if !host.local {
+        } else if host.runsAgents || !host.local {
             HStack(spacing: 8) {
-                if host.reach.online, host.providers.contains(where: \.installed) {
+                if !host.local, host.reach.online, host.providers.contains(where: \.installed) {
                     Button("New Agent on \(PlaceNames.host(host.name))") { newAgent(host.hostId) }
                         .buttonStyle(PillButtonStyle(prominent: true))
                 }
-                Button("Unpair \(PlaceNames.host(host.name))…") { unpairing = host }
-                    .buttonStyle(PillButtonStyle(destructive: true))
+                // A phone has no files to read.
+                if host.runsAgents {
+                    Button(FilesWords.browse, action: browse).buttonStyle(PillButtonStyle())
+                }
+                if !host.local {
+                    Button("Unpair \(PlaceNames.host(host.name))…") { unpairing = host }
+                        .buttonStyle(PillButtonStyle(destructive: true))
+                }
             }
         }
     }

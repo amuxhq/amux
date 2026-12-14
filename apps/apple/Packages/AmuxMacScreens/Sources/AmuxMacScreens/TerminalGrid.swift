@@ -22,7 +22,6 @@ struct TerminalGrid: NSViewRepresentable {
     let sized: (Int, Int) -> Void
     /// ⌘T: another terminal.
     let another: () -> Void
-    let zoom: (TerminalZoom.Step) -> Void
     let openLink: (TerminalLink) -> Void
 
     func makeNSView(context: Context) -> TerminalGridView {
@@ -39,7 +38,6 @@ struct TerminalGrid: NSViewRepresentable {
         view.surface = surface
         view.sized = sized
         view.another = another
-        view.zoom = zoom
         view.openLink = openLink
         view.tookFocus = focused
         view.show(screen: screen, fontSize: fontSize, dark: dark, focus: focus)
@@ -52,7 +50,6 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     var surface: (any TerminalSurface)?
     var sized: (Int, Int) -> Void = { _, _ in }
     var another: () -> Void = {}
-    var zoom: (TerminalZoom.Step) -> Void = { _ in }
     var openLink: (TerminalLink) -> Void = { _ in }
     var tookFocus: () -> Void = {}
 
@@ -248,9 +245,6 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
               !flags.contains(.option)
         else { return super.performKeyEquivalent(with: event) }
         switch event.charactersIgnoringModifiers {
-        case "+", "=": zoom(.larger)
-        case "-", "_": zoom(.smaller)
-        case "0": zoom(.reset)
         case "k": clear(nil)
         case "t": another()
         default: return super.performKeyEquivalent(with: event)
@@ -563,41 +557,6 @@ extension TerminalGridView: NSMenuItemValidation {
         case #selector(copy(_:)): selection != nil
         case #selector(paste(_:)): NSPasteboard.general.string(forType: .string) != nil
         default: true
-        }
-    }
-}
-
-/// A menu item that runs a closure.
-private final class ActionItem: NSMenuItem {
-    private let run: () -> Void
-
-    init(_ title: String, _ run: @escaping () -> Void) {
-        self.run = run
-        super.init(title: title, action: #selector(act), keyEquivalent: "")
-        target = self
-    }
-
-    @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
-
-    @objc private func act() { run() }
-}
-
-/// The text size every terminal on this Mac has, remembered: it fits the
-/// person's eyes and screen, not what one shell runs.
-enum TerminalZoom {
-    enum Step { case larger, smaller, reset }
-
-    static let key = "terminalTextSize"
-    /// A terminal is read as the chat beside it is, not glanced at as a
-    /// snippet in it, so its lowercase stands as tall as a turn's work does
-    /// and just under the prose's.
-    static let usual = Double(TextSize.row.rawValue)
-
-    static func stepped(_ size: Double, _ step: Step) -> Double {
-        switch step {
-        case .larger: min(28, size + 1)
-        case .smaller: max(8, size - 1)
-        case .reset: usual
         }
     }
 }

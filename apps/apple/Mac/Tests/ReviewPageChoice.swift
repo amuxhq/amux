@@ -1,76 +1,21 @@
 import AmuxCore
+import AmuxFixtures
 import AmuxValues
 import Foundation
 import XCTest
 
-/// The tool window draws the agent's review page: the review itself
-/// wherever its host offers reviews, and a page saying so where the host
-/// offers none, whether or not anything of its review was read.
+/// The tool window draws the agent's review as its chat hands it over.
 @MainActor
 final class ReviewPageChoice: XCTestCase {
-    func testAHostWithoutReviewsHasThePageSaySo() {
-        let (chat, model) = opened()
-        model.apply(delta(review: Self.notOffered))
-        XCTAssertEqual(chat.reviewPage?.page.banners, [.notOffered])
-        XCTAssertNil(chat.reviewPage?.page.header, "nothing of the review to draw")
-    }
-
-    func testAHostWithReviewsGetsTheAgentsPage() {
-        let (chat, model) = opened()
-        XCTAssertEqual(chat.reviewPage?.page.opening, true, "the page is drawn opening while the host is asked")
-        model.apply(delta(review: Self.summarised(banners: [])))
-        XCTAssertEqual(chat.reviewPage?.page.header?.snapshot, "5e1d0c9")
-    }
-
-    func testAHostThatStopsOfferingReviewsHasThePageSaySo() {
-        let (chat, model) = opened()
-        model.apply(delta(review: Self.summarised(banners: [.notOffered])))
-        XCTAssertEqual(chat.reviewPage?.page.banners, [.notOffered])
-    }
-
-    // MARK: - Fixtures
-
-    private func opened() -> (MacChat, ChatModel) {
+    func testTheReviewIsDrawnOpeningUntilTheDeviceAnswers() {
         let model = ChatModel(source: Silent(), loadingHintAfter: .zero)
         let chat = MacChat(model: model, host: "this Mac")
         chat.openReviewPage()
-        return (chat, model)
-    }
-
-    private func delta(review: ReviewPage) -> ChatDelta {
-        ChatDelta(
-            chat: 1,
-            keys: nil,
-            rows: [],
-            frame: nil,
-            ask: nil,
-            overview: nil,
-            settings: nil,
-            agents: nil,
-            review: review,
-            keptDraft: nil)
-    }
-
-    private static let notOffered = ReviewPage(
-        header: nil,
-        banners: [.notOffered],
-        rows: [],
-        empty: nil,
-        toFetch: [],
-        opening: false)
-
-    /// A review read from the host, saying `banners` above it.
-    private static func summarised(banners: [ReviewBanner]) -> ReviewPage {
-        ReviewPage(
-            header: ReviewHeader(
-                baseBranch: "main", baseCommit: "a41f2b7", snapshot: "5e1d0c9", view: .all,
-                comparedWith: "a41f2b7", comparedBase: "", views: [ReviewViewTab(view: .all, files: 0)], rounds: 0, files: 0,
-                added: 0, removed: 0, drafts: 0, sent: 0, discardDrafts: false, startOver: true),
-            banners: banners,
-            rows: [],
-            empty: .nothing,
-            toFetch: [],
-            opening: false)
+        XCTAssertEqual(chat.reviewPage?.page.opening, true)
+        model.apply(ChatDelta(
+            chat: 1, keys: nil, rows: [], frame: nil, ask: nil, overview: nil, settings: nil, agents: nil,
+            review: StillReview.flake(), keptDraft: nil))
+        XCTAssertEqual(chat.reviewPage?.page.header?.snapshot, StillReview.snapshot)
     }
 }
 
@@ -115,5 +60,4 @@ private final class Silent: ChatSource {
         .failure(RuntimeFailure("silent"))
     }
     func blob(_ hash: [UInt8]) -> Data? { nil }
-    func readFile(_ link: FileLink) async -> Result<FilePage, RuntimeFailure> { .failure(RuntimeFailure("no")) }
 }

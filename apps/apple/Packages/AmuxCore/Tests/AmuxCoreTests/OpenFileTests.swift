@@ -1,3 +1,4 @@
+import AmuxReview
 import AmuxValues
 @testable import AmuxWords
 import Foundation
@@ -8,7 +9,9 @@ import XCTest
 @MainActor
 final class OpenFileTests: XCTestCase {
     private func page(_ body: FileBody, line: UInt32? = nil) -> FilePage {
-        FilePage(path: "/work/docs/a.md", name: "a.md", size: 10, cut: false, line: line, body: body)
+        FilePage(
+            path: "/work/docs/a.md", name: "a.md", place: "docs/a.md", crumbs: [], size: 10, cut: false, line: line,
+            scopes: [], body: body)
     }
 
     private let prose = FileBody.prose(markdown: Markdown(source: "# A", blocks: []))
@@ -31,7 +34,8 @@ final class OpenFileTests: XCTestCase {
         XCTAssertNil(OpenableLink(url))
     }
 
-    func testProseOpensDrawnEvenFromALinkToALine() async {
+    /// Lines are in a prose file's source alone, so a link to one opens it.
+    func testProseOpensDrawnUnlessALinkNamesALine() async {
         let body = prose
         let drawn = OpenFile(FileLink(path: "docs/a.md")) { _ in .page(self.page(body)) }
         await drawn.read()
@@ -43,31 +47,55 @@ final class OpenFileTests: XCTestCase {
 
         let named = OpenFile(FileLink(path: "docs/a.md", line: 1)) { _ in .page(self.page(body, line: 1)) }
         await named.read()
-        XCTAssertNotNil(named.prose)
-        named.source = true
+        XCTAssertNil(named.prose)
         XCTAssertEqual(named.lines, "# A")
+        XCTAssertEqual(named.picked, 1...1)
+        named.source = false
+        XCTAssertNotNil(named.prose)
     }
 
     func testAFailureIsSaidAndReadingAgainClearsIt() async {
-        var answers: [OpenFile.Answer] = [.failed("there is no file there"), .page(page(.text(text: "x")))]
+        var answers: [FileAnswer] = [.problem(.gone), .page(page(.text(text: "x")))]
         let file = OpenFile(FileLink(path: "docs/a.md")) { _ in answers.removeFirst() }
         XCTAssertEqual(file.name, "a.md", "named before it is read")
         await file.read()
-        XCTAssertEqual(file.failure, "there is no file there")
+        XCTAssertEqual(file.problem, .gone)
         XCTAssertNil(file.page)
         await file.read()
-        XCTAssertNil(file.failure)
+        XCTAssertNil(file.problem)
         XCTAssertEqual(file.lines, "x")
     }
 
     func testLinesAreCountedAsAnEditorCountsThem() {
         let lines = NumberedLines()
-        lines.count("a\r\n\nçé\nlast\n", named: 2, to: 9)
+        let font = NativeFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let look = NumberedLines.Look(
+            font: font, number: font, ink: .black, picked: .blue, wash: 0.1, added: .green, removed: .red)
+        lines.count("a\r\n\nçé\nlast\n", look: look, size: 13, compact: true)
         XCTAssertEqual(lines.starts, [0, 3, 4, 7])
-        XCTAssertEqual(lines.named, 2...4, "a range past the end stops there")
         XCTAssertEqual([0, 2, 3, 4, 6, 11].map(lines.line(at:)), [1, 1, 2, 3, 3, 4])
-        lines.count("", named: 1, to: nil)
+        lines.count("", look: look, size: 13, compact: true)
         XCTAssertEqual(lines.starts, [0])
+    }
+
+    func testPickedLinesStretchFromTheFirstPickedAndReadAsText() async {
+        let file = OpenFile(FileLink(path: "a.rs")) { _ in .page(self.page(.text(text: "one\r\ntwo\nthree\nfour\n"))) }
+        await file.read()
+        XCTAssertNil(file.picked)
+        file.pick(3)
+        file.pick(2, extending: true)
+        XCTAssertEqual(file.picked, 2...3)
+        XCTAssertEqual(file.pickedText, "two\nthree")
+        file.pick(4, extending: true)
+        XCTAssertEqual(file.picked, 3...4, "from the line picked first, not from the last reach")
+        file.pick(1)
+        XCTAssertEqual(file.picked, 1...1)
+        file.pick(1)
+        XCTAssertNil(file.picked)
+        file.pick(2, extending: true)
+        XCTAssertEqual(file.picked, 2...2, "there is nothing to stretch from")
+        await file.read()
+        XCTAssertEqual(file.picked, 2...2, "reading again keeps what was picked")
     }
 
     func testAFilesRunIsDottedAndCarriesItsLink() {

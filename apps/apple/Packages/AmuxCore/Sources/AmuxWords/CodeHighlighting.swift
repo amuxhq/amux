@@ -167,17 +167,40 @@ extension HighlightedCode {
         return h & 0x7fff_ffff
     }
 
+    /// Every kind of token, at the tag the packed spans carry for it.
+    public static let tokenKinds: [TokenKind] = [
+        .plain, .keyword, .string, .number, .type, .function, .comment, .inserted, .deleted,
+    ]
+
     public static func tokenKind(_ tag: UInt32) -> TokenKind {
-        switch tag {
-        case 1: .keyword
-        case 2: .string
-        case 3: .number
-        case 4: .type
-        case 5: .function
-        case 6: .comment
-        case 7: .inserted
-        case 8: .deleted
-        default: .plain
+        tag < tokenKinds.count ? tokenKinds[Int(tag)] : .plain
+    }
+
+    /// Hands `body` each token coloured in `line`, the code's line `index`
+    /// as it is now without its line ending, as a range of its UTF-16 units.
+    /// None when the line's text is not the one this answer coloured.
+    public func tokens(of line: Substring, at index: Int, _ body: (NSRange, TokenKind) -> Void) {
+        guard !line.isEmpty, lines.indices.contains(index), hashes.indices.contains(index), !lines[index].isEmpty,
+            Self.lineHash(String(line)) == hashes[index]
+        else { return }
+        let spans = lines[index]
+        let utf8 = line.utf8
+        let bytes = utf8.count
+        let ascii = bytes == line.utf16.count
+        var at = 0
+        while at + 2 < spans.count {
+            let start = Int(spans[at])
+            let end = Int(spans[at + 1])
+            let kind = Self.tokenKind(spans[at + 2])
+            at += 3
+            guard end > start, end <= bytes else { continue }
+            if ascii {
+                body(NSRange(location: start, length: end - start), kind)
+            } else {
+                let from = utf8.index(utf8.startIndex, offsetBy: start)
+                let to = utf8.index(from, offsetBy: end - start)
+                body(NSRange(location: line[..<from].utf16.count, length: line[from..<to].utf16.count), kind)
+            }
         }
     }
 

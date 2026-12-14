@@ -93,13 +93,9 @@ final class NewAgentTests: XCTestCase {
         store.pinned(notes, false)
         XCTAssertFalse(store.isPinned("/src/notes"))
         XCTAssertEqual(store.recent.first?.path, "/src/notes")
-        XCTAssertEqual(store.found.count, 0, "nothing is searched")
-        store.query = "NOT"
-        XCTAssertEqual(store.found.map(\.path), ["/src/notes"])
 
         store.removed(notes)
         XCTAssertFalse(store.recent.contains(notes))
-        XCTAssertEqual(store.found, [], "a search does not find it either")
     }
 
     /// A host whose person took every recent folder off says so with none:
@@ -192,11 +188,6 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(store.recent.map(\.name), ["scratch"])
         XCTAssertEqual(store.likely.map(\.name), ["relay", "scratch", "web"])
         XCTAssertEqual(store.directory, "/src/relay", "where an agent worked last is prefilled, repository or not")
-        XCTAssertFalse(store.searching)
-        XCTAssertEqual(store.found, [])
-        store.query = "a"
-        XCTAssertTrue(store.searching)
-        XCTAssertEqual(store.found.map(\.name), ["relay", "scratch"])
     }
 
     func testAHostWithOnlyRepositoriesPrefillsTheFirst() {
@@ -344,13 +335,26 @@ final class NewAgentTests: XCTestCase {
         XCTAssertFalse(store.starting)
     }
 
-    func testSearchingFiltersHereAndAsksTheHostOnlyWhenItsListWasCut() {
-        let store = NewAgentStore()
-        store.open(on: Cards.desk)
-        store.listed(.success(listed), asked: store.asking())
-        store.query = "rel"
-        XCTAssertEqual(store.found.map(\.name), ["relay"])
-        XCTAssertFalse(store.searchesTheMachine)
+    /// A worktree is made from a repository, so the choice is there only for
+    /// a folder in one, and what was chosen for another folder is not sent.
+    func testAWorkspaceIsOfferedOnlyInARepository() {
+        let store = opened()
+        let git = Directory(path: "/src/web", name: "web", repository: Repository(key: "web", name: "web", mark: "WE", tint: 1, colour: 0))
+        store.listed(
+            .success(Directories(
+                recent: [Directory(path: "/notes", name: "notes", repository: nil)], repositories: [git], history: [])),
+            asked: store.asking())
+        store.choose(directory: "/src/web")
+        XCTAssertTrue(store.offersWorkspace)
+        store.newWorktree = true
+        XCTAssertEqual(store.request?.newWorktree, true)
+        store.choose(directory: "/notes")
+        XCTAssertFalse(store.offersWorkspace)
+        XCTAssertEqual(store.request?.newWorktree, false)
+        store.choose(directory: "/elsewhere", inRepository: false)
+        XCTAssertFalse(store.offersWorkspace, "what the folder's page said of it")
+        store.choose(directory: "/somewhere")
+        XCTAssertTrue(store.offersWorkspace, "a folder nobody has listed may be in one")
     }
 
     private let codex = Catalogue(

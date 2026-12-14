@@ -29,7 +29,7 @@ public struct TerminalPane: View {
     @State private var size: (cols: Int, rows: Int)?
     /// What this pane opened last, to leave it by.
     @State private var opening: Int?
-    @AppStorage(TerminalZoom.key) private var fontSize = TerminalZoom.usual
+    @AppStorage(CodeSize.key) private var fontSize = CodeSize.usual
     @State private var renaming: String?
     @State private var name = ""
     /// A terminal to end whose command would stop with it, asked about.
@@ -95,7 +95,7 @@ public struct TerminalPane: View {
             surface: surface, screen: screen, revision: screen?.revision ?? 0,
             fontSize: CGFloat(fontSize), dark: scheme == .dark, focus: focus, focused: { focus = false },
             sized: { cols, rows in sized(cols, rows) },
-            another: another, zoom: { fontSize = TerminalZoom.stepped(fontSize, $0) }, openLink: openLink
+            another: another, openLink: openLink
         )
         .opacity(header?.connected == false ? 0.45 : 1)
         .overlay { if screen == nil { coming } }

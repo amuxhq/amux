@@ -5,407 +5,46 @@ import AppKit
 import CoreText
 import SwiftUI
 
-// MARK: - Layout Index (delegated to shared AmuxReview.ReviewSectionIndex)
-
-/// Thin macOS metrics wrapper over the shared O(log F) `AmuxReview.ReviewSectionIndex`.
-struct ReviewLayoutIndex {
-    enum Metrics {
-        static let fileHeadHeight: CGFloat = 34
-        static let hunkHeadHeight: CGFloat = 24
-        static let codeLineHeight: CGFloat = 18
-        static let gapHeight: CGFloat = 28
-        static let loadingHeight: CGFloat = 30
-        static let noLinesHeight: CGFloat = 30
-        static let defaultCommentHeight: CGFloat = 68
-        static let defaultWriterHeight: CGFloat = 112
-        static let defaultNothingSinceHeight: CGFloat = 36
-        static let bottomPadding: CGFloat = 12
-    }
-
-    typealias Section = ReviewSectionIndex.Section
-    typealias VisibleItem = ReviewSectionIndex.VisibleItem
-    typealias StickyHeader = ReviewSectionIndex.StickyHeader
-    typealias RowLocation = ReviewSectionIndex.RowLocation
-
-    private var core = ReviewSectionIndex(
-        defaultWriterHeight: Metrics.defaultWriterHeight,
-        bottomPadding: Metrics.bottomPadding)
-
-    init() {
-        _ = core.setAboveHeight(Metrics.defaultNothingSinceHeight, minimum: 24)
-    }
-
-    var sections: [Section] { core.sections }
-    var totalHeight: CGFloat { core.sections.isEmpty && !core.showAbove ? 0 : core.totalHeight }
-
-    var totalRowCount: Int {
-        guard let last = core.sections.last else { return 0 }
-        return last.rowOffset + last.rows.count
-    }
-
-    func row(atGlobalIndex globalIndex: Int) -> ReviewRow? {
-        guard let loc = core.location(ofGlobalRow: globalIndex) else { return nil }
-        return core.sections[loc.sectionIndex].rows[loc.localIndex]
-    }
-
-    private static func rowHeight(_ row: ReviewRow, measured: CGFloat?) -> CGFloat {
-        switch row.of {
-        case .file: Metrics.fileHeadHeight
-        case .hunk: Metrics.hunkHeadHeight
-        case .line: Metrics.codeLineHeight
-        case .gap: Metrics.gapHeight
-        case .loading: Metrics.loadingHeight
-        case .noLines: Metrics.noLinesHeight
-        case .comment: measured ?? Metrics.defaultCommentHeight
+extension ReviewPainter {
+    /// The painter for a pane `width` wide, in the appearance that is
+    /// current. `digits` is the longest line number on the page.
+    static func mac(width: CGFloat, size: CGFloat, digits: Int, dark: Bool, lines: ReviewLineCache) -> ReviewPainter {
+        let code = Faces.code(size) as CTFont
+        let faces = ReviewFaces(
+            code: code, number: Faces.code(size * CodeMetrics.numberScale) as CTFont,
+            name: Faces.ui(.body, weight: .medium) as CTFont, words: Faces.ui(.meta) as CTFont,
+            digits: Faces.ui(.meta, digits: true) as CTFont, place: Faces.mono(.small) as CTFont)
+        var syntax: [TokenKind: CGColor] = [:]
+        for kind in HighlightedCode.tokenKinds {
+            syntax[kind] = Palette.nsSyntax(kind)?.cgColor
         }
-    }
-
-    @discardableResult
-    mutating func sync(
-        sections incoming: [ReviewSectionSnapshot],
-        showNothingSince: Bool,
-        writerAfterGlobal: Int?,
-        forceRebuildAll: Bool = false
-    ) -> Bool {
-        let inputs = incoming.map {
-            ReviewSectionInput(path: $0.path, revision: $0.revision, rowOffset: $0.rowOffset, rows: $0.rows)
-        }
-        return core.sync(
-            sections: inputs,
-            showAbove: showNothingSince,
-            writerAfterGlobal: writerAfterGlobal,
-            forceRebuildAll: forceRebuildAll,
-            heightForRow: Self.rowHeight)
-    }
-
-    @discardableResult
-    mutating func setMeasuredHeight(
-        _ height: CGFloat, forKey key: String, inSection sectionIndex: Int
-    ) -> ReviewHeightUpdate {
-        core.setMeasuredHeight(
-            height, forKey: key, inSection: sectionIndex, minimum: 20, heightForRow: Self.rowHeight)
-    }
-
-    @discardableResult
-    mutating func setWriterHeight(_ height: CGFloat) -> Bool {
-        core.setWriterHeight(height, heightForRow: Self.rowHeight)
-    }
-
-    @discardableResult
-    mutating func setNothingSinceHeight(_ height: CGFloat) -> Bool {
-        core.setAboveHeight(height, minimum: 24)
-    }
-
-    func forEachVisibleItem(
-        in minY: CGFloat, maxY: CGFloat, width: CGFloat, _ body: (VisibleItem, CGRect) -> Void
-    ) {
-        core.forEachVisibleItem(in: minY, maxY: maxY, width: width, body)
-    }
-
-    func topFileKey(forViewportMinY viewportMinY: CGFloat) -> String? {
-        core.topFileKey(forViewportMinY: viewportMinY)
-    }
-
-    func sectionTop(forKey fileKey: String) -> CGFloat? {
-        core.sectionTop(forKey: fileKey)
-    }
-
-    func stickyHeader(forViewportMinY viewportMinY: CGFloat) -> StickyHeader? {
-        core.stickyHeader(forViewportMinY: viewportMinY, requireScrolledPastHead: true)
-    }
-
-    func row(atY y: CGFloat) -> RowLocation? {
-        core.row(atY: y)
-    }
-
-    func line(atY y: CGFloat, withinSection sectionIndex: Int?) -> RowLocation? {
-        core.codeLine(atY: y, withinSection: sectionIndex)
-    }
-
-    func location(ofGlobalRow globalIndex: Int) -> RowLocation? {
-        core.location(ofGlobalRow: globalIndex)
-    }
-
-    func location(ofKey key: String) -> RowLocation? {
-        core.location(ofKey: key)
-    }
-
-    func frame(ofGlobalRow globalIndex: Int, width: CGFloat = 1) -> CGRect? {
-        core.frame(ofGlobalRow: globalIndex, width: width)
-    }
-
-    func writerFrame(width: CGFloat = 1) -> CGRect? {
-        core.writerFrame(width: width)
-    }
-
-    func captureAnchor(atViewportMinY viewportMinY: CGFloat) -> ReviewScrollAnchor? {
-        core.captureAnchor(atViewportMinY: viewportMinY)
-    }
-
-    func resolveAnchor(_ anchor: ReviewScrollAnchor) -> CGFloat? {
-        core.resolveAnchor(anchor)
-    }
-
-    func prioritizedPaths(overlapping minY: CGFloat, maxY: CGFloat, toFetch: [String]) -> [String] {
-        core.prioritizedPaths(overlapping: minY, maxY: maxY, toFetch: toFetch, lookahead: 4, lookbehind: 1)
+        let ink = ReviewInk(
+            dark: dark, ground: Palette.nsContent.cgColor, line: Palette.nsLine.cgColor, hover: Palette.nsHover.cgColor,
+            text: Palette.nsText.cgColor, secondary: Palette.nsTextSecondary.cgColor,
+            tertiary: Palette.nsTextTertiary.cgColor, accent: Palette.nsAccent.cgColor, added: Palette.nsAdded.cgColor,
+            removed: Palette.nsRemoved.cgColor, syntax: syntax)
+        return ReviewPainter(
+            faces: faces, ink: ink, metrics: CodeMetrics(size: size, font: code, digits: digits, compact: false),
+            width: width, compact: false, lines: lines)
     }
 }
 
-// MARK: - Pre-resolved Colors & Typography
+// MARK: - The head that stays
 
-/// Concrete `CGColor` / `NSColor` palette resolved once per appearance switch
-/// so every `draw(_:)` pass does zero dynamic color resolution or allocation.
-@MainActor
-private struct ResolvedReviewColors {
-    let isDark: Bool
-    let content: CGColor
-    let line: CGColor
-    let hover: CGColor
-    let selected: CGColor
-    let text: CGColor
-    let textNS: NSColor
-    let textSecondary: CGColor
-    let textSecondaryNS: NSColor
-    let textTertiary: CGColor
-    let textTertiaryNS: NSColor
-    let accent: CGColor
-    let added: CGColor
-    let addedNS: NSColor
-    let removed: CGColor
-    let removedNS: NSColor
-    let addedWash: CGColor
-    let removedWash: CGColor
-    let contextHover: CGColor
-    let addedHover: CGColor
-    let removedHover: CGColor
-    let contextSelected: CGColor
-    let addedSelected: CGColor
-    let removedSelected: CGColor
-    let addedMark: CGColor
-    let removedMark: CGColor
-    let syntaxCG: [TokenKind: CGColor]
-    let ellipsisLine: CTLine
-    let hunkEllipsisLine: CTLine
-    let metaEllipsisLine: CTLine
-
-    init(isDark: Bool) {
-        self.isDark = isDark
-        let baseCG = (Palette.nsContent.usingColorSpace(.sRGB) ?? Palette.nsContent).cgColor
-        self.content = baseCG
-        self.line = ReviewColorBlend.blendOpaqueSRGB(over: baseCG, foreground: Palette.nsLine.cgColor)
-        let hoverCG = ReviewColorBlend.blendOpaqueSRGB(over: baseCG, foreground: Palette.nsHover.cgColor)
-        self.hover = hoverCG
-        self.selected = ReviewColorBlend.blendOpaqueSRGB(
-            over: baseCG, foreground: Palette.nsAccent.cgColor, alphaOverride: 0.14)
-        self.textNS = NSColor(cgColor: Palette.nsText.cgColor) ?? Palette.nsText
-        self.text = textNS.cgColor
-        self.textSecondaryNS = NSColor(cgColor: Palette.nsTextSecondary.cgColor) ?? Palette.nsTextSecondary
-        self.textSecondary = textSecondaryNS.cgColor
-        self.textTertiaryNS = NSColor(cgColor: Palette.nsTextTertiary.cgColor) ?? Palette.nsTextTertiary
-        self.textTertiary = textTertiaryNS.cgColor
-        self.accent = Palette.nsAccent.cgColor
-        self.addedNS = NSColor(cgColor: Palette.nsAdded.cgColor) ?? Palette.nsAdded
-        self.added = addedNS.cgColor
-        self.removedNS = NSColor(cgColor: Palette.nsRemoved.cgColor) ?? Palette.nsRemoved
-        self.removed = removedNS.cgColor
-
-        let addedWashCG = ReviewColorBlend.blendOpaqueSRGB(
-            over: baseCG, foreground: Palette.nsAdded.cgColor, alphaOverride: PatchText.wash)
-        let removedWashCG = ReviewColorBlend.blendOpaqueSRGB(
-            over: baseCG, foreground: Palette.nsRemoved.cgColor, alphaOverride: PatchText.wash)
-        self.addedWash = addedWashCG
-        self.removedWash = removedWashCG
-        self.contextHover = hoverCG
-        self.addedHover = ReviewColorBlend.blendOpaqueSRGB(over: addedWashCG, foreground: Palette.nsHover.cgColor)
-        self.removedHover = ReviewColorBlend.blendOpaqueSRGB(over: removedWashCG, foreground: Palette.nsHover.cgColor)
-        self.contextSelected = self.selected
-        self.addedSelected = ReviewColorBlend.blendOpaqueSRGB(
-            over: addedWashCG, foreground: Palette.nsAccent.cgColor, alphaOverride: 0.14)
-        self.removedSelected = ReviewColorBlend.blendOpaqueSRGB(
-            over: removedWashCG, foreground: Palette.nsAccent.cgColor, alphaOverride: 0.14)
-        self.addedMark = ReviewColorBlend.blendOpaqueSRGB(
-            over: addedWashCG, foreground: Palette.nsAdded.cgColor, alphaOverride: 0.26)
-        self.removedMark = ReviewColorBlend.blendOpaqueSRGB(
-            over: removedWashCG, foreground: Palette.nsRemoved.cgColor, alphaOverride: 0.26)
-
-        var map: [TokenKind: CGColor] = [:]
-        for kind in [
-            TokenKind.keyword, .string, .number, .type, .function, .comment, .inserted, .deleted,
-        ] {
-            if let ns = Palette.nsSyntax(kind) {
-                map[kind] = ns.cgColor
-            }
-        }
-        self.syntaxCG = map
-
-        let monoEll = NSAttributedString(
-            string: "…", attributes: [.font: ReviewTypography.monoFont, .foregroundColor: textTertiaryNS])
-        self.ellipsisLine = CTLineCreateWithAttributedString(monoEll)
-        self.hunkEllipsisLine = ellipsisLine
-        let metaEll = NSAttributedString(
-            string: "…", attributes: [.font: ReviewTypography.metaFont, .foregroundColor: textTertiaryNS])
-        self.metaEllipsisLine = CTLineCreateWithAttributedString(metaEll)
-    }
-}
-
-@MainActor
-private enum ReviewTypography {
-    static let monoFont: NSFont = Faces.mono(.small)
-    static let metaFont: NSFont = Faces.ui(.meta)
-    static let metaMediumFont: NSFont = Faces.ui(.meta, weight: .medium)
-    static let metaDigitFont: NSFont = Faces.ui(.meta, digits: true)
-
-    static let glyphs = ReviewGlyphTable(
-        monoFont: monoFont as CTFont,
-        codeHeight: ReviewLayoutIndex.Metrics.codeLineHeight,
-        hunkHeight: ReviewLayoutIndex.Metrics.hunkHeadHeight)
-
-    static let metaAscent: CGFloat = CTFontGetAscent(metaFont)
-    static let metaDescent: CGFloat = CTFontGetDescent(metaFont)
-
-    static let headBaselineOffset: CGFloat = ReviewGlyphTable.baseline(
-        in: ReviewLayoutIndex.Metrics.fileHeadHeight, ascent: metaAscent, descent: metaDescent)
-    static let statusBaselineOffset: CGFloat = ReviewGlyphTable.baseline(
-        in: ReviewLayoutIndex.Metrics.noLinesHeight, ascent: metaAscent, descent: metaDescent)
-}
-
-// MARK: - Shared File Header Drawing & Sticky View
-
-@MainActor
-private enum ReviewFileHeadDrawer {
-    static func draw(
-        file: ReviewFileHead,
-        in rect: CGRect,
-        viewMode: ReviewView?,
-        rounds: UInt32,
-        selected: Bool,
-        colors: ResolvedReviewColors,
-        ctx: CGContext
-    ) {
-        // 1. Opaque content ground + optional selection overlay + bottom hairline.
-        ctx.setFillColor(colors.content)
-        ctx.fill(rect)
-        if selected {
-            ctx.setFillColor(colors.selected)
-            ctx.fill(rect)
-        }
-        ctx.setFillColor(colors.line)
-        ctx.fill(CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1))
-
-        // 2. Fold chevron at x = 12.
-        ctx.saveGState()
-        ctx.setStrokeColor(colors.textTertiary)
-        ctx.setLineWidth(1.25)
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        let cy = rect.midY
-        if file.folded {
-            ctx.move(to: CGPoint(x: rect.minX + 15.5, y: cy - 3.5))
-            ctx.addLine(to: CGPoint(x: rect.minX + 19.5, y: cy))
-            ctx.addLine(to: CGPoint(x: rect.minX + 15.5, y: cy + 3.5))
-        } else {
-            ctx.move(to: CGPoint(x: rect.minX + 14.0, y: cy - 2.0))
-            ctx.addLine(to: CGPoint(x: rect.minX + 17.5, y: cy + 2.0))
-            ctx.addLine(to: CGPoint(x: rect.minX + 21.0, y: cy - 2.0))
-        }
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        let baselineY = rect.minY + ReviewTypography.headBaselineOffset
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-
-        // 3. Right-side metadata laid out right-to-left.
-        var rightX = rect.maxX - 12
-        let metaDigit = ReviewTypography.metaDigitFont
-        let metaFont = ReviewTypography.metaFont
-
-        func drawRightBadge(_ text: String, font: NSFont, color: NSColor) {
-            let ct = CTLineCreateWithAttributedString(
-                NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
-            let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-            rightX -= w
-            ctx.textPosition = CGPoint(x: rightX, y: baselineY)
-            CTLineDraw(ct, ctx)
-            rightX -= 6
-        }
-
-        if file.removed > 0 { drawRightBadge("−\(file.removed)", font: metaDigit, color: colors.removedNS) }
-        if file.added > 0 { drawRightBadge("+\(file.added)", font: metaDigit, color: colors.addedNS) }
-        if file.status == .deleted { drawRightBadge("deleted", font: metaFont, color: colors.removedNS) }
-        if file.status == .added { drawRightBadge("new", font: metaFont, color: colors.addedNS) }
-        if file.comments > 0 {
-            drawRightBadge("\(file.comments)", font: metaDigit, color: colors.textSecondaryNS)
-            let iconW: CGFloat = 11
-            let iconH: CGFloat = 10
-            rightX -= iconW - 2
-            let iy = rect.minY + floor((rect.height - iconH) * 0.5)
-            ctx.saveGState()
-            ctx.setStrokeColor(colors.textSecondary)
-            ctx.setLineWidth(1.1)
-            let bubble = CGRect(x: rightX, y: iy, width: iconW, height: iconH - 2)
-            ctx.addPath(CGPath(roundedRect: bubble, cornerWidth: 2, cornerHeight: 2, transform: nil))
-            ctx.strokePath()
-            ctx.restoreGState()
-            rightX -= 6
-        }
-
-        // 4. Left-side path + badges, head-truncated if needed.
-        let leftX = rect.minX + 30
-        let avail = max(0, rightX - leftX - 4)
-        guard avail > 0 else { return }
-
-        let attr = NSMutableAttributedString()
-        if let old = file.oldPath {
-            attr.append(
-                NSAttributedString(
-                    string: "\(old) → ", attributes: [.font: metaFont, .foregroundColor: colors.textTertiaryNS]))
-        }
-        let folder = (file.path as NSString).deletingLastPathComponent
-        let name = (file.path as NSString).lastPathComponent
-        if !folder.isEmpty {
-            attr.append(
-                NSAttributedString(
-                    string: folder + "/", attributes: [.font: metaFont, .foregroundColor: colors.textTertiaryNS]))
-        }
-        attr.append(
-            NSAttributedString(
-                string: name, attributes: [.font: ReviewTypography.metaMediumFont, .foregroundColor: colors.textNS]))
-
-        var suffixes: [String] = file.flags.map(ChatWords.reviewFlag)
-        if !file.inChange {
-            suffixes.append(ChatWords.reviewOutsideChange)
-        } else if viewMode == .all, rounds > 0, file.changedSinceLast {
-            suffixes.append(ChatWords.reviewChangedSinceLast)
-        }
-        for suffix in suffixes {
-            attr.append(
-                NSAttributedString(
-                    string: "  " + suffix, attributes: [.font: metaFont, .foregroundColor: colors.textTertiaryNS]))
-        }
-
-        let ct = CTLineCreateWithAttributedString(attr)
-        let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
-        ctx.textPosition = CGPoint(x: leftX, y: baselineY)
-        if w > avail, let truncated = CTLineCreateTruncatedLine(ct, Double(avail), .start, colors.metaEllipsisLine) {
-            CTLineDraw(truncated, ctx)
-            return
-        }
-        CTLineDraw(ct, ctx)
-    }
-}
-
-/// Single pinned sticky header view floating over the top of the viewport.
+/// The head of the file being read, over its rows at the top of the pane.
 @MainActor
 private final class ReviewStickyHeaderView: NSView {
-    private var file: ReviewFileHead?
-    private var rowKey: String = ""
-    private var viewMode: ReviewView?
-    private var rounds: UInt32 = 0
-    private var selected = false
+    private(set) var face: ReviewHeadFace?
+    private var key = ""
+    private var picked = false
+    private var hovered: ReviewHeadFace.Part? { didSet { if hovered != oldValue { needsDisplay = true } } }
+    private var tracking: NSTrackingArea?
 
-    var resolveColors: ((Bool) -> ResolvedReviewColors)?
-    var onToggle: ((String) -> Void)?
-    var onCommentOnFile: ((String) -> Void)?
+    var painter: () -> ReviewPainter? = { nil }
+    /// The head pressed, away from its buttons.
+    var fold: (ReviewFileHead) -> Void = { _ in }
+    var use: (ReviewHeadFace.Part, ReviewFileHead) -> Void = { _, _ in }
+    var contextMenu: (ReviewFileHead, String) -> NSMenu? = { _, _ in nil }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
@@ -418,114 +57,70 @@ private final class ReviewStickyHeaderView: NSView {
         layer?.contentsFormat = .RGBA8Uint
     }
 
-    func configure(
-        file: ReviewFileHead, rowKey: String, view: ReviewView?, rounds: UInt32, selected: Bool
-    ) {
-        let changed = self.file != file || self.rowKey != rowKey
-            || self.viewMode != view || self.rounds != rounds || self.selected != selected
-        self.file = file
-        self.rowKey = rowKey
-        self.viewMode = view
-        self.rounds = rounds
-        self.selected = selected
-        if changed {
-            needsDisplay = true
-            setAccessibilityElement(true)
-            setAccessibilityRole(.button)
-            setAccessibilityLabel(file.path)
-            setAccessibilityValue(
-                [file.folded ? "folded" : "open", selected ? "selected" : nil]
-                    .compactMap { $0 }.joined(separator: " "))
-        }
+    func show(_ face: ReviewHeadFace, key: String, picked: Bool) {
+        let same = self.face?.file == face.file && self.face?.scope == face.scope && self.key == key
+            && self.picked == picked && self.face?.words == face.words
+        self.face = face
+        self.key = key
+        self.picked = picked
+        guard !same else { return }
+        needsDisplay = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(([face.file.path] + face.scope).joined(separator: ", "))
+        setAccessibilityValue(
+            [face.file.folded ? "folded" : "open", face.file.read ? "read" : nil].compactMap { $0 }.joined(separator: ", "))
+        setAccessibilityCustomActions(face.actions { [weak self] part in self.map { $0.use(part, face.file) } })
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard let path = file?.path else { return false }
-        onToggle?(path)
+        guard let file = face?.file else { return false }
+        fold(file)
         return true
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private func part(_ event: NSEvent) -> ReviewHeadFace.Part? {
+        face?.part(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        hovered = part(event)
+        toolTip = hovered.flatMap { face?.help($0) }
+    }
+
+    override func mouseExited(with event: NSEvent) { hovered = nil }
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseUp(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(pt), let path = file?.path else { return }
-        onToggle?(path)
+        guard bounds.contains(convert(event.locationInWindow, from: nil)), let file = face?.file else { return }
+        if let part = part(event) { use(part, file) } else { fold(file) }
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        guard let file else { return nil }
-        let menu = NSMenu()
-        let commentItem = NSMenuItem(
-            title: "Comment on the File", action: #selector(commentAction), keyEquivalent: "")
-        commentItem.target = self
-        menu.addItem(commentItem)
-        let toggleItem = NSMenuItem(
-            title: file.folded ? "Show Changes" : "Fold", action: #selector(toggleAction), keyEquivalent: "")
-        toggleItem.target = self
-        menu.addItem(toggleItem)
-        return menu
-    }
-
-    @objc private func commentAction() {
-        onCommentOnFile?(rowKey)
-    }
-
-    @objc private func toggleAction() {
-        guard let path = file?.path else { return }
-        onToggle?(path)
-    }
+    override func menu(for event: NSEvent) -> NSMenu? { face.flatMap { contextMenu($0.file, key) } }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let file, let ctx = NSGraphicsContext.current?.cgContext, let resolveColors else { return }
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let colors = resolveColors(isDark)
-            ReviewFileHeadDrawer.draw(
-                file: file, in: bounds, viewMode: viewMode, rounds: rounds, selected: selected,
-                colors: colors, ctx: ctx)
-        }
+        guard let face, let painter = painter(), let context = NSGraphicsContext.current?.cgContext else { return }
+        painter.draw(face, in: bounds, picked: picked, hovered: hovered, context)
     }
 }
 
-/// Lightweight spinner row used only while a file is `.loading`.
-@MainActor
-private final class ReviewLoadingCell: NSView {
-    private let spinner = NSProgressIndicator()
-
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        spinner.style = .spinning
-        spinner.controlSize = .mini
-        spinner.isIndeterminate = true
-        addSubview(spinner)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
-
-    func start() { spinner.startAnimation(nil) }
-    func stop() { spinner.stopAnimation(nil) }
-
-    override func layout() {
-        super.layout()
-        spinner.frame = CGRect(x: 12, y: floor((bounds.height - 12) * 0.5), width: 12, height: 12)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let ct = CTLineCreateWithAttributedString(
-                NSAttributedString(
-                    string: "Loading…",
-                    attributes: [.font: ReviewTypography.metaFont, .foregroundColor: Palette.nsTextTertiary]))
-            ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-            ctx.textPosition = CGPoint(x: 32, y: ReviewTypography.statusBaselineOffset)
-            CTLineDraw(ct, ctx)
+extension ReviewHeadFace {
+    /// Its buttons, for VoiceOver.
+    func actions(_ use: @escaping @MainActor (Part) -> Void) -> [NSAccessibilityCustomAction] {
+        [(Part.read, tick), (.wholeFile, whole), (.onlyChanges, only)].filter { $0.1 != nil }.map { part, _ in
+            NSAccessibilityCustomAction(name: help(part)) {
+                MainActor.assumeIsolated { use(part) }
+                return true
+            }
         }
     }
 }
@@ -642,11 +237,11 @@ private final class ReviewDocumentView: NSView {
     let hostedContainer = FlippedContainerView()
     let stickyContainer = FlippedContainerView()
 
-    var onMouseMovedY: ((CGFloat) -> Void)?
+    var onMouseMoved: ((NSPoint) -> Void)?
     var onMouseExited: (() -> Void)?
-    var onMouseDown: ((CGFloat, NSEvent.ModifierFlags) -> Void)?
+    var onMouseDown: ((NSPoint, NSEvent.ModifierFlags) -> Void)?
     var onMouseDragged: ((CGFloat, NSPoint) -> Void)?
-    var onMouseUp: ((CGFloat) -> Void)?
+    var onMouseUp: ((NSPoint) -> Void)?
     var onContextMenu: ((CGFloat) -> NSMenu?)?
     var accessibilityChildrenProvider: (() -> [Any])?
 
@@ -689,7 +284,7 @@ private final class ReviewDocumentView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        onMouseMovedY?(convert(event.locationInWindow, from: nil).y)
+        onMouseMoved?(convert(event.locationInWindow, from: nil))
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -697,7 +292,7 @@ private final class ReviewDocumentView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onMouseDown?(convert(event.locationInWindow, from: nil).y, event.modifierFlags)
+        onMouseDown?(convert(event.locationInWindow, from: nil), event.modifierFlags)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -705,7 +300,7 @@ private final class ReviewDocumentView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        onMouseUp?(convert(event.locationInWindow, from: nil).y)
+        onMouseUp?(convert(event.locationInWindow, from: nil))
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -730,53 +325,86 @@ private final class FlippedContainerView: NSView {
 
 /// Virtualized AppKit `NSScrollView` for the Mac Review pane.
 ///
-/// Draws code lines, hunk headers, inline file headers, and no-lines notices
-/// directly on a single CoreText canvas clipped to `dirtyRect`; keeps one
-/// pinned sticky file header view; hosts SwiftUI only for visible rare
-/// interactive rows (`GapRow`, `CommentCard`, `CommentWriter`, `NothingSince`);
-/// and notifies the runtime to prioritize fetching visible unfetched files on
-/// scroll/scrub.
+/// Draws code, breaks, files' heads and notices directly on a single
+/// CoreText canvas clipped to the dirty rect; keeps one pinned head; hosts
+/// SwiftUI only for the few rows that are written in (`CommentCard`,
+/// `CommentWriter`, `NothingSince`); and tells the runtime which files are
+/// on screen, to be read first.
 @MainActor
 final class ReviewFeedView: NSScrollView {
     private static let hostedOverscan: CGFloat = 120
+    private static let unmeasuredComment: CGFloat = 68
+    /// How far under the head a line gone to lands, so what leads up to it
+    /// shows.
+    private static let lead: CGFloat = 26
+    /// How deep the band at each edge is where a pick runs the page on.
+    private static let edge: CGFloat = 36
+    /// How fast it runs with the pointer at or past the edge, in points a
+    /// second, and as the pointer enters the band.
+    private static let fastest: CGFloat = 1200
+    private static let slowest: CGFloat = 120
+    /// How long lines just opened stay lit.
+    private static let freshFor = Duration.milliseconds(1100)
 
     private var review: (any ReviewPageSurface)?
-    private var commentEdits: CommentEdits?
     private let document = ReviewDocumentView(frame: .zero)
     private let lineCache = ReviewLineCache()
-    private var layoutIndex = ReviewLayoutIndex()
-    private var resolvedColors: ResolvedReviewColors?
+    private(set) var index = ReviewSectionIndex(defaultWriterHeight: 112, bottomPadding: 12)
+    private var painter: ReviewPainter?
+    private var size: CGFloat = CodeSize.usual
+    private var digits = 4
     private var cachedAXElements: [String: ReviewRowAccessibilityElement] = [:]
 
-    // Rare interactive SwiftUI hosts + loading spinners (typically 0–3 total).
-    private var activeLoadingCells: [String: ReviewLoadingCell] = [:]
-    private var spareLoadingCells: [ReviewLoadingCell] = []
     private var activeHostedCells: [String: NSHostingView<AnyView>] = [:]
-    private var activeHostedKinds: [String: UInt64] = [:]
+    private var activeHostedKinds: [String: Int] = [:]
 
-    private lazy var stickyHeaderView: ReviewStickyHeaderView = {
+    private lazy var sticky: ReviewStickyHeaderView = {
         let view = ReviewStickyHeaderView(frame: .zero)
         view.isHidden = true
-        view.resolveColors = { [weak self] isDark in
-            self?.colors(isDark: isDark) ?? ResolvedReviewColors(isDark: isDark)
-        }
-        view.onToggle = { [weak self] path in self?.toggleFileFromSticky(path) }
-        view.onCommentOnFile = { [weak self] key in self?.commentOnFile(key: key) }
+        view.painter = { [weak self] in self?.painter }
+        view.fold = { [weak self] in self?.fold($0) }
+        view.use = { [weak self] in self?.use($0, $1) }
+        view.contextMenu = { [weak self] in self?.menu(for: $0, key: $1) }
         return view
     }()
     private var writerHost: NSHostingView<AnyView>?
     private var writerAnchorKey: String?
     private var nothingSinceHost: NSHostingView<AnyView>?
 
-    // Interaction state.
-    private var hoveredGlobalRow: Int?
+    // What the pointer and the keys are on.
+    private enum Spot: Equatable {
+        case line(Int)
+        case head(Int, ReviewHeadFace.Part)
+        case gap(Int, ReviewBreakFace.Part)
+
+        var row: Int {
+            switch self {
+            case .line(let row), .head(let row, _), .gap(let row, _): row
+            }
+        }
+    }
+    private var hovered: Spot?
+    private var pressed: Spot?
     private var keyboardHeadKey: String?
     private var pressedFilePath: String?
-    private var contextMenuFile: (path: String, key: String)?
     private var dragSectionIndex: Int?
     private var dragReachedGlobal: Int?
     private var dragPointerY: CGFloat?
     private var edgeScrollTask: Task<Void, Never>?
+
+    /// The row asked for before the page had it: its file is folded, or
+    /// still being read.
+    private var going: String?
+    /// Its file was asked to open.
+    private var unfolding = false
+    /// The change the ⌥ arrows went to last, until the page is scrolled.
+    private var change: String?
+    /// Lines being opened in a file: the row that keeps its place, and the
+    /// lines shown before, so the new ones can be lit.
+    private var opening: (path: String, hold: String, before: Set<String>)?
+    private var fresh: Set<String> = []
+    private var freshSince = ContinuousClock.now
+    private var freshTask: Task<Void, Never>?
 
     // Sync deduplication.
     private var lastPageRevision: UInt64 = .max
@@ -786,9 +414,8 @@ final class ReviewFeedView: NSScrollView {
     private var lastEmpty: ReviewEmpty?
     private var lastView: ReviewView?
     private var lastRounds: UInt32 = 0
-    private var lastDocWidth: CGFloat = 0
     private var observationGeneration: UInt64 = 0
-    private weak var following: FollowedFile?
+    private var following: FollowedFile? { review?.reading.following }
     private var programmaticScroll = false
 
     public init() {
@@ -804,24 +431,24 @@ final class ReviewFeedView: NSScrollView {
         contentView.backgroundColor = Palette.nsContent
         contentView.postsBoundsChangedNotifications = true
         documentView = document
-        document.stickyContainer.addSubview(stickyHeaderView)
+        document.stickyContainer.addSubview(sticky)
 
-        document.canvas.onDraw = { [weak self] ctx, dirtyRect, isDark in
-            self?.drawCanvas(in: ctx, dirtyRect: dirtyRect, isDark: isDark)
-        }
-        document.onMouseMovedY = { [weak self] y in self?.handleHover(atY: y) }
-        document.onMouseExited = { [weak self] in self?.clearHover() }
-        document.onMouseDown = { [weak self] y, flags in self?.handleMouseDown(atY: y, modifiers: flags) }
+        document.canvas.onDraw = { [weak self] context, dirty, _ in self?.drawCanvas(in: context, dirtyRect: dirty) }
+        document.onMouseMoved = { [weak self] in self?.hover($0) }
+        document.onMouseExited = { [weak self] in self?.setHovered(nil) }
+        document.onMouseDown = { [weak self] point, flags in self?.handleMouseDown(point, modifiers: flags) }
         document.onMouseDragged = { [weak self] y, winPt in self?.handleDragMove(atY: y, windowPoint: winPt) }
-        document.onMouseUp = { [weak self] y in self?.handleMouseUp(atY: y) }
-        document.onContextMenu = { [weak self] y in self?.makeContextMenu(atY: y) }
+        document.onMouseUp = { [weak self] in self?.handleMouseUp($0) }
+        document.onContextMenu = { [weak self] y in
+            guard let self, let at = index.row(atY: y) else { return nil }
+            let row = index.sections[at.sectionIndex].rows[at.localIndex]
+            guard case .file(let head) = row.of else { return nil }
+            return menu(for: head, key: row.key)
+        }
         document.accessibilityChildrenProvider = { [weak self] in self?.buildAccessibilityChildren() ?? [] }
 
         NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(clipBoundsChanged),
-            name: NSView.boundsDidChangeNotification,
-            object: contentView)
+            self, selector: #selector(clipBoundsChanged), name: NSView.boundsDidChangeNotification, object: contentView)
     }
 
     @available(*, unavailable)
@@ -832,11 +459,11 @@ final class ReviewFeedView: NSScrollView {
 
     deinit {
         edgeScrollTask?.cancel()
+        freshTask?.cancel()
     }
 
-    func show(_ review: any ReviewPageSurface, following: FollowedFile, commentEdits: CommentEdits) {
-        self.following = following
-        self.commentEdits = commentEdits
+    /// Draws `review` with its code at `size`.
+    func show(_ review: any ReviewPageSurface, size: CGFloat) {
         let switched = self.review !== review
         if switched {
             self.review = review
@@ -844,14 +471,11 @@ final class ReviewFeedView: NSScrollView {
             observationGeneration &+= 1
             observe(generation: observationGeneration)
         }
+        if self.size != size {
+            self.size = size
+            repaint()
+        }
         syncFromReview(force: switched)
-    }
-
-    /// Scrolls immediately to bring the file header with key `fileKey` to the
-    /// top of the viewport in O(F), prioritizing its fetch if still loading.
-    func scrollToFile(key fileKey: String) {
-        guard let targetY = layoutIndex.sectionTop(forKey: fileKey) else { return }
-        scrollTo(y: targetY, programmatic: true)
     }
 
     private func resetForNewReview() {
@@ -863,26 +487,17 @@ final class ReviewFeedView: NSScrollView {
         lastView = nil
         lastRounds = 0
         keyboardHeadKey = nil
-        clearHover()
+        going = nil
+        change = nil
+        opening = nil
+        fresh = []
+        hovered = nil
         endDrag()
         lineCache.clear()
         cachedAXElements.removeAll()
-        layoutIndex = ReviewLayoutIndex()
-        stickyHeaderView.isHidden = true
-
-        for cell in activeLoadingCells.values {
-            cell.stop()
-            cell.removeFromSuperview()
-        }
-        activeLoadingCells.removeAll()
-        for cell in spareLoadingCells {
-            cell.stop()
-            cell.removeFromSuperview()
-        }
-        spareLoadingCells.removeAll()
-        for host in activeHostedCells.values {
-            host.removeFromSuperview()
-        }
+        index = ReviewSectionIndex(defaultWriterHeight: 112, bottomPadding: 12)
+        sticky.isHidden = true
+        for host in activeHostedCells.values { host.removeFromSuperview() }
         activeHostedCells.removeAll()
         activeHostedKinds.removeAll()
         writerHost?.removeFromSuperview()
@@ -893,14 +508,51 @@ final class ReviewFeedView: NSScrollView {
         scrollTo(y: 0)
     }
 
+    // MARK: - Laying out
+
+    /// How wide the page was when it was laid out.
+    private var paintedWidth: CGFloat = 0
+    private var dark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
+
+    private func rowHeight(_ row: ReviewRow, _ measured: CGFloat?, _ dropping: Int) -> CGFloat {
+        painter?.height(of: row, measured: measured, dropping: dropping, unmeasured: Self.unmeasuredComment) ?? 0
+    }
+
+    private func makePainter() {
+        paintedWidth = max(contentView.bounds.width, 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            painter = .mac(width: paintedWidth, size: size, digits: digits, dark: dark, lines: lineCache)
+        }
+    }
+
+    /// Lays the page out again at another width or size, with the line at
+    /// the top staying there.
+    private func repaint() {
+        guard painter != nil else { return }
+        let held = index.captureAnchor(atViewportMinY: contentView.bounds.minY)
+        makePainter()
+        index.rebuildAll(heightForRow: rowHeight)
+        updateDocumentFrame()
+        if let held, let y = index.resolveAnchor(held) { scrollTo(y: y, programmatic: true) }
+        syncOverlayAndHostedViews()
+        invalidateCanvas()
+        sticky.needsDisplay = true
+    }
+
     override func layout() {
         super.layout()
         let width = contentView.bounds.width
-        if width > 0, abs(width - lastDocWidth) >= 0.5 {
-            lastDocWidth = width
-            updateDocumentFrame()
-            syncOverlayAndHostedViews()
-            invalidateCanvas()
+        if width > 0, painter == nil || abs(width - paintedWidth) >= 0.5 {
+            if painter == nil {
+                makePainter()
+                index.rebuildAll(heightForRow: rowHeight)
+                updateDocumentFrame()
+                syncOverlayAndHostedViews()
+                invalidateCanvas()
+                arrive()
+            } else {
+                repaint()
+            }
         } else {
             syncCanvasFrame()
         }
@@ -908,18 +560,10 @@ final class ReviewFeedView: NSScrollView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        resolvedColors = nil
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        lineCache.syncStyle(isDark ? "dark" : "light")
+        guard painter != nil else { return }
+        makePainter()
         invalidateCanvas()
-        stickyHeaderView.needsDisplay = true
-    }
-
-    private func colors(isDark: Bool) -> ResolvedReviewColors {
-        if let cached = resolvedColors, cached.isDark == isDark { return cached }
-        let built = ResolvedReviewColors(isDark: isDark)
-        resolvedColors = built
-        return built
+        sticky.needsDisplay = true
     }
 
     // MARK: - Observation & Sync
@@ -960,13 +604,10 @@ final class ReviewFeedView: NSScrollView {
         let pageChanged = force || pageRev != lastPageRevision || (pageRev == 0) || snapshotOrViewChanged
         let selectionChanged = force || selected != oldSelected
         let writerChanged = force || writing != lastWriting || (writing && selectionChanged)
-        let headerMetaChanged = force || empty != lastEmpty || viewMode != lastView || rounds != lastRounds
+        let headerMetaChanged = force || empty != lastEmpty || rounds != lastRounds
 
         guard pageChanged || selectionChanged || writerChanged || headerMetaChanged else { return }
-
-        if snapshotOrViewChanged {
-            lineCache.clear()
-        }
+        if snapshotOrViewChanged { lineCache.clear() }
 
         lastPageRevision = pageRev
         lastSnapshot = snapshot
@@ -977,37 +618,30 @@ final class ReviewFeedView: NSScrollView {
         lastRounds = rounds
 
         if pageChanged || writerChanged || headerMetaChanged {
-            let visMinY = contentView.bounds.minY
-            // Hold the top visible row (with file-head fallback if a `.loading`
-            // row disappears on arrival) so earlier batches never push the
-            // reader's viewport away.
-            let heldAnchor: ReviewScrollAnchor? = following?.unfolding == true
-                ? nil
-                : layoutIndex.captureAnchor(atViewportMinY: visMinY)
+            let top = contentView.bounds.minY
+            // What is at the top keeps its place as files above it are read,
+            // and under lines being opened the code they were opened from.
+            let held = opening.flatMap { index.captureAnchor(ofKey: $0.hold, atViewportMinY: top) }
+                ?? index.captureAnchor(atViewportMinY: top)
 
-            let sections = review.sections
-            let writerAfter = writing ? selected?.upperBound : nil
-            let showNothingSince = empty == .nothingSince
-            layoutIndex.sync(
-                sections: sections,
-                showNothingSince: showNothingSince,
-                writerAfterGlobal: writerAfter,
-                forceRebuildAll: force || pageRev == 0)
-            updateDocumentFrame()
-
-            if let following, following.unfolding, let held = following.held,
-                let targetY = layoutIndex.sectionTop(forKey: held)
-            {
-                let sec = layoutIndex.sections.first { $0.rows.first?.key == held }
-                if let sec, case .file(let head)? = sec.rows.first?.of, !head.folded {
-                    following.unfolding = false
-                    following.hold(held)
-                    scrollTo(y: targetY, programmatic: true)
+            index.sync(
+                sections: review.sections.map {
+                    ReviewSectionInput(path: $0.path, revision: $0.revision, rowOffset: $0.rowOffset, rows: $0.rows)
+                },
+                showAbove: empty == .nothingSince, writerAfterGlobal: writing ? selected?.upperBound : nil,
+                forceRebuildAll: force || pageRev == 0, heightForRow: rowHeight)
+            let digits = max(4, index.numberDigits)
+            if digits != self.digits {
+                self.digits = digits
+                if painter != nil {
+                    makePainter()
+                    index.rebuildAll(heightForRow: rowHeight)
                 }
-            } else if let heldAnchor, let targetY = layoutIndex.resolveAnchor(heldAnchor) {
-                scrollTo(y: targetY, programmatic: true)
             }
-
+            updateDocumentFrame()
+            if let held, let y = index.resolveAnchor(held) { scrollTo(y: y, programmatic: true) }
+            light()
+            arrive()
             syncOverlayAndHostedViews()
             invalidateCanvas()
         } else if selectionChanged {
@@ -1043,549 +677,480 @@ final class ReviewFeedView: NSScrollView {
         let canvasFrame = document.canvas.frame
         let clipped = docRect.intersection(canvasFrame)
         guard !clipped.isNull, !clipped.isEmpty else { return }
-        let local = clipped.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY)
-        document.canvas.layer?.setNeedsDisplay(local)
+        document.canvas.layer?.setNeedsDisplay(clipped.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY))
+    }
+
+    private func invalidate(row: Int) {
+        if let rect = index.frame(ofGlobalRow: row, width: document.bounds.width) { invalidateCanvas(inDocRect: rect) }
     }
 
     private func invalidateSelectionDiff(old: ClosedRange<Int>?, new: ClosedRange<Int>?) {
-        let vis = contentView.bounds
         let width = document.bounds.width
-        func invalidate(_ range: ClosedRange<Int>) {
-            guard let topFrame = layoutIndex.frame(ofGlobalRow: range.lowerBound, width: width),
-                let botFrame = layoutIndex.frame(ofGlobalRow: range.upperBound, width: width)
-            else { return }
-            let rect = CGRect(x: 0, y: topFrame.minY, width: width, height: botFrame.maxY - topFrame.minY)
-            let clipped = rect.intersection(vis)
-            if !clipped.isNull { invalidateCanvas(inDocRect: clipped) }
+        for range in [old, new].compactMap({ $0 }) {
+            guard let top = index.frame(ofGlobalRow: range.lowerBound, width: width),
+                let bottom = index.frame(ofGlobalRow: range.upperBound, width: width)
+            else { continue }
+            invalidateCanvas(inDocRect: top.union(bottom))
         }
-        if let old { invalidate(old) }
-        if let new { invalidate(new) }
     }
 
     private func updateDocumentFrame() {
         let width = max(contentView.bounds.width, 1)
-        let height = max(layoutIndex.totalHeight, contentView.bounds.height)
+        let height = max(index.totalHeight, contentView.bounds.height)
         let target = CGRect(x: 0, y: 0, width: width, height: height)
-        if document.frame != target {
-            document.frame = target
-        }
+        if document.frame != target { document.frame = target }
         syncCanvasFrame()
     }
 
     @objc private func clipBoundsChanged() {
         if !programmaticScroll {
             following?.moved()
+            change = nil
+            going = nil
         }
         syncCanvasFrame()
         syncOverlayAndHostedViews()
     }
 
-    // MARK: - Single-Canvas CoreText Drawing
+    // MARK: - Drawing
 
-    private func drawCanvas(in ctx: CGContext, dirtyRect: NSRect, isDark: Bool) {
-        let colors = self.colors(isDark: isDark)
-        ctx.setFillColor(colors.content)
-        ctx.fill(dirtyRect)
+    private func drawCanvas(in context: CGContext, dirtyRect: NSRect) {
+        guard let painter else { return }
+        context.setFillColor(painter.ink.ground)
+        context.fill(dirtyRect)
         guard let review else { return }
         let width = document.bounds.width
         let selected = review.selected
-        let hovered = hoveredGlobalRow
-        let viewMode = review.page.header?.view
-        let rounds = review.page.header?.rounds ?? 0
-
-        layoutIndex.forEachVisibleItem(in: dirtyRect.minY, maxY: dirtyRect.maxY, width: width) { kind, frame in
-            guard case .row(let secIdx, _, let globalIdx, let row) = kind else { return }
-            let secRev = layoutIndex.sections[secIdx].revision
+        let freshness = freshness
+        index.forEachVisibleItem(in: dirtyRect.minY, maxY: dirtyRect.maxY, width: width) { kind, frame in
+            guard case .row(let sectionIndex, let local, let global, let row) = kind else { return }
+            let section = index.sections[sectionIndex]
+            let picked = selected?.contains(global) ?? false
             switch row.of {
-            case .line(let codeLine):
-                drawCodeLine(
-                    key: row.key, sectionRevision: secRev, line: codeLine, in: frame,
-                    selected: selected?.contains(globalIdx) ?? false,
-                    hovered: hovered == globalIdx,
-                    colors: colors, ctx: ctx)
-
-            case .hunk(let hunk):
-                drawHunkHead(
-                    key: row.key, sectionRevision: secRev, hunk: hunk, in: frame, colors: colors, ctx: ctx)
-
+            case .line(let line):
+                painter.draw(
+                    line, key: row.key, revision: section.revision, dropping: section.dropping(local), in: frame,
+                    picked: picked, hovered: hovered == .line(global),
+                    fresh: fresh.contains(row.key) ? freshness : 0, context)
+            case .break(let gap):
+                painter.draw(
+                    gap, face: face(gap, painter), in: frame,
+                    hovered: hovered.flatMap { if case .gap(global, let part) = $0 { part } else { nil } }, context)
             case .file(let head):
-                ReviewFileHeadDrawer.draw(
-                    file: head, in: frame, viewMode: viewMode, rounds: rounds,
-                    selected: selected?.contains(globalIdx) ?? false,
-                    colors: colors, ctx: ctx)
-
+                painter.draw(
+                    face(head, scope: [], painter), in: frame, picked: picked,
+                    hovered: hovered.flatMap { if case .head(global, let part) = $0 { part } else { nil } }, context)
             case .noLines(_, let why):
-                let ct = CTLineCreateWithAttributedString(
-                    NSAttributedString(
-                        string: ChatWords.reviewNoLines(why),
-                        attributes: [.font: ReviewTypography.metaFont, .foregroundColor: colors.textTertiaryNS]))
-                ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                ctx.textPosition = CGPoint(x: 12, y: frame.minY + ReviewTypography.statusBaselineOffset)
-                CTLineDraw(ct, ctx)
-
-            case .loading, .gap, .comment:
+                painter.note(ChatWords.reviewNoLines(why), in: frame, inset: 14, context)
+            case .loading:
+                painter.note(FilesWords.loading, in: frame, inset: 14, context)
+            case .comment:
                 break
             }
         }
     }
 
-    private func drawCodeLine(
-        key: String, sectionRevision: UInt64, line: ReviewCodeLine, in frame: CGRect,
-        selected: Bool, hovered: Bool, colors: ResolvedReviewColors, ctx: CGContext
-    ) {
-        // 1. Single opaque line background (combining diff wash + selection/hover).
-        let bg: CGColor?
-        if selected {
-            switch line.kind {
-            case .added: bg = colors.addedSelected
-            case .removed: bg = colors.removedSelected
-            case .context: bg = colors.contextSelected
-            }
-        } else if hovered {
-            switch line.kind {
-            case .added: bg = colors.addedHover
-            case .removed: bg = colors.removedHover
-            case .context: bg = colors.contextHover
-            }
-        } else {
-            switch line.kind {
-            case .added: bg = colors.addedWash
-            case .removed: bg = colors.removedWash
-            case .context: bg = nil
-            }
-        }
-        if let bg {
-            ctx.setFillColor(bg)
-            ctx.fill(frame)
-        }
-
-        // 3. Leading 2 pt change bar.
-        switch line.kind {
-        case .added:
-            ctx.setFillColor(colors.added)
-            ctx.fill(CGRect(x: 0, y: frame.minY, width: 2, height: frame.height))
-        case .removed:
-            ctx.setFillColor(colors.removed)
-            ctx.fill(CGRect(x: 0, y: frame.minY, width: 2, height: frame.height))
-        case .context:
-            break
-        }
-
-        let glyphs = ReviewTypography.glyphs
-        let baselineY = frame.minY + glyphs.codeBaselineOffset
-        let numColor = line.commented ? colors.accent : colors.textTertiary
-
-        // 4. Line numbers via zero-allocation monospaced glyph draw.
-        if let old = line.oldLine {
-            glyphs.drawNumber(old, rightEdge: 32, baselineY: baselineY, color: numColor, in: ctx)
-        }
-        if let new = line.newLine {
-            glyphs.drawNumber(new, rightEdge: 64, baselineY: baselineY, color: numColor, in: ctx)
-        }
-
-        // 5. Diff sign via zero-allocation glyph draw.
-        switch line.kind {
-        case .added:
-            glyphs.drawCenteredGlyph(
-                glyphs.plusGlyph, centerX: 78, baselineY: baselineY, color: colors.added, in: ctx)
-        case .removed:
-            glyphs.drawCenteredGlyph(
-                glyphs.minusGlyph, centerX: 78, baselineY: baselineY, color: colors.removed, in: ctx)
-        case .context:
-            break
-        }
-
-        // 6. Syntax-coloured code + changed-word highlights.
-        lineCache.syncStyle(colors.isDark ? "dark" : "light")
-        let cached = lineCache.codeLine(
-            for: key, sectionRevision: sectionRevision, code: line,
-            font: glyphs.monoCTFont, defaultColor: colors.text, syntaxColors: colors.syntaxCG,
-            stripLeadingIndent: true)
-        let codeStartX: CGFloat = 86 + CGFloat(cached.indentCols) * glyphs.monoAdvance
-        let availWidth = max(0, frame.width - codeStartX - 6)
-        guard availWidth > 0 else { return }
-
-        ctx.saveGState()
-        ctx.clip(to: CGRect(x: codeStartX, y: frame.minY, width: availWidth, height: frame.height))
-
-        if !cached.changedSpans.isEmpty {
-            ctx.setFillColor(line.kind == .removed ? colors.removedMark : colors.addedMark)
-            for span in cached.changedSpans {
-                ctx.fill(CGRect(x: codeStartX + span.x, y: frame.minY + 1, width: span.width, height: frame.height - 2))
-            }
-        }
-
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        ctx.textPosition = CGPoint(x: codeStartX, y: baselineY)
-        if cached.lineWidth > availWidth,
-            let truncated = CTLineCreateTruncatedLine(cached.ctLine, Double(availWidth), .end, colors.ellipsisLine)
-        {
-            CTLineDraw(truncated, ctx)
-        } else {
-            CTLineDraw(cached.ctLine, ctx)
-        }
-        ctx.restoreGState()
+    private func face(_ head: ReviewFileHead, scope: [String], _ painter: ReviewPainter) -> ReviewHeadFace {
+        let header = review?.page.header
+        return ReviewHeadFace(
+            head, scope: scope, since: header?.view == .all && (header?.rounds ?? 0) > 0, width: document.bounds.width,
+            height: painter.headHeight, faces: painter.faces, compact: false)
     }
 
-    private func drawHunkHead(
-        key: String, sectionRevision: UInt64, hunk: ReviewHunkHead, in frame: CGRect,
-        colors: ResolvedReviewColors, ctx: CGContext
-    ) {
-        ctx.setFillColor(colors.hover)
-        ctx.fill(frame)
-        let avail = max(0, frame.width - 24)
-        guard avail > 0 else { return }
-        let glyphs = ReviewTypography.glyphs
-        lineCache.syncStyle(colors.isDark ? "dark" : "light")
-        let (ct, w) = lineCache.hunkLine(
-            for: key, sectionRevision: sectionRevision, hunk: hunk,
-            emptyText: "⋯", font: glyphs.monoCTFont, color: colors.textTertiary)
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        ctx.textPosition = CGPoint(x: 12, y: frame.minY + glyphs.hunkBaselineOffset)
-        if w > avail,
-            let truncated = CTLineCreateTruncatedLine(ct, Double(avail), .start, colors.hunkEllipsisLine)
-        {
-            CTLineDraw(truncated, ctx)
-        } else {
-            CTLineDraw(ct, ctx)
+    private func face(_ gap: ReviewBreak, _ painter: ReviewPainter) -> ReviewBreakFace {
+        ReviewBreakFace(
+            gap, width: document.bounds.width, height: painter.breakHeight, faces: painter.faces,
+            metrics: painter.metrics, compact: false)
+    }
+
+    // MARK: - Lines just opened
+
+    private var freshness: CGFloat {
+        guard !fresh.isEmpty else { return 0 }
+        return max(0, 1 - CGFloat(freshSince.duration(to: .now) / Self.freshFor))
+    }
+
+    /// Lights the lines an ask opened, once they are on the page.
+    private func light() {
+        guard let opening, let section = index.sections.first(where: { $0.path == opening.path }) else { return }
+        let now = Self.lines(of: section)
+        let new = now.subtracting(opening.before)
+        guard !new.isEmpty else { return }
+        self.opening = nil
+        flash(new)
+    }
+
+    private static func lines(of section: ReviewSectionIndex.Section) -> Set<String> {
+        Set(section.rows.compactMap { if case .line = $0.of { $0.key } else { nil } })
+    }
+
+    private func flash(_ keys: Set<String>) {
+        fresh = keys
+        freshSince = .now
+        freshTask?.cancel()
+        freshTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled, let self, self.freshness > 0 {
+                self.invalidateCanvas()
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+            guard !Task.isCancelled else { return }
+            self?.fresh = []
+            self?.invalidateCanvas()
         }
     }
 
-    // MARK: - Sticky Header & Rare Hosted Views
+    // MARK: - The head, and the rows that are views
 
     private func syncStickyHeader() {
-        guard let review else { return }
-        let visibleRect = contentView.bounds
-        let width = max(visibleRect.width, 1)
-        if let sticky = layoutIndex.stickyHeader(forViewportMinY: visibleRect.minY) {
-            let isSel = review.selected?.contains(sticky.globalIndex) ?? false
-            stickyHeaderView.configure(
-                file: sticky.file,
-                rowKey: sticky.row.key,
-                view: review.page.header?.view,
-                rounds: review.page.header?.rounds ?? 0,
-                selected: isSel)
-            let target = CGRect(
-                x: 0, y: sticky.y, width: width, height: ReviewLayoutIndex.Metrics.fileHeadHeight)
-            if stickyHeaderView.frame != target { stickyHeaderView.frame = target }
-            if stickyHeaderView.isHidden { stickyHeaderView.isHidden = false }
-        } else if !stickyHeaderView.isHidden {
-            stickyHeaderView.isHidden = true
+        guard let review, let painter else { return }
+        let visible = contentView.bounds
+        if let head = index.stickyHeader(forViewportMinY: visible.minY) {
+            let read = index.lineRead(atY: visible.minY + painter.headHeight)
+            let scope = read.flatMap { $0.file.path == head.file.path ? Self.scope(of: $0.line, in: $0.file) : nil } ?? []
+            following?.scope = scope
+            sticky.show(
+                face(head.file, scope: scope, painter), key: head.row.key,
+                picked: review.selected?.contains(head.globalIndex) ?? false)
+            let target = CGRect(x: 0, y: head.y, width: max(visible.width, 1), height: painter.headHeight)
+            if sticky.frame != target { sticky.frame = target }
+            sticky.isHidden = false
+        } else {
+            following?.scope = []
+            sticky.isHidden = true
         }
+    }
+
+    /// The definitions around a line of a file.
+    static func scope(of line: ReviewCodeLine, in file: ReviewFileHead) -> [String] {
+        guard let at = line.scope.map(Int.init), file.scopes.indices.contains(at) else { return [] }
+        return file.scopes[at].labels
     }
 
     private func syncOverlayAndHostedViews() {
-        guard let review else { return }
+        guard let review, painter != nil else { return }
         let visibleRect = contentView.bounds
         let width = max(visibleRect.width, 1)
         let minY = max(0, visibleRect.minY - Self.hostedOverscan)
         let maxY = visibleRect.maxY + Self.hostedOverscan
 
         syncStickyHeader()
-
         if let following {
-            let topKey = layoutIndex.topFileKey(forViewportMinY: visibleRect.minY)
-            if following.top != topKey {
-                following.top = topKey
-            }
+            let top = index.topFileKey(forViewportMinY: visibleRect.minY)
+            if following.top != top { following.top = top }
         }
 
-        var seenLoading: Set<String> = []
         var seenHosted: Set<String> = []
         var sawWriter = false
         var sawNothingSince = false
-
-        layoutIndex.forEachVisibleItem(in: minY, maxY: maxY, width: width) { kind, frame in
+        func place(_ host: NSView, _ frame: CGRect) {
+            if host.frame != frame { host.frame = frame }
+            if host.isHidden { host.isHidden = false }
+        }
+        index.forEachVisibleItem(in: minY, maxY: maxY, width: width) { kind, frame in
             switch kind {
             case .above:
                 sawNothingSince = true
-                let host = ensureNothingSinceHost(review: review)
-                if host.frame != frame { host.frame = frame }
-                if host.isHidden { host.isHidden = false }
-
-            case .writer(let afterGlobal):
+                place(ensureNothingSinceHost(review: review), frame)
+            case .writer(let after):
                 sawWriter = true
-                let host = ensureWriterHost(review: review, afterGlobal: afterGlobal)
-                if host.frame != frame { host.frame = frame }
-                if host.isHidden { host.isHidden = false }
-
+                place(ensureWriterHost(review: review, afterGlobal: after), frame)
             case .row(_, _, _, let row):
-                let key = row.key
-                switch row.of {
-                case .loading:
-                    seenLoading.insert(key)
-                    let cell = activeLoadingCells[key] ?? borrowLoadingCell(forKey: key)
-                    if cell.frame != frame { cell.frame = frame }
-
-                case .gap(let gap):
-                    seenHosted.insert(key)
-                    let sig = hashGap(gap)
-                    let host = ensureHostedView(forKey: key, signature: sig) { [weak review] in
-                        AnyView(GapRow(gap: gap, more: { ask in review?.moreContext(ask) }))
-                    }
-                    if host.frame != frame { host.frame = frame }
-
-                case .comment(let comment):
-                    seenHosted.insert(key)
-                    let sig = hashComment(comment)
-                    let edits = commentEdits
-                    let host = ensureHostedView(forKey: key, signature: sig) { [weak self, weak review] in
-                        AnyView(
-                            MeasuredRowWrapper(
-                                onHeight: { h in
-                                    self?.commentHeightMeasured(h, key: key)
-                                }
-                            ) {
-                                CommentCard(
-                                    comment: comment,
-                                    edits: edits,
-                                    toggle: { review?.toggleComment(comment.id) },
-                                    reword: { text in review?.reword(comment.id, as: text) },
-                                    delete: { review?.delete(comment.id) })
-                            })
-                    }
-                    if host.frame != frame { host.frame = frame }
-
-                case .line, .hunk, .file, .noLines:
-                    break
-                }
+                guard case .comment(let comment) = row.of else { return }
+                seenHosted.insert(row.key)
+                place(host(comment, key: row.key, review: review), frame)
             }
         }
-
-        if !activeLoadingCells.isEmpty {
-            for key in Array(activeLoadingCells.keys) where !seenLoading.contains(key) {
-                guard let cell = activeLoadingCells.removeValue(forKey: key) else { continue }
-                cell.stop()
-                if spareLoadingCells.count < 16 {
-                    cell.isHidden = true
-                    spareLoadingCells.append(cell)
-                } else {
-                    cell.removeFromSuperview()
-                }
-            }
+        for key in Array(activeHostedCells.keys) where !seenHosted.contains(key) {
+            activeHostedCells.removeValue(forKey: key)?.removeFromSuperview()
+            activeHostedKinds.removeValue(forKey: key)
         }
+        if !sawWriter { writerHost?.isHidden = true }
+        if !sawNothingSince { nothingSinceHost?.isHidden = true }
 
-        if !activeHostedCells.isEmpty {
-            for key in Array(activeHostedCells.keys) where !seenHosted.contains(key) {
-                activeHostedCells.removeValue(forKey: key)?.removeFromSuperview()
-                activeHostedKinds.removeValue(forKey: key)
-            }
-        }
-
-        if !sawWriter, let writerHost, !writerHost.isHidden {
-            writerHost.isHidden = true
-        }
-        if !sawNothingSince, let nothingSinceHost, !nothingSinceHost.isHidden {
-            nothingSinceHost.isHidden = true
-        }
-
-        prioritizeVisibleFiles(minY: visibleRect.minY, maxY: visibleRect.maxY)
+        let wanted = index.prioritizedPaths(
+            overlapping: visibleRect.minY, maxY: visibleRect.maxY, toFetch: review.page.toFetch)
+        if !wanted.isEmpty { review.prioritize(wanted) }
     }
 
-    private func prioritizeVisibleFiles(minY: CGFloat, maxY: CGFloat) {
-        guard let review else { return }
-        let visibleWanted = layoutIndex.prioritizedPaths(
-            overlapping: minY, maxY: maxY, toFetch: review.page.toFetch)
-        if !visibleWanted.isEmpty {
-            review.prioritize(visibleWanted)
-        }
-    }
-
-    private func borrowLoadingCell(forKey key: String) -> ReviewLoadingCell {
-        let cell: ReviewLoadingCell
-        if let spare = spareLoadingCells.popLast() {
-            cell = spare
-            cell.isHidden = false
-        } else {
-            cell = ReviewLoadingCell(frame: .zero)
-            document.hostedContainer.addSubview(cell)
-        }
-        cell.start()
-        activeLoadingCells[key] = cell
-        return cell
-    }
-
-    private func ensureHostedView(
-        forKey key: String, signature: UInt64, build: () -> AnyView
-    ) -> NSHostingView<AnyView> {
-        if let existing = activeHostedCells[key] {
-            if activeHostedKinds[key] != signature {
-                existing.rootView = build()
-                activeHostedKinds[key] = signature
-            }
-            return existing
-        }
-        let host = NSHostingView(rootView: build())
+    private func host(_ root: AnyView) -> NSHostingView<AnyView> {
+        let host = NSHostingView(rootView: root)
         host.translatesAutoresizingMaskIntoConstraints = true
         document.hostedContainer.addSubview(host)
-        activeHostedCells[key] = host
-        activeHostedKinds[key] = signature
         return host
+    }
+
+    private func host(_ comment: ReviewCommentRow, key: String, review: any ReviewPageSurface) -> NSView {
+        let kind = comment.hashValue
+        if let there = activeHostedCells[key], activeHostedKinds[key] == kind { return there }
+        let root = AnyView(
+            MeasuredRowWrapper(onHeight: { [weak self] in self?.commentMeasured($0, key: key) }) { [weak review] in
+                CommentCard(
+                    comment: comment, edits: review?.reading.edits,
+                    toggle: { review?.toggleComment(comment.id) },
+                    reword: { review?.reword(comment.id, as: $0) },
+                    delete: { review?.delete(comment.id) })
+            })
+        activeHostedKinds[key] = kind
+        if let there = activeHostedCells[key] {
+            there.rootView = root
+            return there
+        }
+        let made = host(root)
+        activeHostedCells[key] = made
+        return made
     }
 
     private func ensureWriterHost(review: any ReviewPageSurface, afterGlobal: Int) -> NSHostingView<AnyView> {
-        let anchorKey = "\(afterGlobal)/\(review.anchor?.path ?? "")/\(review.anchor?.start ?? 0)-\(review.anchor?.end ?? 0)"
-        let content = AnyView(
-            MeasuredRowWrapper(onHeight: { [weak self] h in self?.writerHeightMeasured(h) }) {
-                ReviewWriterContainer(review: review)
-            })
+        let anchorKey =
+            "\(afterGlobal)/\(review.anchor?.path ?? "")/\(review.anchor?.start ?? 0)-\(review.anchor?.end ?? 0)"
+        guard writerHost == nil || writerAnchorKey != anchorKey else { return writerHost! }
+        writerAnchorKey = anchorKey
+        let root = AnyView(
+            MeasuredRowWrapper(onHeight: { [weak self] height in
+                guard let self else { return }
+                relaid(index.setWriterHeight(height, heightForRow: rowHeight))
+            }) { ReviewWriterContainer(review: review) })
         if let writerHost {
-            if writerAnchorKey != anchorKey {
-                writerHost.rootView = content
-                writerAnchorKey = anchorKey
-            }
+            writerHost.rootView = root
             return writerHost
         }
-        let host = NSHostingView(rootView: content)
-        host.translatesAutoresizingMaskIntoConstraints = true
-        document.hostedContainer.addSubview(host)
-        writerHost = host
-        writerAnchorKey = anchorKey
-        return host
+        let made = host(root)
+        writerHost = made
+        return made
     }
 
     private func ensureNothingSinceHost(review: any ReviewPageSurface) -> NSHostingView<AnyView> {
         if let nothingSinceHost { return nothingSinceHost }
-        let host = NSHostingView(
-            rootView: AnyView(
-                MeasuredRowWrapper(onHeight: { [weak self] h in self?.nothingSinceHeightMeasured(h) }) { [weak review] in
-                    NothingSince { review?.show(.all) }
-                }))
-        host.translatesAutoresizingMaskIntoConstraints = true
-        document.hostedContainer.addSubview(host)
-        nothingSinceHost = host
-        return host
+        let made = host(
+            AnyView(
+                MeasuredRowWrapper(onHeight: { [weak self] height in
+                    guard let self else { return }
+                    relaid(index.setAboveHeight(height, minimum: 24))
+                }) { [weak review] in NothingSince { review?.show(.all) } }))
+        nothingSinceHost = made
+        return made
     }
 
-    private func commentHeightMeasured(_ height: CGFloat, key: String) {
-        guard let loc = layoutIndex.location(ofKey: key) else { return }
-        let visMinY = contentView.bounds.minY
-        let update = layoutIndex.setMeasuredHeight(height, forKey: key, inSection: loc.sectionIndex)
-        if update.changed {
-            updateDocumentFrame()
-            if update.oldRowTop < visMinY, abs(update.deltaHeight) >= 0.5 {
-                scrollTo(y: visMinY + update.deltaHeight, programmatic: true)
-            }
-            syncOverlayAndHostedViews()
-            invalidateCanvas()
+    private func commentMeasured(_ height: CGFloat, key: String) {
+        guard let at = index.location(ofKey: key) else { return }
+        let top = contentView.bounds.minY
+        let update = index.setMeasuredHeight(
+            height, forKey: key, inSection: at.sectionIndex, minimum: 20, heightForRow: rowHeight)
+        guard update.changed else { return }
+        updateDocumentFrame()
+        if update.oldRowTop < top, abs(update.deltaHeight) >= 0.5 {
+            scrollTo(y: top + update.deltaHeight, programmatic: true)
         }
+        relaid(true)
     }
 
-    private func writerHeightMeasured(_ height: CGFloat) {
-        if layoutIndex.setWriterHeight(height) {
-            updateDocumentFrame()
-            syncOverlayAndHostedViews()
-            invalidateCanvas()
+    private func relaid(_ changed: Bool) {
+        guard changed else { return }
+        updateDocumentFrame()
+        syncOverlayAndHostedViews()
+        invalidateCanvas()
+    }
+
+    // MARK: - Going somewhere
+
+    /// Brings the row `key` names to the top, under its file's head: a
+    /// file's head itself, a definition's first changed line, or a line
+    /// found. A folded file opens first.
+    func go(to key: String) {
+        going = key
+        unfolding = false
+        arrive()
+    }
+
+    private func section(of key: String) -> ReviewSectionIndex.Section? {
+        let rest = key.dropFirst(2)
+        return index.sections.filter { rest == $0.path || rest.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count }
+    }
+
+    /// Goes to the row asked for, once the page is laid out and has it.
+    private func arrive() {
+        guard let key = going, let painter, let section = section(of: key) else { return }
+        following?.hold("f/\(section.path)")
+        let folded = section.fileHead?.folded == true
+        if folded, !unfolding {
+            unfolding = true
+            review?.fold(section.path, false)
         }
-    }
-
-    private func nothingSinceHeightMeasured(_ height: CGFloat) {
-        if layoutIndex.setNothingSinceHeight(height) {
-            updateDocumentFrame()
-            syncOverlayAndHostedViews()
-            invalidateCanvas()
+        guard !folded, !section.isLoading, let top = index.rowTop(forKey: key) else {
+            // Its file, until the row is there and the page long enough to
+            // bring it to the top.
+            return scrollTo(y: section.top, programmatic: true)
         }
+        going = nil
+        let isHead = key.hasPrefix("f/")
+        scrollTo(y: isHead ? top : top - painter.headHeight - Self.lead, programmatic: true)
+        if !isHead { flash([key]) }
     }
 
-    private func hashGap(_ gap: ReviewGap) -> UInt64 {
-        var hasher = Hasher()
-        hasher.combine(gap)
-        return UInt64(bitPattern: Int64(hasher.finalize()))
+    /// Goes to the next run of changed lines down the page, or the one
+    /// before.
+    func step(change forward: Bool) {
+        guard let painter else { return }
+        let under = painter.headHeight + Self.lead
+        let from = change.flatMap { index.rowTop(forKey: $0) } ?? contentView.bounds.minY + under
+        guard let next = index.change(after: from, forward: forward) else { return }
+        scrollTo(y: next.top - under, programmatic: true)
+        change = next.key
+        flash(run(from: next.key))
     }
 
-    private func hashComment(_ comment: ReviewCommentRow) -> UInt64 {
-        var hasher = Hasher()
-        hasher.combine(comment)
-        return UInt64(bitPattern: Int64(hasher.finalize()))
+    private func run(from key: String) -> Set<String> {
+        guard let at = index.location(ofKey: key) else { return [] }
+        let rows = index.sections[at.sectionIndex].rows[at.localIndex...]
+        return Set(rows.prefix { if case .line(let line) = $0.of { line.kind != .context } else { false } }.map(\.key))
     }
 
-    // MARK: - File Header Actions & Context Menu
+    /// Goes to the next file down the page, or the one before: the one being
+    /// read, when it is scrolled into.
+    func step(file forward: Bool) {
+        let top = contentView.bounds.minY
+        let next = forward
+            ? index.sections.first { $0.top > top + 1 } : index.sections.last { $0.top < top - 1 }
+        guard let next else { return }
+        following?.hold("f/\(next.path)")
+        scrollTo(y: next.top, programmatic: true)
+    }
 
-    private func toggleFileFromSticky(_ path: String) {
+    // MARK: - A file's head
+
+    private func fold(_ file: ReviewFileHead) {
         guard let review else { return }
-        if let sec = layoutIndex.sections.first(where: { $0.path == path }),
-            contentView.bounds.minY > sec.top
-        {
-            scrollTo(y: sec.top)
+        if !file.folded, let top = index.sectionTop(forPath: file.path), contentView.bounds.minY > top {
+            scrollTo(y: top, programmatic: true)
         }
-        review.toggleFile(path)
+        review.fold(file.path, !file.folded)
     }
 
-    private func commentOnFile(key: String) {
-        guard let review, let loc = layoutIndex.location(ofKey: key) else { return }
-        review.select(loc.globalIndex)
+    private func use(_ part: ReviewHeadFace.Part, _ file: ReviewFileHead) {
+        guard let review, let painter else { return }
+        switch part {
+        case .onlyChanges:
+            review.onlyChanges(file.path)
+        case .wholeFile:
+            // The same line, at the same height: the file opens where the
+            // reader was.
+            let read = index.lineRead(atY: contentView.bounds.minY + painter.headHeight)
+            let here = read.flatMap { $0.file.path == file.path ? $0.line.newLine : nil }
+            review.reading.wholeFile(file.path, here)
+        case .read:
+            if let next = review.mark(file.path, read: !file.read) {
+                go(to: "f/\(next)")
+            } else if !file.read, let top = index.sectionTop(forPath: file.path), contentView.bounds.minY > top {
+                scrollTo(y: top, programmatic: true)
+            }
+        }
+    }
+
+    private func comment(onFile key: String) {
+        guard let review, let at = index.location(ofKey: key) else { return }
+        review.select(at.globalIndex)
         keyboardHeadKey = key
         review.writing = true
     }
 
-    private func makeContextMenu(atY y: CGFloat) -> NSMenu? {
-        guard let loc = layoutIndex.row(atY: y) else { return nil }
-        let row = layoutIndex.sections[loc.sectionIndex].rows[loc.localIndex]
-        guard case .file(let head) = row.of else { return nil }
-        contextMenuFile = (path: head.path, key: row.key)
+    private func menu(for file: ReviewFileHead, key: String) -> NSMenu {
         let menu = NSMenu()
-        let commentItem = NSMenuItem(
-            title: "Comment on the File", action: #selector(contextCommentOnFile), keyEquivalent: "")
-        commentItem.target = self
-        menu.addItem(commentItem)
-        let toggleItem = NSMenuItem(
-            title: head.folded ? "Show Changes" : "Fold", action: #selector(contextToggleFile), keyEquivalent: "")
-        toggleItem.target = self
-        menu.addItem(toggleItem)
+        menu.addItem(ActionItem("Comment on the File") { [weak self] in self?.comment(onFile: key) })
+        menu.addItem(ActionItem(file.folded ? "Show Changes" : "Fold") { [weak self] in self?.fold(file) })
+        if file.status != .deleted {
+            menu.addItem(ActionItem(ChatWords.reviewWholeFile) { [weak self] in self?.use(.wholeFile, file) })
+        }
+        menu.addItem(.separator())
+        menu.addItem(ActionItem("Copy Path") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(file.path, forType: .string)
+        })
         return menu
     }
 
-    @objc private func contextCommentOnFile() {
-        guard let info = contextMenuFile else { return }
-        commentOnFile(key: info.key)
+    private func open(_ lines: ReviewLines, of path: String) {
+        guard let section = index.sections.first(where: { $0.path == path }) else { return }
+        opening = (path, lines.hold, Self.lines(of: section))
+        review?.open(lines, of: path)
     }
 
-    @objc private func contextToggleFile() {
-        guard let info = contextMenuFile else { return }
-        review?.toggleFile(info.path)
-    }
+    // MARK: - The pointer
 
-    // MARK: - Hover, Click/Drag Selection & Edge Auto-Scroll
-
-    private func handleHover(atY y: CGFloat) {
-        let next = layoutIndex.line(atY: y, withinSection: nil)?.globalIndex
-        guard hoveredGlobalRow != next else { return }
-        let old = hoveredGlobalRow
-        hoveredGlobalRow = next
-        let width = document.bounds.width
-        if let old, let rect = layoutIndex.frame(ofGlobalRow: old, width: width) {
-            invalidateCanvas(inDocRect: rect)
-        }
-        if let next, let rect = layoutIndex.frame(ofGlobalRow: next, width: width) {
-            invalidateCanvas(inDocRect: rect)
+    private func spot(_ point: NSPoint) -> Spot? {
+        guard let painter, let at = index.row(atY: point.y) else { return nil }
+        let section = index.sections[at.sectionIndex]
+        let local = CGPoint(x: point.x, y: point.y - section.top - section.localTops[at.localIndex])
+        switch section.rows[at.localIndex].of {
+        case .line: return .line(at.globalIndex)
+        case .file(let head):
+            return face(head, scope: [], painter).part(at: local).map { .head(at.globalIndex, $0) }
+        case .break(let gap): return face(gap, painter).item(at: local).map { .gap(at.globalIndex, $0.part) }
+        case .comment, .loading, .noLines: return nil
         }
     }
 
-    private func clearHover() {
-        guard let old = hoveredGlobalRow else { return }
-        hoveredGlobalRow = nil
-        if let rect = layoutIndex.frame(ofGlobalRow: old, width: document.bounds.width) {
-            invalidateCanvas(inDocRect: rect)
+    private func hover(_ point: NSPoint) {
+        let next = spot(point)
+        guard next != hovered else { return }
+        setHovered(next)
+        guard let next, let painter, let at = index.location(ofGlobalRow: next.row) else {
+            document.toolTip = nil
+            return
+        }
+        document.toolTip = switch (next, index.sections[at.sectionIndex].rows[at.localIndex].of) {
+        case (.head(_, let part), .file(let head)): face(head, scope: [], painter).help(part)
+        case (.gap(_, let part), .break(let gap)): face(gap, painter).items.first { $0.part == part }?.help
+        default: nil
         }
     }
 
-    private func handleMouseDown(atY y: CGFloat, modifiers: NSEvent.ModifierFlags) {
+    private func setHovered(_ next: Spot?) {
+        let old = hovered
+        guard old != next else { return }
+        hovered = next
+        if let old { invalidate(row: old.row) }
+        if let next, next.row != old?.row { invalidate(row: next.row) }
+    }
+
+    private func handleMouseDown(_ point: NSPoint, modifiers: NSEvent.ModifierFlags) {
         pressedFilePath = nil
-        guard let review, let loc = layoutIndex.row(atY: y) else { return }
-        let row = layoutIndex.sections[loc.sectionIndex].rows[loc.localIndex]
+        pressed = spot(point)
+        guard let review, let at = index.row(atY: point.y) else { return }
+        let row = index.sections[at.sectionIndex].rows[at.localIndex]
         switch row.of {
         case .file(let head):
             pressedFilePath = head.path
         case .line:
             window?.makeFirstResponder(self)
-            dragSectionIndex = loc.sectionIndex
-            dragReachedGlobal = loc.globalIndex
+            dragSectionIndex = at.sectionIndex
+            dragReachedGlobal = at.globalIndex
             if modifiers.contains(.shift), review.selected != nil {
-                review.extend(to: loc.globalIndex)
+                review.extend(to: at.globalIndex)
             } else {
-                review.select(loc.globalIndex)
+                review.select(at.globalIndex)
             }
             keyboardHeadKey = row.key
+        default:
+            break
+        }
+    }
+
+    private func handleMouseUp(_ point: NSPoint) {
+        let pressed = pressed, path = pressedFilePath
+        self.pressed = nil
+        pressedFilePath = nil
+        if dragSectionIndex != nil {
+            endDrag()
+            review?.writing = true
+            return
+        }
+        guard let at = index.row(atY: point.y), let painter, spot(point) == pressed else { return }
+        switch index.sections[at.sectionIndex].rows[at.localIndex].of {
+        case .file(let head) where head.path == path:
+            if case .head(_, let part)? = pressed { use(part, head) } else { fold(head) }
+        case .break(let gap):
+            guard case .gap(_, let part)? = pressed else { return }
+            if let item = face(gap, painter).items.first(where: { $0.part == part }) { open(item.lines, of: gap.path) }
         default:
             break
         }
@@ -1597,25 +1162,7 @@ final class ReviewFeedView: NSScrollView {
         let inClip = contentView.convert(windowPoint, from: nil)
         let pointerInViewport = inClip.y - contentView.bounds.minY
         dragPointerY = pointerInViewport
-        if edgeScrollTask == nil, edgeSpeed(for: pointerInViewport) != 0 {
-            startEdgeScroll()
-        }
-    }
-
-    private func handleMouseUp(atY y: CGFloat) {
-        if let path = pressedFilePath {
-            pressedFilePath = nil
-            if let loc = layoutIndex.row(atY: y),
-                case .file(let head) = layoutIndex.sections[loc.sectionIndex].rows[loc.localIndex].of,
-                head.path == path
-            {
-                review?.toggleFile(path)
-            }
-            return
-        }
-        let picked = dragSectionIndex != nil
-        endDrag()
-        if picked { review?.writing = true }
+        if edgeScrollTask == nil, edgeSpeed(for: pointerInViewport) != 0 { startEdgeScroll() }
     }
 
     private func endDrag() {
@@ -1628,29 +1175,25 @@ final class ReviewFeedView: NSScrollView {
     }
 
     private func reachLine(atY y: CGFloat, inSection secIdx: Int) {
-        guard let review,
-            let loc = layoutIndex.line(atY: y, withinSection: secIdx),
-            loc.globalIndex != dragReachedGlobal
+        guard let review, let at = index.codeLine(atY: y, withinSection: secIdx), at.globalIndex != dragReachedGlobal
         else { return }
-        dragReachedGlobal = loc.globalIndex
-        review.extend(to: loc.globalIndex)
-        keyboardHeadKey = layoutIndex.sections[loc.sectionIndex].rows[loc.localIndex].key
+        dragReachedGlobal = at.globalIndex
+        review.extend(to: at.globalIndex)
+        keyboardHeadKey = index.sections[at.sectionIndex].rows[at.localIndex].key
     }
 
     private func edgeSpeed(for pointer: CGFloat) -> CGFloat {
         guard dragSectionIndex != nil else { return 0 }
         let height = contentView.bounds.height
-        let edge = Drawing.edge
         let into: CGFloat
-        if pointer < edge {
-            into = -(edge - pointer)
-        } else if pointer > height - edge {
-            into = pointer - (height - edge)
+        if pointer < Self.edge {
+            into = -(Self.edge - pointer)
+        } else if pointer > height - Self.edge {
+            into = pointer - (height - Self.edge)
         } else {
             return 0
         }
-        let depth = min(1, abs(into) / edge)
-        let speed = Drawing.slowest + (Drawing.fastest - Drawing.slowest) * depth
+        let speed = Self.slowest + (Self.fastest - Self.slowest) * min(1, abs(into) / Self.edge)
         return into < 0 ? -speed : speed
     }
 
@@ -1663,9 +1206,8 @@ final class ReviewFeedView: NSScrollView {
                 let speed = self.edgeSpeed(for: pointer)
                 guard speed != 0 else { break }
                 let now = ContinuousClock.now
-                let dt = now - last
+                let seconds = (now - last) / .seconds(1)
                 last = now
-                let seconds = Double(dt.components.seconds) + Double(dt.components.attoseconds) * 1e-18
                 let maxY = max(0, self.document.bounds.height - self.contentView.bounds.height)
                 let curY = self.contentView.bounds.origin.y
                 let nextY = min(maxY, max(0, curY + speed * seconds))
@@ -1677,83 +1219,74 @@ final class ReviewFeedView: NSScrollView {
         }
     }
 
-    // MARK: - Keyboard Navigation
+    // MARK: - The keys
 
     override func keyDown(with event: NSEvent) {
         guard let review else {
             super.keyDown(with: event)
             return
         }
+        let shift = event.modifierFlags.contains(.shift)
         switch event.keyCode {
-        case 126: // Up arrow
-            moveSelection(by: -1, extending: event.modifierFlags.contains(.shift))
-        case 125: // Down arrow
-            moveSelection(by: 1, extending: event.modifierFlags.contains(.shift))
-        case 36, 76: // Return / Enter
-            if review.anchor != nil {
-                review.writing = true
+        case 125, 126:
+            let down = event.keyCode == 125
+            if !event.modifierFlags.contains(.option) {
+                moveSelection(by: down ? 1 : -1, extending: shift)
+            } else if shift {
+                step(file: down)
             } else {
-                super.keyDown(with: event)
+                step(change: down)
             }
-        case 53: // Escape
-            if review.selected != nil {
-                review.clearSelection()
-            } else {
-                super.keyDown(with: event)
-            }
-        default:
-            super.keyDown(with: event)
+        case 36 where review.anchor != nil, 76 where review.anchor != nil: review.writing = true
+        case 53 where review.selected != nil: review.clearSelection()
+        default: super.keyDown(with: event)
         }
     }
 
     private func moveSelection(by step: Int, extending: Bool) {
-        guard let review else { return }
-        let total = layoutIndex.totalRowCount
-        guard total > 0 else { return }
-        let from = keyboardHeadKey.flatMap { layoutIndex.location(ofKey: $0)?.globalIndex }
+        guard let review, let last = index.sections.last else { return }
+        let total = last.rowOffset + last.rows.count
+        let from = keyboardHeadKey.flatMap { index.location(ofKey: $0)?.globalIndex }
             ?? review.selected.map { step > 0 ? $0.upperBound : $0.lowerBound }
+            ?? index.row(atY: contentView.bounds.minY + (painter?.headHeight ?? 0)).map { $0.globalIndex - step }
         var at = from.map { $0 + step } ?? (step > 0 ? 0 : total - 1)
         while at >= 0 && at < total {
-            if let row = layoutIndex.row(atGlobalIndex: at), Self.isSelectable(row) {
-                keyboardHeadKey = row.key
-                if extending, review.selected != nil {
-                    review.extend(to: at)
-                } else {
-                    review.writing = false
-                    review.select(at)
+            if let loc = index.location(ofGlobalRow: at) {
+                let row = index.sections[loc.sectionIndex].rows[loc.localIndex]
+                switch row.of {
+                case .line, .file:
+                    keyboardHeadKey = row.key
+                    if extending, review.selected != nil {
+                        review.extend(to: at)
+                    } else {
+                        review.writing = false
+                        review.select(at)
+                    }
+                    scrollRowIntoView(at)
+                    return
+                default: break
                 }
-                scrollRowIntoView(at)
-                return
             }
             at += step
         }
     }
 
-    private static func isSelectable(_ row: ReviewRow) -> Bool {
-        switch row.of {
-        case .line, .file: true
-        default: false
-        }
-    }
-
     private func scrollRowIntoView(_ globalIndex: Int) {
-        guard let frame = layoutIndex.frame(ofGlobalRow: globalIndex) else { return }
-        let vis = contentView.bounds
-        let stickyInset = ReviewLayoutIndex.Metrics.fileHeadHeight
-        if frame.minY < vis.minY + stickyInset {
-            scrollTo(y: max(0, frame.minY - stickyInset))
-        } else if frame.maxY > vis.maxY {
-            scrollTo(y: max(0, frame.maxY - vis.height))
-        }
+        guard let frame = index.frame(ofGlobalRow: globalIndex, width: 1) else { return }
+        scrollIntoView(frame, under: 0)
     }
 
     private func scrollWriterIntoView() {
-        guard let frame = layoutIndex.writerFrame() else { return }
-        let vis = contentView.bounds
-        if frame.maxY > vis.maxY {
-            scrollTo(y: max(0, frame.maxY - vis.height + 8))
-        } else if frame.minY < vis.minY + ReviewLayoutIndex.Metrics.fileHeadHeight {
-            scrollTo(y: max(0, frame.minY - ReviewLayoutIndex.Metrics.fileHeadHeight))
+        guard let frame = index.writerFrame(width: 1) else { return }
+        scrollIntoView(frame, under: 8)
+    }
+
+    private func scrollIntoView(_ frame: CGRect, under: CGFloat) {
+        let visible = contentView.bounds, head = painter?.headHeight ?? 0
+        if frame.maxY > visible.maxY {
+            scrollTo(y: max(0, frame.maxY - visible.height + under))
+        } else if frame.minY < visible.minY + head {
+            scrollTo(y: max(0, frame.minY - head))
         }
     }
 
@@ -1767,88 +1300,75 @@ final class ReviewFeedView: NSScrollView {
         programmaticScroll = wasProgrammatic
     }
 
-    // MARK: - VoiceOver Accessibility (Mac Canvas)
+    // MARK: - VoiceOver
 
     private func buildAccessibilityChildren() -> [Any] {
-        guard let review else { return [] }
+        guard let review, let painter else { return [] }
         let visible = contentView.bounds
         let width = max(document.bounds.width, 1)
         var out: [Any] = []
         var seenKeys: Set<String> = []
-
-        if !stickyHeaderView.isHidden {
-            out.append(stickyHeaderView)
+        func element(
+            _ key: String, _ role: NSAccessibility.Role, _ label: String, _ value: [String?] = [], _ frame: CGRect,
+            _ actions: [NSAccessibilityCustomAction] = [], press: (@MainActor () -> Void)? = nil
+        ) {
+            seenKeys.insert(key)
+            let made = cachedElement(forKey: key)
+            made.configure(
+                role: role, label: label, value: value.compactMap { $0 }.joined(separator: " "), frameInParent: frame,
+                parent: document, actions: actions, onPress: press)
+            out.append(made)
         }
-
-        layoutIndex.forEachVisibleItem(in: visible.minY, maxY: visible.maxY, width: width) { item, frame in
+        if !sticky.isHidden { out.append(sticky) }
+        index.forEachVisibleItem(in: visible.minY, maxY: visible.maxY, width: width) { item, frame in
             switch item {
             case .above:
                 if let host = nothingSinceHost, !host.isHidden { out.append(host) }
             case .writer:
                 if let host = writerHost, !host.isHidden { out.append(host) }
-            case .row(_, _, let globalIdx, let row):
-                let key = row.key
+            case .row(_, _, let global, let row):
+                let picked = review.selected?.contains(global) ?? false ? "selected" : nil
                 switch row.of {
-                case .gap, .comment:
-                    if let host = activeHostedCells[key] { out.append(host) }
+                case .comment:
+                    if let host = activeHostedCells[row.key] { out.append(host) }
                 case .file(let head):
-                    seenKeys.insert(key)
-                    let el = cachedElement(forKey: key)
-                    let isSel = review.selected?.contains(globalIdx) ?? false
-                    let path = head.path
-                    el.configure(
-                        role: .button,
-                        label: head.path,
-                        value: [head.folded ? "folded" : "open", isSel ? "selected" : nil]
-                            .compactMap { $0 }.joined(separator: " "),
-                        frameInParent: frame,
-                        parent: document,
-                        onPress: { [weak self] in self?.review?.toggleFile(path) })
-                    out.append(el)
+                    element(
+                        row.key, .button, head.path,
+                        [head.folded ? "folded" : "open", head.read ? "read" : nil, picked], frame,
+                        face(head, scope: [], painter).actions { [weak self] in self?.use($0, head) },
+                        press: { [weak self] in self?.fold(head) })
                 case .line(let line):
-                    seenKeys.insert(key)
-                    let el = cachedElement(forKey: key)
-                    let isSel = review.selected?.contains(globalIdx) ?? false
                     let number = (line.newLine ?? line.oldLine).map { ChatWords.reviewLines(start: $0, end: $0) }
-                    let kindWord: String? = switch line.kind {
+                    let kind: String? = switch line.kind {
                     case .added: "added"
                     case .removed: "removed"
                     case .context: nil
                     }
-                    let prefix = [number, kindWord].compactMap { $0 }.joined(separator: ", ")
-                    let label = prefix.isEmpty ? line.text : "\(prefix): \(line.text)"
-                    el.configure(
-                        role: .staticText,
-                        label: label,
-                        value: [line.commented ? "commented" : nil, isSel ? "selected" : nil]
-                            .compactMap { $0 }.joined(separator: " "),
-                        frameInParent: frame,
-                        parent: document,
-                        onPress: { [weak self] in
-                            guard let self, let loc = self.layoutIndex.location(ofKey: key) else { return }
-                            self.review?.select(loc.globalIndex)
+                    let prefix = [number, kind].compactMap { $0 }.joined(separator: ", ")
+                    element(
+                        row.key, .staticText, prefix.isEmpty ? line.text : "\(prefix): \(line.text)",
+                        [line.commented ? "commented" : nil, picked], frame,
+                        press: { [weak self] in
+                            guard let self, let at = index.location(ofKey: row.key) else { return }
+                            self.review?.select(at.globalIndex)
                         })
-                    out.append(el)
-                case .hunk(let hunk):
-                    seenKeys.insert(key)
-                    let el = cachedElement(forKey: key)
-                    let label = hunk.scope.isEmpty
-                        ? ChatWords.reviewLines(start: hunk.newStart, end: hunk.newStart)
-                        : hunk.scope.joined(separator: " › ")
-                    el.configure(role: .group, label: label, value: nil, frameInParent: frame, parent: document)
-                    out.append(el)
+                case .break(let gap):
+                    let items = face(gap, painter).items
+                    if items.isEmpty || !gap.scope.isEmpty {
+                        element(
+                            row.key, .staticText,
+                            (gap.scope + [ChatWords.lines(gap.hidden)]).joined(separator: ", "), [], frame)
+                    }
+                    for item in items {
+                        element(
+                            "\(row.key)/\(item.part)", .button, item.help, [],
+                            item.rect.offsetBy(dx: frame.minX, dy: frame.minY),
+                            press: { [weak self] in self?.open(item.lines, of: gap.path) })
+                    }
                 case .loading:
-                    seenKeys.insert(key)
-                    let el = cachedElement(forKey: key)
-                    el.configure(role: .staticText, label: "Loading…", value: nil, frameInParent: frame, parent: document)
-                    out.append(el)
+                    element(row.key, .staticText, FilesWords.loading, [], frame)
                 case .noLines(_, let why):
-                    seenKeys.insert(key)
-                    let el = cachedElement(forKey: key)
-                    el.configure(
-                        role: .staticText, label: ChatWords.reviewNoLines(why), value: nil,
-                        frameInParent: frame, parent: document)
-                    out.append(el)
+                    element(row.key, .staticText, ChatWords.reviewNoLines(why), [], frame)
                 }
             }
         }
@@ -1876,7 +1396,8 @@ private final class ReviewRowAccessibilityElement: NSAccessibilityElement {
         value: String?,
         frameInParent: CGRect,
         parent: NSView,
-        onPress: (() -> Void)? = nil
+        actions: [NSAccessibilityCustomAction],
+        onPress: (() -> Void)?
     ) {
         self.onPress = onPress
         setAccessibilityParent(parent)
@@ -1884,6 +1405,7 @@ private final class ReviewRowAccessibilityElement: NSAccessibilityElement {
         setAccessibilityLabel(label)
         setAccessibilityValue(value)
         setAccessibilityFrameInParentSpace(frameInParent)
+        setAccessibilityCustomActions(actions)
     }
 
     nonisolated override func accessibilityPerformPress() -> Bool {
@@ -1896,34 +1418,32 @@ private final class ReviewRowAccessibilityElement: NSAccessibilityElement {
     }
 }
 
-// MARK: - SwiftUI Representable & Hosted Row Helpers
+// MARK: - Hosted rows
 
 /// The review's kept rows, shown in `ReviewPagePane`.
 struct ReviewRows: View {
     let review: any ReviewPageSurface
+    @AppStorage(CodeSize.key) private var size = CodeSize.usual
 
     var body: some View {
-        let reading = review.reading
-        KeptView(view: reading.feed) {
-            $0.show(review, following: reading.following, commentEdits: reading.edits)
-        }
+        KeptView(view: review.reading.feed) { $0.show(review, size: CGFloat(CodeSize.clamped(size))) }
     }
 }
 
-/// Hosts `CommentWriter` (or the one-file notice) with live observation of
-/// `review.words` and `review.anchor` isolated inside the hosted row.
+/// Where a comment on what is picked is written, or why none can be.
 private struct ReviewWriterContainer: View {
     let review: any ReviewPageSurface
 
     var body: some View {
         if let anchor = review.anchor {
             CommentWriter(
-                on: anchor.start == 0
-                    ? ChatWords.reviewCommentAt(.file) ?? ""
-                    : ChatWords.reviewLines(start: anchor.start, end: anchor.end),
+                on: ChatWords.reviewCommentOn(start: anchor.start, end: anchor.end),
                 words: Binding(get: { review.words }, set: { review.words = $0 }),
                 save: { review.comment(review.words) },
-                cancel: { review.writing = false })
+                cancel: {
+                    review.writing = false
+                    review.clearSelection()
+                })
         } else {
             Text(ChatWords.reviewOneFile)
                 .font(.ui(.meta))
@@ -1935,7 +1455,7 @@ private struct ReviewWriterContainer: View {
 }
 
 /// Measures a hosted SwiftUI row's dynamic height and reports changes back to
-/// `ReviewLayoutIndex`.
+/// the layout.
 private struct MeasuredRowWrapper<Content: View>: View {
     let onHeight: (CGFloat) -> Void
     @ViewBuilder let content: () -> Content

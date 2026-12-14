@@ -152,8 +152,14 @@ public struct MainActions {
     public var openTrial: @MainActor () -> Void
     public var restartToUpdate: @MainActor () -> Void
     public var newAgent: @MainActor () -> Void
-    /// The same for an agent on a device, by its id's bytes.
-    public var newAgentOn: @MainActor ([UInt8]) -> Void
+    /// The same for an agent on a device, by its id's bytes, in a folder
+    /// of it when one is given.
+    public var newAgentOn: @MainActor (_ host: [UInt8], _ folder: String?) -> Void
+    /// A device's files, as they are being looked through.
+    public var files: @MainActor ([UInt8]) -> FilesTab?
+    public var showFiles: @MainActor (Bool) -> Void
+    /// Opens a file on this Mac, or shows it in Finder.
+    public var here: FilesContext.Here?
     /// Narrows the fleet to the rows that say these words.
     public var search: @MainActor (String) -> Void
     /// Pins, settles, renames or deletes an agent.
@@ -193,7 +199,9 @@ public struct MainActions {
         openTrial: @escaping @MainActor () -> Void = {},
         restartToUpdate: @escaping @MainActor () -> Void = {},
         newAgent: @escaping @MainActor () -> Void = {},
-        newAgentOn: @escaping @MainActor ([UInt8]) -> Void = { _ in },
+        newAgentOn: @escaping @MainActor ([UInt8], String?) -> Void = { _, _ in },
+        files: @escaping @MainActor ([UInt8]) -> FilesTab? = { _ in nil },
+        showFiles: @escaping @MainActor (Bool) -> Void = { _ in }, here: FilesContext.Here? = nil,
         search: @escaping @MainActor (String) -> Void = { _ in },
         act: @escaping @MainActor (AgentAct, AgentKey) -> Void = { _, _ in },
         deleteWarning: @escaping DeleteWarningAsk = { _ in .failure(DeleteUnasked()) },
@@ -219,6 +227,9 @@ public struct MainActions {
         self.restartToUpdate = restartToUpdate
         self.newAgent = newAgent
         self.newAgentOn = newAgentOn
+        self.files = files
+        self.showFiles = showFiles
+        self.here = here
         self.search = search
         self.act = act
         self.deleteWarning = deleteWarning
@@ -312,6 +323,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 .padding(.bottom, Metrics.gap)
             }
             .overlay(alignment: .bottomLeading) { usagePopover }
+            .overlay { findFile }
             // Round both rows, so their columns end at the same edge.
             .padding(.trailing, Metrics.gap)
             .background {
@@ -359,6 +371,17 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     actions.act(act, row.card.agent)
                 }
             }
+        }
+    }
+
+    /// Finding one of the open agent's files, over everything.
+    @ViewBuilder private var findFile: some View {
+        if place.findingFile, place.surface == .agents, let agent = place.agent, let row = content.row(agent),
+            let opened = content.opened, let files = opened.lookIn()
+        {
+            FilesSearch(
+                model: files, device: PlaceNames.host(row.hostName), open: opened.actions.openFound,
+                look: opened.actions.showFolder, close: { place.findingFile = false })
         }
     }
 
@@ -517,10 +540,11 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             switch tab {
             case .review:
                 return ToolTabItem(id: tab, symbol: .review, title: "Review") { opened?.actions.closeReview() }
-            case .file:
-                return ToolTabItem(id: tab, symbol: .fileText, title: opened?.file ?? "File") {
-                    opened?.actions.closeFile()
-                }
+            case .files(let id):
+                let files = opened?.files[id]
+                return ToolTabItem(
+                    id: tab, symbol: files?.file == nil ? .folder : .fileText, title: files?.title ?? FilesWords.files
+                ) { opened?.actions.closeFiles(id) }
             case .terminal(let id):
                 let terminal = opened?.terminalTabs[id]
                 let name = terminal.map(TerminalWords.name) ?? "Terminal"

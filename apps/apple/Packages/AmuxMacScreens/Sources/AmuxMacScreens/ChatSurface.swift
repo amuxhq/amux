@@ -133,20 +133,10 @@ public protocol ChatSurface: DraftSurface {
     /// The header's change totals, counted as the review counts them.
     var changes: ChangeTotals? { get }
 
-    // MARK: A file the agent named
-
-    /// The file open in the tool window's File tab, kept while the person
-    /// looks at other chats; nil when none is.
-    var file: OpenFile? { get }
-    /// Opens a file in the File tab, in place of any open there.
-    func open(file: FileLink)
-    func closeFile()
-
     // MARK: The agent's review
 
     /// The agent's review page, read and written at the agent's host, from
-    /// its tab opening until it is closed. On a host that offers no reviews
-    /// the page says so.
+    /// its tab opening until it is closed.
     var reviewPage: (any ReviewPageSurface)? { get }
     /// The review page comes on screen: opened, or for one open already,
     /// looked at again, which brings it up to date unless a comment is
@@ -223,9 +213,16 @@ public protocol ReviewPageSurface: AnyObject {
 
     /// Takes a new snapshot, moving any drafts onto it.
     func refresh()
-    func moreContext(_ ask: ReviewContextAsk)
+    /// Draws lines of a file around its changes that are not shown.
+    func open(_ lines: ReviewLines, of path: String)
     func show(_ view: ReviewView)
-    func toggleFile(_ path: String)
+    func fold(_ path: String, _ folded: Bool)
+    /// Puts away the lines opened around a file's changes.
+    func onlyChanges(_ path: String)
+    /// Marks a file read, or no longer; answers the next one to read.
+    func mark(_ path: String, read: Bool) -> String?
+    /// What `words` find in the review; nil while there is none.
+    func find(_ words: String) -> ReviewFound?
     func toggleComment(_ id: [UInt8])
     func select(_ row: Int)
     func extend(to row: Int)
@@ -244,15 +241,51 @@ public protocol ReviewPageSurface: AnyObject {
 /// How a review page is being read: its rows laid out and scrolled, the
 /// file at the top, and the comments open for editing.
 @MainActor
+@Observable
 public final class ReviewReading {
-    let feed = ReviewFeedView()
+    @ObservationIgnored let feed = ReviewFeedView()
     /// The file at the top of the page, which the list of files lights.
-    let following = FollowedFile()
+    @ObservationIgnored let following = FollowedFile()
     /// The comments being edited, whose rows come and go as the page
     /// scrolls.
-    let edits = CommentEdits()
+    @ObservationIgnored let edits = CommentEdits()
+    /// The list of files stands beside the code, or over it where there is
+    /// no room beside.
+    var floating = false
+    /// What is searched for in the review; nil while nothing is.
+    public var search: String?
+    /// The field it is searched in has the keyboard.
+    var searching = false
+    /// The files whose definitions the person opened in the list, or shut;
+    /// the rest list them while they are read.
+    var outlined: [String: Bool] = [:]
+    /// What the list says of each file aloud, worked out once for the file
+    /// as it is: the list is made again at every definition scrolled past.
+    @ObservationIgnored private var spoken: [String: (file: ReviewFileHead, words: String)] = [:]
+    /// Opens a file of the review in Files, at a line of it.
+    @ObservationIgnored public var wholeFile: @MainActor (_ path: String, _ line: UInt32?) -> Void = { _, _ in }
 
     public init() {}
+
+    func spoken(_ file: ReviewFileHead) -> String {
+        if let kept = spoken[file.path], kept.file == file { return kept.words }
+        let words = "\(file.path), \(ChatWords.reviewFileState(file))"
+        spoken[file.path] = (file, words)
+        return words
+    }
+
+    /// Puts the keyboard in the search, opening the list it is over.
+    public func find() {
+        if search == nil { search = "" }
+        searching = true
+        finds += 1
+    }
+    /// Moves each time the search is asked for, so a pane without room for
+    /// the list floats it.
+    private(set) var finds = 0
+
+    /// Brings a file to the top of the page, open.
+    public func go(to path: String) { feed.go(to: "f/\(path)") }
 
     /// Whether a comment on the page is being edited.
     public var editing: Bool { !edits.drafts.isEmpty }

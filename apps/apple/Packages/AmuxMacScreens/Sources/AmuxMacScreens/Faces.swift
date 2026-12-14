@@ -27,6 +27,12 @@ enum Faces {
         font(Asked(mono: true, size: size.rawValue, weight: weight.rawValue, italic: italic, digits: false))
     }
 
+    /// The face code is set in, at the size the person reads code at
+    /// (`CodeSize`).
+    static func code(_ size: CGFloat) -> NSFont {
+        font(Asked(mono: true, size: size, weight: NSFont.Weight.regular.rawValue, italic: false, digits: false))
+    }
+
     /// Registers the faces once, and says whether every one is there.
     @discardableResult static func register() -> Bool { registered }
 

@@ -8,7 +8,9 @@ publish = false
 
 [dependencies]
 attachments = { workspace = true }
+jiff = { workspace = true }
 prost = { workspace = true }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }

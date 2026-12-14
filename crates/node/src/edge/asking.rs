@@ -147,7 +147,7 @@ impl Pairs for Edge {
     async fn let_go(&self, host: HostId) {
         let host = Uuid::from_bytes(host.0);
         self.connections.close_host_access(host).await;
-        self.forget_sign_in_offers(host);
+        self.offers().forget(host);
         if let Ok(runtime) = self.runtime() {
             forget_tickets_and_tokens(runtime.dir(), host);
         }

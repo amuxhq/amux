@@ -15,7 +15,7 @@ use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustStore};
 use daemon_core::{CallId, HostId, Input};
 use futures_util::stream::{LocalBoxStream, StreamExt as _, poll_fn as stream_of};
 use models::net::address_of;
-use node::handle::{Host as _, sent};
+use node::handle::{Host as _, worked_out};
 use node::pairing::{self, Known, Pairs, Reached};
 use uuid::Uuid;
 use wire::add_over_ssh_request::Of;
@@ -289,7 +289,7 @@ pub(crate) fn add_over_ssh(
         ));
     };
     Box::pin(
-        sent(async move |events| {
+        worked_out(async move |events| {
             let tell = async |news| {
                 let news = wire::AddOverSshResponse { news: Some(news) };
                 let _ = events.send(Ok(news)).await;

@@ -95,17 +95,14 @@ where
     T: Send + 'static,
     F: Future<Output = ()> + Send + 'static,
 {
-    Box::pin(sent(make))
+    Box::pin(worked_out(make))
 }
 
-/// The parts `make` sends, made as they are read, by a host whose work need
-/// not be `Send`.
-pub fn sent<T, F>(
+/// [`parts`] for work that may stay on one thread, and whose parts then
+/// must too.
+pub fn worked_out<T, F: Future<Output = ()>>(
     make: impl FnOnce(mpsc::Sender<Result<T, wire::Error>>) -> F,
-) -> impl Stream<Item = Result<T, wire::Error>>
-where
-    F: Future<Output = ()>,
-{
+) -> impl Stream<Item = Result<T, wire::Error>> {
     let (send, mut sent) = mpsc::channel(1);
     let mut making = Some(Box::pin(make(send)));
     futures_util::stream::poll_fn(move |cx| {

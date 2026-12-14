@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
+use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
 pub use screen::{DeskChanges, DeskFrame, DeskPart};
 
@@ -58,6 +59,8 @@ impl Shape for Desk {
     type Intent = DeskIntent;
     type Frame = DeskFrame;
 
+    const RESTARTS_IN_FRONT: bool = false;
+
     fn new(_: DeskConfig) -> Place {
         Place::default()
     }
@@ -83,6 +86,7 @@ impl Shape for Desk {
                     at.feed.to_newest(&chat, cx);
                 }
             }
+            News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             // The terminal comes up beside it once the window has tabs.
             News::OpenChat(chat) | News::OpenTerminal(chat, _) => place.open(body, chat),
             News::Deleted(chat) => {
@@ -123,9 +127,12 @@ impl Shape for Desk {
         }
     }
 
-    fn frame(place: &Place, _: &Body, _: &Told) -> DeskFrame {
+    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
+        let current = body.accounts.current();
+        let profile = current.and_then(|id| Some((id, body.profiles.get(id)?)));
         DeskFrame {
             chat: place.chat.clone(),
+            usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
         }
     }
 }

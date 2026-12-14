@@ -37,7 +37,7 @@ use wire::pairing_error::Reason;
 use wire::{ErrorCode, ErrorReason, ask_to_pair_response, invite_response};
 
 use crate::grpc::wire_error;
-use crate::handle::sent;
+use crate::handle::worked_out;
 pub use crate::ssh_machines::Known;
 
 /// A device that pairs with others, as the code here sees it.
@@ -467,7 +467,7 @@ pub fn ask_to_pair<P: Pairs>(
     request: wire::AskToPairRequest,
 ) -> Result<impl Stream<Item = Result<wire::AskToPairResponse, wire::Error>>, wire::Error> {
     let target = Target::read(request)?;
-    Ok(sent(async move |events| {
+    Ok(worked_out(async move |events| {
         let method = match target.secret {
             Some(_) => analytics::Method::Invitation,
             None => analytics::Method::Ask,
@@ -761,7 +761,7 @@ pub fn invite<P: Pairs>(
             )
         })?,
     };
-    Ok(sent(async move |events| {
+    Ok(worked_out(async move |events| {
         if let Err(error) = show(&*here, secret, request, &events).await {
             let _ = events.send(Err(error)).await;
         }

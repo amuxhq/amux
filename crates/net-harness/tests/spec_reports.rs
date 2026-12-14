@@ -8,6 +8,7 @@
 
 use analytics::{Event, Recording};
 use net_harness::{AgentDecl, Net, NetOptions, Relay, Topology, until};
+use node::reports::submit;
 use prost::Message as _;
 use provider_fakes::script::Step;
 use support::*;
@@ -81,13 +82,15 @@ async fn a_report_is_sent_signed_in_or_not_and_a_checks_dump_goes_on_its_own() {
             contents: b"the frozen screen\n".to_vec(),
         },
     ];
-    let kept = runtime
-        .submit_report(SubmitReportRequest {
+    let kept = submit(
+        &*runtime,
+        SubmitReportRequest {
             dump_path: dump.to_string_lossy().into_owned(),
             files: files.clone(),
-        })
-        .await
-        .unwrap();
+        },
+    )
+    .await
+    .unwrap();
     assert!(kept.id.is_empty(), "{kept:?}");
     assert!(kept.not_sent.contains("not today"), "{kept:?}");
     let report = std::path::PathBuf::from(&kept.report_path);
@@ -96,13 +99,15 @@ async fn a_report_is_sent_signed_in_or_not_and_a_checks_dump_goes_on_its_own() {
     relay.refuse_reports(None);
 
     // Signed out, it goes under nobody's account.
-    let anonymous = runtime
-        .submit_report(SubmitReportRequest {
+    let anonymous = submit(
+        &*runtime,
+        SubmitReportRequest {
             dump_path: kept.report_path.clone(),
             files: files.clone(),
-        })
-        .await
-        .unwrap();
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(anonymous.id, "report-1", "{anonymous:?}");
     assert_eq!(relay.reports().last().unwrap().account, None);
 
@@ -118,13 +123,15 @@ async fn a_report_is_sent_signed_in_or_not_and_a_checks_dump_goes_on_its_own() {
         })
         .await
         .expect("the profile binds to the account");
-    let sent = runtime
-        .submit_report(SubmitReportRequest {
+    let sent = submit(
+        &*runtime,
+        SubmitReportRequest {
             dump_path: kept.report_path.clone(),
             files,
-        })
-        .await
-        .unwrap();
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(sent.not_sent, "", "{sent:?}");
     assert_eq!(sent.id, "report-2");
     assert_eq!(sent.report_path, kept.report_path, "the same report");

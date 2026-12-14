@@ -10,7 +10,8 @@ use daemon_core::trust::TrustChange;
 use tonic::Status;
 
 use super::Edge;
-use super::account::AccountRecord;
+use super::account::Login;
+use crate::account_service::OverHttps;
 use crate::grpc::status;
 use crate::pairing;
 use crate::runtime::ProfileRuntime;
@@ -80,17 +81,17 @@ impl Edge {
 
     /// Binds the profile to an account, or signs a bound profile back in,
     /// and starts its cloud link.
-    pub(crate) async fn bind_account(&self, record: AccountRecord) -> std::io::Result<()> {
+    pub(crate) async fn bind_account(&self, login: Login) -> std::io::Result<()> {
         self.stop_cloud().await;
-        self.account.bind(record).await?;
-        self.account_moved_for_offers();
+        self.account.sign_in(login, self.clock.now_ms()).await?;
+        self.offers().account_moved();
         self.start_cloud().await;
         Ok(())
     }
 
     pub(crate) async fn sign_out(&self) -> std::io::Result<()> {
-        self.account.sign_out().await?;
-        self.account_moved_for_offers();
+        self.account.sign_out(&OverHttps).await?;
+        self.offers().account_moved();
         self.stop_cloud().await;
         Ok(())
     }

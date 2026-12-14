@@ -14,7 +14,6 @@
 pub(crate) mod account;
 mod admin;
 pub(crate) mod asking;
-mod binding;
 mod cloud;
 pub(crate) mod first_flight;
 mod peer;
@@ -22,7 +21,6 @@ mod relay_server;
 pub(crate) mod sign_in_offers;
 mod status;
 pub mod token;
-mod web_sign_in;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -565,7 +563,7 @@ impl Edge {
             reachability,
             discovery,
             advert: Arc::new(Mutex::new(advert)),
-            sign_in_offers: sign_in_offers::SignInOffers::default(),
+            sign_in_offers: sign_in_offers::SignInOffers::new(account.clone()),
             sign_in_client: options.sign_in_client.clone(),
             found,
             scope: options.discovery_scope.clone(),
@@ -940,6 +938,11 @@ impl Edge {
 
     pub fn subscribe_relay(&self) -> watch::Receiver<Option<Relay>> {
         self.status.subscribe()
+    }
+
+    /// The client kind this device signs in as.
+    pub(crate) fn sign_in_client(&self) -> &str {
+        &self.sign_in_client
     }
 
     pub(crate) fn account(&self) -> &Arc<Account> {

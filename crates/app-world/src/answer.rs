@@ -13,9 +13,10 @@ use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
 use futures_util::{StreamExt as _, stream};
 use node::handle::Host as _;
+use node::reports::Reports as _;
 use node::{
-    CatalogueError, ServeError, blobs, changes, create, drafts, files, own_agents, pairing, relay,
-    usage,
+    CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
+    pairing, relay, usage,
 };
 use settings::experiments;
 
@@ -194,9 +195,54 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }
 
-        request @ (Request::RefreshLimits(_)
-        | Request::RedeemReset(_)
-        | Request::ListRepositoryFiles(_)
+        Request::RefreshLimits(_) => one(async move {
+            here.act(|inside| inside.refresh_limits(here.at));
+            let asked = wire::RefreshLimitsResponse {};
+            Ok(Response::RefreshLimits(Box::new(asked)))
+        }),
+        Request::RedeemReset(request) => one(async move {
+            let came = here.act(|inside| inside.redeem(here.at, &request));
+            let outcome = came.map_err(|error| error.to_wire())? as i32;
+            let came = wire::RedeemResetResponse { outcome };
+            Ok(Response::RedeemReset(Box::new(came)))
+        }),
+
+        Request::GetSettings(_) => one(async move {
+            let settings = Some(here.shell.wire_settings());
+            let settings = wire::GetSettingsResponse { settings };
+            Ok(Response::GetSettings(Box::new(settings)))
+        }),
+        Request::UpdateSettings(request) => one(async move {
+            let settings = Some(here.update_settings(&request)?);
+            let settings = wire::UpdateSettingsResponse { settings };
+            Ok(Response::UpdateSettings(Box::new(settings)))
+        }),
+
+        Request::Dump(request) => {
+            one(async move { Ok(Response::Dump(Box::new(here.dump(&request)))) })
+        }
+        Request::SubmitReport(request) => one(async move {
+            let sent = node::reports::submit(&here, *request).await;
+            let sent = sent.map_err(|error| error.to_wire())?;
+            Ok(Response::SubmitReport(Box::new(sent)))
+        }),
+        Request::ReportCrash(request) => one(async move {
+            let app = node::Program::Mac;
+            let kept = crashes::report(&here, app, &request.diagnostic);
+            let (_, kept) = kept.map_err(|error| error.to_wire())?;
+            if here.sends_by_itself() {
+                // The node leaves how it went unsaid too.
+                let _ = crashes::send(&here, &kept.report_path).await;
+            }
+            Ok(Response::ReportCrash(Box::new(kept)))
+        }),
+        Request::SendCrash(request) => one(async move {
+            let sent = crashes::send(&here, &request.report_path).await;
+            let sent = sent.map_err(|error| error.to_wire())?;
+            Ok(Response::SendCrash(Box::new(sent)))
+        }),
+
+        request @ (Request::ListRepositoryFiles(_)
         | Request::SearchText(_)
         | Request::ReadFile(_)
         | Request::OpenReview(_)
@@ -209,10 +255,6 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         | Request::CaptureTerminal(_)
         | Request::AttachTerminal(_)
         | Request::SignInOffers(_)
-        | Request::Dump(_)
-        | Request::SubmitReport(_)
-        | Request::ReportCrash(_)
-        | Request::SendCrash(_)
         | Request::SignOut(_)
         | Request::RedeemSignIn(_)
         | Request::OfferSignIn(_)
@@ -221,7 +263,6 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         | Request::Setup(_)
         | Request::SignIn(_)
         | Request::GetInstallation(_)
-        | Request::GetSettings(_)
         | Request::WebSignInLink(_)
         | Request::Shutdown(_)
         | Request::CreateProfile(_)
@@ -229,7 +270,6 @@ pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answerin
         | Request::RenameProfile(_)
         | Request::DeleteProfile(_)
         | Request::AnswerSignIn(_)
-        | Request::UpdateSettings(_)
         | Request::AnswerSetup(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())
         }

@@ -3,4 +3,5 @@
 
 mod composer;
 mod feed;
+mod new_agent;
 mod support;

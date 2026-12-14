@@ -1279,6 +1279,14 @@ public enum ChatWords {
         return String(localized: "Permissions · \(permission(current))")
     }
 
+    /// The answer to a new agent's start was lost: what its chat says above
+    /// the composer, and that it goes on by itself if the agent did start.
+    public static var startUnknown: String { String(localized: "It isn’t known whether the agent started") }
+
+    public static func startUnknownDetail(host: String) -> String {
+        String(localized: "The connection dropped before \(host) answered. If it did start, this chat carries on.")
+    }
+
     /// Who must be signed in again, for the card that stands in the
     /// composer's place: the agent's program, as its host names it.
     public static func needsSignIn(_ provider: String) -> String {

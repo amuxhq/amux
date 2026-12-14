@@ -252,6 +252,9 @@ name = "app-bridge"
 version = "0.2.0"
 dependencies = [
  "analytics",
+ "app-core",
+ "app-desk",
+ "app-driver",
  "app-embedded",
  "app-runtime",
  "app-values",

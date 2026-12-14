@@ -43,7 +43,7 @@ local edge to a fixed list:
 | `app-values` | `ui-code`, `ui-state`, `ui-view`, `wire` |
 | `app-runtime` | `app-values`, `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` |
 | `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `os`, `wire` |
-| `app-bridge` | `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `ui-state`, `ui-view`, `wire` |
+| `app-bridge` | `app-core`, `app-desk`, `app-driver`, `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `ui-state`, `ui-view`, `wire` |
 
 `app-values` and `app-runtime` are also UI crates, which may not reach `node`,
 `store`, `interpret` or `agent` directly or through anything
@@ -205,15 +205,18 @@ specs or out of process by `testnet serve`. See [the testnet page](TESTNET.md).
 ## Generated Swift and Kotlin bindings
 
 Every value and object the bridge carries is derived with UniFFI across
-`wire`, `ui-state`, `ui-view`, `app-values` and `app-bridge`. At build time,
+`wire`, `ui-state`, `ui-view`, `app-values`, `app-core`, `app-desk` and
+`app-bridge`. At build time,
 `crates/uniffi-bindgen` reads `build/uniffi.toml` and generates the Swift and
 Kotlin sources directly as Buck2 build outputs — neither generated binding set
 is committed:
 
 - **Apple (`//apps/apple/Packages/AmuxCore:uniffi-swift`):** splits the
   generated bindings into value types (`AmuxValues`, usable by storybooks and
-  wording tests without linking Rust) and bridge wrappers (`AmuxBridge`, linked
-  against `libamux_app.a`).
+  wording tests without linking Rust), what the apps' cores show and take
+  (`AmuxAppCore`, the same way), and bridge wrappers (`AmuxBridge`, linked
+  against `libamux_app.a`). `AmuxAppCore` is a module of its own because some
+  of its names are also in `AmuxValues`.
 - **Android (`//apps/android/core/values:uniffi-kotlin`):** generates the
   pure-JVM value types in `:core:values` and the JNA bridge bindings
   (`amux_bridge.kt`) in `:core:runtime`, loaded against `libamux_app.so`.
@@ -254,6 +257,7 @@ build.
 | `AmuxProfile` | `Arc<AmuxProfile>` | One profile open on screen and its fleet: `open_chat`, `close`, `id`, fleet snapshots/cards/headers/filters/folds/foreground/onboarding, and ticketed profile acts (`pair`, which asks a device and follows the ask, and `show_code`, which holds a code open, roster, sign-in offers, setting up, creating agents, pinning folders, catalogue, renaming, settling and deleting agents, dumps, and `submit_report` with its frozen frame bytes), and previews: `preview_target` (where an agent's pages are previewed, if anywhere), `preview_workspaces` (every workspace id a fleet row carries, for removing web data no workspace owns; none once the profile has shut), `open_preview` (ticketed, answered `ActResult::Preview` with the proxy's port), `close_preview` and `preview_problem` |
 | `AmuxChat` | `Arc<AmuxChat>` | One open chat and its open review page: `close`, `id`, chat snapshots, rows by key, folding runs/groups/turns, `follow`, kept drafts, forgetting inputs, attachment refusals and retries, review choices/anchors/pages, ticketed chat acts (sending, commands, answering asks, settings, withdrawing, steering, resending, interrupting, stopping jobs, resuming, paging, review page edits and rounds, and `page_file`, a file an `.html` page asked for, answered `ActResult::PageFile`), and raw attachment bytes (`put_blob`, `blob`). Review page changes arrive in chat deltas, and the composer's review chip comes with the frame |
 | `AmuxFiles` | `Arc<AmuxFiles>` | One look through a host's files, opened with `AmuxProfile::open_files` for an agent or for the host alone ([files](FILES.md)): `shutdown`, `id`, `begin`, opening and closing folders, `refresh`, `search` and `search_from`, reading a file, the choices for a new agent's folder, and the marks of what the agent changed. What moved arrives as `FilesDelta`s |
+| `DeskApp` | `Arc<DeskApp>` | The desktop app's whole core ([`app-core`](../crates/app-core/src/lib.rs)), started on a daemon with `desk_start`; no app runs it yet. The main thread calls `send` and `host` and has what changed in the same turn. One thread of the app's own loops over `wait_wake` and `pump`, and the main thread calls `take` when `pump` says so. `file_read` and `blob` carry a file's bytes in and out, and `stop` ends the wait |
 
 The lifecycle nests: start or attach the runtime, open a profile, open chats on
 it; close every chat before its profile and every profile before stopping the

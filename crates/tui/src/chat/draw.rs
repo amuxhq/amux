@@ -17,7 +17,8 @@ use super::{
     CHAT_MIN, ChatView, ComposerSpot, HeaderControl, HeaderSpots, Hint, LOADING_HINT_MS, PANE_MAX,
     PANE_MIN, PanelEntry, QueuedSpot, Selection, TOOL_MIN, ask, commands, composer, edge_title,
     ended_box, ends_with_exit, exit_words, feed, key_event, keys, layout, native_box, native_hint,
-    pane, problem_words, quiet_activity, rows, settled, sign_in_notice, turn_hint,
+    pane, problem_words, quiet_activity, rows, settled, sign_in_notice, start_unknown_notice,
+    turn_hint,
 };
 use crate::editor::Editor;
 use crate::text::{self, push};
@@ -422,6 +423,10 @@ impl ChatView {
             && !matches!(state.composer(), Composer::Native { .. } | Composer::Ended)
         {
             bottom.extend(sign_in_notice(&host, sign_in, width, theme));
+            bottom.push(Line::default());
+        }
+        if self.start_unknown {
+            bottom.extend(start_unknown_notice(&host, width, theme));
             bottom.push(Line::default());
         }
         let entries = self.queue_entries(state, &host);

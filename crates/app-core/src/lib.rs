@@ -29,6 +29,7 @@ pub mod pane;
 pub mod previews;
 pub mod reports;
 pub mod review;
+pub mod seen;
 pub mod settings;
 pub mod setup;
 pub mod terminals;

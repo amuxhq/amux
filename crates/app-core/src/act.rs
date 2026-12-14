@@ -2,7 +2,7 @@
 //! what it is done to. An app adds its own ways of getting about.
 
 use ui_state::Waiting;
-use wire::ByteKey;
+use wire::{AgentNameProblem, ByteKey};
 
 use crate::accounts::AccountsAct;
 use crate::asks::AsksAct;
@@ -68,6 +68,11 @@ pub enum Why {
     NightlyNeedsIt,
     /// amux is not running on this device.
     NotRunning,
+    /// The agent is of a kind this version cannot show.
+    NeedsUpdate,
+    /// It was started again since it was asked about.
+    StartedAgain,
+    NotAName(AgentNameProblem),
 }
 
 /// Why this device's amux did not do what was asked of it.
@@ -113,6 +118,10 @@ pub enum FieldId {
     ReportNote,
     /// What is wrong with what one mark of it is round.
     ReportMark(u32),
+    /// What a profile's list of agents is searched for.
+    AgentSearch(ByteKey),
+    /// The new name of an agent, in the question that asks for it.
+    AgentName(ChatId),
 }
 
 impl FieldId {
@@ -131,6 +140,13 @@ impl FieldId {
                 words,
                 rev,
             }),
+            FieldId::AgentSearch(profile) => {
+                Act::Fleet(profile.clone(), FleetAct::Search { words, rev })
+            }
+            FieldId::AgentName(agent) => {
+                let profile = ByteKey(agent.profile.clone());
+                Act::Fleet(profile, FleetAct::Name { words, rev })
+            }
         }
     }
 }

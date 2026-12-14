@@ -66,22 +66,41 @@ fn run_swift(args: &[String]) -> Result<()> {
             config: Some(config),
             ..SwiftBindingsOptions::default()
         })?;
-        // AmuxBridge.swift lives in its own Swift module (AmuxCore/AmuxBridge)
-        // above AmuxValues, so import AmuxValues for the shared value types.
-        let bridge_swift = out_dir.join("AmuxBridge.swift");
-        if bridge_swift.exists() {
-            let content = fs::read_to_string(&bridge_swift)?;
-            fs::write(&bridge_swift, format!("import AmuxValues\n{content}"))?;
+        // The generated files make three Swift modules, each above the one
+        // before: AmuxValues, AmuxAppCore (what the apps' cores show and
+        // take) and AmuxBridge. Some of AmuxAppCore's names are AmuxValues'
+        // too, so the last, which calls with both, names what it uses of it.
+        let values = "import AmuxValues\n";
+        let bridge = format!(
+            "{values}\
+             import enum AmuxAppCore.DeskIntent\n\
+             import enum AmuxAppCore.HostNews\n\
+             import func AmuxAppCore.FfiConverterTypeDeskChanges_lift\n\
+             import func AmuxAppCore.FfiConverterTypeDeskIntent_lower\n\
+             import func AmuxAppCore.FfiConverterTypeHostNews_lower\n\
+             import func AmuxAppCore.uniffiEnsureAppCoreInitialized\n\
+             import func AmuxAppCore.uniffiEnsureAppDeskInitialized\n\
+             import struct AmuxAppCore.DeskChanges\n"
+        );
+        for (file, imports) in [
+            ("AmuxAppCore.swift", values),
+            ("AmuxAppDesk.swift", values),
+            ("AmuxBridge.swift", &bridge),
+        ] {
+            let path = out_dir.join(file);
+            let content = fs::read_to_string(&path)?;
+            fs::write(&path, format!("{imports}{content}"))?;
         }
-        // Emit a single Clang modulemap covering all five headers so Swift sees
-        // one unified RustBuffer/RustCallStatus definition across AmuxValues
-        // and AmuxCore.
+        // Emit a single Clang modulemap covering every header so Swift sees
+        // one unified RustBuffer/RustCallStatus definition across them.
         let mut modulemap = String::from("module AmuxAppFFI {\n");
         for header in [
             "AmuxWireFFI.h",
             "AmuxUiStateFFI.h",
             "AmuxUiViewFFI.h",
             "AmuxAppValuesFFI.h",
+            "AmuxAppCoreFFI.h",
+            "AmuxAppDeskFFI.h",
             "AmuxBridgeFFI.h",
         ] {
             if out_dir.join(header).exists() {

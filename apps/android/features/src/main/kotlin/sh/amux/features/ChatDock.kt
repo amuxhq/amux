@@ -124,6 +124,7 @@ internal fun ChatBottomDock(
                 activitySubject = state.activitySubject,
                 liveSubagents = state.liveSubagents,
                 signIn = frame?.signIn,
+                startUnknown = frame?.startUnknown == true,
                 queued = frame?.queue.orEmpty(),
                 underway = state.landingInQueue,
                 refused = frame?.refused.orEmpty(),

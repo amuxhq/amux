@@ -4,6 +4,7 @@
 //! state at that moment.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use prost::Message as _;
 use ui_state::{AgentKey, Connection, FleetMsg, FleetState};
@@ -14,7 +15,7 @@ use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, Flight};
 use super::line::{Line, Stopped};
-use super::session::{Catalogues, Depth, SessionFollow, SessionWant};
+use super::session::{Blob, Catalogues, Depth, SessionFollow, SessionWant};
 use super::trace::{Trace, Traced};
 use super::{ChatId, ProfileId};
 
@@ -110,6 +111,8 @@ struct Fleet {
     /// when some row moved.
     moved: bool,
     revision: u64,
+    /// The agent whose chat the person is reading.
+    reading: Option<AgentKey>,
 }
 
 impl Fleet {
@@ -121,6 +124,7 @@ impl Fleet {
             state,
             moved: false,
             revision: 0,
+            reading: None,
         }
     }
 
@@ -242,6 +246,16 @@ impl Told {
         self.sessions.get(chat)
     }
 
+    /// An attachment's bytes, whichever chat they came with.
+    pub fn blob(&self, hash: &[u8]) -> Option<Arc<[u8]>> {
+        self.sessions
+            .values()
+            .find_map(|session| match session.blob(hash) {
+                Some(Blob::Ready(bytes)) => Some(bytes.clone()),
+                _ => None,
+            })
+    }
+
     pub fn sessions(&self) -> impl Iterator<Item = (&ChatId, &SessionFollow)> {
         self.sessions.iter()
     }
@@ -264,6 +278,20 @@ impl Told {
             .entry(profile.clone())
             .or_insert_with(Fleet::new)
             .apply(now, msg);
+    }
+
+    pub(super) fn reading(&mut self, now: Ms, profile: &ProfileId, agent: Option<&AgentKey>) {
+        if let Some(fleet) = self.fleets.get_mut(profile)
+            && fleet.reading.as_ref() != agent
+        {
+            fleet.reading = agent.cloned();
+            fleet.apply(now, FleetMsg::Front(agent.cloned()));
+        }
+    }
+
+    pub(super) fn seen_here(&mut self, profile: &ProfileId) -> Vec<(AgentKey, u64)> {
+        let fleet = self.fleets.get_mut(profile);
+        fleet.map_or_else(Vec::new, |fleet| fleet.state.take_untold_seen())
     }
 
     /// Files everything that came back, before any feature looks.

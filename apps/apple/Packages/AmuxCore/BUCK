@@ -17,8 +17,8 @@ uniffi_swift_bindings(
     default_target_platform = "root//build/platforms:macos-shipping-phone-dev",
 )
 
-# Header-only Clang module exporting the five UniFFI C FFI headers (no archive,
-# so both AmuxValues and AmuxCore share one unified RustBuffer C definition
+# Header-only Clang module exporting the UniFFI C FFI headers (no archive,
+# so AmuxValues, AmuxAppCore and AmuxBridge share one unified RustBuffer C definition
 # without duplicate staticlib linkage).
 c_headers(
     name = "AmuxAppFFI",
@@ -68,6 +68,32 @@ package_library(
     srcs = glob(["Sources/AmuxValues/**/*.swift"]),
     src_dirs = [":uniffi-swift[values]"],
     deps = [":AmuxAppFFI", "//apps/apple/Packages/AmuxPush:AmuxPush"],
+)
+
+# What the apps' Rust cores show and take (crates/app-core, app-desk), in a
+# module of its own: some of its names are also those of the values above,
+# which today's apps draw. A file that draws from a core and names one that is
+# in both says which, `AmuxAppCore.ComposerView`.
+package_library(
+    name = "AmuxAppCore",
+    package = "AmuxCore",
+    srcs = [],
+    src_dirs = [":uniffi-swift[core]"],
+    deps = [":AmuxAppFFI", ":AmuxValues"],
+)
+
+# The calls of the Rust library, with the library.
+package_library(
+    name = "AmuxBridge",
+    package = "AmuxCore",
+    srcs = [],
+    src_dirs = [":uniffi-swift[bridge]"],
+    deps = [
+        ":AmuxAppCore",
+        ":AmuxAppFFI",
+        ":AmuxBridgeArchive",
+        ":AmuxValues",
+    ],
 )
 
 # How every Apple client words those values, so the phone and the Mac say
@@ -140,10 +166,8 @@ package_library(
     name = "AmuxCore",
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxCore/**/*.swift"]),
-    src_dirs = [":uniffi-swift[bridge]"],
     deps = [
-        ":AmuxAppFFI",
-        ":AmuxBridgeArchive",
+        ":AmuxBridge",
         ":AmuxFeed",
         ":AmuxPreview",
         ":AmuxTerminal",

@@ -652,7 +652,7 @@ class NewAgentStore(
 
     /**
      * Waits for the host's answer to the start of [agent]: whether it was
-     * made. If not, [NewAgentState.failure] says why, with everything
+     * made, as one whose answer was lost may have been. If not, [NewAgentState.failure] says why, with everything
      * chosen and written kept, what was written and attached in its chat
      * meanwhile after the first message, for the person to try again.
      */

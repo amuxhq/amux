@@ -154,15 +154,7 @@ impl PathDriver {
             // one. Its paths are probed afresh, as when its last link goes.
             inputs.push(Input::LinkDown);
         }
-        // A link through a paired daemon is carried on that daemon's
-        // forwarding link, a path to this peer alone.
-        if let Some(Path::Forwarded(through)) = path {
-            inputs.push(Input::ForwardingUp { link: through });
-        }
-        inputs.push(Input::LinkUp);
-        if let Some(path) = path {
-            inputs.push(Input::PacketArrived { path });
-        }
+        inputs.extend(up_on(path));
         self.step(&mut state, peer, inputs);
     }
 
@@ -333,6 +325,21 @@ impl PathDriver {
                     path => path,
                 };
                 self.step(&mut state, peer, vec![Input::PacketArrived { path }]);
+            }
+            PathEvent::Moved { peer, path } => {
+                if state
+                    .machines
+                    .get(&peer)
+                    .is_none_or(|machine| machine.links.is_empty())
+                {
+                    return;
+                }
+                // The machine names a path only when its choice changes, so
+                // it chooses again: left on the path it had, it would go on
+                // reporting that one while the link stayed on this.
+                let mut inputs = vec![Input::LinkDown];
+                inputs.extend(up_on(Some(path)));
+                self.step(&mut state, peer, inputs);
             }
         }
     }
@@ -563,6 +570,20 @@ impl State {
     }
 }
 
+/// What a machine hears of a link that is up, its packets on `path`.
+fn up_on(path: Option<Path>) -> impl Iterator<Item = Input> {
+    // A link through a paired daemon is carried on that daemon's forwarding
+    // link, a path to this peer alone.
+    let through = match path {
+        Some(Path::Forwarded(link)) => Some(Input::ForwardingUp { link }),
+        _ => None,
+    };
+    through
+        .into_iter()
+        .chain([Input::LinkUp])
+        .chain(path.map(|path| Input::PacketArrived { path }))
+}
+
 /// Whether two paths are one: the same peer address, however named and in
 /// whichever family form, or the same forwarding link or byte stream.
 fn same_path(a: Path, b: Path) -> bool {
@@ -629,7 +650,7 @@ mod tests {
 
     use super::*;
     use crate::identity::DeviceIdentity;
-    use crate::link::socket::{Datagrams, PacketKind, encode_delivered, parse};
+    use crate::link::socket::{Datagrams, PacketKind, encode_delivered, encode_forwarded, parse};
     use crate::trust::{SharedTrustStore, TrustStore};
 
     /// The real loopback network, with the path to one address that can
@@ -748,6 +769,7 @@ mod tests {
         laptop_paths: Arc<PathDriver>,
         desk_paths: Arc<PathDriver>,
         lan: SocketAddr,
+        relay: SocketAddr,
         client: quinn::Connection,
         server: quinn::Connection,
         _endpoints: (quinn::Endpoint, quinn::Endpoint),
@@ -836,6 +858,7 @@ mod tests {
             laptop_paths,
             desk_paths,
             lan,
+            relay,
             client,
             server,
             _endpoints: (laptop_endpoint, desk_endpoint),
@@ -1209,6 +1232,52 @@ mod tests {
             ),
             "{heard:?}"
         );
+    }
+
+    /// A link resumed through a forwarder is up before its handshake ends, so
+    /// the end of it can arrive once the link has moved to the LAN. The
+    /// socket answers a handshake the way it came; the link is back on the
+    /// LAN once the LAN answers, rather than reported there while its packets
+    /// go through the forwarder for as long as it is up.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn path_brings_back_a_link_a_late_handshake_packet_moved() {
+        let linked = linked(true).await;
+        linked
+            .carried(Path::Direct(linked.lan), |path| {
+                matches!(path, Path::Direct(_))
+            })
+            .await;
+        let (paths, laptop) = (&linked.desk_paths, linked.laptop);
+        let lan = paths.carrying(laptop);
+
+        // An Initial: a long header with the fixed bit set.
+        let mut initial = [0; 64];
+        initial[0] = 0xc0;
+        linked
+            .laptop_net
+            .send_to(&encode_forwarded(linked.desk, &initial), linked.relay)
+            .unwrap();
+        let until = |path: Option<Path>| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while paths.socket.carrying(laptop) != path {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the link's packets go on {:?}, not {path:?}",
+                    paths.socket.carrying(laptop)
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        {
+            // Holding the machines still, so the move is seen before it is
+            // put right.
+            let _held = paths.lock();
+            until(Some(Path::Forwarded(RELAY)));
+        }
+        until(lan);
+        linked
+            .carried(Path::Direct(linked.lan), |path| Some(path) == lan)
+            .await;
     }
 
     /// Only the answer to the probe outstanding on a path carries it: an

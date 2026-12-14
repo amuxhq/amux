@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
-use daemon_core::payload::{CallError, ClientRequest, JobResult, Response};
+use daemon_core::payload::{CallError, ClientRequest, Response};
 use daemon_core::reviews::{Change, Put, Refusal, Write, Written};
 pub use files::get_files;
 use git_facts::compare::{self, CompareError, Shown};
@@ -44,7 +44,7 @@ use crate::api::Caller;
 use crate::changes::own_agent;
 use crate::grpc::wire_error as refused;
 use crate::handle::Host;
-use crate::runtime::{AgentId, ProfileRuntime, core_agent};
+use crate::runtime::{AgentId, core_agent};
 use crate::spec;
 
 /// The most comments a review holds, drafts and sent together: far past
@@ -1308,17 +1308,8 @@ async fn write(host: &impl Host, agent: AgentId, changes: Vec<Change>) -> Result
     }
 }
 
-/// Carries out a reviews job of the core's; none when the profile has
-/// stopped.
-pub(crate) async fn run_job(
-    runtime: Weak<ProfileRuntime>,
-    job: daemon_core::reviews::Job,
-) -> Option<JobResult> {
-    runtime.upgrade()?;
-    Some(JobResult::Review(carried_out(job).await))
-}
-
-async fn carried_out(job: daemon_core::reviews::Job) -> daemon_core::reviews::Done {
+/// Carries out a reviews job of the core's.
+pub async fn carried_out(job: daemon_core::reviews::Job) -> daemon_core::reviews::Done {
     use daemon_core::reviews::{Done, Job};
     match job {
         // Whether the tree moved since the review's latest snapshot,

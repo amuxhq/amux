@@ -36,7 +36,8 @@ use crate::runtime::{AgentId, ProfileRuntime};
 pub trait Host {
     fn id(&self) -> HostId;
 
-    /// The host `host` as a person knows it, by the name it was paired under.
+    /// The host `host` as a person knows it: this one by its own name,
+    /// another by the name it was paired under.
     fn name_of(&self, host: HostId) -> String;
 
     /// Whether this host runs agents at all: a phone does not.
@@ -110,7 +111,11 @@ impl Host for ProfileRuntime {
     }
 
     fn name_of(&self, host: HostId) -> String {
-        self.host_name(host)
+        match self.edge() {
+            Some(edge) if host == self.host() => edge.host_name(),
+            None if host == self.host() => "this host".to_owned(),
+            _ => self.host_name(host),
+        }
     }
 
     fn runs_agents(&self) -> bool {

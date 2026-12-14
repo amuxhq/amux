@@ -15,7 +15,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use app_core::kit::{App, Effect, Handed, HostNews, Input, Output, Seed};
+use app_core::kit::{App, Effect, FileBytes, Handed, HostNews, Input, Output, Seed};
 
 use crate::driver::Driver;
 use crate::wake::Woken;
@@ -209,6 +209,13 @@ where
         }
     }
 
+    /// Reads something of the app too large to be on its screen, such as an
+    /// attachment's bytes. The core thread waits meanwhile, so `read` is to
+    /// copy out no more than a handle to it.
+    pub fn with<T>(&self, read: impl FnOnce(&A) -> T) -> T {
+        read(&self.first().app)
+    }
+
     /// Takes the lock ahead of the core thread.
     fn first(&self) -> MutexGuard<'_, Core<A>> {
         self.waiting.store(true, Ordering::SeqCst);
@@ -266,6 +273,13 @@ where
     }
 
     // --- any thread --------------------------------------------------------
+
+    /// What became of a file the app had the platform read. It waits for the
+    /// next [`Runner::pump`], as what the daemon says does, so whoever read
+    /// the file never steps the core.
+    pub fn file_read(&self, source: u64, read: Result<FileBytes, String>) {
+        self.driver.post(Input::FileRead { source, read });
+    }
 
     /// Lets every call go, and tells whoever waits for a wake to stop.
     pub fn stop(&self) {
@@ -347,6 +361,7 @@ mod tests {
                     }
                     format!("heard {}", self.heard)
                 }
+                Input::FileRead { source, read } => format!("read {source}: {read:?}"),
                 _ => return,
             };
             out.push(Output::Effect(Effect::Copy(told)));
@@ -426,6 +441,28 @@ mod tests {
         assert_eq!(sent.screen, [(Some(Counts::default()), now)]);
         assert_eq!(told(&sent), ["heard 1", "acted 1"]);
         assert!(runner.take().is_empty(), "it was all handed over");
+    }
+
+    #[test]
+    fn a_file_read_off_the_main_thread_waits_for_the_core_thread() {
+        let (_runtime, runner) = start(During::default());
+        runner.take();
+        std::thread::scope(|scope| {
+            scope.spawn(|| runner.file_read(3, Ok(FileBytes::of(vec![1, 2]))));
+        });
+        assert!(runner.take().is_empty(), "nobody stepped it yet");
+        assert_eq!(runner.wait_wake(0), Woken::Rung);
+        assert!(runner.pump());
+        assert_eq!(told(&runner.take()), ["read 3: Ok(2 bytes)"]);
+    }
+
+    #[test]
+    fn a_read_of_the_core_hears_what_was_stepped() {
+        let (_runtime, runner) = start(During::default());
+        news(&runner);
+        runner.pump();
+        assert_eq!(runner.with(|app| app.heard), 1);
+        assert_eq!(runner.take().screen.len(), 1, "and takes nothing");
     }
 
     /// The person's act is stepped next, however much of what the daemon

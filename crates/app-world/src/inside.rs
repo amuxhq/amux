@@ -6,7 +6,7 @@ use std::fmt::Debug;
 use std::path::PathBuf;
 
 use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
-use app_test::{START, Story, TestApp, Who};
+use app_test::{Disk, START, Story, TestApp, Who};
 use daemon_core::payload::{ClientRequest, Status};
 use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustChange};
 use daemon_core::{CallId, HostId};
@@ -275,7 +275,12 @@ impl Inside {
 
     // --- apps -------------------------------------------------------------
 
-    pub(crate) fn attach<A: App + 'static>(&mut self, on: usize, config: A::Config) -> TestApp<A>
+    pub(crate) fn attach<A: App + 'static>(
+        &mut self,
+        on: usize,
+        config: A::Config,
+        disk: Disk,
+    ) -> TestApp<A>
     where
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
@@ -287,7 +292,7 @@ impl Inside {
             1 => device.name.clone(),
             nth => format!("{} app {nth}", device.name),
         };
-        let app = TestApp::carried(seed, config, self.now(), self.story.clone(), &name);
+        let app = TestApp::carried(seed, config, self.now(), self.story.clone(), &name, disk);
         self.apps.push(Some(Opened {
             app: Box::new(app.handle()),
             on,

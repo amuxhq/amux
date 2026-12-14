@@ -59,6 +59,12 @@ pub enum Input<I> {
         source: u64,
         read: Result<FileBytes, String>,
     },
+    /// What was last kept under this name, as [`Effect::ReadKept`] asked:
+    /// none when nothing is, or when it can no longer be read.
+    Kept {
+        name: String,
+        bytes: Option<Vec<u8>>,
+    },
 }
 
 /// What the outside must do, in this order.
@@ -105,6 +111,20 @@ pub enum Effect {
     /// not allowed it.
     Listen,
     StopListening,
+    /// Keep something of the app's own between its runs, off the main
+    /// thread and in the order asked; no bytes forgets it. A name is the
+    /// feature's own, as in `new-agent/…`. The app may be killed at any
+    /// time, so what is kept replaces the whole of what was: a reader finds
+    /// the one or the other, never part of either.
+    Keep {
+        name: String,
+        bytes: Option<Vec<u8>>,
+    },
+    /// Say what is kept under this name, with [`Input::Kept`]. Always
+    /// answered.
+    ReadKept {
+        name: String,
+    },
 }
 
 /// What only the platform knows.

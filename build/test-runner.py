@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run one Rust test binary's tests, each in a process of its own.
 
-    test-runner.py [--threads N] [--slow S] [--terminate-after K] -- BINARY [FILTER...]
+    test-runner.py [--threads N] [--slow S] [--terminate-after K] [--together] -- BINARY [FILTER...]
 
 This is how Buck runs the workspace's tests (build/rust.bzl, `amux_test`),
 and it holds them to what cargo-nextest holds them to under Cargo
@@ -9,7 +9,10 @@ and it holds them to what cargo-nextest holds them to under Cargo
 
 - Every test runs in a process of its own, so no test shares a global, an
   environment variable or a once-built fixture with another. libtest alone
-  would run them as threads of one process.
+  would run them as threads of one process. `--together` gives that up, for
+  a binary whose tests hold everything they use themselves: each worker
+  runs its share of them in one process, and whatever did not pass there is
+  run again alone.
 - A test is reported slow after S seconds and ended after K of those
   periods, with every process it started.
 - A test that ends while a process it started still holds its output
@@ -382,6 +385,55 @@ def tests(binary: list[str], filters: list[str], ignored_mode: str = "") -> list
 def run_one(
     binary: list[str], name: str, slow: float, terminate_after: int, local: bool, ignored: bool = False
 ) -> tuple[str, str, float, bytes]:
+    argv = binary + ["--exact", name, "--nocapture"]
+    if ignored:
+        argv.append("--ignored")
+    return name, *run_process(argv, name, slow, terminate_after, local)
+
+
+def run_together(
+    binary: list[str], names: list[str], slow: float, terminate_after: int, local: bool
+) -> list[tuple[str, str, float, bytes]]:
+    """Runs tests one after another in one process, for a binary whose tests
+    share nothing: a process costs more than most of them do. One that did
+    not pass is run again alone, which says why. If it then passes it still
+    fails, as something in the process reached it."""
+    passed: dict[str, float] = {}
+    heard = bytearray()
+    last = time.monotonic()
+
+    def listen(chunk: bytes) -> None:
+        nonlocal last
+        heard.extend(chunk)
+        *lines, rest = bytes(heard).split(b"\n")
+        heard[:] = rest
+        for line in lines:
+            if line.startswith(b"test ") and line.endswith(b" ... ok"):
+                now = time.monotonic()
+                passed[line[len(b"test ") : -len(b" ... ok")].decode()] = now - last
+                last = now
+
+    argv = binary + ["--test-threads=1", "--exact", *names]
+    label = f"{names[0]} and {len(names) - 1} more"
+    status, _, output = run_process(argv, label, slow, terminate_after, local, listen)
+    results = []
+    for name in names:
+        if name in passed:
+            results.append((name, "pass", passed[name], b""))
+            continue
+        alone = run_one(binary, name, slow, terminate_after, local)
+        if alone[1] == "pass":
+            why = f"passed alone, and not in a process with others ({status}):\n".encode()
+            alone = (name, "fail", alone[2], why + output)
+        results.append(alone)
+    if status == "leak" and len(passed) == len(names):
+        results[-1] = (names[-1], status, results[-1][2], output)
+    return results
+
+
+def run_process(
+    argv: list[str], label: str, slow: float, terminate_after: int, local: bool, listen=None
+) -> tuple[str, float, bytes]:
     start = time.monotonic()
     scratch = None
     env = dict(os.environ)
@@ -401,9 +453,6 @@ def run_one(
             config.write(GIT_CONFIG)
         env.pop("XDG_CONFIG_HOME", None)
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_DATE=GIT_DATE, GIT_COMMITTER_DATE=GIT_DATE)
-    argv = binary + ["--exact", name, "--nocapture"]
-    if ignored:
-        argv.append("--ignored")
     try:
         child, job = starting(lambda: start_contained(
             argv,
@@ -415,7 +464,7 @@ def run_one(
     except Uncontained as error:
         if scratch:
             shutil.rmtree(scratch, ignore_errors=True)
-        return name, "fail", time.monotonic() - start, f"{error}\n".encode()
+        return "fail", time.monotonic() - start, f"{error}\n".encode()
     output = bytearray()
     chunks = Chunks(child.stdout)
     deadline = start + slow * terminate_after
@@ -434,12 +483,14 @@ def run_one(
             break
         if not reported_slow and now - start > slow:
             reported_slow = True
-            print(f"SLOW  {name} ({slow:.0f}s)", flush=True)
+            print(f"SLOW  {label} ({slow:.0f}s)", flush=True)
         chunk = chunks.next(timeout=0.1)
         if chunk == b"":
             break
         if chunk:
             output += chunk
+            if listen:
+                listen(chunk)
             if local:
                 sys.stdout.buffer.write(chunk)
                 sys.stdout.flush()
@@ -455,7 +506,7 @@ def run_one(
         shutil.rmtree(scratch, ignore_errors=True)
     if status == "pass" and child.returncode != 0:
         status = "fail"
-    return name, status, time.monotonic() - start, bytes(output)
+    return status, time.monotonic() - start, bytes(output)
 
 
 class Chunks:
@@ -589,6 +640,7 @@ def main() -> int:
     parser.add_argument("--slow", type=float, default=60)
     parser.add_argument("--terminate-after", type=int, default=3)
     parser.add_argument("--shard", default="")
+    parser.add_argument("--together", action="store_true")
     parser.add_argument("binary", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.binary[1:] if args.binary[:1] == ["--"] else args.binary
@@ -619,17 +671,22 @@ def main() -> int:
         for round in range(1, repeat + 1):
             if repeat > 1:
                 print(f"round {round} of {repeat}", flush=True)
-            running = {
-                pool.submit(run_one, binary, name, args.slow, args.terminate_after, local, is_ignored): is_ignored
-                for name, is_ignored in selected_tests
-            }
+            running = {}
+            bounds = (args.slow, args.terminate_after, local)
+            if args.together and not ignored_mode:
+                names = [name for name, _ in selected_tests]
+                for names in filter(None, (names[i::max_workers] for i in range(max_workers))):
+                    running[pool.submit(run_together, binary, names, *bounds)] = False
+            else:
+                for name, is_ignored in selected_tests:
+                    one = pool.submit(lambda *of: [run_one(*of)], binary, name, *bounds, is_ignored)
+                    running[one] = is_ignored
             for done in concurrent.futures.as_completed(running):
-                is_ignored = running[done]
-                name, status, seconds, output = done.result()
-                ran += 1
-                print(f"{status.upper():5} {name} ({seconds:.2f}s)", flush=True)
-                if status != "pass":
-                    failures.append((name, status, seconds, output, is_ignored))
+                for name, status, seconds, output in done.result():
+                    ran += 1
+                    print(f"{status.upper():5} {name} ({seconds:.2f}s)", flush=True)
+                    if status != "pass":
+                        failures.append((name, status, seconds, output, running[done]))
             if failures and not probe:
                 break
 

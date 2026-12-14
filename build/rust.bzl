@@ -239,6 +239,7 @@ def _test_impl(ctx: AnalysisContext) -> list[Provider]:
         "--terminate-after",
         str(ctx.attrs.terminate_after),
         ["--shard", ctx.attrs.shard] if ctx.attrs.shard else [],
+        ["--together"] if ctx.attrs.together else [],
         "--",
         ctx.attrs.binary[RunInfo],
         ctx.attrs.filters,
@@ -287,6 +288,8 @@ _amux_test = rule(
         # .config/nextest.toml's bounds: slow after a minute, ended at three.
         "slow": attrs.int(default = 60),
         "terminate_after": attrs.int(default = 3),
+        # Many tests to a process, for a binary whose tests share nothing.
+        "together": attrs.bool(default = False),
         # Four cases at a time; two on Windows, where the worker runs one
         # test binary per core (build/toolchains/BUCK).
         "threads": attrs.int(default = select({
@@ -599,7 +602,7 @@ def amux_rust_test(
     `resources` adds other packages' files to the crate's own.
     `link_library = False` in a crate with no library; `binaries` as a
     library's, for the binaries it starts. `timeouts` overrides the
-    runner's `slow`, `terminate_after` and `threads`; `whole_worker = True`
+    runner's `slow`, `terminate_after`, `threads` and `together`; `whole_worker = True`
     reserves every core of the worker for a test that uses them all.
     `harness = False` for Cargo's `harness = false`: a test with its own
     `main`, run as a program rather than by the test runner. `linux_only =

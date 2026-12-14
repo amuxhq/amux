@@ -9,5 +9,8 @@ amux_rust_library(
 
 amux_rust_test(
     name = "integration",
+    # Each test holds its whole world itself, and takes less time than a
+    # process does to start.
+    timeouts = {"together": True},
     deps = DEPS + cargo_dev_deps(),
 )

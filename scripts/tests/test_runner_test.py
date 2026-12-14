@@ -23,6 +23,12 @@ FAKE = textwrap.dedent(
     """
     import os, subprocess, sys, time
     room, name = sys.argv[1], sys.argv[3]
+    if sys.argv[2] == "--test-threads=1":
+        names = sys.argv[4:]
+        for name in names:
+            ok = name == "passes"
+            print(f"test {name} ... " + ("ok" if ok else "FAILED"), flush=True)
+        sys.exit(0 if all(name == "passes" for name in names) else 101)
 
     def wait_for(path):
         while not os.path.exists(path):
@@ -143,6 +149,15 @@ class TestRunnerTest(unittest.TestCase):
     def test_a_test_passes_or_fails_by_its_exit_status(self):
         self.assertEqual(self.run_test("passes")[0], "pass")
         self.assertEqual(self.run_test("fails")[0], "fail")
+
+    def test_tests_run_together_pass_or_say_why_they_did_not_alone(self):
+        names = ["passes", "fails", "flaky-once"]
+        (self.dir / "flaky-once.ran").write_text("1")  # it passes alone
+        results = runner.run_together(self.binary, names, slow=60, terminate_after=1, local=False)
+        self.assertEqual([(name, status) for name, status, _, _ in results], [
+            ("passes", "pass"), ("fails", "fail"), ("flaky-once", "fail"),
+        ])
+        self.assertIn(b"passed alone", results[2][3])
 
     def test_ignored_test_receives_ignored_flag(self):
         _, status, _, _ = runner.run_one(

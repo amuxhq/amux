@@ -50,7 +50,7 @@ fn run_swift(args: &[String]) -> Result<()> {
         generate(GenerateOptions {
             languages: vec![TargetLanguage::Swift],
             source: library,
-            out_dir,
+            out_dir: out_dir.clone(),
             config_override: Some(config),
             format: false,
             crate_filter: Some(crate_filter),
@@ -90,6 +90,61 @@ fn run_swift(args: &[String]) -> Result<()> {
         }
         modulemap.push_str("    export *\n}\n");
         fs::write(out_dir.join("module.modulemap"), modulemap)?;
+    }
+    quicken_swift_reading(&out_dir)
+}
+
+/// Reads numbers and bytes straight from the buffer. UniFFI 0.33 copies each
+/// through `Data.copyBytes`, generic code of Foundation's that looks its types
+/// up again on every call: a large review page is half a million numbers, and
+/// took most of its opening to read.
+fn quicken_swift_reading(out_dir: &Utf8PathBuf) -> Result<()> {
+    const SLOW: [(&str, &str); 2] = [
+        (
+            "    if T.self == UInt8.self {
+        let value = reader.data[reader.offset]
+        reader.offset += 1
+        return value as! T
+    }
+    var value: T = 0
+    let _ = withUnsafeMutableBytes(of: &value, { reader.data.copyBytes(to: $0, from: range)})
+    reader.offset = range.upperBound
+    return value.bigEndian
+",
+            "    let value = reader.data.withUnsafeBytes {
+        $0.loadUnaligned(fromByteOffset: range.lowerBound, as: T.self)
+    }
+    reader.offset = range.upperBound
+    return value.bigEndian
+",
+        ),
+        (
+            "    var value = [UInt8](repeating: 0, count: count)
+    value.withUnsafeMutableBufferPointer({ buffer in
+        reader.data.copyBytes(to: buffer, from: range)
+    })
+    reader.offset = range.upperBound
+    return value
+",
+            "    let value = reader.data.withUnsafeBytes { [UInt8]($0[range]) }
+    reader.offset = range.upperBound
+    return value
+",
+        ),
+    ];
+    for entry in out_dir.read_dir_utf8()? {
+        let path = entry?.into_path();
+        if path.extension() != Some("swift") {
+            continue;
+        }
+        let mut source = fs::read_to_string(&path)?;
+        for (slow, quick) in SLOW {
+            if !source.contains(slow) {
+                bail!("{path} no longer reads a buffer as UniFFI 0.33 does");
+            }
+            source = source.replace(slow, quick);
+        }
+        fs::write(&path, source)?;
     }
     Ok(())
 }

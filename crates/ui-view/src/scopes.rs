@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 /// Where the lines from `line` on sit, until the next scope's.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct CodeScope {
     pub line: u32,
     /// The definitions around them, outermost first: `impl Store`, `fn open`.

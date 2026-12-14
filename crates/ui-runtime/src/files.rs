@@ -286,7 +286,9 @@ impl Files {
         }
     }
 
-    /// Lists the folder the look starts at, for the tree.
+    /// Lists the folder the look starts at, for the tree, and answers once
+    /// the repository it is in is known: which folders are open in the tree
+    /// and what the agent changed come after.
     pub async fn begin(&self) {
         if self.held().home_root.is_some() {
             return;
@@ -320,7 +322,9 @@ impl Files {
             // device knows.
             self.list("~", Ask::Missing).await;
         }
-        tokio::join!(self.reveal(&path), self.ask_changes(Vec::new()));
+        self.spawn(|files| async move {
+            tokio::join!(files.reveal(&path), files.ask_changes(Vec::new()));
+        });
     }
 
     /// Lists the folder `asked`, unless it is held and not wanted again,

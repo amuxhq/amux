@@ -34,6 +34,8 @@ public final class FilesTab {
     public func open(_ link: FileLink, fromTop: Bool = false, top: UInt32? = nil) {
         let next = model.open(link, fromTop: fromTop)
         next.top = top.map(Int.init)
+        // It is read while its pane is made.
+        Task { await next.read() }
         file = next
         reading = FileReading()
         floating = false
@@ -650,7 +652,6 @@ private struct FileView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) { picked }
-        .task { if file.page == nil, file.problem == nil { await file.read() } }
         .onChange(of: file.source) { tab.scope = [] }
     }
 

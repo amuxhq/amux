@@ -293,8 +293,8 @@ pub struct ReviewFileHead {
     /// a deleted one still shows: the innermost, without those around them.
     /// Empty until its body is fetched.
     pub outline: Vec<ReviewOutlineEntry>,
-    /// Where its lines sit in the code, which each line names by its place
-    /// here ([`ReviewCodeLine::scope`]).
+    /// Where the lines shown of it sit in the code, which each names by its
+    /// place here ([`ReviewCodeLine::scope`]).
     pub scopes: Vec<CodeScope>,
 }
 

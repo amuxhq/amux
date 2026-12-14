@@ -2,7 +2,7 @@
 //! around them, the breaks where lines are hidden and what each offers to
 //! show, and the comments under the lines they were written on.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use wire::{
@@ -130,6 +130,24 @@ impl<'a> Code<'a> {
             .checked_sub(1)?;
         (!self.scopes[at].labels.is_empty()).then_some(at as u32)
     }
+
+    /// The scopes the lines among `rows` sit in, which they name from now on
+    /// by their place among these. A file has many that no line shown is in.
+    fn drawn(mut self, rows: &mut [ReviewRow]) -> Vec<CodeScope> {
+        let mut drawn = Vec::new();
+        let mut placed = HashMap::new();
+        for row in rows {
+            if let ReviewRowOf::Line(line) = &mut row.of
+                && let Some(at) = &mut line.scope
+            {
+                *at = *placed.entry(*at).or_insert_with(|| {
+                    drawn.push(std::mem::take(&mut self.scopes[*at as usize]));
+                    drawn.len() as u32 - 1
+                });
+            }
+        }
+        drawn
+    }
 }
 
 impl<'a> Place<'a> {
@@ -160,15 +178,18 @@ impl<'a> Place<'a> {
         let mut code = None;
         if let Body::Diff(diff) = body {
             head.outline = outline(&path, diff);
-            let read = code.insert(Code::of(diff));
-            if !head.folded {
-                head.scopes = read.scopes.clone();
-            }
+            code = Some(Code::of(diff));
         }
         let folded = head.folded;
         let mut rows = vec![row(format!("f/{path}"), ReviewRowOf::File(head))];
         if !folded {
             self.body(&mut rows, &path, comments, body, code.as_ref());
+            if let Some(code) = code {
+                let scopes = code.drawn(&mut rows);
+                if let ReviewRowOf::File(head) = &mut rows[0].of {
+                    head.scopes = scopes;
+                }
+            }
         }
         rows
     }

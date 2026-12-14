@@ -287,7 +287,7 @@ fn what_another_device_sent_waits_here_and_can_be_taken_back_here() {
     let mut desk = while_it_works();
     let mut other = desk.another();
     other.type_into(&desk.field(), "from over there");
-    let send = other.screen().chat.as_ref().unwrap().composer.send.clone();
+    let send = other.screen().chats[&desk.chat].composer.send.clone();
     other.press(&send);
     desk.w.settle();
     assert_eq!(desk.waiting(), ["from over there"]);
@@ -571,5 +571,5 @@ fn words_to_a_deleted_agent_stay_readable_and_go_nowhere() {
     desk.act(ComposerAct::Send);
     desk.leave();
     desk.w.settle();
-    assert!(desk.app.screen().chat.is_none());
+    assert!(desk.app.screen().chats.is_empty());
 }

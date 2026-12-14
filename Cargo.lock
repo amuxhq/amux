@@ -405,6 +405,7 @@ dependencies = [
 name = "app-world"
 version = "0.1.0"
 dependencies = [
+ "agent-core",
  "app-core",
  "app-desk",
  "app-test",
@@ -414,6 +415,8 @@ dependencies = [
  "interpret",
  "models",
  "node",
+ "prost",
+ "settings",
  "store",
  "tempfile",
  "ui-state",

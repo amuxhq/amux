@@ -13,7 +13,7 @@ pub(crate) fn read(app: &TestApp<DeskCore>) -> Vec<String> {
             .filter_map(ProsePart::source)
             .collect::<String>()
     };
-    let chat = app.screen().chat.as_ref().expect("a chat is open");
+    let chat = app.screen().chats.values().next().expect("a chat is open");
     let rows = chat.rows.iter();
     rows.filter_map(|row| match &row.kind {
         RowKind::Prompt { text, .. } => Some(format!("> {}", words(text))),
@@ -34,7 +34,15 @@ fn a_message_sent_from_a_chat_is_answered_there() {
     w.settle();
 
     desk.type_into(&FieldId::Message(chat), "hello");
-    let send = desk.screen().chat.as_ref().unwrap().composer.send.clone();
+    let send = desk
+        .screen()
+        .chats
+        .values()
+        .next()
+        .unwrap()
+        .composer
+        .send
+        .clone();
     desk.press(&send);
     w.settle();
     assert_eq!(read(&desk), ["> hello"]);

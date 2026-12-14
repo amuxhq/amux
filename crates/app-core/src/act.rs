@@ -2,16 +2,48 @@
 //! what it is done to. An app adds its own ways of getting about.
 
 use ui_state::Waiting;
+use wire::ByteKey;
 
+use crate::accounts::AccountsAct;
+use crate::asks::AsksAct;
+use crate::card::CardAct;
 use crate::composer::ComposerAct;
+use crate::crashes::CrashesAct;
+use crate::devices::DevicesAct;
 use crate::feed::FeedAct;
+use crate::files::FilesAct;
+use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Words};
 use crate::message::MessageAct;
+use crate::new_agent::NewAgentAct;
+use crate::previews::PreviewsAct;
+use crate::review::ReviewAct;
+use crate::settings::SettingsAct;
+use crate::setup::SetupAct;
+use crate::terminals::TerminalsAct;
+use crate::usage::UsageAct;
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum Act {
+    // In one chat.
     Composer(ChatId, ComposerAct),
     Feed(ChatId, FeedAct),
+    Asks(ChatId, AsksAct),
+    Card(ChatId, CardAct),
+    Review(ChatId, ReviewAct),
+    Files(ChatId, FilesAct),
+    Terminals(ChatId, TerminalsAct),
+    Previews(ChatId, PreviewsAct),
+    // In one profile, by its id.
+    Fleet(ByteKey, FleetAct),
+    NewAgent(ByteKey, NewAgentAct),
+    Devices(ByteKey, DevicesAct),
+    Setup(ByteKey, SetupAct),
+    Usage(ByteKey, UsageAct),
+    // Above them.
+    Accounts(AccountsAct),
+    Settings(SettingsAct),
+    Crashes(CrashesAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.

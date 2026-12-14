@@ -214,13 +214,9 @@ async fn read(here: &Here, request: ClientRequest) -> Result<payload::Response, 
     answer.ok_or_else(|| ServeError::Stopped.to_wire())
 }
 
-/// What a daemon says of a service it does not serve.
+/// What an app reads of a service the daemon does not serve.
 fn no_such_service() -> wire::Error {
-    wire::Error {
-        code: wire::ErrorCode::Unimplemented as i32,
-        message: String::new(),
-        details: Vec::new(),
-    }
+    wire::Error::new(wire::ErrorCode::Unimplemented, wire::HOST_NEEDS_UPDATE)
 }
 
 fn read_failed(error: CallError) -> wire::Error {

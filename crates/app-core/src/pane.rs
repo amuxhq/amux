@@ -1,0 +1,199 @@
+//! What every app's screen is made of beside its own frame: the pages of
+//! the profile in front, and the chats that are open.
+//!
+//! Each is a set of parts, and a native app is handed a part only when it
+//! differs from the one it holds.
+
+use std::collections::BTreeMap;
+
+use crate::accounts::AccountsView;
+use crate::act::{FieldId, Gone};
+use crate::asks::AsksView;
+use crate::card::CardView;
+use crate::composer::ComposerView;
+use crate::crashes::CrashesView;
+use crate::devices::DevicesView;
+use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
+use crate::files::FilesView;
+use crate::fleet::FleetView;
+use crate::kit::{ChatId, Given, Handed, Parts, Shared, move_rows, rows_moved};
+use crate::new_agent::NewAgentView;
+use crate::parts;
+use crate::previews::PreviewsView;
+use crate::review::ReviewView;
+use crate::settings::SettingsView;
+use crate::setup::SetupView;
+use crate::terminals::TerminalsView;
+use crate::usage::UsageView;
+
+/// A page that is not of one chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+pub enum Page {
+    Fleet,
+    NewAgent,
+    Devices,
+    Setup,
+    Usage,
+    Accounts,
+    Settings,
+}
+
+/// Something of one chat that is on screen beside its words, or over them.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+pub enum Tool {
+    Card,
+    Review,
+    Files,
+    Terminal(u64),
+    Previews,
+}
+
+parts! {
+    /// The pages on screen. One that is absent is not.
+    #[derive(Default)]
+    Pages by PagePart {
+        fleet: Fleet(Option<FleetView>),
+        new_agent: NewAgent(Option<NewAgentView>),
+        devices: Devices(Option<DevicesView>),
+        setup: Setup(Option<SetupView>),
+        usage: Usage(Option<UsageView>),
+        accounts: Accounts(Option<AccountsView>),
+        settings: Settings(Option<SettingsView>),
+        /// On screen whenever a crash waits for the person to say what
+        /// becomes of it.
+        crashes: Crashes(Option<CrashesView>),
+    }
+}
+
+parts! {
+    /// A chat but its rows, which follow on their own.
+    ChatParts by ChatPart {
+        feed: Feed(FeedView),
+        ruler: Ruler(RulerView),
+        /// Why it can no longer be served, if it cannot.
+        gone: Gone(Option<Gone>),
+        composer: Composer(ComposerView),
+        asks: Asks(Option<AsksView>),
+        card: Card(Option<CardView>),
+        review: Review(Option<ReviewView>),
+        files: Files(Option<FilesView>),
+        terminals: Terminals(Option<TerminalsView>),
+        previews: Previews(Option<PreviewsView>),
+    }
+}
+
+/// A chat that is open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatPane {
+    pub rows: FeedRows,
+    pub parts: ChatParts,
+}
+
+impl std::ops::Deref for ChatPane {
+    type Target = ChatParts;
+
+    fn deref(&self) -> &ChatParts {
+        &self.parts
+    }
+}
+
+/// An app's whole screen: its own frame, and what is in it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Screen<F> {
+    pub frame: F,
+    pub pages: Pages,
+    pub chats: BTreeMap<ChatId, ChatPane>,
+}
+
+/// What crosses to a native app: only what differs from what it was last
+/// handed, applied in order.
+#[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScreenMoved<P> {
+    Frame(P),
+    Shared(SharedMoved),
+}
+
+/// What moved of what every app shows.
+#[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SharedMoved {
+    Page(PagePart),
+    /// A chat come on screen, with no rows yet.
+    Opened(ChatId, ChatParts),
+    Closed(ChatId),
+    Chat(ChatId, ChatPart),
+    Rows(ChatId, FeedMoved),
+}
+
+impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
+    type Change = ScreenMoved<F::Part>;
+
+    fn since(&self, was: Option<&Self>) -> Vec<Self::Change> {
+        let mut moved = Vec::new();
+        let frame = self.frame.moved(was.map(|was| &was.frame));
+        moved.extend(frame.into_iter().map(ScreenMoved::Frame));
+        let mut shared = Vec::new();
+        let pages = self.pages.moved(was.map(|was| &was.pages));
+        shared.extend(pages.into_iter().map(SharedMoved::Page));
+        let closed = was.into_iter().flat_map(|was| was.chats.keys());
+        let closed = closed.filter(|chat| !self.chats.contains_key(chat));
+        shared.extend(closed.cloned().map(SharedMoved::Closed));
+        let nothing = FeedRows::default();
+        for (id, now) in &self.chats {
+            let was = was.and_then(|was| was.chats.get(id));
+            match was {
+                None => shared.push(SharedMoved::Opened(id.clone(), now.parts.clone())),
+                Some(was) => {
+                    let parts = now.parts.moved(Some(&was.parts)).into_iter();
+                    shared.extend(parts.map(|part| SharedMoved::Chat(id.clone(), part)));
+                }
+            }
+            let rows = was.map_or(&nothing, |was| &was.rows);
+            if !rows.is(&now.rows) {
+                let moved = rows_moved(rows, &now.rows);
+                if !moved.is_empty() {
+                    shared.push(SharedMoved::Rows(id.clone(), moved));
+                }
+            }
+        }
+        moved.extend(shared.into_iter().map(ScreenMoved::Shared));
+        moved
+    }
+
+    fn apply(copy: Option<Self>, changes: Vec<Self::Change>) -> Option<Self> {
+        let mut copy = copy.unwrap_or_default();
+        for change in changes {
+            match change {
+                ScreenMoved::Frame(part) => copy.frame.set(part),
+                ScreenMoved::Shared(SharedMoved::Page(part)) => copy.pages.set(part),
+                ScreenMoved::Shared(SharedMoved::Opened(id, parts)) => {
+                    let rows = FeedRows::default();
+                    copy.chats.insert(id, ChatPane { rows, parts });
+                }
+                ScreenMoved::Shared(SharedMoved::Closed(id)) => {
+                    copy.chats.remove(&id);
+                }
+                ScreenMoved::Shared(SharedMoved::Chat(id, part)) => {
+                    copy.chats.get_mut(&id)?.parts.set(part);
+                }
+                ScreenMoved::Shared(SharedMoved::Rows(id, moved)) => {
+                    let chat = copy.chats.get_mut(&id)?;
+                    let mut rows = (*chat.rows).clone();
+                    move_rows(&mut rows, moved);
+                    chat.rows = Shared::new(rows);
+                }
+            }
+        }
+        Some(copy)
+    }
+
+    /// Every text field on screen.
+    fn fields(&self) -> Vec<(FieldId, Given)> {
+        let messages = self.chats.iter().filter_map(|(id, chat)| {
+            let given = chat.composer.field.clone()?;
+            Some((FieldId::Message(id.clone()), given))
+        });
+        messages.collect()
+    }
+}

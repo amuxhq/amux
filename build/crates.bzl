@@ -372,6 +372,7 @@ CRATES = {
     "app-world": {
         "version": "0.1.0",
         "deps": [
+            "//crates/agent-core:agent-core",
             "//crates/app-core:app-core",
             "//crates/app-test:app-test",
             "//crates/client:client",
@@ -379,10 +380,12 @@ CRATES = {
             "//crates/interpret:interpret",
             "//crates/models:models",
             "//crates/node:node",
+            "//crates/settings:settings",
             "//crates/store:store",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
+            "//third-party/rust:prost",
             "//third-party/rust:tempfile",
             "//third-party/rust:uuid"
         ],

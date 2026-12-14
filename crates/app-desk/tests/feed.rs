@@ -6,7 +6,7 @@ use app_core::{Act, Gone};
 use app_world::Step;
 use ui_view::ChatProblem;
 
-use crate::support::{Desk, at_the_desk, far_away};
+use crate::support::{Desk, at_the_desk, far_away, far_away_after_a_long_chat, text, tool};
 
 impl Desk {
     fn feed(&mut self, act: FeedAct) {
@@ -164,10 +164,8 @@ fn a_chat_left_while_reading_back_opens_where_it_was_left() {
 
 #[test]
 fn older_messages_on_a_device_that_is_away_are_not_the_start_of_the_chat() {
-    let mut desk = far_away();
-    desk.long_chat();
+    let mut desk = far_away_after_a_long_chat();
     let (a, b) = (desk.studio, desk.here);
-    let mut desk = desk.quit_and_open();
     desk.w.cut(a, b);
     desk.w.advance(60_000);
     desk.feed(FeedAct::Reading {
@@ -216,22 +214,16 @@ fn a_mark_far_above_what_is_loaded_is_reached() {
 
 #[test]
 fn a_mark_whose_device_is_away_names_it_and_moves_nobody() {
-    let mut desk = far_away();
-    desk.say("the first thing");
-    desk.long_chat();
+    let mut desk = far_away_after_a_long_chat();
     let (a, b) = (desk.studio, desk.here);
-    let mut desk = desk.quit_and_open();
     desk.w.cut(a, b);
     desk.w.advance(60_000);
     let first = desk.pane().ruler.marks[0].order;
     desk.feed(FeedAct::Message(first));
-    if let Some(not_read) = desk.pane().feed.not_read.clone() {
-        assert_eq!(not_read, NotRead::Unreachable("studio".to_owned()));
-        assert!(desk.pane().feed.following, "they were at the newest row");
-        assert_eq!(desk.pane().feed.jump, None);
-    } else {
-        panic!("this device holds the whole chat");
-    }
+    let not_read = desk.pane().feed.not_read.clone();
+    assert_eq!(not_read, Some(NotRead::Unreachable("studio".to_owned())));
+    assert!(desk.pane().feed.following, "they were at the newest row");
+    assert_eq!(desk.pane().feed.jump, None);
 }
 
 #[test]
@@ -281,7 +273,7 @@ fn a_turn_folds_for_one_who_watched_it_end_and_not_for_one_reading_it() {
     for reading in [false, true] {
         let mut desk = at_the_desk();
         desk.say("go");
-        desk.agent_does(&[text("working on it"), text("nearly"), text("more")]);
+        desk.agent_does(&[text("working on it"), text("nearly"), tool()]);
         if reading {
             desk.scroll_to("nearly", 0);
         }
@@ -289,12 +281,6 @@ fn a_turn_folds_for_one_who_watched_it_end_and_not_for_one_reading_it() {
         let read = desk.read();
         let folded = !read.iter().any(|row| row == "nearly");
         assert_eq!(folded, !reading, "{read:?}");
-    }
-}
-
-fn text(words: &str) -> Step {
-    Step::Text {
-        chunks: vec![words.to_owned()],
     }
 }
 

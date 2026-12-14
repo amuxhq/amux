@@ -39,7 +39,7 @@ use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
-pub use models::net::Step;
+pub use models::net::{Step, Tool, ToolClass};
 pub use settings::experiments::{self, Experiment};
 
 /// How much may happen before everything has come to rest. Far more than any

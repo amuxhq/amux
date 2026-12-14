@@ -100,7 +100,7 @@ where
 
 /// [`parts`] for work that may stay on one thread, and whose parts then
 /// must too.
-pub(crate) fn worked_out<T, F: Future<Output = ()>>(
+pub fn worked_out<T, F: Future<Output = ()>>(
     make: impl FnOnce(mpsc::Sender<Result<T, wire::Error>>) -> F,
 ) -> impl Stream<Item = Result<T, wire::Error>> {
     let (send, mut sent) = mpsc::channel(1);

@@ -28,6 +28,8 @@ pub(crate) struct Install {
     pub(crate) changes: Cell<u64>,
     pub(crate) onboarding: Onboarding,
     pub(crate) experiments: Enabled,
+    /// Follows agents and runs none.
+    pub(crate) phone: bool,
     /// The profiles it has, oldest first.
     pub(crate) profiles: RefCell<Vec<ProfileEntry>>,
     /// Rises as the list of them moves.
@@ -38,7 +40,12 @@ pub(crate) struct Install {
 
 impl Install {
     /// A device's, its files under `dir`.
-    pub(crate) fn new(name: &str, dir: &Path, running: &[&'static Experiment]) -> Self {
+    pub(crate) fn new(
+        name: &str,
+        dir: &Path,
+        running: &[&'static Experiment],
+        phone: bool,
+    ) -> Self {
         let home = dir.join("home");
         fs::create_dir_all(&home).expect("a home for the machine");
         let settings = HostSettings::new(SettingsOptions {
@@ -52,6 +59,7 @@ impl Install {
             changes: Cell::new(0),
             onboarding: Onboarding::open(dir),
             experiments: Enabled::of(running),
+            phone,
             profiles: RefCell::default(),
             moved: Cell::new(0),
             apps: Cell::new(0),
@@ -163,8 +171,13 @@ fn setting_up(here: &Here, wanted: &[u8]) -> Refused<ProfileId> {
     if wanted.is_empty() {
         return Ok(install.profiles.borrow()[0].id);
     }
+    there(here, wanted)
+}
+
+/// The profile a call names, while the device has it.
+pub(crate) fn there(here: &Here, wanted: &[u8]) -> Refused<ProfileId> {
     let id = named(wanted);
-    let found = install.has(id).then_some(id);
+    let found = here.shell.install.has(id).then_some(id);
     found.ok_or_else(|| ProfileRefusal::NoProfile(id).to_wire())
 }
 

@@ -16,16 +16,17 @@ use node::handle::Host as _;
 use node::reports::Reports as _;
 use node::{
     Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
-    relay, reviews, usage,
+    pairing, relay, reviews, usage,
 };
 use settings::experiments;
 
-use crate::carry::Answering;
+use crate::carry::{Answering, Written};
 use crate::here::Here;
-use crate::install;
+use crate::{install, pairing as pairs};
 
-/// Starts answering `request` on `here`, asked for by `who`.
-pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
+/// Starts answering `request` on `here`, asked for by `who`. What the app
+/// says after it is read from `written`.
+pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written) -> Answering {
     /// The answer of the function the node's own service calls.
     macro_rules! carried {
         ($call:ident, $answer:expr) => {
@@ -93,6 +94,40 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
         Request::UpdateDraft(request) => {
             carried!(UpdateDraft, drafts::update(&here, &who, *request))
         }
+        Request::PairingAsks(_) => pairs::asks(here),
+        Request::AskToPair(request) => pairs::ask_to_pair(here, *request),
+        Request::Invite(request) => pairs::invite(here, *request),
+        Request::AddOverSsh(request) => pairs::add_over_ssh(here, *request, written),
+        Request::AnswerAsk(request) => one(async move {
+            let answered = pairs::answer_ask(&here, *request).await?;
+            Ok(Response::AnswerAsk(Box::new(answered)))
+        }),
+        Request::Unpair(request) => one(async move {
+            let unpaired = pairing::unpair(&here, *request).await?;
+            Ok(Response::Unpair(Box::new(unpaired)))
+        }),
+        Request::SetIgnored(request) => one(async move {
+            let ignored = pairing::set_ignored(&here, *request).await?;
+            Ok(Response::SetIgnored(Box::new(ignored)))
+        }),
+        Request::DevicesSeen(_) => one(async move {
+            let seen = pairing::devices_seen(&here).await?;
+            Ok(Response::DevicesSeen(Box::new(seen)))
+        }),
+        Request::ListPeers(_) => one(async move {
+            let peers = pairing::list_peers(&here);
+            let peers = wire::ListPeersResponse { peers };
+            Ok(Response::ListPeers(Box::new(peers)))
+        }),
+        Request::GetDeviceIdentity(_) => one(async move {
+            let identity = Some(pairing::device_identity(&here));
+            let identity = wire::GetDeviceIdentityResponse { identity };
+            Ok(Response::GetDeviceIdentity(Box::new(identity)))
+        }),
+        Request::ListSshMachines(_) => one(async move {
+            let machines = pairing::ssh_machines(&here).await;
+            Ok(Response::ListSshMachines(Box::new(machines)))
+        }),
 
         Request::CreateAgent(request) => one(async move {
             let agent = create::create(&here, &who, *request).await?;
@@ -269,25 +304,14 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request) -> Answering {
         | Request::RenameTerminal(_)
         | Request::CaptureTerminal(_)
         | Request::AttachTerminal(_)
-        | Request::AskToPair(_)
-        | Request::Invite(_)
         | Request::SignInOffers(_)
-        | Request::AddOverSsh(_)
-        | Request::GetDeviceIdentity(_)
-        | Request::ListSshMachines(_)
-        | Request::ListPeers(_)
         | Request::SignOut(_)
         | Request::RedeemSignIn(_)
-        | Request::Unpair(_)
-        | Request::SetIgnored(_)
-        | Request::DevicesSeen(_)
         | Request::OfferSignIn(_)
         | Request::AnswerSignInOffer(_)
-        | Request::PairingAsks(_)
         | Request::SignIn(_)
         | Request::WebSignInLink(_)
         | Request::Shutdown(_)
-        | Request::AnswerAsk(_)
         | Request::BindProfile(_)
         | Request::AnswerSignIn(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())

@@ -12,7 +12,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 
-use crate::fetch::{self, Bucket};
+use crate::fetch::Bucket;
 
 /// The crash, beside `report.json`.
 pub const CRASH_JSON: &str = "crash.json";

@@ -1006,7 +1006,7 @@ async fn a_named_config_removed_is_no_reason_to_restart() {
 
 /// The log is a pipe whose reader has gone, so every line written to it is
 /// refused, as a full disk refuses one. Losing the log is no reason to stop.
-#[cfg(unix)]
+#[cfg(unix)] // Unix only by nature: a named pipe opened by a file's path, as a log
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_cannot_write_its_log_still_serves() {
     use std::io::Read as _;

@@ -1,10 +1,14 @@
 //! What the desktop app promises, against real daemon code in memory. Most
 //! of it is what every app promises, and is tested here once.
 
+mod agents;
+mod asks;
 mod composer;
 mod crashes;
 mod feed;
+mod fleet;
 mod reports;
+mod seen;
 mod settings;
 mod support;
 mod updates;

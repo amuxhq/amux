@@ -537,6 +537,9 @@ mod tests {
         if let Some(why) = faults::unenforced() {
             return eprintln!("nothing is denied: {why}");
         }
+        // GitHub's Windows runner starts a test with privileges that read
+        // past what is denied.
+        faults::hold_to_acls().unwrap();
         let (_temp, home) = home();
         write(home.join("shut/key"), "secret");
         let _shut = faults::deny(&home.join("shut"), faults::Deny::Read).unwrap();
@@ -551,12 +554,14 @@ mod tests {
     fn a_read_given_up_stops_reading() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("endless");
-        File::create(&path).unwrap().set_len(1 << 40).unwrap();
+        // Windows sets the disk space aside for a file's whole length.
+        let long: u64 = if cfg!(windows) { 1 << 30 } else { 1 << 40 };
+        File::create(&path).unwrap().set_len(long).unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             let mut parts = read_file(shown(&path)).await.unwrap();
             let head = parts.recv().await.unwrap().unwrap().part;
-            assert!(matches!(head, Some(Part::Head(head)) if head.size == 1 << 40));
+            assert!(matches!(head, Some(Part::Head(head)) if head.size == long));
             let piece = parts.recv().await.unwrap().unwrap().part;
             assert!(matches!(piece, Some(Part::Bytes(bytes)) if bytes.len() == PIECE));
         });

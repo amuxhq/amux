@@ -7,6 +7,19 @@ use std::process::Command;
 use git_facts::browse::{self, Found};
 use git_facts::{Base, ChangedLines};
 
+/// A name git quotes. Windows has no `"` in one.
+const QUOTED: &str = match cfg!(windows) {
+    true => "with spaces é.txt",
+    false => "with \"quotes\" é.txt",
+};
+
+/// A name that reads like the start of a found line. Windows has no `:` in
+/// one.
+const LIKE_A_FOUND_LINE: &str = match cfg!(windows) {
+    true => "new 1 file.txt",
+    false => "new: file.txt",
+};
+
 fn git(cwd: &Path, args: &[&str]) {
     let output = Command::new("git")
         .args([
@@ -75,7 +88,7 @@ async fn names_are_what_is_on_disk_tracked_or_new_without_what_git_ignores() {
             ("src/new.rs", ""),
             ("target/out", ""),
             ("a.log", ""),
-            ("with \"quotes\" é.txt", ""),
+            (QUOTED, ""),
         ],
     );
     // Another repository inside this one answers for its own files.
@@ -90,7 +103,7 @@ async fn names_are_what_is_on_disk_tracked_or_new_without_what_git_ignores() {
             "kept.log",
             "src/main.rs",
             "src/new.rs",
-            "with \"quotes\" é.txt",
+            QUOTED,
         ]
     );
     assert!(!names.cut);
@@ -134,25 +147,23 @@ async fn a_search_finds_words_as_typed_in_every_text_file_listed() {
     write(
         dir,
         &[
-            ("new: file.txt", "the pace (of) it\n"),
+            (LIKE_A_FOUND_LINE, "the pace (of) it\n"),
             ("ignored.txt", "pace\n"),
             ("data.bin", "pace\0pace\n"),
         ],
     );
+    let new = format!("{LIKE_A_FOUND_LINE}:1:4:the pace (of) it");
     assert_eq!(
         searched(dir, "pace", false).await,
         [
-            "new: file.txt:1:4:the pace (of) it",
+            new.as_str(),
             "src/a.rs:1:4:let Pace = 1;",
             "src/a.rs:3:4:let pace = pace;",
         ]
     );
     assert_eq!(
         searched(dir, "pace", true).await,
-        [
-            "new: file.txt:1:4:the pace (of) it",
-            "src/a.rs:3:4:let pace = pace;",
-        ]
+        [new.as_str(), "src/a.rs:3:4:let pace = pace;",]
     );
     // A file git tracks is searched whatever its rules say.
     git(dir, &["add", "--force", "ignored.txt"]);
@@ -160,14 +171,14 @@ async fn a_search_finds_words_as_typed_in_every_text_file_listed() {
         searched(dir, "pace", true).await,
         [
             "ignored.txt:1:0:pace",
-            "new: file.txt:1:4:the pace (of) it",
+            new.as_str(),
             "src/a.rs:3:4:let pace = pace;",
         ]
     );
     // Not a pattern, and never an option.
     assert_eq!(
         searched(dir, "(of)", false).await,
-        ["new: file.txt:1:9:the pace (of) it"]
+        [format!("{LIKE_A_FOUND_LINE}:1:9:the pace (of) it")]
     );
     assert!(searched(dir, "p.ce", false).await.is_empty());
     assert!(searched(dir, "--files", false).await.is_empty());

@@ -74,7 +74,7 @@ impl Look {
         let desk = net.host("desk").unwrap();
         let host = desk.host_id.as_bytes().to_vec();
         let site = desk.work.with_file_name("repositories").join("site");
-        let site = std::fs::canonicalize(site).unwrap();
+        let site = os::fs::canonical(&site).unwrap();
         until_within(PATIENCE, fleet.changed(), || {
             let state = fleet.state();
             let there = state.host(&host)?.trusted()?.reach.is_some();
@@ -128,8 +128,13 @@ impl Look {
         found.unwrap_or_else(|_| panic!("never saw {what}: {:#?}", self.now))
     }
 
+    /// The top of the repository, as the desk names it.
+    fn top(&self) -> String {
+        self.site.to_string_lossy().into_owned()
+    }
+
     fn path(&self, below: &str) -> String {
-        self.site.join(below).to_string_lossy().into_owned()
+        ui_view::child(&self.top(), below)
     }
 }
 
@@ -174,8 +179,7 @@ async fn a_folder_for_a_new_agent_is_found_by_its_path() {
     let above = look.site.parent().unwrap().to_string_lossy().into_owned();
 
     look.files.choose(&format!("{above}/si"), None);
-    let site = look.path("");
-    let site = site.trim_end_matches('/').to_owned();
+    let site = look.top();
     let choice = look
         .see("the repository offered", |now| {
             now.choices.as_ref()?.folders.first().cloned()
@@ -202,7 +206,7 @@ async fn a_folder_for_a_new_agent_is_found_by_its_path() {
             now.choices.as_ref()?.missing.clone()
         })
         .await;
-    assert!(missing.ends_with("/nowhere"), "{missing}");
+    assert!(missing.ends_with("nowhere"), "{missing}");
     look.net.shutdown().await.unwrap();
 }
 
@@ -210,7 +214,7 @@ async fn a_folder_for_a_new_agent_is_found_by_its_path() {
 async fn a_page_of_a_device_searches_from_the_folder_it_shows() {
     let net = Net::start(topology(false)).await.unwrap();
     let mut look = Look::at(net, None).await;
-    let site = look.path("").trim_end_matches('/').to_owned();
+    let site = look.top();
     let above = look.site.parent().unwrap().to_string_lossy().into_owned();
     let listed = |path: &str| {
         let path = path.to_owned();
@@ -277,7 +281,7 @@ async fn files_on_another_device_are_browsed_searched_and_read() {
     look.files.search(None);
     // A page asked for by no path is of the folder the tree shows.
     look.files.browse("");
-    let top = look.path("").trim_end_matches('/').to_owned();
+    let top = look.top();
     look.see("the top on a page", |now| {
         let page = now.folders.iter().find(|page| page.asked.is_empty())?;
         (page.path == top && page.repository && page.rows.len() == 4).then_some(())
@@ -363,7 +367,7 @@ async fn files_on_another_device_are_browsed_searched_and_read() {
         .status()
         .unwrap();
     assert!(made.success());
-    let other = other.join("src/app/main.rs").canonicalize().unwrap();
+    let other = os::fs::canonical(&other.join("src/app/main.rs")).unwrap();
     let other = other.to_str().unwrap();
     let page = look.files.read(&FileLink::whole(other)).await.unwrap();
     assert_eq!(page.place, other);

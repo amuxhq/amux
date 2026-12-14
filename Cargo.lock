@@ -5082,6 +5082,7 @@ dependencies = [
  "installer",
  "jiff",
  "net-harness",
+ "os",
  "prost",
  "provider-fakes",
  "replay-support",

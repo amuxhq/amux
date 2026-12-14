@@ -34,6 +34,7 @@ use wire::add_over_ssh_response::News;
 use wire::{AddFailure, AddMachine, AddOverSshRequest, AddOverSshResponse, AddStage};
 
 use crate::edge::Edge;
+use crate::pairing::{self, Pairs as _};
 
 /// News a client has not read yet: there is a handful in all.
 const ROOM: usize = 16;
@@ -167,10 +168,9 @@ impl Adding {
             });
         let signing_in = sign_in.is_some();
         let name = self.name.take().filter(|_| ready.unnamed);
-        let own = self.edge.device_identity();
         let adopt = wire::SshAdopt {
-            identity: Some(self.edge.pairing_identity()),
-            addrs: own.addrs,
+            identity: Some(self.edge.shown()),
+            addrs: self.edge.listed().iter().map(ToString::to_string).collect(),
             name: name.clone().unwrap_or_default(),
             start_at_boot: self.machine.start_at_boot,
             sign_in,
@@ -208,10 +208,9 @@ impl Adding {
                         addrs: ready.addrs.clone(),
                         introduce: self.machine.introduce,
                     };
-                    self.edge
-                        .pair_over_ssh(peer.take().expect("paired once"), over)
+                    pairing::pair_over_ssh(&*self.edge, peer.take().expect("paired once"), over)
                         .await
-                        .map_err(|error| Failed::at(stage, error.message()))?;
+                        .map_err(|error| Failed::at(stage, error.message))?;
                     if signing_in {
                         self.now(AddStage::SignIn).await;
                     }
@@ -225,10 +224,9 @@ impl Adding {
         if let Some(Err(error)) = ticket {
             return Err(Failed::at(AddStage::SignIn, error.message()));
         }
-        let paired = self.edge.list_peers();
-        let paired = paired.map_err(|error| Failed::at(self.stage, error.message()))?;
-        let (peer, others): (Vec<_>, Vec<_>) =
-            paired.into_iter().partition(|peer| peer.host_id == host);
+        let (peer, others): (Vec<_>, Vec<_>) = pairing::list_peers(&*self.edge)
+            .into_iter()
+            .partition(|peer| peer.host_id == host);
         self.tell(News::Added(wire::AddedMachine {
             peer: peer.into_iter().next(),
             run_there,

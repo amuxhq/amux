@@ -42,6 +42,7 @@ mod offers;
 pub mod onboarding;
 mod outbox;
 mod outside;
+pub mod pairing;
 mod peer_calls;
 mod plain_paths;
 mod prices;

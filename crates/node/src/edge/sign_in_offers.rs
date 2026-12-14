@@ -510,7 +510,7 @@ pub(crate) async fn redeem_and_bind(
 ) -> Result<crate::registry::ProfileState, Status> {
     let host = edge.host_id().simple().to_string();
     let client = edge.sign_in_client.clone();
-    let device_name = edge.device_identity().name;
+    let device_name = edge.host_name();
     let session_token = link_layer::auth::session::redeem_sign_in_ticket(
         &cloud_url,
         &client,

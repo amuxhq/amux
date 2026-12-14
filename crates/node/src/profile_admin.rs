@@ -15,11 +15,15 @@ use wire::{
     TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
-use crate::ProfileId;
 use crate::api::Caller;
 use crate::edge::Edge;
 use crate::front_door::{failed, info};
+use crate::grpc::{status, streamed};
 use crate::registry::Registry;
+use crate::{ProfileId, pairing};
+
+/// News of a pairing a client has not read yet: there is a handful in all.
+const ROOM: usize = 16;
 
 /// The administration service of the profile whose socket serves it, or
 /// called in process.
@@ -60,16 +64,16 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<AskToPairRequest>,
     ) -> Result<Response<Self::AskToPairStream>, Status> {
-        let news = self.edge()?.ask_to_pair(request.into_inner()).await?;
-        Ok(Response::new(Box::pin(news)))
+        let news = pairing::ask_to_pair(self.edge()?, request.into_inner()).map_err(status)?;
+        Ok(streamed(Box::pin(news), ROOM))
     }
 
     async fn invite(
         &self,
         request: Request<InviteRequest>,
     ) -> Result<Response<Self::InviteStream>, Status> {
-        let news = self.edge()?.invite(request.into_inner()).await?;
-        Ok(Response::new(Box::pin(news)))
+        let news = pairing::invite(self.edge()?, request.into_inner()).map_err(status)?;
+        Ok(streamed(Box::pin(news), ROOM))
     }
 
     async fn offer_sign_in(
@@ -138,7 +142,7 @@ impl ProfileAdminService for ProfileAdmin {
         _request: Request<GetDeviceIdentityRequest>,
     ) -> Result<Response<GetDeviceIdentityResponse>, Status> {
         Ok(Response::new(GetDeviceIdentityResponse {
-            identity: Some(self.edge()?.device_identity()),
+            identity: Some(pairing::device_identity(&*self.edge()?)),
         }))
     }
 
@@ -162,7 +166,7 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         _request: Request<ListSshMachinesRequest>,
     ) -> Result<Response<ListSshMachinesResponse>, Status> {
-        Ok(Response::new(self.edge()?.ssh_machines().await?))
+        Ok(Response::new(pairing::ssh_machines(&*self.edge()?).await))
     }
 
     async fn add_over_ssh(
@@ -201,7 +205,7 @@ impl ProfileAdminService for ProfileAdmin {
         _request: Request<ListPeersRequest>,
     ) -> Result<Response<ListPeersResponse>, Status> {
         Ok(Response::new(ListPeersResponse {
-            peers: self.edge()?.list_peers()?,
+            peers: pairing::list_peers(&*self.edge()?),
         }))
     }
 
@@ -209,33 +213,24 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<UnpairRequest>,
     ) -> Result<Response<UnpairResponse>, Status> {
-        let request = request.into_inner();
-        let unpaired = self
-            .edge()?
-            .unpair(&request.host_id, request.others_too)
-            .await?;
-        Ok(Response::new(UnpairResponse {
-            peer: Some(unpaired),
-        }))
+        let unpaired = pairing::unpair(&*self.edge()?, request.into_inner()).await;
+        unpaired.map(Response::new).map_err(status)
     }
 
     async fn set_ignored(
         &self,
         request: Request<SetIgnoredRequest>,
     ) -> Result<Response<SetIgnoredResponse>, Status> {
-        let request = request.into_inner();
-        self.edge()?
-            .set_ignored(&request.host_id, request.ignored)
-            .await?;
-        Ok(Response::new(SetIgnoredResponse {}))
+        let ignored = pairing::set_ignored(&*self.edge()?, request.into_inner()).await;
+        ignored.map(Response::new).map_err(status)
     }
 
     async fn devices_seen(
         &self,
         _request: Request<DevicesSeenRequest>,
     ) -> Result<Response<DevicesSeenResponse>, Status> {
-        self.edge()?.devices_seen().await?;
-        Ok(Response::new(DevicesSeenResponse {}))
+        let seen = pairing::devices_seen(&*self.edge()?).await;
+        seen.map(Response::new).map_err(status)
     }
 
     async fn dump(

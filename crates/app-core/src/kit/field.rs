@@ -344,7 +344,13 @@ mod tests {
     #[test]
     fn a_stray_file_mark_pasted_from_elsewhere_is_taken_out() {
         let mut field = field("");
-        field.typed(Words { text: format!("a{FILE}b"), files: vec![] }, 0);
+        field.typed(
+            Words {
+                text: format!("a{FILE}b"),
+                files: vec![],
+            },
+            0,
+        );
         assert_eq!(field.words().text, "ab");
         assert_eq!(field.given().words.text, "ab");
     }

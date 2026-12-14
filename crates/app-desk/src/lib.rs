@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::{Act, Body, Core, News, Shape};
-
 pub use screen::{ChatPane, DeskChange, DeskScreen};
 
 /// The desktop app's core.

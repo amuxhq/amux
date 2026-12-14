@@ -11,10 +11,9 @@ use std::cell::RefCell;
 
 use ui_state::Key;
 use ui_view::FoldState;
+pub use view::{FeedMoved, FeedRows, FeedView};
 
 use crate::kit::Ms;
-
-pub use view::{FeedMoved, FeedRows, FeedView};
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FeedAct {

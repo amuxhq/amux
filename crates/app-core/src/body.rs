@@ -126,7 +126,9 @@ impl Body {
         for (id, chat) in &mut self.chats {
             cx.follow(Follow::Inventory(id.profile.clone()));
             let fleet = cx.told().fleet(&id.profile);
-            let known = fleet.newest().is_none_or(|fleet| fleet.agent(&id.agent).is_some());
+            let known = fleet
+                .newest()
+                .is_none_or(|fleet| fleet.agent(&id.agent).is_some());
             let interest = cx.interest(id);
             if !known {
                 // The agent was deleted, and what was written to it.

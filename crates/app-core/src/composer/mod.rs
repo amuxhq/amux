@@ -18,12 +18,11 @@ mod rules;
 mod view;
 
 use ui_state::InputId;
+pub use view::{ComposerView, QueuedView, UnderwayView};
 use wire::{Attachment, ByteKey};
 
-use crate::kit::{Memo, Ms, Outcome, Shared, Words};
+use crate::kit::{Memo, Ms, Outcome, Words};
 use crate::message::{Message, MessageAct, NotAttached};
-
-pub use view::{ComposerView, QueuedView, UnderwayView};
 
 /// What a person does in a chat's composer.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -144,7 +143,7 @@ pub struct Composer {
     /// What was written when the person began to speak.
     dictated_onto: Option<Words>,
     notice: Option<Notice>,
-    parts: Memo<(u64, Vec<InputId>), (Shared<Vec<QueuedView>>, Shared<Vec<UnderwayView>>)>,
+    lists: Memo<(u64, Vec<InputId>), view::Lists>,
 }
 
 /// What this device keeps of the message being written.
@@ -176,8 +175,14 @@ struct Restarting {
 
 #[derive(Debug)]
 enum Commanding {
-    Setting { id: InputId, typed: Words },
-    Renaming { outcome: Outcome<wire::RenameAgentResponse>, typed: Words },
+    Setting {
+        id: InputId,
+        typed: Words,
+    },
+    Renaming {
+        outcome: Outcome<wire::RenameAgentResponse>,
+        typed: Words,
+    },
 }
 
 #[derive(Debug)]

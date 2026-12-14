@@ -23,19 +23,13 @@ pub enum MessageAct {
     /// last words it was given.
     Typed { words: Words, rev: u64 },
     /// Files picked, dropped or pasted. Nothing of them has been read.
-    Attach {
-        files: Vec<Picked>,
-        at: Option<u32>,
-    },
+    Attach { files: Vec<Picked>, at: Option<u32> },
     /// A paste too long to be words (see [`ui_view::pastes_as_attachment`]).
     AttachText { text: String, at: Option<u32> },
     /// Words being replied to.
     Quote { words: String, at: Option<u32> },
     /// A place in a file, as [`ui_view::file_reference`] writes it.
-    Refer {
-        reference: String,
-        at: Option<u32>,
-    },
+    Refer { reference: String, at: Option<u32> },
     /// One of the commands offered, as [`ui_view::CommandMatch`] fills it
     /// in.
     Fill(String),
@@ -96,7 +90,9 @@ impl Attached {
 #[derive(Debug)]
 enum State {
     /// The platform is reading it.
-    Reading { source: u64 },
+    Reading {
+        source: u64,
+    },
     /// Read, and not with the agent yet.
     Here(FileBytes),
     Storing(Outcome<wire::PutBlobResponse>),
@@ -432,10 +428,7 @@ impl Message {
                 Some(Chip {
                     file: *file,
                     view: AttachmentView::of(&attached.attachment, &[]),
-                    attaching: matches!(
-                        attached.state,
-                        State::Reading { .. } | State::Storing(_)
-                    ),
+                    attaching: matches!(attached.state, State::Reading { .. } | State::Storing(_)),
                 })
             })
             .collect()

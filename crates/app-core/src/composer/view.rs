@@ -45,6 +45,14 @@ pub struct ComposerView {
     pub put_away_notice: Offer,
 }
 
+/// What is built again only when the session says something, or a message is
+/// taken back.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Lists {
+    queue: Shared<Vec<QueuedView>>,
+    underway: Shared<Vec<UnderwayView>>,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CommandOffer {
     pub command: ui_view::CommandView,
@@ -68,7 +76,11 @@ pub struct UnderwayView {
 
 impl UnderwayView {
     pub fn words(&self) -> String {
-        self.prompt.text.iter().filter_map(ProsePart::source).collect()
+        self.prompt
+            .text
+            .iter()
+            .filter_map(ProsePart::source)
+            .collect()
     }
 }
 
@@ -80,17 +92,26 @@ impl Composer {
         let of = |act: ComposerAct| Act::Composer(chat.clone(), act);
         let mode = state.composer();
         let writes = self.takes_words(chat, told);
-        let send = self.send_offer(&mode, around).map(|()| of(ComposerAct::Send));
-        let parts = self.parts.get((state.revision(), self.taking_back()), || {
+        let send = self
+            .send_offer(&mode, around)
+            .map(|()| of(ComposerAct::Send));
+        let lists = self.lists.get((state.revision(), self.taking_back()), || {
             let queue = queue(state, &self.taking_back(), &of);
-            (Shared::new(queue), Shared::new(underway(state, &of)))
+            Lists {
+                queue: Shared::new(queue),
+                underway: Shared::new(underway(state, &of)),
+            }
         });
         let shown = ui_view::composer(state);
         Some(ComposerView {
             activity: shown.activity,
             sign_in: ui_view::sign_in(state),
             field: writes.then(|| self.message.field().given()),
-            chips: if writes { self.message.chips() } else { Vec::new() },
+            chips: if writes {
+                self.message.chips()
+            } else {
+                Vec::new()
+            },
             blank: self.message.words().is_empty(),
             send_once_attached: match &send {
                 Offer::Disabled(Why::StillAttaching) => {
@@ -109,10 +130,14 @@ impl Composer {
             } else {
                 Offer::Hidden
             },
-            commands: if writes { self.commands(state, &of) } else { Vec::new() },
+            commands: if writes {
+                self.commands(state, &of)
+            } else {
+                Vec::new()
+            },
             comments: self.comments(around).map(|waiting| waiting.count),
-            queue: parts.0.clone(),
-            underway: parts.1.clone(),
+            queue: lists.queue.clone(),
+            underway: lists.underway.clone(),
             dictation: self.dictation.clone(),
             dictate: match (writes, self.dictating()) {
                 (false, _) => Offer::Hidden,
@@ -132,12 +157,10 @@ impl Composer {
         use crate::kit::Offer::{Disabled, Hidden, Ready};
         match mode {
             Mode::Native { .. } | Mode::Ended => Hidden,
-            Mode::Waiting(waiting) => Disabled(Why::NotCurrent(waiting.clone())),
+            Mode::Waiting(waiting) => Disabled(Why::NotCurrent(*waiting)),
             Mode::Send | Mode::Resume if self.restarting.is_some() => Disabled(Why::Starting),
             Mode::Send | Mode::Resume if self.commanding.is_some() => Disabled(Why::Working),
-            Mode::Send | Mode::Resume if !self.has_message(around) => {
-                Disabled(Why::NothingWritten)
-            }
+            Mode::Send | Mode::Resume if !self.has_message(around) => Disabled(Why::NothingWritten),
             Mode::Send | Mode::Resume if !self.message.attached() => Disabled(Why::StillAttaching),
             Mode::Send | Mode::Resume => Ready(()),
         }
@@ -164,7 +187,10 @@ impl Composer {
     }
 
     fn taking_back(&self) -> Vec<InputId> {
-        self.withdrawing.iter().map(|one| one.target.clone()).collect()
+        self.withdrawing
+            .iter()
+            .map(|one| one.target.clone())
+            .collect()
     }
 }
 
@@ -190,10 +216,7 @@ fn queue(
     .collect()
 }
 
-fn underway(
-    state: &ui_state::SessionState,
-    of: &impl Fn(ComposerAct) -> Act,
-) -> Vec<UnderwayView> {
+fn underway(state: &ui_state::SessionState, of: &impl Fn(ComposerAct) -> Act) -> Vec<UnderwayView> {
     let prompts = ui_view::prompts_underway(state).into_iter();
     prompts
         .map(|prompt| {

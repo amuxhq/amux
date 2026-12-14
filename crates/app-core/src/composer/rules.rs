@@ -3,8 +3,8 @@ use ui_view::{Act as KindAct, Slash, act_input};
 use wire::{Attachment, Input, PromptInput, PromptSubmission, SendQueuedNow, WithdrawQueued};
 
 use super::{
-    Around, Commanding, Composer, ComposerAct, ComposerNews, Dictation, Notice, Parcel,
-    Restarting, Withdrawing,
+    Around, Commanding, Composer, ComposerAct, ComposerNews, Dictation, Notice, Parcel, Restarting,
+    Withdrawing,
 };
 use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Told, Words};
 use crate::message::{Message, MessageAct};
@@ -123,10 +123,8 @@ impl Composer {
     }
 
     fn may_send(&self, chat: &ChatId, around: &Around, told: &Told) -> bool {
-        matches!(
-            self.mode(chat, told),
-            Some(Mode::Send | Mode::Resume)
-        ) && self.has_message(around)
+        matches!(self.mode(chat, told), Some(Mode::Send | Mode::Resume))
+            && self.has_message(around)
             && self.message.attached()
             && self.restarting.is_none()
             && self.commanding.is_none()
@@ -146,7 +144,9 @@ impl Composer {
         if self.message.words().text.starts_with('/') && self.command(chat, running, cx, news) {
             return;
         }
-        let comments = self.comments(around).map(|waiting| waiting.attachment.clone());
+        let comments = self
+            .comments(around)
+            .map(|waiting| waiting.attachment.clone());
         let prompt = with_comments(self.message.prompt(), comments.clone());
         // Checked once more: a file may have been put in while the agent
         // took images, or come with words put back.
@@ -453,7 +453,10 @@ impl Composer {
                 // The answer was lost, and the chat is current again:
                 // where the message is now says what happened.
                 Some(InputState::Uncertain) => {
-                    let waits = state.queue().iter().any(|row| row.entry.input_id == one.target);
+                    let waits = state
+                        .queue()
+                        .iter()
+                        .any(|row| row.entry.input_id == one.target);
                     let taken = state.transcript().key_for_input(&one.target).is_some();
                     if waits {
                         notice = Some(Notice::NotConfirmed);
@@ -498,7 +501,10 @@ impl Composer {
         let Some(landed) = cx.heard(&mut restarting.outcome) else {
             return;
         };
-        let with = self.restarting.take().and_then(|restarting| restarting.with);
+        let with = self
+            .restarting
+            .take()
+            .and_then(|restarting| restarting.with);
         match landed {
             Ok(answer) => {
                 if let Some(agent) = answer.agent {

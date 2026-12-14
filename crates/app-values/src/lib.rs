@@ -142,6 +142,15 @@ pub struct ReportSent {
     pub not_sent: String,
 }
 
+/// A crash of the app, kept on the device as a report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct CrashKept {
+    pub report_path: String,
+    /// Whether to ask the person to send it. Not when it is being sent
+    /// already, nor when it could not be.
+    pub ask: bool,
+}
+
 impl StartConfig {
     pub fn data_dir_path(&self) -> PathBuf {
         PathBuf::from(&self.data_dir)

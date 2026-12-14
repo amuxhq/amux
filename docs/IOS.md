@@ -635,6 +635,12 @@ nobody otherwise. A failed send keeps the same bytes and creation time, and Retr
 names the report the runtime kept so the same one goes again. Captured
 reports are read with [the debugging guide](DEBUGGING.md).
 
+A crash of the app itself is told by MetricKit at the next launch. The app asks
+whether to send it, or sends it without asking when **Send Automatic Reports**
+is on; its answers are Send, Always Send, which turns that on, and Don't Send
+(`CrashStore`, `crashQuestion`, shared with the Mac app). What is sent is on
+[reading a crash](DEBUGGING.md#reading-a-crash).
+
 ## Building
 
 Use an Apple silicon Mac on macOS 26.6 or later with Xcode 27.2 (27B52),

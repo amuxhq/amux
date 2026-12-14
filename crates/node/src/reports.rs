@@ -18,7 +18,8 @@
 //! ```
 //!
 //! A person's report is written to `reports/report-<unix ms>-<id>/` with its
-//! files and the dump under `dump/`, so what was sent stays readable here.
+//! files and the dump under `dump/`, so what was sent stays readable here. A
+//! crash is a report of two files ([`crate::crashes`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -82,7 +83,7 @@ impl Reporting {
         }
     }
 
-    fn automatic(&self) -> bool {
+    pub(crate) fn automatic(&self) -> bool {
         self.automatic.as_ref().is_some_and(|on| on())
     }
 }
@@ -246,20 +247,25 @@ impl ProfileRuntime {
         })
     }
 
+    /// The account service a report of this profile's goes to.
+    fn takes_reports(&self) -> Option<String> {
+        self.edge()
+            .and_then(|edge| edge.account_service())
+            .or_else(|| self.reporting.unbound.clone())
+    }
+
+    /// Whether a report has anywhere to go: not from a development build
+    /// with no account.
+    pub(crate) fn can_send(&self) -> bool {
+        self.takes_reports().is_some()
+    }
+
     /// The report's directory and its dump: a new `report-…` directory
     /// with the dump moved under it, or the report directory named again
     /// for a retry. Either must be under this installation's reports.
     fn place_report(&self, named: &str) -> Result<(PathBuf, Option<PathBuf>), ReportError> {
-        // Named as this installation names its reports, whatever links the
-        // caller's spelling went through.
-        let inside = |path: &Path| {
-            let reports = self.reports.canonicalize().ok()?;
-            let path = path.canonicalize().ok()?;
-            let name = path.file_name()?;
-            (path.parent() == Some(reports.as_path())).then(|| self.reports.join(name))
-        };
         if !named.is_empty() {
-            let Some(path) = inside(Path::new(named)) else {
+            let Some(path) = self.kept_report(named) else {
                 return Err(ReportError::Invalid(format!(
                     "{named} is not a bundle in this installation's reports"
                 )));
@@ -273,21 +279,31 @@ impl ProfileRuntime {
                 let dump = path.join(REPORT_DUMP);
                 return Ok((path, dump.is_dir().then_some(dump)));
             }
-            let dir = self.new_report_dir()?;
+            let dir = self.new_report_dir(REPORT_DIR)?;
             let dump = dir.join(REPORT_DUMP);
             os::fs::rename_patiently(&path, &dump)?;
             return Ok((dir, Some(dump)));
         }
-        Ok((self.new_report_dir()?, None))
+        Ok((self.new_report_dir(REPORT_DIR)?, None))
+    }
+
+    /// The directory a caller names under this installation's reports, as
+    /// the installation names it, whatever links the caller's spelling went
+    /// through.
+    pub(crate) fn kept_report(&self, named: &str) -> Option<PathBuf> {
+        let reports = self.reports.canonicalize().ok()?;
+        let path = Path::new(named).canonicalize().ok()?;
+        let name = path.file_name()?;
+        (path.parent() == Some(reports.as_path())).then(|| self.reports.join(name))
     }
 
     /// A new report's directory. Reports hold prompts, code and paths:
     /// only this user reads them.
-    fn new_report_dir(&self) -> std::io::Result<PathBuf> {
+    pub(crate) fn new_report_dir(&self, named: &str) -> std::io::Result<PathBuf> {
         let id = Uuid::new_v4().simple().to_string();
         let dir = self
             .reports
-            .join(format!("{REPORT_DIR}{}-{}", self.clock_now(), &id[..8]));
+            .join(format!("{named}{}-{}", self.clock_now(), &id[..8]));
         os::fs::create_private_dir(&self.reports)?;
         os::fs::create_private_dir(&dir)?;
         Ok(dir)
@@ -296,18 +312,14 @@ impl ProfileRuntime {
     /// Sends one report: its header, its frame files and its dump packed
     /// and compressed, with the profile's account bearer while it is signed
     /// in. Without one the account service files it under nobody.
-    async fn upload(
+    pub(crate) async fn upload(
         &self,
         header: Vec<u8>,
         carried: Vec<DumpFile>,
         dump: Option<&Path>,
     ) -> Result<Receipt, NotSent> {
         let edge = self.edge();
-        let service = edge
-            .as_ref()
-            .and_then(|edge| edge.account_service())
-            .or_else(|| self.reporting.unbound.clone())
-            .ok_or(NotSent::Nowhere)?;
+        let service = self.takes_reports().ok_or(NotSent::Nowhere)?;
         let archive = match dump {
             Some(dump) => {
                 let dump = dump.to_owned();
@@ -386,7 +398,7 @@ pub(crate) fn core_of_check(check: &str) -> CheckCore {
 }
 
 /// Writes `bytes` readable by this user only, replacing what a retry left.
-fn private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     os::fs::create_private(path, os::fs::Create::Truncate)?.write_all(bytes)
 }

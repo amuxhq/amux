@@ -51,6 +51,12 @@ service ProfileAdminService {
   // Writes a person's report around a dump and sends it to the account
   // service, under the profile's account when it is signed in to one.
   rpc SubmitReport(SubmitReportRequest) returns (SubmitReportResponse);
+  // Takes what the system told the calling app of its own last crash, keeps
+  // it as a report, and sends it when the installation sends reports by
+  // itself.
+  rpc ReportCrash(ReportCrashRequest) returns (ReportCrashResponse);
+  // Sends a crash `ReportCrash` kept, the person having said yes.
+  rpc SendCrash(SendCrashRequest) returns (SendCrashResponse);
   // The person offers a paired peer this profile's account: the peer is
   // asked whether to sign in to it too.
   rpc OfferSignIn(OfferSignInRequest) returns (OfferSignInResponse);

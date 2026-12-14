@@ -3,7 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 // The diagnostic dump: what a client asks for and gets back, the agent
-// process's part, and a person's report built around one.
+// process's part, a person's report built around one, and an app's crash.
 
 // Assembles a dump bundle of this host's records into the reports
 // directory: the daemon core's, each own agent's and the asking client's
@@ -56,4 +56,31 @@ message SubmitReportResponse {
   int64 received_at_ms = 3;
   // Why it was not sent, when it was not.
   string not_sent = 4;
+}
+
+// One crash of the calling app, the iPhone's or the Mac's.
+message ReportCrashRequest {
+  // MetricKit's crash diagnostic, as its `jsonRepresentation` writes it.
+  bytes diagnostic = 1;
+}
+
+message ReportCrashResponse {
+  // Where the report was written, which `SendCrash` takes.
+  string report_path = 1;
+  // Whether to ask the person to send it: it is not being sent already, and
+  // it could be.
+  bool ask = 2;
+}
+
+message SendCrashRequest {
+  // The report, as `ReportCrash` answered it.
+  string report_path = 1;
+}
+
+message SendCrashResponse {
+  // The account service's id for it, when it was sent.
+  string id = 1;
+  int64 received_at_ms = 2;
+  // Why it was not sent, when it was not.
+  string not_sent = 3;
 }

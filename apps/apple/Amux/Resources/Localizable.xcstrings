@@ -2701,6 +2701,18 @@
         }
       }
     },
+    "Always Send" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/CrashWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always Send"
+          }
+        }
+      }
+    },
     "Always allow" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
       "extractionState" : "manual",
@@ -4377,6 +4389,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done · 1 draft"
+          }
+        }
+      }
+    },
+    "Don’t Send" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/CrashWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Send"
           }
         }
       }
@@ -8893,14 +8917,14 @@
         }
       }
     },
-    "Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names." : {
+    "Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Accounts.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names."
+            "value" : "Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names."
           }
         }
       }
@@ -8925,6 +8949,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Send Screen to Chat"
+          }
+        }
+      }
+    },
+    "Send a report so it can be fixed? It says where amux stopped, never your chats, code, or file names." : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/CrashWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send a report so it can be fixed? It says where amux stopped, never your chats, code, or file names."
           }
         }
       }
@@ -10549,6 +10585,18 @@
         }
       }
     },
+    "The report wasn’t sent" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/CrashWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The report wasn’t sent"
+          }
+        }
+      }
+    },
     "The request was withdrawn." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
       "extractionState" : "manual",
@@ -11881,14 +11929,14 @@
         }
       }
     },
-    "When amux catches its own bug. Never your chats, code, or file names." : {
+    "When amux catches its own bug or quits. Never your chats, code, or file names." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Accounts.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When amux catches its own bug. Never your chats, code, or file names."
+            "value" : "When amux catches its own bug or quits. Never your chats, code, or file names."
           }
         }
       }
@@ -12417,6 +12465,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "amux looks for your devices on this network, so iOS asks for local network access next."
+          }
+        }
+      }
+    },
+    "amux quit unexpectedly" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/CrashWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "amux quit unexpectedly"
           }
         }
       }

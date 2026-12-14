@@ -586,6 +586,13 @@ keeps it away. A picture on the card shows what it gives, and goes in a short
 window. Each card's × puts it away for good. The first agent a
 phone starts here opens with "Started from <phone>".
 
+## When the app crashed
+
+Opened after a crash, the window asks whether to send a report of it: Send,
+Always Send, which also turns automatic reports on, or Don't Send
+(`CrashStore`, `crashQuestion`). It does not ask when automatic reports are on,
+since the report has gone ([reading a crash](DEBUGGING.md#reading-a-crash)).
+
 ## Settings
 
 Settings (⌘,) holds the Mac's name, start at login (on an install with a

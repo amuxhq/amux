@@ -533,12 +533,18 @@ impl Installation {
     /// The oldest profile's analytics, which records what happens to the
     /// installation as a whole: every event is filed under a host id.
     pub(crate) fn first_analytics(&self) -> Option<analytics::Analytics> {
+        self.first_runtime()
+            .map(|runtime| runtime.analytics().clone())
+    }
+
+    /// The oldest profile, which speaks for the installation as a whole.
+    fn first_runtime(&self) -> Option<Arc<ProfileRuntime>> {
         self.hosted
             .lock()
             .unwrap()
             .values()
             .min_by_key(|hosted| (hosted.entry.created_ms, hosted.entry.id))
-            .map(|hosted| hosted.runtime.analytics().clone())
+            .map(|hosted| hosted.runtime.clone())
     }
 
     /// Starts recording analytics: into a test's sink, or into an uploader
@@ -808,6 +814,9 @@ pub async fn start(
         for event in since_last_run(last_run.as_ref(), &boot_id, crate::version()) {
             analytics.record(event);
         }
+    }
+    if let Some(runtime) = installation.first_runtime() {
+        runtime.take_panics(&installation.data_dir);
     }
 
     let following = follow_settings(Arc::downgrade(&installation));

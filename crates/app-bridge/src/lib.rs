@@ -1664,6 +1664,26 @@ impl AmuxProfile {
         })
     }
 
+    /// Hands over one of MetricKit's crash diagnostics about this app.
+    pub fn report_crash(&self, diagnostic: Vec<u8>) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(app.report_crash(diagnostic).await, ActResult::CrashKept)
+        })
+    }
+
+    /// Sends a crash `report_crash` kept.
+    pub fn send_crash(&self, report_path: String) -> u64 {
+        let Some(app) = self.with_inner(|inner| inner.app.clone()) else {
+            return 0;
+        };
+        self.start_act(async move {
+            map_result(app.send_crash(report_path).await, ActResult::ReportSent)
+        })
+    }
+
     // --- synchronous profile requests ---
 
     pub fn fleet_opening(&self) -> Result<FleetDelta, BridgeError> {

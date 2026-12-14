@@ -1,0 +1,265 @@
+{
+ "version": "1.0.0",
+ "callStackTree": {
+  "callStacks": [
+   {
+    "threadAttributed": false,
+    "callStackRootFrames": []
+   },
+   {
+    "threadAttributed": true,
+    "callStackRootFrames": [
+     {
+      "binaryUUID": "57A8A586-96FC-3D18-A3F9-56D541DABFFF",
+      "offsetIntoBinaryTextSegment": 6148,
+      "sampleCount": 1,
+      "subFrames": [
+       {
+        "binaryUUID": "57A8A586-96FC-3D18-A3F9-56D541DABFFF",
+        "offsetIntoBinaryTextSegment": 6148,
+        "sampleCount": 1,
+        "subFrames": [
+         {
+          "binaryUUID": "57A8A586-96FC-3D18-A3F9-56D541DABFFF",
+          "offsetIntoBinaryTextSegment": 6148,
+          "sampleCount": 1,
+          "subFrames": [
+           {
+            "binaryUUID": "57A8A586-96FC-3D18-A3F9-56D541DABFFF",
+            "offsetIntoBinaryTextSegment": 6148,
+            "sampleCount": 1,
+            "subFrames": [
+             {
+              "binaryUUID": "57A8A586-96FC-3D18-A3F9-56D541DABFFF",
+              "offsetIntoBinaryTextSegment": 5764,
+              "sampleCount": 1,
+              "subFrames": [
+               {
+                "binaryUUID": "57A8A586-96FC-3D18-A3F9-56D541DABFFF",
+                "offsetIntoBinaryTextSegment": 6180,
+                "sampleCount": 1,
+                "subFrames": [
+                 {
+                  "binaryUUID": "6F5E8225-AD67-3644-AFEF-25A4A43BF604",
+                  "offsetIntoBinaryTextSegment": 112032,
+                  "sampleCount": 1,
+                  "subFrames": [
+                   {
+                    "binaryUUID": "6F5E8225-AD67-3644-AFEF-25A4A43BF604",
+                    "offsetIntoBinaryTextSegment": 25012,
+                    "sampleCount": 1,
+                    "subFrames": [
+                     {
+                      "binaryUUID": "6F5E8225-AD67-3644-AFEF-25A4A43BF604",
+                      "offsetIntoBinaryTextSegment": 103080,
+                      "sampleCount": 1,
+                      "subFrames": [
+                       {
+                        "binaryUUID": "6F5E8225-AD67-3644-AFEF-25A4A43BF604",
+                        "offsetIntoBinaryTextSegment": 98172,
+                        "sampleCount": 1,
+                        "subFrames": [
+                         {
+                          "binaryUUID": "6F5E8225-AD67-3644-AFEF-25A4A43BF604",
+                          "offsetIntoBinaryTextSegment": 235760,
+                          "sampleCount": 1,
+                          "subFrames": [
+                           {
+                            "binaryUUID": "6F5E8225-AD67-3644-AFEF-25A4A43BF604",
+                            "offsetIntoBinaryTextSegment": 68364,
+                            "sampleCount": 1,
+                            "subFrames": [
+                             {
+                              "binaryUUID": "6F5E8225-AD67-3644-AFEF-25A4A43BF604",
+                              "offsetIntoBinaryTextSegment": 68172,
+                              "sampleCount": 1,
+                              "subFrames": [
+                               {
+                                "binaryUUID": "0E72BE04-5C19-3F5D-9809-94553E6A31F0",
+                                "offsetIntoBinaryTextSegment": 780712,
+                                "sampleCount": 1,
+                                "subFrames": [
+                                 {
+                                  "binaryUUID": "0E72BE04-5C19-3F5D-9809-94553E6A31F0",
+                                  "offsetIntoBinaryTextSegment": 525880,
+                                  "sampleCount": 1,
+                                  "subFrames": [
+                                   {
+                                    "binaryUUID": "0E72BE04-5C19-3F5D-9809-94553E6A31F0",
+                                    "offsetIntoBinaryTextSegment": 1420304,
+                                    "sampleCount": 1,
+                                    "subFrames": [
+                                     {
+                                      "binaryUUID": "104D7526-4F30-390B-9C29-E1EDD3E77AA5",
+                                      "offsetIntoBinaryTextSegment": 767456,
+                                      "sampleCount": 1,
+                                      "subFrames": [
+                                       {
+                                        "binaryUUID": "104D7526-4F30-390B-9C29-E1EDD3E77AA5",
+                                        "offsetIntoBinaryTextSegment": 780652,
+                                        "sampleCount": 1,
+                                        "subFrames": [
+                                         {
+                                          "binaryUUID": "104D7526-4F30-390B-9C29-E1EDD3E77AA5",
+                                          "offsetIntoBinaryTextSegment": 2379192,
+                                          "sampleCount": 1,
+                                          "subFrames": [
+                                           {
+                                            "binaryUUID": "84D3429A-075D-366D-95D1-36B2D44E8B5D",
+                                            "offsetIntoBinaryTextSegment": 3647680,
+                                            "sampleCount": 1,
+                                            "subFrames": [
+                                             {
+                                              "binaryUUID": "84D3429A-075D-366D-95D1-36B2D44E8B5D",
+                                              "offsetIntoBinaryTextSegment": 234908,
+                                              "sampleCount": 1,
+                                              "subFrames": [
+                                               {
+                                                "binaryUUID": "84D3429A-075D-366D-95D1-36B2D44E8B5D",
+                                                "offsetIntoBinaryTextSegment": 8193528,
+                                                "sampleCount": 1,
+                                                "subFrames": [
+                                                 {
+                                                  "binaryUUID": "84D3429A-075D-366D-95D1-36B2D44E8B5D",
+                                                  "offsetIntoBinaryTextSegment": 8192232,
+                                                  "sampleCount": 1,
+                                                  "subFrames": [
+                                                   {
+                                                    "binaryUUID": "84D3429A-075D-366D-95D1-36B2D44E8B5D",
+                                                    "offsetIntoBinaryTextSegment": 182560,
+                                                    "sampleCount": 1,
+                                                    "subFrames": [
+                                                     {
+                                                      "binaryUUID": "57A8A586-96FC-3D18-A3F9-56D541DABFFF",
+                                                      "offsetIntoBinaryTextSegment": 5488,
+                                                      "sampleCount": 1,
+                                                      "subFrames": [
+                                                       {
+                                                        "binaryUUID": "D8104ED6-185E-3A2F-AD71-B91EDDBE2598",
+                                                        "offsetIntoBinaryTextSegment": 204156,
+                                                        "sampleCount": 1,
+                                                        "binaryName": "dyld",
+                                                        "address": 6866423164
+                                                       }
+                                                      ],
+                                                      "binaryName": "Probe",
+                                                      "address": 4299380080
+                                                     }
+                                                    ],
+                                                    "binaryName": "AppKit",
+                                                    "address": 7033366816
+                                                   }
+                                                  ],
+                                                  "binaryName": "AppKit",
+                                                  "address": 7041376488
+                                                 }
+                                                ],
+                                                "binaryName": "AppKit",
+                                                "address": 7041377784
+                                               }
+                                              ],
+                                              "binaryName": "AppKit",
+                                              "address": 7033419164
+                                             }
+                                            ],
+                                            "binaryName": "AppKit",
+                                            "address": 7036831936
+                                           }
+                                          ],
+                                          "binaryName": "HIToolbox",
+                                          "address": 7113727416
+                                         }
+                                        ],
+                                        "binaryName": "HIToolbox",
+                                        "address": 7112128876
+                                       }
+                                      ],
+                                      "binaryName": "HIToolbox",
+                                      "address": 7112115680
+                                     }
+                                    ],
+                                    "binaryName": "CoreFoundation",
+                                    "address": 6937144336
+                                   }
+                                  ],
+                                  "binaryName": "CoreFoundation",
+                                  "address": 6936249912
+                                 }
+                                ],
+                                "binaryName": "CoreFoundation",
+                                "address": 6936504744
+                               }
+                              ],
+                              "binaryName": "libdispatch.dylib",
+                              "address": 6950713932
+                             }
+                            ],
+                            "binaryName": "libdispatch.dylib",
+                            "address": 6950714124
+                           }
+                          ],
+                          "binaryName": "libdispatch.dylib",
+                          "address": 6950881520
+                         }
+                        ],
+                        "binaryName": "libdispatch.dylib",
+                        "address": 6950743932
+                       }
+                      ],
+                      "binaryName": "libdispatch.dylib",
+                      "address": 6950748840
+                     }
+                    ],
+                    "binaryName": "libdispatch.dylib",
+                    "address": 6950670772
+                   }
+                  ],
+                  "binaryName": "libdispatch.dylib",
+                  "address": 6950757792
+                 }
+                ],
+                "binaryName": "Probe",
+                "address": 4299380772
+               }
+              ],
+              "binaryName": "Probe",
+              "address": 4299380356
+             }
+            ],
+            "binaryName": "Probe",
+            "address": 4299380740
+           }
+          ],
+          "binaryName": "Probe",
+          "address": 4299380740
+         }
+        ],
+        "binaryName": "Probe",
+        "address": 4299380740
+       }
+      ],
+      "binaryName": "Probe",
+      "address": 4299380740
+     }
+    ]
+   }
+  ],
+  "callStackPerThread": true
+ },
+ "diagnosticMetaData": {
+  "platformArchitecture": "arm64e",
+  "terminationReason": "Namespace SIGNAL, Code 0x5",
+  "exceptionType": 6,
+  "appBuildVersion": "7",
+  "isTestFlightApp": false,
+  "osVersion": "macOS 27.2.1 (26B131)",
+  "bundleIdentifier": "sh.amux.probe",
+  "deviceType": "Mac14,6",
+  "exceptionCode": 1,
+  "signal": 5,
+  "regionFormat": "GB",
+  "appVersion": "0.10.14",
+  "pid": 9087,
+  "lowPowerModeEnabled": false
+ }
+}

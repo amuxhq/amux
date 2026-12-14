@@ -575,6 +575,28 @@ impl AppRuntime {
             not_sent: sent.not_sent,
         })
     }
+
+    /// Hands over what the system told the app of its own last crash, as
+    /// MetricKit writes it, and says where it is kept and whether to ask
+    /// the person to send it.
+    pub async fn report_crash(&self, diagnostic: Vec<u8>) -> Result<values::CrashKept, RpcError> {
+        let kept = self.client.admin().report_crash(diagnostic).await?;
+        Ok(values::CrashKept {
+            report_path: kept.report_path,
+            ask: kept.ask,
+        })
+    }
+
+    /// Sends a crash [`AppRuntime::report_crash`] kept.
+    pub async fn send_crash(&self, report_path: String) -> Result<values::ReportSent, RpcError> {
+        let sent = self.client.admin().send_crash(report_path.clone()).await?;
+        Ok(values::ReportSent {
+            report_path,
+            id: sent.id,
+            received_at_ms: sent.received_at_ms,
+            not_sent: sent.not_sent,
+        })
+    }
 }
 
 /// An agent's key as the address of its host's services: the host that

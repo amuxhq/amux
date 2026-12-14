@@ -18,6 +18,7 @@ and how to narrow a problem to one stage.
    screen through their stages and names the step that broke ([reproducing a report](#reproducing-a-report)).
 4. **Read the logs** for the moment it happened: the report carries the daemon's, the supervisor's and each agent's
    last minute; on the machine itself there is also the provider's `private/provider.log`, which no report carries.
+   When amux or an app stopped altogether, read the crash instead ([reading a crash](#reading-a-crash)).
 5. **Turn it into a test** at the boundary you found, before fixing it (see [Testing](TESTING.md)).
 
 ## Where things are
@@ -168,7 +169,7 @@ A report goes one of two ways, and is the same bundle either way:
 - **Saved**: `amux dump` writes it into the installation's `reports/` and prints its directory; the phone's
   **Export Diagnostics**, under Help, writes it into the app runtime's `reports/` and hands that directory to the
   share sheet, so it can be AirDropped or saved to Files.
-- **Sent** to the account the profile is signed in to (see [sending reports](#sending-reports)): `amux dump --send`,
+- **Sent** to amux.sh (see [sending reports](#sending-reports)): `amux dump --send`,
   a person's report from the terminal or the phone, and a check's report when automatic reports are on. What is
   sent is the saved bundle packed as one file, and a copy stays in `reports/`.
 
@@ -468,6 +469,50 @@ A report becomes a test where the stage that failed is tested: a report's folder
 relay's or supervisor's report with `window::replay`, or, once the step is understood, the step itself as a test of
 the core or a fixture of the interpreter.
 
+## Reading a crash
+
+A crash is a report with nothing to replay: where one of amux's programs was when it stopped, as offsets into its
+files, and why. `just crash` turns the offsets into functions and lines:
+
+```sh
+just crash 0b1c…e9                          # a sent crash, by the id the account service gave it
+just crash reports/signed-out/<report id>   # one sent with nobody signed in
+just crash ~/.local/share/amux/reports/crash-<unix ms>-<id>   # one kept on this machine
+```
+
+```text
+mac 0.10.14 (57), macOS 27.2.1 (26B131), Mac14,6, arm64e
+exception code: 1
+exception type: 6
+signal: 5
+termination: SIGNAL 0x5
+
+  0  Table.place(Int) -> Double + 80 at Rows.swift:9:52
+  1  closure #2 in main + 179 at main.swift:17:20
+  2  libdispatch.dylib + 0x1b59f
+```
+
+It runs on a Mac with Xcode and `gh`: it downloads the symbols the crash's own version published on its GitHub release
+into `target/crash/` ([which file that is](RELEASE.md)), checks that a Mac or iPhone build's are of the very build that
+crashed, and reads them with `lldb`. A sent crash is fetched as `just repro` fetches a report. A call in the system's
+libraries stays an offset. Without symbols, as for a development build, it prints every call that way and says why.
+
+Where crashes come from:
+
+- **The Mac and iPhone apps** hear of their own last crash from MetricKit, soon after they next open. Each is written
+  to the app's `Crashes/` folder first, since there may be no profile open yet, and then handed to the runtime
+  (`ProfileAdminService.ReportCrash`), which keeps what
+  [`crates/node/src/crashes.rs`](../crates/node/src/crashes.rs) names of it and drops the rest. The runtime answers
+  whether to ask; the app's question sends it with `SendCrash`. MetricKit needs a build signed by Apple's rules, so a
+  simulator or an unsigned build reports none.
+- **`amux`** writes its own panics from a panic hook ([`crates/amux/src/panics.rs`](../crates/amux/src/panics.rs)) into
+  `<root>/crashes/`, at most ten: the daemon, an agent's process, a terminal's and the terminal client alike. The next
+  daemon to start turns each into a report. A panic's message is kept only when it is text in the source;
+  `panic!("no such file: {path}")` leaves its line alone, and `daemon.log` or `agent.log` on the machine has the words.
+- **Android** has no such service; Google Play collects that app's crashes itself.
+
+A crash that is not a panic, such as a fault in a C library, leaves nothing in `<root>/crashes/`.
+
 ## A report from the terminal
 
 `b` on home, or the leader then `b` in a chat, freezes the screen as it was and opens a report over it; at the same
@@ -525,7 +570,7 @@ zstd, byte for byte the bundle that was saved, which the replay tools open as it
 answer) is tried twice more, five and then ten seconds later; after that, or after a refusal, the bundle stays in
 `reports/` and the client says why. A `429` is not retried, as the service counts reports by the hour.
 
-Three things send:
+Four things send:
 
 - **A person's report** from the terminal (Enter) or the phone (Send), through `ProfileAdminService.SubmitReport`:
   the client names the bundle it took and hands its `report.json` and frame files; the runtime writes them with the
@@ -535,6 +580,10 @@ Three things send:
   (`amux config set auto_reports true`, read at each report; on the phone, **Send Automatic Reports**). It is off
   by default. Its `report.json` says `kind: automatic`, names the core and the check's id, and carries the masked
   reason and no frame.
+- **A crash** ([reading a crash](#reading-a-crash)), under the same setting, or when a person answers the app's question
+  with Send. Its `report.json` says `kind: crash` and names the program as its check (`mac.crash`, `ios.crash`,
+  `amux.crash`), and `crash.json` beside it is the crash. It has no bundle, frame or log. An app's crash is also counted
+  as an `app_crashed` usage event, its version alone.
 
 What the account service does with reports is on [Cloud](CLOUD.md); the report screen itself is on [the iPhone
 app](IOS.md).

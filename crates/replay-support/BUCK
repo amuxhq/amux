@@ -18,6 +18,13 @@ amux_rust_library(
 )
 
 amux_rust_binary(
+    name = "crash",
+    crate_root = "src/bin/crash.rs",
+    deps = DEPS,
+    tool = True,
+)
+
+amux_rust_binary(
     name = "dump-show",
     crate_root = "src/bin/dump-show.rs",
     deps = DEPS,

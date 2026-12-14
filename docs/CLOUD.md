@@ -305,7 +305,8 @@ falling back to the account page on amux.sh when no link comes back.
 
 Reporting is in every build. A profile's runtime (the daemon, or the app's
 embedded runtime) uploads every report: a person's from the terminal or the
-phone, `amux dump --send`, and a check's report when automatic reports are on
+phone, `amux dump --send`, a check's report when automatic reports are on, and a
+crash when they are or when its person says so
 (see [sending reports](DEBUGGING.md#sending-reports)). The bearer is optional:
 with none the report is filed under nobody, and a bearer that does not
 authenticate is `401`, never taken as signed out. An address may send 10 reports
@@ -320,7 +321,9 @@ asked for it, packed as one `wire.DumpPart` and compressed with zstd.
 `report.json` is required and uses `schema_version: 1`. Its `kind` is
 `report` for one a person sent and `automatic` for a check's, which
 names the check's id in `check` (two or more dot-separated lowercase words)
-and carries no frame. Its `parts` declares the frame, trace and dump as
+and carries no frame. A third kind, `crash`, names the program that stopped the
+same way (`mac.crash`, `ios.crash`, `amux.crash`) and carries `crash.json` and
+nothing else. Its `parts` declares the frame, trace and dump as
 present or absent with a reason. Present parts are sent as their sections;
 absent ones are left out, with their reasons in `report.json`. The
 declaration and the uploaded files must agree, or the service refuses the

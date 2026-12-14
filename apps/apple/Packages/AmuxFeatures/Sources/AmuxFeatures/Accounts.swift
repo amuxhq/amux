@@ -484,8 +484,8 @@ public struct YouScreen: View {
     private var autoReportsRow: some View {
         switchRow(
             String(localized: "Send Automatic Reports"),
-            caption: String(localized: "When amux catches its own bug. Never your chats, code, or file names."),
-            spoken: String(localized: "Send Automatic Reports, When amux catches its own bug. Never your chats, code, or file names."),
+            caption: String(localized: "When amux catches its own bug or quits. Never your chats, code, or file names."),
+            spoken: String(localized: "Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names."),
             isOn: Binding(get: { autoReports }, set: { actions(.autoReports($0)) }),
             id: "you.autoReports")
     }

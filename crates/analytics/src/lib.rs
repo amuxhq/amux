@@ -299,6 +299,10 @@ mod tests {
                 "page_review_sent",
                 json!({"comments": 4, "quotes": 1, "regions": 2}),
             ),
+            (
+                "app_crashed",
+                json!({"surface": "mac", "version": "0.10.14"}),
+            ),
         ];
         assert_eq!(examples, expected);
     }

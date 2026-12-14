@@ -233,6 +233,13 @@
       "claim": "On a phone signed in and paired through the relay, the system's screenshot makes the app offer Report over the frame it froze; the report opens on that frame and takes a note. amux.sh refuses it in its own words and nothing written is lost; Retry hands over the same report and comes back with a receipt. The report that left the phone, read where it crossed into the account service, carries the note and the frozen screen, and the machine lists the agent that screen showed."
     },
     {
+      "id": "crash",
+      "stage": 16,
+      "clients": ["phone"],
+      "topology": "journeys/topologies/phone-accounts.json",
+      "claim": "Opened after the system described a crash of it, a signed-in phone whose automatic reports are off asks whether to send it. Don’t Send sends nothing. Opened after a second crash it asks again, nothing has left the phone before the answer, and Send hands the account service that one crash and nothing else: the report's header and where the app stopped."
+    },
+    {
       "id": "accessibility",
       "stage": 16,
       "clients": ["phone"],

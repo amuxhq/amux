@@ -16,6 +16,7 @@ use wire::{
 };
 
 use crate::ProfileId;
+use crate::api::Caller;
 use crate::edge::Edge;
 use crate::front_door::{failed, info};
 use crate::registry::Registry;
@@ -264,5 +265,33 @@ impl ProfileAdminService for ProfileAdmin {
             .await
             .map_err(|error| crate::grpc::status(error.to_wire()))?;
         Ok(Response::new(response))
+    }
+
+    async fn report_crash(
+        &self,
+        request: Request<wire::ReportCrashRequest>,
+    ) -> Result<Response<wire::ReportCrashResponse>, Status> {
+        let Caller::Person { surface, .. } = Caller::of(&request)? else {
+            return Err(Status::permission_denied("an agent is no app of amux's"));
+        };
+        let kept = self
+            .registry
+            .runtime(self.profile)?
+            .report_crash(surface, &request.into_inner().diagnostic)
+            .map_err(|error| crate::grpc::status(error.to_wire()))?;
+        Ok(Response::new(kept))
+    }
+
+    async fn send_crash(
+        &self,
+        request: Request<wire::SendCrashRequest>,
+    ) -> Result<Response<wire::SendCrashResponse>, Status> {
+        let sent = self
+            .registry
+            .runtime(self.profile)?
+            .send_crash(&request.into_inner().report_path)
+            .await
+            .map_err(|error| crate::grpc::status(error.to_wire()))?;
+        Ok(Response::new(sent))
     }
 }

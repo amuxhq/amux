@@ -55,8 +55,8 @@ final class Composition {
         }
     }
     private static let shareUsageKey = "shareUsage"
-    /// Whether the dumps amux's own checks take go to the account on their
-    /// own. Off until somebody turns it on: they carry the chats.
+    /// Whether crashes and the reports amux's own checks write are sent on
+    /// their own. Off until somebody turns it on.
     var autoReports = UserDefaults.standard.bool(forKey: Composition.autoReportsKey) {
         didSet {
             UserDefaults.standard.set(autoReports, forKey: Self.autoReportsKey)
@@ -105,6 +105,8 @@ final class Composition {
     /// The one report this phone is in the middle of, from a screenshot or
     /// from Help. In every build: reporting a problem is for everybody.
     let reports = ReportStore()
+    /// The app's own crashes, told by the system at the launch after one.
+    let crashes = CrashStore(folder: AppFiles.support.appendingPathComponent("Crashes", isDirectory: true))
     /// What photographs the screen and starts the dump a report carries.
     let freezer: any ReportFreezing
     /// A store failure replaces the entire shell; nothing cached or live is

@@ -19,6 +19,7 @@ mod blobs;
 mod carry;
 mod changes;
 mod connection;
+mod crashes;
 mod daemon;
 mod delegation;
 mod driver;
@@ -71,6 +72,7 @@ mod workspaces;
 pub use activation::{ActivationError, ActivationPipe, InheritedPipe, PIPE_ENV, PREPARED};
 pub use api::Owner;
 pub use blobs::BlobError;
+pub use crashes::{CRASH_DIR, CRASH_JSON, Crash, Frame, PANICS, Panicked, Program, Reason};
 pub use daemon::{
     Daemon, RESTART_DEBOUNCE, RESTART_SETTLE_WITHIN, RestartWanted, STOP_TARGET, StartError,
     StartOptions, start,

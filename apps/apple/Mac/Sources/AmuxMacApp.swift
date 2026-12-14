@@ -46,6 +46,7 @@ struct AmuxMacApp: App {
                 // in this window's fields: the Mac must not rewrite them.
                 .autocorrectionDisabled()
                 .onAppear { model.shown() }
+                .modifier(CrashTools(model: model))
         }
         .defaultLaunchBehavior(model.openedForAsk ? .suppressed : .automatic)
         // The app draws its own title row: the system's title and its band

@@ -1887,7 +1887,7 @@ class ChatModelTest {
 
         source.editAnswer = ReviewOutcome.Unreachable
         model.discardReviewDrafts().join()
-        assertEquals("This agent\u2019s computer can\u2019t be reached, so nothing changed.", model.snapshot.notice)
+        assertEquals("This agent\u2019s device can\u2019t be reached, so nothing changed.", model.snapshot.notice)
     }
 
     @Test

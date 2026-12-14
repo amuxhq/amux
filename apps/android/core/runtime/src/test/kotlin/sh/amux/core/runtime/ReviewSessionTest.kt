@@ -425,7 +425,7 @@ class ReviewSessionTest {
         chat.answering = ReviewOutcome.Unreachable
         session.comment("Say why.")?.join()
         assertEquals(1..1, session.selected)
-        assertEquals("This agent’s computer can’t be reached, so nothing changed.", session.notice)
+        assertEquals("This agent’s device can’t be reached, so nothing changed.", session.notice)
 
         chat.answering = ReviewOutcome.Failed("the review holds 500 comments already")
         session.comment("Say why.")?.join()
@@ -450,7 +450,7 @@ class ReviewSessionTest {
         chat.answering = ReviewOutcome.NotConfirmed
         session.open()?.join()
         assertEquals(
-            "The connection dropped before the agent’s computer answered. The page shows what it says next.",
+            "The connection dropped before the agent’s device answered. The page shows what it says next.",
             session.notice,
         )
     }

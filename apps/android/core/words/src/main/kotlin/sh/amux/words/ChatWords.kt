@@ -883,10 +883,10 @@ object ChatWords {
             "A merge or rebase was under way, so conflicted files hold their markers."
         ReviewBanner.NotARepository -> "This agent\u2019s folder isn\u2019t a git repository, so it has no review."
         ReviewBanner.RoundGone ->
-            "The round\u2019s snapshot is gone from the agent\u2019s computer. Its comments show with the code saved with them."
+            "The round\u2019s snapshot is gone from the agent\u2019s device. Its comments show with the code saved with them."
         is ReviewBanner.SnapshotFailed -> "Couldn\u2019t take a snapshot of the working tree: ${banner.message}"
         ReviewBanner.Unreachable ->
-            "This agent\u2019s computer can\u2019t be reached. What was loaded still reads, but comments can\u2019t be saved until it\u2019s back."
+            "This agent\u2019s device can\u2019t be reached. What was loaded still reads, but comments can\u2019t be saved until it\u2019s back."
     }
 
     /** What a banner offers to do about it, when anything. */
@@ -995,13 +995,13 @@ object ChatWords {
     /** A sent review's round, as its sheet is titled: `"Round 2"`. */
     fun reviewRound(number: Int): String = "Round $number"
 
-    /** Above a sent review's text, when the agent's computer no longer holds its round. */
+    /** Above a sent review's text, when the agent's device no longer holds its round. */
     const val REVIEW_ROUND_GONE: String =
-        "The agent\u2019s computer no longer holds this round, so this is what the agent read."
+        "The agent\u2019s device no longer holds this round, so this is what the agent read."
 
-    /** Above a sent review's text, when the agent's computer can't be reached and none of its round was loaded. */
+    /** Above a sent review's text, when the agent's device can't be reached and none of its round was loaded. */
     const val REVIEW_ROUND_UNREACHABLE: String =
-        "The agent\u2019s computer can\u2019t be reached and none of this round was loaded, so this is what the agent read."
+        "The agent\u2019s device can\u2019t be reached and none of this round was loaded, so this is what the agent read."
 
     /** From a sent review's round to the review as it is now. */
     const val REVIEW_OPEN_REVIEW: String = "Open the Review"
@@ -1012,9 +1012,9 @@ object ChatWords {
      */
     fun reviewNotice(outcome: ReviewOutcome?): String? = when (outcome) {
         ReviewOutcome.Done, ReviewOutcome.Unavailable -> null
-        ReviewOutcome.Unreachable -> "This agent\u2019s computer can\u2019t be reached, so nothing changed."
+        ReviewOutcome.Unreachable -> "This agent\u2019s device can\u2019t be reached, so nothing changed."
         ReviewOutcome.NotConfirmed ->
-            "The connection dropped before the agent\u2019s computer answered. The page shows what it says next."
+            "The connection dropped before the agent\u2019s device answered. The page shows what it says next."
         is ReviewOutcome.Failed -> outcome.v1
         null -> "This chat is closed."
     }

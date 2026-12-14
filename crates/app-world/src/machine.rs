@@ -15,6 +15,7 @@ use ui_state::AgentKey;
 
 use crate::Place;
 use crate::here::Here;
+use crate::inside::Inside;
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
@@ -33,6 +34,10 @@ impl Machine {
 
     fn here(&self) -> Here {
         Here::new(self.place, self.at)
+    }
+
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+        self.place.with(f)
     }
 
     /// The one profile the device has.

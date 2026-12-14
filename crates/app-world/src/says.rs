@@ -1,0 +1,80 @@
+//! What an agent's provider says of itself between the steps of its script,
+//! and what it has been told.
+
+use daemon_core::AgentId;
+use prost::Message;
+use serde_json::{Value, json};
+use ui_state::AgentKey;
+
+use crate::Machine;
+
+impl Machine {
+    /// The agent asks this, and waits. `key` is what an answer names.
+    pub fn agent_asks(&self, agent: &AgentKey, key: &str, ask: wire::claude_ask::Body) {
+        let ask = wire::ClaudeAsk {
+            body: Some(ask),
+            ..Default::default()
+        };
+        self.says(
+            agent,
+            json!({ "type": "ask", "id": key, "body": hex(&ask) }),
+        );
+    }
+
+    /// The agent asks something this version has no word for.
+    pub fn agent_asks_the_unknown(&self, agent: &AgentKey, key: &str) {
+        let ask = wire::ClaudeAsk::default();
+        self.says(
+            agent,
+            json!({ "type": "ask", "id": key, "body": hex(&ask) }),
+        );
+    }
+
+    /// The agent no longer asks it, whatever anybody answered.
+    pub fn agent_stops_asking(&self, agent: &AgentKey, key: &str) {
+        self.says(agent, json!({ "type": "ask_closed", "id": key }));
+    }
+
+    /// How the agent is set up, what it runs in the background, its tool
+    /// servers and its tasks: all of it, each time.
+    pub fn agent_stands(&self, agent: &AgentKey, stands: &wire::Snapshot) {
+        self.says(agent, json!({ "type": "stands", "snapshot": hex(stands) }));
+    }
+
+    /// What the agent offers to be set to.
+    pub fn agent_offers(&self, agent: &AgentKey, offers: &wire::Catalogue) {
+        self.says(agent, json!({ "type": "offers", "catalogue": hex(offers) }));
+    }
+
+    /// The agent's provider says `fact`, as `interpret::testkind` lists
+    /// them.
+    pub fn says(&self, agent: &AgentKey, fact: Value) {
+        self.with(|inside| inside.net.provider_says(id(agent), &fact));
+    }
+
+    /// What people have had the agent do besides read a message, oldest
+    /// first: their answers, their settings and the jobs they stopped.
+    pub fn asked_of(&self, agent: &AgentKey) -> Vec<wire::claude_input::Of> {
+        let written = self.with(|inside| {
+            let new = inside.net.take_written();
+            inside.written.extend(new);
+            inside.written.clone()
+        });
+        let theirs = written.iter().filter(|(to, _)| *to == id(agent));
+        theirs
+            .filter_map(|(_, bytes)| {
+                let written: Value = serde_json::from_slice(bytes).ok()?;
+                let input = interpret::from_hex(written["input"].as_str()?).ok()?;
+                wire::ClaudeInput::decode(input.as_slice()).ok()?.of
+            })
+            .collect()
+    }
+}
+
+fn id(agent: &AgentKey) -> AgentId {
+    AgentId::from_slice(&agent.agent).expect("an agent's id")
+}
+
+fn hex(message: &impl Message) -> String {
+    interpret::to_hex(&message.encode_to_vec())
+}

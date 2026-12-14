@@ -28,7 +28,7 @@ use wire::{Attachment, ErrorCode, InlineText, PutBlobRequest, attachment};
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
-use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
+use crate::grpc::{EventStream, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 use crate::terminals::{Terminal, Terminals};
 
@@ -93,10 +93,9 @@ impl TerminalsService {
             ));
         }
         let runtime = upgrade(&self.runtime)?;
-        let row = runtime
-            .own_row(agent_id(agent)?)
+        let row = crate::changes::own_agent(&*runtime, agent)
             .await
-            .map_err(|error| status(error.to_wire()))?;
+            .map_err(status)?;
         let backends = runtime.workspaces().clone();
         let folder = row.folder.clone();
         let resolved = tokio::task::spawn_blocking(move || backends.resolve(&folder))

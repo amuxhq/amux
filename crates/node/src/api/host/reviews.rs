@@ -9,20 +9,23 @@
 //! written by people, and an agent reads what it is sent. A provider's
 //! subagent has none: its changes are in its parent's.
 
-use std::sync::{Arc, Weak};
+use std::sync::Weak;
 
-use store::AgentRow;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::review_service_server::ReviewService;
 use wire::{
-    EditReviewRequest, EditReviewResponse, ErrorCode, GetChangesRequest, GetChangesResponse,
+    EditReviewRequest, EditReviewResponse, GetChangesRequest, GetChangesResponse,
     GetReviewFilesRequest, GetReviewFilesResponse, OpenReviewRequest, OpenReviewResponse,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
-use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
+use crate::grpc::{EventStream, status, streamed, upgrade};
 use crate::runtime::ProfileRuntime;
+
+/// How many chunks of a review's files are made before the caller has read
+/// the first of them.
+const CHUNKS_AHEAD: usize = 8;
 
 /// Mounts ReviewService: on every entry, since who may make each of its
 /// calls is the same wherever the call came in.
@@ -37,45 +40,6 @@ struct Reviews {
     runtime: Weak<ProfileRuntime>,
 }
 
-/// What a call is answered with: the runtime, the own agent's row the
-/// call names, and the request.
-type Asked<T> = (Arc<ProfileRuntime>, AgentRow, T);
-
-impl Reviews {
-    /// `request` as a person asks it of one of this host's own agents,
-    /// named by `agent`; refused for an agent, for an agent this host only
-    /// holds a copy of, and for a provider's subagent.
-    async fn asked<T>(
-        &self,
-        request: Request<T>,
-        agent: impl FnOnce(&T) -> &[u8],
-    ) -> Result<Asked<T>, Status> {
-        if let Caller::Agent { .. } = Caller::of(&request)? {
-            return Err(status(wire_error(
-                ErrorCode::PermissionDenied,
-                "reviews are written by people",
-            )));
-        }
-        let runtime = upgrade(&self.runtime)?;
-        let request = request.into_inner();
-        let row = runtime
-            .own_row(agent_id(agent(&request))?)
-            .await
-            .map_err(|error| status(error.to_wire()))?;
-        // A provider's subagent works in its parent's folder, so its changes
-        // are its parent's review's. It has no directory of its own either:
-        // the daemon's startup sweep counts none for it and removes one made
-        // under its id, which would strand the review's rows.
-        if row.native.is_some() {
-            return Err(status(wire_error(
-                ErrorCode::FailedPrecondition,
-                "a provider's subagent works in its parent's folder, so its changes are in its parent's review",
-            )));
-        }
-        Ok((runtime, row, request))
-    }
-}
-
 #[tonic::async_trait]
 impl ReviewService for Reviews {
     async fn get_changes(
@@ -83,23 +47,23 @@ impl ReviewService for Reviews {
         request: Request<GetChangesRequest>,
     ) -> Result<Response<GetChangesResponse>, Status> {
         let caller = Caller::of(&request)?;
-        let runtime = upgrade(&self.runtime)?;
-        super::changes::get_changes(&runtime, request.into_inner(), &caller)
+        let host = upgrade(&self.runtime)?;
+        crate::changes::get_changes(&*host, &caller, request.into_inner())
             .await
             .map(Response::new)
+            .map_err(status)
     }
 
     async fn open_review(
         &self,
         request: Request<OpenReviewRequest>,
     ) -> Result<Response<OpenReviewResponse>, Status> {
-        let (runtime, row, request) = self
-            .asked(request, |request| request.agent_id.as_slice())
-            .await?;
-        let review = crate::reviews::open(&runtime, row, request).await?;
-        Ok(Response::new(OpenReviewResponse {
-            review: Some(review),
-        }))
+        let caller = Caller::of(&request)?;
+        let host = upgrade(&self.runtime)?;
+        crate::reviews::open(&*host, &caller, request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(status)
     }
 
     type GetReviewFilesStream = EventStream<GetReviewFilesResponse>;
@@ -108,24 +72,24 @@ impl ReviewService for Reviews {
         &self,
         request: Request<GetReviewFilesRequest>,
     ) -> Result<Response<Self::GetReviewFilesStream>, Status> {
-        let (runtime, row, request) = self
-            .asked(request, |request| request.agent_id.as_slice())
-            .await?;
-        let rx = crate::reviews::files::get_files(&runtime, row, request).await?;
-        Ok(super::files::streamed(rx))
+        let caller = Caller::of(&request)?;
+        let host = upgrade(&self.runtime)?;
+        crate::reviews::get_files(&*host, &caller, request.into_inner())
+            .await
+            .map(|files| streamed(files, CHUNKS_AHEAD))
+            .map_err(status)
     }
 
     async fn edit_review(
         &self,
         request: Request<EditReviewRequest>,
     ) -> Result<Response<EditReviewResponse>, Status> {
-        let (runtime, row, request) = self
-            .asked(request, |request| request.agent_id.as_slice())
-            .await?;
-        let review = crate::reviews::edit(&runtime, row, request).await?;
-        Ok(Response::new(EditReviewResponse {
-            review: Some(review),
-        }))
+        let caller = Caller::of(&request)?;
+        let host = upgrade(&self.runtime)?;
+        crate::reviews::edit(&*host, &caller, request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(status)
     }
 }
 
@@ -133,7 +97,7 @@ impl ReviewService for Reviews {
 mod tests {
     use std::sync::Arc;
 
-    use store::AgentKey;
+    use store::{AgentKey, AgentRow};
     use wire::review_service_client;
 
     use super::*;

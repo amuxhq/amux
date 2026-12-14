@@ -116,7 +116,7 @@ async fn take_with(
             Attempt::Vanished(path) if tries >= limits.tries.max(1) => {
                 return Err(GitError::Vanished { path });
             }
-            Attempt::Vanished(_) => tokio::time::sleep(limits.retry_after).await,
+            Attempt::Vanished(_) => os::task::pause(limits.retry_after).await,
         }
     }
 }
@@ -212,7 +212,7 @@ async fn attempt(
     // Entries whose file was only touched read as unchanged, so they are
     // neither counted nor stored again. Its status says whether any entry
     // still differs, which the listing below finds anyway.
-    objects::finish(git(&["update-index", "-q", "--refresh"]), None).await?;
+    crate::finished(git(&["update-index", "-q", "--refresh"]), None).await?;
     let (changed_raw, untracked_raw, unmerged) = tokio::try_join!(
         objects::checked("ls-files", git(&["ls-files", "-z", "--modified"]), None),
         objects::checked(
@@ -269,7 +269,7 @@ async fn attempt(
     between();
 
     if !added.is_empty() {
-        let output = objects::finish(
+        let output = crate::finished(
             git(&[
                 "--literal-pathspecs",
                 "add",
@@ -414,7 +414,7 @@ pub async fn moved(
     let throwaway = ObjectStore::at(scratch.dir.path().join("objects"));
     std::fs::create_dir_all(throwaway.dir()).map_err(GitError::Scratch)?;
     let git = |args: &[&str]| throwaway.writing(root, Some(&index), args);
-    objects::finish(git(&["update-index", "-q", "--refresh"]), None).await?;
+    crate::finished(git(&["update-index", "-q", "--refresh"]), None).await?;
     let untracked = committed_repositories(
         root,
         listed(
@@ -799,7 +799,7 @@ async fn lfs_paths<'p>(
 /// its own pointer. Read off the async workers, since the file may be large.
 async fn pointer(path: &Path) -> std::io::Result<Vec<u8>> {
     let path = path.to_owned();
-    tokio::task::spawn_blocking(move || {
+    os::task::aside(move || {
         use std::fmt::Write as _;
         use std::io::Read as _;
 
@@ -825,8 +825,7 @@ async fn pointer(path: &Path) -> std::io::Result<Vec<u8>> {
         }
         Ok(format!("{LFS_VERSION}\noid sha256:{oid}\nsize {size}\n").into_bytes())
     })
-    .await
-    .map_err(std::io::Error::other)?
+    .await?
 }
 
 /// The blob ids of `contents`, in order, written into the object directory

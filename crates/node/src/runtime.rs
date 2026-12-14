@@ -29,7 +29,7 @@ use agent_dir::Clock;
 use agent_dir::local_socket::{self, Closer, LocalListener, LocalStream};
 use daemon_core::Refusal;
 pub use daemon_core::ingest::{INGEST_BATCH, KEPT_SEGMENTS};
-use daemon_core::payload::{CallError, ClientRequest, Response, Status};
+use daemon_core::payload::{CallError, ClientRequest, Response};
 use os::process::ProcessRef;
 use store::{AgentKey, AgentRow, Sqlite, StoreError};
 use tokio::io::{ReadHalf, WriteHalf};
@@ -42,7 +42,7 @@ use wire::{
     SendInputResponse, ctl_frame,
 };
 
-use crate::driver::{Ask, Delivered};
+use crate::handle::{Host, Roots};
 use crate::install::{AGENTS, private_dir};
 use crate::outbox::PushSender;
 use crate::profiles::ProfileId;
@@ -494,6 +494,7 @@ pub struct ProfileRuntime {
     /// The installation's generation, carried on this host's entry.
     generation: u64,
     dir: PathBuf,
+    roots: Roots,
     clock: Arc<dyn Clock>,
     launch: Mutex<Launch>,
     /// The profile's core thread, which owns the store.
@@ -831,9 +832,13 @@ impl ProfileRuntime {
         } = profile;
         let offers = crate::offers::Offers::load(&dir, &launch);
         let suspension = launch.experiments.is_on(&settings::experiments::SUSPENSION);
+        let roots = Roots {
+            agents: dir.join(AGENTS),
+            home: pins.home().map(Path::to_owned),
+        };
         let options = daemon_core::StartOptions {
             generation,
-            agents: dir.join(AGENTS),
+            agents: roots.agents.clone(),
             replicas: dir.join(crate::install::REPLICAS),
             budget: launch.step_budget,
             workspaces: launch.experiments.is_on(&settings::experiments::WORKSPACES),
@@ -883,6 +888,7 @@ impl ProfileRuntime {
             hosts: watch::Sender::new(Vec::new()),
             offers,
             dir,
+            roots,
             analytics,
             turns: crate::telemetry::Turns::default(),
             onboarding,
@@ -947,11 +953,6 @@ impl ProfileRuntime {
     /// Where this profile records product analytics.
     pub(crate) fn onboarding(&self) -> &crate::onboarding::Onboarding {
         &self.onboarding
-    }
-
-    /// The person's home.
-    pub(crate) fn home(&self) -> Option<&Path> {
-        self.pins.home()
     }
 
     pub fn analytics(&self) -> &analytics::Analytics {
@@ -1090,8 +1091,12 @@ impl ProfileRuntime {
         self.terminals.get().cloned()
     }
 
+    pub(crate) fn own_roots(&self) -> &Roots {
+        &self.roots
+    }
+
     pub fn agent_dir(&self, id: AgentId) -> PathBuf {
-        self.dir.join(AGENTS).join(id.to_string())
+        self.roots.agent(id)
     }
 
     pub(crate) fn me(&self) -> Weak<Self> {
@@ -1150,26 +1155,14 @@ impl ProfileRuntime {
         id: AgentId,
         request: ClientRequest,
     ) -> Result<Option<Agent>, RegistryError> {
-        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
-        let answered = match answers.next().await {
-            Some(Delivered::Answer(Response::Agent(agent))) => Some(*agent),
-            Some(Delivered::Answer(other)) => {
-                return Err(RegistryError::Core(format!(
-                    "a registry call was answered with {other:?}"
-                )));
-            }
-            Some(Delivered::End(Status::Ok)) => return Ok(None),
-            Some(Delivered::End(Status::Failed(error))) => return Err(registry_error(id, error)),
-            None => {
-                return Err(RegistryError::Core(
-                    "the profile is no longer running".into(),
-                ));
-            }
-        };
-        // Its end follows its answer at once; taken, so letting the call go
-        // tells the core nothing.
-        let _ = answers.next().await;
-        Ok(answered)
+        match self.ask(request).await {
+            Ok(Some(Response::Agent(agent))) => Ok(Some(*agent)),
+            Ok(Some(other)) => Err(RegistryError::Core(format!(
+                "a registry call was answered with {other:?}"
+            ))),
+            Ok(None) => Ok(None),
+            Err(error) => Err(registry_error(id, error)),
+        }
     }
 
     /// Tells the core that `caller` is calling on one of this host's
@@ -1481,7 +1474,7 @@ impl ProfileRuntime {
                 return;
             };
             let pinned = held.launch().repositories;
-            let home = held.pins.home().map(Path::to_owned);
+            let home = held.roots.home.clone();
             let workspaces = held.workspaces().clone();
             let outside = held.outside.clone();
             let recent = held
@@ -1553,9 +1546,7 @@ impl ProfileRuntime {
     /// Takes a folder off the recent ones this host offers, until an agent
     /// starts there again; the host's entry then says so.
     pub async fn remove_folder(&self, path: String) {
-        let request = ClientRequest::RemoveFolder { path };
-        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
-        let _ = answers.next().await;
+        let _ = self.ask(ClientRequest::RemoveFolder { path }).await;
     }
 
     /// The conversation a person's continued agent copies. Claude and Codex
@@ -1604,9 +1595,8 @@ impl ProfileRuntime {
         let request = ClientRequest::GetDraft {
             agent_id: agent_id.to_vec(),
         };
-        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
-        match answers.next().await {
-            Some(Delivered::Answer(Response::Draft(draft))) => draft,
+        match self.ask(request).await {
+            Ok(Some(Response::Draft(draft))) => draft,
             _ => wire::Draft::default(),
         }
     }
@@ -1618,13 +1608,7 @@ impl ProfileRuntime {
             agent_id: agent_id.to_vec(),
             draft: draft.clone(),
         };
-        let mut answers = self.driver().call(Ask::Ready(request), 1).await;
-        let _ = answers.next().await;
-    }
-
-    /// Whether this host runs agents at all: a phone does not.
-    pub(crate) fn runs_agents(&self) -> bool {
-        self.edge().is_none_or(|edge| edge.runs_agents())
+        let _ = self.ask(request).await;
     }
 
     /// The kind a new agent of `provider` runs as on this host: Claude
@@ -2052,7 +2036,7 @@ impl ProfileRuntime {
             .filter_map(|row| Some((Uuid::from_slice(&row.agent.agent).ok()?, row)))
             .collect();
         let mut dirs = HashSet::new();
-        let agents_dir = self.dir.join(AGENTS);
+        let agents_dir = self.roots.agents.clone();
         match std::fs::read_dir(&agents_dir) {
             Ok(entries) => {
                 for entry in entries {

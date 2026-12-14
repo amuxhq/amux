@@ -1,23 +1,21 @@
 //! Under the workspaces experiment, what deleting one of this host's
-//! agents would take with it: Workspaces1. And the rule ReviewService's
-//! GetChanges shares with it about who may ask.
+//! agents would take with it: Workspaces1.
 //!
-//! Both are asked of the agent's own host and read only its own rows, so
-//! the rule about who may ask is checked against the authoritative row:
-//! a person always, an agent only about its own children.
+//! It is asked of the agent's own host and reads only its own rows, so the
+//! rule about who may ask is checked against the authoritative row: a
+//! person always, an agent only about its own children.
 
 use std::sync::Weak;
 
-use store::AgentRow;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::experimental::workspaces1_server::Workspaces1;
 use wire::experimental::{WorkspacesPreviewDeleteRequest, WorkspacesPreviewDeleteResponse};
-use wire::{ErrorCode, GetChangesRequest, GetChangesResponse};
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
-use crate::grpc::{agent_id, status, upgrade, wire_error};
+use crate::changes::own_agent;
+use crate::grpc::{status, upgrade};
 use crate::runtime::ProfileRuntime;
 
 /// Mounts Workspaces1 for `entry` while this host runs the experiment: a
@@ -42,24 +40,6 @@ pub(in crate::api) fn mount(
             },
         )));
     }
-}
-
-/// ReviewService.GetChanges, as `caller` asks it.
-pub(super) async fn get_changes(
-    runtime: &ProfileRuntime,
-    request: GetChangesRequest,
-    caller: &Caller,
-) -> Result<GetChangesResponse, Status> {
-    let row = own_agent(runtime, &request.agent_id).await?;
-    person_or_parent(
-        caller,
-        &row,
-        "an agent reads only its own children's changes",
-    )?;
-    runtime
-        .changes_of(&row, request.base, &request.lines_of)
-        .await
-        .map_err(|error| status(error.to_wire()))
 }
 
 #[derive(Clone)]
@@ -88,44 +68,17 @@ async fn preview_delete(
     request: WorkspacesPreviewDeleteRequest,
     caller: &Caller,
 ) -> Result<Response<WorkspacesPreviewDeleteResponse>, Status> {
-    let row = own_agent(runtime, &request.agent_id).await?;
-    person_or_parent(caller, &row, "an agent deletes only its own children")?;
+    let row = own_agent(runtime, &request.agent_id)
+        .await
+        .map_err(status)?;
+    caller
+        .person_or_parent(&row, "an agent deletes only its own children")
+        .map_err(status)?;
     runtime
         .preview_delete_of(&row)
         .await
         .map(Response::new)
         .map_err(|error| status(error.to_wire()))
-}
-
-/// One of this host's own agents' rows, by the id a request names.
-async fn own_agent(runtime: &ProfileRuntime, id: &[u8]) -> Result<AgentRow, Status> {
-    runtime
-        .own_row(agent_id(id)?)
-        .await
-        .map_err(|error| status(error.to_wire()))
-}
-
-/// Lets a person through, and an agent only when the row is one of its
-/// own direct children: an agent acts on the agents it started and
-/// reaches any other only by messaging it. The parent edge names the
-/// parent's host, so an agent of a paired host passes only for a child it
-/// made here. `refusal` says what was refused.
-pub(in crate::api) fn person_or_parent(
-    caller: &Caller,
-    row: &AgentRow,
-    refusal: &str,
-) -> Result<(), Status> {
-    match caller {
-        Caller::Person { .. } => Ok(()),
-        Caller::Agent { agent, .. }
-            if row.parent.as_ref().is_some_and(|parent| {
-                parent.host == agent.host.as_bytes() && parent.agent == agent.agent.as_bytes()
-            }) =>
-        {
-            Ok(())
-        }
-        Caller::Agent { .. } => Err(status(wire_error(ErrorCode::PermissionDenied, refusal))),
-    }
 }
 
 #[cfg(test)]
@@ -134,8 +87,9 @@ mod tests {
     use std::process::Command;
     use std::sync::Arc;
 
-    use store::AgentKey;
+    use store::{AgentKey, AgentRow};
     use wire::get_changes_request::Base;
+    use wire::{GetChangesRequest, GetChangesResponse};
 
     use super::*;
     use crate::api::caller::{At, Surface};
@@ -311,7 +265,9 @@ mod tests {
                 base: Some(Base::Head(wire::Empty {})),
                 lines_of: Vec::new(),
             };
-            get_changes(&self.runtime, request, caller).await
+            crate::changes::get_changes(&*self.runtime, caller, request)
+                .await
+                .map_err(status)
         }
 
         /// PreviewDelete on `agent`, as `caller` asks it.

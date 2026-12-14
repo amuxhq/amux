@@ -27,7 +27,7 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::{ExitStatus, Output, Stdio};
 
 use crate::Pid;
 
@@ -313,6 +313,50 @@ pub struct Replaced {
     pub child: Background,
     /// As [`Spawned::breakaway_refused`].
     pub breakaway_refused: bool,
+}
+
+/// Runs `cmd` to its end and answers what it wrote, with `input` written to
+/// its standard input when given and nothing there otherwise. Waited for by
+/// tokio inside a runtime, and on the calling thread where there is none
+/// ([`crate::task`] says why).
+///
+/// The input is written while the output is read, so neither side waits on
+/// a full pipe; a program that stops reading early says why on its way out.
+#[cfg(feature = "async")]
+pub async fn finished(
+    mut cmd: tokio::process::Command,
+    input: Option<Vec<u8>>,
+) -> io::Result<Output> {
+    if !crate::task::in_a_runtime() {
+        return finished_here(cmd.into_std(), input);
+    }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Some(input) = input else {
+        return cmd.stdin(Stdio::null()).output().await;
+    };
+    let mut child = cmd.stdin(Stdio::piped()).spawn()?;
+    let mut stdin = child.stdin.take().expect("standard input is piped");
+    let write = async move {
+        let _ = tokio::io::AsyncWriteExt::write_all(&mut stdin, &input).await;
+    };
+    let (_, output) = tokio::join!(write, child.wait_with_output());
+    output
+}
+
+/// [`finished`], waited for on the calling thread.
+pub fn finished_here(mut cmd: std::process::Command, input: Option<Vec<u8>>) -> io::Result<Output> {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Some(input) = input else {
+        return cmd.stdin(Stdio::null()).output();
+    };
+    let mut child = cmd.stdin(Stdio::piped()).spawn()?;
+    let mut stdin = child.stdin.take().expect("standard input is piped");
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _ = io::Write::write_all(&mut stdin, &input);
+        });
+        child.wait_with_output()
+    })
 }
 
 /// Replaces this process with `cmd`, which keeps this process's standard

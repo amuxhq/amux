@@ -274,7 +274,8 @@ upgrade to NativeLink changes its binary:
 A test result is cached too: a passing test is not run again until
 something it reads changes. Each test runs in a process of its own under
 [`build/test-runner.py`](../build/test-runner.py), with a `HOME` and
-`TMPDIR` of its own, made empty for it, and the bounds
+`TMPDIR` of its own, made empty for it but for git's configuration,
+which is the same wherever a test runs, and the bounds
 `.config/nextest.toml` gives nextest: reported slow after a minute and
 ended after three. A test that leaves a process running behind it fails.
 Tests labelled `live` (the live provider lanes) are never cached and never

@@ -37,15 +37,17 @@ use prost::Message as _;
 use store::AgentRow;
 use store::reviews::{Review, Taken};
 use tokio::sync::mpsc;
-use tonic::Status;
 use wire::{
-    ErrorCode, GetReviewFilesRequest, GetReviewFilesResponse, ReviewAnchor, ReviewDefinition,
-    ReviewFileDiff, ReviewFileRequest, ReviewHunk, ReviewLine, ReviewLineKind, ReviewOutlineEntry,
-    ReviewRun, ReviewSide, ReviewTokenKind, ReviewView,
+    Error, ErrorCode, GetReviewFilesRequest, GetReviewFilesResponse, ReviewAnchor,
+    ReviewDefinition, ReviewFileDiff, ReviewFileRequest, ReviewHunk, ReviewLine, ReviewLineKind,
+    ReviewOutlineEntry, ReviewRun, ReviewSide, ReviewTokenKind, ReviewView,
 };
 
-use crate::grpc::{status, wire_error};
-use crate::runtime::{AgentId, ProfileRuntime};
+use super::reviewed;
+use crate::api::Caller;
+use crate::grpc::wire_error as refused;
+use crate::handle::{Host, Parts, parts};
+use crate::runtime::AgentId;
 
 /// Most files one answer holds. A client asks in smaller batches than
 /// this, so the cap only bounds a client that asks for everything at once.
@@ -100,21 +102,22 @@ const HIGHLIGHTED_AT_ONCE: usize = 4;
 /// holding every line of both sides: what a snippet is cut from.
 const WHOLE_FILE: u32 = 1 << 24;
 
-/// ReviewService.GetReviewFiles: streams the files asked for of a comparison the
-/// review of `row`'s agent handed out, in requested order as highlighting
-/// completes. Validation and git diff errors return before the stream starts;
-/// dropping the receiver cancels any remaining highlight work.
-pub(crate) async fn get_files(
-    runtime: &Arc<ProfileRuntime>,
-    row: AgentRow,
+/// ReviewService.GetReviewFiles: streams the files asked for of a comparison
+/// an agent's review handed out, in requested order as highlighting
+/// completes. Validation and git diff errors return before the stream
+/// starts.
+pub async fn get_files(
+    host: &impl Host,
+    caller: &Caller,
     mut request: GetReviewFilesRequest,
-) -> Result<mpsc::Receiver<Result<GetReviewFilesResponse, Status>>, Status> {
+) -> Result<Parts<GetReviewFilesResponse>, Error> {
+    let row = reviewed(host, caller, &request.agent_id).await?;
     let asked: Vec<ReviewFileRequest> = std::mem::take(&mut request.files)
         .into_iter()
         .take(MOST_FILES)
         .collect();
-    let repo = Repo::of(runtime, &row)?;
-    let review = review_of(runtime, &row).await?;
+    let repo = Repo::of(host, &row)?;
+    let review = review_of(host, &row).await?;
     let view = request.view();
     let (taken, since) = comparison(&review, view, &request)?;
     let snapshot = taken.commit.clone();
@@ -199,18 +202,16 @@ pub(crate) async fn get_files(
         }
     }
 
-    let (tx, rx) = mpsc::channel(8);
-    if asked.is_empty() {
-        let _ = tx
-            .send(Ok(GetReviewFilesResponse {
-                files: Vec::new(),
-                changed,
-            }))
-            .await;
-        return Ok(rx);
-    }
-
-    tokio::spawn(async move {
+    Ok(parts(move |tx| async move {
+        if asked.is_empty() {
+            let _ = tx
+                .send(Ok(GetReviewFilesResponse {
+                    files: Vec::new(),
+                    changed,
+                }))
+                .await;
+            return;
+        }
         stream_files(
             tx,
             repo,
@@ -222,16 +223,15 @@ pub(crate) async fn get_files(
             changed,
         )
         .await;
-    });
-    Ok(rx)
+    }))
 }
 
-/// Producer task for [`get_files`]: reads missing blobs in one batch,
-/// highlights each file's blobs on demand in requested order, and flushes
-/// chunks while respecting [`MOST_BYTES`] and client cancellation.
+/// What [`get_files`] sends: reads missing blobs in one batch, highlights
+/// each file's blobs on demand in requested order, and flushes chunks while
+/// respecting [`MOST_BYTES`].
 #[allow(clippy::too_many_arguments)]
 async fn stream_files(
-    tx: mpsc::Sender<Result<GetReviewFilesResponse, Status>>,
+    tx: mpsc::Sender<Result<GetReviewFilesResponse, Error>>,
     repo: Repo,
     asked: Vec<ReviewFileRequest>,
     shown: Vec<String>,
@@ -261,16 +261,12 @@ async fn stream_files(
     let mut pending_blobs: HashMap<Key, (String, Vec<u8>)> = HashMap::new();
     if !missing.is_empty() {
         let ids: Vec<&str> = missing.iter().map(|(key, _)| key.blob.as_str()).collect();
-        let read = tokio::select! {
-            biased;
-            () = tx.closed() => return,
-            res = compare::blobs(&repo.cwd, &repo.store, &ids) => match res {
-                Ok(read) => read,
-                Err(error) => {
-                    let _ = tx.send(Err(super::compare_refused(error))).await;
-                    return;
-                }
-            },
+        let read = match compare::blobs(&repo.cwd, &repo.store, &ids).await {
+            Ok(read) => read,
+            Err(error) => {
+                let _ = tx.send(Err(super::compare_refused(error))).await;
+                return;
+            }
         };
         for ((key, path), bytes) in missing.into_iter().zip(read) {
             if let Some(bytes) = bytes {
@@ -317,7 +313,7 @@ async fn stream_files(
             if work.is_empty() {
                 return Ok(Vec::new());
             }
-            tokio::task::spawn_blocking(move || {
+            os::task::aside(move || {
                 work.into_iter()
                     .map(|(key, path, raw)| (key, Arc::new(highlighted(&path, &raw))))
                     .collect::<Vec<_>>()
@@ -327,15 +323,7 @@ async fn stream_files(
         .buffered(HIGHLIGHTED_AT_ONCE);
 
     for file in &asked {
-        if tx.is_closed() {
-            return;
-        }
-        let done = tokio::select! {
-            biased;
-            () = tx.closed() => return,
-            done = highlighting.next() => done,
-        };
-        match done {
+        match highlighting.next().await {
             Some(Ok(done)) => {
                 let mut cache = cache();
                 for (key, body) in done {
@@ -413,7 +401,7 @@ fn comparison<'a>(
     review: &'a Review,
     view: ReviewView,
     request: &'a GetReviewFilesRequest,
-) -> Result<(&'a Taken, Option<SinceLast<'a>>), Status> {
+) -> Result<(&'a Taken, Option<SinceLast<'a>>), Error> {
     let (from, snapshot) = (request.from.as_str(), request.snapshot.as_str());
     let Some(taken) = review.snapshot(snapshot) else {
         return Err(refused(
@@ -495,11 +483,11 @@ fn comparison<'a>(
 /// latest snapshot. A comment on the whole file, or on a file too large or
 /// not text, has neither.
 pub(crate) async fn snippet(
-    runtime: &Arc<ProfileRuntime>,
+    host: &impl Host,
     row: &AgentRow,
     review: &Review,
     anchor: &ReviewAnchor,
-) -> Result<(Vec<ReviewLine>, Vec<ReviewDefinition>), Status> {
+) -> Result<(Vec<ReviewLine>, Vec<ReviewDefinition>), Error> {
     let (Some(lines), Some(latest)) = (anchor.lines, review.latest()) else {
         return Ok((Vec::new(), Vec::new()));
     };
@@ -507,7 +495,7 @@ pub(crate) async fn snippet(
         return Ok((Vec::new(), Vec::new()));
     }
     let (start, end) = (lines.start, lines.end.max(lines.start));
-    let repo = Repo::of(runtime, row)?;
+    let repo = Repo::of(host, row)?;
     match review.snapshot(&anchor.commit) {
         Some(taken) => cut(&repo, &taken.base_commit, &taken.commit, anchor, start, end).await,
         None => cut(&repo, &anchor.commit, &latest.commit, anchor, start, end).await,
@@ -524,7 +512,7 @@ async fn cut(
     anchor: &ReviewAnchor,
     start: u32,
     end: u32,
-) -> Result<(Vec<ReviewLine>, Vec<ReviewDefinition>), Status> {
+) -> Result<(Vec<ReviewLine>, Vec<ReviewDefinition>), Error> {
     let on_snapshot = anchor.commit == to;
     let file = compare::hunks(
         &repo.cwd,
@@ -693,20 +681,19 @@ struct Repo {
 }
 
 impl Repo {
-    fn of(runtime: &ProfileRuntime, row: &AgentRow) -> Result<Repo, Status> {
+    fn of(host: &impl Host, row: &AgentRow) -> Result<Repo, Error> {
         let id = AgentId::from_slice(&row.agent.agent)
             .map_err(|_| refused(ErrorCode::NotFound, "no agent with that id"))?;
         Ok(Repo {
             cwd: PathBuf::from(&row.folder),
-            store: ObjectStore::at(daemon_core::reviews::objects(&runtime.agent_dir(id))),
+            store: ObjectStore::at(daemon_core::reviews::objects(&host.roots().agent(id))),
         })
     }
 }
 
-async fn review_of(runtime: &ProfileRuntime, row: &AgentRow) -> Result<Review, Status> {
+async fn review_of(host: &impl Host, row: &AgentRow) -> Result<Review, Error> {
     let agent = row.agent.agent.clone();
-    runtime
-        .read_rows(move |store| store.review(&agent))
+    host.read(move |store| store.review(&agent))
         .await
         .map_err(|error| refused(ErrorCode::Internal, format!("the store: {error}")))?
         .ok_or_else(|| {
@@ -719,15 +706,11 @@ async fn review_of(runtime: &ProfileRuntime, row: &AgentRow) -> Result<Review, S
 
 /// The object id of the file `path` at `commit`, None where the commit has
 /// no file there.
-async fn blob_at(repo: &Repo, commit: &str, path: &str) -> Result<Option<String>, Status> {
+async fn blob_at(repo: &Repo, commit: &str, path: &str) -> Result<Option<String>, Error> {
     compare::files_at(&repo.cwd, &repo.store, commit, &[path])
         .await
         .map(|mut held| held.remove(path))
         .map_err(super::compare_refused)
-}
-
-fn refused(code: ErrorCode, message: impl Into<String>) -> Status {
-    status(wire_error(code, message))
 }
 
 fn old_path(file: &FileHunks) -> &str {
@@ -1293,7 +1276,7 @@ impl Bodies {
 
 /// The whole files `wanted` names by object id and path, from the cache or
 /// read and highlighted now on the blocking pool.
-async fn bodies(repo: &Repo, wanted: Vec<(String, String)>) -> Result<Bodies, Status> {
+async fn bodies(repo: &Repo, wanted: Vec<(String, String)>) -> Result<Bodies, Error> {
     let mut found = Bodies::default();
     let mut missing: Vec<(Key, String)> = Vec::new();
     {
@@ -1324,7 +1307,7 @@ async fn bodies(repo: &Repo, wanted: Vec<(String, String)>) -> Result<Bodies, St
         .filter_map(|((key, path), bytes)| Some((key, path, bytes?)))
         .collect();
     if !to_highlight.is_empty() {
-        let done = tokio::task::spawn_blocking(move || {
+        let done = os::task::aside(move || {
             to_highlight
                 .into_iter()
                 .map(|(key, path, bytes)| (key, Arc::new(highlighted(&path, &bytes))))

@@ -370,6 +370,15 @@ impl Offers {
         held.get(provider).map(|held| held.offer.signed_in)
     }
 
+    /// Whether `provider` can copy a chat from outside amux and show it: no
+    /// only where the host's copy says it cannot.
+    pub(crate) fn may_continue(&self, provider: &str) -> bool {
+        let held = self.held.lock().unwrap();
+        held.get(provider)
+            .and_then(|held| held.asked.capabilities.as_ref())
+            .is_none_or(|capabilities| capabilities.forks)
+    }
+
     /// What the host's entry lists for `provider`, if it lists it.
     fn listed(&self, provider: &str, launch: &Launch) -> Option<ProviderOnHost> {
         self.on_host(launch)
@@ -542,6 +551,19 @@ impl ProfileRuntime {
                 self.refresh_own(provider.id);
             }
         }
+    }
+
+    /// Whether a person signed in to Claude or Codex since its copy said
+    /// otherwise: asked now, where the copy is due.
+    pub(crate) async fn signed_in_since(&self, provider: &str) -> bool {
+        if wire::agents::own_provider(provider).is_none() {
+            return false;
+        }
+        let run = self.offers().run(provider);
+        let _run = run.lock().await;
+        self.ask_own(provider)
+            .await
+            .is_ok_and(|offer| offer.signed_in)
     }
 
     /// Asks `provider` again in the background where its copy is due.

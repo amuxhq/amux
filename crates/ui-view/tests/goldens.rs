@@ -543,12 +543,15 @@ fn check_opening(
 fn describe_feed_row(row: &ui_view::Row) -> String {
     use ui_view::{Placement, RowKind, TurnEnding};
     if let RowKind::TurnLine(line) = &row.kind {
-        let took = line.duration_ms.map(duration).unwrap_or_default();
-        let mut said = match line.outcome {
-            TurnEnding::Completed => format!("Worked for {took}"),
-            TurnEnding::Stopped => format!("Stopped after {took}"),
-            TurnEnding::Failed => format!("Failed after {took}"),
-            TurnEnding::Exited | TurnEnding::Ended => format!("Ended after {took}"),
+        let (alone, after) = match line.outcome {
+            TurnEnding::Completed => ("Worked", "Worked for"),
+            TurnEnding::Stopped => ("Stopped", "Stopped after"),
+            TurnEnding::Failed => ("Failed", "Failed after"),
+            TurnEnding::Exited | TurnEnding::Ended => ("Ended", "Ended after"),
+        };
+        let mut said = match line.duration_ms {
+            Some(took) => format!("{after} {}", duration(took)),
+            None => alone.to_owned(),
         };
         if line.work {
             said.push_str(if line.open { " ⌄" } else { " ›" });

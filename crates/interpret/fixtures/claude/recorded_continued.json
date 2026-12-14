@@ -1,0 +1,10 @@
+{
+  "about": "A chat made outside amux, continued: Claude copies it up to the message it held when the agent first started, also in the second process, after the original was told another word.",
+  "spec": {
+    "created_at_ms": 0
+  },
+  "recording": {
+    "path": "live/continued/io.jsonl",
+    "format": "claude_io"
+  }
+}

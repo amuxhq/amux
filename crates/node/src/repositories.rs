@@ -1,6 +1,6 @@
 //! Where a host offers to start an agent: the repository list its person
-//! chose, then the directories its agents ran in lately, then those Claude
-//! Code and Codex ran in outside amux.
+//! chose, then the directories its agents ran in lately, then those the
+//! person's chats outside amux ran in.
 //!
 //! The recent list is kept in the store rather than read from the agents'
 //! rows, so a directory stays on it after the agents that ran there are
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use crate::plain_paths::canonical;
 
 /// What a profile's runtime asks of the installation about its folders:
-/// the person's home, where Claude Code and Codex keep their sessions, and
+/// the person's home, which is never offered as a repository, and
 /// pinning a folder among the repositories in the settings, which the
 /// installation applies to every profile.
 #[derive(Clone)]
@@ -104,7 +104,7 @@ impl Offered {
 
 /// The folders a host's own entry offers: its pinned repositories that
 /// still exist, in their order, then the recent directories that still
-/// exist, newest first, then where Claude Code and Codex ran lately
+/// exist, newest first, then where the person's chats outside amux ran lately
 /// (`history`, newest first), less those its person took off the list. Each
 /// path once, the first reason it is
 /// offered winning, and at most [`MOST_FOLDERS`]. Reads the file system and

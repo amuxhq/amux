@@ -1122,8 +1122,9 @@ sends the session request under fixed ids of its own
 (`NEW_SESSION_REQUEST`, `RESUME_REQUEST`, `LOAD_REQUEST`), as `opening`
 picks how a new process opens the agent's session, the one it knows or
 else the one saved: `session/resume` where offered, else `session/load`;
-a fork of the parent's session for a forked agent's first process where
-the agent offers `session/fork`; a new session only when there is none to
+a fork for the first process of an agent forked from its parent's session,
+where the agent offers `session/fork`, or continuing a chat from outside
+amux, where it offers `session/load` too; a new session only when there is none to
 reopen. Each request of the opening has 60 seconds (`ANSWER_WAIT_MS`,
 from the first tick heard for `initialize`) to be answered, after which
 the agent is unstarted (`Unstarted`) in words naming the request. A fresh
@@ -1181,7 +1182,12 @@ answers, with no marker (`agy-load`, `opencode-load`, `grok-load`). Until
 this process's session answer comes, the interpreter draws nothing of the
 conversation (messages, thoughts, calls, notices, compactions) and applies
 only what describes the session: commands, settings, usage, title, plan.
-`session/resume` replays nothing.
+`session/resume` replays nothing. The exception is an agent continuing a
+chat from outside amux (`agy-fork`, `opencode-fork`): it forks the chat and
+loads the copy, and that replay is its history. It is drawn as live updates
+are, a turn to each of the person's messages, dated to when the chat was last
+used where that is known, since ACP gives no times, and a plan in it is ignored. OpenCode replays during the
+fork too; only the load's is drawn.
 
 **Settings.** The create config's model, effort and mode, and every pick a
 person makes, are what amux wants the session to have. When a session opens

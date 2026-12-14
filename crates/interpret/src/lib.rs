@@ -17,7 +17,6 @@ mod ask_item;
 pub mod checks;
 pub mod claude;
 pub mod codex;
-mod continued;
 mod describe;
 #[cfg(any(test, feature = "golden"))]
 mod golden;
@@ -37,20 +36,19 @@ pub mod usage;
 pub mod testkind;
 
 pub use claude::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
-pub use continued::{PastTurn, history};
 #[cfg(any(test, feature = "golden"))]
 pub use golden::{
     Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,
     UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_input, codex_input, fixture_script,
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
-pub use launch::Launch;
+pub use launch::{Launch, PastTurn};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 pub use serde_pb::{from_hex, to_hex};
 pub use shared::{
     AMUX_TOOL_SERVER, Asks, Emit, ItemDraft, OUTPUT_CAP, OpenAsk, OpenTurn, Output, Queue,
-    SendOutcome, Shared, TurnCounter, Wakeup, agent_message_body, agent_message_key,
+    SendOutcome, Shared, TurnCounter, Wakeup, agent_message_body, agent_message_key, chat_title,
     is_attach_tool, is_send_tool, is_status_tool, output_cut, person, sent_message,
     status_working_on, without_terminal_codes,
 };

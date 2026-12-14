@@ -4921,18 +4921,6 @@
         }
       }
     },
-    "From Claude Code and Codex" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "From Claude Code and Codex"
-          }
-        }
-      }
-    },
     "Generated" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -11493,6 +11481,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Used"
+          }
+        }
+      }
+    },
+    "Used outside amux" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used outside amux"
           }
         }
       }

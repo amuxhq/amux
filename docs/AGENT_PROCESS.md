@@ -30,12 +30,12 @@ provider children, and how it ends.
 
 | Crate or file | What it holds |
 |---|---|
-| [`crates/agent`](../crates/agent/src/lib.rs) | The process: `run` and `main` in `lib.rs`; the driver that runs the agent core over the provider child, the sockets and the journal in `host.rs`; provider children in `provider.rs`; the facts ring in `crates/core-ring`; the tool server in `tools.rs`; the agent's end of the socket its tool server asks on in `spawns.rs`; the turns of a chat started outside amux, read for the agent continuing it, in `history.rs`; the agent's part of a dump in `dump.rs`; directory helpers in `dir.rs` |
+| [`crates/agent`](../crates/agent/src/lib.rs) | The process: `run` and `main` in `lib.rs`; the driver that runs the agent core over the provider child, the sockets and the journal in `host.rs`; provider children in `provider.rs`; the facts ring in `crates/core-ring`; the tool server in `tools.rs`; the agent's end of the socket its tool server asks on in `spawns.rs`; the chats a person had outside amux, listed for the daemon, in `chats.rs`; the agent's part of a dump in `dump.rs`; directory helpers in `dir.rs` |
 | [`crates/agent-core`](../crates/agent-core/src/lib.rs) | The lifecycle as a state machine around the interpreter: one step per input (a provider fact, a daemon dialling in or leaving, a control frame, a timer, a failed write, a job's result), asking for journal steps, provider writes, frames, timers, jobs and the exit; how the next incarnation starts from the facts ring |
 | [`crates/agent-dir`](../crates/agent-dir/src/lib.rs) | What the agent and the daemon must agree on: the file and socket names, the directory lock, the frame format on `ctl.sock` (`ctl.rs`), the socket its tool server asks the agent on, `private/agent.sock` (`agent_sock.rs`), local sockets (`local_socket/`) and the injectable clock (`clock.rs`) |
 | [`crates/journal`](../crates/journal/src/lib.rs) | The segmented, append-only journal writer and reader |
 | [`crates/interpret`](../crates/interpret/src/lib.rs) | The per-kind interpreters the process runs |
-| [`crates/amux/src/main.rs`](../crates/amux/src/main.rs) | The hidden subcommands a harness runs from the install path: `amux internal agent <dir>`, `amux internal history <dir>` (the turns of the chat it will continue, written to its journal before its first process) and `amux internal mcp <dir>` (the tool server) |
+| [`crates/amux/src/main.rs`](../crates/amux/src/main.rs) | The hidden subcommands a harness runs from the install path: `amux internal agent <dir>`, `amux internal chats <provider>` (the chats a person had with it outside amux) and `amux internal mcp <dir>` (the tool server) |
 
 The daemon's side of the relationship is the agent registry: what to
 start, stop, kill, delete, resume or rename, and when, is decided in the
@@ -346,7 +346,9 @@ due rather than leaving the conversation to go cold.
 When the timer fires the exit is the ordinary graceful one with cause
 `SUSPENDED`: there is no turn to cut short and nothing running in the
 background. A message arriving as it exits is refused `REFUSAL_EXITING`, as
-for a one-shot agent. A provider subagent has no process or spec of its
+for a one-shot agent. An agent setup brings in suspends the same way at its
+first idle, whether or not the experiment is on
+([a chat from outside amux](#a-chat-from-outside-amux)). A provider subagent has no process or spec of its
 own, so it never suspends; its parent suspends only once none runs.
 
 ### A suspended agent on its host
@@ -591,6 +593,53 @@ jobs is emptied at the exit ([background jobs](INTERPRETERS.md#background-jobs))
 Every kind runs on every OS. An ACP agent's child and handshake are in
 [ACP](ACP.md).
 
+### A chat from outside amux
+
+An agent can continue a chat its person had with the same provider outside
+amux (`ForkFrom.outside`): `amux new --resume` and `--continue`, and setup's
+import. It works on a copy, and the original is never changed. The copy is
+whatever the chat held when the agent first started, and nothing the original
+gains later comes in.
+
+| Provider | The copy | What it held |
+|---|---|---|
+| Codex | `thread/fork`, without its turns | `thread/turns/list` for each turn's times and outcome, then `thread/items/list`, 20 items a page since one item can be tens of megabytes |
+| ACP, offering both `session/fork` and `session/load` | `session/fork` | `session/load` of the copy in the same process, whose replay is drawn |
+| Claude | `--resume <chat> --fork-session --resume-session-at <message>` | prompts and replies, read from the transcript |
+
+The interpreter draws it through the path live items take, under a record for
+each turn, and the agent stays starting until it is all drawn: a message sent
+meanwhile waits, and lands below it. A past turn is items and a turn record
+and nothing else. It has no report, usage or notice, so nobody is notified,
+no turn is counted, and what it started is not tracked and holds nothing
+awake. A page a provider will not give leaves what came before it, and a
+notice says so.
+
+Claude offers its history no other way than the transcript, so the agent
+process reads it, once, before Claude starts, and saves the id of its last
+message (`private/copied-up-to`). Claude writes no copy until its first
+message, and that may come days later, so each start until then asks for the
+copy up to that message. `--resume-session-at` is what the Agent SDK's
+`resumeSessionAt` passes; `claude --help` does not list it.
+
+An agent setup brings in also carries its chat's title and when it was last
+used (`ForkFrom.title`, `last_used_at_ms`). It reads idle since then, and
+suspends at its first idle. One continued by its id alone has neither: it is
+called what Codex calls the copy, or the first line the person wrote in it.
+
+Rejected, and why:
+
+- **Continuing the original itself.** Two programs then write one chat, and
+  each has to be reconciled with the other. This is also why Grok, which can
+  load a chat but not copy it, is refused.
+- **Reading a provider's own files where it will answer for them.** Codex
+  compresses its logs after a week or two, and Antigravity's store is
+  undocumented.
+- **Fetching the history when someone scrolls to it.** Every client reads the
+  host's journal as the whole chat, and the agent may not be running.
+- **Copying Claude's transcript and resuming from the file.** `--resume` with
+  a path is undocumented, and naming the last message needs no second file.
+
 ### Claude
 
 The agent runs the spec's command with the spec's arguments (the
@@ -666,8 +715,8 @@ sends `initialize` (client `amux`, experimental API on), every message a
 `codex_protocol` value. The interpreter does the rest of the opening from
 `initialize`'s answer: `initialized`, then `thread/start` (id
 `agent-thread`) on the spec's model with the approval, sandbox and reviewer
-its permission names, `thread/fork` of the parent's thread for a forked
-agent's first incarnation, or for a later incarnation `thread/resume` (id
+its permission names, `thread/fork` for the first incarnation of an agent
+forked from its parent's thread or continuing a chat from outside amux, or for a later incarnation `thread/resume` (id
 `agent-resume`) of the thread it knows, else the saved one, with
 `excludeTurns`, as Codex's own app resumes, so a long thread's history never
 has to fit one message; each carries the spec's working directory. A server

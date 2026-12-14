@@ -206,6 +206,8 @@ struct FixtureSpec {
     model: Option<String>,
     effort: Option<String>,
     mode: Option<String>,
+    /// The session of the chat from outside amux the agent continues.
+    continues: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -671,6 +673,11 @@ fn spec<I: Interpreter>(spec: &FixtureSpec) -> AgentSpec {
         parent: spec.parent.then(|| wire::AgentRef {
             host_id: b"parent-host".to_vec(),
             agent_id: b"parent".to_vec(),
+        }),
+        fork: spec.continues.as_ref().map(|session| wire::ForkFrom {
+            session: session.clone(),
+            outside: true,
+            ..Default::default()
         }),
         bootstrap: spec.initial_prompt.as_ref().map(|text| wire::Bootstrap {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {

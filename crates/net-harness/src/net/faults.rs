@@ -269,6 +269,30 @@ impl Net {
         Ok(())
     }
 
+    /// Waits until nothing answers on `name`'s front door, which its next
+    /// daemon would take for another's and refuse to start beside. As with
+    /// the LAN port, a dead daemon's socket dies with its process; in
+    /// process, the dropped daemon's listener goes a moment later, once its
+    /// task has been cancelled.
+    pub(super) async fn wait_front_door(&self, name: &str) -> Result<(), NetError> {
+        let path = &self.hosts[name].info.front_door;
+        observe::until_within(
+            &format!("{name}'s front door to be free"),
+            FRONT_DOOR_PATIENCE,
+            || async move {
+                match agent_dir::local_socket::connect(path).await {
+                    Ok(_) => Err("the last daemon still answers".to_owned()),
+                    Err(error) if error.kind() == std::io::ErrorKind::ResourceBusy => {
+                        Err(error.to_string())
+                    }
+                    Err(_) => Ok(()),
+                }
+            },
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Crashes a host's daemon. Its agent processes keep running, in their
     /// grace, waiting for the next daemon.
     pub async fn kill_daemon(&mut self, host: &str) -> Result<Ack, NetError> {

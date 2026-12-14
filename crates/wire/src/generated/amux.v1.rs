@@ -4680,7 +4680,7 @@ pub struct HostEntry {
     /// Where this host offers to start an agent, said on its own entry and
     /// repeated as it said them: the folders its person pinned, in their
     /// order, then the ones its agents started in, newest first, then the ones
-    /// Claude Code and Codex ran in lately outside amux. Each path once, at
+    /// its person's chats outside amux ran in lately. Each path once, at
     /// most a few dozen. Clients search it themselves.
     #[prost(message, repeated, tag = "7")]
     pub folders: ::prost::alloc::vec::Vec<Folder>,
@@ -5180,7 +5180,7 @@ pub enum FolderKind {
     Pinned = 1,
     /// An agent started there lately.
     Recent = 2,
-    /// Claude Code or Codex ran there lately, outside amux.
+    /// A chat its person had outside amux ran there lately.
     History = 3,
 }
 impl FolderKind {
@@ -8011,7 +8011,8 @@ pub struct CreateAgentRequest {
     pub top_level: bool,
     /// Start the agent on a copy of a chat a person had outside amux, in the
     /// same provider: amux never writes the chat named here. A person's only;
-    /// refused with INVALID_ARGUMENT for a provider that cannot fork.
+    /// refused with INVALID_ARGUMENT for a provider that cannot both fork a
+    /// chat and show it.
     #[prost(oneof = "create_agent_request::ContinueFrom", tags = "12, 13")]
     pub continue_from: ::core::option::Option<create_agent_request::ContinueFrom>,
 }
@@ -8019,14 +8020,15 @@ pub struct CreateAgentRequest {
 pub mod create_agent_request {
     /// Start the agent on a copy of a chat a person had outside amux, in the
     /// same provider: amux never writes the chat named here. A person's only;
-    /// refused with INVALID_ARGUMENT for a provider that cannot fork.
+    /// refused with INVALID_ARGUMENT for a provider that cannot both fork a
+    /// chat and show it.
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum ContinueFrom {
         /// The provider's own id for the chat.
         #[prost(string, tag = "12")]
         Session(::prost::alloc::string::String),
-        /// The newest Claude Code or Codex chat in `folder` itself, which the
-        /// host finds; refused when there is none.
+        /// The provider's newest chat in `folder` itself, which the host finds;
+        /// refused when there is none.
         #[prost(message, tag = "13")]
         NewestSession(super::Empty),
     }
@@ -9696,7 +9698,7 @@ pub mod host_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Takes a folder off the recent ones this host offers, and off those
-        /// Claude Code and Codex ran in, until an agent starts there again. A
+        /// its person's chats outside amux ran in, until an agent starts there again. A
         /// pinned folder stays pinned. A person's act, refused to an agent. The
         /// host's own entry says the change.
         pub async fn remove_folder(
@@ -9791,7 +9793,7 @@ pub mod host_service_server {
             tonic::Status,
         >;
         /// Takes a folder off the recent ones this host offers, and off those
-        /// Claude Code and Codex ran in, until an agent starts there again. A
+        /// its person's chats outside amux ran in, until an agent starts there again. A
         /// pinned folder stays pinned. A person's act, refused to an agent. The
         /// host's own entry says the change.
         async fn remove_folder(
@@ -13508,10 +13510,10 @@ pub struct Onboarding {
     /// turn, and the person has not dismissed the offer. 0: no offer.
     #[prost(uint32, tag = "7")]
     pub trial_days: u32,
-    /// How many Claude Code and Codex chats from the last fourteen days each
-    /// repository has, for Repositories' "Bring in 7 recent chats" line: the
-    /// client adds up the repositories ticked. Found once a step is shown;
-    /// empty before that, and once they have been brought in.
+    /// How many chats from the last 30 days, with any agent, each repository
+    /// has, for Repositories' "Bring in 7 recent chats" line: the client adds
+    /// up the repositories ticked. Found once a step is shown; empty before
+    /// that, and once they have been brought in.
     #[prost(message, repeated, tag = "8")]
     pub recent_chats: ::prost::alloc::vec::Vec<RecentChats>,
 }
@@ -13651,9 +13653,8 @@ impl ::prost::Name for AnswerOnboardingRequest {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RepositoriesKept {
     /// Bring in the ten most recent of the chats Onboarding.recent_chats
-    /// counts, from the repositories kept, as stopped agents that each show
-    /// the chat so far and continue a copy once written to. Done once per
-    /// profile.
+    /// counts, from the repositories kept, as agents that each draw a copy of
+    /// the chat so far and sleep until written to. Done once per profile.
     #[prost(bool, tag = "1")]
     pub bring_in_recent_chats: bool,
 }
@@ -19284,10 +19285,19 @@ pub struct ForkFrom {
     /// The folder the conversation ran in, where its provider keeps it.
     #[prost(string, tag = "2")]
     pub folder: ::prost::alloc::string::String,
-    /// A chat from outside amux: the agent's chat opens with the turns it had
-    /// there.
+    /// A chat from outside amux: the agent's chat opens with its history.
     #[prost(bool, tag = "3")]
     pub outside: bool,
+    /// What that chat is called, which the agent is titled; empty where
+    /// nothing says.
+    #[prost(string, tag = "4")]
+    pub title: ::prost::alloc::string::String,
+    /// When that chat was last used, for one setup brings in: once its history
+    /// is drawn the agent has been idle since then, not since now, and its
+    /// process ends until somebody writes to it. Absent for a chat a person
+    /// asked to continue, whose agent stays up.
+    #[prost(int64, optional, tag = "5")]
+    pub last_used_at_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for ForkFrom {
     const NAME: &'static str = "ForkFrom";
@@ -19326,6 +19336,46 @@ impl ::prost::Name for Bootstrap {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.Bootstrap".into()
+    }
+}
+/// The recent chats `amux internal chats <provider>` found that a person
+/// had outside amux, the last used first.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct OutsideChats {
+    #[prost(message, repeated, tag = "1")]
+    pub chats: ::prost::alloc::vec::Vec<OutsideChat>,
+}
+impl ::prost::Name for OutsideChats {
+    const NAME: &'static str = "OutsideChats";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.OutsideChats".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.OutsideChats".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OutsideChat {
+    /// The provider's id for it.
+    #[prost(string, tag = "1")]
+    pub session: ::prost::alloc::string::String,
+    /// The folder it ran in.
+    #[prost(string, tag = "2")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(int64, tag = "4")]
+    pub last_used_at_ms: i64,
+}
+impl ::prost::Name for OutsideChat {
+    const NAME: &'static str = "OutsideChat";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.OutsideChat".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.OutsideChat".into()
     }
 }
 /// What `amux catalogue <provider>` learned by running the provider just
@@ -20308,6 +20358,9 @@ pub struct FileChange {
     /// the change made the file is its kind.
     #[prost(uint32, optional, tag = "5")]
     pub line: ::core::option::Option<u32>,
+    /// The patch was too long to keep whole and holds only its start.
+    #[prost(bool, tag = "6")]
+    pub truncated: bool,
 }
 impl ::prost::Name for FileChange {
     const NAME: &'static str = "FileChange";

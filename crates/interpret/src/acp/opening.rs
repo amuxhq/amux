@@ -45,6 +45,15 @@ pub(super) struct OpenWith {
     folder: String,
     /// The parent's session a forked agent's first session copies.
     fork: Option<String>,
+    /// That session is a chat from outside amux, whose history is drawn.
+    #[serde(default)]
+    outside: bool,
+    /// When that chat was last used, where that is known.
+    #[serde(default)]
+    pub(super) last_used_ms: Option<i64>,
+    /// The agent takes more folders than its working one.
+    #[serde(default)]
+    takes_folders: bool,
     /// What the agent process found and set up: the session the last
     /// incarnation saved, the folders the session may also read, and
     /// amux's tool server.
@@ -56,6 +65,9 @@ impl OpenWith {
         Self {
             folder: spec.folder.clone(),
             fork: spec.fork.as_ref().map(|fork| fork.session.clone()),
+            outside: spec.fork.as_ref().is_some_and(|fork| fork.outside),
+            last_used_ms: spec.fork.as_ref().and_then(|fork| fork.last_used_at_ms),
+            takes_folders: false,
             launch: crate::Launch::default(),
         }
     }
@@ -78,16 +90,16 @@ impl OpenWith {
     }
 
     /// The folders beyond its working one, for an agent that takes them.
-    fn folders(&self, takes_folders: bool) -> Option<Vec<String>> {
-        (takes_folders && !self.launch.folders.is_empty()).then(|| self.launch.folders.clone())
+    fn folders(&self) -> Option<Vec<String>> {
+        (self.takes_folders && !self.launch.folders.is_empty()).then(|| self.launch.folders.clone())
     }
 
     /// The request that opens the session `opening` names, under the id
     /// its answer is read by; None for a conversation no new process can
     /// reopen.
-    pub(super) fn request(&self, opening: &Opening, takes_folders: bool) -> Option<Vec<u8>> {
+    pub(super) fn request(&self, opening: &Opening) -> Option<Vec<u8>> {
         let cwd = self.folder.clone();
-        let folders = self.folders(takes_folders);
+        let folders = self.folders();
         let (id, request) = match opening {
             Opening::New => (
                 NEW_SESSION_REQUEST,
@@ -137,7 +149,7 @@ impl OpenWith {
                     extra: Extra::new(),
                 }),
             ),
-            Opening::Unresumable | Opening::Unforkable => return None,
+            Opening::Unresumable | Opening::Unforkable | Opening::Uncontinuable => return None,
         };
         Some(acp_protocol::encode(&ClientMessage::request(
             RequestId::String(id.to_owned()),
@@ -186,14 +198,42 @@ impl State {
             .session_id
             .clone()
             .or_else(|| self.open_with.launch.conversation.clone());
-        opening_or_fork(init, saved.as_deref(), self.open_with.fork.as_deref())
+        opening_or_fork(
+            init,
+            saved.as_deref(),
+            self.open_with.fork.as_deref(),
+            self.open_with.outside,
+        )
+    }
+
+    /// Whether the session that opens is a fresh copy of a chat from
+    /// outside amux, whose history is drawn first. Once it is made, later
+    /// incarnations reopen that copy.
+    pub(super) fn continues_outside(&self) -> bool {
+        self.open_with.outside && self.open_with.launch.conversation.is_none()
+    }
+
+    /// Whether the first prompt waits to be drawn: the history of a chat
+    /// continued from outside amux goes above it.
+    pub(super) fn holds_opening(&self) -> bool {
+        self.in_history() || self.continues_outside() && self.session_id.is_none()
+    }
+
+    /// No copy is coming in this process: the first prompt waits no longer.
+    pub(super) fn release_opening(&mut self) {
+        self.open_with.outside = false;
     }
 
     /// Sends the request that opens the session, and keeps it to ask again
     /// should the agent want a sign-in first.
     pub(super) fn open_session(&mut self, emit: &mut Emit, init: &InitializeResponse) {
+        self.open_with.takes_folders = takes_folders(init);
         let opening = self.opening(init);
-        let Some(request) = self.open_with.request(&opening, takes_folders(init)) else {
+        self.ask_to_open(emit, &opening);
+    }
+
+    pub(super) fn ask_to_open(&mut self, emit: &mut Emit, opening: &Opening) {
+        let Some(request) = self.open_with.request(opening) else {
             self.start = Start::Done;
             return;
         };
@@ -201,7 +241,9 @@ impl State {
             Opening::Resume(_) => "session/resume",
             Opening::Load(_) => "session/load",
             Opening::Fork(_) => "session/fork",
-            Opening::New | Opening::Unresumable | Opening::Unforkable => "session/new",
+            Opening::New | Opening::Unresumable | Opening::Unforkable | Opening::Uncontinuable => {
+                "session/new"
+            }
         };
         self.start = Start::Asked {
             method: method.to_owned(),

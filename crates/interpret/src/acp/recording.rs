@@ -214,7 +214,9 @@ pub(super) fn read(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
             ClientMessage::Request { id, request, .. } => {
                 let name = match request {
                     ClientRequest::Initialize(_) => INITIALIZE_REQUEST.to_owned(),
-                    ClientRequest::SessionNew(_) => NEW_SESSION_REQUEST.to_owned(),
+                    ClientRequest::SessionNew(_) | ClientRequest::SessionFork(_) => {
+                        NEW_SESSION_REQUEST.to_owned()
+                    }
                     ClientRequest::SessionLoad(_) => LOAD_REQUEST.to_owned(),
                     ClientRequest::SessionResume(_) => RESUME_REQUEST.to_owned(),
                     ClientRequest::SessionPrompt(prompt) => {

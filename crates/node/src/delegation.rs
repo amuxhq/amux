@@ -707,6 +707,7 @@ impl ProfileRuntime {
             session,
             folder: parent.folder.clone(),
             outside: false,
+            ..Default::default()
         })
     }
 }

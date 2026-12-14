@@ -33,8 +33,8 @@ use tokio::time::Instant;
 
 use crate::lines::Out;
 use crate::script::{
-    AcpAgent, Ask, Call, MidTurn, Offer, OfferedMode, OfferedModel, Outcome, SCHEMA_SLOT, Schema,
-    Script, Step, Tool, ToolServerCall,
+    AcpAgent, Ask, Call, MidTurn, Offer, OfferedMode, OfferedModel, Outcome, PastChat, SCHEMA_SLOT,
+    Schema, Script, Step, Tool, ToolServerCall,
 };
 use crate::{DRIFT_EXIT, Mode};
 
@@ -192,6 +192,9 @@ struct Session {
     effort: Option<String>,
     mode: Option<String>,
     title: Option<String>,
+    /// The chat it was copied from.
+    #[serde(default)]
+    copied: Option<String>,
     /// What was said, in order: what `session/load` streams back.
     history: Vec<Said>,
 }
@@ -200,6 +203,9 @@ struct Session {
 struct Said {
     user: bool,
     text: String,
+    /// The command the agent ran before saying it.
+    #[serde(default)]
+    ran: Option<String>,
 }
 
 /// A prompt the host sent.
@@ -222,6 +228,8 @@ struct Turn {
 
 struct Engine {
     agent: AcpAgent,
+    /// The chats the agent already has.
+    chats: Vec<PastChat>,
     models: Vec<OfferedModel>,
     commands: Vec<crate::script::OfferedCommand>,
     chunk_ms: u64,
@@ -270,6 +278,7 @@ impl Engine {
             signed_out: script.signed_out,
             tokens: script.account.tokens,
             agent: script.acp,
+            chats: script.chats,
             steps: script.steps.into(),
             out: Out::new(tokio::io::stdout()),
             input,
@@ -419,6 +428,8 @@ impl Engine {
             }
             "session/new" => self.new_session(id, params).await,
             "session/load" | "session/resume" => self.reopen(method, id, params).await,
+            "session/list" if self.agent.list => self.list(id, params).await,
+            "session/fork" if self.agent.fork => self.fork(id, params).await,
             "session/prompt" => self.prompt(id, params).await,
             "session/set_config_option" => self.set_option(id, params).await,
             "session/set_mode" => self.set_mode(id, params).await,
@@ -439,6 +450,12 @@ impl Engine {
         }
         if self.agent.resume {
             sessions["resume"] = json!({});
+        }
+        if self.agent.list {
+            sessions["list"] = json!({});
+        }
+        if self.agent.fork {
+            sessions["fork"] = json!({});
         }
         let mut answer = json!({
             "agentCapabilities": {
@@ -474,6 +491,62 @@ impl Engine {
         self.save();
         self.result(&id, answer).await;
         self.offer_commands().await;
+    }
+
+    /// The chats the agent already has.
+    async fn list(&mut self, id: Value, params: &Value) {
+        let sessions: Vec<Value> = self
+            .chats
+            .iter()
+            .filter(|chat| {
+                !self.agent.lists_by_folder || params["cwd"].as_str() == Some(&chat.folder)
+            })
+            .map(|chat| {
+                let at = jiff::Timestamp::from_millisecond(chat.last_used_at_ms)
+                    .expect("a time in range");
+                json!({
+                    "cwd": chat.folder,
+                    "sessionId": chat.session,
+                    "title": chat.title,
+                    "updatedAt": at.to_string(),
+                })
+            })
+            .collect();
+        if self.is_signed_out() {
+            self.signed_out_error(&id).await;
+        } else {
+            self.result(&id, json!({"sessions": sessions})).await;
+        }
+    }
+
+    /// Copies a chat the agent already has into a session of its own.
+    async fn fork(&mut self, id: Value, params: &Value) {
+        let wanted = params["sessionId"].as_str().unwrap_or_default();
+        let Some(chat) = self.chats.iter().find(|chat| chat.session == wanted) else {
+            let detail = format!("no session {wanted}");
+            return self
+                .error(&id, RESOURCE_NOT_FOUND, "Resource not found", &detail)
+                .await;
+        };
+        let mut session = self.fresh(uuid::Uuid::new_v4().to_string());
+        session.cwd = params["cwd"].as_str().unwrap_or_default().to_owned();
+        session.copied = Some(chat.session.clone());
+        for (prompt, reply) in &chat.turns {
+            session.history.push(Said {
+                user: true,
+                text: prompt.clone(),
+                ran: None,
+            });
+            session.history.push(Said {
+                user: false,
+                text: reply.clone(),
+                ran: Some("ls".to_owned()),
+            });
+        }
+        let answer = json!({"sessionId": session.id, "configOptions": self.options(&session)});
+        self.session = Some(session);
+        self.save();
+        self.result(&id, answer).await;
     }
 
     /// A session with the agent's defaults.
@@ -522,7 +595,32 @@ impl Engine {
             session.cwd = cwd.to_owned();
         }
         if method == "session/load" {
-            for said in session.history.clone() {
+            let copied = session
+                .copied
+                .as_ref()
+                .and_then(|copied| self.chats.iter().find(|chat| &chat.session == copied));
+            if let Some(chat) = copied {
+                crate::script::released(chat).await;
+            }
+            for (index, said) in session.history.clone().into_iter().enumerate() {
+                if let Some(command) = &said.ran {
+                    self.update_of(
+                        &session.id,
+                        json!({
+                            "content": [{
+                                "type": "content",
+                                "content": {"type": "text", "text": "past output"},
+                            }],
+                            "kind": "execute",
+                            "rawInput": {"command": command},
+                            "sessionUpdate": "tool_call",
+                            "status": "completed",
+                            "title": command,
+                            "toolCallId": format!("past-{index}"),
+                        }),
+                    )
+                    .await;
+                }
                 let kind = if said.user {
                     "user_message_chunk"
                 } else {
@@ -989,9 +1087,12 @@ impl Engine {
     async fn chunk(&mut self, chunk: &str) {
         if let Some(session) = self.session.as_mut() {
             match session.history.last_mut() {
-                Some(Said { user: false, text }) => text.push_str(chunk),
+                Some(Said {
+                    user: false, text, ..
+                }) => text.push_str(chunk),
                 _ => session.history.push(Said {
                     user: false,
+                    ran: None,
                     text: chunk.to_owned(),
                 }),
             }
@@ -1005,6 +1106,7 @@ impl Engine {
     fn said(&mut self, user: bool, text: &str) {
         if let Some(session) = self.session.as_mut() {
             session.history.push(Said {
+                ran: None,
                 user,
                 text: text.to_owned(),
             });

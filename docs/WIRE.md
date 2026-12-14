@@ -245,7 +245,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | `GetActivity` | rows and the agents they name | What the host's own agents used, deleted ones included, between the edges the caller names: n + 1 times, each on a quarter of an hour, which is what activity is kept by, so a caller asks for its person's own hours and days. A row is one agent's use of one model on one account in one stretch: tokens, time worked, and the cost where the model has a price ([usage](#usage)) |
 | `RefreshLimits` | nothing | Reads the limits of every account the host's providers are signed in to again. Answered as soon as the reads are asked for; what they find shows on the host's entry |
 | `RedeemReset` | what came of it | Spends a reset the provider granted the account, which cannot be undone: a person's act, refused to an agent, and refused `FAILED_PRECONDITION` when the host's provider is no longer signed in to that account. One idempotency key goes with every try of one redemption, so a try whose answer was lost spends nothing twice |
-| `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those Claude Code and Codex ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
+| `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those its person's chats outside amux ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
 
@@ -708,7 +708,9 @@ explicit unknown value until the interpreter learns it.
   no item's body carries a duration. A finished turn's line ("Worked for
   1m 42s") is the turn record's: the provider's own measure where it gives
   one (`TurnBody.duration_ms`: Claude's result, Codex's completed turn),
-  else the interval between the record's start and end. The interpreter
+  else the interval between the record's start and end; a record that starts
+  and ends at once, as the turns of an ACP agent's earlier chat do, has no
+  duration, and its line is "Worked". The interpreter
   sees a turn begin and end only as the provider's rows reach it.
 - A prompt yields exactly one item carrying its `input_id`: the provider's
   reflection of it. Every other input is answered by the `SendInput` reply and
@@ -1169,9 +1171,9 @@ carrying only the answering host's own entry and agents.
 
 A host's own entry says where it offers to start an agent, as `folders`:
 the folders its person pinned (the `repositories` key of its config) in their order,
-then those its agents started in, newest first, then those Claude Code and
-Codex ran in lately outside amux, each path once and at most 50, each with
-its `kind`. A folder in Git carries its `Checkout`: the working tree's
+then those its agents started in, newest first, then the repositories its
+person's chats outside amux ran in lately, each path once and at most 50,
+each with its `kind`. A folder in Git carries its `Checkout`: the working tree's
 `root`, the `main` clone's root when it is a linked worktree, and the origin
 `remote`. An agent row's `git.checkout` is the same shape, so a client
 matches an agent to a folder by `root` and groups checkouts of one
@@ -1180,7 +1182,8 @@ searches the list itself; `HostService.PinFolder`, addressed to that host,
 is the only call that changes the pinned part, `HostService.RemoveFolder`
 takes a folder off the rest, and the host's entry says either.
 The host works the list out again when its pins change, when an agent starts
-somewhere, when a folder is removed, and every ten minutes.
+somewhere, when a folder is removed, when the chats outside amux are listed,
+and every ten minutes, for folders that went.
 
 A host's entry also says which accounts each of its providers works on, as
 `providers[].accounts`: the one it is signed in to, the ones its agents run
@@ -1189,27 +1192,37 @@ as last read and the tokens its agents used on it in the last seven days
 ([usage](#usage)).
 
 A `CreateAgentRequest` with `continue_from` starts the agent on a copy of a
-chat its person had outside amux (Claude's `--fork-session`, Codex's
-`thread/fork`, an ACP agent's `session/fork`): the one named by its provider's
-session id, or the newest Claude Code or Codex chat in the folder, which the
-host finds in the providers' own session files. amux reads those files and
-never writes them.
+chat its person had outside amux: the one named by its provider's session id,
+or the newest in the folder. Any agent that can both copy a chat and show it
+takes either (Claude, Codex, and an ACP agent offering `session/fork` and
+`session/load`); the rest are refused. What the chat already held is drawn as
+the agent starts, before anything new
+([the agent process](AGENT_PROCESS.md#a-chat-from-outside-amux)).
 
 Setup brings in recent chats the same way, without a create from the client.
-`Onboarding.recent_chats` counts the last two weeks' chats by repository, and
+`Onboarding.recent_chats` counts the last 30 days' chats by repository, and
 `AnswerOnboardingRequest.repositories_kept` asks for the ten newest in the
-repositories pinned. Each becomes a stopped agent ordered by when its chat was
-last used, and the copy is made when a message is written to it. Its chat
-holds the earlier turns before that: the daemon, which interprets nothing,
-runs the hidden helper `amux internal history <dir>` to read them out of the
-provider's session file into the agent's journal. The agent's first process
-writes the same entries under the same keys, so the chat shows them once.
+repositories pinned. Each is created as any agent is, with its chat's title
+and when it was last used, so its row appears at once, named and in its
+place, and reads idle since then. It starts, draws the chat and suspends;
+writing to it wakes it.
+
+The host learns which chats there are from the agents themselves, through the
+short-lived helper `amux internal chats <provider>`: Codex's `thread/list`, an
+ACP agent's `session/list`, and Claude's transcripts, since Claude lists
+nothing. An ACP agent may list only the folder it is asked about (OpenCode
+does), so Claude's and Codex's chats are listed first, and an ACP agent is
+asked about the folders those ran in, the host's pinned ones and the ones it
+offers, stopping at the first answer that names other folders' chats. amux's
+own agents' chats are left out, and so is a provider that is not installed or
+signed out. Listing starts every agent, so it runs as the daemon starts and as
+setup and its Repositories step open, and what it finds is held until the next
+time; the import uses what is held, and lists again only for a repository
+nobody asked about; `newest_session` asks the one agent afresh.
 
 A chat belongs to the repository its folder is in, a linked worktree's to the
-main clone, as the host's entry offers it. Only the start of each session file
-is read for the count, as far as the first prompt, so it stays cheap however
-long the chats ran. Matching by folder path instead would leave out every chat
-had in a worktree kept elsewhere.
+main clone, as the host's entry offers it. Matching by folder path instead
+would leave out every chat had in a worktree kept elsewhere.
 
 A reader that falls more than the inventory ring's capacity behind is sent
 `Lagged`, and the stream closes. The reader subscribes again at once, with no

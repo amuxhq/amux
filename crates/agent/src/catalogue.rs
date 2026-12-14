@@ -159,7 +159,7 @@ pub fn redeem(provider: &str, command: &str, reset: &Redemption<'_>, out: &Path)
 
 /// Runs one ask of a provider to its end and writes its answer to `out`:
 /// zero when both worked, else one, with the reason on stderr.
-fn answered<M: prost::Message>(
+pub(crate) fn answered<M: prost::Message>(
     word: &str,
     out: &Path,
     ask: impl Future<Output = Result<M, String>>,
@@ -317,7 +317,7 @@ fn claude_signed_in(account: &AccountInfo) -> bool {
 }
 
 /// What the limits read is stamped with.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     agent_dir::clock::Clock::now_ms(&agent_dir::clock::SystemClock)
 }
 
@@ -382,7 +382,7 @@ async fn ask_codex(command: &Path) -> Result<ProviderOffer, String> {
 const CODEX_EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// The probe's one connection to Codex's server, asking one thing at a time.
-struct CodexProbe {
+pub(crate) struct CodexProbe {
     child: tokio::process::Child,
     /// None once closed.
     stdin: Option<tokio::process::ChildStdin>,
@@ -391,7 +391,7 @@ struct CodexProbe {
 }
 
 impl CodexProbe {
-    fn start(command: &Path) -> Result<Self, String> {
+    pub(crate) fn start(command: &Path) -> Result<Self, String> {
         let mut child = tokio::process::Command::new(command)
             .args(["app-server", "--listen", "stdio://"])
             .stdin(Stdio::piped())
@@ -408,7 +408,7 @@ impl CodexProbe {
         })
     }
 
-    async fn initialize(&mut self) -> Result<(), String> {
+    pub(crate) async fn initialize(&mut self) -> Result<(), String> {
         let _: serde_json::Value = self
             .ask(ClientRequest::Initialize(InitializeParams {
                 client_info: ClientInfo {
@@ -448,7 +448,7 @@ impl CodexProbe {
     }
 
     /// The end of its input ends the server; one that lingers is killed.
-    async fn end(mut self) {
+    pub(crate) async fn end(mut self) {
         self.stdin.take();
         if tokio::time::timeout(CODEX_EXIT_WAIT, self.child.wait())
             .await
@@ -472,7 +472,7 @@ impl CodexProbe {
 
     /// Sends `request` and reads its answer as `R`; whatever else the
     /// server says meanwhile is passed over.
-    async fn ask<R: serde::de::DeserializeOwned>(
+    pub(crate) async fn ask<R: serde::de::DeserializeOwned>(
         &mut self,
         request: ClientRequest,
     ) -> Result<R, String> {
@@ -511,50 +511,9 @@ async fn ask_acp(
 ) -> Result<ProviderOffer, String> {
     use interpret::acp::ModelListing;
     let quirks = interpret::acp::quirks(agent);
-    let mut child = tokio::process::Command::new(command);
-    child
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    for key in crate::claude::launch::CHILD_SESSION_ENV_SCRUB {
-        child.env_remove(key);
-    }
-    let mut child = child
-        .spawn()
-        .map_err(|error| format!("starting {}: {error}", command.display()))?;
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    let stdout = child.stdout.take().expect("stdout is piped");
-    let mut line = crate::acp::initialize(INITIALIZE);
-    line.push(b'\n');
-    stdin
-        .write_all(&line)
-        .await
-        .map_err(|error| format!("writing to {agent}: {error}"))?;
-    let mut output = BufReader::new(stdout);
-    let answer = acp_answer(&mut output, agent, INITIALIZE)
-        .await?
-        .map_err(|error| format!("{agent} refused initialize: {}", error.message));
-    let init = answer.and_then(|answer| {
-        let init: acp_protocol::agent::InitializeResponse = acp_protocol::result(&answer)
-            .map_err(|error| format!("{agent}'s initialize answer: {error}"))?;
-        interpret::acp::speaks(agent, &init)?;
-        Ok(init)
-    });
-    // The end of its input ends an agent; one that lingers is killed.
-    drop(stdin);
-    if tokio::time::timeout(ACP_EXIT_WAIT, child.wait())
-        .await
-        .is_err()
-    {
-        // Behind npm's `.cmd` shim on Windows, the agent is the shim's
-        // child, which killing the shim alone leaves running: the family
-        // ends both.
-        if !family.kill_others() {
-            let _ = child.start_kill();
-        }
-    }
+    let mut acp = AcpProbe::start(agent, command, args).await?;
+    let init = acp.initialize().await;
+    acp.end(family).await;
     let init = init?;
     let mut offer = interpret::acp::host_offer(agent, &init);
     if let ModelListing::Command { args, .. } = quirks.lists_models
@@ -590,26 +549,113 @@ async fn ask_acp(
     })
 }
 
-/// The agent's answer to the request `id`: its result, or its refusal.
-/// Whatever else it writes meanwhile is passed over.
-async fn acp_answer(
-    output: &mut BufReader<tokio::process::ChildStdout>,
-    agent: &str,
-    id: &str,
-) -> Result<Result<serde_json::Value, acp_protocol::RpcError>, String> {
-    loop {
-        let Some(line) = crate::provider::read_line(output, crate::provider::MAX_LINE).await else {
-            return Err(format!("{agent} ended before it answered {id}"));
-        };
-        let line = line.map_err(|error| format!("reading {agent}: {error}"))?;
-        if let Ok(acp_protocol::AgentMessage::Response {
-            id: acp_protocol::RequestId::String(answered),
-            result,
-            ..
-        }) = acp_protocol::decode(&line)
-            && answered == id
+/// A helper's one connection to an ACP agent, asking one thing at a time.
+pub(crate) struct AcpProbe<'a> {
+    agent: &'a str,
+    child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    stdout: BufReader<tokio::process::ChildStdout>,
+    asked: u32,
+}
+
+impl<'a> AcpProbe<'a> {
+    pub(crate) async fn start(
+        agent: &'a str,
+        command: &Path,
+        args: &[String],
+    ) -> Result<Self, String> {
+        let mut child = tokio::process::Command::new(command);
+        child
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        for key in crate::claude::launch::CHILD_SESSION_ENV_SCRUB {
+            child.env_remove(key);
+        }
+        let mut child = child
+            .spawn()
+            .map_err(|error| format!("starting {}: {error}", command.display()))?;
+        Ok(Self {
+            agent,
+            stdin: child.stdin.take().expect("stdin is piped"),
+            stdout: BufReader::new(child.stdout.take().expect("stdout is piped")),
+            child,
+            asked: 0,
+        })
+    }
+
+    pub(crate) async fn initialize(
+        &mut self,
+    ) -> Result<acp_protocol::agent::InitializeResponse, String> {
+        let init = self
+            .answer(INITIALIZE, crate::acp::initialize(INITIALIZE))
+            .await?;
+        interpret::acp::speaks(self.agent, &init)?;
+        Ok(init)
+    }
+
+    pub(crate) async fn ask<R: serde::de::DeserializeOwned>(
+        &mut self,
+        request: acp_protocol::ClientRequest,
+    ) -> Result<R, String> {
+        self.asked += 1;
+        let id = format!("amux-{}", self.asked);
+        let request = acp_protocol::ClientMessage::request(
+            acp_protocol::RequestId::String(id.clone()),
+            request,
+        );
+        self.answer(&id, acp_protocol::encode(&request)).await
+    }
+
+    /// Writes the request `line` and reads the answer to its `id`. Whatever
+    /// else the agent writes meanwhile is passed over.
+    async fn answer<R: serde::de::DeserializeOwned>(
+        &mut self,
+        id: &str,
+        mut line: Vec<u8>,
+    ) -> Result<R, String> {
+        let agent = self.agent;
+        line.push(b'\n');
+        self.stdin
+            .write_all(&line)
+            .await
+            .map_err(|error| format!("writing to {agent}: {error}"))?;
+        loop {
+            let line = crate::provider::read_line(&mut self.stdout, crate::provider::MAX_LINE)
+                .await
+                .ok_or_else(|| format!("{agent} ended before it answered {id}"))?
+                .map_err(|error| format!("reading {agent}: {error}"))?;
+            if let Ok(acp_protocol::AgentMessage::Response {
+                id: acp_protocol::RequestId::String(answered),
+                result,
+                ..
+            }) = acp_protocol::decode(&line)
+                && answered == id
+            {
+                let answer =
+                    result.map_err(|error| format!("{agent} refused {id}: {}", error.message))?;
+                return acp_protocol::result(&answer)
+                    .map_err(|error| format!("{agent}'s answer to {id}: {error}"));
+            }
+        }
+    }
+
+    /// The end of its input ends an agent; one that lingers is killed.
+    pub(crate) async fn end(self, family: &crate::Family) {
+        let mut child = self.child;
+        drop(self.stdin);
+        if tokio::time::timeout(ACP_EXIT_WAIT, child.wait())
+            .await
+            .is_err()
         {
-            return Ok(result);
+            // Behind npm's `.cmd` shim on Windows, the agent is the shim's
+            // child, which killing the shim alone leaves running: the
+            // family ends both.
+            if !family.kill_others() {
+                let _ = child.start_kill();
+            }
         }
     }
 }

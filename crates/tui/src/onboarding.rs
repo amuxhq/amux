@@ -826,10 +826,11 @@ impl Onboarding {
         }
     }
 
-    /// The folders this machine's entry offers: those Claude Code and Codex
-    /// ran in lately are suggested, ticked; those already pinned stay and
-    /// are not asked about again. A folder already listed keeps its place
-    /// and its tick, so the list only grows as the entry offers more.
+    /// The folders this machine's entry offers: those the person's chats
+    /// outside amux ran in lately are suggested, ticked; those already
+    /// pinned stay and are not asked about again. A folder already listed
+    /// keeps its place and its tick, so the list only grows as the entry
+    /// offers more.
     pub fn suggestions(&mut self, folders: Vec<wire::Folder>) {
         let (pinned, others): (Vec<_>, Vec<_>) = folders
             .into_iter()
@@ -2081,7 +2082,7 @@ impl Onboarding {
         screen.title(
             "Where should agents work?",
             if self.repositories.found {
-                "Claude and Codex ran here lately. New agents offer the ticked ones first."
+                "Your agents ran here lately. New agents offer the ticked ones first."
             } else {
                 "New agents start in a repository. Add the ones you work in."
             },
@@ -2090,7 +2091,7 @@ impl Onboarding {
 
         // Under the list: adding one, and the recent chats to bring in.
         let recent = self.recent_chats();
-        let found = "From the last two weeks. Writing to one continues a copy, and the original \
+        let found = "From the last 30 days. Writing to one continues a copy, and the original \
                      stays as it is.";
         let mut under = 1;
         if recent > 0 {

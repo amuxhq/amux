@@ -883,7 +883,7 @@ private struct Repositories: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading("Where should agents work?", "Where Claude Code and Codex ran lately. New agents offer these first.")
+            Heading("Where should agents work?", "Where your agents ran lately. New agents offer these first.")
             if !content.repositoriesLoaded {
                 WaitingWords("Looking for recent repositories…").padding(.top, 18)
             } else {
@@ -894,7 +894,7 @@ private struct Repositories: View {
                         Choice(
                             title: content.recentChats == 1
                                 ? "Bring in 1 recent chat" : "Bring in \(content.recentChats) recent chats",
-                            detail: "From Claude Code and Codex in these repositories, over the last two weeks. Write to one to continue a copy here or on your phone.")
+                            detail: "From your agents in these repositories, over the last 30 days. Write to one to continue a copy here or on your phone.")
                     }
                     .toggleStyle(AccentCheckbox())
                     .padding(.top, 16)

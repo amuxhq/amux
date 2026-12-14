@@ -206,6 +206,97 @@ impl Install {
         self.judged(scenario, &follow)
     }
 
+    /// A chat made with Claude itself, continued from amux: the agent
+    /// stops before it has said anything, the original goes on meanwhile,
+    /// and the agent's next process still copies the chat as it was when
+    /// the person continued it.
+    pub(super) async fn continued(&self) -> Result<Verdict, String> {
+        let scenario = Scenario::Continued;
+        let original = uuid::Uuid::new_v4().to_string();
+        self.by_itself(
+            scenario,
+            &["--session-id", &original],
+            "Remember the word ALBATROSS. Reply with exactly REMEMBERED.",
+        )
+        .await?;
+        let (_, follow) = match self
+            .claude_agent(scenario, super::CLAUDE_MODEL, &["--resume", &original], &[])
+            .await?
+        {
+            Ok(ready) => ready,
+            Err(verdict) => return Ok(verdict),
+        };
+        let name = scenario.agent();
+        self.amux(&["settle", &name]).await?;
+        self.listed(&name, "settled").await?;
+        self.by_itself(
+            scenario,
+            &["--resume", &original],
+            "The word is PELICAN now. Reply with exactly REMEMBERED.",
+        )
+        .await?;
+        self.amux(&["resume", &name]).await?;
+        self.listed(&name, "idle").await?;
+        // The earlier turn is the first.
+        self.turn(
+            scenario,
+            &follow,
+            "What word did I ask you to remember? Reply with just that word.",
+            2,
+        )
+        .await?;
+        self.note_model(&follow);
+        let log = follow.snapshot();
+        let answer = log
+            .ordered()
+            .iter()
+            .rev()
+            .find(|item| {
+                let body = ItemBody::decode(Kind::Claude, &item.body);
+                matches!(body, ItemBody::Claude(Claude::Message(_)))
+            })
+            .map(|item| item.text.clone())
+            .unwrap_or_default();
+        if !answer.contains("ALBATROSS") || answer.contains("PELICAN") {
+            return Err(format!("the copy answered {answer:?}"));
+        }
+        Ok(Verdict::Pass)
+    }
+
+    /// One prompt to Claude run on its own, not by amux, in the scenario's
+    /// project.
+    async fn by_itself(
+        &self,
+        scenario: Scenario,
+        chat: &[&str],
+        prompt: &str,
+    ) -> Result<(), String> {
+        let (program, path) = super::capture::on_path("claude")?;
+        let run = tokio::process::Command::new(program)
+            .args(["--print", "--model", super::CLAUDE_MODEL])
+            .args(["--setting-sources", "project", "--strict-mcp-config"])
+            .args(chat)
+            .arg(prompt)
+            .current_dir(self.project(scenario)?)
+            .env("PATH", path)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output();
+        let run = tokio::time::timeout(TURN, run)
+            .await
+            .map_err(|_| "Claude on its own did not finish".to_owned())?
+            .map_err(|error| error.to_string())?;
+        if run.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Claude on its own failed: {}{}",
+                String::from_utf8_lossy(&run.stdout),
+                String::from_utf8_lossy(&run.stderr)
+            ))
+        }
+    }
+
     /// Two turns, then `/compact`: the conversation reads compacted.
     pub(super) async fn compacted(&self) -> Result<Verdict, String> {
         let scenario = Scenario::Compacted;

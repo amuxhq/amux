@@ -19,13 +19,13 @@ extern crate os;
 
 mod acp;
 pub mod catalogue;
+pub mod chats;
 pub mod claude;
 mod dir;
 mod dump;
 mod family;
 pub use family::Family;
 mod git;
-pub mod history;
 mod host;
 mod notebook;
 mod program;

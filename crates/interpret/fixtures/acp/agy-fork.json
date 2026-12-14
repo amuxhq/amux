@@ -1,0 +1,13 @@
+{
+  "about": "antigravity 1.5.29, recorded live: a chat of one turn, its process ended, then session/fork and session/load of the copy in a new process, and a prompt. The copy's replay is drawn as the chat's history, under a turn of its own.",
+  "spec": {
+    "provider": "antigravity",
+    "continues": "42432c4a-5229-405c-95e0-7047c5a980b3",
+    "model": "gemini-4-hydrogen",
+    "effort": "low"
+  },
+  "recording": {
+    "path": "live/agy-fork/io.jsonl",
+    "format": "acp_io:2"
+  }
+}

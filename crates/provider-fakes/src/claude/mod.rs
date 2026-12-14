@@ -230,6 +230,7 @@ impl Engine {
         let session = args
             .resume
             .clone()
+            .filter(|_| !args.fork_session)
             .or_else(|| args.session_id.clone())
             .unwrap_or_else(uuid);
         let model = args
@@ -297,7 +298,7 @@ impl Engine {
             .args
             .resume
             .as_ref()
-            .filter(|_| !self.has_conversation())
+            .filter(|session| !self.has_conversation(session))
         {
             eprintln!("No conversation found with session ID: {session}");
             return 1;
@@ -613,17 +614,21 @@ impl Engine {
 
     /// Where Claude keeps this session's transcript.
     fn transcript(&self) -> std::path::PathBuf {
+        self.transcript_of(&self.session)
+    }
+
+    fn transcript_of(&self, session: &str) -> std::path::PathBuf {
         crate::playback::transcript_path(
             &crate::playback::claude_config_dir(),
             std::path::Path::new(&self.cwd),
-            &self.session,
+            session,
         )
     }
 
-    /// Whether this session's transcript has a user or assistant row, as
+    /// Whether a session's transcript has a user or assistant row, as
     /// Claude's resume asks.
-    fn has_conversation(&self) -> bool {
-        std::fs::read_to_string(self.transcript()).is_ok_and(|rows| {
+    fn has_conversation(&self, session: &str) -> bool {
+        std::fs::read_to_string(self.transcript_of(session)).is_ok_and(|rows| {
             rows.lines().any(|row| {
                 serde_json::from_str::<Value>(row)
                     .is_ok_and(|row| row["type"] == "user" || row["type"] == "assistant")
@@ -631,18 +636,39 @@ impl Engine {
         })
     }
 
+    /// The rows a copy begins with: the copied session's, up to the message
+    /// it is copied to.
+    fn copied_rows(&self) -> String {
+        let Some(copied) = self.args.resume.as_ref().filter(|_| self.args.fork_session) else {
+            return String::new();
+        };
+        let rows = std::fs::read_to_string(self.transcript_of(copied)).unwrap_or_default();
+        let last = self.args.resume_session_at.as_deref();
+        let mut kept = String::new();
+        for row in rows.lines() {
+            kept += row;
+            kept.push('\n');
+            let id = serde_json::from_str::<Value>(row).map(|row| row["uuid"].clone());
+            if last.is_some() && id.is_ok_and(|id| id.as_str() == last) {
+                break;
+            }
+        }
+        kept
+    }
+
     /// Claude writes a session's transcript once its first turn begins,
-    /// with the prompt's row.
+    /// with the prompt's row, below what it was copied from.
     fn begin_transcript(&self) {
         let path = self.transcript();
         if path.exists() {
             return;
         }
+        let copied = self.copied_rows();
         let row = json!({ "type": "user", "sessionId": self.session, "cwd": self.cwd });
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, format!("{row}\n")));
+            .and_then(|()| std::fs::write(&path, format!("{copied}{row}\n")));
         if let Err(error) = written {
             eprintln!("fake-claude: transcript: {error}");
         }

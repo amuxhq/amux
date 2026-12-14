@@ -60,7 +60,6 @@ mod serve;
 mod services;
 mod spec;
 mod ssh_machines;
-mod suggestions;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;

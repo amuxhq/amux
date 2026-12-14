@@ -38,6 +38,7 @@ CRATES = {
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
             "//third-party/rust:hyper-util",
+            "//third-party/rust:jiff",
             "//third-party/rust:prost",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
@@ -774,8 +775,6 @@ CRATES = {
                 "//third-party/rust:wt"
             ],
             "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
-                "//crates/claude-protocol:claude-protocol",
-                "//crates/codex-protocol:codex-protocol",
                 "//crates/installer:installer",
                 "//crates/supervisor-core:supervisor-core"
             ],

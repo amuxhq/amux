@@ -10,6 +10,10 @@ use wire::AgentSpec;
 pub const FACTS: &str = "facts";
 /// The provider's own session id, kept so a resume continues it.
 pub const PROVIDER_SESSION: &str = "provider-session";
+
+/// The message a chat continued from Claude Code is copied up to: the last
+/// one its history shows.
+pub const COPIED_UP_TO: &str = "copied-up-to";
 /// What the provider wrote to stderr.
 pub const PROVIDER_LOG: &str = "provider.log";
 /// Claude's launch values, under private/, for a Claude behind a

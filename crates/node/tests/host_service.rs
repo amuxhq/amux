@@ -841,6 +841,7 @@ async fn an_acp_agents_copy_is_its_initialize_answer_and_what_its_conversations_
             name: "Mine".into(),
             load: true,
             resume: false,
+            fork: false,
             ..Default::default()
         },
         ..Script::default()

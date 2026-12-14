@@ -36,6 +36,7 @@
 
 mod children;
 mod facts;
+mod history;
 mod opening;
 pub use opening::INITIALIZE_WAIT_MS;
 #[cfg(any(test, feature = "golden"))]
@@ -325,6 +326,11 @@ enum Request {
     Resume,
     /// `thread/start` in place of a thread whose history is gone.
     Fresh,
+    /// A page of `thread/turns/list`, for the history of a chat from
+    /// outside amux.
+    PastTurns,
+    /// A page of `thread/items/list`, for that history.
+    PastItems,
     /// `thread/unsubscribe` from a thread the agent left.
     Unsubscribe,
     /// `review/start` for `/review`.
@@ -1522,6 +1528,11 @@ impl State {
             return;
         }
         if let Some(entry) = self.shared.opening_to_draw() {
+            // Held until the thread took input, it has the thread's own
+            // boundary above it.
+            if self.shared.is_started() {
+                return self.prompt_row(emit, entry);
+            }
             let kind = if self.incarnation > 1 {
                 wire::BoundaryKind::Resumed
             } else {

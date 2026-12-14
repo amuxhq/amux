@@ -253,10 +253,9 @@ impl Provider {
                 }))
                 .await;
         }
-        // A chat continued from outside amux opens with its earlier turns,
-        // read from Claude's own log before Claude says anything.
-        let earlier_turns = earlier_turns(spec, resume);
+        let (earlier_turns, up_to) = continued_chat(spec, dir, resume)?;
         if !earlier_turns.is_empty() {
+            // Told before Claude says anything.
             let launch = interpret::Launch {
                 earlier_turns,
                 ..Default::default()
@@ -278,7 +277,7 @@ impl Provider {
                 "stdio",
                 "--replay-user-messages",
             ])
-            .args(claude_opening(spec, &session, resume))
+            .args(claude_opening(spec, &session, resume, up_to))
             .args(["--settings", &settings])
             .current_dir(&spec.folder)
             .stdin(Stdio::piped())
@@ -385,7 +384,6 @@ impl Provider {
 
         // Told before anything the server says, as the queue keeps order.
         let launch = interpret::Launch {
-            earlier_turns: earlier_turns(spec, thread.is_some()),
             conversation: thread,
             ..Default::default()
         };
@@ -470,8 +468,7 @@ impl Provider {
             // Claude is allowed to.
             folders: vec![blobs.display().to_string()],
             tool_server: tool_server(spec, dir),
-            // An ACP agent keeps its conversation's turns to itself.
-            earlier_turns: Vec::new(),
+            ..Default::default()
         };
         let program = crate::program::find(&spec.provider_command, &spec.provider_env);
         let mut command = tokio::process::Command::new(program);
@@ -1220,22 +1217,70 @@ fn provider_session(spec: &AgentSpec, dir: &Path) -> io::Result<(String, bool)> 
     }
 }
 
-/// The turns an agent continuing a chat from outside amux opens with, in the
-/// incarnation that makes the copy: none once the agent has a conversation
-/// of its own to reopen (`resume`), and for any other agent.
-fn earlier_turns(spec: &AgentSpec, resume: bool) -> Vec<interpret::PastTurn> {
-    if resume {
-        return Vec::new();
+/// What an agent that continues a chat a person had in Claude Code needs of
+/// it: the turns its chat opens with, and the message to copy it up to.
+/// Claude copies only at the first message, which may come long after, and
+/// the copy holds what the history shows and nothing the chat gained since.
+/// So its transcript is read once, at the agent's first start, and the last
+/// message is saved beside the agent's own session; a later start before
+/// that first message finds it there, its history drawn already. Nothing
+/// for an agent with a conversation of its own to reopen (`resume`), or for
+/// any other.
+fn continued_chat(
+    spec: &AgentSpec,
+    dir: &Path,
+    resume: bool,
+) -> io::Result<(Vec<interpret::PastTurn>, Option<String>)> {
+    let Some(fork) = spec.fork.as_ref().filter(|fork| fork.outside && !resume) else {
+        return Ok(Default::default());
+    };
+    let saved = dir.join(dir::PRIVATE).join(dir::COPIED_UP_TO);
+    match std::fs::read_to_string(&saved) {
+        Ok(up_to) => return Ok((Vec::new(), Some(up_to))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
-    crate::history::earlier_turns(spec)
+    // Without a transcript to read Claude finds none to copy, and says so.
+    let logged = crate::claude::history::config_root(&spec.provider_env)
+        .and_then(|config| {
+            crate::claude::history::find_session_file(
+                &config,
+                Path::new(&spec.folder),
+                &fork.session,
+            )
+        })
+        .map(std::fs::File::open)
+        .transpose()?
+        .map(|log| claude_protocol::session_log::turns(io::BufReader::new(log)))
+        .unwrap_or_default();
+    if let Some(up_to) = &logged.last_message {
+        std::fs::write(&saved, up_to)?;
+    }
+    let turns = logged
+        .turns
+        .into_iter()
+        .map(|turn| interpret::PastTurn {
+            prompt: turn.prompt,
+            reply: turn.reply,
+            started_at_ms: turn.at_ms.try_into().unwrap_or(i64::MAX),
+            ended_at_ms: turn.ended_at_ms.try_into().unwrap_or(i64::MAX),
+        })
+        .collect();
+    Ok((turns, logged.last_message))
 }
 
 /// How Claude opens this agent's session: a later incarnation resumes it;
 /// a forked agent's first copies its parent's conversation into it, Claude
-/// closing the call the parent was making as interrupted; any other starts
-/// it new. Claude finds the parent's session by its id from any folder, so
-/// a fork into a new workspace finds it too.
-fn claude_opening(spec: &AgentSpec, session: &str, resume: bool) -> Vec<String> {
+/// closing the call the parent was making as interrupted, or a chat from
+/// outside amux into it `up_to` a message; any other starts it new. Claude
+/// finds the session to copy by its id from any folder, so a fork into a new
+/// workspace finds it too.
+fn claude_opening(
+    spec: &AgentSpec,
+    session: &str,
+    resume: bool,
+    up_to: Option<String>,
+) -> Vec<String> {
     let mut args = Vec::new();
     match &spec.fork {
         Some(fork) if !resume => {
@@ -1244,6 +1289,9 @@ fn claude_opening(spec: &AgentSpec, session: &str, resume: bool) -> Vec<String> 
                 fork.session.clone(),
                 "--fork-session".to_owned(),
             ]);
+            if let Some(up_to) = up_to {
+                args.extend(["--resume-session-at".to_owned(), up_to]);
+            }
             args.extend(["--session-id".to_owned(), session.to_owned()]);
         }
         _ => args.extend([

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use interpret::acp::{Acp, INITIALIZE_REQUEST, NEW_SESSION_REQUEST};
 use interpret::claude::Claude;
 use interpret::codex::Codex;
-use interpret::{Channel, Event, Fact, Interpreter, PastTurn, history, replay};
+use interpret::{Channel, Event, Fact, Interpreter, replay};
 use serde_json::{Value, json};
 use wire::{
     Bootstrap, Envelope, Item, MessageBody, PromptInput, PromptSubmission, Sender, bootstrap,
@@ -227,24 +227,9 @@ fn what_a_person_types_is_theirs() {
     }
 }
 
-/// A chat carried on from outside amux: its prompts are the person's.
-#[test]
-fn an_earlier_chats_prompts_are_a_persons() {
-    let turn = PastTurn {
-        prompt: "Plan it.".into(),
-        reply: "Planned.".into(),
-        at_ms: None,
-    };
-    for kind in [wire::Kind::Claude, wire::Kind::Codex] {
-        let items = history(kind, std::slice::from_ref(&turn), 0).items;
-        let said: Vec<bool> = items.iter().map(|item| item.from_person).collect();
-        assert_eq!(said, [true, false]);
-    }
-}
-
 /// What every recorded session says of its items: the rows of `I`'s
-/// fixtures whose input an arm of `arms` draws are a person's, and no
-/// other is, a provider subagent's task, a background task's end and
+/// fixtures whose input an arm of `arms` draws are a person's, as are the
+/// prompts a chat continued from outside amux held, and no other is, a provider subagent's task, a background task's end and
 /// amux's own notes to the provider among them.
 fn check_recordings<I: Interpreter>(kind: &str) -> usize {
     let dir: PathBuf = source_tree::crate_dir!().join("fixtures").join(kind);
@@ -264,7 +249,8 @@ fn check_recordings<I: Interpreter>(kind: &str) -> usize {
             }
             for item in &replayed.step.items {
                 let arm = I::describe_item(&item.body).arm;
-                let typed = matches!(arm.as_str(), "prompt" | "steer") && !item.input_id.is_empty();
+                let typed = matches!(arm.as_str(), "prompt" | "steer")
+                    && (!item.input_id.is_empty() || item.key.starts_with("prompt:"));
                 assert_eq!(
                     item.from_person,
                     typed,

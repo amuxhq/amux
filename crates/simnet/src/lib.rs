@@ -439,7 +439,6 @@ impl SimNet {
             spec,
             parent_incarnation,
             started_by: None,
-            waiting: None,
         };
         match &decl.journal {
             Some(name) => sim

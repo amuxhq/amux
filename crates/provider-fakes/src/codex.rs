@@ -12,6 +12,10 @@
 //! `turn/steer` adds the host's input to the running turn as a user
 //! message; `turn/interrupt` ends the turn as interrupted.
 //!
+//! The chats a script says Codex already has are listed (`thread/list`) and
+//! copied (`thread/fork`), and the copy's turns and items are read back in
+//! pages, as Codex 0.166.0 does.
+//!
 //! At the end of its input, or asked to finish (SIGTERM), it finishes the
 //! running turn and exits; a script's `exit_ms` holds a server asked to
 //! finish either way that much longer first.
@@ -31,7 +35,9 @@ use tokio::io::{AsyncBufReadExt, BufReader, Stdout};
 use tokio::sync::mpsc;
 
 use crate::lines::Out;
-use crate::script::{Ask, OfferedCommand, OfferedModel, Question, Script, Step, Subagent, Tool};
+use crate::script::{
+    Ask, OfferedCommand, OfferedModel, PastChat, Question, Script, Step, Subagent, Tool,
+};
 use crate::{DRIFT_EXIT, Mode};
 
 /// The asks Codex can raise.
@@ -136,6 +142,9 @@ enum WriterError {
 }
 
 struct Engine {
+    /// The chats Codex already has, and the one the thread is a copy of.
+    chats: Vec<PastChat>,
+    copied: Option<PastChat>,
     events: mpsc::UnboundedReceiver<Event>,
     out: Out<Stdout>,
     eof: bool,
@@ -216,6 +225,8 @@ const CHILD_INPUT_REFUSED: &str =
 impl Engine {
     fn new(script: Script, events: mpsc::UnboundedReceiver<Event>) -> Self {
         Self {
+            chats: script.chats,
+            copied: None,
             events,
             out: Out::new(tokio::io::stdout()),
             eof: false,
@@ -446,6 +457,49 @@ impl Engine {
                     self.notify("thread/started", json!({ "thread": thread }))
                         .await;
                 }
+            }
+            "thread/list" => {
+                let threads: Vec<Value> = self
+                    .chats
+                    .iter()
+                    .map(|chat| self.past_thread(chat))
+                    .collect();
+                self.respond(&id, json!({"data": threads, "nextCursor": null}))
+                    .await;
+            }
+            "thread/fork" => {
+                let wanted = params["threadId"].as_str().unwrap_or_default();
+                let Some(chat) = self.chats.iter().find(|chat| chat.session == wanted) else {
+                    let message = format!("no rollout found for thread id {wanted}");
+                    return self.refuse(&id, -32600, &message).await;
+                };
+                self.name = Some(chat.title.clone());
+                self.copied = Some(chat.clone());
+                if let Some(cwd) = params["cwd"].as_str() {
+                    self.cwd = cwd.to_owned();
+                }
+                self.thread = Some(uuid::Uuid::new_v4().to_string());
+                let mut result = self.thread_result(params);
+                result["thread"]["forkedFromId"] = json!(wanted);
+                self.respond(&id, result).await;
+            }
+            "thread/turns/list" | "thread/items/list" => {
+                let Some(chat) = self.copied.clone() else {
+                    return self.refuse(&id, -32600, "thread not loaded").await;
+                };
+                crate::script::released(&chat).await;
+                let page = if method == "thread/turns/list" {
+                    json!({"data": past_turns(&chat), "nextCursor": null})
+                } else {
+                    // A page a turn, so a host reads more than one.
+                    let turn: usize = params["cursor"]
+                        .as_str()
+                        .and_then(|cursor| cursor.parse().ok())
+                        .unwrap_or_default();
+                    let next = (turn + 1 < chat.turns.len()).then(|| (turn + 1).to_string());
+                    json!({"data": past_items(&chat, turn), "nextCursor": next})
+                };
+                self.respond(&id, page).await;
             }
             // A subagent takes input only from its parent's model.
             "turn/start"
@@ -766,6 +820,29 @@ impl Engine {
             "turns": [],
             "updatedAt": now,
         })
+    }
+
+    /// A chat Codex already has, as `thread/list` lists it.
+    fn past_thread(&self, chat: &PastChat) -> Value {
+        let mut value = self.thread_value();
+        let originator = if chat.originator.is_empty() {
+            "codex_cli_rs"
+        } else {
+            &chat.originator
+        };
+        for (key, field) in [
+            ("id", json!(chat.session)),
+            ("sessionId", json!(chat.session)),
+            ("cwd", json!(chat.folder)),
+            ("name", json!(chat.title)),
+            ("originator", json!(originator)),
+            ("source", json!("cli")),
+            ("updatedAt", json!(chat.last_used_at_ms / 1000)),
+            ("status", json!({ "type": "notLoaded" })),
+        ] {
+            value[key] = field;
+        }
+        value
     }
 
     /// A subagent's thread as `thread/read` answers it.
@@ -1945,6 +2022,75 @@ impl Engine {
 }
 
 /// Where Codex says a subagent runs: a path of its own under `/root`.
+/// Each past turn took a minute, the last one ending when the chat was last
+/// used.
+fn past_started_ms(chat: &PastChat, turn: usize) -> i64 {
+    chat.last_used_at_ms - 60_000 * (chat.turns.len() - turn) as i64
+}
+
+fn past_turns(chat: &PastChat) -> Vec<Value> {
+    (0..chat.turns.len())
+        .map(|turn| {
+            let started = past_started_ms(chat, turn) / 1000;
+            json!({
+                "completedAt": started + 60,
+                "durationMs": 60_000,
+                "error": null,
+                "id": format!("past-{turn}"),
+                "items": [],
+                "itemsView": "notLoaded",
+                "startedAt": started,
+                "status": "completed",
+            })
+        })
+        .collect()
+}
+
+fn past_items(chat: &PastChat, turn: usize) -> Vec<Value> {
+    let Some((prompt, reply)) = chat.turns.get(turn) else {
+        return Vec::new();
+    };
+    let started = past_started_ms(chat, turn);
+    [
+        json!({
+            "clientId": null,
+            "content": [{"text": prompt, "text_elements": [], "type": "text"}],
+            "id": format!("past_user_{turn}"),
+            "type": "userMessage",
+        }),
+        json!({
+            "aggregatedOutput": "past output",
+            "command": "ls",
+            "commandActions": [],
+            "cwd": chat.folder,
+            "durationMs": 10,
+            "exitCode": 0,
+            "id": format!("past_command_{turn}"),
+            "processId": null,
+            "source": "agent",
+            "status": "completed",
+            "type": "commandExecution",
+        }),
+        json!({
+            "id": format!("past_message_{turn}"),
+            "memoryCitation": null,
+            "phase": "final_answer",
+            "text": reply,
+            "type": "agentMessage",
+        }),
+    ]
+    .into_iter()
+    .map(|item| {
+        json!({
+            "completedAtMs": started + 60_000,
+            "item": item,
+            "startedAtMs": started,
+            "turnId": format!("past-{turn}"),
+        })
+    })
+    .collect()
+}
+
 fn child_path(nickname: &str) -> String {
     format!("/root/{}", nickname.to_lowercase())
 }

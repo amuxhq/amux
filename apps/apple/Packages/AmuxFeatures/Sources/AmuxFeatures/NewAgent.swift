@@ -706,7 +706,7 @@ public struct NewAgentDirectories: View {
                     }
                 }
                 if !model.history.isEmpty {
-                    SectionHead(title: "From Claude Code and Codex")
+                    SectionHead(title: "Used outside amux")
                     RowGroup(items: model.history) { repository in
                         row(repository, recent: true)
                     }

@@ -128,6 +128,10 @@ pub const REAL_PATIENCE: Duration = Duration::from_secs(240);
 /// a client's idle connection to the dead listener may last.
 pub const LAN_PORT_PATIENCE: Duration = Duration::from_secs(150);
 
+/// How long a restart waits for its host's last daemon to let go of its
+/// front door: a task's cancelling, on however busy a machine.
+const FRONT_DOOR_PATIENCE: Duration = Duration::from_secs(30);
+
 /// How long a net's agents outlive their daemon: long enough to ride out a
 /// daemon restart, short enough that an agent a failed run leaves behind
 /// goes away on its own. A host down for longer ends every agent on it,
@@ -192,8 +196,8 @@ impl client::AgentAddress for NetAgent {
 /// Where a host's declared repositories are made, in its directory; each
 /// is one of the host's repositories.
 const REPOSITORIES: &str = "repositories";
-/// The home below a host's directory: where its repository suggestions read
-/// Claude Code's and Codex's session logs.
+/// The home below a host's directory, which its repository suggestions
+/// leave out.
 pub const HOME: &str = "home";
 /// The installation below a host's directory: its `data_dir`.
 const DATA: &str = "data";

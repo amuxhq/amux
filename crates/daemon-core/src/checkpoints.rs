@@ -449,7 +449,6 @@ mod tests {
             request: ClientRequest::CreateAgent(Box::new(Create {
                 parent_incarnation: 0,
                 started_by: None,
-                waiting: None,
                 agent,
                 folder: "/src".into(),
                 given: None,

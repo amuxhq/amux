@@ -376,8 +376,8 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/app-core:app-core",
+            "//crates/app-driver:app-driver",
             "//crates/app-test:app-test",
-            "//crates/client:client",
             "//crates/daemon-core:daemon-core",
             "//crates/interpret:interpret",
             "//crates/models:models",

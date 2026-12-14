@@ -410,8 +410,8 @@ version = "0.1.0"
 dependencies = [
  "app-core",
  "app-desk",
+ "app-driver",
  "app-test",
- "client",
  "daemon-core",
  "futures-util",
  "interpret",

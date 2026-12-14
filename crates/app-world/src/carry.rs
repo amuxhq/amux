@@ -6,7 +6,6 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
 use app_core::kit::{Address, CallId, Failure, NotSent, Request, Response};
-use client::RpcError;
 use futures_util::Stream;
 use node::reach::Unreached;
 
@@ -120,22 +119,7 @@ impl Call {
     /// A host's error as the app that called reads it: through the status
     /// it travels as, and the client library's reading of that.
     fn reads(&self, error: wire::Error) -> Failure {
-        let error = RpcError::from(node::status(error));
-        let carried = matches!(self.address, Address::Host(..));
-        match error.not_sent() {
-            // Only a host a call was carried to can have stopped trusting
-            // this one; the device's own daemon says the same of an account.
-            Some(client::NotSent::Revoked) if carried => {
-                Failure::NotSent(NotSent::Revoked(error.to_string()))
-            }
-            Some(client::NotSent::Lapsed) => Failure::NotSent(NotSent::Lapsed(error.to_string())),
-            Some(client::NotSent::Unreachable) => Failure::NotSent(NotSent::Unreachable),
-            _ if error.uncertain() => Failure::Unsure(error.to_string()),
-            _ => match error {
-                RpcError::Refused(error) => Failure::Refused(error),
-                RpcError::Transport(words) => Failure::Unsure(words),
-            },
-        }
+        app_driver::failure_of(node::status(error).into(), &self.address)
     }
 
     /// Takes the next of what its host answers.

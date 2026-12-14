@@ -28,6 +28,7 @@ pub mod new_agent;
 pub mod pane;
 pub mod previews;
 pub mod review;
+pub mod seen;
 pub mod settings;
 pub mod setup;
 pub mod terminals;

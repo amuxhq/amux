@@ -3,10 +3,10 @@ use ui_view::{Act as KindAct, Slash, act_input};
 use wire::{Attachment, Input, PromptInput, PromptSubmission, SendQueuedNow, WithdrawQueued};
 
 use super::{
-    Around, Commanding, Composer, ComposerAct, ComposerNews, Dictation, Hearing, Notice, Parcel,
-    Restarting, Withdrawing,
+    Around, Commanding, Composer, ComposerAct, ComposerNews, Dictation, Notice, Parcel, Restarting,
+    Withdrawing,
 };
-use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Ms, Told, Words};
+use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Told, Words};
 use crate::message::{Message, MessageAct};
 
 /// How long after a change it is kept: soon enough that a crash costs a few
@@ -26,6 +26,15 @@ impl Composer {
         cx: &mut Cx<'_>,
     ) -> Vec<ComposerNews> {
         let mut news = Vec::new();
+        // What was written to an agent that is gone can still be read,
+        // copied and put away, and goes nowhere.
+        let harmless = matches!(
+            act,
+            ComposerAct::Write(MessageAct::Typed { .. }) | ComposerAct::PutAwayNotice
+        );
+        if around.gone.is_some() && !harmless {
+            return news;
+        }
         match act {
             ComposerAct::Write(act) => self.write(chat, act, cx, &mut news),
             ComposerAct::Send if self.may_send(chat, around, cx.told()) => {
@@ -41,10 +50,10 @@ impl Composer {
                     self.restart(chat, None, cx);
                 }
             }
-            ComposerAct::Withdraw(id) => self.withdraw(chat, id, cx),
+            ComposerAct::Withdraw(id) => self.withdraw(chat, id.0, cx),
             ComposerAct::SendNow(target) => {
                 let now = KindAct::SendNow(SendQueuedNow {
-                    queued_input_id: target,
+                    queued_input_id: target.0,
                 });
                 let sends_now = cx.told().session(chat).is_some_and(|session| {
                     let state = session.state();
@@ -55,8 +64,8 @@ impl Composer {
                     self.asked.extend(id);
                 }
             }
-            ComposerAct::Resend(id) => self.resend(chat, id, cx, &mut news),
-            ComposerAct::Discard(id) => cx.discard(chat, id),
+            ComposerAct::Resend(id) => self.resend(chat, id.0, cx, &mut news),
+            ComposerAct::Discard(id) => cx.discard(chat, id.0),
             ComposerAct::Stop => {
                 if can_stop(chat, cx.told()) {
                     let id = send_act(chat, KindAct::Interrupt, cx);
@@ -71,7 +80,6 @@ impl Composer {
                 }
             }
             ComposerAct::StopDictating => self.stop_dictating(cx),
-            ComposerAct::Hearing(hearing) => self.hearing(hearing),
             ComposerAct::PutAwayNotice => self.notice = None,
         }
         news
@@ -124,10 +132,8 @@ impl Composer {
     }
 
     fn may_send(&self, chat: &ChatId, around: &Around, told: &Told) -> bool {
-        matches!(
-            self.mode(chat, told),
-            Some(Mode::Send | Mode::Resume)
-        ) && self.has_message(around)
+        matches!(self.mode(chat, told), Some(Mode::Send | Mode::Resume))
+            && self.has_message(around)
             && self.message.attached()
             && self.restarting.is_none()
             && self.commanding.is_none()
@@ -147,7 +153,9 @@ impl Composer {
         if self.message.words().text.starts_with('/') && self.command(chat, running, cx, news) {
             return;
         }
-        let comments = self.comments(around).map(|waiting| waiting.attachment.clone());
+        let comments = self
+            .comments(around)
+            .map(|waiting| waiting.attachment.clone());
         let prompt = with_comments(self.message.prompt(), comments.clone());
         // Checked once more: a file may have been put in while the agent
         // took images, or come with words put back.
@@ -353,6 +361,11 @@ impl Composer {
         self.hear_restart(chat, cx);
         self.hear_command(chat, cx);
         self.hear_comments(chat, around, cx);
+        if self.dictating() {
+            for hearing in cx.hearing() {
+                self.hearing(hearing);
+            }
+        }
         if !around.open || around.covered || !cx.facts().foreground {
             self.stop_dictating(cx);
         }
@@ -449,7 +462,10 @@ impl Composer {
                 // The answer was lost, and the chat is current again:
                 // where the message is now says what happened.
                 Some(InputState::Uncertain) => {
-                    let waits = state.queue().iter().any(|row| row.entry.input_id == one.target);
+                    let waits = state
+                        .queue()
+                        .iter()
+                        .any(|row| row.entry.input_id == one.target);
                     let taken = state.transcript().key_for_input(&one.target).is_some();
                     if waits {
                         notice = Some(Notice::NotConfirmed);
@@ -494,7 +510,10 @@ impl Composer {
         let Some(landed) = cx.heard(&mut restarting.outcome) else {
             return;
         };
-        let with = self.restarting.take().and_then(|restarting| restarting.with);
+        let with = self
+            .restarting
+            .take()
+            .and_then(|restarting| restarting.with);
         match landed {
             Ok(answer) => {
                 if let Some(agent) = answer.agent {
@@ -675,8 +694,10 @@ impl Composer {
         self.draft.failed
     }
 
-    /// The agent is gone, and everything written to it with it.
+    /// The agent is gone: nothing more is asked of it, and what was written
+    /// to it is kept nowhere.
     pub fn let_go(&mut self, cx: &mut Cx<'_>) {
+        self.stop_dictating(cx);
         self.message.let_go(cx);
         for parcel in &mut self.parcels {
             parcel.message.let_go(cx);

@@ -357,7 +357,7 @@ final class BenchMeter {
         let cpu = max(0, Self.threadCpuSeconds() - cpuStart)
         return (
             ends.last ?? 0, stretches.max() ?? 0, stretches.reduce(0, +),
-            allBusy, cpu, stretches.filter { $0 > 1.0 / 60 }.count)
+            allBusy, cpu, stretches.filter { $0 > 1.0 / 120 }.count)
     }
 
     /// Until the main thread has gone a third of a second without a stretch

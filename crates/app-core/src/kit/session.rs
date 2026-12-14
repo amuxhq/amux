@@ -61,13 +61,12 @@ pub enum Depth {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SessionWant {
     pub depth: Depth,
-    /// Somebody has it open: what it offers is read too, and the turns they
-    /// opened stay open until they leave.
+    /// Somebody has it open: what it offers is read too.
     pub open: bool,
 }
 
 /// The read of older entries, for what sits at the top of a chat.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
 pub enum Older {
     #[default]
     Idle,
@@ -163,6 +162,11 @@ impl SessionFollow {
         self.older
     }
 
+    /// Whether a turn's work is still being read.
+    pub fn reads(&self, turn: u64) -> bool {
+        self.reading.contains_key(&turn)
+    }
+
     pub fn blob(&self, hash: &[u8]) -> Option<&Blob> {
         self.blobs.get(hash)
     }
@@ -250,8 +254,9 @@ impl SessionFollow {
         if was == want {
             return;
         }
-        if was.open && !want.open {
-            // Where the reader was and which turns were open were theirs.
+        if was.depth == Depth::Wide && want.depth < Depth::Wide {
+            // Where the reader was and which turns were open go with what
+            // they were reading.
             self.reading.clear();
             self.page = None;
             self.older = Older::Idle;

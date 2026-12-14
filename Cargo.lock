@@ -287,6 +287,7 @@ dependencies = [
  "sha2",
  "ui-state",
  "ui-view",
+ "uniffi",
  "wire",
 ]
 
@@ -295,7 +296,7 @@ name = "app-desk"
 version = "0.1.0"
 dependencies = [
  "app-core",
- "ui-view",
+ "uniffi",
 ]
 
 [[package]]

@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 app-core = { workspace = true }
-ui-view = { workspace = true }
+uniffi = { workspace = true }
 
 [lints]
 workspace = true

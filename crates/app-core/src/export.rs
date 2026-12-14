@@ -1,0 +1,145 @@
+//! How the kit's values look to Swift and Kotlin, where that is not how they
+//! are written here: a value shared between screens crosses as itself, and
+//! a generic one under the name of what it holds.
+
+use ui_state::AgentKey;
+use ui_view::{ChatAgents, Row};
+use wire::ByteKey;
+
+use crate::act::{Act, Offer, Why};
+use crate::composer::{QueuedView, UnderwayView};
+use crate::feed::{FeedMoved, MessageCard, MessageMark};
+use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words};
+
+uniffi::custom_newtype!(FileId, u32);
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatIdView {
+    pub profile: ByteKey,
+    pub agent: AgentKey,
+}
+
+uniffi::custom_type!(ChatId, ChatIdView, {
+    lower: |id| ChatIdView {
+        profile: ByteKey(id.profile),
+        agent: id.agent,
+    },
+    try_lift: |view| Ok(ChatId {
+        profile: view.profile.0,
+        agent: view.agent,
+    }),
+});
+
+/// Something a person can do, or why they cannot. What is ready is done by
+/// handing it back as it is.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum OfferView {
+    Hidden,
+    Disabled(Why),
+    Ready(Act),
+}
+
+uniffi::custom_type!(Offer, OfferView, {
+    lower: |offer| match offer {
+        Offer::Hidden => OfferView::Hidden,
+        Offer::Disabled(why) => OfferView::Disabled(why),
+        Offer::Ready(act) => OfferView::Ready(act),
+    },
+    try_lift: |view| Ok(match view {
+        OfferView::Hidden => Offer::Hidden,
+        OfferView::Disabled(why) => Offer::Disabled(why),
+        OfferView::Ready(act) => Offer::Ready(act),
+    }),
+});
+
+/// What a native text field shows: it takes the words when it comes on
+/// screen and when `rev` moves, and at no other time.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct GivenView {
+    pub rev: u64,
+    pub words: Words,
+}
+
+uniffi::custom_type!(Given, GivenView, {
+    lower: |given| GivenView {
+        rev: given.rev,
+        words: (*given.words).clone(),
+    },
+    try_lift: |view| Ok(Given {
+        rev: view.rev,
+        words: Shared::new(view.words),
+    }),
+});
+
+pub type QueuedViews = Shared<Vec<QueuedView>>;
+uniffi::custom_type!(QueuedViews, Vec<QueuedView>, {
+    lower: |rows| (*rows).clone(),
+    try_lift: |rows| Ok(Shared::new(rows)),
+});
+
+pub type MessageMarks = Shared<Vec<MessageMark>>;
+uniffi::custom_type!(MessageMarks, Vec<MessageMark>, {
+    lower: |marks| (*marks).clone(),
+    try_lift: |marks| Ok(Shared::new(marks)),
+});
+
+pub type MessageCards = Shared<Vec<MessageCard>>;
+uniffi::custom_type!(MessageCards, Vec<MessageCard>, {
+    lower: |cards| (*cards).clone(),
+    try_lift: |cards| Ok(Shared::new(cards)),
+});
+
+pub type SharedAgents = Shared<ChatAgents>;
+uniffi::custom_type!(SharedAgents, ChatAgents, {
+    lower: |agents| (*agents).clone(),
+    try_lift: |agents| Ok(Shared::new(agents)),
+});
+
+pub type UnderwayViews = Shared<Vec<UnderwayView>>;
+uniffi::custom_type!(UnderwayViews, Vec<UnderwayView>, {
+    lower: |rows| (*rows).clone(),
+    try_lift: |rows| Ok(Shared::new(rows)),
+});
+
+/// How a chat's rows moved: those that went, those that came, then those
+/// that changed where they are, each place counted as the list stands at
+/// that moment.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FeedMovedView {
+    pub removed: Vec<u32>,
+    pub inserted: Vec<PlacedRow>,
+    pub changed: Vec<PlacedRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PlacedRow {
+    pub at: u32,
+    pub row: Row,
+}
+
+fn placed(rows: Vec<(usize, Shared<Row>)>) -> Vec<PlacedRow> {
+    let placed = |(at, row): (usize, Shared<Row>)| PlacedRow {
+        at: at as u32,
+        row: (*row).clone(),
+    };
+    rows.into_iter().map(placed).collect()
+}
+
+fn lifted(rows: Vec<PlacedRow>) -> Vec<(usize, Shared<Row>)> {
+    let rows = rows.into_iter();
+    rows.map(|placed| (placed.at as usize, Shared::new(placed.row)))
+        .collect()
+}
+
+uniffi::custom_type!(FeedMoved, FeedMovedView, {
+    lower: |moved| FeedMovedView {
+        removed: moved.removed.iter().map(|at| *at as u32).collect(),
+        inserted: placed(moved.inserted),
+        changed: placed(moved.changed),
+    },
+    try_lift: |view| Ok(RowsMoved {
+        removed: view.removed.iter().map(|at| *at as usize).collect(),
+        inserted: lifted(view.inserted),
+        changed: lifted(view.changed),
+    }),
+});

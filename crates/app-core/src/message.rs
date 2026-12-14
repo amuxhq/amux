@@ -5,50 +5,38 @@
 //! the background; one that fails on the way leaves the words, which say so.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use ui_view::AttachmentView;
 use wire::attachment::Of;
 use wire::{Attachment, BlobRef};
 
-use crate::kit::{ChatId, Cx, Effect, Field, FileId, Outcome, Words};
+use crate::kit::{ChatId, Cx, Effect, Field, FileBytes, FileId, Outcome, Words};
 
 /// The largest picture or video drawn from here rather than as a chip.
 const DRAWN_LIMIT: usize = 16 * 1024 * 1024;
 
 /// What a person does to a message being written. Places are counted in
 /// UTF-16 units, as the native fields count, and none is the end.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum MessageAct {
     /// The whole of what the native field holds, after an edit, and the
     /// last words it was given.
     Typed { words: Words, rev: u64 },
     /// Files picked, dropped or pasted. Nothing of them has been read.
-    Attach {
-        files: Vec<Picked>,
-        at: Option<u32>,
-    },
-    /// The platform read a file it was asked for.
-    Read { source: u64, file: FileBytes },
-    Unreadable { source: u64, why: String },
+    Attach { files: Vec<Picked>, at: Option<u32> },
     /// A paste too long to be words (see [`ui_view::pastes_as_attachment`]).
     AttachText { text: String, at: Option<u32> },
-    /// An attachment made elsewhere, such as a terminal's output.
-    Add(Attachment),
     /// Words being replied to.
     Quote { words: String, at: Option<u32> },
     /// A place in a file, as [`ui_view::file_reference`] writes it.
-    Refer {
-        reference: String,
-        at: Option<u32>,
-    },
+    Refer { reference: String, at: Option<u32> },
     /// One of the commands offered, as [`ui_view::CommandMatch`] fills it
     /// in.
     Fill(String),
 }
 
 /// A file as it was picked: its name, and what the platform finds it by.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Picked {
     /// The platform's own number for it, told back when it is to be read.
     pub source: u64,
@@ -57,27 +45,14 @@ pub struct Picked {
     pub size: u64,
 }
 
-/// A file's bytes, named by their SHA-256 as the agent's host names them.
-#[derive(Clone, PartialEq, Eq)]
-pub struct FileBytes {
-    pub hash: Vec<u8>,
-    pub bytes: Arc<[u8]>,
-}
-
-impl std::fmt::Debug for FileBytes {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} bytes", self.bytes.len())
-    }
-}
-
 /// Why a file is not in the message.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct NotAttached {
     pub name: String,
     pub why: NotAttachedWhy,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum NotAttachedWhy {
     /// Over the size every host takes, in megabytes.
     TooLarge { limit_mb: u32 },
@@ -93,10 +68,31 @@ struct Attached {
     state: State,
 }
 
+impl Attached {
+    /// The file is here. What its bytes say it is goes, whatever its name or
+    /// label does: an image of a type the agents' programs read is sent as
+    /// one.
+    fn read(&mut self, file: FileBytes) {
+        if let Some(Of::Image(blob) | Of::File(blob)) = self.attachment.of.take() {
+            let native = attachments::native_image(&file.bytes);
+            let blob = BlobRef {
+                hash: file.hash.clone(),
+                size: file.bytes.len() as u64,
+                mime: native.map_or(blob.mime, str::to_owned),
+                name: blob.name,
+            };
+            self.attachment = blob_attachment(blob, native.is_some());
+        }
+        self.state = State::Here(file);
+    }
+}
+
 #[derive(Debug)]
 enum State {
     /// The platform is reading it.
-    Reading { source: u64 },
+    Reading {
+        source: u64,
+    },
     /// Read, and not with the agent yet.
     Here(FileBytes),
     Storing(Outcome<wire::PutBlobResponse>),
@@ -105,7 +101,7 @@ enum State {
 }
 
 /// A file among the words, as its chip draws it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Chip {
     pub file: FileId,
     pub view: AttachmentView,
@@ -185,15 +181,6 @@ impl Message {
                 }
                 self.insert_files(placed, at);
             }
-            MessageAct::Read { source, file } => self.read(source, file),
-            MessageAct::Unreadable { source, why } => {
-                let found = self.files.iter().find(|(_, attached)| {
-                    matches!(attached.state, State::Reading { source: of } if of == source)
-                });
-                if let Some((&id, _)) = found {
-                    refused = self.drop_file(id, why);
-                }
-            }
             MessageAct::AttachText { text, at } => {
                 let name = format!("pasted-{}", self.last + 1);
                 let of = Some(Of::Text(wire::InlineText { name, text }));
@@ -203,14 +190,6 @@ impl Message {
                 };
                 let file = self.hold(attachment, State::Stored);
                 self.insert_files(vec![file], at);
-            }
-            MessageAct::Add(attachment) => {
-                let file = self.hold(attachment, State::Stored);
-                let mut words = Words::placed("", [file]);
-                if !ends_in_space(&self.words().text) {
-                    words.text.insert(0, ' ');
-                }
-                self.field.insert(&words, None);
             }
             MessageAct::Quote { words, at } => {
                 let block = ui_view::quote_block(&self.words().before(at), &words);
@@ -232,6 +211,16 @@ impl Message {
         refused
     }
 
+    /// Puts in an attachment made elsewhere, such as a terminal's output.
+    pub fn add(&mut self, attachment: Attachment) {
+        let file = self.hold(attachment, State::Stored);
+        let mut words = Words::placed("", [file]);
+        if !ends_in_space(&self.words().text) {
+            words.text.insert(0, ' ');
+        }
+        self.field.insert(&words, None);
+    }
+
     fn hold(&mut self, attachment: Attachment, state: State) -> FileId {
         self.last += 1;
         let id = FileId(self.last);
@@ -243,26 +232,6 @@ impl Message {
         if !files.is_empty() {
             self.field.insert(&Words::placed("", files), at);
         }
-    }
-
-    fn read(&mut self, source: u64, file: FileBytes) {
-        let reading = |attached: &&mut Attached| matches!(attached.state, State::Reading { source: of } if of == source);
-        let Some(attached) = self.files.values_mut().find(reading) else {
-            return;
-        };
-        if let Some(Of::Image(blob) | Of::File(blob)) = attached.attachment.of.take() {
-            // What its bytes say it is, whatever its name or label does: an
-            // image of a type the agents' programs read goes as one.
-            let native = attachments::native_image(&file.bytes);
-            let blob = BlobRef {
-                hash: file.hash.clone(),
-                size: file.bytes.len() as u64,
-                mime: native.map_or(blob.mime, str::to_owned),
-                name: blob.name,
-            };
-            attached.attachment = blob_attachment(blob, native.is_some());
-        }
-        attached.state = State::Here(file);
     }
 
     /// Takes a file out for good, saying which and why.
@@ -285,6 +254,13 @@ impl Message {
     pub fn store(&mut self, with: Option<&ChatId>, cx: &mut Cx<'_>) -> Option<NotAttached> {
         let mut failed = Vec::new();
         for (id, attached) in &mut self.files {
+            if let State::Reading { source } = attached.state {
+                match cx.file_read(source) {
+                    Some(Ok(file)) => attached.read(file),
+                    Some(Err(why)) => failed.push((*id, why)),
+                    None => {}
+                }
+            }
             match &mut attached.state {
                 State::Here(file) => {
                     let (Some(chat), Some(Of::Image(blob) | Of::File(blob))) =
@@ -452,10 +428,7 @@ impl Message {
                 Some(Chip {
                     file: *file,
                     view: AttachmentView::of(&attached.attachment, &[]),
-                    attaching: matches!(
-                        attached.state,
-                        State::Reading { .. } | State::Storing(_)
-                    ),
+                    attaching: matches!(attached.state, State::Reading { .. } | State::Storing(_)),
                 })
             })
             .collect()

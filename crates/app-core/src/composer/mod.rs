@@ -18,15 +18,15 @@ mod rules;
 mod view;
 
 use ui_state::InputId;
-use wire::Attachment;
+pub use view::{ComposerView, QueuedView, UnderwayView};
+use wire::{Attachment, ByteKey};
 
-use crate::kit::{Memo, Ms, Outcome, Shared, Words};
+use crate::act::Gone;
+use crate::kit::{Memo, Ms, Outcome, Words};
 use crate::message::{Message, MessageAct, NotAttached};
 
-pub use view::{ComposerView, QueuedView, UnderwayView};
-
 /// What a person does in a chat's composer.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ComposerAct {
     Write(MessageAct),
     /// Sends what is written, or starts an exited agent again with it.
@@ -37,36 +37,22 @@ pub enum ComposerAct {
     /// Starts an exited agent again with nothing to say to it.
     Restart,
     /// Takes a waiting message back.
-    Withdraw(InputId),
+    Withdraw(ByteKey),
     /// Sends a waiting message into the turn under way.
-    SendNow(InputId),
+    SendNow(ByteKey),
     /// A message that may not have arrived, sent again.
-    Resend(InputId),
+    Resend(ByteKey),
     /// The same, given up.
-    Discard(InputId),
+    Discard(ByteKey),
     /// Ends the turn under way. The agent stays.
     Stop,
     Dictate,
     StopDictating,
-    /// The platform's word on listening.
-    Hearing(Hearing),
     PutAwayNotice,
 }
 
-/// What the platform says of listening.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Hearing {
-    Started,
-    /// The whole of what it has heard so far, corrections included.
-    Heard(String),
-    Ended,
-    /// The person allowed no microphone or no speech recognition.
-    Denied,
-    Unavailable,
-}
-
 /// Where dictation stands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Enum)]
 pub enum Dictation {
     #[default]
     Off,
@@ -91,7 +77,7 @@ pub enum ComposerNews {
 }
 
 /// What the composer says above the field until the next send.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Notice {
     /// A message, or what was asked of one, was not taken.
     NotSent(ui_state::Refusal),
@@ -134,6 +120,7 @@ pub struct Around {
     pub open: bool,
     /// Something stands where the field would be, such as a question.
     pub covered: bool,
+    pub gone: Option<Gone>,
     pub comments: Option<Comments>,
 }
 
@@ -158,7 +145,7 @@ pub struct Composer {
     /// What was written when the person began to speak.
     dictated_onto: Option<Words>,
     notice: Option<Notice>,
-    parts: Memo<(u64, Vec<InputId>), (Shared<Vec<QueuedView>>, Shared<Vec<UnderwayView>>)>,
+    lists: Memo<(u64, Vec<InputId>), view::Lists>,
 }
 
 /// What this device keeps of the message being written.
@@ -190,8 +177,14 @@ struct Restarting {
 
 #[derive(Debug)]
 enum Commanding {
-    Setting { id: InputId, typed: Words },
-    Renaming { outcome: Outcome<wire::RenameAgentResponse>, typed: Words },
+    Setting {
+        id: InputId,
+        typed: Words,
+    },
+    Renaming {
+        outcome: Outcome<wire::RenameAgentResponse>,
+        typed: Words,
+    },
 }
 
 #[derive(Debug)]

@@ -527,9 +527,9 @@ final class MainThreadMeter {
             busy: stretches.reduce(0) { $0 + $1.seconds },
             allBusy: allBusy,
             cpuSeconds: cpu,
-            missed: stretches.reduce(0) { $0 + max(0, $1.seconds - 1.0 / 60) },
+            missed: stretches.reduce(0) { $0 + max(0, $1.seconds - 1.0 / 120) },
             hitches: stretches.filter { $0.seconds > 0.05 }.count,
-            over: stretches.filter { $0.seconds > 1.0 / 60 }.count)
+            over: stretches.filter { $0.seconds > 1.0 / 120 }.count)
     }
 
     struct Span {

@@ -8,14 +8,14 @@ use crate::feed::FeedAct;
 use crate::kit::{self, ChatId, Words};
 use crate::message::MessageAct;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum Act {
     Composer(ChatId, ComposerAct),
     Feed(ChatId, FeedAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Why {
     NothingWritten,
     StillAttaching,
@@ -25,10 +25,20 @@ pub enum Why {
     Starting,
     /// What was asked for before is still on its way.
     Working,
+    Gone(Gone),
+}
+
+/// Why a chat can no longer be served.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Gone {
+    /// Its agent was deleted.
+    Deleted,
+    /// Its device is no longer linked to this one.
+    Unlinked,
 }
 
 /// A text field on screen, by what is written in it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
 pub enum FieldId {
     /// The message to a chat's agent.
     Message(ChatId),

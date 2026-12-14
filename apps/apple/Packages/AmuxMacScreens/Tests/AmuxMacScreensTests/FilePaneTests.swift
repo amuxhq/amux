@@ -89,10 +89,9 @@ final class FilePaneTests: XCTestCase {
             return HighlightedCode(lines: [[0, 2, 1]], hashes: [HighlightedCode.lineHash(line)])
         }
         view.show(lines(line, highlighting: colours))
+        view.layoutSubtreeIfNeeded()
         func ink(_ at: Int) -> NSColor? {
-            view.numbered.layoutManager(
-                view.numbered, shouldUseTemporaryAttributes: [.foregroundColor: Palette.nsText], forDrawingToScreen: true,
-                atCharacterIndex: at, effectiveRange: nil)?[.foregroundColor] as? NSColor
+            view.words.textStorage?.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor
         }
         for _ in 0..<200 where ink(0) != Palette.nsSyntax(.keyword) { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(ink(0), Palette.nsSyntax(.keyword))

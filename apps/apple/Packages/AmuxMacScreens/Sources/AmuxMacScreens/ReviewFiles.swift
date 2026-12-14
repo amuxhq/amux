@@ -70,12 +70,12 @@ final class FollowedFile {
     isolated deinit { resting?.cancel() }
 }
 
-/// Runs what keeps up with a scroll at once, then at most ten times a
+/// Runs what keeps up with a scroll at once, then at most four times a
 /// second: a fling passes a function every frame, and no one reads names
 /// that fast.
 @MainActor
 final class Paced {
-    private static let gap = Duration.milliseconds(100)
+    private static let gap = Duration.milliseconds(250)
     private var last: ContinuousClock.Instant?
     private var waiting: Task<Void, Never>?
 
@@ -117,13 +117,13 @@ struct ReviewMapPane: View {
     var body: some View {
         @Bindable var reading = reading
         let found = reading.search.flatMap { $0.isEmpty ? nil : review.find($0) ?? ReviewFound.none }
-        let rows = found.map(Self.rows) ?? files
         VStack(spacing: 0) {
             FindField(
                 prompt: ChatWords.reviewSearch, hint: "⌘F", text: Binding($reading.search, or: ""),
                 focus: $reading.searching,
-                move: { cursor = rows.step(from: cursor, by: $0) },
+                move: { cursor = rows(found).step(from: cursor, by: $0) },
                 enter: { _ in
+                    let rows = rows(found)
                     let row = rows.first { $0.id == cursor } ?? (found == nil ? nil : rows.first(where: \.stops))
                     if let row { press(row) }
                 },
@@ -134,16 +134,31 @@ struct ReviewMapPane: View {
                 }
             )
             .padding(8)
-            DrawnList(
-                rows: rows, lit: found == nil ? reading.following.current : nil, cursor: cursor, ground: ground,
-                label: "Changed files",
-                actions: DrawnListActions(
-                    press: { row, _ in press(row) },
-                    twist: { row in reading.outlined[path(row)] = row.open != true },
-                    escape: { review.reading.feed.window?.makeFirstResponder(review.reading.feed) }))
+            Listed(pane: self, found: found, cursor: cursor)
         }
         .onChange(of: reading.search) { cursor = nil }
     }
+
+    /// The rows, which follow the page as it scrolls: a view of its own, so
+    /// the field over them is not made again with them.
+    private struct Listed: View {
+        let pane: ReviewMapPane
+        let found: ReviewFound?
+        let cursor: String?
+
+        var body: some View {
+            let reading = pane.reading
+            DrawnList(
+                rows: pane.rows(found), lit: found == nil ? reading.following.current : nil, cursor: cursor,
+                ground: pane.ground, label: "Changed files",
+                actions: DrawnListActions(
+                    press: { row, _ in pane.press(row) },
+                    twist: { row in reading.outlined[pane.path(row)] = row.open != true },
+                    escape: { reading.feed.window?.makeFirstResponder(reading.feed) }))
+        }
+    }
+
+    private func rows(_ found: ReviewFound?) -> [DrawnRow] { found.map(Self.rows) ?? files }
 
     /// How tall the list is with nothing searched for.
     var height: CGFloat { DrawnList.height(files) + 46 }

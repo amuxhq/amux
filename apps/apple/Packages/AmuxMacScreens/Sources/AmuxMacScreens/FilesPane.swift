@@ -824,7 +824,14 @@ final class FileTextView: NSScrollView {
 
     private func colour() {
         numbered.colour(colours) { Palette.nsSyntax($0) }
-        words.needsDisplay = true
+        reach()
+    }
+
+    /// Colours the lines on screen, and those a page away.
+    private func reach() {
+        guard going == nil, let container = words.textContainer, contentView.bounds.height > 0 else { return }
+        let top = contentView.bounds.minY - Self.margin
+        numbered.colour(from: top, to: top + contentView.bounds.height, in: container)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -845,7 +852,7 @@ final class FileTextView: NSScrollView {
         moving = true
         super.layout()
         moving = false
-        guard let going, contentView.bounds.width > 0, contentView.bounds.height > 0 else { return }
+        guard let going, contentView.bounds.width > 0, contentView.bounds.height > 0 else { return reach() }
         self.going = nil
         let line = min(max(1, going.line), numbered.starts.count)
         // Every line above is laid out to know where this one is.
@@ -867,6 +874,7 @@ final class FileTextView: NSScrollView {
             let at = numbered.line(atY: max(0, contentView.bounds.minY - Self.margin + 1), in: container)
         else { return }
         place = (at.line, contentView.bounds.minY - at.top)
+        reach()
         reached(at.line)
     }
 }

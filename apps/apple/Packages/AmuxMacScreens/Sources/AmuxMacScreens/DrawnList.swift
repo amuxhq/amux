@@ -110,6 +110,12 @@ struct DrawnList: NSViewRepresentable {
         view.show(rows, lit: lit, cursor: cursor, ground: ground, label: label, actions: actions)
     }
 
+    /// It fills the room it is given. Asked of the view, that is worked out
+    /// from every row it shows, each time the rows change.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: DrawnListView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+
     /// How tall the rows are together, for a list no taller than it needs.
     static func height(_ rows: [DrawnRow]) -> CGFloat { rows.reduce(DrawnListView.padding * 2) { $0 + $1.height } }
 }
@@ -449,23 +455,13 @@ private final class DrawnRowView: NSView {
     private var press: () -> Void = {}
     /// Where the button at its end was drawn.
     private(set) var actFrame: CGRect?
-    private let spinner = NSProgressIndicator()
+    /// Made for a row that waits on something, which few do.
+    private var spinner: NSProgressIndicator?
 
     private static let step: CGFloat = 14
     private static let start: CGFloat = 14
 
     static func twistEnd(_ row: DrawnRow) -> CGFloat { start + CGFloat(row.depth) * step + 18 }
-
-    init() {
-        super.init(frame: .zero)
-        spinner.style = .spinning
-        spinner.controlSize = .mini
-        spinner.isHidden = true
-        addSubview(spinner)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
     override var isFlipped: Bool { true }
 
@@ -482,11 +478,18 @@ private final class DrawnRowView: NSView {
         }
         setAccessibilityCustomActions(offered)
         guard self.row != row || self.lit != lit || self.cursor != cursor || self.hovered != hovered else { return }
-        if self.row.id != row.id || self.row.busy != row.busy {
-            spinner.isHidden = !row.busy
-            if row.busy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
-            needsLayout = true
+        if row.busy, spinner == nil {
+            let spinner = NSProgressIndicator()
+            spinner.style = .spinning
+            spinner.controlSize = .mini
+            spinner.startAnimation(nil)
+            addSubview(spinner)
+            self.spinner = spinner
+        } else if !row.busy, let spinner {
+            spinner.removeFromSuperview()
+            self.spinner = nil
         }
+        if row.busy { needsLayout = true }
         self.row = row
         self.lit = lit
         self.cursor = cursor
@@ -508,7 +511,7 @@ private final class DrawnRowView: NSView {
 
     override func layout() {
         super.layout()
-        spinner.frame = CGRect(x: Self.start + CGFloat(row.depth) * Self.step, y: (bounds.height - 12) / 2, width: 12, height: 12)
+        spinner?.frame = CGRect(x: Self.start + CGFloat(row.depth) * Self.step, y: (bounds.height - 12) / 2, width: 12, height: 12)
     }
 
     // MARK: Drawing

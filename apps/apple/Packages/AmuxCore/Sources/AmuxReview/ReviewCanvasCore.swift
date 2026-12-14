@@ -41,7 +41,6 @@ public enum ReviewColorBlend {
 
 /// The digits of a monospaced face, looked up once, so a page of line
 /// numbers draws with no allocation for each.
-@MainActor
 public final class ReviewGlyphTable {
     public let font: CTFont
     private let advance: CGFloat
@@ -61,11 +60,11 @@ public final class ReviewGlyphTable {
     }
 
     /// Where text set in `font` stands in a row `height` tall.
-    nonisolated public static func baseline(in height: CGFloat, font: CTFont) -> CGFloat {
+    public static func baseline(in height: CGFloat, font: CTFont) -> CGFloat {
         baseline(in: height, ascent: CTFontGetAscent(font), descent: CTFontGetDescent(font))
     }
 
-    nonisolated public static func baseline(in height: CGFloat, ascent: CGFloat, descent: CGFloat) -> CGFloat {
+    public static func baseline(in height: CGFloat, ascent: CGFloat, descent: CGFloat) -> CGFloat {
         floor((height - (ascent + descent)) * 0.5 + ascent)
     }
 

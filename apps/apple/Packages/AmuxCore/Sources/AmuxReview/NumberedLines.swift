@@ -1,8 +1,10 @@
 #if canImport(UIKit) || canImport(AppKit)
 #if canImport(UIKit)
 import UIKit
+public typealias TextEdits = NSTextStorage.EditActions
 #else
 import AppKit
+public typealias TextEdits = NSTextStorageEditActions
 #endif
 import AmuxValues
 import AmuxWords
@@ -51,15 +53,11 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
     public private(set) var starts: [Int] = [0]
     private var baseline: CGFloat = 0
     private var colours: (code: HighlightedCode, ink: (TokenKind) -> NativeColor?)?
-    #if canImport(UIKit)
+    private var digits: ReviewGlyphTable?
     /// Which stretches of ``stretch`` lines have their colours.
     private var coloured = Set<Int>()
     private static let stretch = 32
     private var recolouring = false
-    #else
-    /// The line last drawn, and its colours.
-    private var inked: (line: Int, tokens: [(range: NSRange, ink: NativeColor)]) = (0, [])
-    #endif
 
     public override init() {
         super.init()
@@ -87,11 +85,8 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
             size: size, font: look.font as CTFont, digits: String(starts.count).count, compact: compact)
         self.metrics = metrics
         baseline = ReviewGlyphTable.baseline(in: metrics.lineHeight, font: look.font as CTFont)
-        #if canImport(UIKit)
+        digits = ReviewGlyphTable(font: look.number as CTFont)
         coloured = []
-        #else
-        inked = (0, [])
-        #endif
     }
 
     /// Colours the text from `code` as its lines are reached. A file's
@@ -99,11 +94,7 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
     /// hold up the page, and most of it is never reached.
     public func colour(_ code: HighlightedCode?, _ ink: @escaping (TokenKind) -> NativeColor?) {
         colours = code.map { ($0, ink) }
-        #if canImport(UIKit)
         coloured = []
-        #else
-        inked = (0, [])
-        #endif
     }
 
     /// The colours in line `number`, as ranges of the whole text.
@@ -123,12 +114,11 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
         return tokens
     }
 
-    #if canImport(UIKit)
     /// Colours move nothing, so setting them only draws the lines again.
     /// Laid out again as after any other edit, every stretch reached would
     /// hold the scroll up while the text view measured itself.
     public override func processEditing(
-        for text: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength delta: Int,
+        for text: NSTextStorage, edited: TextEdits, range: NSRange, changeInLength delta: Int,
         invalidatedRange: NSRange
     ) {
         guard !recolouring else { return }
@@ -164,26 +154,6 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
             invalidateDisplay(forCharacterRange: NSRange(location: from, length: to - from))
         }
     }
-    #else
-    /// The colours of the characters from `index` on, asked for as they are
-    /// drawn.
-    public func layoutManager(
-        _ layoutManager: NSLayoutManager, shouldUseTemporaryAttributes attributes: [NSAttributedString.Key: Any],
-        forDrawingToScreen: Bool, atCharacterIndex index: Int, effectiveRange: NSRangePointer?
-    ) -> [NSAttributedString.Key: Any]? {
-        guard colours != nil else { return attributes }
-        let number = line(at: index)
-        if inked.line != number { inked = (number, tokens(ofLine: number)) }
-        let next = inked.tokens.first { $0.range.upperBound > index }
-        let end = number < starts.count ? starts[number] : textStorage?.length ?? index + 1
-        guard let next, next.range.location <= index else {
-            effectiveRange?.pointee = NSRange(location: index, length: (next?.range.location ?? end) - index)
-            return attributes
-        }
-        effectiveRange?.pointee = NSRange(location: index, length: next.range.upperBound - index)
-        return attributes.merging([.foregroundColor: next.ink]) { $1 }
-    }
-    #endif
 
     public var gutter: CGFloat { metrics?.gutter ?? 0 }
 
@@ -288,7 +258,13 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
 
     public override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphs, at: origin)
-        guard let look, let metrics, glyphs.length > 0 else { return }
+        guard let look, let metrics, let digits, glyphs.length > 0 else { return }
+        #if canImport(UIKit)
+        let context = UIGraphicsGetCurrentContext()
+        #else
+        let context = NSGraphicsContext.current?.cgContext
+        #endif
+        guard let context else { return }
         func fill(_ colour: NativeColor, _ rect: CGRect) {
             colour.setFill()
             #if canImport(UIKit)
@@ -297,8 +273,8 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
             rect.fill(using: .sourceOver)
             #endif
         }
-        let plain: [NSAttributedString.Key: Any] = [.font: look.number, .foregroundColor: look.ink]
-        let lit: [NSAttributedString.Key: Any] = [.font: look.number, .foregroundColor: look.picked]
+        let plain = look.ink.cgColor
+        let lit = look.picked.cgColor
         enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, range, _ in
             let character = self.characterIndexForGlyph(at: range.location)
             let line = self.line(at: character)
@@ -317,12 +293,9 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
             }
             // A wrapped line has its number on its first row alone.
             guard first else { return }
-            let number = String(line) as NSString
-            let attributes = picked ? lit : plain
-            let width = number.size(withAttributes: attributes).width
-            number.draw(
-                at: CGPoint(x: origin.x + metrics.numberEdge - width, y: y + self.baseline - look.number.ascender),
-                withAttributes: attributes)
+            digits.drawNumber(
+                UInt32(line), rightEdge: origin.x + metrics.numberEdge, baselineY: y + self.baseline,
+                color: picked ? lit : plain, in: context)
         }
     }
 }

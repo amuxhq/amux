@@ -1798,54 +1798,18 @@ async fn send_file(
     path: std::path::PathBuf,
     range: std::ops::Range<u64>,
 ) {
-    let name = || {
-        path.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
     if let Some(runtime) = runtime.upgrade() {
         runtime.read_blob(&path);
     }
-    let failed = |error: std::io::Error| {
-        Status::Failed(if error.kind() == std::io::ErrorKind::NotFound {
-            CallError::NoBlob(name())
-        } else {
-            CallError::Blob(BlobRefusal::Read(error.to_string()))
-        })
-    };
-    let size = match tokio::fs::metadata(&path).await {
-        Ok(meta) => meta.len(),
-        Err(error) => return calls.end(call, failed(error)),
-    };
-    let wanted = range.end.min(size).saturating_sub(range.start);
-    if wanted > wire::ATTACHMENT_SIZE_LIMIT as u64 {
-        let too_large = BlobRefusal::TooLarge {
-            name: name(),
-            size: wanted,
-        };
-        return calls.end(call, Status::Failed(CallError::Blob(too_large)));
-    }
-    if wanted == 0 {
-        calls.answer(call, Response::Bytes(Vec::new()));
-        calls.end(call, Status::Ok);
-        return;
-    }
-    let read = async {
-        let mut file = tokio::fs::File::open(&path).await?;
-        if range.start > 0 {
-            file.seek(std::io::SeekFrom::Start(range.start)).await?;
-        }
-        let mut bytes = Vec::with_capacity(usize::try_from(wanted).unwrap_or(0));
-        file.take(wanted).read_to_end(&mut bytes).await?;
-        Ok::<Vec<u8>, std::io::Error>(bytes)
-    }
-    .await;
+    let read = tokio::task::spawn_blocking(move || crate::blobs::read_file(&path, range))
+        .await
+        .unwrap_or_else(|error| Err(CallError::Blob(BlobRefusal::Read(error.to_string()))));
     match read {
         Ok(bytes) => {
             calls.answer(call, Response::Bytes(bytes));
             calls.end(call, Status::Ok);
         }
-        Err(error) => calls.end(call, failed(error)),
+        Err(error) => calls.end(call, Status::Failed(error)),
     }
 }
 

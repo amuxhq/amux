@@ -18,6 +18,7 @@ pub(crate) struct Probe {
 pub(crate) enum Do {
     Ask(Address, Request),
     Follow(Address, Request),
+    Write(CallId, Request),
     Stop(CallId),
 }
 
@@ -68,6 +69,7 @@ impl App for Probe {
                 let call = CallId(self.last);
                 out.push(Output::Open { call, to, request });
             }
+            Input::Intent(Do::Write(call, request)) => out.push(Output::Write { call, request }),
             Input::Intent(Do::Stop(call)) => out.push(Output::Cancel { call }),
             Input::Answer { call, result } => self.heard.push((call, Heard::Answer(result))),
             Input::Event { call, event } => self.heard.push((call, Heard::Event(event))),

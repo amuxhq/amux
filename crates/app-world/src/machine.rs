@@ -33,6 +33,12 @@ impl Machine {
         self.place.with(|inside| inside.devices[self.at].profile())
     }
 
+    /// The device as others know it.
+    pub fn host_id(&self) -> Vec<u8> {
+        self.place
+            .with(|inside| inside.devices[self.at].id.0.to_vec())
+    }
+
     /// The agent's chat as an app on this device names it.
     pub fn chat(&self, agent: &AgentKey) -> ChatId {
         ChatId {

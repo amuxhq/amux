@@ -1,8 +1,10 @@
 //! An app's calls on their way: to the host that answers them, through what
 //! answers them there, and back.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use app_core::kit::{Address, CallId, Failure, NotSent, Request, Response};
@@ -24,6 +26,10 @@ pub(crate) struct Key {
 
 /// What a host is answering, message by message.
 pub(crate) type Answering = Pin<Box<dyn Stream<Item = Result<Response, wire::Error>>>>;
+
+/// What an app has said since on a call that goes both ways, as the host that
+/// answers it reads it.
+pub(crate) type Written = Rc<RefCell<VecDeque<Request>>>;
 
 /// How far a call has got.
 pub(crate) enum Stage {
@@ -49,6 +55,9 @@ pub(crate) struct Call {
     address: Address,
     pub(crate) stream: bool,
     pub(crate) stage: Stage,
+    /// What the app wrote on it that has not left the device.
+    pub(crate) writing: VecDeque<Request>,
+    written: Written,
     pub(crate) coming: VecDeque<Came>,
 }
 
@@ -99,6 +108,8 @@ impl Call {
             address,
             stream,
             stage: Stage::Leaving(request),
+            writing: VecDeque::new(),
+            written: Written::default(),
             coming: VecDeque::new(),
         }
     }
@@ -121,6 +132,14 @@ impl Call {
     /// it travels as, and the client library's reading of that.
     fn reads(&self, error: wire::Error) -> Failure {
         let error = RpcError::from(node::status(error));
+        let refused = |error| match error {
+            RpcError::Refused(error) => Failure::Refused(error),
+            RpcError::Transport(words) => Failure::Unsure(words),
+        };
+        // How a pairing ended is the answer, whatever code it shares.
+        if error.pairing().is_some() {
+            return refused(error);
+        }
         let carried = matches!(self.address, Address::Host(..));
         match error.not_sent() {
             // Only a host a call was carried to can have stopped trusting
@@ -131,10 +150,7 @@ impl Call {
             Some(client::NotSent::Lapsed) => Failure::NotSent(NotSent::Lapsed(error.to_string())),
             Some(client::NotSent::Unreachable) => Failure::NotSent(NotSent::Unreachable),
             _ if error.uncertain() => Failure::Unsure(error.to_string()),
-            _ => match error {
-                RpcError::Refused(error) => Failure::Refused(error),
-                RpcError::Transport(words) => Failure::Unsure(words),
-            },
+            _ => refused(error),
         }
     }
 
@@ -178,6 +194,14 @@ impl Inside {
     }
 }
 
+impl Call {
+    /// The next thing the app wrote reaches the host.
+    pub(crate) fn write(&mut self) {
+        let next = self.writing.pop_front();
+        self.written.borrow_mut().extend(next);
+    }
+}
+
 impl Place {
     /// The call leaves its device and is heard by the host it is for.
     pub(crate) fn arrive(self, key: Key) {
@@ -200,14 +224,14 @@ impl Place {
                 None => match std::mem::replace(&mut call.stage, Stage::Over) {
                     Stage::Leaving(request) => {
                         let roots = inside.devices[to].roots.clone();
-                        Some((Here::new(self, to, roots), request))
+                        Some((Here::new(self, to, roots), request, call.written.clone()))
                     }
                     _ => unreachable!("a call arrives once"),
                 },
             }
         });
-        if let Some((here, request)) = arriving {
-            let answering = answer(here, request);
+        if let Some((here, request, written)) = arriving {
+            let answering = answer(here, request, written);
             self.with(|inside| {
                 let call = inside.calls.get_mut(&key).expect("the call is there");
                 call.stage = Stage::Answering(answering);

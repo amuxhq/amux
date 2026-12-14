@@ -23,6 +23,7 @@ mod here;
 mod hold;
 mod inside;
 mod machine;
+mod pairing;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -73,6 +74,20 @@ impl World {
         }
         let connected = self.place.with(|inside| inside.connected(a.at, b.at));
         assert!(connected, "two that pair are connected");
+    }
+
+    /// Puts the two on one local network, where each finds the other, paired
+    /// or not.
+    pub fn nearby(&mut self, a: Machine, b: Machine) {
+        self.place.with(|inside| inside.nearby(a.at, b.at));
+        self.settle();
+    }
+
+    /// Lets the person at `from` reach `to` over SSH, by its name. ssh puts
+    /// each of `asks` to them first, and goes on for one reply alone.
+    pub fn reaches_over_ssh(&mut self, from: Machine, to: Machine, asks: &[(&str, &str)]) {
+        self.place
+            .with(|inside| inside.reaches_over_ssh(from.at, to.at, asks));
     }
 
     /// Opens an app on `to`.
@@ -282,6 +297,7 @@ impl Place {
             None => return false,
             Some(Next::Net(lane)) => self.with(|inside| inside.deliver(lane)),
             Some(Next::Arrive(call)) => self.arrive(call),
+            Some(Next::Write(call)) => self.with(|inside| inside.write(call)),
             Some(Next::Hear(call)) => drop(self.with(|inside| inside.hear(call))),
             Some(Next::Due(app)) => self.with(|inside| inside.due(app)),
         }

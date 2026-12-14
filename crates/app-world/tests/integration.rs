@@ -2,4 +2,5 @@
 
 mod between;
 mod chat;
+mod pairing;
 mod probe;

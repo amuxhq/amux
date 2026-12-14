@@ -13,13 +13,15 @@ use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
 use futures_util::{StreamExt as _, stream};
 use node::handle::Host as _;
-use node::{ServeError, blobs, relay};
+use node::{ServeError, blobs, pairing, relay};
 
-use crate::carry::Answering;
+use crate::carry::{Answering, Written};
 use crate::here::Here;
+use crate::pairing as pairs;
 
-/// Starts answering `request` on `here`.
-pub(crate) fn answer(here: Here, request: Request) -> Answering {
+/// Starts answering `request` on `here`, which reads what the app says after
+/// it from `written`.
+pub(crate) fn answer(here: Here, request: Request, written: Written) -> Answering {
     match request {
         Request::Inventory(_) => {
             let fleet = here.follow(ClientRequest::SubscribeInventory);
@@ -101,6 +103,40 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
             let verdict = verdict.map_err(|error| error.to_wire())?;
             Ok(Response::SendInput(Box::new(verdict)))
         }),
+        Request::PairingAsks(_) => pairs::asks(here),
+        Request::AskToPair(request) => pairs::ask_to_pair(here, *request),
+        Request::Invite(request) => pairs::invite(here, *request),
+        Request::AddOverSsh(request) => pairs::add_over_ssh(here, *request, written),
+        Request::AnswerAsk(request) => one(async move {
+            let answered = pairing::answer_ask(&here, *request).await?;
+            Ok(Response::AnswerAsk(Box::new(answered)))
+        }),
+        Request::Unpair(request) => one(async move {
+            let unpaired = pairing::unpair(&here, *request).await?;
+            Ok(Response::Unpair(Box::new(unpaired)))
+        }),
+        Request::SetIgnored(request) => one(async move {
+            let ignored = pairing::set_ignored(&here, *request).await?;
+            Ok(Response::SetIgnored(Box::new(ignored)))
+        }),
+        Request::DevicesSeen(_) => one(async move {
+            let seen = pairing::devices_seen(&here).await?;
+            Ok(Response::DevicesSeen(Box::new(seen)))
+        }),
+        Request::ListPeers(_) => one(async move {
+            let peers = pairing::list_peers(&here);
+            let peers = wire::ListPeersResponse { peers };
+            Ok(Response::ListPeers(Box::new(peers)))
+        }),
+        Request::GetDeviceIdentity(_) => one(async move {
+            let identity = Some(pairing::device_identity(&here));
+            let identity = wire::GetDeviceIdentityResponse { identity };
+            Ok(Response::GetDeviceIdentity(Box::new(identity)))
+        }),
+        Request::ListSshMachines(_) => one(async move {
+            let machines = pairing::ssh_machines(&here).await;
+            Ok(Response::ListSshMachines(Box::new(machines)))
+        }),
 
         request @ (Request::CreateAgent(_)
         | Request::RenameAgent(_)
@@ -129,33 +165,22 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
         | Request::RenameTerminal(_)
         | Request::CaptureTerminal(_)
         | Request::AttachTerminal(_)
-        | Request::AskToPair(_)
-        | Request::Invite(_)
         | Request::SignInOffers(_)
-        | Request::AddOverSsh(_)
-        | Request::GetDeviceIdentity(_)
-        | Request::ListSshMachines(_)
-        | Request::ListPeers(_)
         | Request::Dump(_)
         | Request::SubmitReport(_)
         | Request::ReportCrash(_)
         | Request::SendCrash(_)
         | Request::SignOut(_)
         | Request::RedeemSignIn(_)
-        | Request::Unpair(_)
-        | Request::SetIgnored(_)
-        | Request::DevicesSeen(_)
         | Request::OfferSignIn(_)
         | Request::AnswerSignInOffer(_)
         | Request::Profiles(_)
-        | Request::PairingAsks(_)
         | Request::Setup(_)
         | Request::SignIn(_)
         | Request::GetInstallation(_)
         | Request::GetSettings(_)
         | Request::WebSignInLink(_)
         | Request::Shutdown(_)
-        | Request::AnswerAsk(_)
         | Request::CreateProfile(_)
         | Request::BindProfile(_)
         | Request::RenameProfile(_)

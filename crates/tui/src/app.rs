@@ -1317,7 +1317,7 @@ impl App {
         let front = self
             .chat
             .as_ref()
-            .filter(|chat| self.focused && !covered && !chat.view.covered())
+            .filter(|chat| self.focused && !covered && !chat.view.hidden_by_tool())
             .map(|chat| chat.agent.clone());
         if front != self.front {
             self.front.clone_from(&front);

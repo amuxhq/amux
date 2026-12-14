@@ -22,7 +22,7 @@ impl ChatView {
     }
 
     /// Whether the tool is over the whole chat, rather than beside it.
-    pub fn covered(&self) -> bool {
+    pub fn hidden_by_tool(&self) -> bool {
         self.tool_covers
     }
 

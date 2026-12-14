@@ -252,13 +252,9 @@ impl Registry {
     /// A new profile nobody has signed in on, named `label` or "profile".
     pub async fn create(&self, label: Option<&str>) -> Result<ProfileState, ProfileRefusal> {
         let installation = self.installation()?;
-        let label = label
-            .map(str::trim)
-            .filter(|label| !label.is_empty())
-            .unwrap_or("profile");
         let _change = installation.profile_changes.lock().await;
         let id = installation
-            .create(label)
+            .create(profiles::label(label))
             .await
             .map_err(ProfileRefusal::failed)?;
         Self::one(&installation, id)
@@ -267,23 +263,9 @@ impl Registry {
     /// Names a profile afresh; no two profiles share a name.
     pub async fn rename(&self, id: ProfileId, label: &str) -> Result<ProfileState, ProfileRefusal> {
         let installation = self.installation()?;
-        let label = label.trim();
-        if label.is_empty() {
-            return Err(ProfileRefusal::NoName);
-        }
         let _change = installation.profile_changes.lock().await;
-        let profiles = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
-        if profiles
-            .iter()
-            .any(|entry| entry.id != id && entry.label == label)
-        {
-            return Err(ProfileRefusal::NameTaken(label.to_owned()));
-        }
-        let mut entry = profiles
-            .into_iter()
-            .find(|entry| entry.id == id)
-            .ok_or(ProfileRefusal::NoProfile(id))?;
-        entry.label = label.to_owned();
+        let listed = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
+        let entry = profiles::renamed(&listed, id, label)?;
         profiles::write_entry(&installation.data_dir, &entry).map_err(ProfileRefusal::failed)?;
         let renamed = {
             let mut hosted = installation.hosted.lock().unwrap();
@@ -301,25 +283,17 @@ impl Registry {
     pub async fn delete(&self, id: ProfileId) -> Result<(), ProfileRefusal> {
         let installation = self.installation()?;
         let _change = installation.profile_changes.lock().await;
-        let profiles = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
-        if !profiles.iter().any(|entry| entry.id == id) {
-            return Err(ProfileRefusal::NoProfile(id));
-        }
-        if profiles.len() == 1 {
-            return Err(ProfileRefusal::LastProfile);
-        }
+        let listed = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
         let runtime = installation
             .hosted
             .lock()
             .unwrap()
             .get(&id)
             .map(|hosted| hosted.runtime.clone());
-        if runtime
+        let agents_run = runtime
             .as_ref()
-            .is_some_and(|runtime| !runtime.live().is_empty())
-        {
-            return Err(ProfileRefusal::AgentsRunning);
-        }
+            .is_some_and(|runtime| !runtime.live().is_empty());
+        profiles::may_delete(&listed, id, agents_run)?;
         // A terminal outlives the daemon, so one left running would outlive
         // the profile with nothing to find it by.
         if let Some(runtime) = &runtime {

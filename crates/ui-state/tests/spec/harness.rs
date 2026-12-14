@@ -183,6 +183,7 @@ pub fn streaming(kind: Kind, order: u64, revision: u64, text: &str) -> Item {
 pub fn prompt(kind: Kind, order: u64, revision: u64, text: &str, input_id: &[u8]) -> Item {
     let mut item = item(kind, order, revision, text, Body::Prompt);
     item.input_id = input_id.to_vec();
+    item.from_person = true;
     item
 }
 
@@ -329,6 +330,13 @@ fn event(of: session_event::Of) -> Msg {
 
 pub fn ev_item(item: Item) -> Msg {
     event(session_event::Of::Item(item))
+}
+
+/// Where the person's messages are, as a stream's opening says it.
+pub fn ev_marks(orders: &[u64]) -> Msg {
+    event(session_event::Of::Marks(wire::Marks {
+        orders: orders.to_vec(),
+    }))
 }
 
 pub fn ev_snapshot(snapshot: Snapshot) -> Msg {

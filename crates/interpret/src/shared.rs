@@ -552,6 +552,8 @@ pub struct ItemDraft {
     pub text: String,
     pub attachments: Vec<Attachment>,
     pub input_id: Vec<u8>,
+    /// A person sent it to this agent ([`Shared::from_person`]).
+    pub from_person: bool,
     /// The per-kind item message, encoded.
     pub body: Vec<u8>,
     /// The provider's own timestamp. When absent: the time an open item
@@ -770,6 +772,7 @@ impl Lane<'_> {
             body: draft.body,
             at_ms,
             turn,
+            from_person: draft.from_person,
         };
         let watched = self.watched(&item.key);
         if draft.complete {
@@ -984,6 +987,11 @@ pub struct Shared<A: OpenAsk> {
     /// carry on a turn its machine's restart cut short, which nobody sent.
     #[serde(default, with = "serde_pb::opt_bytes")]
     continued: Option<Vec<u8>>,
+    /// The input id of the first prompt when another agent started this
+    /// one and wrote it. The provider reads it as any prompt, so only its
+    /// row's `from_person` tells.
+    #[serde(default, with = "serde_pb::opt_bytes")]
+    agents_prompt: Option<Vec<u8>>,
     /// What the checks after every step watch.
     watch: Watch,
 }
@@ -1117,6 +1125,7 @@ impl<A: OpenAsk> Shared<A> {
             capabilities: wire::AgentCapabilities::fixed(kind),
             reported: Reported::default(),
             continued: None,
+            agents_prompt: None,
             watch: Watch::default(),
         };
         shared.bootstrap(spec);
@@ -1177,13 +1186,17 @@ impl<A: OpenAsk> Shared<A> {
         let Some(entry) = spec.bootstrap.as_ref().and_then(queued_from_bootstrap) else {
             return;
         };
-        if let Some(bootstrap::Of::Prompt(submission)) = spec
-            .bootstrap
-            .as_ref()
-            .and_then(|bootstrap| bootstrap.of.as_ref())
-            && wire::experimental::continued(&submission.experimental)
+        if let Some(wire::Bootstrap {
+            of: Some(bootstrap::Of::Prompt(submission)),
+            prompt_from,
+        }) = &spec.bootstrap
         {
-            self.continued = Some(submission.input_id.clone());
+            if wire::experimental::continued(&submission.experimental) {
+                self.continued = Some(submission.input_id.clone());
+            }
+            if prompt_from.is_some() && !is_person(prompt_from.as_ref()) {
+                self.agents_prompt = Some(submission.input_id.clone());
+            }
         }
         let held = self.queue.contains(&entry.input_id)
             || self
@@ -1220,6 +1233,16 @@ impl<A: OpenAsk> Shared<A> {
             );
         }
         prompt
+    }
+
+    /// Whether a person sent `entry` to this agent, so its row is one of
+    /// theirs: not a parent's message, the first prompt of an agent another
+    /// agent started, or amux's own continuation.
+    pub fn from_person(&self, entry: &QueuedInput) -> bool {
+        is_person(entry.sender.as_ref())
+            && ![&self.continued, &self.agents_prompt]
+                .iter()
+                .any(|id| id.as_ref() == Some(&entry.input_id))
     }
 
     /// The first journal frame: a Snapshot, phase starting, the body at the
@@ -1890,14 +1913,7 @@ impl<A: OpenAsk> Shared<A> {
     /// queue, as the row it draws is the provider's to say, and so is an
     /// agent's message, whose queue row says who sent it.
     fn opens(&self, entry: &QueuedInput) -> bool {
-        let person = matches!(
-            entry
-                .sender
-                .as_ref()
-                .and_then(|sender| sender.value.as_ref()),
-            Some(sender::Value::Person(_))
-        );
-        person
+        is_person(entry.sender.as_ref())
             && self.fresh
             && !self.leaving
             && self.asks.is_empty()
@@ -2009,14 +2025,10 @@ impl<A: OpenAsk> Shared<A> {
             self.reject(emit, input_id, Refusal::NotQueued);
             return None;
         };
-        let from_person = matches!(
-            waiting
-                .sender
-                .as_ref()
-                .and_then(|sender| sender.value.as_ref()),
-            Some(sender::Value::Person(_))
-        );
-        if !running || !from_person || wire::experimental::continued(&waiting.experimental) {
+        if !running
+            || !is_person(waiting.sender.as_ref())
+            || wire::experimental::continued(&waiting.experimental)
+        {
             self.reject(emit, input_id, Refusal::Unsupported);
             return None;
         }
@@ -2888,6 +2900,12 @@ pub(crate) fn carried(envelope: &Envelope) -> String {
     }
 }
 
+/// Whether `sender` is a person.
+pub(crate) fn is_person(sender: Option<&Sender>) -> bool {
+    let value = sender.and_then(|sender| sender.value.as_ref());
+    matches!(value, Some(sender::Value::Person(_)))
+}
+
 /// What a provider reads for a queued input: its words, labelled as
 /// [`carried`] labels a message when another agent sent them. A queued
 /// input from an agent is a parent's message that resumed its recipient;
@@ -3380,6 +3398,7 @@ mod tests {
                     }),
                     experimental: Default::default(),
                 })),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -3892,6 +3911,7 @@ mod tests {
                     }),
                     experimental: Default::default(),
                 })),
+                ..Default::default()
             }),
             ..Default::default()
         };

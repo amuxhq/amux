@@ -27,6 +27,21 @@ You can leave the page at any time. Your message waits in the list, marked
 **Draft**, and is still there if you quit the app. Click it to carry on. If the
 agent can't be started, the message comes back with the reason.
 
+## Go back to something you said
+
+The small marks down the left edge of a chat are your messages, oldest at the
+top. The brighter one is the message you're reading. Point at a mark to see
+what you wrote and how the answer starts, and click it to go there, however far
+back it is. In a long chat the marks show the part around where you are; scroll
+over them to see the rest.
+
+From the keyboard, ⌃⌘↑ goes to your previous message and ⌃⌘↓ to the next. Part
+way through a long answer, ⌃⌘↑ first takes you to the question it answers.
+
+The marks appear once you've sent three messages. In a chat on another device
+that can't be reached, they still show, but a message this Mac doesn't have
+yet has to wait until the device is back.
+
 ## The chat's card
 
 A card at the top right of each chat says what's going on around it:

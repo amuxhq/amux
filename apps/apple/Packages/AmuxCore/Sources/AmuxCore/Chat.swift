@@ -147,6 +147,14 @@ public final class Chat: ChatSource, @unchecked Sendable {
         Bridge.expectPageOutcome(await ticketed { $0.pageOlder() }).answer
     }
 
+    public func pageTo(_ order: UInt64) async -> PageOutcome? {
+        Bridge.expectPageOutcome(await ticketed { $0.pageTo(order: order) }).answer
+    }
+
+    public func messages(_ orders: [UInt64]) async -> [MessageCard] {
+        Bridge.expectMessages(await ticketed { $0.messages(orders: orders) }).answer ?? []
+    }
+
     public func sendWithReview(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> {
         Bridge.expectSendOutcome(await ticketed { $0.sendWithReview(draft: draft) })
     }

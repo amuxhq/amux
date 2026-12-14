@@ -92,6 +92,13 @@ pub(crate) enum Asked {
         page_size: u32,
         finished: bool,
     },
+    /// Previews of the person's messages at `orders`, which the replica
+    /// does not hold, beside those it does.
+    Messages {
+        orders: Vec<u64>,
+        #[serde(with = "codec::messages")]
+        held: Vec<wire::MessagePreview>,
+    },
 }
 
 impl PeerCalls {
@@ -183,6 +190,9 @@ impl Daemon {
             PeerRead::ListEntries(request) => self
                 .own(&request.agent_id)
                 .and_then(|()| self.list_entries(call, &request, out)),
+            PeerRead::ListMessages(request) => self
+                .own(&request.agent_id)
+                .and_then(|()| self.list_messages(call, &request, out)),
             PeerRead::Introduce(device) => {
                 self.introduced(call, from, device, out);
                 Ok(())

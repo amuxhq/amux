@@ -37,7 +37,20 @@ message SessionEvent {
     // the next turn: a reader holds a turn's record before any item stamped
     // with it, and never two unfinished turns.
     TurnEntry turn = 9;
+    Marks marks = 10;
   }
+}
+
+// Where the person's own messages are in the chat: the order of every
+// `from_person` item its origin keeps, ascending, read at the same point as
+// the entries beside it. Full state: it replaces what the reader holds. It
+// comes before any entry in every opening and after a Reset, and again when
+// a copy's catch-up moved it. Live, a reader adds the order of each
+// `from_person` item as the item arrives, also one it then lets go of;
+// adding one twice changes nothing. Absent from an opening: this copy was
+// never told, which is not the same as none.
+message Marks {
+  repeated uint64 orders = 1;
 }
 
 // A turn as a stream or a page carries it. For a finished turn, `shown`
@@ -62,6 +75,20 @@ message Entry {
     // A finished turn with its shown items.
     TurnEntry turn = 2;
   }
+}
+
+// The start of one of the person's messages, and of what came of it.
+message MessagePreview {
+  uint64 order = 1;
+  string key = 2;
+  int64 at_ms = 3;
+  // At most 400 bytes. U+FFFC marks each attachment's position, as in Item.
+  string text = 4;
+  // The turn it opened or joined; zero between turns.
+  uint64 turn = 5;
+  // The start of that turn's answer, at most 200 bytes; empty while the
+  // turn runs, and when it ended with none.
+  string answer = 6;
 }
 
 // The first event of every stream: the origin generation its rows and

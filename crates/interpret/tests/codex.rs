@@ -951,6 +951,7 @@ fn a_mode_chosen_at_creation_is_set_by_the_first_turn() {
                 }),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -1253,6 +1254,7 @@ fn a_parents_message_that_resumes_its_child_reaches_codex_labelled() {
                 })),
                 ..Default::default()
             })),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -3586,6 +3588,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                 }),
                 experimental: Default::default(),
             })),
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -4756,6 +4759,7 @@ fn a_continued_chats_prompt_shows_when_codex_never_starts() {
             }),
             ..Default::default()
         })),
+        ..Default::default()
     });
     let (mut state, _) = Codex::initial(&spec);
     let waiting = Codex::step(&mut state, tick(1_000));

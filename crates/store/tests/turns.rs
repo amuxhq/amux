@@ -704,6 +704,7 @@ fn a_tail_that_replaces_what_a_copy_holds_takes_the_record_of_a_turn_it_left_run
         turns,
         snapshot: wire::Snapshot::default(),
         generation: 1,
+        marks: None,
     };
     copy.absorb(&agent, joined(Vec::new(), Vec::new())).unwrap();
     let records = origin
@@ -760,6 +761,7 @@ fn a_copy_forgets_its_turns_when_the_origin_numbers_afresh() {
             tail: Vec::new(),
             snapshot: wire::Snapshot::default(),
             generation: 7,
+            marks: None,
         },
     )
     .unwrap();

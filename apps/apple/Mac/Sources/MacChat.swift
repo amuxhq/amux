@@ -1,4 +1,5 @@
 import AmuxCore
+import AmuxFeed
 import AmuxMacScreens
 import AmuxValues
 import AmuxWords
@@ -81,6 +82,17 @@ final class MacChat: ChatSurface {
     func jumpToNewest() { model.jumpToNewest() }
     func reachedTop() { model.reachedTop() }
     var landing: [SentPrompt] { model.landingInFeed }
+
+    // MARK: The person's messages
+
+    var marks: [MessageMark] { model.marks }
+    var seeking: UInt64? { model.seeking }
+    var jump: MessageJump? { model.jump }
+    func go(to order: UInt64) {
+        model.go(to: order, unreachable: "Can’t reach \(host) for older messages")
+    }
+    func messageCard(_ order: UInt64) -> MessageCard? { model.messageCards[order] }
+    func readCards(around index: Int, again: Bool) { model.readCards(around: index, again: again) }
 
     // MARK: The composer
 

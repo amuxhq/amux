@@ -277,7 +277,7 @@ impl AgentService for Agents {
         );
         let bootstrap = request
             .initial_prompt
-            .map(crate::spec::prompt_bootstrap)
+            .map(|prompt| crate::spec::prompt_bootstrap(prompt, caller.sender()))
             .transpose()
             .map_err(|error| status(error.to_wire()))?;
         // A parent resuming its child engages it: the child's reports are

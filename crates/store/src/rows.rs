@@ -34,7 +34,8 @@ macro_rules! agent_columns {
 
 macro_rules! item_columns {
     () => {
-        "key, position, revision, at_ms, input_id, text, kind, attachments, body, turn"
+        "key, position, revision, at_ms, input_id, text, kind, attachments, body, turn, \
+         from_person"
     };
 }
 
@@ -322,6 +323,7 @@ fn item_row(row: &Row<'_>) -> rusqlite::Result<(Item, Option<Vec<u8>>)> {
             attachments: Vec::new(),
             body: row.get(8)?,
             turn: row.get::<_, i64>(9)? as u64,
+            from_person: row.get(10)?,
         },
         row.get(7)?,
     ))
@@ -410,6 +412,16 @@ fn notification_row(row: &Row<'_>) -> rusqlite::Result<Notification> {
         name: row.get(3)?,
         notice: row.get(4)?,
     })
+}
+
+/// The most bytes of a message, and of its answer, a preview carries.
+const PREVIEW_TEXT: u32 = 400;
+const PREVIEW_ANSWER: u32 = 200;
+
+/// `text`'s first `most` bytes, short of splitting a character.
+fn start_of(mut text: String, most: u32) -> String {
+    text.truncate(text.floor_char_boundary(most as usize));
+    text
 }
 
 /// A revision or order as SQLite's signed integer, saturating.
@@ -927,46 +939,168 @@ impl Rows<'_> {
             .optional()?)
     }
 
+    /// The orders of the agent's items a person sent, ascending. An own
+    /// agent's are the rows themselves, from `floor` up, answered from the
+    /// index alone. A copy holds only part of its chat, so its are what its
+    /// origin said, and None until it has.
+    pub(crate) fn marks(
+        &self,
+        agent: &AgentKey,
+        floor: u64,
+    ) -> Result<Option<Vec<u64>>, StoreError> {
+        if !self.is_own(agent) {
+            let held: Option<Vec<u8>> = self
+                .conn
+                .prepare_cached(
+                    "SELECT marks FROM agents WHERE origin_host = ?1 AND agent_id = ?2",
+                )?
+                .query_row(params![agent.host, agent.agent], |row| row.get(0))
+                .optional()?
+                .flatten();
+            return held
+                .map(|bytes| {
+                    wire::Marks::decode(bytes.as_slice())
+                        .map(|marks| marks.orders)
+                        .map_err(|error| StoreError::Corrupt(error.to_string()))
+                })
+                .transpose();
+        }
+        let mut statement = self.conn.prepare_cached(
+            "SELECT position FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND from_person = 1 AND position >= ?3 ORDER BY position",
+        )?;
+        let orders = statement
+            .query_map(params![agent.host, agent.agent, signed(floor)], |row| {
+                Ok(row.get::<_, i64>(0)? as u64)
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(Some(orders))
+    }
+
+    /// Writes what a copy knows of its origin's marks; None is nothing.
+    pub(crate) fn put_marks(
+        &self,
+        agent: &AgentKey,
+        orders: Option<Vec<u64>>,
+    ) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "UPDATE agents SET marks = ?3 WHERE origin_host = ?1 AND agent_id = ?2",
+            )?
+            .execute(params![
+                agent.host,
+                agent.agent,
+                orders.map(|orders| wire::Marks { orders }.encode_to_vec())
+            ])?;
+        Ok(())
+    }
+
+    /// The person's message at `order`, when it is held, cut to a preview:
+    /// the text is cut as SQLite reads it, so a long one is never copied
+    /// whole.
+    pub(crate) fn message_preview(
+        &self,
+        agent: &AgentKey,
+        order: u64,
+    ) -> Result<Option<wire::MessagePreview>, StoreError> {
+        let preview = self
+            .conn
+            .prepare_cached(
+                "SELECT key, at_ms, substr(text, 1, ?4), turn FROM items \
+                 WHERE origin_host = ?1 AND agent_id = ?2 AND position = ?3 AND from_person = 1",
+            )?
+            .query_row(
+                params![agent.host, agent.agent, signed(order), PREVIEW_TEXT],
+                |row| {
+                    Ok(wire::MessagePreview {
+                        order,
+                        key: row.get(0)?,
+                        at_ms: row.get(1)?,
+                        text: start_of(row.get(2)?, PREVIEW_TEXT),
+                        turn: row.get::<_, i64>(3)? as u64,
+                        answer: String::new(),
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut preview) = preview else {
+            return Ok(None);
+        };
+        let answer = self
+            .conn
+            .prepare_cached(
+                "SELECT answer FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3 \
+                 AND ended_at_ms IS NOT NULL",
+            )?
+            .query_row(
+                params![agent.host, agent.agent, signed(preview.turn)],
+                |row| row.get::<_, Option<Vec<u8>>>(0),
+            )
+            .optional()?
+            .flatten();
+        for key in decode_keys(answer.as_deref().unwrap_or_default())? {
+            let text: Option<String> = self
+                .conn
+                .prepare_cached(
+                    "SELECT substr(text, 1, ?4) FROM items \
+                     WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
+                )?
+                .query_row(
+                    params![agent.host, agent.agent, key, PREVIEW_ANSWER],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(text) = text.filter(|text| !text.trim().is_empty()) {
+                preview.answer = start_of(text, PREVIEW_ANSWER);
+                break;
+            }
+        }
+        Ok(Some(preview))
+    }
+
     /// Writes an own item: a new key takes `next_position` and the item's
-    /// turn, a held key keeps the position and turn it was first committed
-    /// with. Returns the position and turn the item has.
+    /// turn and sender, a held key keeps the position, the turn and whether
+    /// a person sent it from its first commit. Returns the three the item
+    /// has.
     pub(crate) fn commit_item(
         &self,
         agent: &AgentKey,
         item: &Item,
         next_position: u64,
-    ) -> Result<(u64, u64), StoreError> {
+    ) -> Result<(u64, u64, bool), StoreError> {
         const SQL: &str = concat!(
             "INSERT INTO items (origin_host, agent_id, ",
             item_columns!(),
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
              ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
              revision = excluded.revision, at_ms = excluded.at_ms, \
              input_id = excluded.input_id, text = excluded.text, kind = excluded.kind, \
              attachments = excluded.attachments, body = excluded.body \
-             RETURNING position, turn"
+             RETURNING position, turn, from_person"
         );
         let input_id = (!item.input_id.is_empty()).then_some(&item.input_id);
         let attachments =
             (!item.attachments.is_empty()).then(|| encode_attachments(&item.attachments));
-        let (position, turn): (i64, i64) = self.conn.prepare_cached(SQL)?.query_row(
-            params![
-                agent.host,
-                agent.agent,
-                item.key,
-                signed(next_position),
-                signed(item.revision),
-                item.at_ms,
-                input_id,
-                item.text,
-                item.kind,
-                attachments,
-                item.body,
-                signed(item.turn),
-            ],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        Ok((position as u64, turn as u64))
+        let (position, turn, from_person): (i64, i64, bool) =
+            self.conn.prepare_cached(SQL)?.query_row(
+                params![
+                    agent.host,
+                    agent.agent,
+                    item.key,
+                    signed(next_position),
+                    signed(item.revision),
+                    item.at_ms,
+                    input_id,
+                    item.text,
+                    item.kind,
+                    attachments,
+                    item.body,
+                    signed(item.turn),
+                    item.from_person,
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+        Ok((position as u64, turn as u64, from_person))
     }
 
     /// Writes a replica item unless a revision at least as new is held.
@@ -975,12 +1109,13 @@ impl Rows<'_> {
         const SQL: &str = concat!(
             "INSERT INTO items (origin_host, agent_id, ",
             item_columns!(),
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
              ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
              position = excluded.position, turn = excluded.turn, revision = excluded.revision, \
              at_ms = excluded.at_ms, input_id = excluded.input_id, \
              text = excluded.text, kind = excluded.kind, \
-             attachments = excluded.attachments, body = excluded.body \
+             attachments = excluded.attachments, body = excluded.body, \
+             from_person = excluded.from_person \
              WHERE excluded.revision > items.revision"
         );
         let input_id = (!item.input_id.is_empty()).then_some(&item.input_id);
@@ -999,6 +1134,7 @@ impl Rows<'_> {
             attachments,
             item.body,
             signed(item.turn),
+            item.from_person,
         ])?;
         Ok(changed > 0)
     }

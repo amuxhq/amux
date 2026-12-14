@@ -227,6 +227,31 @@ pub struct ChatDelta {
     /// What moved in the terminal open on the chat.
     #[uniffi(default = None)]
     pub terminal: Option<TerminalDelta>,
+    /// Where the person's messages are in the whole chat, oldest first, the
+    /// ones not loaded among them; not sent before the chat knows.
+    #[uniffi(default = None)]
+    pub marks: Option<Vec<MessageMark>>,
+}
+
+/// Where one of the person's messages is in its chat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct MessageMark {
+    /// Its place in the chat, which never changes.
+    pub order: u64,
+    /// The row that draws it, while the chat holds it.
+    #[uniffi(default = None)]
+    pub row: Option<Key>,
+}
+
+/// One of the person's messages as a small card shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct MessageCard {
+    pub order: u64,
+    pub at_ms: i64,
+    /// Its first words, as plain text; empty when it was only attachments.
+    pub text: String,
+    /// The first words of the answer; empty while there is none.
+    pub answer: String,
 }
 
 /// How the feed's row ids moved. An id never changes and rows never trade

@@ -401,6 +401,7 @@ async fn the_block_invariant_holds_at_the_origin_and_catches_a_replica_with_a_ho
                     tail: holed,
                     snapshot,
                     generation: 1,
+                    marks: None,
                 },
             )
             .unwrap();

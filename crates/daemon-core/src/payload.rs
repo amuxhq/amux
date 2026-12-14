@@ -98,6 +98,8 @@ pub enum ClientRequest {
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
     /// A page of one turn's items.
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
+    /// Previews of a few of the person's messages.
+    ListMessages(#[serde(with = "codec::message")] wire::ListMessagesRequest),
     /// One item in full.
     GetItem(#[serde(with = "codec::message")] wire::GetItemRequest),
     /// Opens a stream of the fleet: hosts and agent rows, CaughtUp, then
@@ -277,6 +279,9 @@ pub enum PeerRequest {
     /// PeerService.FetchEntries: a page of one of this host's agents' older
     /// outline entries, whose request is this one field for field.
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
+    /// PeerService.FetchMessages: previews of a person's messages to one of
+    /// this host's agents, whose request is this one field for field.
+    ListMessages(#[serde(with = "codec::message")] wire::ListMessagesRequest),
     /// PeerService.Introduce: pair with this device too.
     Introduce(#[serde(with = "codec::message")] wire::PairingIdentity),
     /// PeerService.UnpairPeer: forget this device.
@@ -302,6 +307,8 @@ pub enum PeerRead {
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
     /// PeerService.FetchEntries.
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
+    /// PeerService.FetchMessages.
+    ListMessages(#[serde(with = "codec::message")] wire::ListMessagesRequest),
     /// PeerService.Introduce.
     Introduce(#[serde(with = "codec::message")] wire::PairingIdentity),
 }
@@ -327,6 +334,7 @@ impl PeerRequest {
             PeerRequest::FollowSession(request) => Ok(PeerRead::FollowSession(request)),
             PeerRequest::ListItems(request) => Ok(PeerRead::ListItems(request)),
             PeerRequest::ListEntries(request) => Ok(PeerRead::ListEntries(request)),
+            PeerRequest::ListMessages(request) => Ok(PeerRead::ListMessages(request)),
             PeerRequest::Introduce(device) => Ok(PeerRead::Introduce(device)),
             PeerRequest::DeliverReport(report) => Err(PeerWrite::Report(Box::new(report))),
             PeerRequest::UnpairPeer {
@@ -376,6 +384,8 @@ pub enum PeerReply {
     Fetched(#[serde(with = "codec::message")] wire::ListItemsResponse),
     /// A page of entries, for ListEntries.
     Entries(#[serde(with = "codec::message")] wire::ListEntriesResponse),
+    /// Previews, for ListMessages.
+    Messages(#[serde(with = "codec::message")] wire::ListMessagesResponse),
     /// What the host made of an introduction.
     Introduced(#[serde(with = "codec::numbered")] wire::introduce_response::Outcome),
     /// DeliverReport and UnpairPeer answer with nothing.
@@ -428,6 +438,7 @@ pub enum Response {
     Inventory(Arc<wire::InventoryEvent>),
     Fetched(wire::ListItemsResponse),
     Entries(wire::ListEntriesResponse),
+    Messages(wire::ListMessagesResponse),
     Item(wire::Item),
     /// A blob written, for PutBlob.
     Written(wire::BlobRef),

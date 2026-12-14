@@ -685,6 +685,7 @@ pub fn describe(event: &SessionEvent) -> String {
         session_event::Of::Lagged(_) => "lagged".to_owned(),
         session_event::Of::Reset(_) => "reset".to_owned(),
         session_event::Of::Detached(_) => "detached".to_owned(),
+        session_event::Of::Marks(m) => format!("marks {:?}", m.orders),
         session_event::Of::Opening(o) => format!("opening g{}", o.generation),
         session_event::Of::Turn(t) => format!("turn {}", t.turn.as_ref().map_or(0, |t| t.id)),
     }

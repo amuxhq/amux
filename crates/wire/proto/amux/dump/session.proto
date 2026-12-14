@@ -68,6 +68,8 @@ message ClientTranscript {
   // Revisions of the running turn's earlier work that arrived while the
   // window lacked that work, kept for a read of it to merge.
   repeated amux.v1.Item gap_revisions = 4;
+  // Where the person's messages are; absent when the stream never said.
+  amux.v1.Marks marks = 5;
 }
 
 message ClientTurn {

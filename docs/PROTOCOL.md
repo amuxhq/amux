@@ -808,7 +808,7 @@ call carried there for a client does, so a capture reads the same at both
 ends; nothing on a link routes on it. It has three channel classes:
 
 - `Calls`: one cached channel per peer and route. `FollowAgents`, the peer
-  service's one-shot calls (`FetchItems`, `FetchBlob`, `DeliverReport`) and
+  service's one-shot calls (`FetchItems`, `FetchMessages`, `FetchBlob`, `DeliverReport`) and
   every call carried for a client ride it. A cached channel whose connection
   ended is dropped, and the next call opens a fresh stream.
 - `Session`: one cached channel per peer and route for the replica agents'
@@ -1089,12 +1089,13 @@ calls in full):
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
 | Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets), `ReviewService` (changes), `FileService` (files read off the host's disk) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
-| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`) | A host, to a paired daemon asking for itself | Link streams only |
+| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from
 `FollowSession`, older pages from `FetchEntries`, a turn's
-items from `FetchItems`, and files from `FetchBlob`.
+items from `FetchItems`, previews of messages it does not hold from
+`FetchMessages`, and files from `FetchBlob`.
 Replication is a daemon calling the peer service of its peer. A page older
 than the copy holds, and a file not fetched yet, make the node ask the owner
 while a client waits; that is the copy filling itself, asked as the node, and

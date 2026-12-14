@@ -847,6 +847,7 @@ async fn resume_writes_the_next_spec_and_waits_for_a_dying_process() {
                                 ..Default::default()
                             }),
                         })),
+                        ..Default::default()
                     }),
                 )
                 .await
@@ -1895,6 +1896,7 @@ async fn a_codex_resume_after_a_kill_waits_for_the_old_server_instead_of_racing_
             id,
             Some(wire::Bootstrap {
                 of: Some(wire::bootstrap::Of::Prompt(submission(b"p1", "carry on"))),
+                ..Default::default()
             }),
         )
         .await
@@ -2024,6 +2026,7 @@ async fn a_codex_server_that_ignores_terminate_does_not_hold_its_thread_from_the
             id,
             Some(wire::Bootstrap {
                 of: Some(wire::bootstrap::Of::Prompt(submission(b"p1", "carry on"))),
+                ..Default::default()
             }),
         )
         .await

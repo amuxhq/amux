@@ -204,6 +204,7 @@ holds one event. The tables name what a response holds.
 | `SubscribeSession` | stream of `SessionEvent` | One agent's conversation from this node's copy: opening, snapshot, a tail of outline entries, then live |
 | `ListEntries` | a page of entries | Older outline entries: finished turns and loose items |
 | `ListItems` | a page of items | One turn's items: what opening a turn reads |
+| `ListMessages` | message previews | What the person's messages at given orders say, each with the start of its answer |
 | `GetItem` | `Item` | One item in full |
 | `GetBlob` | the bytes | A file a conversation references, from this node's copy; one it does not hold yet it fetches from the agent's host, checks against its hash and keeps |
 
@@ -269,6 +270,7 @@ never for its copies of others:
 | `FollowSession` | stream of `SessionEvent` | One of this host's conversations, from a tail or from the cursor the caller's copy holds |
 | `FetchEntries` | a page of entries | Older outline entries of one of this host's conversations |
 | `FetchItems` | a page of items | One turn's items of one of this host's conversations |
+| `FetchMessages` | message previews | What the person's messages of one of this host's conversations say |
 | `FetchBlob` | the bytes | A file in one of this host's agents' directories |
 | `DeliverReport` | nothing | A child's report to its parent here. The child is one of the calling host's agents; the report is for one incarnation of the parent, dropped when the parent is gone, has exited, or is in a run that incarnation is not of, and never wakes it |
 | `Introduce` | `STORED`, `ALREADY_PAIRED` or `REFUSED` | The caller's person had this host paired with the device named too, by its identity and key ([introductions](PROTOCOL.md#introductions)) |
@@ -276,7 +278,7 @@ never for its copies of others:
 
 Each local read has its feed here: the inventory from `FollowAgents`, a
 conversation from `FollowSession`, older pages from `FetchEntries` and
-`FetchItems` and files from
+`FetchItems`, previews of the person's messages from `FetchMessages` and files from
 `FetchBlob`. The two follows are the only calls that may go out on a link
 before its handshake finishes.
 
@@ -421,6 +423,7 @@ A stream is `SessionEvent`s:
 | --- | --- |
 | `Opening` | The origin generation the stream's rows belong to. Always first; a client that reopens under another generation than its last `Opening` or `Reset` named rebuilds as at a `Reset`. |
 | `Snapshot` | Everything needed to draw the agent without items. Second. |
+| `Marks` | The order of every item a person sent, over the whole chat. Third, before any entry. |
 | `Item` | One item, full state at its revision |
 | `Turn` | A turn's record, with the items its fold draws: what opened and steered it, and once it has ended its answer |
 | `Append` | Text added to an item the client holds |
@@ -432,7 +435,7 @@ A stream is `SessionEvent`s:
 ### What a stream carries
 
 1. **The opening**, read from the runtime's store in one cut: `Opening`,
-   the snapshot, then the newest `tail` outline entries of the agent's
+   the snapshot, the [marks](#where-the-persons-messages-are), then the newest `tail` outline entries of the agent's
    block, oldest first, each once in its latest state (a finished turn with
    the items its fold draws, a loose item, and last the running turn with
    its newest items), then the marker that ends
@@ -457,6 +460,37 @@ A client still absorbs by key and ignores an equal or older revision, so an
 overlap would be harmless.
 
 ![Replay and live tail come from the same place with no state per subscription. Scroll-back is an ordinary paged read and never touches the agent. A phone that opens the app does exactly this with "last N" and has a correct chat before it renders the first frame.](figures/tail-subscribe.svg)
+
+### Where the person's messages are
+
+`Marks` lists the orders of the items a person sent this agent
+(`Item.from_person`), oldest first, over all the history its origin keeps
+and not only what the opening carries. A client draws from it where the
+person's messages are in a chat it holds the end of, in the same frame as
+the chat's first rows: the marks are read in the same cut as the tail, and
+come before any entry. About two bytes a message, so a chat of 160 of them
+adds some 320 bytes to its opening.
+
+It is full state: one replaces what the reader held. It comes in every
+opening and after every `Reset`, on `SubscribeSession` and `FollowSession`
+alike. Live there is no event of its own: a reader adds the order of each
+`from_person` item as it arrives, and adding one twice changes nothing. A
+copy's readers are sent it once more when a catch-up that was not a `Reset`
+moved what the copy holds, since what came while the origin was away may
+have left the marks by the time it answers. An opening without it is a
+copy that was never told, and a reader then shows nothing rather than a part.
+
+`from_person` is set by the interpreter when it first emits an item, from who
+sent the input, and never changes. It is true of a person's prompt or slash
+command, of one sent into a running turn, of a message a person sent
+with `SendMessage`, and of the prompt Codex is sent when they choose to
+implement its plan, which draws as theirs. It is false of everything the agent's kind also files as
+a prompt but nobody typed: another agent's messages and reports, the first
+prompt of an agent another agent started (`Bootstrap.prompt_from` tells the
+agent's process who wrote it), a parent's message that resumes its child, the prompt
+that carries on a suspended agent, the note that tells Codex a subagent was
+stopped, a provider subagent's task, and a background task finishing. Clients
+draw what they are given and filter nothing.
 
 ### Markers
 
@@ -531,6 +565,7 @@ message Item {
   bytes body = 8;             // the per-kind item, encoded
   int64 at_ms = 9;            // when it happened
   uint64 turn = 10;           // the turn it was first committed in; 0 between turns
+  bool from_person = 11;      // a person sent these words to this agent
 }
 ```
 
@@ -712,6 +747,16 @@ message ListEntriesRequest  { bytes agent_id = 1; optional uint64 before_order =
 message ListEntriesResponse { repeated Entry entries = 1; bool exhausted = 2; }
 message ListItemsRequest  { bytes agent_id = 1; uint64 turn = 2; uint64 after_order = 3; uint32 page_size = 4; }
 message ListItemsResponse { repeated Item items = 1; bool done = 2; }
+message ListMessagesRequest  { bytes agent_id = 1; repeated uint64 orders = 2; }
+message ListMessagesResponse { repeated MessagePreview messages = 1; }
+message MessagePreview {
+  uint64 order = 1;
+  string key = 2;
+  int64 at_ms = 3;
+  string text = 4;            // the message's start, at most 400 bytes
+  uint64 turn = 5;            // 0 between turns
+  string answer = 6;          // the start of its turn's answer, at most 200 bytes
+}
 ```
 
 `ListEntries` returns a chat's outline entries wholly below `before_order`,
@@ -745,6 +790,19 @@ answer, so the turn is whole from then on, and with the origin out of reach
 it is the same error, never the outline passed off as the turn. The running
 turn's earlier work is asked of the origin every time and not kept: a page
 read while the turn runs can be older than what the stream has said since.
+
+`ListMessages` says what the person's messages at `orders` say, oldest first:
+the start of each and of its turn's answer, which is empty while the turn
+runs. An order that is none of their messages, or that the chat no longer
+keeps, is missing from the answer. One call answers the first 64 orders it
+names (`MAX_PREVIEWS` in
+[`crates/daemon-core/src/serve.rs`](../crates/daemon-core/src/serve.rs)). A
+copy answers those it holds itself and asks the origin for the rest, and
+with the origin out of reach answers with what it holds. Nothing it
+fetches is kept: a preview is not an item.
+
+To go to a message above what it holds, a client pages down to it with
+`ListEntries`, so what it holds stays one unbroken stretch.
 
 `GetItem(agent_id, key)` returns one held item in full. It is how a client
 recovers when an append's base does not match the revision it holds.
@@ -1724,7 +1782,10 @@ A checklist for a client of the services:
    stream, subscribe again with a tail and back off between attempts.
 5. Page older history with `ListEntries` below the oldest held entry until
    `exhausted`; open a finished turn with `ListItems` of that turn, from its
-   top, until `done`.
+   top, until `done`. To show where the person's messages are, hold the
+   `Marks`, add each `from_person` item that arrives, and once a page says
+   `exhausted` drop the marks below the oldest entry held: those messages
+   were trimmed while the chat was open.
 6. Give every input a fresh `input_id`, keep an optimistic row, and settle it
    from the verdict, the snapshot's queue and the reflection item. Judge an
    input whose reply was lost only from `CaughtUp` on, by its listing or

@@ -32,6 +32,9 @@ service SessionService {
   // One turn's items, a page at a time: what opening a finished turn, or
   // the running turn's earlier work, reads.
   rpc ListItems(ListItemsRequest) returns (ListItemsResponse);
+  // A few of the person's own messages by their orders, each cut to a
+  // preview: what pointing at one that is not loaded reads.
+  rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse);
   rpc GetItem(GetItemRequest) returns (GetItemResponse);
   // A file a conversation references. One this node does not hold yet it
   // fetches from the agent's host, checks against its hash and keeps.
@@ -81,6 +84,19 @@ message ListItemsRequest {
 message ListItemsResponse {
   repeated Item items = 1;
   bool done = 2;
+}
+
+// `orders` are from a chat's Marks. The node answers at most the first 64.
+message ListMessagesRequest {
+  bytes agent_id = 1;
+  repeated uint64 orders = 2;
+}
+
+// Oldest first, without any the node does not find: trimmed away, or not a
+// person's message. A copy asks the agent's host for those it does
+// not hold, and answers with the ones it does while that host is away.
+message ListMessagesResponse {
+  repeated MessagePreview messages = 1;
 }
 
 message GetItemRequest {

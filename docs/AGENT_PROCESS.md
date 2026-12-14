@@ -120,7 +120,9 @@ The spec's `bootstrap` is what seeds the new incarnation's queue, if anything
 does: the first prompt a create or a resume carried, with its attachments and
 input id, or, when a message resumes an exited agent, that message.
 Only the daemon writes it; what a client sends on create or resume can only be
-a prompt.
+a prompt. `prompt_from` beside a prompt says who wrote it, as the daemon
+authenticated whoever started the agent, so a first prompt another agent
+wrote is not taken for the person's.
 
 ## Lifecycle
 

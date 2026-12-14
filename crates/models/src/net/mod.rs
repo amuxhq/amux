@@ -30,7 +30,7 @@ pub use env::{
     ClientCall, Dbg, Failure, Journal, Lane, Net, Process, START_MS, address_of, journal_end,
     peer_message, wire_error,
 };
-pub use provider_script::{Step, Tool, ToolClass};
+pub use provider_script::{Ask, Step, Tool, ToolClass};
 use store::AgentKey;
 use wire::Lifecycle;
 

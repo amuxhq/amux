@@ -257,7 +257,8 @@ CRATES = {
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
             "//crates/ui-state:ui-state",
-            "//crates/ui-view:ui-view"
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire"
         ]
     },
     "app-driver": {

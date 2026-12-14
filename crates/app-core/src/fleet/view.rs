@@ -73,7 +73,6 @@ pub struct AgentsView {
 }
 
 /// Something asked before it is done, and what saying yes to it does.
-#[expect(clippy::large_enum_variant, reason = "one at a time, drawn once")]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AgentQuestion {
     Settle {
@@ -275,7 +274,7 @@ impl Fleet {
             agents.map(ui_state::agent_key).collect()
         });
         AgentsView {
-            need_you: self.need_you,
+            need_you: self.need_you(),
             question: fleet.and_then(|fleet| self.question(profile, fleet)),
             trouble: self.troubles.front().map(|trouble| {
                 let host = fleet.and_then(|fleet| fleet.host(&trouble.agent.host));

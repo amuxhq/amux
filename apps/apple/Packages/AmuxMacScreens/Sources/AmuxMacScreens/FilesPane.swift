@@ -188,7 +188,7 @@ public struct FilesPane: View {
         }
         if let file = tab.file {
             CrumbPath(
-                crumbs: file.page?.crumbs ?? [FileCrumb(name: file.name, path: file.path)], scope: tab.scope,
+                crumbs: file.page?.crumbs ?? [FileCrumb(name: file.name, path: file.path)], tab: tab,
                 open: browse)
             if let page = file.page, let changed = changed(page) {
                 Button {
@@ -279,7 +279,7 @@ public struct FilesPane: View {
 /// furthest from the file give way first, then the place in it.
 struct CrumbPath: View {
     let crumbs: [FileCrumb]
-    var scope: [String] = []
+    let tab: FilesTab
     let open: @MainActor (String) -> Void
 
     var body: some View {
@@ -292,11 +292,22 @@ struct CrumbPath: View {
                 }
             }
             Text(crumbs.last?.name ?? "").fontWeight(.medium).truncationMode(.middle)
-            Text(scope.isEmpty ? "" : "› " + scope.joined(separator: " › ")).foregroundStyle(Palette.textSecondary)
+            Reading(tab: tab)
         }
         .lineLimit(1)
         .font(.ui(.body))
         .help(crumbs.last?.path ?? "")
+    }
+
+    /// What is read of the file, which changes as it scrolls: a view of its
+    /// own, so nothing else is made again with it.
+    private struct Reading: View {
+        let tab: FilesTab
+
+        var body: some View {
+            Text(tab.scope.isEmpty ? "" : "› " + tab.scope.joined(separator: " › "))
+                .foregroundStyle(Palette.textSecondary)
+        }
     }
 
     private struct CrumbStyle: ButtonStyle {

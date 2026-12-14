@@ -148,6 +148,11 @@ impl<I: Send + 'static> Driver<I> {
         flying.calls.insert(call, Call { task, says });
     }
 
+    /// Posts what the platform brought rather than a call, from any thread.
+    pub(crate) fn post(&self, input: Input<I>) {
+        self.inner.post(input);
+    }
+
     /// Everything that came back since this was last asked, oldest first.
     pub fn poll(&self) -> VecDeque<Input<I>> {
         let mut inbox = self.inner.inbox();
@@ -163,11 +168,6 @@ impl<I: Send + 'static> Driver<I> {
         flying.let_go();
         drop(flying);
         self.inner.wake.stop();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn post(&self, input: Input<I>) {
-        self.inner.post(input);
     }
 }
 

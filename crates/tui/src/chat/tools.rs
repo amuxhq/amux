@@ -21,6 +21,11 @@ impl ChatView {
         self.tool.is_some() && (self.tool_keys || self.tool_covers)
     }
 
+    /// Whether the tool is over the whole chat, rather than beside it.
+    pub fn covered(&self) -> bool {
+        self.tool_covers
+    }
+
     fn open_tool(&mut self, tool: Tool, full: bool) {
         // One already open keeps the size the reader gave it.
         if self.tool.is_none() {

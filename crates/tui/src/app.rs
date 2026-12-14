@@ -1311,13 +1311,13 @@ impl App {
     /// Says which chat the person has in front of them, when it changed:
     /// what its agent finishes there is seen. None while another window has
     /// the keys, so a chat left open in a background tab sees nothing, nor
-    /// while settings, help or a review page covers it.
+    /// while settings, help, or a review or a file at full size covers it.
     pub fn show_front(&mut self) {
         let covered = self.desk_open() || self.help;
         let front = self
             .chat
             .as_ref()
-            .filter(|chat| self.focused && !covered && !chat.view.review_page_open)
+            .filter(|chat| self.focused && !covered && !chat.view.covered())
             .map(|chat| chat.agent.clone());
         if front != self.front {
             self.front.clone_from(&front);

@@ -1,0 +1,473 @@
+//! What a feature is given each time it runs, and what is kept between.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use sha2::{Digest as _, Sha256};
+use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
+use wire::Input as AgentInput;
+
+use super::app::{Broken, Effect, HostNews, Input, Ms, Output, Seed};
+use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
+use super::failure::Failure;
+use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
+use super::session::SessionWant;
+use super::told::{Follow, Told};
+use super::{ChatId, ProfileId};
+
+/// What each chat is wanted for. Four facts and not one, because they have
+/// different consequences: a chat that is kept is not thereby seen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Interest {
+    /// Unsent words, a tab, a change on its way: forgetting it would lose
+    /// something.
+    pub keep: bool,
+    pub session: SessionWant,
+    /// Truly before the person's eyes: only this marks what it says read.
+    pub in_front: bool,
+    /// The one terminal view of it on screen.
+    pub attach: Option<u64>,
+}
+
+/// What the platform last said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostFacts {
+    pub active: bool,
+    pub locked: bool,
+    pub foreground: bool,
+}
+
+impl Default for HostFacts {
+    fn default() -> Self {
+        Self {
+            active: true,
+            locked: false,
+            foreground: true,
+        }
+    }
+}
+
+/// Everything the kit keeps between steps.
+pub struct Kit {
+    seed: Seed,
+    ids: u64,
+    flight: Flight,
+    told: Told,
+    facts: HostFacts,
+    armed: Option<Ms>,
+    wants: Wants,
+}
+
+/// What was declared in one round of settling.
+#[derive(Default)]
+struct Wants {
+    follows: BTreeSet<Follow>,
+    interest: BTreeMap<ChatId, Interest>,
+    wake: Option<Ms>,
+}
+
+impl Kit {
+    pub fn new(seed: Seed) -> Self {
+        Self {
+            seed,
+            ids: 0,
+            flight: Flight::default(),
+            told: Told::default(),
+            facts: HostFacts::default(),
+            armed: None,
+            wants: Wants::default(),
+        }
+    }
+
+    pub fn told(&self) -> &Told {
+        &self.told
+    }
+
+    pub fn facts(&self) -> &HostFacts {
+        &self.facts
+    }
+
+    /// Files what came in, and hands back what the person did for the app
+    /// to act on.
+    pub fn hear<I>(&mut self, now: Ms, input: Input<I>) -> Option<I> {
+        let mut act = None;
+        match input {
+            Input::Start => {}
+            Input::Intent(intent) => act = Some(intent),
+            Input::Answer { call, result } => self.flight.answered(call, result),
+            Input::Event { call, event } => self.flight.said(call, event),
+            Input::Ended { call, why } => self.flight.ended(call, why),
+            // Cleared here, so whoever still wants a time arms it anew.
+            Input::Due => self.armed = None,
+            Input::Host(HostNews::Active(active)) => self.facts.active = active,
+            Input::Host(HostNews::Locked(locked)) => self.facts.locked = locked,
+            Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
+        }
+        self.told.hear(now, &mut self.flight);
+        for (then, landed) in self.flight.take_handed_over() {
+            then(landed, &mut self.cx(now));
+        }
+        act
+    }
+
+    /// Starts a round of settling. What the last one declared is forgotten:
+    /// a feature says each time what it still needs.
+    pub fn begin_round(&mut self, interest: BTreeMap<ChatId, Interest>) {
+        self.wants = Wants {
+            interest,
+            ..Wants::default()
+        };
+    }
+
+    pub fn cx(&mut self, now: Ms) -> Cx<'_> {
+        Cx { now, kit: self }
+    }
+
+    /// Opens, closes and arms what the last round declared, and hands over
+    /// everything asked for.
+    pub fn finish(&mut self, now: Ms, out: &mut Vec<Output>) {
+        let sessions = self
+            .wants
+            .interest
+            .iter()
+            .map(|(chat, interest)| (chat.clone(), interest.session))
+            .collect();
+        let tended = self.told.tend(
+            now,
+            &mut self.flight,
+            &self.wants.follows,
+            &sessions,
+            self.facts.foreground,
+        );
+        self.flight.sweep();
+        let wake = match (self.wants.wake, tended) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if wake != self.armed {
+            self.armed = wake;
+            self.flight.push(Output::Wake(wake));
+        }
+        out.extend(self.flight.drain());
+    }
+
+    /// Whether anything that may change a host is still on its way.
+    pub fn changing(&self) -> bool {
+        self.flight.changing()
+    }
+
+    pub fn check(&self) -> Result<(), Broken> {
+        match self.flight.unheld() {
+            Some(kind) => Err(Broken(format!(
+                "{kind:?} was sent and then dropped with nobody to hear what became of it"
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// What a feature can do while it runs.
+pub struct Cx<'a> {
+    pub now: Ms,
+    kit: &'a mut Kit,
+}
+
+/// Calls made at one place.
+pub struct AtPlace<'a, Place> {
+    flight: &'a mut Flight,
+    to: Address,
+    place: std::marker::PhantomData<Place>,
+}
+
+/// Calls about one agent, made at one place.
+pub struct AtAgent<'a, Place> {
+    at: AtPlace<'a, Place>,
+    agent_id: Vec<u8>,
+}
+
+impl Cx<'_> {
+    pub fn told(&self) -> &Told {
+        &self.kit.told
+    }
+
+    pub fn facts(&self) -> &HostFacts {
+        &self.kit.facts
+    }
+
+    fn at<Place>(&mut self, to: Address) -> AtPlace<'_, Place> {
+        AtPlace {
+            flight: &mut self.kit.flight,
+            to,
+            place: std::marker::PhantomData,
+        }
+    }
+
+    /// The daemon's front door: profiles, settings, signing in.
+    pub fn installation(&mut self) -> AtPlace<'_, Installation> {
+        self.at(Address::Installation)
+    }
+
+    /// The profile's own daemon, on this device.
+    pub fn profile(&mut self, profile: &ProfileId) -> AtPlace<'_, Profile> {
+        self.at(Address::Profile(profile.clone()))
+    }
+
+    /// A host, as this profile reaches it.
+    pub fn host(&mut self, profile: &ProfileId, host: &[u8]) -> AtPlace<'_, Host> {
+        self.at(Address::Host(profile.clone(), host.to_vec()))
+    }
+
+    /// The host the chat's agent lives on, about that agent.
+    pub fn agent(&mut self, chat: &ChatId) -> AtAgent<'_, Host> {
+        let to = Address::Host(chat.profile.clone(), chat.agent.host.clone());
+        AtAgent {
+            at: self.at(to),
+            agent_id: chat.agent.agent.clone(),
+        }
+    }
+
+    /// This device's own copy of the chat, and what this device keeps with
+    /// it.
+    pub fn copy(&mut self, chat: &ChatId) -> AtAgent<'_, Profile> {
+        AtAgent {
+            at: self.at(Address::Profile(chat.profile.clone())),
+            agent_id: chat.agent.agent.clone(),
+        }
+    }
+
+    /// Goes on being told this, for as long as it is asked for each time the
+    /// feature settles.
+    pub fn follow(&mut self, follow: Follow) {
+        self.kit.wants.follows.insert(follow);
+    }
+
+    /// Run again at this time, unless the feature asks for something else
+    /// the next time it settles.
+    pub fn wake(&mut self, at: Ms) {
+        let wake = &mut self.kit.wants.wake;
+        *wake = Some(wake.map_or(at, |soonest| soonest.min(at)));
+    }
+
+    /// What the app wants of this chat, as it stands this round.
+    pub fn interest(&self, chat: &ChatId) -> Interest {
+        self.kit
+            .wants
+            .interest
+            .get(chat)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// What became of the call in `slot`, once: the slot is empty after.
+    pub fn landed<T, L: Landing<T>>(&mut self, slot: &mut Option<L>) -> Option<Result<T, Failure>> {
+        let landed = slot.as_mut()?.take(&mut self.kit.flight)?;
+        *slot = None;
+        Some(landed)
+    }
+
+    /// The next message of a stream.
+    pub fn next<T>(&mut self, stream: &mut Listening<T>) -> Option<T> {
+        stream.next(&mut self.kit.flight)
+    }
+
+    /// How a stream ended, once it has and all it said was taken.
+    pub fn ended<T>(&self, stream: &Listening<T>) -> Option<Option<Failure>> {
+        stream.ended(&self.kit.flight)
+    }
+
+    pub fn say<R: Carried>(&mut self, stream: &mut Talking<R>, message: R) {
+        stream.say(&mut self.kit.flight, message);
+    }
+
+    pub fn next_of<R: Carried>(&mut self, stream: &mut Talking<R>) -> Option<R::Answer> {
+        stream.from().next(&mut self.kit.flight)
+    }
+
+    pub fn ended_of<R: Carried>(&mut self, stream: &mut Talking<R>) -> Option<Option<Failure>> {
+        stream.from().ended(&self.kit.flight)
+    }
+
+    /// Whoever sent this is going away: `then` runs when it lands.
+    pub fn hand_over<T: 'static>(
+        &mut self,
+        outcome: Outcome<T>,
+        then: impl FnOnce(Result<T, Failure>, &mut Cx<'_>) + Send + 'static,
+    ) {
+        outcome.hand_over(&mut self.kit.flight, then);
+    }
+
+    /// Nothing follows from how this one lands.
+    pub fn let_go<T: 'static>(&mut self, outcome: Outcome<T>) {
+        self.hand_over(outcome, |_, _| {});
+    }
+
+    pub fn effect(&mut self, effect: Effect) {
+        self.kit.flight.push(Output::Effect(effect));
+    }
+
+    /// Sixteen bytes nobody else has, in the form of a random UUID.
+    pub fn new_id(&mut self) -> Vec<u8> {
+        self.kit.ids += 1;
+        let mut hash = Sha256::new();
+        hash.update(self.kit.seed);
+        hash.update(self.kit.ids.to_le_bytes());
+        let mut id = hash.finalize()[..16].to_vec();
+        id[6] = (id[6] & 0x0f) | 0x40;
+        id[8] = (id[8] & 0x3f) | 0x80;
+        id
+    }
+
+    // --- one chat ---------------------------------------------------------
+    //
+    // Each does nothing for a chat that is not followed: there is nothing
+    // on screen it could be about.
+
+    /// Sends the agent an input, drawn as on its way from now. What becomes
+    /// of it is in the chat's state by the id this answers.
+    pub fn send(&mut self, chat: &ChatId, mut input: AgentInput) -> Option<InputId> {
+        if input.input_id.is_empty() {
+            input.input_id = self.new_id();
+        }
+        let id = input.input_id.clone();
+        let Kit { told, flight, .. } = &mut *self.kit;
+        told.session_mut(chat)?.send(self.now, flight, input);
+        Some(id)
+    }
+
+    /// Draws an input as on its way that something else carries, such as the
+    /// create of its agent.
+    pub fn show_sending(&mut self, chat: &ChatId, input: AgentInput) {
+        self.on_session(chat, |session, now, flight| {
+            session.show_sending(now, flight, input);
+        });
+    }
+
+    /// What became of an input something else carried.
+    pub fn sent(&mut self, chat: &ChatId, id: InputId, outcome: InputOutcome) {
+        self.on_session(chat, |session, now, flight| {
+            session.sent(now, flight, id, outcome);
+        });
+    }
+
+    /// Forgets an input: it was not confirmed, or its words went back.
+    pub fn discard(&mut self, chat: &ChatId, id: InputId) {
+        self.on_session(chat, |session, now, flight| {
+            session.discard(now, flight, id);
+        });
+    }
+
+    /// Whether the reader is at the newest of the chat or in its history.
+    pub fn reader_at_newest(&mut self, chat: &ChatId, newest: bool) {
+        self.on_session(chat, |session, now, flight| {
+            session.following(now, flight, newest);
+        });
+    }
+
+    pub fn read_older(&mut self, chat: &ChatId) {
+        self.on_session(chat, |session, now, flight| session.read_older(now, flight));
+    }
+
+    /// Reads back until a message of the person's, however old, is held.
+    pub fn read_back_to(&mut self, chat: &ChatId, order: u64) {
+        self.on_session(chat, |session, now, flight| {
+            session.read_back_to(now, flight, order);
+        });
+    }
+
+    pub fn open_turn(&mut self, chat: &ChatId, turn: u64) {
+        self.on_session(chat, |session, _, _| session.open_turn(turn));
+    }
+
+    pub fn close_turn(&mut self, chat: &ChatId, turn: u64) {
+        self.on_session(chat, |session, now, flight| {
+            session.close_turn(now, flight, turn);
+        });
+    }
+
+    /// Reads an attachment's bytes, unless they are here or on their way.
+    pub fn fetch_blob(&mut self, chat: &ChatId, hash: &[u8]) {
+        self.on_session(chat, |session, now, flight| {
+            session.fetch(now, flight, hash);
+        });
+    }
+
+    /// Draws an attachment from bytes this app already holds.
+    pub fn keep_blob(&mut self, chat: &ChatId, hash: Vec<u8>, bytes: Arc<[u8]>) {
+        self.on_session(chat, |session, now, flight| {
+            session.keep(now, flight, hash, bytes);
+        });
+    }
+
+    fn on_session(
+        &mut self,
+        chat: &ChatId,
+        act: impl FnOnce(&mut super::SessionFollow, Ms, &mut Flight),
+    ) {
+        let now = self.now;
+        let Kit { told, flight, .. } = &mut *self.kit;
+        if let Some(session) = told.session_mut(chat) {
+            act(session, now, flight);
+        }
+    }
+
+    /// An agent being started: its row and its chat exist from now, as it
+    /// was asked for, and become the real ones when the daemon lists it.
+    pub fn begin_agent(&mut self, chat: &ChatId, agent: wire::Agent) {
+        let now = self.now;
+        let Kit { told, flight, .. } = &mut *self.kit;
+        told.begin(now, flight, chat.clone(), agent);
+    }
+
+    /// Its host made it: a listing that leaves it out now says it is gone.
+    pub fn agent_made(&mut self, chat: &ChatId) {
+        let msg = FleetMsg::StandInMade(chat.agent.clone());
+        self.kit.told.tell_fleet(self.now, &chat.profile, msg);
+    }
+
+    /// Its host did not make it.
+    pub fn agent_not_made(&mut self, profile: &ProfileId, agent: &AgentKey) {
+        self.kit.told.forget(self.now, profile, agent);
+    }
+}
+
+impl<Place> AtPlace<'_, Place> {
+    /// A read. Dropping what it answers cancels it.
+    pub fn ask<R: Ask<Place>>(self, request: R) -> Asked<R::Answer> {
+        self.flight.ask(self.to, request)
+    }
+
+    /// A call that may change the host.
+    pub fn change<R: Change<Place>>(self, request: R) -> Outcome<R::Answer> {
+        self.flight.change(self.to, request)
+    }
+
+    pub fn listen<R: Listen<Place>>(self, request: R) -> Listening<R::Answer> {
+        self.flight.listen(self.to, request)
+    }
+
+    pub fn converse<R: Converse<Place>>(self, first: R) -> Talking<R> {
+        self.flight.converse(self.to, first)
+    }
+}
+
+impl<Place> AtAgent<'_, Place> {
+    pub fn ask<R: Ask<Place> + OfAgent>(self, mut request: R) -> Asked<R::Answer> {
+        request.of_agent(self.agent_id);
+        self.at.ask(request)
+    }
+
+    pub fn change<R: Change<Place> + OfAgent>(self, mut request: R) -> Outcome<R::Answer> {
+        request.of_agent(self.agent_id);
+        self.at.change(request)
+    }
+
+    pub fn listen<R: Listen<Place> + OfAgent>(self, mut request: R) -> Listening<R::Answer> {
+        request.of_agent(self.agent_id);
+        self.at.listen(request)
+    }
+
+    pub fn converse<R: Converse<Place> + OfAgent>(self, mut first: R) -> Talking<R> {
+        first.of_agent(self.agent_id);
+        self.at.converse(first)
+    }
+}

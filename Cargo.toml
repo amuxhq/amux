@@ -6,8 +6,10 @@ members = [
     "crates/agent-core",
     "crates/analytics",
     "crates/app-bridge",
+    "crates/app-core",
     "crates/app-embedded",
     "crates/app-runtime",
+    "crates/app-test",
     "crates/app-values",
     "crates/agent-dir",
     "crates/amux",
@@ -93,9 +95,11 @@ supervisor-core = { path = "crates/supervisor-core" }
 workspace-core = { path = "crates/workspace-core" }
 agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
+app-core = { path = "crates/app-core" }
 app-bridge = { path = "crates/app-bridge" }
 app-embedded = { path = "crates/app-embedded" }
 app-runtime = { path = "crates/app-runtime" }
+app-test = { path = "crates/app-test" }
 app-values = { path = "crates/app-values" }
 node = { path = "crates/node" }
 link-layer = { path = "crates/link-layer" }

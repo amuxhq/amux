@@ -1,0 +1,106 @@
+//! The contract between an app's core and whatever runs it.
+
+use super::calls::{Request, Response};
+use super::failure::Failure;
+use super::flight::{Address, CallId};
+
+/// Milliseconds since 1970. Only what runs a core reads a clock.
+pub type Ms = i64;
+
+/// The only source of ids: a test that gives the same seed and the same
+/// inputs sees the same run.
+pub type Seed = [u8; 32];
+
+/// An app: everything it decides, with no way to wait or to look outside.
+pub trait App: Sized {
+    type Config;
+    /// Everything a person can do in it.
+    type Intent;
+    /// Everything it shows.
+    type Screen: PartialEq;
+
+    fn new(seed: Seed, config: Self::Config) -> Self;
+
+    /// The only way its state changes.
+    fn step(&mut self, now: Ms, input: Input<Self::Intent>, out: &mut Vec<Output>);
+
+    fn screen(&self) -> Self::Screen;
+
+    /// What is true after every step of every app. A test checks it each
+    /// time; a shipped app does not.
+    fn check(&self) -> Result<(), Broken>;
+}
+
+/// What happened.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input<I> {
+    /// The app has started. Comes first, once.
+    Start,
+    /// The person did something.
+    Intent(I),
+    /// A call ended.
+    Answer {
+        call: CallId,
+        result: Result<Response, Failure>,
+    },
+    /// A stream said something.
+    Event { call: CallId, event: Response },
+    /// A stream ended, on its own (`None`) or for a reason.
+    Ended { call: CallId, why: Option<Failure> },
+    /// The time [`Output::Wake`] named has come.
+    Due,
+    /// The platform said something only it knows.
+    Host(HostNews),
+}
+
+/// What the outside must do, in this order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Output {
+    /// One answer comes back.
+    Call {
+        call: CallId,
+        to: Address,
+        request: Request,
+    },
+    /// Messages come back until it ends or is cancelled.
+    Open {
+        call: CallId,
+        to: Address,
+        request: Request,
+    },
+    /// One more message on a stream that goes both ways. Carried in order;
+    /// one written before the stream is open goes once it is.
+    Write { call: CallId, request: Request },
+    /// Nothing more of this call is wanted. A change already sent may still
+    /// happen.
+    Cancel { call: CallId },
+    /// Step with [`Input::Due`] at this time, in place of the time named
+    /// before; none clears it.
+    Wake(Option<Ms>),
+    /// Something only the platform can do.
+    Effect(Effect),
+}
+
+/// What only the platform can do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    OpenUrl(String),
+    Copy(String),
+}
+
+/// What only the platform knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HostNews {
+    /// The app's window is the one the person is using, or a phone's app is
+    /// on screen.
+    Active(bool),
+    /// The screen is locked: nobody is looking.
+    Locked(bool),
+    /// A phone put the app in the background, where its streams cannot be
+    /// kept. Always in the foreground on a desk.
+    Foreground(bool),
+}
+
+/// A rule that always holds, broken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Broken(pub String);

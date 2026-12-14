@@ -227,6 +227,18 @@ CRATES = {
             "//third-party/rust:tempfile"
         ]
     },
+    "app-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:prost",
+            "//third-party/rust:sha2"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "app-embedded": {
         "version": "0.2.0",
         "deps": [
@@ -288,6 +300,15 @@ CRATES = {
             "//third-party/rust:tokio",
             "//third-party/rust:tonic"
         ]
+    },
+    "app-test": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "app-values": {
         "version": "0.1.0",

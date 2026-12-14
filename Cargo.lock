@@ -279,6 +279,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-core"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "sha2",
+ "ui-state",
+ "wire",
+]
+
+[[package]]
 name = "app-embedded"
 version = "0.2.0"
 dependencies = [
@@ -331,6 +341,13 @@ dependencies = [
  "ui-state",
  "ui-view",
  "wire",
+]
+
+[[package]]
+name = "app-test"
+version = "0.1.0"
+dependencies = [
+ "app-core",
 ]
 
 [[package]]

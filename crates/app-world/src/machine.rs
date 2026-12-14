@@ -3,7 +3,7 @@
 
 use app_core::kit::ChatId;
 use daemon_core::AgentId;
-use daemon_core::payload::Status;
+use daemon_core::payload::{ClientRequest, Status};
 use models::net::{Step, agent_spec, create};
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
@@ -63,6 +63,33 @@ impl Machine {
         let client = client.expect("the call is there");
         assert_eq!(client.ended(), Some(&Status::Ok), "{name} starts");
         key
+    }
+
+    /// Somebody at this device deletes the agent.
+    pub fn delete(&self, agent: &AgentKey) {
+        let call = self.place.with(|inside| {
+            let delete = ClientRequest::DeleteAgent {
+                agent: AgentId::from_slice(&agent.agent).expect("an agent's id"),
+                discard: true,
+            };
+            let call = inside.net.client_call(self.at, delete);
+            inside.heard_net();
+            call
+        });
+        self.place.settle();
+        let client = self
+            .place
+            .with(|inside| inside.net.take_client(self.at, call));
+        let client = client.expect("the call is there");
+        assert_eq!(client.ended(), Some(&Status::Ok), "the agent is deleted");
+    }
+
+    /// What the agent is called on this device.
+    pub fn name_of(&self, agent: &AgentKey) -> String {
+        let rows = self.store(|store| store.agents().expect("the store reads"));
+        let mut rows = rows.into_iter();
+        let row = rows.find(|row| row.agent.agent == agent.agent);
+        row.expect("the agent is there").name
     }
 
     /// The agent says this and ends its turn: the one under way, or one it

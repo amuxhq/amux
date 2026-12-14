@@ -20,6 +20,7 @@ mod carry;
 pub mod changes;
 mod connection;
 mod crashes;
+pub mod create;
 mod daemon;
 mod delegation;
 mod driver;
@@ -126,8 +127,9 @@ pub use runtime::{
     ProfileRuntime, RegistryError, Stopped, locked, to_wire,
 };
 pub use serve::{MAX_PAGE, ServeError};
+pub use spec::Picked;
 pub use telemetry::Telemetry;
-pub use workspaces::WORKTREES;
+pub use workspaces::{WORKTREES, Workspaces};
 
 /// Internals the testnet harness assembles topologies from. Hidden and
 /// unstable: reachable only for test infrastructure, never for products.

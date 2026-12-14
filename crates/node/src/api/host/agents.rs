@@ -167,10 +167,9 @@ impl AgentService for Agents {
         let request = request.into_inner();
         let runtime = self.runtime()?;
         let prompt = request.initial_prompt.clone();
-        let created = runtime
-            .create(request, &caller)
+        let created = crate::create::create(&*runtime, &caller, request)
             .await
-            .map_err(|error| status(error.to_wire()))?;
+            .map_err(status)?;
         let kind = telemetry::kind(created.kind(), &created.provider);
         let first = first_prompt(kind, prompt.as_ref());
         if let Some(kind) = kind {

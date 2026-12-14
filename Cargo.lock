@@ -296,7 +296,33 @@ name = "app-desk"
 version = "0.1.0"
 dependencies = [
  "app-core",
+ "app-test",
+ "app-world",
+ "ui-state",
+ "ui-view",
  "uniffi",
+]
+
+[[package]]
+name = "app-driver"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "bytes",
+ "client",
+ "futures-util",
+ "http-body",
+ "http-body-util",
+ "net-harness",
+ "patience",
+ "prost",
+ "provider-fakes",
+ "tokio",
+ "tonic",
+ "tower",
+ "ui-state",
+ "uuid",
+ "wire",
 ]
 
 [[package]]

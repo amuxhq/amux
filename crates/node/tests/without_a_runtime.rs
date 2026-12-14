@@ -5,17 +5,23 @@
 //! test needs no executor and waits for nothing.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::Command;
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
 use daemon_core::payload::{CallError, ClientRequest, Response, Status};
-use daemon_core::{CallId, Daemon, Input, Output, StartOptions, StepBudget};
+use daemon_core::{CallId, Daemon, Input, Job, Output, StartOptions, StepBudget};
 use futures_util::StreamExt as _;
+use node::create::Starts;
 use node::handle::{Host, Parts, Roots};
-use node::{AgentId, Caller, HostId, Surface, files, reviews};
+use node::{
+    AgentId, Caller, CatalogueError, HostId, Launch, Picked, Surface, Workspaces, create, files,
+    reviews,
+};
 use store::{AgentKey, AgentRow, Sqlite, StoreError};
 use uuid::Uuid;
 use wire::read_file_response::Part;
@@ -32,6 +38,9 @@ struct InMemory {
     runs_agents: bool,
     /// Calls and ids made so far.
     made: Cell<u64>,
+    workspaces: Arc<Workspaces>,
+    /// What each agent this host started was started from, oldest first.
+    started: RefCell<Vec<wire::AgentSpec>>,
 }
 
 impl InMemory {
@@ -68,22 +77,37 @@ impl Host for InMemory {
 
     async fn ask(&self, request: ClientRequest) -> Result<Option<Response>, CallError> {
         let call = CallId(self.next());
-        let mut out = Vec::new();
-        self.core
-            .borrow_mut()
-            .step(Input::ClientCall { call, request }, &mut out);
+        let mut inputs = VecDeque::from([Input::ClientCall { call, request }]);
         let mut answer = None;
-        for output in out {
-            match output {
-                Output::Answer { call: of, response } if of == call => answer = Some(response),
-                Output::EndCall { call: of, status } if of == call => match status {
-                    Status::Ok => return Ok(answer),
-                    Status::Failed(error) => return Err(error),
-                },
-                _ => {}
+        while let Some(input) = inputs.pop_front() {
+            let mut out = Vec::new();
+            self.core.borrow_mut().step(input, &mut out);
+            for output in out {
+                match output {
+                    Output::Answer { call: of, response } if of == call => answer = Some(response),
+                    Output::EndCall { call: of, status } if of == call => match status {
+                        Status::Ok => return Ok(answer),
+                        Status::Failed(error) => return Err(error),
+                    },
+                    Output::SpawnAgent { spec, .. } => {
+                        let agent = Uuid::from_slice(&spec.agent_id).unwrap();
+                        self.started.borrow_mut().push(*spec);
+                        inputs.push_back(Input::AgentHello {
+                            agent: daemon_core::AgentId(agent.into_bytes()),
+                        });
+                    }
+                    Output::Job {
+                        id: job,
+                        op: Job::MakeWorktree { repo, name },
+                    } => {
+                        let result = create::make_worktree(self, &repo, &name).await;
+                        inputs.push_back(Input::JobDone { job, result });
+                    }
+                    _ => {}
+                }
             }
         }
-        panic!("the core answers these calls in the step that takes them");
+        panic!("nothing is left that could answer the call");
     }
 
     async fn read<T: Send + 'static>(
@@ -92,6 +116,38 @@ impl Host for InMemory {
     ) -> Result<T, StoreError> {
         read(self.core.borrow().store())
     }
+}
+
+impl Starts for InMemory {
+    fn launch(&self) -> Launch {
+        Launch::default()
+    }
+
+    fn offered(&self, _provider: &str) -> Option<wire::Catalogue> {
+        None
+    }
+
+    async fn ask_offered(&self, _provider: &str) -> Option<wire::Catalogue> {
+        None
+    }
+
+    fn may_continue(&self, _provider: &str) -> bool {
+        true
+    }
+
+    async fn newest_outside_chat(
+        &self,
+        _provider: &str,
+        _folder: &str,
+    ) -> Result<Option<wire::OutsideChat>, CatalogueError> {
+        Ok(None)
+    }
+
+    fn workspaces(&self) -> &Arc<Workspaces> {
+        &self.workspaces
+    }
+
+    async fn remember(&self, _picked: Picked) {}
 }
 
 /// What `work` answers, which it does without ever waiting.
@@ -203,6 +259,8 @@ fn fixture() -> Fixture {
             roots,
             runs_agents: true,
             made: Cell::new(0),
+            workspaces: Arc::new(Workspaces::new(id, place.join("worktrees"), None)),
+            started: RefCell::default(),
         },
         work,
         agent: agent.as_bytes().to_vec(),
@@ -402,4 +460,75 @@ fn a_host_that_runs_no_agents_shows_no_files() {
     ))
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::FailedPrecondition as i32);
+}
+
+/// A person's agent in a new worktree: named by the core, its worktree made
+/// by git from what is checked out, and its process started from a spec
+/// that says all of it.
+#[test]
+fn an_agent_is_created_in_a_new_worktree() {
+    let Fixture {
+        _root, host, work, ..
+    } = fixture();
+    let began = Instant::now();
+    let agent = now(create::create(
+        &host,
+        &person(),
+        wire::CreateAgentRequest {
+            provider: wire::agents::CLAUDE.into(),
+            folder: "~/work".into(),
+            name: Some("fixer".into()),
+            new_workspace: true,
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    let took = began.elapsed();
+
+    assert_eq!(agent.name, "fixer");
+    let made = PathBuf::from(&agent.folder);
+    assert!(made.ends_with("worktrees/work/fixer"), "{made:?}");
+    assert!(made.join("notes.txt").exists());
+    let started = host.started.borrow();
+    let [spec] = started.as_slice() else {
+        panic!("one process was started: {started:?}");
+    };
+    assert_eq!(spec.folder, agent.folder);
+    assert_eq!(spec.base_branch.as_deref(), Some("feature"));
+    let checkout = spec.checkout.as_ref().expect("the repository is known");
+    assert_eq!(checkout.root, agent.folder);
+    assert_eq!(checkout.main.as_deref(), work.to_str());
+
+    println!("an agent with no runtime: created in a new worktree in {took:?}");
+}
+
+/// A create is refused by the same rules, in the same words, as the node's.
+#[test]
+fn a_create_the_host_cannot_make_is_refused() {
+    let Fixture {
+        _root, mut host, ..
+    } = fixture();
+    let ask = |folder: &str, provider: &str| wire::CreateAgentRequest {
+        provider: provider.into(),
+        folder: folder.into(),
+        ..Default::default()
+    };
+    let refused = |host: &InMemory, request| {
+        let error = now(create::create(host, &person(), request)).unwrap_err();
+        ErrorCode::try_from(error.code).unwrap()
+    };
+    assert_eq!(
+        refused(&host, ask("~/nowhere", wire::agents::CLAUDE)),
+        ErrorCode::InvalidArgument
+    );
+    assert_eq!(
+        refused(&host, ask("~/work", "unheard-of")),
+        ErrorCode::FailedPrecondition
+    );
+    host.runs_agents = false;
+    assert_eq!(
+        refused(&host, ask("~/work", wire::agents::CLAUDE)),
+        ErrorCode::FailedPrecondition
+    );
+    assert!(host.started.borrow().is_empty());
 }

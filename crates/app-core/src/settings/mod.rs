@@ -14,6 +14,7 @@ pub use view::{
 };
 use wire::{GetSettingsResponse, PinFolderResponse, UpdateSettingsResponse};
 
+use crate::NotTaken;
 use crate::kit::{Asked, Cx, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
 
 /// How often an open page looks at what is in force, which another app or
@@ -75,17 +76,6 @@ pub enum Setting {
     Switch(Switch),
     Experiment(String),
     Repository(String),
-}
-
-/// Why a change did not take.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum NotTaken {
-    /// amux is not running.
-    NotRunning,
-    /// It stopped as it was told, and the change is not there.
-    Lost,
-    /// In the daemon's own words.
-    Said(String),
 }
 
 #[derive(Debug, Default)]
@@ -380,12 +370,7 @@ impl Settings {
         {
             self.repository.give(Words::plain(path.clone()));
         }
-        let why = match why {
-            Failure::NotSent(NotSent::Unreachable) => NotTaken::NotRunning,
-            Failure::Unsure(_) => NotTaken::Lost,
-            why => NotTaken::Said(why.to_string()),
-        };
-        self.problem = Some((choice.setting(), why));
+        self.problem = Some((choice.setting(), why.into()));
     }
 }
 

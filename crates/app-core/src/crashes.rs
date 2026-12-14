@@ -6,7 +6,7 @@ use prost::Message as _;
 use wire::{ReportCrashResponse, SendCrashResponse};
 
 use crate::kit::{Cx, Effect, Failure, Ms, Outcome, ProfileId};
-use crate::{Act, News, Offer};
+use crate::{Act, News, NotTaken, Offer};
 
 /// Where those not yet handed over are kept on this device.
 const KEPT: &str = "crashes";
@@ -37,9 +37,9 @@ pub enum CrashesView {
         always_send: Offer,
         dont_send: Offer,
     },
-    /// Some did not go, and what the service or the daemon said.
+    /// Some did not go.
     NotSent {
-        why: String,
+        why: NotTaken,
         try_again: Offer,
         dont_send: Offer,
     },
@@ -67,7 +67,7 @@ pub struct Crashes {
     sending: Vec<String>,
     call: Option<Outcome<SendCrashResponse>>,
     not_sent: Vec<String>,
-    why: String,
+    why: Option<NotTaken>,
 }
 
 /// What this device kept from the last run.
@@ -195,10 +195,11 @@ impl Crashes {
         if let Some(landed) = cx.landed(&mut self.call) {
             let crash = self.sending.remove(0);
             let why = match landed {
-                Ok(sent) => sent.not_sent,
-                Err(why) => why.to_string(),
+                Ok(sent) if sent.not_sent.is_empty() => None,
+                Ok(sent) => Some(NotTaken::Said(sent.not_sent)),
+                Err(why) => Some(why.into()),
             };
-            if !why.is_empty() {
+            if why.is_some() {
                 self.not_sent.push(crash);
                 self.why = why;
             }
@@ -217,9 +218,9 @@ impl Crashes {
         if !self.sending.is_empty() {
             return None;
         }
-        if !self.not_sent.is_empty() {
+        if let Some(why) = self.why.clone().filter(|_| !self.not_sent.is_empty()) {
             return Some(CrashesView::NotSent {
-                why: self.why.clone(),
+                why,
                 try_again: of(CrashesAct::Send(self.not_sent.clone())),
                 dont_send: of(CrashesAct::DontSend(self.not_sent.clone())),
             });

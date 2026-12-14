@@ -1,7 +1,7 @@
 use super::change::{Choice, is_on};
-use super::{NotTaken, Setting, Settings, SettingsAct, Switch};
+use super::{Setting, Settings, SettingsAct, Switch};
 use crate::kit::Given;
-use crate::{Act, Offer, Why};
+use crate::{Act, NotTaken, Offer, Why};
 
 /// The device's settings as they are, with what the person has just picked.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]

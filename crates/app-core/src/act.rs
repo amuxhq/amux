@@ -13,10 +13,11 @@ use crate::devices::DevicesAct;
 use crate::feed::FeedAct;
 use crate::files::FilesAct;
 use crate::fleet::FleetAct;
-use crate::kit::{self, ChatId, Words};
+use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
 use crate::new_agent::NewAgentAct;
 use crate::previews::PreviewsAct;
+use crate::reports::ReportsAct;
 use crate::review::ReviewAct;
 use crate::settings::SettingsAct;
 use crate::setup::SetupAct;
@@ -46,6 +47,7 @@ pub enum Act {
     Settings(SettingsAct),
     Crashes(CrashesAct),
     Updates(UpdatesAct),
+    Reports(ReportsAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.
@@ -64,6 +66,29 @@ pub enum Why {
     NoDeviceSignedIn,
     /// Nightly builds need it on.
     NightlyNeedsIt,
+    /// amux is not running on this device.
+    NotRunning,
+}
+
+/// Why this device's amux did not do what was asked of it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum NotTaken {
+    /// It is not running.
+    NotRunning,
+    /// It stopped as it was told, and nobody knows whether it did it.
+    Lost,
+    /// In the words of whoever said no.
+    Said(String),
+}
+
+impl From<Failure> for NotTaken {
+    fn from(why: Failure) -> Self {
+        match why {
+            Failure::NotSent(NotSent::Unreachable) => Self::NotRunning,
+            Failure::Unsure(_) => Self::Lost,
+            why => Self::Said(why.to_string()),
+        }
+    }
 }
 
 /// Why a chat can no longer be served.
@@ -84,6 +109,10 @@ pub enum FieldId {
     DeviceName,
     /// The folder of a repository to add.
     NewRepository,
+    /// What went wrong, in a report of a problem.
+    ReportNote,
+    /// What is wrong with what one mark of it is round.
+    ReportMark(u32),
 }
 
 impl FieldId {
@@ -96,6 +125,12 @@ impl FieldId {
             }
             FieldId::DeviceName => Act::Settings(SettingsAct::NameTyped { words, rev }),
             FieldId::NewRepository => Act::Settings(SettingsAct::RepositoryTyped { words, rev }),
+            FieldId::ReportNote => Act::Reports(ReportsAct::NoteTyped { words, rev }),
+            FieldId::ReportMark(mark) => Act::Reports(ReportsAct::MarkTyped {
+                mark: *mark,
+                words,
+                rev,
+            }),
         }
     }
 }

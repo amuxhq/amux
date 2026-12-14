@@ -21,6 +21,7 @@ use crate::kit::{
 use crate::new_agent::NewAgent;
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
 use crate::previews::Previews;
+use crate::reports::Reports;
 use crate::review::Review;
 use crate::settings::Settings;
 use crate::setup::Setup;
@@ -92,6 +93,7 @@ pub struct Body {
     pub settings: Settings,
     pub crashes: Crashes,
     pub updates: Updates,
+    pub reports: Reports,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     news: Vec<News>,
@@ -162,6 +164,7 @@ impl Body {
             Act::Settings(act) => self.settings.act(act, cx),
             Act::Crashes(act) => self.news.extend(self.crashes.act(act)),
             Act::Updates(act) => self.updates.act(act, cx),
+            Act::Reports(act) => self.reports.act(act, self.accounts.current(), cx),
         }
     }
 
@@ -217,6 +220,7 @@ impl Body {
         self.settings
             .settle(pages.contains(&Page::Settings), current, cx);
         self.crashes.settle(current, cx);
+        self.reports.settle(current, cx);
         self.settle_profiles(pages, cx);
         self.settle_chats(cx);
     }
@@ -225,7 +229,9 @@ impl Body {
     /// to write. Each feature that takes words answers for itself.
     fn half_written(&self) -> bool {
         let mut chats = self.chats.values();
-        self.settings.half_written() || chats.any(|chat| chat.composer.half_written())
+        self.settings.half_written()
+            || self.reports.half_written()
+            || chats.any(|chat| chat.composer.half_written())
     }
 
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
@@ -292,7 +298,8 @@ impl Body {
 
     /// The pages on screen.
     fn pages(&self, pages: &BTreeSet<Page>, told: &Told, facts: &HostFacts) -> Pages {
-        let current = self.accounts.current();
+        let front = self.accounts.current();
+        let current = front;
         let fleet = current.and_then(|id| told.fleet(id).newest());
         let current = current.and_then(|id| Some((id, self.profiles.get(id)?)));
         let of = |page| current.filter(|_| pages.contains(&page));
@@ -306,6 +313,8 @@ impl Body {
             accounts: has(Page::Accounts).map(|()| self.accounts.view(told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
             crashes: self.crashes.view(),
+            report: self.reports.view(front),
+            export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
         }
     }

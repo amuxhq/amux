@@ -236,6 +236,7 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:jiff",
             "//third-party/rust:prost",
+            "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
             "//third-party/rust:uniffi"
         ],

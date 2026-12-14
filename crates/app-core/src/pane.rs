@@ -20,6 +20,7 @@ use crate::kit::{ChatId, Given, Handed, Parts, Shared, move_rows, rows_moved};
 use crate::new_agent::NewAgentView;
 use crate::parts;
 use crate::previews::PreviewsView;
+use crate::reports::{ExportView, ReportView};
 use crate::review::ReviewView;
 use crate::settings::SettingsPage;
 use crate::setup::SetupView;
@@ -63,6 +64,11 @@ parts! {
         /// On screen whenever a crash waits for the person to say what
         /// becomes of it.
         crashes: Crashes(Option<CrashesView>),
+        /// A report of a problem, offered or being written, over whatever is
+        /// on screen.
+        report: Report(Option<ReportView>),
+        /// On screen with the settings.
+        export: Export(Option<ExportView>),
         /// On screen whenever another amux is in place of this one.
         update: Update(Option<UpdateView>),
     }
@@ -205,6 +211,15 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 (FieldId::NewRepository, lines.repository.clone()),
             ]
         });
-        messages.chain(settings).collect()
+        let report = match &self.pages.report {
+            Some(ReportView::Open(report)) => Some(report),
+            Some(ReportView::Offered { .. }) | None => None,
+        };
+        let report = report.into_iter().flat_map(|report| {
+            let marks = report.marks.iter();
+            let marks = marks.map(|mark| (FieldId::ReportMark(mark.id), mark.note.clone()));
+            std::iter::once((FieldId::ReportNote, report.note.clone())).chain(marks)
+        });
+        messages.chain(settings).chain(report).collect()
     }
 }

@@ -73,6 +73,7 @@ impl Ground for Files {
                 let workspaces = self.shell_of(host).workspaces.clone();
                 JobResult::Workspace(node::workspaces::run(&workspaces, job))
             }
+            Job::Review(job) => JobResult::Review(done_here(node::reviews::carried_out(job))),
             job => panic!("a world does not do this job yet: {job:?}"),
         }
     }

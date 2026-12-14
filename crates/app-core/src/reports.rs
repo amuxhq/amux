@@ -91,6 +91,7 @@ pub struct Area {
 }
 
 /// The report on screen.
+#[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ReportView {
     Offered { take: Offer, no: Offer },

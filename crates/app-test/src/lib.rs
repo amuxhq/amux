@@ -29,6 +29,9 @@ pub use story::{Story, Who};
 /// Where a test's clock starts.
 pub const START: Ms = 1_700_000_000_000;
 
+/// What an app keeps on its device, by name.
+pub type Disk = BTreeMap<String, Vec<u8>>;
+
 /// An app, held by the test that uses it and, in a world, by the world that
 /// answers it.
 pub struct TestApp<A: App> {
@@ -53,6 +56,8 @@ struct Inside<A: App> {
     /// What the core asked for and nobody has carried yet.
     asked: Rc<Vec<Output>>,
     effects: Vec<Effect>,
+    /// What the app keeps on this device between its runs.
+    disk: Disk,
     wake: Option<Ms>,
     story: Story,
 }
@@ -68,15 +73,30 @@ where
     }
 
     pub fn seeded(seed: Seed, config: A::Config) -> Self {
-        Self::start(seed, config, START, Story::default(), None)
+        Self::start(seed, config, START, Story::default(), None, Disk::new())
     }
 
-    /// An app a world carries, called `name` in the story they share.
-    pub fn carried(seed: Seed, config: A::Config, now: Ms, story: Story, name: &str) -> Self {
-        Self::start(seed, config, now, story, Some(name))
+    /// An app a world carries, called `name` in the story they share, on a
+    /// device that holds `disk` from its last run.
+    pub fn carried(
+        seed: Seed,
+        config: A::Config,
+        now: Ms,
+        story: Story,
+        name: &str,
+        disk: Disk,
+    ) -> Self {
+        Self::start(seed, config, now, story, Some(name), disk)
     }
 
-    fn start(seed: Seed, config: A::Config, now: Ms, story: Story, name: Option<&str>) -> Self {
+    fn start(
+        seed: Seed,
+        config: A::Config,
+        now: Ms,
+        story: Story,
+        name: Option<&str>,
+        disk: Disk,
+    ) -> Self {
         let mut app = Self {
             inside: Rc::new(RefCell::new(Inside {
                 name: name.map_or_else(String::new, |name| format!("{name}: ")),
@@ -87,6 +107,7 @@ where
                 fields: BTreeMap::new(),
                 asked: Rc::default(),
                 effects: Vec::new(),
+                disk,
                 wake: None,
                 story,
             })),
@@ -215,7 +236,13 @@ where
         self.screens.keep(copy)
     }
 
-    /// What the app asked of the platform since this was last read.
+    /// What the app keeps on its device, for its next run.
+    pub fn disk(&self) -> Disk {
+        self.inside.borrow().disk.clone()
+    }
+
+    /// What the app asked of the platform since this was last read, but for
+    /// what it keeps and reads back, which is done as it asks.
     pub fn effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.inside().effects)
     }
@@ -238,6 +265,7 @@ where
 {
     fn step(&mut self, input: Input<A::Intent>) {
         let mut out = Vec::new();
+        let mut read = Vec::new();
         // Told first, so the story of a step that panics has it.
         let asked = self.tell(input.clone());
         self.core.step(self.now, input, &mut out);
@@ -245,6 +273,13 @@ where
         for output in out {
             match output {
                 Output::Wake(at) => self.wake = at,
+                Output::Effect(Effect::Keep { name, bytes }) => {
+                    match bytes {
+                        Some(bytes) => self.disk.insert(name, bytes),
+                        None => self.disk.remove(&name),
+                    };
+                }
+                Output::Effect(Effect::ReadKept { name }) => read.push(name),
                 Output::Effect(effect) => self.effects.push(effect),
                 asked => Rc::make_mut(&mut self.asked).push(asked),
             }
@@ -263,6 +298,10 @@ where
             panic!("{}", broken.0);
         }
         self.fields_follow();
+        for name in read {
+            let bytes = self.disk.get(&name).cloned();
+            self.step(Input::Kept { name, bytes });
+        }
     }
 
     /// As native fields do: one that comes on screen takes the words, and
@@ -289,7 +328,9 @@ where
     /// Puts a step in the story, and returns where what it asks for goes.
     fn tell(&self, input: Input<A::Intent>) -> Rc<OnceCell<Vec<Output>>> {
         let who = match &input {
-            Input::Intent(_) | Input::Host(_) | Input::FileRead { .. } => Who::Person,
+            Input::Intent(_) | Input::Host(_) | Input::FileRead { .. } | Input::Kept { .. } => {
+                Who::Person
+            }
             Input::Start | Input::Due => Who::App,
             Input::Answer { .. } | Input::Event { .. } | Input::Ended { .. } => Who::Host,
         };

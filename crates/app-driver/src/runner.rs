@@ -281,6 +281,12 @@ where
         self.driver.post(Input::FileRead { source, read });
     }
 
+    /// What the platform keeps under a name the app had it read, and none
+    /// when that is nothing. Waits its turn like [`Runner::file_read`].
+    pub fn kept(&self, name: String, bytes: Option<Vec<u8>>) {
+        self.driver.post(Input::Kept { name, bytes });
+    }
+
     /// Lets every call go, and tells whoever waits for a wake to stop.
     pub fn stop(&self) {
         self.driver.stop();
@@ -362,6 +368,7 @@ mod tests {
                     format!("heard {}", self.heard)
                 }
                 Input::FileRead { source, read } => format!("read {source}: {read:?}"),
+                Input::Kept { name, bytes } => format!("kept {name}: {bytes:?}"),
                 _ => return,
             };
             out.push(Output::Effect(Effect::Copy(told)));
@@ -444,16 +451,22 @@ mod tests {
     }
 
     #[test]
-    fn a_file_read_off_the_main_thread_waits_for_the_core_thread() {
+    fn what_was_read_off_the_main_thread_waits_for_the_core_thread() {
         let (_runtime, runner) = start(During::default());
         runner.take();
         std::thread::scope(|scope| {
-            scope.spawn(|| runner.file_read(3, Ok(FileBytes::of(vec![1, 2]))));
+            scope.spawn(|| {
+                runner.file_read(3, Ok(FileBytes::of(vec![1, 2])));
+                runner.kept("a".to_owned(), None);
+            });
         });
         assert!(runner.take().is_empty(), "nobody stepped it yet");
         assert_eq!(runner.wait_wake(0), Woken::Rung);
         assert!(runner.pump());
-        assert_eq!(told(&runner.take()), ["read 3: Ok(2 bytes)"]);
+        assert_eq!(
+            told(&runner.take()),
+            ["read 3: Ok(2 bytes)", "kept a: None"]
+        );
     }
 
     #[test]

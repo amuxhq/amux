@@ -16,6 +16,7 @@ use link_layer::identity::atomic_replace_private;
 use serde::{Deserialize, Serialize};
 
 use super::binding::{CloudServiceId, UserinfoError};
+use crate::profiles::{AccountKey, Standing, signed_in_on};
 use crate::registry::{ProfileRefusal, SignIn};
 
 pub const ACCOUNT_FILE: &str = "account";
@@ -306,98 +307,56 @@ async fn place(
         session_token,
         info,
     } = login;
-    let same_account =
-        |record: &AccountRecord| record.service == service && record.subject == info.sub;
+    let account = AccountKey {
+        service: service.as_str().to_owned(),
+        subject: info.sub.clone(),
+    };
 
     let _change = installation.profile_changes.lock().await;
-    let hosted = installation
+    let hosted: Vec<_> = installation
         .hosted
         .lock()
         .unwrap()
-        .iter()
-        .filter_map(|(id, hosted)| {
-            hosted.runtime.edge().map(|edge| {
-                (
-                    *id,
-                    (hosted.entry.created_ms, hosted.entry.id),
-                    hosted.runtime.clone(),
-                    edge,
-                )
-            })
+        .values()
+        .filter_map(|hosted| {
+            let edge = hosted.runtime.edge()?;
+            Some((hosted.entry.clone(), hosted.runtime.clone(), edge))
         })
-        .collect::<Vec<_>>();
-    let bound = hosted
-        .iter()
-        .find(|(_, _, _, edge)| {
-            edge.account()
-                .record()
-                .is_some_and(|record| same_account(&record))
-        })
-        .map(|(id, ..)| *id);
-    // The installation's only profile, unbound, is the one a person signing
-    // in means: what it holds already is theirs, so nothing is asked.
-    let only_unbound = match hosted.as_slice() {
-        [(id, _, _, edge)] if edge.account().record().is_none() => Some(*id),
-        _ => None,
-    };
-    let mut adopt = sign_in.adopt;
-    let id = match sign_in.profile {
-        Some(id) => {
-            if bound.is_some_and(|bound| bound != id) {
-                return Err(ProfileRefusal::AccountElsewhere);
-            }
-            id
-        }
-        None => match bound.or(only_unbound) {
-            Some(id) => {
-                adopt |= Some(id) == only_unbound;
-                id
-            }
-            None => {
-                let mut unbound = Vec::new();
-                for (id, position, runtime, edge) in &hosted {
-                    if edge.account().record().is_none()
-                        && pristine(runtime, edge)
-                            .await
-                            .map_err(|error| ProfileRefusal::Failed(error.to_string()))?
-                    {
-                        unbound.push((*position, *id));
-                    }
-                }
-                unbound.sort();
-                match unbound.first() {
-                    Some((_, id)) => *id,
-                    None => {
-                        let label = info.name.clone().unwrap_or_else(|| "account".to_owned());
-                        installation
-                            .create(&label)
-                            .await
-                            .map_err(|error| ProfileRefusal::Failed(error.to_string()))?
-                    }
-                }
-            }
-        },
-    };
-    let (runtime, edge) = {
-        let hosted = installation.hosted.lock().unwrap();
-        let hosted = hosted.get(&id).ok_or(ProfileRefusal::NoProfile(id))?;
-        let edge = hosted.runtime.edge().ok_or(ProfileRefusal::NotInService)?;
-        (hosted.runtime.clone(), edge)
-    };
-    let existing = edge.account().record();
-    match &existing {
-        Some(record) if !same_account(record) => {
-            return Err(ProfileRefusal::OtherAccount);
-        }
-        None if !adopt
-            && !pristine(&runtime, &edge)
-                .await
-                .map_err(|error| ProfileRefusal::Failed(error.to_string()))? =>
-        {
-            return Err(ProfileRefusal::HoldsData);
-        }
-        _ => {}
+        .collect();
+    let mut profiles = Vec::with_capacity(hosted.len());
+    for (entry, runtime, edge) in hosted {
+        let account = edge.account().record().map(|record| AccountKey {
+            service: record.service.as_str().to_owned(),
+            subject: record.subject,
+        });
+        profiles.push(Standing {
+            id: entry.id,
+            created_ms: entry.created_ms,
+            // Only asked of a profile nobody has signed in on.
+            empty: account.is_none()
+                && pristine(&runtime, &edge)
+                    .await
+                    .map_err(|error| ProfileRefusal::Failed(error.to_string()))?,
+            account,
+        });
     }
+    let id = match signed_in_on(&profiles, sign_in.profile, &account, sign_in.adopt)? {
+        Some(id) => id,
+        None => installation
+            .create(info.name.as_deref().unwrap_or("account"))
+            .await
+            .map_err(|error| ProfileRefusal::Failed(error.to_string()))?,
+    };
+    let edge = installation
+        .hosted
+        .lock()
+        .unwrap()
+        .get(&id)
+        .ok_or(ProfileRefusal::NoProfile(id))?
+        .runtime
+        .edge()
+        .ok_or(ProfileRefusal::NotInService)?;
+    let existing = edge.account().record();
     let record = AccountRecord {
         service,
         subject: info.sub,

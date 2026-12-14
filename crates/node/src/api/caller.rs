@@ -27,6 +27,7 @@ use tower::Service;
 use wire::ErrorCode;
 
 use crate::grpc::{status, wire_error};
+use crate::handle::Host;
 use crate::{AgentId, HostId};
 
 /// Which client a person is using.
@@ -133,6 +134,31 @@ impl Caller {
             }
             Self::Agent { .. } => Err(wire_error(ErrorCode::PermissionDenied, refusal)),
         }
+    }
+
+    /// Lets a read of what this node holds of `target` through: its
+    /// conversation, its files or its draft. A person reads any agent's.
+    /// An agent reads only its own direct children's: it acts on the agents
+    /// it started, and reaches any other only by messaging it. Whether
+    /// `target` is its child is read from the child's row here, own or
+    /// copy, which carries the same parent either way. `refusal` says what
+    /// was refused.
+    pub(crate) async fn may_read(
+        &self,
+        host: &impl Host,
+        target: &[u8],
+        refusal: &str,
+    ) -> Result<(), wire::Error> {
+        let target = crate::changes::named_agent(target)?;
+        if let Self::Person { .. } = self {
+            return Ok(());
+        }
+        let row = host
+            .read(move |store| store.agent_by_id(target.as_bytes()))
+            .await
+            .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?
+            .ok_or_else(|| wire_error(ErrorCode::PermissionDenied, refusal))?;
+        self.person_or_parent(&row, refusal)
     }
 
     /// The incarnation a calling agent's host stated is calling. None for

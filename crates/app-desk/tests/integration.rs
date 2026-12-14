@@ -3,6 +3,7 @@
 
 mod agents;
 mod asks;
+mod comments;
 mod composer;
 mod crashes;
 mod feed;

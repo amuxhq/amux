@@ -7,6 +7,7 @@ mod screen;
 
 use std::collections::BTreeSet;
 
+use app_core::asks::Questions;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
@@ -57,6 +58,8 @@ impl Shape for Desk {
     type Nav = Place;
     type Intent = DeskIntent;
     type Frame = DeskFrame;
+
+    const QUESTIONS: Questions = Questions::Together;
 
     fn new(_: DeskConfig) -> Place {
         Place::default()

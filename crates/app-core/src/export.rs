@@ -3,7 +3,7 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use ui_view::{ChatAgents, Row};
+use ui_view::{AskCard, ChatAgents, Row};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
@@ -94,6 +94,12 @@ pub type SharedAgents = Shared<ChatAgents>;
 uniffi::custom_type!(SharedAgents, ChatAgents, {
     lower: |agents| (*agents).clone(),
     try_lift: |agents| Ok(Shared::new(agents)),
+});
+
+pub type SharedAsk = Shared<AskCard>;
+uniffi::custom_type!(SharedAsk, AskCard, {
+    lower: |ask| (*ask).clone(),
+    try_lift: |ask| Ok(Shared::new(ask)),
 });
 
 pub type UnderwayViews = Shared<Vec<UnderwayView>>;

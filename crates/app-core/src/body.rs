@@ -9,7 +9,7 @@ use wire::{ByteKey, Kind, Lifecycle};
 
 use crate::accounts::Accounts;
 use crate::act::{Act, Gone};
-use crate::asks::Asks;
+use crate::asks::{Asks, Questions};
 use crate::card::Card;
 use crate::composer::{Around, Composer, ComposerNews};
 use crate::crashes::Crashes;
@@ -47,6 +47,8 @@ pub trait Shape {
     /// What is on screen that no other app has: how it is laid out, and
     /// what stands around the pages.
     type Frame: Parts + Clone + Default + PartialEq;
+
+    const QUESTIONS: Questions;
 
     fn new(config: Self::Config) -> Self::Nav;
 
@@ -96,6 +98,7 @@ pub struct Body {
     pub crashes: Crashes,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
+    questions: Questions,
     news: Vec<News>,
 }
 
@@ -147,7 +150,14 @@ impl Body {
                 }
             }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
-            Act::Asks(id, act) => self.in_chat(&id, |chat| chat.asks.act(&id, act, cx)),
+            Act::Asks(id, act) => {
+                let way = self.questions;
+                self.in_chat(&id, |chat| {
+                    if chat.around.gone.is_none() {
+                        chat.asks.act(&id, act, way, cx);
+                    }
+                });
+            }
             Act::Card(id, act) => self.in_chat(&id, |chat| chat.card.act(&id, act, cx)),
             Act::Review(id, act) => self.in_chat(&id, |chat| chat.review.act(&id, act, cx)),
             Act::Files(id, act) => self.in_chat(&id, |chat| chat.files.act(&id, act, cx)),
@@ -212,9 +222,10 @@ impl Body {
             }
             // Where the reader was went with what they were reading.
             chat.feed = Feed::default();
-            if told.session(id).is_some_and(undecided) {
-                // A message that may not have arrived waits for the person
-                // to decide, and the chat for news of it.
+            if chat.asks.holds() || told.session(id).is_some_and(undecided) {
+                // A half-written answer waits while its ask is open, and a
+                // message or an answer that may not have arrived for the
+                // person to decide: the chat goes on hearing of them.
                 interest.session.depth = interest.session.depth.max(Depth::Narrow);
                 interest.keep = true;
             }
@@ -290,7 +301,9 @@ impl Body {
             }
             let tools = &interest.tools;
             chat.feed.settle(id, chat.around.open, cx);
-            chat.asks.settle(id, tools, cx);
+            if let Some(why) = chat.asks.settle(id, self.questions, chat.around.open, cx) {
+                chat.composer.turned_away(why);
+            }
             chat.card.settle(id, tools, cx);
             chat.review.settle(id, tools, cx);
             chat.files.settle(id, tools, cx);
@@ -382,7 +395,11 @@ impl Body {
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
                 gone: chat.around.gone,
                 composer: chat.composer.view(id, &chat.around, told)?,
-                asks: chat.asks.view(id, told),
+                // Nobody is left to answer.
+                asks: match chat.around.gone {
+                    None => chat.asks.view(id, self.questions, told),
+                    Some(_) => None,
+                },
                 card: chat.card.view(id, told),
                 review: chat.review.view(id, told),
                 files: chat.files.view(id, told),
@@ -409,12 +426,13 @@ fn gone_from(chat: &ChatId, told: &Told) -> Option<Gone> {
     })
 }
 
-/// Whether the chat holds a message of this client's nobody knows the fate
-/// of.
+/// Whether the chat holds a message or an answer of this client's nobody
+/// knows the fate of.
 fn undecided(session: &crate::kit::SessionFollow) -> bool {
     let inputs = session.state().inputs();
     inputs.iter().any(|sent| {
-        matches!(sent.what, ui_state::InputWhat::Prompt { .. })
+        use ui_state::InputWhat::{Answer, Prompt};
+        matches!(sent.what, Prompt { .. } | Answer { .. })
             && sent.state == ui_state::InputState::Uncertain
     })
 }
@@ -442,7 +460,10 @@ impl<S: Shape> App for Core<S> {
     fn new(seed: Seed, config: S::Config) -> Self {
         Self {
             nav: S::new(config),
-            body: Body::default(),
+            body: Body {
+                questions: S::QUESTIONS,
+                ..Body::default()
+            },
             kit: Kit::new(seed),
         }
     }

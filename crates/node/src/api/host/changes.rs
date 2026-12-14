@@ -14,7 +14,7 @@ use wire::experimental::{WorkspacesPreviewDeleteRequest, WorkspacesPreviewDelete
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
-use crate::changes::own_agent;
+use crate::changes;
 use crate::grpc::{status, upgrade};
 use crate::runtime::ProfileRuntime;
 
@@ -55,30 +55,11 @@ impl Workspaces1 for Workspaces {
     ) -> Result<Response<WorkspacesPreviewDeleteResponse>, Status> {
         let caller = Caller::of(&request)?;
         let runtime = upgrade(&self.runtime)?;
-        preview_delete(&runtime, request.into_inner(), &caller).await
+        changes::preview_delete(&*runtime, &caller, request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(status)
     }
-}
-
-/// Workspaces1.PreviewDelete: what deleting the agent now would take with
-/// it, for `caller`. Whoever may delete the agent may ask, by the same rule
-/// as DeleteAgent's, so a warning is shown exactly to those who could act
-/// on it.
-async fn preview_delete(
-    runtime: &ProfileRuntime,
-    request: WorkspacesPreviewDeleteRequest,
-    caller: &Caller,
-) -> Result<Response<WorkspacesPreviewDeleteResponse>, Status> {
-    let row = own_agent(runtime, &request.agent_id)
-        .await
-        .map_err(status)?;
-    caller
-        .person_or_parent(&row, "an agent deletes only its own children")
-        .map_err(status)?;
-    runtime
-        .preview_delete_of(&row)
-        .await
-        .map(Response::new)
-        .map_err(|error| status(error.to_wire()))
 }
 
 #[cfg(test)]
@@ -279,9 +260,9 @@ mod tests {
             let request = WorkspacesPreviewDeleteRequest {
                 agent_id: agent.as_bytes().to_vec(),
             };
-            preview_delete(&self.runtime, request, caller)
+            changes::preview_delete(&*self.runtime, caller, request)
                 .await
-                .map(Response::into_inner)
+                .map_err(status)
         }
 
         /// Whether `caller` is answered about `agent` by both calls, which
@@ -430,14 +411,11 @@ mod tests {
         let short = WorkspacesPreviewDeleteRequest {
             agent_id: vec![1; 4],
         };
-        let refused = preview_delete(
-            &host.runtime,
-            short,
-            &Caller::person_here(Surface::Terminal),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+        let caller = Caller::person_here(Surface::Terminal);
+        let refused = changes::preview_delete(&*host.runtime, &caller, short)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), wire::ErrorCode::InvalidArgument);
         host.stop().await;
     }
 }

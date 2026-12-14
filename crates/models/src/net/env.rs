@@ -233,6 +233,8 @@ struct HostPlan {
     trusted: Vec<HostId>,
     /// What its daemon is configured with at every start.
     settings: Settings,
+    /// Whether its daemon runs the workspaces experiment.
+    workspaces: bool,
 }
 
 /// One host: its core while it runs and its store, its agents' journals,
@@ -781,6 +783,7 @@ impl<C: Cores> Net<C> {
             id,
             trusted,
             settings: Settings::default(),
+            workspaces: false,
         });
         let held = self.cores.added(id);
         self.w.hosts.push(HostState {
@@ -802,6 +805,12 @@ impl<C: Cores> Net<C> {
     /// on, where a story needs other than the product's.
     pub fn configure(&mut self, h: usize, settings: Settings) {
         Arc::make_mut(&mut self.plan).hosts[h].settings = settings;
+    }
+
+    /// Has the host's daemon run the workspaces experiment from its next
+    /// start on. Its work is done by the net's ground.
+    pub fn run_workspaces(&mut self, h: usize) {
+        Arc::make_mut(&mut self.plan).hosts[h].workspaces = true;
     }
 
     /// Adds a link between two hosts, down until both ends run.
@@ -1591,6 +1600,7 @@ impl<C: Cores> Transition<'_, C> {
             generation,
             replicas: home.join("replicas"),
             budget: StepBudget::UNLIMITED,
+            workspaces: plan.workspaces,
             ..StartOptions::default()
         };
         let entry = wire::HostEntry {
@@ -2091,6 +2101,12 @@ impl<C: Cores> Transition<'_, C> {
                 Output::HangUp { call } => self.hang_up(h, call),
                 Output::Answer { call, response } => self.answered(h, call, response),
                 Output::EndCall { call, status } => self.ended(h, call, status),
+                Output::Shell(work) => {
+                    let host = self.plan.hosts[h].id;
+                    if let Some(ground) = self.cores.ground() {
+                        ground.shell(host, work);
+                    }
+                }
                 Output::DialAgent { agent } => match self.process_of(agent) {
                     Some(p) => self.push(Lane::Dial(p), Delivery::Dial(p)),
                     None => {
@@ -2158,7 +2174,6 @@ impl<C: Cores> Transition<'_, C> {
                 | Output::Ingested { .. }
                 | Output::Drained { .. }
                 | Output::Retained(_)
-                | Output::Shell(_)
                 | Output::Pair { .. }
                 | Output::PairEnded { .. }
                 | Output::RefuseResumed { .. }

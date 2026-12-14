@@ -13,13 +13,16 @@ use std::path::{Path, PathBuf};
 use git_facts::{Base, GitError};
 use highlight::Language;
 use store::{AgentKey, AgentRow, StoreError};
-use wire::experimental::{WorkspaceKind, WorkspacesPreviewDeleteResponse};
+use wire::experimental::{
+    WorkspaceKind, WorkspacesPreviewDeleteRequest, WorkspacesPreviewDeleteResponse,
+};
 use wire::{
     ChangedFile, ErrorCode, FileFlag, FileStatus, GetChangesRequest, GetChangesResponse,
     get_changes_request,
 };
 
 use crate::api::Caller;
+use crate::create::Starts;
 use crate::grpc::wire_error;
 use crate::handle::Host;
 use crate::runtime::ProfileRuntime;
@@ -131,41 +134,59 @@ impl ProfileRuntime {
         agent: AgentId,
     ) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
         let row = own_row(self, agent).await?;
-        self.preview_delete_of(&row).await
+        preview_delete_of(self, &row).await
     }
+}
 
-    /// [`ProfileRuntime::preview_delete`] for the row already found.
-    pub(crate) async fn preview_delete_of(
-        &self,
-        row: &AgentRow,
-    ) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
-        // Without the experiment this host removes no workspace with its
-        // agents, whatever entries rows written while it ran still carry.
-        let removes_workspace = self.workspaces_on() && {
-            let rows = self.read_rows(|store| store.agents()).await?;
-            removes_workspace(&rows, &row.agent)
-        };
-        let folder = Path::new(&row.folder);
-        // A folder that is gone has nothing left to lose.
-        let facts = match folder.is_dir() {
-            true => git_facts::delete_facts(folder).await?,
-            false => None,
-        };
-        let (branch, own_commits, uncommitted) = match facts {
-            Some(facts) => (facts.branch, facts.own_commits, facts.uncommitted),
-            None => (None, None, git_facts::ChangeTotals::default()),
-        };
-        Ok(WorkspacesPreviewDeleteResponse {
-            removes_workspace,
-            branch,
-            own_commits,
-            uncommitted: Some(wire::ChangeTotals {
-                files: uncommitted.files,
-                added: uncommitted.added,
-                removed: uncommitted.removed,
-            }),
-        })
-    }
+/// Workspaces1.PreviewDelete: what deleting the agent now would take with
+/// it. Whoever may delete the agent may ask, by the same rule as
+/// DeleteAgent's, so a warning is shown exactly to those who could act on it.
+pub async fn preview_delete(
+    host: &impl Starts,
+    caller: &Caller,
+    request: WorkspacesPreviewDeleteRequest,
+) -> Result<WorkspacesPreviewDeleteResponse, wire::Error> {
+    let row = own_agent(host, &request.agent_id).await?;
+    caller.person_or_parent(&row, "an agent deletes only its own children")?;
+    preview_delete_of(host, &row)
+        .await
+        .map_err(|error| error.to_wire())
+}
+
+async fn preview_delete_of(
+    host: &impl Starts,
+    row: &AgentRow,
+) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
+    // Without the experiment this host removes no workspace with its
+    // agents, whatever entries rows written while it ran still carry.
+    let removes_workspace = host
+        .launch()
+        .experiments
+        .is_on(&settings::experiments::WORKSPACES)
+        && {
+        let rows = host.read(|store| store.agents()).await?;
+        removes_workspace(&rows, &row.agent)
+    };
+    let folder = Path::new(&row.folder);
+    // A folder that is gone has nothing left to lose.
+    let facts = match folder.is_dir() {
+        true => git_facts::delete_facts(folder).await?,
+        false => None,
+    };
+    let (branch, own_commits, uncommitted) = match facts {
+        Some(facts) => (facts.branch, facts.own_commits, facts.uncommitted),
+        None => (None, None, git_facts::ChangeTotals::default()),
+    };
+    Ok(WorkspacesPreviewDeleteResponse {
+        removes_workspace,
+        branch,
+        own_commits,
+        uncommitted: Some(wire::ChangeTotals {
+            files: uncommitted.files,
+            added: uncommitted.added,
+            removed: uncommitted.removed,
+        }),
+    })
 }
 
 /// ReviewService.GetChanges: a person may ask about any of this host's

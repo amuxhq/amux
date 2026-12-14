@@ -1,22 +1,26 @@
 //! A device as the code behind the daemon's services sees it.
 
 use std::future::{Future, poll_fn};
+use std::rc::Rc;
+use std::sync::Arc;
 use std::task::Poll;
 
 use daemon_core::payload::{CallError, ClientRequest, Response, Status};
 use daemon_core::{AgentId, CallId, Input};
 use futures_util::Stream;
 use futures_util::stream::poll_fn as stream_of;
+use node::create::Starts;
 use node::handle::{Host, Roots};
 use node::reach::Unreached;
 use node::relay::Relays;
-use node::{BlobError, HostId, RelayError};
+use node::{BlobError, CatalogueError, HostId, Launch, Picked, RelayError, Workspaces};
 use store::{Sqlite, StoreError};
 use uuid::Uuid;
 use wire::{Refusal, SendInputResponse, ctl_frame};
 
 use crate::Place;
 use crate::inside::Inside;
+use crate::shell::Shell;
 
 /// How long an input waits for its agent to be connected, and then for its
 /// verdict, as the node waits.
@@ -26,12 +30,13 @@ const CONNECT_PATIENCE_MS: i64 = 5_000;
 pub(crate) struct Here {
     place: Place,
     at: usize,
-    roots: Roots,
+    pub(crate) shell: Rc<Shell>,
 }
 
 impl Here {
-    pub(crate) fn new(place: Place, at: usize, roots: Roots) -> Self {
-        Self { place, at, roots }
+    pub(crate) fn new(place: Place, at: usize) -> Self {
+        let shell = place.with(|inside| inside.devices[at].shell.clone());
+        Self { place, at, shell }
     }
 
     /// Looks at the world, changing nothing another call waits for.
@@ -93,13 +98,21 @@ impl Here {
         .await
     }
 
+    /// What the device is made of moved, with nothing asked of its core.
+    pub(crate) fn nudge(&self) {
+        self.act(|_| ());
+    }
+
     fn name(&self, host: HostId) -> String {
         self.look(|inside| {
             let device = inside
                 .devices
                 .iter()
-                .find(|device| device.id.0 == *host.as_bytes());
-            device.map_or_else(|| format!("host {host}"), |device| device.name.clone())
+                .find(|device| device.shell.id.0 == *host.as_bytes());
+            device.map_or_else(
+                || format!("host {host}"),
+                |device| device.shell.name.clone(),
+            )
         })
     }
 }
@@ -137,7 +150,7 @@ impl Drop for Calling {
 
 impl Host for Here {
     fn id(&self) -> HostId {
-        self.look(|inside| Uuid::from_bytes(inside.devices[self.at].id.0))
+        Uuid::from_bytes(self.shell.id.0)
     }
 
     fn name_of(&self, host: HostId) -> String {
@@ -149,7 +162,7 @@ impl Host for Here {
     }
 
     fn roots(&self) -> &Roots {
-        &self.roots
+        &self.shell.roots
     }
 
     fn now_ms(&self) -> i64 {
@@ -237,11 +250,10 @@ impl node::blobs::Fetches for Here {
                 let devices = &inside.devices;
                 let to = devices
                     .iter()
-                    .position(|device| device.id.0 == *owner.as_bytes());
-                let to = to.filter(|to| inside.connected(self.at, *to))?;
-                Some(Here::new(self.place, to, devices[to].roots.clone()))
+                    .position(|device| device.shell.id.0 == *owner.as_bytes());
+                to.filter(|to| inside.connected(self.at, *to))
             });
-            let Some(there) = there else {
+            let Some(there) = there.map(|to| Here::new(self.place, to)) else {
                 let error = Unreached::Unreachable.error(&self.name(owner));
                 return Err(BlobError::Unreached(error));
             };
@@ -254,6 +266,44 @@ impl node::blobs::Fetches for Here {
                 Some(Response::Bytes(bytes)) => Ok(bytes),
                 other => unreachable!("a blob read was answered with {other:?}"),
             }
+        }
+    }
+}
+
+impl Starts for Here {
+    fn launch(&self) -> Launch {
+        self.shell.launch()
+    }
+
+    fn offered(&self, provider: &str) -> Option<wire::Catalogue> {
+        self.shell.offers.offered(provider)
+    }
+
+    async fn ask_offered(&self, provider: &str) -> Option<wire::Catalogue> {
+        self.offered(provider)
+    }
+
+    fn may_continue(&self, provider: &str) -> bool {
+        self.shell.offers.may_continue(provider)
+    }
+
+    async fn newest_outside_chat(
+        &self,
+        _provider: &str,
+        _folder: &str,
+    ) -> Result<Option<wire::OutsideChat>, CatalogueError> {
+        // Nobody here has used a provider outside amux.
+        Ok(None)
+    }
+
+    fn workspaces(&self) -> &Arc<Workspaces> {
+        &self.shell.workspaces
+    }
+
+    async fn remember(&self, picked: Picked) {
+        let kept = self.shell.settings.remember(&picked);
+        if kept.expect("the settings are in memory").is_some() {
+            self.shell.changed();
         }
     }
 }

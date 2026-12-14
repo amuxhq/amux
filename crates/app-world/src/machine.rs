@@ -3,15 +3,14 @@
 
 use app_core::kit::ChatId;
 use daemon_core::AgentId;
-use daemon_core::payload::{ClientRequest, Status};
-use models::net::{Step, agent_spec, create};
+use models::net::Step;
+use node::handle::Host as _;
+use node::{Caller, Surface, create, own_agents, relay};
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
 use crate::Place;
-
-/// How long an agent outlives its daemon.
-const GRACE_MS: u32 = 60_000;
+use crate::here::Here;
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
@@ -26,6 +25,10 @@ pub struct Machine {
 impl Machine {
     pub(crate) fn new(place: Place, at: usize) -> Self {
         Self { place, at }
+    }
+
+    fn here(&self) -> Here {
+        Here::new(self.place, self.at)
     }
 
     /// The one profile the device has.
@@ -43,45 +46,57 @@ impl Machine {
 
     /// Starts an agent called `name`, with nothing said to it yet.
     pub fn agent(&self, name: &str) -> AgentKey {
-        let (key, call) = self.place.with(|inside| {
-            let device = &inside.devices[self.at];
-            let folder = device.home().display().to_string();
-            let host = device.id.0.to_vec();
-            let agent = AgentId(inside.rng.bytes());
-            inside.net.add_agent(agent, name, &[]);
-            let now = inside.net.now_ms();
-            let spec = agent_spec(agent, &folder, None, None, GRACE_MS, now);
-            let call = inside.net.client_call(self.at, create(name, spec));
-            inside.heard_net();
-            let agent = agent.0.to_vec();
-            (AgentKey { host, agent }, call)
-        });
+        self.agent_in(name, "~")
+    }
+
+    /// The same, working in `folder`.
+    pub fn agent_in(&self, name: &str, folder: &str) -> AgentKey {
+        self.start_agent(wire::CreateAgentRequest {
+            name: Some(name.to_owned()),
+            folder: folder.to_owned(),
+            provider: "claude".to_owned(),
+            ..wire::CreateAgentRequest::default()
+        })
+    }
+
+    /// Somebody at this device starts the agent `request` asks for.
+    pub fn start_agent(&self, request: wire::CreateAgentRequest) -> AgentKey {
+        let here = self.here();
+        let made = self.place.finish(create::create(&here, &person(), request));
+        let made = made.unwrap_or_else(|error| panic!("the agent starts: {}", error.message));
         self.place.settle();
-        let client = self
-            .place
-            .with(|inside| inside.net.take_client(self.at, call));
-        let client = client.expect("the call is there");
-        assert_eq!(client.ended(), Some(&Status::Ok), "{name} starts");
-        key
+        AgentKey {
+            host: made.host_id,
+            agent: made.agent_id,
+        }
+    }
+
+    /// Somebody at this device says this to the agent, with no app open.
+    pub fn say(&self, agent: &AgentKey, text: &str) {
+        let here = self.here();
+        let id = here.new_id().as_bytes().to_vec();
+        let request = wire::SendInputRequest {
+            agent_id: agent.agent.clone(),
+            input: Some(models::net::prompt(&id, text)),
+        };
+        let verdict = self.place.finish(relay::send_input(&here, &person(), &request));
+        let verdict = verdict.unwrap_or_else(|error| panic!("it is said: {}", error.message));
+        assert!(
+            matches!(verdict.result, Some(wire::send_input_response::Result::Accepted(_))),
+            "{verdict:?}"
+        );
     }
 
     /// Somebody at this device deletes the agent.
     pub fn delete(&self, agent: &AgentKey) {
-        let call = self.place.with(|inside| {
-            let delete = ClientRequest::DeleteAgent {
-                agent: AgentId::from_slice(&agent.agent).expect("an agent's id"),
-                discard: true,
-            };
-            let call = inside.net.client_call(self.at, delete);
-            inside.heard_net();
-            call
-        });
+        let here = self.here();
+        let request = wire::DeleteAgentRequest {
+            agent_id: agent.agent.clone(),
+            ..wire::DeleteAgentRequest::default()
+        };
+        let gone = self.place.finish(own_agents::delete(&here, &person(), request));
+        gone.unwrap_or_else(|error| panic!("the agent is deleted: {}", error.message));
         self.place.settle();
-        let client = self
-            .place
-            .with(|inside| inside.net.take_client(self.at, call));
-        let client = client.expect("the call is there");
-        assert_eq!(client.ended(), Some(&Status::Ok), "the agent is deleted");
     }
 
     /// What the agent is called on this device.
@@ -103,7 +118,7 @@ impl Machine {
     pub fn agent_does(&self, agent: &AgentKey, steps: &[Step]) {
         self.place.with(|inside| {
             assert_eq!(
-                agent.host, inside.devices[self.at].id.0,
+                agent.host, inside.devices[self.at].shell.id.0,
                 "the agent runs on another device"
             );
             let id = AgentId::from_slice(&agent.agent).expect("an agent's id");
@@ -119,7 +134,7 @@ impl Machine {
 
     /// The agents that run or ran on this device, oldest first.
     pub fn agents(&self) -> Vec<AgentKey> {
-        let own = self.place.with(|inside| inside.devices[self.at].id.0);
+        let own = self.place.with(|inside| inside.devices[self.at].shell.id.0);
         let mut rows: Vec<AgentRow> = self.store(|store| store.agents().expect("the store reads"));
         rows.retain(|row| row.agent.host == own);
         rows.sort_by_key(|row| row.created_at_ms);
@@ -142,4 +157,9 @@ impl Machine {
             .map(|item| item.text)
             .collect()
     }
+}
+
+/// Who uses every app here: the person whose devices these are.
+pub(crate) fn person() -> Caller {
+    Caller::person_here(Surface::Mac)
 }

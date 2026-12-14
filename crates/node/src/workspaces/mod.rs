@@ -279,7 +279,7 @@ impl Workspaces {
 
 /// Runs one of the core's workspace jobs, blocking, and says what it came
 /// to. A claim taken here is one that waited for a stop hook.
-pub(crate) fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
+pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
     match job {
         WorkspaceJob::Plan { folder, name } => {
             WorkspaceDone::Planned(backends.plan(Path::new(&folder), &name))

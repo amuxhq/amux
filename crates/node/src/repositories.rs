@@ -115,7 +115,7 @@ impl Offered {
 /// which is recorded too, and a subagent started in its parent's
 /// workspace records the workspace itself. Each is the agent's, not a
 /// place to start another, and listing them buries the repositories.
-pub(crate) fn folders(
+pub fn folders(
     pinned: &[PathBuf],
     recent: &store::RecentDirectories,
     history: Vec<wire::Folder>,

@@ -1,0 +1,245 @@
+//! One person at one device with one agent: where most tests start.
+
+use app_core::composer::{ComposerAct, ComposerView, QueuedView, UnderwayView};
+use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Words};
+use app_core::message::{MessageAct, Picked};
+use app_core::{Act, FieldId};
+use app_desk::{ChatPane, DeskCore, DeskIntent};
+use app_test::TestApp;
+use app_world::{Held, Machine, Step, World};
+use ui_state::AgentKey;
+use ui_view::{ProsePart, RowKind};
+
+pub struct Desk {
+    pub w: World,
+    /// Where the agent runs.
+    pub studio: Machine,
+    /// Where the person is.
+    pub here: Machine,
+    pub agent: AgentKey,
+    pub chat: ChatId,
+    pub app: TestApp<DeskCore>,
+}
+
+/// A chat open with an idle agent on this device.
+pub fn at_the_desk() -> Desk {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    Desk::start(w, studio, studio)
+}
+
+/// A chat open with an idle agent on another device.
+pub fn far_away() -> Desk {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    let laptop = w.machine("laptop");
+    w.pair(studio, laptop);
+    Desk::start(w, studio, laptop)
+}
+
+/// The same, with the agent in the middle of a turn.
+pub fn while_it_works() -> Desk {
+    let mut desk = at_the_desk();
+    desk.say("start");
+    desk
+}
+
+impl Desk {
+    fn start(mut w: World, studio: Machine, here: Machine) -> Self {
+        let agent = studio.agent("fix-login");
+        w.settle();
+        let app = w.attach::<DeskCore>(here);
+        let chat = here.chat(&agent);
+        let mut desk = Desk {
+            w,
+            studio,
+            here,
+            agent,
+            chat: chat.clone(),
+            app,
+        };
+        desk.open(&chat);
+        desk
+    }
+
+    /// Quits the app and starts it again, with no chat open.
+    pub fn quit(mut self) -> Self {
+        self.app = self.w.relaunch(self.app);
+        self.w.settle();
+        self
+    }
+
+    pub fn quit_and_open(self) -> Self {
+        let mut desk = self.quit();
+        let chat = desk.chat.clone();
+        desk.open(&chat);
+        desk
+    }
+
+    /// Another window on the same device, with the same chat open.
+    pub fn another(&mut self) -> TestApp<DeskCore> {
+        let mut other = self.w.attach::<DeskCore>(self.here);
+        other.press_stale(DeskIntent::OpenChat(self.chat.clone()));
+        self.w.settle();
+        other
+    }
+
+    pub fn open(&mut self, chat: &ChatId) {
+        self.app.press_stale(DeskIntent::OpenChat(chat.clone()));
+        self.w.settle();
+    }
+
+    /// Goes back to no chat.
+    pub fn leave(&mut self) {
+        self.app.press_stale(DeskIntent::CloseChat);
+        self.w.settle();
+    }
+
+    pub fn act(&mut self, act: ComposerAct) {
+        self.app
+            .press_stale(Act::Composer(self.chat.clone(), act));
+        self.w.settle();
+    }
+
+    pub fn write(&mut self, act: MessageAct) {
+        self.act(ComposerAct::Write(act));
+    }
+
+    pub fn field(&self) -> FieldId {
+        FieldId::Message(self.chat.clone())
+    }
+
+    /// Types, without letting anything else happen.
+    pub fn type_words(&mut self, text: &str) {
+        let field = self.field();
+        self.app.type_into(&field, text);
+    }
+
+    pub fn written(&self) -> String {
+        self.words().text
+    }
+
+    pub fn words(&self) -> Words {
+        self.app.written(&self.field())
+    }
+
+    pub fn pane(&self) -> &ChatPane {
+        self.app.screen().chat.as_ref().expect("a chat is open")
+    }
+
+    pub fn composer(&self) -> &ComposerView {
+        &self.pane().composer
+    }
+
+    /// Presses Send and lets nothing happen yet.
+    pub fn press_send(&mut self) {
+        let send = self.composer().send.clone();
+        self.app.press(&send);
+    }
+
+    /// Writes a message and sends it.
+    pub fn say(&mut self, text: &str) {
+        self.type_words(text);
+        self.press_send();
+        self.w.settle();
+    }
+
+    pub fn agent_says(&mut self, text: &str) {
+        self.studio.agent_says(&self.agent, text);
+        self.w.settle();
+    }
+
+    pub fn agent_does(&mut self, steps: &[Step]) {
+        self.studio.agent_does(&self.agent, steps);
+        self.w.settle();
+    }
+
+    /// What people have said to the agent.
+    pub fn heard(&self) -> Vec<String> {
+        self.studio.prompts_of(&self.agent)
+    }
+
+    pub fn queued(&self) -> Vec<QueuedView> {
+        (*self.composer().queue).clone()
+    }
+
+    pub fn waiting(&self) -> Vec<String> {
+        let rows = self.composer().queue.iter();
+        rows.map(|one| source(&one.row.text)).collect()
+    }
+
+    pub fn underway(&self) -> Vec<UnderwayView> {
+        (*self.composer().underway).clone()
+    }
+
+    pub fn landing(&self) -> Vec<String> {
+        self.composer().underway.iter().map(UnderwayView::words).collect()
+    }
+
+    pub fn hold_reply(&mut self, kind: Kind) -> Held {
+        let at = self.chat.clone();
+        self.w.hold_reply(&self.app, kind, at)
+    }
+
+    pub fn hold_request(&mut self, kind: Kind) -> Held {
+        let at = self.chat.clone();
+        self.w.hold_request(&self.app, kind, at)
+    }
+
+    /// The person picks a file where the caret is, or at the end.
+    pub fn pick(&mut self, name: &str, size: u64, at: Option<u32>) -> Vec<Effect> {
+        let file = Picked {
+            source: 1,
+            name: name.to_owned(),
+            mime: "text/plain".to_owned(),
+            size,
+        };
+        self.app.effects();
+        self.write(MessageAct::Attach {
+            files: vec![file],
+            at,
+        });
+        self.app.effects()
+    }
+
+    /// The platform has read the file picked.
+    pub fn file_is(&mut self, read: Result<&[u8], &str>) {
+        self.app.step(Input::FileRead {
+            source: 1,
+            read: read
+                .map(|bytes| FileBytes::of(bytes.to_vec()))
+                .map_err(str::to_owned),
+        });
+        self.w.settle();
+    }
+
+    /// What the chat reads, one line a row, whoever said it.
+    pub fn read(&self) -> Vec<String> {
+        let rows = self.pane().rows.iter();
+        rows.filter_map(|row| match &row.kind {
+            RowKind::Prompt { text, .. } => Some(format!("> {}", source(text))),
+            RowKind::Prose { text, .. } => Some(source(text)),
+            _ => None,
+        })
+        .collect()
+    }
+}
+
+fn source(text: &[ProsePart]) -> String {
+    text.iter().filter_map(ProsePart::source).collect()
+}
+
+impl Desk {
+    /// More than an app loads at once.
+    pub fn long_chat(&mut self) {
+        for n in 1..=40 {
+            self.say(&format!("question {n}"));
+            let steps = (1..=12).map(|part| Step::Text {
+                chunks: vec![format!("part {part} of answer {n}")],
+            });
+            let mut steps: Vec<Step> = steps.collect();
+            steps.push(Step::TurnEnd);
+            self.agent_does(&steps);
+        }
+    }
+}

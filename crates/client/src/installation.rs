@@ -69,6 +69,11 @@ impl Installation {
         )
     }
 
+    /// As [`Client::node`], for the front door's own service.
+    pub fn door(&self) -> Conn {
+        self.door.clone()
+    }
+
     /// The profile's own services, as a client of its node.
     pub async fn open_profile(&self, profile: &Profile) -> Result<Client, RpcError> {
         match &self.open {

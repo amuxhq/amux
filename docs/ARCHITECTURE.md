@@ -808,6 +808,8 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`ui-view`](../crates/ui-view/src/lib.rs) | Pure content values: chat rows, ask cards, the overview, the fleet, the review page, and code coloured by kind of token as the values a client draws. No highlighter, so it builds without a C compiler. |
 | [`ui-code`](../crates/ui-code/src/lib.rs) | The colouring of those code values, for the code each client draws itself: a chat's fenced blocks and an edit card's hunks, through `highlight`. Linked by the clients that draw code, not by the browser extension. |
 | [`ui-runtime`](../crates/ui-runtime/src/lib.rs) | The session and fleet drivers: the only place a chat does I/O. |
+| [`app-core`](../crates/app-core/src/lib.rs) | What the apps decide, as plain state stepped by inputs, with nothing in it that waits. The apps are being moved onto it; none runs it yet. |
+| [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core against a daemon: carries the calls it asks for through `client`, posts what comes back, and shares the core between an app's main thread and the thread that steps it. |
 
 **Clients and binaries.**
 
@@ -854,8 +856,8 @@ mirroring every crate's `Cargo.toml` edge list):
    `provider-script`, `fake-amux`, `shot`, `models`, `replay-support`,
    `test-chats` and `chat-bench` may be depended on only by each other.
 2. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
-   `ui-view`, `ui-code`, `ui-runtime`, `tui` and `app-runtime` may not
-   reach `node`, `store`, `interpret`, `agent`, `acp-protocol`,
+   `ui-view`, `ui-code`, `ui-runtime`, `app-core`, `app-driver`, `tui` and
+   `app-runtime` may not reach `node`, `store`, `interpret`, `agent`, `acp-protocol`,
    `claude-protocol` or `codex-protocol`, directly or through
    any chain of dependencies.
 3. **A core reaches no runtime.** Each state-machine core's edges stay
@@ -902,6 +904,7 @@ The allowed sets encode the layering above:
 | `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `installer`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `settings`, `store`, `supervisor-core`, `tls`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by; `installer` for fetching a release, so the supervisor's update downloads and checks a build as a client's first install does |
 | `client` | `agent-dir`, `wire` | the local socket and the clock come from the contract crate |
 | `ui-state` → `wire`; `ui-view` → `attachments`, `preview`, `ui-state`, `wire`; `ui-code` → `highlight`, `ui-view`; `ui-runtime` → `client`, `ui-state`, `ui-view`, `wire` | | the view library; `ui-view` stays free of highlighting so clients that draw no code (such as the browser extension) do not pull it in; each client that draws code colours what it parses out of a chat through `ui-code` |
+| `app-core` → `ui-state`, `wire`; `app-driver` → `app-core`, `client`, `wire` | | what the apps decide, held to the cores' rule; and the part that waits for it, which may link the async runtime |
 | `tui` | `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform.rs`; built for Unix alone |
 | `app-values` | `ui-code`, `ui-state`, `ui-view`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws |
 | `app-runtime` | `app-values`, `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the phone's chats with no `node` |

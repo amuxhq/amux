@@ -32,6 +32,7 @@ pub struct ChatOpened {
 
 /// What crosses to the native window: only what differs from what it was
 /// last handed, applied in order.
+#[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeskChange {
     /// Another chat, with no rows yet, or none.

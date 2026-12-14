@@ -4,16 +4,16 @@
   + New Agent
 
 
-  ▾ Live 4 ─────────────────────────────────────────────────────────────────────────────────────────────────
+  ▾ Idle 4 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  › ○ reviewer  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                        [x]
+  ›   reviewer  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                        [x]
 
-    ○ keeper  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                          now
+    ✓ keeper  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work
       The recovery state is safely stored.
 
-    ○ decision-codex  Codex · /tmp/journey/aj-xxxxxxxx/net/desk/work                                   now
+      decision-codex  Codex · /tmp/journey/aj-xxxxxxxx/net/desk/work
 
-    ○ decision-claude  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                 now
+      decision-claude  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work
 
 
   ▸ Settled 1 ──────────────────────────────────────────────────────────────────────────────────────────────

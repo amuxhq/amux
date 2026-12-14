@@ -5,38 +5,37 @@ import XCTest
 
 @testable import AmuxCore
 
-/// The fleet card every client draws, and which of its heads a list leaves out.
+/// The fleet card every client draws.
 final class FleetCardFaceTests: XCTestCase {
-    func testAHeadAtWorkIsLeftOutUntilShownSearchedForOrOpen() {
-        let working = Cards.row(1, "flaky-e2e", attention: .working)
-        XCTAssertTrue(working.atWork)
-        XCTAssertTrue(working.hiddenAtWork(showing: false, searching: false, open: nil))
-        XCTAssertFalse(working.hiddenAtWork(showing: true, searching: false, open: nil))
-        XCTAssertFalse(working.hiddenAtWork(showing: false, searching: true, open: nil))
-        XCTAssertFalse(working.hiddenAtWork(showing: false, searching: false, open: working.card.agent))
-    }
-
-    func testOnlyAnUnpinnedHeadAtWorkSpeakingForNobodyIsAtWork() {
-        XCTAssertFalse(Cards.row(1, "pinned", attention: .working, filing: .pinned).atWork)
-        XCTAssertFalse(Cards.row(3, "waiting", attention: .needsYou).atWork)
-        XCTAssertFalse(Cards.row(4, "idle", attention: .idle).atWork)
-        XCTAssertFalse(Cards.row(5, "head", attention: .working, memberAsks: true).atWork)
-    }
-
-    func testAWorkingCardCountsUpFromWhenItStarted() {
-        let row = Cards.row(1, "flaky-e2e", attention: .working, minutesAgo: 4)
-        let face = FleetCardFace(row: row, now: Cards.now)
-        XCTAssertEqual(face.status?.text(at: Cards.now), "Working 4m")
-        XCTAssertEqual(face.place, "flaky-e2e")
-    }
-
-    func testAWaitingCardSaysNeedsYouAndAnIdleOneItsAge() {
-        let waiting = FleetCardFace(row: Cards.row(1, "a", attention: .needsYou), now: Cards.now)
-        XCTAssertEqual(waiting.status?.mark, .needsYou)
-        XCTAssertEqual(waiting.status?.tone, .you)
-        let idle = FleetCardFace(row: Cards.row(2, "b", attention: .idle), now: Cards.now)
-        XCTAssertNil(idle.status)
-        XCTAssertTrue(idle.dimmed)
+    /// Bright is for what is new: an agent that asks, or stopped with
+    /// something nobody has seen. Only the second with nothing left running
+    /// carries the mark of something done.
+    func testOnlyAnAskOrAnUnseenTurnReadsBright() {
+        func face(_ attention: Attention, unseen: Bool = false, done: Bool = false, state: RowState? = nil) -> FleetCardFace {
+            var row = Cards.row(1, "a", attention: attention, state: state)
+            row.card.unseen = unseen
+            row.card.done = done
+            return FleetCardFace(row: row, now: Cards.now)
+        }
+        let asks = face(.needsYou)
+        XCTAssertEqual(asks.status?.mark, .needsYou)
+        XCTAssertEqual(asks.status?.tone, .you)
+        XCTAssertFalse(asks.dimmed)
+        let finished = face(.idle, unseen: true, done: true)
+        XCTAssertEqual(finished.status?.mark, .done)
+        XCTAssertFalse(finished.dimmed)
+        let leftRunning = face(.idle, unseen: true)
+        XCTAssertNil(leftRunning.status)
+        XCTAssertFalse(leftRunning.dimmed)
+        let read = face(.idle)
+        XCTAssertNil(read.status)
+        XCTAssertTrue(read.dimmed)
+        let working = face(.working)
+        XCTAssertEqual(working.status?.mark, .working)
+        XCTAssertTrue(working.dimmed)
+        let failed = face(.exited, state: .exited(.failed("no rustup")))
+        XCTAssertEqual(failed.status?.mark, .failed)
+        XCTAssertTrue(failed.dimmed)
     }
 
     /// The first line is the card's place as the runtime words it, the

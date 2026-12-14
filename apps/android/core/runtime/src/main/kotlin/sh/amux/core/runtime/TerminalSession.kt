@@ -128,6 +128,7 @@ class TerminalSession(
         looking = null
         leaving = _state.value.header?.id
         update { it.copy(opening = true, failure = null, gone = false) }
+        source.expectTerminal()
         scope.launch {
             val outcome = source.openTerminal(id, new, cols, rows, dark)
             if (asked != opens) return@launch

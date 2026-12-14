@@ -1,0 +1,34 @@
+
+  amux                                                                                     usage · 1 working
+
+  + New Agent
+
+
+  ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+      quiet  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk
+
+
+  ▾ Working 1 ──────────────────────────────────────────────────────────────────────────────────────────────
+
+  › ⋯ tour  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                     [x]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  enter open   / filter   n new   ? keys

@@ -439,3 +439,70 @@ fn a_delete_warning_says_what_the_host_previewed() {
     assert!(!failed.discards(), "no consent without an answer");
     assert!(!DeleteWarning::Checking.discards(), "nothing named yet");
 }
+
+fn finished(id: &str, turn: u64) -> FleetMsg {
+    let mut row = row("a", id, Phase::Idle, None);
+    row.unseen_turn = turn;
+    agent(row)
+}
+
+fn unseen(fleet: &FleetState, id: &str) -> bool {
+    fleet.unseen(fleet.agent(&at("a", id)).unwrap())
+}
+
+/// What finishes in the chat in front of the person is seen as it lands,
+/// and the agent's host is told which turn; what finishes elsewhere waits
+/// until they go there.
+#[test]
+fn what_finishes_in_front_of_the_person_is_seen() {
+    let mut fleet = FleetState::new();
+    for msg in [
+        online("a"),
+        finished("open", 0),
+        finished("other", 3),
+        caught_up(),
+        FleetMsg::Front(Some(at("a", "open"))),
+        finished("open", 7),
+    ] {
+        fleet.update(msg);
+    }
+    assert!(!unseen(&fleet, "open"));
+    assert!(unseen(&fleet, "other"));
+    assert_eq!(fleet.take_untold_seen(), [(at("a", "open"), 7)]);
+    // It stays seen until the host says so, whatever else its row says.
+    fleet.update(finished("open", 7));
+    assert!(!unseen(&fleet, "open"));
+    assert!(fleet.take_untold_seen().is_empty(), "told once");
+    fleet.update(finished("open", 0));
+
+    let changed = fleet.update(FleetMsg::Front(Some(at("a", "other"))));
+    assert_eq!(changed, [at("a", "other")], "its row reads quiet at once");
+    assert_eq!(fleet.take_untold_seen(), [(at("a", "other"), 3)]);
+
+    // Away from the chat, its next turn is news again.
+    fleet.update(FleetMsg::Front(None));
+    fleet.update(finished("other", 4));
+    assert!(unseen(&fleet, "other"));
+    assert!(fleet.take_untold_seen().is_empty());
+}
+
+/// A chat read while its agent's host is away stays read here, and the
+/// host is told once it is listed online again.
+#[test]
+fn what_was_seen_while_a_host_was_away_is_told_when_it_is_back() {
+    let mut fleet = FleetState::new();
+    for msg in [
+        offline("a"),
+        finished("worker", 2),
+        caught_up(),
+        FleetMsg::Front(Some(at("a", "worker"))),
+        FleetMsg::Front(None),
+    ] {
+        fleet.update(msg);
+    }
+    // The call made now fails for want of the host.
+    assert_eq!(fleet.take_untold_seen(), [(at("a", "worker"), 2)]);
+    assert!(!unseen(&fleet, "worker"));
+    fleet.update(online("a"));
+    assert_eq!(fleet.take_untold_seen(), [(at("a", "worker"), 2)]);
+}

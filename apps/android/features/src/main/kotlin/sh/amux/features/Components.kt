@@ -470,12 +470,15 @@ fun AmuxAccountAvatar(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = account.initials,
-                    style = AmuxTheme.typography.badge,
-                    color = foreground,
-                    maxLines = 1,
-                )
+                // The disc keeps its size, so its letters do too.
+                CappedFontScale {
+                    Text(
+                        text = account.initials,
+                        style = AmuxTheme.typography.badge,
+                        color = foreground,
+                        maxLines = 1,
+                    )
+                }
             }
         } else {
             Box(

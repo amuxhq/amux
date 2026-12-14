@@ -350,6 +350,27 @@ impl Daemon {
         }
     }
 
+    /// The person has seen the agent's finished turns up to `turn`. It
+    /// waits for no operation under way on the agent: it changes nothing one
+    /// reads.
+    pub(crate) fn mark_seen(
+        &mut self,
+        call: CallId,
+        agent: AgentId,
+        turn: u64,
+        out: &mut Vec<Output>,
+    ) {
+        let outcome = (|| {
+            let key = self.own_key(agent);
+            self.store.agent(&key)?.ok_or(Refusal::NotFound)?;
+            if self.store.mark_seen(&key, turn)? {
+                self.publish_row(&key, out)?;
+            }
+            Ok(None)
+        })();
+        self.reply(agent, Caller::Client(call), outcome, out);
+    }
+
     // --- rename ----------------------------------------------------------------
 
     /// Renames an agent. The row takes the name now and the next

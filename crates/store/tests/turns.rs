@@ -765,3 +765,101 @@ fn a_copy_forgets_its_turns_when_the_origin_numbers_afresh() {
     .unwrap();
     assert_eq!(copy.turn(&agent, 1).unwrap(), None);
 }
+
+/// A turn's end as the interpreter reports it, with how it ended.
+fn reported(id: u64, outcome: TurnOutcome) -> Step {
+    Step {
+        turns: vec![Turn {
+            outcome: outcome as i32,
+            ..ended(id, 100, 900, &[], &[])
+        }],
+        report: Some(TurnReport {
+            turn_id: id,
+            last: false,
+        }),
+        ..Default::default()
+    }
+}
+
+/// A finished turn is unseen until the person says they saw it or a later
+/// one, and saying so of an older one leaves it.
+#[test]
+fn a_finished_turn_is_unseen_until_it_is_marked_seen() {
+    let mut fresh = fresh();
+    let agent = fresh.agent.clone();
+    let unseen = |store: &Sqlite| store.agent(&agent).unwrap().unwrap().unseen_turn;
+    fresh.commit(vec![turns(vec![opened(1, 100)])]);
+    assert_eq!(unseen(&fresh.store), 0, "a running turn is no news");
+    let committed = fresh.commit(vec![reported(1, TurnOutcome::Completed)]);
+    assert_eq!(unseen(&fresh.store), 1);
+    assert_eq!(
+        committed.listed,
+        std::slice::from_ref(&agent),
+        "its row is told again"
+    );
+    let failed = |store: &Sqlite| store.agent(&agent).unwrap().unwrap().unseen_failed;
+    assert!(!failed(&fresh.store));
+    fresh.commit(vec![reported(2, TurnOutcome::Failed)]);
+    assert!(failed(&fresh.store));
+    assert!(
+        !fresh.store.mark_seen(&agent, 1).unwrap(),
+        "the second turn finished while the first was read"
+    );
+    assert_eq!(unseen(&fresh.store), 2);
+    // A registry write, as a rename is, leaves it.
+    let mut row = fresh.store.agent(&agent).unwrap().unwrap();
+    row.unseen_turn = 0;
+    fresh.store.put_agent(&row).unwrap();
+    assert_eq!(unseen(&fresh.store), 2);
+    assert!(fresh.store.mark_seen(&agent, 2).unwrap());
+    assert_eq!(unseen(&fresh.store), 0);
+    assert!(!failed(&fresh.store));
+    assert!(!fresh.store.mark_seen(&agent, 2).unwrap(), "said twice");
+}
+
+/// What somebody stopped is no news to them, nor is a turn that ran no
+/// model, and a child's turns are its parent's to read.
+#[test]
+fn a_turn_that_is_nobodys_news_is_not_unseen() {
+    let mut fresh = fresh();
+    fresh.commit(vec![
+        reported(1, TurnOutcome::Interrupted),
+        reported(2, TurnOutcome::Stopped),
+        turns(vec![ended(3, 100, 900, &[], &[])]),
+    ]);
+    let row = fresh.store.agent(&fresh.agent).unwrap().unwrap();
+    assert_eq!(row.unseen_turn, 0);
+    let mut child = row;
+    child.parent = Some(own("lead"));
+    fresh.store.put_agent(&child).unwrap();
+    fresh.commit(vec![reported(4, TurnOutcome::Completed)]);
+    let child = fresh.store.agent(&fresh.agent).unwrap().unwrap();
+    assert_eq!(child.unseen_turn, 0);
+}
+
+/// A turn its process's end cut short is news, whether the interpreter saw
+/// the provider go or the store ends the turn of a process found gone.
+#[test]
+fn a_turn_its_process_cut_short_is_unseen() {
+    let mut fresh = fresh();
+    let agent = fresh.agent.clone();
+    fresh.commit(vec![turns(vec![Turn {
+        outcome: TurnOutcome::Exited as i32,
+        ..ended(1, 100, 900, &[], &[])
+    }])]);
+    let row = fresh.store.agent(&agent).unwrap().unwrap();
+    assert_eq!(row.unseen_turn, 1);
+    fresh.commit(vec![turns(vec![opened(2, 1_000)])]);
+    let mut row = fresh.store.agent(&agent).unwrap().unwrap();
+    row.lifecycle = wire::Lifecycle::Exited as i32;
+    fresh.store.put_agents(&[row]).unwrap();
+    let mut row = fresh.store.agent(&agent).unwrap().unwrap();
+    assert_eq!(row.unseen_turn, 2);
+    assert!(row.unseen_failed, "cut short is not done");
+    // A stop that overran its deadline killed the process: somebody meant it.
+    fresh.commit(vec![turns(vec![opened(3, 2_000)])]);
+    row.exit_cause = wire::ExitCause::Killed as i32;
+    fresh.store.put_agents(&[row]).unwrap();
+    let row = fresh.store.agent(&agent).unwrap().unwrap();
+    assert_eq!(row.unseen_turn, 2);
+}

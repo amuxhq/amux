@@ -113,6 +113,14 @@ class Profile internal constructor(
         withOpen(Unit) { it.setForeground(foreground = foreground) }
     }
 
+    /**
+     * The chat the person has in front of them, or none: what its agent
+     * finishes there is seen, on every device.
+     */
+    fun setFront(agent: AgentKey?) {
+        withOpen(Unit) { it.setFront(agent = agent) }
+    }
+
     fun dialling(hosts: List<ByteKey>) {
         withOpen(Unit) { it.dialling(hosts = hosts) }
     }

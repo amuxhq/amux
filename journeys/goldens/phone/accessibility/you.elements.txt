@@ -21,7 +21,7 @@ you.close | Close |  | 342,82,40,36
  | New Agent |  | 319,791,62,62
  | Get notified, When an agent needs you, Turn On |  | 16,229,326,86
  | Dismiss |  | 342,242,44,60
- | decision-claude, Idle, The deploy check passed., work, <age> |  | 0,323,402,200
+ | decision-claude, Idle, The deploy check passed., work |  | 0,323,402,200
  | Agents |  | 16,124,176,66
  | Switch account |  | 21,66,33,36
  | All |  | 16,225,123,36

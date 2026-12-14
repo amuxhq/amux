@@ -9,8 +9,7 @@ home |  | ready | 0,198,402,593
 home.subtitle |  | Nothing needs you | 16,166,370,24
 home.callout.notifications | Get notified |  | 16,202,326,60
 home.callout.notifications.dismiss | Dismiss |  | 342,202,44,60
-home.row.<desk-work> | desk-work, Idle, work, <age> | idle | 16,270,370,82
-home.row.<desk-work>.age.volatile | <volatile>
+home.row.<desk-work> | desk-work, Idle, work | idle | 16,270,370,82
 home.accounts | Switch account | ada | 20,66,36,36
 home.newAgent | New Agent |  | 319,791,62,62
  | Drag a box around anything wrong. Each box takes a note. |  | 16,656,344,17
@@ -22,7 +21,7 @@ home.newAgent | New Agent |  | 319,791,62,62
  | New Agent |  | 319,791,62,62
  | Get notified, When an agent needs you, Turn On |  | 16,202,326,60
  | Dismiss |  | 342,202,44,60
- | desk-work, Idle, work, <age> |  | 0,270,402,82
+ | desk-work, Idle, work |  | 0,270,402,82
  | Agents |  | 16,126,118,44
  | Switch account | ada | 20,66,36,36
  | All |  | 16,198,123,36

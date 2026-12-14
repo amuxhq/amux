@@ -465,14 +465,22 @@ pub(super) fn send<D: Driver>(journey: &mut D, text: &str) -> Result<(), String>
     journey.tap("chat.send")
 }
 
-/// Waits for the fleet with the agent's row on it.
+/// Waits for the fleet with the agent's row on it. An agent at work stands at
+/// the list's end, which can be past the screen's.
 pub(super) fn back_to_row<D: Driver>(
     journey: &mut D,
     agent: &str,
     left: impl Fn(&Drawn) -> bool,
 ) -> Result<(), String> {
     let row = format!("home.row.{agent}");
-    journey.wait(|drawn| left(drawn) && drawn.has(&row), "the fleet")?;
+    let drawn = journey.wait(
+        |drawn| left(drawn) && drawn.iter().any(|(name, _)| name.starts_with("home.row.")),
+        "the fleet",
+    )?;
+    if !drawn.has(&row) {
+        journey.app(json!({"kind": "scroll", "direction": "bottom"}))?;
+        journey.wait_for(&[&row])?;
+    }
     Ok(())
 }
 

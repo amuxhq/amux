@@ -9,6 +9,7 @@
 //! here. A page is drawn as it comes: the rows are in reading order, and a
 //! selection of them becomes a comment's anchor through [`anchor`].
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use wire::{ReviewComment, ReviewFileDiff, ReviewLine, ReviewSummary};
 
 use crate::code::{LineKind, TokenKind};
 use crate::overview::FileStatus;
-use crate::review_rows::{Body, Place};
+use crate::review_rows::{Body, CodeRows, Place, outline};
 use crate::scopes::CodeScope;
 
 /// Which comparison the page shows.
@@ -106,6 +107,10 @@ pub struct ReviewPagePatch {
     pub opening: bool,
     pub files: Vec<ReviewFilePatch>,
 }
+
+/// One file's rows on a composed page: its head, then its body's. A row that
+/// reads as it did is the same one after the page moves.
+pub type ReviewFileRows = Arc<[Arc<ReviewRow>]>;
 
 /// What a [`ReviewPageComposer`] hands over on each update.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -563,17 +568,26 @@ pub struct ReviewPageComposer {
 
 struct Handed {
     basis: Option<HandedBasis>,
-    meta: PageMeta,
+    meta: ReviewPageMeta,
     versions: HashMap<String, u64>,
-    sections: Vec<(usize, Arc<[ReviewRow]>)>,
+    sections: Vec<(usize, ReviewFileRows)>,
 }
 
 struct CachedFile {
     input: CachedInput,
-    /// Retains the diff `Arc` so pointer equality never suffers ABA reuse.
-    diff: Option<Arc<ReviewFileDiff>>,
+    code: Option<CachedCode>,
     version: u64,
-    rows: Arc<[ReviewRow]>,
+    rows: ReviewFileRows,
+}
+
+/// What a file's body alone says, kept apart so that a comment written
+/// beside its lines, or its folding, costs only that.
+struct CachedCode {
+    /// Retains the diff `Arc` so pointer equality never suffers ABA reuse.
+    diff: Arc<ReviewFileDiff>,
+    outline: Vec<ReviewOutlineEntry>,
+    /// None until the file is open.
+    rows: Option<CodeRows>,
 }
 
 /// Everything but its body that one file section's rows are composed from.
@@ -597,7 +611,7 @@ struct ComposedSection {
     path: String,
     row_offset: usize,
     version: u64,
-    rows: Arc<[ReviewRow]>,
+    rows: ReviewFileRows,
 }
 
 #[derive(PartialEq, Eq)]
@@ -608,13 +622,14 @@ struct HandedBasis {
     file_order: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct PageMeta {
-    header: Option<ReviewHeader>,
-    banners: Vec<ReviewBanner>,
-    empty: Option<ReviewEmpty>,
-    to_fetch: Vec<String>,
-    opening: bool,
+/// A composed page but its rows; each as [`ReviewPage`] has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewPageMeta {
+    pub header: Option<ReviewHeader>,
+    pub banners: Vec<ReviewBanner>,
+    pub empty: Option<ReviewEmpty>,
+    pub to_fetch: Vec<String>,
+    pub opening: bool,
 }
 
 impl ReviewPageComposer {
@@ -633,14 +648,7 @@ impl ReviewPageComposer {
         state: &ReviewPageState,
         whole: bool,
     ) -> ReviewComposed {
-        self.compose_into_state(summary, files, context, state);
-        let meta = PageMeta {
-            header: self.header.clone(),
-            banners: self.banners.clone(),
-            empty: self.empty,
-            to_fetch: self.to_fetch.clone(),
-            opening: self.opening,
-        };
+        let meta = self.compose(summary, files, context, state);
         let basis = self.header.as_ref().map(|h| HandedBasis {
             snapshot: h.snapshot.clone(),
             view: h.view,
@@ -662,7 +670,7 @@ impl ReviewPageComposer {
                 if handed.versions.get(&section.path).copied() != Some(section.version) {
                     changed_files.push(ReviewFilePatch {
                         path: section.path.clone(),
-                        rows: section.rows.to_vec(),
+                        rows: section.rows.iter().map(|row| (**row).clone()).collect(),
                     });
                 }
             }
@@ -695,7 +703,33 @@ impl ReviewPageComposer {
         ReviewComposed::Whole(page)
     }
 
-    fn record_handed(&mut self, basis: Option<HandedBasis>, meta: PageMeta) {
+    /// Brings the page level with what it is composed from, for a client that
+    /// reads its rows where they are ([`Self::files`]).
+    pub fn compose(
+        &mut self,
+        summary: Option<&ReviewSummary>,
+        files: impl FnOnce(ReviewView) -> Vec<Arc<ReviewFileDiff>>,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        state: &ReviewPageState,
+    ) -> ReviewPageMeta {
+        self.compose_into_state(summary, files, context, state);
+        ReviewPageMeta {
+            header: self.header.clone(),
+            banners: self.banners.clone(),
+            empty: self.empty,
+            to_fetch: self.to_fetch.clone(),
+            opening: self.opening,
+        }
+    }
+
+    /// The files of the page composed last, in page order, each with its
+    /// path.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &ReviewFileRows)> {
+        let sections = self.sections.iter();
+        sections.map(|section| (section.path.as_str(), &section.rows))
+    }
+
+    fn record_handed(&mut self, basis: Option<HandedBasis>, meta: ReviewPageMeta) {
         let mut versions = HashMap::with_capacity(self.sections.len());
         let mut sections = Vec::with_capacity(self.sections.len());
         for section in &self.sections {
@@ -790,10 +824,7 @@ impl ReviewPageComposer {
     /// The heads of the files the page handed over last lists, in page order.
     pub(crate) fn heads(&self) -> impl Iterator<Item = &ReviewFileHead> {
         let sections = self.handed.iter().flat_map(|handed| &handed.sections);
-        sections.filter_map(|(_, rows)| match &rows.first()?.of {
-            ReviewRowOf::File(head) => Some(head),
-            _ => None,
-        })
+        sections.filter_map(|(_, rows)| file_head(rows))
     }
 
     fn materialize(&self) -> ReviewPage {
@@ -803,7 +834,7 @@ impl ReviewPageComposer {
             .map_or(0, |s| s.row_offset + s.rows.len());
         let mut rows = Vec::with_capacity(total);
         for section in &self.sections {
-            rows.extend(section.rows.iter().cloned());
+            rows.extend(section.rows.iter().map(|row| (**row).clone()));
         }
         ReviewPage {
             header: self.header.clone(),
@@ -988,36 +1019,60 @@ impl ReviewPageComposer {
                     .map(|ask| (ask.clone(), place.answer(ask).is_some()))
                     .collect(),
             };
-            let same_body = |cached: &CachedFile| match (&cached.diff, &diff) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            let cached = self.files.remove(path);
+            let code = cached.as_ref().and_then(|cached| cached.code.as_ref());
+            let same_body = match (code, &diff) {
+                (Some(code), Some(diff)) => Arc::ptr_eq(&code.diff, diff),
                 (None, None) => true,
                 _ => false,
             };
-            let hit = (self.files.get(path))
-                .filter(|cached| same_body(cached) && cached.input == input)
-                .map(|cached| (cached.version, cached.rows.clone()));
-            let (version, rows) = hit.unwrap_or_else(|| {
-                let body = match &diff {
-                    _ if !in_view || snippets_only => Body::CommentsOnly,
-                    _ if file.is_some_and(|file| file.binary) => {
-                        Body::NoLines(ReviewNoLines::Binary)
+            let cached = match cached {
+                Some(cached) if same_body && cached.input == input => cached,
+                cached => {
+                    // The lines asked for are all that a file's code is
+                    // composed from beside its body.
+                    let same_code = |cached: &CachedFile| {
+                        same_body
+                            && cached.input.asked == input.asked
+                            && cached.input.snapshot == input.snapshot
+                    };
+                    let code = cached.filter(same_code).and_then(|cached| cached.code);
+                    let mut code = code.or_else(|| {
+                        let diff = diff.clone()?;
+                        Some(CachedCode {
+                            outline: outline(path, &diff),
+                            diff,
+                            rows: None,
+                        })
+                    });
+                    let mut head = head(path, file, flags, &input);
+                    let body = match &mut code {
+                        _ if !in_view || snippets_only => Body::CommentsOnly,
+                        _ if file.is_some_and(|file| file.binary) => {
+                            Body::NoLines(ReviewNoLines::Binary)
+                        }
+                        _ if large => Body::NoLines(ReviewNoLines::TooLarge),
+                        Some(code) => {
+                            head.outline = code.outline.clone();
+                            if !folded && code.rows.is_none() {
+                                code.rows = Some(place.code_rows(path, &code.diff));
+                            }
+                            code.rows.as_ref().map_or(Body::Loading, Body::Code)
+                        }
+                        None => Body::Loading,
+                    };
+                    self.next_version += 1;
+                    let rows = place.section(head, comments, body).into();
+                    CachedFile {
+                        input,
+                        code,
+                        version: self.next_version,
+                        rows,
                     }
-                    _ if large => Body::NoLines(ReviewNoLines::TooLarge),
-                    Some(diff) => Body::Diff(diff),
-                    None => Body::Loading,
-                };
-                let rows = place.section(head(path, file, flags, &input), comments, body);
-                self.next_version += 1;
-                let (version, rows): (u64, Arc<[ReviewRow]>) = (self.next_version, rows.into());
-                let cached = CachedFile {
-                    input,
-                    diff: diff.clone(),
-                    version,
-                    rows: rows.clone(),
-                };
-                self.files.insert(path.to_owned(), cached);
-                (version, rows)
-            });
+                }
+            };
+            let (version, rows) = (cached.version, cached.rows.clone());
+            self.files.insert(path.to_owned(), cached);
             let len = rows.len();
             self.sections.push(ComposedSection {
                 path: path.to_owned(),
@@ -1064,6 +1119,14 @@ impl ReviewPageComposer {
             discard_drafts: drafts > 0,
             start_over: true,
         });
+    }
+}
+
+/// The head that starts one file's rows.
+pub fn file_head(rows: &[Arc<ReviewRow>]) -> Option<&ReviewFileHead> {
+    match &rows.first()?.of {
+        ReviewRowOf::File(head) => Some(head),
+        _ => None,
     }
 }
 
@@ -1158,16 +1221,17 @@ pub fn anchor(page: &ReviewPage, from: usize, to: usize) -> Option<ReviewAnchor>
     anchor_in_rows(header, &page.rows, from, to)
 }
 
-fn anchor_in_rows(
+/// [`anchor`], for rows of one page wherever they are held.
+pub fn anchor_in_rows<R: Borrow<ReviewRow>>(
     header: &ReviewHeader,
-    all_rows: &[ReviewRow],
+    all_rows: &[R],
     from: usize,
     to: usize,
 ) -> Option<ReviewAnchor> {
     let (from, to) = (from.min(to), from.max(to));
     let rows = all_rows.get(from..=to)?;
     if let [only] = rows
-        && let ReviewRowOf::File(head) = &only.of
+        && let ReviewRowOf::File(head) = &only.borrow().of
     {
         let commit = if head.status == FileStatus::Deleted {
             &header.compared_with
@@ -1183,10 +1247,13 @@ fn anchor_in_rows(
     }
     // What the compared commit names the file: its old path when the view
     // shows it renamed.
-    let mut old_path = all_rows[..from].iter().rev().find_map(|row| match &row.of {
-        ReviewRowOf::File(head) => Some(head.old_path.as_deref()),
-        _ => None,
-    });
+    let mut old_path = all_rows[..from]
+        .iter()
+        .rev()
+        .find_map(|row| match &row.borrow().of {
+            ReviewRowOf::File(head) => Some(head.old_path.as_deref()),
+            _ => None,
+        });
     let mut path: Option<&str> = None;
     // The first and last line selected on each side, both included.
     let mut new: Option<(u32, u32)> = None;
@@ -1198,7 +1265,7 @@ fn anchor_in_rows(
         });
     };
     for row in rows {
-        match &row.of {
+        match &row.borrow().of {
             ReviewRowOf::File(head) => {
                 if path.is_some_and(|path| path != head.path) {
                     return None;

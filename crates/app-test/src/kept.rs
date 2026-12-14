@@ -18,7 +18,9 @@ impl<T> Kept<T> {
     pub fn keep(&self, value: &Rc<T>) -> &T {
         let mut at = self;
         loop {
-            let (kept, next) = &**at.0.get_or_init(|| Box::new((value.clone(), Self::default())));
+            let (kept, next) = &**at
+                .0
+                .get_or_init(|| Box::new((value.clone(), Self::default())));
             if Rc::ptr_eq(kept, value) {
                 return kept;
             }

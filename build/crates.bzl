@@ -230,10 +230,22 @@ CRATES = {
     "app-core": {
         "version": "0.1.0",
         "deps": [
+            "//crates/attachments:attachments",
             "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:prost",
             "//third-party/rust:sha2"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "app-desk": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/ui-view:ui-view"
         ],
         "when": {},
         "optional": {},
@@ -1149,8 +1161,8 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
-            "//crates/ghostty-vt:ghostty-vt",
             "//crates/os:os",
+            "//crates/terminal-core:terminal-core",
             "//crates/wire:wire",
             "//third-party/rust:portable-pty",
             "//third-party/rust:prost",
@@ -1163,6 +1175,17 @@ CRATES = {
         "dev": [
             "//third-party/rust:tempfile"
         ]
+    },
+    "terminal-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/ghostty-vt:ghostty-vt",
+            "//crates/wire:wire",
+            "//third-party/rust:tracing"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "test-chats": {
         "version": "0.1.0",

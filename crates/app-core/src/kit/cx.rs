@@ -265,6 +265,11 @@ impl Cx<'_> {
         Some(landed)
     }
 
+    /// What became of a call, once.
+    pub fn heard<T>(&mut self, call: &mut impl Landing<T>) -> Option<Result<T, Failure>> {
+        call.take(&mut self.kit.flight)
+    }
+
     /// The next message of a stream.
     pub fn next<T>(&mut self, stream: &mut Listening<T>) -> Option<T> {
         stream.next(&mut self.kit.flight)
@@ -339,6 +344,18 @@ impl Cx<'_> {
     pub fn show_sending(&mut self, chat: &ChatId, input: AgentInput) {
         self.on_session(chat, |session, now, flight| {
             session.show_sending(now, flight, input);
+        });
+    }
+
+    /// Sends an input already drawn as on its way.
+    pub fn carry(&mut self, chat: &ChatId, input: AgentInput) {
+        self.on_session(chat, |session, _, flight| session.carry(flight, input));
+    }
+
+    /// The agent as a call just answered, ahead of its row saying so.
+    pub fn agent_is(&mut self, chat: &ChatId, agent: wire::Agent) {
+        self.on_session(chat, |session, now, flight| {
+            session.set_entry(now, flight, &agent);
         });
     }
 

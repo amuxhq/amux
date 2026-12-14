@@ -86,6 +86,13 @@ pub enum Output {
 pub enum Effect {
     OpenUrl(String),
     Copy(String),
+    /// Read a file the person picked, off the main thread. `source` is the
+    /// platform's own number for it.
+    ReadFile { source: u64 },
+    /// Listen and say what is heard, asking the person first if they have
+    /// not allowed it.
+    Listen,
+    StopListening,
 }
 
 /// What only the platform knows.

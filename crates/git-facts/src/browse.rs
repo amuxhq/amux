@@ -3,7 +3,9 @@
 //! working tree, tracked files and new ones alike, and nothing is written.
 
 use std::collections::{BTreeSet, HashSet};
+use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Output};
 
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::process::{Child, ChildStdout};
@@ -96,8 +98,7 @@ pub struct Search {
     root: PathBuf,
     words: String,
     match_case: bool,
-    child: Child,
-    out: BufReader<ChildStdout>,
+    grep: Grep,
     /// The files git tracks although it would ignore them have been looked
     /// in too.
     kept: bool,
@@ -110,48 +111,106 @@ const MOST_KEPT: usize = 1_000;
 /// Looks for `words`, as typed, in the files of the working tree at `root`
 /// that [`names`] lists and that hold text.
 pub fn search(root: &Path, words: &str, match_case: bool) -> Result<Search, GitError> {
-    let (child, out) = grep(root, words, match_case, &[])?;
     Ok(Search {
         root: root.to_owned(),
         words: words.to_owned(),
         match_case,
-        child,
-        out,
+        grep: Grep::run(root, words, match_case, &[])?,
         kept: false,
     })
 }
 
-/// Runs `git grep` over `only`, whether or not git ignores them, or with
-/// none over every file that it does not.
-fn grep(
-    root: &Path,
-    words: &str,
-    match_case: bool,
-    only: &[String],
-) -> Result<(Child, BufReader<ChildStdout>), GitError> {
-    let mut args = vec!["grep", "--untracked"];
-    if !only.is_empty() {
-        args.push("--no-exclude-standard");
+/// One run of `git grep`.
+enum Grep {
+    /// Git is looking, and its lines are read as it writes them.
+    UnderWay {
+        child: Child,
+        out: BufReader<ChildStdout>,
+    },
+    /// Git ran to its end before the first line is read, as it does outside
+    /// a runtime, where nothing can wait for its next one.
+    Done {
+        status: ExitStatus,
+        out: Cursor<Vec<u8>>,
+        errors: Vec<u8>,
+    },
+}
+
+impl Grep {
+    /// Runs `git grep` over `only`, whether or not git ignores them, or
+    /// with none over every file that it does not.
+    fn run(root: &Path, words: &str, match_case: bool, only: &[String]) -> Result<Self, GitError> {
+        let mut args = vec!["grep", "--untracked"];
+        if !only.is_empty() {
+            args.push("--no-exclude-standard");
+        }
+        args.extend([
+            "--fixed-strings",
+            "-I",
+            "--line-number",
+            "--column",
+            "--null",
+            "--no-color",
+            "--full-name",
+        ]);
+        if !match_case {
+            args.push("--ignore-case");
+        }
+        args.extend(["-e", words, "--"]);
+        args.extend(only.iter().map(String::as_str));
+        let mut command = command(root, None, &args);
+        if !os::task::in_a_runtime() {
+            let ran = os::process::finished_here(command.into_std(), None);
+            let Output {
+                status,
+                stdout,
+                stderr,
+            } = ran.map_err(GitError::Spawn)?;
+            return Ok(Self::Done {
+                status,
+                out: Cursor::new(stdout),
+                errors: stderr,
+            });
+        }
+        let mut child = command.spawn().map_err(GitError::Spawn)?;
+        let out = child.stdout.take().expect("standard output is piped");
+        Ok(Self::UnderWay {
+            child,
+            out: BufReader::with_capacity(64 * 1024, out),
+        })
     }
-    args.extend([
-        "--fixed-strings",
-        "-I",
-        "--line-number",
-        "--column",
-        "--null",
-        "--no-color",
-        "--full-name",
-    ]);
-    if !match_case {
-        args.push("--ignore-case");
+
+    /// The bytes up to `end`, and it; none at the end of what git wrote.
+    async fn until(&mut self, end: u8) -> io::Result<Vec<u8>> {
+        let mut field = Vec::new();
+        match self {
+            Self::UnderWay { out, .. } => out.read_until(end, &mut field).await?,
+            Self::Done { out, .. } => io::BufRead::read_until(out, end, &mut field)?,
+        };
+        Ok(field)
     }
-    args.extend(["-e", words, "--"]);
-    args.extend(only.iter().map(String::as_str));
-    let mut child = command(root, None, &args)
-        .spawn()
-        .map_err(GitError::Spawn)?;
-    let out = child.stdout.take().expect("standard output is piped");
-    Ok((child, BufReader::with_capacity(64 * 1024, out)))
+
+    /// How git ended.
+    async fn ended(&mut self) -> io::Result<ExitStatus> {
+        match self {
+            Self::UnderWay { child, .. } => child.wait().await,
+            Self::Done { status, .. } => Ok(*status),
+        }
+    }
+
+    /// What git that failed said of it.
+    async fn errors(&mut self) -> Vec<u8> {
+        match self {
+            Self::UnderWay { child, .. } => {
+                let mut errors = Vec::new();
+                if let Some(stderr) = &mut child.stderr {
+                    let _ = stderr.read_to_end(&mut errors).await;
+                }
+                errors
+            }
+            Self::Done { errors, .. } => std::mem::take(errors),
+        }
+    }
 }
 
 /// The files git tracks although a rule says to ignore them, which
@@ -190,7 +249,7 @@ impl Search {
             if only.is_empty() {
                 return Ok(None);
             }
-            (self.child, self.out) = grep(&self.root, &self.words, self.match_case, &only)?;
+            self.grep = Grep::run(&self.root, &self.words, self.match_case, &only)?;
         };
         let number = |field: Option<Vec<u8>>| -> Option<u32> {
             std::str::from_utf8(&field?).ok()?.parse().ok()
@@ -213,16 +272,9 @@ impl Search {
         }))
     }
 
-    /// Whether git has written more than was read: if not, reading the next
-    /// line waits for it to be found.
-    pub fn waiting(&self) -> bool {
-        self.out.buffer().is_empty()
-    }
-
     async fn field(&mut self, end: u8) -> Result<Option<Vec<u8>>, GitError> {
-        let mut field = Vec::new();
-        let read = self.out.read_until(end, &mut field).await;
-        if read.map_err(GitError::Spawn)? == 0 {
+        let mut field = self.grep.until(end).await.map_err(GitError::Spawn)?;
+        if field.is_empty() {
             return Ok(None);
         }
         if field.last() == Some(&end) {
@@ -233,17 +285,13 @@ impl Search {
 
     /// Git ended: with 1 when it found nothing.
     async fn ended(&mut self) -> Result<(), GitError> {
-        let status = self.child.wait().await.map_err(GitError::Spawn)?;
+        let status = self.grep.ended().await.map_err(GitError::Spawn)?;
         if status.success() || status.code() == Some(1) {
             return Ok(());
         }
-        let mut errors = Vec::new();
-        if let Some(stderr) = &mut self.child.stderr {
-            let _ = stderr.read_to_end(&mut errors).await;
-        }
         Err(GitError::Failed {
             command: "grep".to_owned(),
-            stderr: text(&errors),
+            stderr: text(&self.grep.errors().await),
         })
     }
 }

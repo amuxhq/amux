@@ -3,16 +3,16 @@ name = "terminal"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "The terminal process: one shell, its emulator and its views"
+description = "The terminal process: one shell, its pseudo-terminal and its socket, around terminal-core"
 publish = false
 autotests = false
 
 [dependencies]
 agent-dir = { workspace = true }
-ghostty-vt = { workspace = true }
 os = { workspace = true }
 portable-pty = { workspace = true }
 prost = { workspace = true }
+terminal-core = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

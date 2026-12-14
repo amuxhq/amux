@@ -393,8 +393,13 @@ impl SessionFollow {
     /// Sends an input, drawn as on its way from now. What becomes of it is
     /// in the state, by its id.
     pub(super) fn send(&mut self, now: Ms, flight: &mut Flight, input: Input) {
-        let id = input.input_id.clone();
         self.apply(now, flight, Msg::Send(input.clone()));
+        self.carry(flight, input);
+    }
+
+    /// Sends an input already drawn as on its way.
+    pub(super) fn carry(&mut self, flight: &mut Flight, input: Input) {
+        let id = input.input_id.clone();
         let request = wire::SendInputRequest {
             agent_id: self.at.agent.agent.clone(),
             input: Some(input),

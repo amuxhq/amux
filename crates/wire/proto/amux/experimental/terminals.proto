@@ -31,6 +31,12 @@ service Terminals1 {
   rpc CreateTerminal(TerminalCreateRequest) returns (TerminalSummary);
   // Ends a terminal, killing what runs in it.
   rpc EndTerminal(TerminalRequest) returns (TerminalEndResponse);
+  // Closes a terminal the caller has no view of, as closing its last view on
+  // purpose does: it ends if its shell waits at its prompt and no view is
+  // attached, both looked at as it ends, and is left alone otherwise. Every
+  // answer is a success. A caller that hears none must not ask again: the
+  // shell may be at work by then.
+  rpc CloseTerminal(TerminalRequest) returns (TerminalCloseResponse);
   // Names a terminal; an empty name goes back to the derived one.
   rpc RenameTerminal(TerminalRenameRequest) returns (TerminalSummary);
   // A view: the first message is `open`; the host answers with frames until
@@ -63,6 +69,22 @@ message TerminalRequest {
 
 message TerminalEndResponse {
   bool ended = 1;
+}
+
+message TerminalCloseResponse {
+  TerminalClosed closed = 1;
+}
+
+// What closing a terminal did.
+enum TerminalClosed {
+  TERMINAL_CLOSED_UNSPECIFIED = 0;
+  // It waited at its prompt with no view: its shell was hung up on.
+  TERMINAL_CLOSED_ENDED = 1;
+  // It runs a command or a view of it is open, so it lives on.
+  TERMINAL_CLOSED_KEPT = 2;
+  // It had ended, or was ending, before the call: the workspace has no such
+  // terminal.
+  TERMINAL_CLOSED_GONE = 3;
 }
 
 message TerminalRenameRequest {
@@ -528,6 +550,8 @@ message TerminalControlRequest {
     bool end = 2;
     string rename = 3;
     TerminalCaptureRequest capture = 4;
+    // Ends the terminal if it waits at its prompt with no view.
+    bool close = 5;
   }
 }
 
@@ -550,4 +574,6 @@ message TerminalControlAnswer {
   TerminalCapture capture = 4;
   // What went wrong, when the request failed.
   string error = 5;
+  // For close: what it did.
+  TerminalClosed closed = 6;
 }

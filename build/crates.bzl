@@ -230,7 +230,9 @@ CRATES = {
     "app-core": {
         "version": "0.1.0",
         "deps": [
+            "//crates/attachments:attachments",
             "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:prost",
             "//third-party/rust:sha2"

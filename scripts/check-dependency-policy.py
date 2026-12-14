@@ -35,7 +35,7 @@ CORES_ALLOWED_LOCAL = {
     "workspace-core": set(),
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw.
-    "app-core": {"ui-state", "wire"},
+    "app-core": {"attachments", "ui-state", "ui-view", "wire"},
 }
 
 # What no core may link, itself or through any crate it is built from: the

@@ -68,6 +68,7 @@ PURE_EXTERNAL = {
 # depend on any of these (also consumed by build/checks/shipping.py).
 TEST_SUPPORT = {
     "app-test",
+    "app-world",
     "patience",
     "net-harness",
     "simnet",

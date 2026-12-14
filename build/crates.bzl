@@ -338,6 +338,30 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "app-world": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-test:app-test",
+            "//crates/client:client",
+            "//crates/daemon-core:daemon-core",
+            "//crates/interpret:interpret",
+            "//crates/models:models",
+            "//crates/node:node",
+            "//crates/store:store",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/app-desk:app-desk",
+            "//crates/ui-view:ui-view"
+        ]
+    },
     "attachments": {
         "version": "0.1.0",
         "deps": [

@@ -375,6 +375,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-world"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-desk",
+ "app-test",
+ "client",
+ "daemon-core",
+ "futures-util",
+ "interpret",
+ "models",
+ "node",
+ "store",
+ "tempfile",
+ "ui-state",
+ "ui-view",
+ "uuid",
+ "wire",
+]
+
+[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

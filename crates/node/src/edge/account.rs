@@ -9,37 +9,45 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
-use link_layer::auth::session;
 use link_layer::identity::atomic_replace_private;
 use serde::{Deserialize, Serialize};
 
-use super::binding::{CloudServiceId, UserinfoError};
-use crate::profiles::{AccountKey, Standing, signed_in_on};
-use crate::registry::{ProfileRefusal, SignIn};
+use crate::HostId;
+use crate::account_service::{AccountError, AccountService, CloudServiceId, UserInfo};
+use crate::grpc::wire_error;
 
 pub const ACCOUNT_FILE: &str = "account";
 
-// Unknown keys are ignored: a later build may add one.
+/// The account a profile is bound to, as its file keeps it. Unknown keys
+/// are ignored: a later build may add one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct AccountRecord {
-    pub(crate) service: CloudServiceId,
+pub struct AccountRecord {
+    pub service: CloudServiceId,
     /// The account's subject at that service: what makes two logins the
     /// same account.
-    pub(crate) subject: String,
-    pub(crate) name: Option<String>,
-    pub(crate) email: Option<String>,
+    pub subject: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
     /// The profile picture's URL, as the service said at sign-in.
-    pub(crate) picture: Option<String>,
+    pub picture: Option<String>,
     /// The free trial of Pro the account can start, as the service last
     /// said; none once it has had Pro.
-    pub(crate) trial_days: Option<u32>,
-    pub(crate) bound_at_ms: i64,
+    pub trial_days: Option<u32>,
+    pub bound_at_ms: i64,
     /// The opaque session token (`amux_...`) sent directly as
     /// `Authorization: Bearer <token>` to the account service. Absent after a
     /// sign-out.
-    pub(crate) session_token: Option<String>,
+    pub session_token: Option<String>,
+}
+
+/// A login proven with its account service: the session token that presents
+/// it, and who it is.
+#[derive(Clone, Debug)]
+pub struct Login {
+    pub service: CloudServiceId,
+    pub session_token: String,
+    pub info: UserInfo,
 }
 
 /// Writes the account file of a profile that signed in at `service` as
@@ -68,7 +76,7 @@ pub(crate) fn write_signed_out(
 
 /// Where a profile stands with its account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Binding {
+pub enum Binding {
     /// Never signed in.
     Unbound,
     SignedIn,
@@ -77,7 +85,7 @@ pub(crate) enum Binding {
 }
 
 /// The account file and its opaque session token.
-pub(crate) struct Account {
+pub struct Account {
     path: PathBuf,
     record: Mutex<Option<AccountRecord>>,
     /// Serializes writes to the account file (bind, sign-out, profile sync).
@@ -90,7 +98,7 @@ pub(crate) struct Account {
 }
 
 impl Account {
-    pub(crate) fn open(profile_dir: &Path) -> io::Result<Arc<Self>> {
+    pub fn open(profile_dir: &Path) -> io::Result<Arc<Self>> {
         let path = profile_dir.join(ACCOUNT_FILE);
         let record = match std::fs::read(&path) {
             Ok(bytes) => Some(
@@ -109,12 +117,12 @@ impl Account {
         }))
     }
 
-    pub(crate) fn record(&self) -> Option<AccountRecord> {
+    pub fn record(&self) -> Option<AccountRecord> {
         self.record.lock().unwrap().clone()
     }
 
     /// Rings on every change to the record a client sees.
-    pub(crate) fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
         self.revision.subscribe()
     }
 
@@ -122,7 +130,7 @@ impl Account {
         self.revision.send_modify(|revision| *revision += 1);
     }
 
-    pub(crate) fn binding(&self) -> Binding {
+    pub fn binding(&self) -> Binding {
         match &*self.record.lock().unwrap() {
             None => Binding::Unbound,
             Some(record) if record.session_token.is_some() => Binding::SignedIn,
@@ -131,11 +139,11 @@ impl Account {
     }
 
     /// Whether the cloud link should run: bound and signed in.
-    pub(crate) fn wants_cloud(&self) -> bool {
+    pub fn wants_cloud(&self) -> bool {
         self.binding() == Binding::SignedIn
     }
 
-    pub(crate) fn service(&self) -> Option<CloudServiceId> {
+    pub fn service(&self) -> Option<CloudServiceId> {
         self.record
             .lock()
             .unwrap()
@@ -159,8 +167,28 @@ impl Account {
         let _ = self.changed.set(changed);
     }
 
-    /// Binds the profile to an account, or signs a bound profile in again.
-    pub(crate) async fn bind(&self, record: AccountRecord) -> io::Result<()> {
+    /// Binds the profile to the account `login` is, or signs a bound profile
+    /// in again, `now_ms` being the time in milliseconds since 1970.
+    pub async fn sign_in(&self, login: Login, now_ms: i64) -> io::Result<()> {
+        let Login {
+            service,
+            session_token,
+            info,
+        } = login;
+        self.bind(AccountRecord {
+            service,
+            subject: info.sub,
+            name: info.name,
+            email: info.email,
+            picture: info.picture,
+            trial_days: info.trial_days,
+            bound_at_ms: self.record().map_or(now_ms, |record| record.bound_at_ms),
+            session_token: Some(session_token),
+        })
+        .await
+    }
+
+    async fn bind(&self, record: AccountRecord) -> io::Result<()> {
         let _change = self.changes.lock().await;
         self.forget_relay_token()?;
         self.write(record)?;
@@ -171,16 +199,14 @@ impl Account {
     /// at its service (`POST /api/auth/logout`) first, so a copy taken earlier
     /// stops working immediately; a service that cannot be reached or refuses
     /// is warned of, and the sign-out goes ahead.
-    pub(crate) async fn sign_out(&self) -> io::Result<()> {
+    pub async fn sign_out(&self, accounts: &impl AccountService) -> io::Result<()> {
         let _change = self.changes.lock().await;
-        if let Some(record) = self.record()
-            && let Some(session_token) = &record.session_token
-            && let Err(error) =
-                session::revoke_session(record.service.as_str(), session_token).await
+        if let Some((service, session_token)) = self.login()
+            && let Err(error) = accounts.revoke(service.as_str(), &session_token).await
         {
             tracing::warn!(
                 %error,
-                service = record.service.as_str(),
+                service = service.as_str(),
                 "could not revoke the session; signing out here anyway"
             );
         }
@@ -201,10 +227,14 @@ impl Account {
     /// the account has bought is not
     /// read here: the relay credential says what the relay carries, and a
     /// client that shows a subscription asks the account service itself.
-    pub(crate) async fn read_account(&self, session_token: &str) -> Result<(), String> {
+    pub async fn read_account(
+        &self,
+        accounts: &impl AccountService,
+        session_token: &str,
+    ) -> Result<(), String> {
         let service = self.service().ok_or("the profile is not bound")?;
-        let http = tls::https().build().map_err(|error| error.to_string())?;
-        let info = super::binding::fetch_userinfo(&http, service.as_str(), session_token)
+        let info = accounts
+            .who_is(service.as_str(), session_token)
             .await
             .map_err(|error| error.to_string())?;
         let _change = self.changes.lock().await;
@@ -244,145 +274,66 @@ impl Account {
     /// service presents as its bearer; none once signed out. It is never
     /// refreshed: a 401 from the service leaves signing in again the only
     /// mend.
-    pub(crate) fn session_token(&self) -> Option<String> {
+    pub fn session_token(&self) -> Option<String> {
         self.record()?.session_token
     }
-}
 
-/// Binds a profile to the account a sign-in names: the profile the request
-/// names, or the one already bound to that account, or the one profile that
-/// holds nothing yet, or a new one. A profile that already holds agents or
-/// paired hosts is adopted only when the request says so.
-pub(crate) async fn bind(
-    installation: &Arc<crate::daemon::Installation>,
-    sign_in: SignIn,
-) -> Result<crate::ProfileId, ProfileRefusal> {
-    // A sign-in refused because its profile holds data comes back with
-    // `adopt` and the same session token, which proves who it is again just
-    // as well, so nothing is kept between the two.
-    let login = authenticate(&sign_in).await?;
-    place(installation, &sign_in, login).await
-}
-
-/// A login proven with the account service: its opaque session token and who
-/// it is.
-struct Login {
-    service: CloudServiceId,
-    session_token: String,
-    info: super::binding::UserInfo,
-}
-
-async fn authenticate(sign_in: &SignIn) -> Result<Login, ProfileRefusal> {
-    let service = CloudServiceId::canonicalize(&sign_in.cloud_url)
-        .map_err(|error| ProfileRefusal::BadService(error.to_string()))?;
-    if sign_in.session_token.trim().is_empty() {
-        return Err(ProfileRefusal::NoSessionToken);
+    /// The service the profile is signed in at and the token that says so.
+    fn login(&self) -> Option<(CloudServiceId, String)> {
+        let record = self.record()?;
+        Some((record.service, record.session_token?))
     }
-    let info = super::binding::fetch_userinfo(
-        &tls::https()
-            .build()
-            .map_err(|error| ProfileRefusal::Unreachable(error.to_string()))?,
-        service.as_str(),
-        &sign_in.session_token,
-    )
-    .await
-    .map_err(|error| match error {
-        UserinfoError::Unauthorized => ProfileRefusal::Rejected(error.to_string()),
-        other => ProfileRefusal::Unreachable(other.to_string()),
-    })?;
-    Ok(Login {
-        service,
-        session_token: sign_in.session_token.clone(),
-        info,
-    })
-}
 
-async fn place(
-    installation: &Arc<crate::daemon::Installation>,
-    sign_in: &SignIn,
-    login: Login,
-) -> Result<crate::ProfileId, ProfileRefusal> {
-    let Login {
-        service,
-        session_token,
-        info,
-    } = login;
-    let account = AccountKey {
-        service: service.as_str().to_owned(),
-        subject: info.sub.clone(),
-    };
-
-    let _change = installation.profile_changes.lock().await;
-    let hosted: Vec<_> = installation
-        .hosted
-        .lock()
-        .unwrap()
-        .values()
-        .filter_map(|hosted| {
-            let edge = hosted.runtime.edge()?;
-            Some((hosted.entry.clone(), hosted.runtime.clone(), edge))
-        })
-        .collect();
-    let mut profiles = Vec::with_capacity(hosted.len());
-    for (entry, runtime, edge) in hosted {
-        let account = edge.account().record().map(|record| AccountKey {
-            service: record.service.as_str().to_owned(),
-            subject: record.subject,
-        });
-        profiles.push(Standing {
-            id: entry.id,
-            created_ms: entry.created_ms,
-            // Only asked of a profile nobody has signed in on.
-            empty: account.is_none()
-                && pristine(&runtime, &edge)
-                    .await
-                    .map_err(|error| ProfileRefusal::Failed(error.to_string()))?,
-            account,
-        });
-    }
-    let id = match signed_in_on(&profiles, sign_in.profile, &account, sign_in.adopt)? {
-        Some(id) => id,
-        None => installation
-            .create(info.name.as_deref().unwrap_or("account"))
+    /// A one-time ticket from the account service that signs `peer` in to
+    /// this profile's account.
+    pub async fn mint_ticket(
+        &self,
+        accounts: &impl AccountService,
+        peer: HostId,
+    ) -> Result<String, wire::Error> {
+        let (service, token) = self.login().ok_or_else(|| {
+            wire_error(
+                wire::ErrorCode::FailedPrecondition,
+                "this profile is signed out",
+            )
+        })?;
+        accounts
+            .mint_ticket(service.as_str(), &token, peer)
             .await
-            .map_err(|error| ProfileRefusal::Failed(error.to_string()))?,
-    };
-    let edge = installation
-        .hosted
-        .lock()
-        .unwrap()
-        .get(&id)
-        .ok_or(ProfileRefusal::NoProfile(id))?
-        .runtime
-        .edge()
-        .ok_or(ProfileRefusal::NotInService)?;
-    let existing = edge.account().record();
-    let record = AccountRecord {
-        service,
-        subject: info.sub,
-        name: info.name,
-        email: info.email,
-        picture: info.picture,
-        trial_days: info.trial_days,
-        bound_at_ms: existing.as_ref().map_or_else(
-            || link_layer::link::run::system_time_ms(SystemTime::now()),
-            |record| record.bound_at_ms,
-        ),
-        session_token: Some(session_token),
-    };
-    edge.bind_account(record)
-        .await
-        .map_err(|error| ProfileRefusal::Failed(error.to_string()))?;
-    Ok(id)
+            .map_err(unavailable)
+    }
+
+    /// A link, good once and for minutes, that signs the browser in to this
+    /// account and opens `path` on its account service: how a computer
+    /// signed in some other way (from a paired phone) shows its person the
+    /// account's pages with no second sign-in in the browser. `path` is that
+    /// service's own: relative, and never another site's.
+    pub async fn web_link(
+        &self,
+        accounts: &impl AccountService,
+        path: &str,
+    ) -> Result<String, wire::Error> {
+        if !path.starts_with('/') || path.starts_with("//") || path.contains('\\') {
+            return Err(wire_error(
+                wire::ErrorCode::InvalidArgument,
+                "the path is a page of the account service, such as /offer",
+            ));
+        }
+        let (service, token) = self.login().ok_or_else(|| {
+            wire_error(
+                wire::ErrorCode::FailedPrecondition,
+                "the profile is not signed in",
+            )
+        })?;
+        accounts
+            .web_link(service.as_str(), &token, path)
+            .await
+            .map_err(unavailable)
+    }
 }
 
-/// Whether a profile holds nothing an account would adopt: no agents and
-/// no paired hosts.
-async fn pristine(
-    runtime: &crate::runtime::ProfileRuntime,
-    edge: &super::Edge,
-) -> Result<bool, store::StoreError> {
-    Ok(edge.has_no_peers() && runtime.read_rows(|store| store.agents()).await?.is_empty())
+fn unavailable(error: AccountError) -> wire::Error {
+    wire_error(wire::ErrorCode::Unavailable, error.to_string())
 }
 
 #[cfg(test)]
@@ -394,6 +345,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+    use crate::account_service::OverHttps;
 
     #[derive(Debug, PartialEq, Eq)]
     struct RecordedLogout {
@@ -505,7 +457,7 @@ mod tests {
         assert_eq!(load_token(dir.path()).unwrap(), None, "signing in");
 
         store_token(dir.path(), &kept).unwrap();
-        account.sign_out().await.unwrap();
+        account.sign_out(&OverHttps).await.unwrap();
         assert_eq!(load_token(dir.path()).unwrap(), None, "signing out");
         assert_eq!(
             *endpoint.requests.lock().unwrap(),

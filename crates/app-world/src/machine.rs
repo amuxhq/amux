@@ -16,7 +16,7 @@ use ui_state::AgentKey;
 
 use crate::Place;
 use crate::here::Here;
-use crate::inside::Device;
+use crate::inside::{Device, Inside};
 use crate::shell::Shell;
 
 /// How far back a test looks for what an agent was told.
@@ -37,6 +37,10 @@ impl Machine {
 
     fn here(&self) -> Here {
         Here::new(self.place, self.at)
+    }
+
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> R {
+        self.place.with(f)
     }
 
     /// Adds a profile to the device: the device in it.
@@ -224,6 +228,47 @@ impl Machine {
             let id = AgentId::from_slice(&agent.agent).expect("an agent's id");
             inside.net.go_on(id, steps);
         });
+    }
+
+    /// Work of the agent's used this many tokens of `model`, half of them
+    /// said by it.
+    pub fn agent_uses(&self, agent: &AgentKey, model: &str, tokens: u64) {
+        self.place.with(|inside| {
+            let id = AgentId::from_slice(&agent.agent).expect("an agent's id");
+            inside.net.provider_says(
+                id,
+                &serde_json::json!({
+                    "type": "spent",
+                    "model": model,
+                    "input_tokens": tokens / 2,
+                    "output_tokens": tokens - tokens / 2,
+                }),
+            );
+        });
+    }
+
+    /// The device's `provider` signs in to this account.
+    pub fn signs_in_to(&self, provider: &str, email: &str) {
+        self.place
+            .with(|inside| inside.signs_in(self.at, provider, Some(email)));
+    }
+
+    /// The device's `provider` signs out.
+    pub fn signs_out_of(&self, provider: &str) {
+        self.place
+            .with(|inside| inside.signs_in(self.at, provider, None));
+    }
+
+    /// The device's settings, as its daemon has them.
+    pub fn settings(&self) -> wire::Settings {
+        self.here().shell.wire_settings()
+    }
+
+    /// Somebody changes the device's settings from another app.
+    pub fn change_settings(&self, change: &wire::UpdateSettingsRequest) {
+        self.here()
+            .update_settings(change)
+            .expect("the change takes");
     }
 
     /// Reads what the device's store holds.

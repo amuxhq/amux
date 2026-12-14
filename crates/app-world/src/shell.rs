@@ -13,7 +13,7 @@ use node::handle::Roots;
 use node::host_settings::HostSettings;
 use node::{Launch, Offers, Workspaces};
 use prost::Message as _;
-use settings::experiments::{Enabled, Experiment};
+use settings::experiments::{Enabled, Experiment, InEffect};
 use uuid::Uuid;
 
 use crate::install::Install;
@@ -29,6 +29,8 @@ pub(crate) struct Shell {
     pub(crate) id: HostId,
     pub(crate) install: Rc<Install>,
     pub(crate) roots: Roots,
+    /// Where its reports are kept, one folder each.
+    pub(crate) reports: PathBuf,
     /// The device's, which its profiles share.
     pub(crate) settings: Rc<HostSettings>,
     pub(crate) offers: Offers,
@@ -61,6 +63,7 @@ impl Shell {
                 home: settings.home().map(Path::to_owned),
             },
             offers: Offers::load(dir, &launch(&settings, &install.experiments)),
+            reports: dir.join("reports"),
             settings,
             workspaces: Arc::new(workspaces),
             heard: Cell::new(install.changes.get()),
@@ -100,10 +103,19 @@ impl Shell {
         self.moved.take()
     }
 
-    /// What the device calls itself, in every profile.
-    pub(crate) fn called(&self) -> String {
+    /// What the device calls itself, in every profile: the name the person
+    /// gave it, or its own.
+    pub(crate) fn name(&self) -> String {
         let given = self.settings.current().host_name;
         given.unwrap_or_else(|| self.install.name.clone())
+    }
+
+    /// The settings as an app reads them.
+    pub(crate) fn wire_settings(&self) -> wire::Settings {
+        let config = self.settings.current();
+        let running = InEffect::of(&self.install.experiments, &config.experiments);
+        let supervised = self.settings.supervised();
+        node::host_settings::to_wire(&config, &self.name(), supervised, &running)
     }
 
     /// The device as its own list of devices has it.
@@ -114,7 +126,7 @@ impl Shell {
     ) -> wire::HostEntry {
         let launch = self.launch();
         let here = wire::trusted::Reach::Here(wire::Here {});
-        let mut entry = wire::HostEntry::trusted_host(self.id.0, self.called(), here);
+        let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name(), here);
         let host = entry.host.get_or_insert_default();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
         host.set_platform(wire::Platform::Macos);

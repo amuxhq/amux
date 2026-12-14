@@ -33,6 +33,7 @@ use wire::add_over_ssh_request::Of;
 use wire::add_over_ssh_response::News;
 use wire::{AddFailure, AddMachine, AddOverSshRequest, AddOverSshResponse, AddStage};
 
+use crate::account_service::OverHttps;
 use crate::edge::Edge;
 
 /// News a client has not read yet: there is a handful in all.
@@ -154,7 +155,7 @@ impl Adding {
         // from being paired.
         let ticket = match uuid::Uuid::from_slice(&host) {
             Ok(id) if self.machine.sign_in && ready.account.is_empty() => {
-                Some(self.edge.mint_ticket(id).await)
+                Some(self.edge.account().mint_ticket(&OverHttps, id).await)
             }
             _ => None,
         };
@@ -223,7 +224,7 @@ impl Adding {
             }
         }
         if let Some(Err(error)) = ticket {
-            return Err(Failed::at(AddStage::SignIn, error.message()));
+            return Err(Failed::at(AddStage::SignIn, error.message));
         }
         let paired = self.edge.list_peers();
         let paired = paired.map_err(|error| Failed::at(self.stage, error.message()))?;

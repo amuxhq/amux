@@ -13,7 +13,7 @@
       "note": "a prompt while an ask is open waits in the queue",
       "expect": { "reply": "queued", "queue": ["p2"] } },
     { "input": { "id": "ans1", "answer": { "ask": "a1", "answer": { "allow": {} } } },
-      "expect": { "reply": "accepted", "phase": "WORKING", "asks": [], "effects": ["write \"{\\\"type\\\":\\\"answer\\\",\\\"ask\\\":\\\"a1\\\"}\"", "reply ans1 accepted"] } },
+      "expect": { "reply": "accepted", "phase": "WORKING", "asks": [], "effects": ["write \"{\\\"ask\\\":\\\"a1\\\",\\\"input\\\":\\\"12080a02613112020a00\\\",\\\"type\\\":\\\"answer\\\"}\"", "reply ans1 accepted"] } },
     { "input": { "id": "ans2", "answer": { "ask": "a1", "answer": { "deny": { "note": "no" } } } },
       "note": "the second client's answer to the same ask",
       "expect": { "reply": "rejected:CLOSED_ASK", "silent": true, "effects": ["reply ans2 rejected:CLOSED_ASK"] } },

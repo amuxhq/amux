@@ -42,6 +42,8 @@ pub(crate) struct Provider {
     at: usize,
     said: VecDeque<Said>,
     holding: Option<Holding>,
+    /// What it asked between the steps of its script, still open.
+    asked: Vec<String>,
     /// Prompts handed while a turn ran, reflected once it ends.
     prompts: VecDeque<String>,
     turn: bool,
@@ -70,6 +72,7 @@ impl Provider {
             at,
             said: VecDeque::from([Said::Fact(fact(json!({"type": "ready"})))]),
             holding: None,
+            asked: Vec::new(),
             prompts: VecDeque::new(),
             turn: false,
             alive: true,
@@ -160,10 +163,11 @@ impl Provider {
                         if matches!(&self.holding, Some(Holding::Answer { ask: held }) if held == ask)
                         {
                             self.holding = None;
-                            self.said.push_back(Said::Fact(fact(
-                                json!({"type": "ask_closed", "id": ask}),
-                            )));
+                            self.ask_closed(ask);
                             self.play(script);
+                        } else if let Some(at) = self.asked.iter().position(|one| one == ask) {
+                            self.asked.remove(at);
+                            self.ask_closed(ask);
                         }
                     }
                     Some("interrupt") if self.turn => self.end_turn_early(script),
@@ -200,6 +204,22 @@ impl Provider {
         self.play(script);
     }
 
+    /// It says `said` between the steps of its script.
+    pub(crate) fn says(&mut self, said: &Value) {
+        if !self.alive {
+            return;
+        }
+        if said["type"] == "ask" {
+            self.asked.extend(said["id"].as_str().map(str::to_owned));
+        }
+        self.said.push_back(Said::Fact(fact(said.clone())));
+    }
+
+    fn ask_closed(&mut self, ask: &str) {
+        self.said
+            .push_back(Said::Fact(fact(json!({"type": "ask_closed", "id": ask}))));
+    }
+
     /// Asked to finish: what it already said stands, and it exits.
     pub(crate) fn close(&mut self) {
         if self.alive {
@@ -233,6 +253,9 @@ impl Provider {
     /// are dropped.
     fn end_turn_early(&mut self, script: &[Step]) {
         self.holding = None;
+        for ask in std::mem::take(&mut self.asked) {
+            self.ask_closed(&ask);
+        }
         while let Some(step) = script.get(self.at) {
             self.at += 1;
             if *step == Step::TurnEnd {

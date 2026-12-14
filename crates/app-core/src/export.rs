@@ -3,16 +3,22 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use ui_view::{ChatAgents, Row};
+use ui_view::{ChatAgents, Row, UsageView};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
 use crate::composer::{QueuedView, UnderwayView};
 use crate::feed::{FeedMoved, MessageCard, MessageMark};
 use crate::fleet::{AgentRow, AgentsMoved};
-use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words};
+use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words, Zone};
+use crate::usage::ActivityPage;
 
 uniffi::custom_newtype!(FileId, u32);
+
+uniffi::custom_type!(Zone, String, {
+    lower: |zone| zone.0.iana_name().unwrap_or("UTC").to_owned(),
+    try_lift: |name| Ok(Zone::named(&name)),
+});
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ChatIdView {
@@ -96,6 +102,12 @@ uniffi::custom_type!(SharedAgents, ChatAgents, {
     try_lift: |agents| Ok(Shared::new(agents)),
 });
 
+pub type AgentSettings = Shared<ui_view::SettingsView>;
+uniffi::custom_type!(AgentSettings, ui_view::SettingsView, {
+    lower: |settings| (*settings).clone(),
+    try_lift: |settings| Ok(Shared::new(settings)),
+});
+
 pub type UnderwayViews = Shared<Vec<UnderwayView>>;
 uniffi::custom_type!(UnderwayViews, Vec<UnderwayView>, {
     lower: |rows| (*rows).clone(),
@@ -174,4 +186,16 @@ uniffi::custom_type!(AgentsMoved, AgentsMovedView, {
         inserted: lifted(view.inserted, |one| (one.at, one.row)),
         changed: lifted(view.changed, |one| (one.at, one.row)),
     }),
+});
+
+pub type AccountsLeft = Shared<UsageView>;
+uniffi::custom_type!(AccountsLeft, UsageView, {
+    lower: |left| (*left).clone(),
+    try_lift: |left| Ok(Shared::new(left)),
+});
+
+pub type SharedActivity = Shared<ActivityPage>;
+uniffi::custom_type!(SharedActivity, ActivityPage, {
+    lower: |page| (*page).clone(),
+    try_lift: |page| Ok(Shared::new(page)),
 });

@@ -21,14 +21,16 @@ use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Follow, Have, HostFacts, Input, Interest, Kit, Ms, Output,
     Parts, ProfileId, Seed, Told,
 };
-use crate::new_agent::NewAgent;
+use crate::new_agent::{Manner, NewAgent, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
 use crate::previews::Previews;
+use crate::reports::Reports;
 use crate::review::Review;
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::Setup;
 use crate::terminals::Terminals;
+use crate::updates::Updates;
 use crate::usage::Usage;
 
 /// How long a chat somebody left is kept as it was: going back to it soon
@@ -48,7 +50,14 @@ pub trait Shape {
     /// what stands around the pages.
     type Frame: Parts + Clone + Default + PartialEq;
 
+    /// Whether an update may restart the app in front of the person, once
+    /// they have left it alone: a terminal comes back in place.
+    const RESTARTS_IN_FRONT: bool;
+
     fn new(config: Self::Config) -> Self::Nav;
+
+    /// How this app starts agents.
+    fn manner(config: &Self::Config) -> Manner;
 
     /// The person did something: gets about, or hands it to the feature it
     /// is for with [`Body::act`].
@@ -79,8 +88,11 @@ pub struct Wanted {
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
     Composer(ChatId, ComposerNews),
+    NewAgent(NewAgentNews),
     /// Somebody picked this agent from a list that is not of chats.
     OpenChat(ChatId),
+    /// From now on reports go by themselves.
+    AlwaysReport,
     /// They tapped a notification about a terminal of its.
     OpenTerminal(ChatId, u64),
     /// Its agent was settled from here, or will be once its device is back.
@@ -94,8 +106,11 @@ pub struct Body {
     pub accounts: Accounts,
     pub settings: Settings,
     pub crashes: Crashes,
+    pub updates: Updates,
+    pub reports: Reports,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
+    manner: Manner,
     news: Vec<News>,
 }
 
@@ -157,13 +172,22 @@ impl Body {
                 let news = self.profile(&id.0).fleet.act(&id.0, act, cx);
                 self.news.extend(news);
             }
-            Act::NewAgent(id, act) => self.profile(&id.0).new_agent.act(&id.0, act, cx),
+            Act::NewAgent(id, act) => {
+                let new_agent = &mut self.profiles.entry(id.0.clone()).or_default().new_agent;
+                let news = new_agent.act(&id.0, act, &self.manner, &mut self.chats, cx);
+                self.news.extend(news.into_iter().map(News::NewAgent));
+            }
             Act::Devices(id, act) => self.profile(&id.0).devices.act(&id.0, act, cx),
             Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
-            Act::Usage(id, act) => self.profile(&id.0).usage.act(&id.0, act, cx),
+            Act::Usage(id, act) => {
+                let news = self.profile(&id.0).usage.act(&id.0, act, cx);
+                self.news.extend(news);
+            }
             Act::Accounts(act) => self.accounts.act(act, cx),
             Act::Settings(act) => self.settings.act(act, cx),
-            Act::Crashes(act) => self.crashes.act(act, cx),
+            Act::Crashes(act) => self.news.extend(self.crashes.act(act)),
+            Act::Updates(act) => self.updates.act(act, cx),
+            Act::Reports(act) => self.reports.act(act, self.accounts.current(), cx),
         }
     }
 
@@ -212,7 +236,9 @@ impl Body {
             }
             // Where the reader was went with what they were reading.
             chat.feed = Feed::default();
-            if told.session(id).is_some_and(undecided) {
+            let starting = (self.profiles.get(&id.profile))
+                .is_some_and(|profile| profile.new_agent.is_starting(&id.agent));
+            if starting || told.session(id).is_some_and(undecided) {
                 // A message that may not have arrived waits for the person
                 // to decide, and the chat for news of it.
                 interest.session.depth = interest.session.depth.max(Depth::Narrow);
@@ -240,11 +266,23 @@ impl Body {
 
     fn settle(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
         self.accounts.settle(pages.contains(&Page::Accounts), cx);
-        self.settings.settle(pages.contains(&Page::Settings), cx);
-        self.crashes.settle(cx);
+        let current = self.accounts.current();
+        self.settings
+            .settle(pages.contains(&Page::Settings), current, cx);
+        self.crashes.settle(current, cx);
+        self.reports.settle(current, cx);
         self.settle_profiles(pages, cx);
         self.settle_chats(cx);
         self.settle_seen(cx);
+    }
+
+    /// Whether a restart now would cost the person something they have begun
+    /// to write. Each feature that takes words answers for itself.
+    fn half_written(&self) -> bool {
+        let mut chats = self.chats.values();
+        self.settings.half_written()
+            || self.reports.half_written()
+            || chats.any(|chat| chat.composer.half_written())
     }
 
     fn settle_profiles(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
@@ -261,7 +299,9 @@ impl Body {
             let open = open.map(|(chat, _)| chat.agent.clone()).collect();
             let news = profile.fleet.settle(id, in_front, open, cx);
             self.news.extend(news);
-            profile.new_agent.settle(id, shown(Page::NewAgent), cx);
+            let shows = shown(Page::NewAgent);
+            let news = (profile.new_agent).settle(id, shows, &self.manner, &mut self.chats, cx);
+            self.news.extend(news.into_iter().map(News::NewAgent));
             profile.devices.settle(id, shown(Page::Devices), cx);
             profile.setup.settle(id, shown(Page::Setup), cx);
             profile.usage.settle(id, shown(Page::Usage), cx);
@@ -341,25 +381,30 @@ impl Body {
     }
 
     /// The pages on screen, and what is said wherever the person is.
-    fn pages(&self, wanted: &Wanted, told: &Told) -> Pages {
+    fn pages(&self, wanted: &Wanted, told: &Told, facts: &HostFacts) -> Pages {
         let pages = &wanted.pages;
         let mut chats = wanted.chats.iter();
         let in_front = chats.find(|(_, interest)| interest.in_front);
         let reading = in_front.map(|(chat, _)| chat.clone());
-        let current = self.accounts.current();
+        let front = self.accounts.current();
+        let fleet = front.and_then(|id| told.fleet(id).newest());
+        let current = front;
         let current = current.and_then(|id| Some((id, self.profiles.get(id)?)));
         let of = |page| current.filter(|_| pages.contains(&page));
         let has = |page| pages.contains(&page).then_some(());
         Pages {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
-            new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, told)),
+            new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
             devices: of(Page::Devices).map(|(id, at)| at.devices.view(id, told)),
             setup: of(Page::Setup).map(|(id, at)| at.setup.view(id, told)),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(told)),
-            settings: has(Page::Settings).map(|()| self.settings.view(told)),
+            settings: has(Page::Settings).map(|()| self.settings.view()),
             agents: current.map(|(id, at)| at.fleet.around(id, reading, told)),
-            crashes: self.crashes.view(told),
+            crashes: self.crashes.view(),
+            report: self.reports.view(front),
+            export: has(Page::Settings).map(|()| self.reports.export(front)),
+            update: self.updates.view(facts, fleet),
         }
     }
 
@@ -381,6 +426,8 @@ impl Body {
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
                 gone: chat.around.gone,
+                start: (self.profiles.get(&id.profile))
+                    .and_then(|profile| profile.new_agent.unsure(id)),
                 composer: chat.composer.view(id, &chat.around, told)?,
                 asks: chat.asks.view(id, told),
                 card: chat.card.view(id, told),
@@ -441,8 +488,11 @@ impl<S: Shape> App for Core<S> {
 
     fn new(seed: Seed, config: S::Config) -> Self {
         Self {
+            body: Body {
+                manner: S::manner(&config),
+                ..Body::default()
+            },
             nav: S::new(config),
-            body: Body::default(),
             kit: Kit::new(seed),
         }
     }
@@ -459,6 +509,9 @@ impl<S: Shape> App for Core<S> {
             kit.begin_round(interest);
             let mut cx = kit.cx(now);
             body.settle(&pages, &mut cx);
+            let half_written = body.half_written();
+            body.updates
+                .settle(half_written, S::RESTARTS_IN_FRONT, &mut cx);
             let moved = S::settle(nav, body, &mut cx);
             let news = std::mem::take(&mut body.news);
             if news.is_empty() && !moved {
@@ -483,7 +536,7 @@ impl<S: Shape> App for Core<S> {
         let panes = open.filter_map(|(id, _)| Some((id.clone(), body.pane(id, told)?)));
         Screen {
             frame: S::frame(nav, body, told),
-            pages: body.pages(&wanted, told),
+            pages: body.pages(&wanted, told, kit.facts()),
             agents: body.agents(&wanted.pages, told),
             chats: panes.collect(),
         }

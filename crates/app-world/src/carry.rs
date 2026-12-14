@@ -159,7 +159,7 @@ impl Inside {
                 let here = call.from == call.to;
                 call.fail(match here {
                     true => Failed::Broke,
-                    false => Failed::Uncertain(devices[call.to].shell.called()),
+                    false => Failed::Uncertain(devices[call.to].shell.name()),
                 })
             })
             .collect()
@@ -177,7 +177,7 @@ impl Place {
                 () if call.of_install() => None,
                 () if !inside.net.is_up(from) => Some(Failed::NoDaemon),
                 () if from != to && !inside.connected(from, to) => {
-                    Some(Failed::Unreachable(inside.devices[to].shell.called()))
+                    Some(Failed::Unreachable(inside.devices[to].shell.name()))
                 }
                 () => None,
             };

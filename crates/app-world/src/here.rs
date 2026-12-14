@@ -103,9 +103,21 @@ impl Here {
         self.act(|_| ());
     }
 
+    /// Changes the device's settings, and says what they are now.
+    pub(crate) fn update_settings(
+        &self,
+        change: &wire::UpdateSettingsRequest,
+    ) -> Result<wire::Settings, wire::Error> {
+        let changed = self.shell.settings.update(change);
+        changed.map_err(|error| error.to_wire())?;
+        self.shell.changed();
+        self.nudge();
+        Ok(self.shell.wire_settings())
+    }
+
     pub(crate) fn name(&self, host: HostId) -> String {
         self.look(|inside| match inside.device_of(host) {
-            Some(at) => inside.devices[at].shell.called(),
+            Some(at) => inside.devices[at].shell.name(),
             None => format!("host {host}"),
         })
     }

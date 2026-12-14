@@ -7,6 +7,7 @@ use ui_view::{AskCard, ChatAgents, Row, UsageView};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
+use crate::card::RunsOn;
 use crate::composer::{QueuedView, UnderwayView};
 use crate::feed::{FeedMoved, MessageCard, MessageMark};
 use crate::fleet::{AgentRow, AgentsMoved};
@@ -100,6 +101,12 @@ pub type SharedAgents = Shared<ChatAgents>;
 uniffi::custom_type!(SharedAgents, ChatAgents, {
     lower: |agents| (*agents).clone(),
     try_lift: |agents| Ok(Shared::new(agents)),
+});
+
+pub type CardRunsOn = Shared<RunsOn>;
+uniffi::custom_type!(CardRunsOn, RunsOn, {
+    lower: |runs| (*runs).clone(),
+    try_lift: |runs| Ok(Shared::new(runs)),
 });
 
 pub type SharedAsk = Shared<AskCard>;

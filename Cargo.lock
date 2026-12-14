@@ -303,6 +303,7 @@ dependencies = [
  "app-core",
  "app-test",
  "app-world",
+ "prost",
  "ui-state",
  "ui-view",
  "uniffi",

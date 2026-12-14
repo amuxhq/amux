@@ -67,6 +67,14 @@ impl Machine {
         );
     }
 
+    /// How the one inside stands, as `agent_stands` says it of an agent.
+    pub fn stands_inside(&self, agent: &AgentKey, child: &str, stands: &wire::Snapshot) {
+        self.says(
+            agent,
+            json!({ "type": "stands", "child": child, "snapshot": hex(stands) }),
+        );
+    }
+
     /// The one inside is done.
     pub fn ends_inside(&self, agent: &AgentKey, child: &str) {
         self.says(agent, json!({ "type": "sub_end", "child": child }));

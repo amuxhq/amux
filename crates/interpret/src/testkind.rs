@@ -605,6 +605,12 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 Some(wire::KindInput::Claude(wire::ClaudeInput {
                     of: Some(claude_input::Of::Answer(answer)),
                 })) => answer,
+                Some(wire::KindInput::Claude(wire::ClaudeInput {
+                    of: Some(claude_input::Of::StopJob(_)),
+                })) => {
+                    emit.effect(written(&input.body));
+                    return shared.accept(emit, &id, false);
+                }
                 _ => return shared.reject(emit, &id, Refusal::Unsupported),
             },
             wire::child_input::Of::StopJob(stop) => {

@@ -1267,6 +1267,21 @@ fn an_exited_agent_is_renamed_by_command_and_stays_exited() {
 }
 
 #[test]
+fn words_written_while_a_command_runs_stay() {
+    let mut desk = at_the_desk();
+    let answer = desk.hold_reply(Kind::RenameAgent);
+    desk.type_words("/rename login-timeout");
+    desk.press_send();
+    desk.w.until_held(&answer);
+    let field = desk.field();
+    desk.app.write_over(&field, "and the docs");
+    desk.w.release(answer);
+    desk.w.settle();
+    assert_eq!(desk.studio.name_of(&desk.agent), "login-timeout");
+    assert_eq!(desk.written(), "and the docs");
+}
+
+#[test]
 fn a_model_asked_of_an_exited_agent_is_refused_and_never_its_first_words() {
     for (command, of) in [
         ("/model", ui_view::ClientCommand::Model),

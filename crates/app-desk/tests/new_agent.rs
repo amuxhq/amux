@@ -1510,6 +1510,44 @@ fn someone_in_another_chat_is_told_of_a_refused_start_and_not_moved() {
 }
 
 #[test]
+fn each_profile_has_its_own_page() {
+    let mut desk = two_devices();
+    let own = desk.laptop;
+    let work = own.add_profile("work");
+    desk.w.settle();
+    desk.write("fix the login");
+    desk.laptop = work;
+    desk.open_page();
+    assert_eq!(desk.written(), "");
+    desk.write("write the report");
+    desk.laptop = own;
+    desk.open_page();
+    assert_eq!(desk.written(), "fix the login");
+    desk.laptop = work;
+    desk.open_page();
+    assert_eq!(desk.written(), "write the report");
+}
+
+#[test]
+fn a_start_refused_after_a_change_of_profile_is_on_its_own_profiles_page() {
+    let mut desk = two_devices();
+    let own = desk.laptop;
+    let work = own.add_profile("work");
+    folder_goes(&desk, own, "web");
+    let made = desk.w.hold_request(&desk.app, Kind::CreateAgent, own);
+    desk.start("fix the login");
+    desk.laptop = work;
+    desk.open_page();
+    desk.w.release(made);
+    desk.w.settle();
+    assert_eq!(desk.written(), "");
+    desk.laptop = own;
+    desk.open_page();
+    assert_eq!(desk.written(), "fix the login");
+    assert!(refused(desk.page()).contains("web"));
+}
+
+#[test]
 fn refused_starts_are_still_waiting_after_quitting() {
     let mut desk = two_devices();
     folder_goes(&desk, desk.laptop, "web");

@@ -822,6 +822,18 @@ impl<C: Cores> Net<C> {
         plan.scripts.insert(agent, flatten(script));
     }
 
+    /// The agent's provider goes on to `steps` at once: in the turn that
+    /// runs, once it has played what it has left, or in one it starts by
+    /// itself.
+    pub fn go_on(&mut self, agent: AgentId, steps: &[Step]) {
+        let plan = Arc::make_mut(&mut self.plan);
+        let script = plan.scripts.entry(agent).or_default();
+        script.extend(flatten(steps));
+        if let Some(&p) = self.w.running.get(&agent) {
+            self.w.processes[p].provider.go_on(script);
+        }
+    }
+
     /// Names an agent whose process plays a recorded journal: on its
     /// provider's lane it writes the journal's next step and nudges its
     /// daemon, as a process whose provider said that much would, while its
@@ -869,6 +881,11 @@ impl<C: Cores> Net<C> {
 
     pub fn failure(&self) -> Option<&Failure> {
         self.w.failure.as_ref()
+    }
+
+    /// The trace since it was last taken.
+    pub fn take_trace(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.trace)
     }
 
     /// Every delivery made so far, one line each, when tracing.
@@ -922,6 +939,16 @@ impl<C: Cores> Net<C> {
     /// reading it.
     pub fn take_client(&mut self, h: usize, call: CallId) -> Option<ClientCall> {
         self.w.clients.remove(&(h, call))
+    }
+
+    /// What the host answered the client since this was last asked, taken
+    /// from the net; how the call ended stays to be read.
+    pub fn hear_client(&mut self, h: usize, call: CallId) -> Vec<Response> {
+        let Some(client) = self.w.clients.get_mut(&(h, call)) else {
+            return Vec::new();
+        };
+        let said = std::mem::take(&mut client.responses);
+        said.into_iter().map(|response| response.0).collect()
     }
 
     /// The verdict on a person's input relayed to the process, once it
@@ -1127,7 +1154,13 @@ impl<C: Cores> Net<C> {
     /// Hands a person's input to the process on its connection, as the
     /// shell relays it; its verdict comes back as [`Net::verdict`].
     pub fn relay(&mut self, p: usize, input: wire::Input) -> Result<(), String> {
-        self.transition(|t| t.relay(p, input))
+        let id = input.input_id.clone();
+        self.relay_frame(p, id, ctl_frame::Of::Input(input))
+    }
+
+    /// Hands the process any frame it answers with a verdict under `id`.
+    pub fn relay_frame(&mut self, p: usize, id: Vec<u8>, of: ctl_frame::Of) -> Result<(), String> {
+        self.transition(|t| t.relay(p, id, of))
     }
 
     /// The process hears of a child its tool server asked it for: the
@@ -1237,7 +1270,7 @@ fn trust_of(trusted: Vec<HostId>) -> daemon_core::trust::TrustStore {
 
 /// Where a host listens in the net: an address of its own, made from its
 /// id, which only the net's links reach.
-fn address_of(host: HostId) -> std::net::SocketAddr {
+pub fn address_of(host: HostId) -> std::net::SocketAddr {
     let [a, b, ..] = host.0;
     std::net::SocketAddr::from(([10, 0, a, b], 7700))
 }
@@ -1585,7 +1618,10 @@ impl<C: Cores> Transition<'_, C> {
             );
             step(daemon, Input::Configure(settings));
             step(daemon, Input::Entropy(entropy));
-            daemon.trust_for_test(trust_of(trusted));
+            // A host given nobody to trust trusts whoever its store says.
+            if !trusted.is_empty() {
+                daemon.trust_for_test(trust_of(trusted));
+            }
             step(daemon, Input::Started);
             step(daemon, Input::OwnHost(Box::new(entry)));
             let live: Vec<AgentId> = daemon
@@ -2583,15 +2619,13 @@ impl<C: Cores> Transition<'_, C> {
         }
     }
 
-    fn relay(&mut self, p: usize, input: wire::Input) -> Result<(), String> {
+    fn relay(&mut self, p: usize, id: Vec<u8>, of: ctl_frame::Of) -> Result<(), String> {
         let process = &mut self.w.processes[p];
         let Some(connection) = process.conn.filter(|_| process.running) else {
             return Err("the agent's process is not connected".to_owned());
         };
-        process.relayed.insert(input.input_id.clone(), None);
-        let frame = CtlFrame {
-            of: Some(ctl_frame::Of::Input(input)),
-        };
+        process.relayed.insert(id, None);
+        let frame = CtlFrame { of: Some(of) };
         self.push(
             Lane::ToAgent(p, connection),
             agent(p, agent_core::Input::Control { connection, frame }),

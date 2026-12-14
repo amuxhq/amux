@@ -20,9 +20,9 @@ use tonic::{Request, Response, Status, Streaming};
 use wire::experimental::terminals1_server::Terminals1;
 use wire::experimental::{
     TERMINAL_CAPTURE, TerminalCaptureRequest, TerminalCaptureResponse, TerminalClientMessage,
-    TerminalCreateRequest, TerminalEndResponse, TerminalFollowRequest, TerminalHostMessage,
-    TerminalList, TerminalRenameRequest, TerminalRequest, TerminalSummary, terminal_client_message,
-    terminal_control_request,
+    TerminalCloseResponse, TerminalClosed, TerminalCreateRequest, TerminalEndResponse,
+    TerminalFollowRequest, TerminalHostMessage, TerminalList, TerminalRenameRequest,
+    TerminalRequest, TerminalSummary, terminal_client_message, terminal_control_request,
 };
 use wire::{Attachment, ErrorCode, InlineText, PutBlobRequest, attachment};
 
@@ -206,6 +206,27 @@ impl Terminals1 for TerminalsService {
             .await
             .is_none_or(|answer| answer.ended);
         Ok(Response::new(TerminalEndResponse { ended }))
+    }
+
+    async fn close_terminal(
+        &self,
+        request: Request<TerminalRequest>,
+    ) -> Result<Response<TerminalCloseResponse>, Status> {
+        let caller = Caller::of(&request)?;
+        let request = request.into_inner();
+        let asked = self.asked(caller, &request.agent_id).await?;
+        let closed = match asked.terminals.get(&asked.root, &request.terminal_id) {
+            Some(terminal) => terminal.close().await.ok_or_else(|| {
+                refused(
+                    ErrorCode::Unavailable,
+                    "the terminal did not say whether it closed",
+                )
+            })?,
+            None => TerminalClosed::Gone,
+        };
+        Ok(Response::new(TerminalCloseResponse {
+            closed: closed as i32,
+        }))
     }
 
     async fn rename_terminal(

@@ -56,6 +56,7 @@ members = [
     "crates/test-chats",
     "crates/testnet",
     "crates/terminal",
+    "crates/terminal-core",
     "crates/tls",
     "crates/tui",
     "crates/ui-runtime",
@@ -128,6 +129,7 @@ provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
 terminal = { path = "crates/terminal" }
+terminal-core = { path = "crates/terminal-core" }
 tls = { path = "crates/tls" }
 acp-protocol = { path = "crates/acp-protocol" }
 claude-protocol = { path = "crates/claude-protocol" }

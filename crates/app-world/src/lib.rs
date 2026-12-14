@@ -30,7 +30,7 @@ use std::fmt::Debug;
 use std::rc::Rc;
 
 use app_core::kit::{App, Handed, Kind, Ms};
-use app_test::TestApp;
+use app_test::{Disk, TestApp};
 use daemon_core::payload::Status;
 use hold::Way;
 pub use hold::{At, Held};
@@ -92,11 +92,12 @@ impl World {
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
-        self.place.with(|inside| inside.attach(to.at, config))
+        self.place
+            .with(|inside| inside.attach(to.at, config, Disk::new()))
     }
 
     /// Closes the app and opens it again on the same device, with nothing
-    /// kept but what the device holds.
+    /// kept but what its daemon holds and what it kept there itself.
     pub fn relaunch<A>(&mut self, app: TestApp<A>) -> TestApp<A>
     where
         A: App + 'static,
@@ -107,7 +108,7 @@ impl World {
         let (at, calls) = self.place.with(|inside| inside.close(&app));
         drop(calls);
         self.place
-            .with(|inside| inside.attach(at, A::Config::default()))
+            .with(|inside| inside.attach(at, A::Config::default(), app.disk()))
     }
 
     /// Lets everything that is ready happen, until nothing is. No time

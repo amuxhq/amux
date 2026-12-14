@@ -250,7 +250,12 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view"
+        ]
     },
     "app-embedded": {
         "version": "0.2.0",

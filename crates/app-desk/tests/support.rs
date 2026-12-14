@@ -8,7 +8,7 @@ use app_desk::{ChatPane, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Held, Machine, Step, World};
 use ui_state::AgentKey;
-use ui_view::{ProsePart, RowKind};
+use ui_view::{ProsePart, RowKind, Segment};
 
 pub struct Desk {
     pub w: World,
@@ -96,8 +96,7 @@ impl Desk {
     }
 
     pub fn act(&mut self, act: ComposerAct) {
-        self.app
-            .press_stale(Act::Composer(self.chat.clone(), act));
+        self.app.press_stale(Act::Composer(self.chat.clone(), act));
         self.w.settle();
     }
 
@@ -165,7 +164,7 @@ impl Desk {
 
     pub fn waiting(&self) -> Vec<String> {
         let rows = self.composer().queue.iter();
-        rows.map(|one| source(&one.row.text)).collect()
+        rows.map(|one| said(&one.row.text)).collect()
     }
 
     pub fn underway(&self) -> Vec<UnderwayView> {
@@ -173,17 +172,21 @@ impl Desk {
     }
 
     pub fn landing(&self) -> Vec<String> {
-        self.composer().underway.iter().map(UnderwayView::words).collect()
+        self.composer()
+            .underway
+            .iter()
+            .map(UnderwayView::words)
+            .collect()
     }
 
     pub fn hold_reply(&mut self, kind: Kind) -> Held {
-        let at = self.chat.clone();
-        self.w.hold_reply(&self.app, kind, at)
+        let at = self.agent.clone();
+        self.w.hold_reply(&self.app, kind, &at)
     }
 
     pub fn hold_request(&mut self, kind: Kind) -> Held {
-        let at = self.chat.clone();
-        self.w.hold_request(&self.app, kind, at)
+        let at = self.agent.clone();
+        self.w.hold_request(&self.app, kind, &at)
     }
 
     /// The person picks a file where the caret is, or at the end.
@@ -223,6 +226,15 @@ impl Desk {
         })
         .collect()
     }
+}
+
+/// A waiting message's words.
+fn said(text: &[Segment]) -> String {
+    let words = text.iter().filter_map(|part| match part {
+        Segment::Text(words) => Some(words.as_str()),
+        Segment::Attachment(_) => None,
+    });
+    words.collect()
 }
 
 fn source(text: &[ProsePart]) -> String {

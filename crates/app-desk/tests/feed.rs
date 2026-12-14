@@ -81,7 +81,10 @@ fn rows_stay_through_a_dropped_connection_and_the_gap_is_filled_once() {
     desk.agent_says("two");
     assert_eq!(desk.read(), ["> hello", "one"]);
     let away = desk.pane().feed.problem.clone();
-    assert!(matches!(away, Some(ChatProblem::HostAway { .. })), "{away:?}");
+    assert!(
+        matches!(away, Some(ChatProblem::HostAway { .. })),
+        "{away:?}"
+    );
 
     desk.w.mend(a, b);
     desk.w.advance(60_000);
@@ -301,7 +304,11 @@ fn text(words: &str) -> Step {
 fn only_a_web_or_mail_link_opens() {
     let mut desk = at_the_desk();
     desk.app.effects();
-    for link in ["amux://sign-in?code=1", "file:///etc/passwd", "javascript:1"] {
+    for link in [
+        "amux://sign-in?code=1",
+        "file:///etc/passwd",
+        "javascript:1",
+    ] {
         desk.feed(FeedAct::Link(link.to_owned()));
     }
     assert_eq!(desk.app.effects(), []);

@@ -532,8 +532,12 @@ impl Inside {
             names.push((format!("{:?}", device.id.0), device.name.clone()));
             let profile = format!("{}'s profile", device.name);
             names.push((format!("{:?}", device.profile()), profile));
-            let rows = self.net.read_held(at, |store| store.agents().unwrap_or_default());
-            let named = rows.into_iter().map(|row| (format!("{:?}", row.agent.agent), row.name));
+            let rows = self
+                .net
+                .read_held(at, |store| store.agents().unwrap_or_default());
+            let named = rows
+                .into_iter()
+                .map(|row| (format!("{:?}", row.agent.agent), row.name));
             names.extend(named);
         }
         names

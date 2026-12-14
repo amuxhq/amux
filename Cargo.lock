@@ -296,6 +296,10 @@ name = "app-desk"
 version = "0.1.0"
 dependencies = [
  "app-core",
+ "app-test",
+ "app-world",
+ "ui-state",
+ "ui-view",
  "uniffi",
 ]
 

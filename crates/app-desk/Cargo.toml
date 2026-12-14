@@ -5,10 +5,21 @@ edition.workspace = true
 license.workspace = true
 description = "What the desktop apps decide beyond what every app does: the window, its panes and tabs, and how a person gets about in them"
 publish = false
+autotests = false
 
 [dependencies]
 app-core = { workspace = true }
 uniffi = { workspace = true }
+
+[dev-dependencies]
+app-test = { workspace = true }
+app-world = { workspace = true }
+ui-state = { workspace = true }
+ui-view = { workspace = true }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [lints]
 workspace = true

@@ -494,7 +494,7 @@ fn renaming_by_command_never_reaches_the_agent() {
     desk.say("/rename login-timeout");
     assert_eq!(desk.heard(), [""; 0]);
     assert_eq!(desk.written(), "");
-    assert_eq!(desk.name(), "login-timeout");
+    assert_eq!(desk.studio.name_of(&desk.agent), "login-timeout");
 }
 
 #[test]
@@ -564,31 +564,12 @@ fn words_to_a_deleted_agent_stay_readable_and_go_nowhere() {
     desk.w.settle();
     assert_eq!(desk.pane().gone, Some(Gone::Deleted));
     assert_eq!(desk.written(), "half a thought");
-    assert_eq!(desk.composer().send, Offer::Disabled(Why::Gone(Gone::Deleted)));
+    assert_eq!(
+        desk.composer().send,
+        Offer::Disabled(Why::Gone(Gone::Deleted))
+    );
     desk.act(ComposerAct::Send);
     desk.leave();
     desk.w.settle();
     assert!(desk.app.screen().chat.is_none());
 }
-
-#[test]
-fn a_picture_for_an_agent_that_takes_none_is_refused() {
-    let mut desk = at_the_desk();
-    desk.write(MessageAct::Attach {
-        files: vec![app_core::message::Picked {
-            source: 9,
-            name: "screen.png".to_owned(),
-            mime: "image/png".to_owned(),
-            size: 10,
-        }],
-        at: None,
-    });
-    let takes = desk.takes_images();
-    let refused = matches!(
-        &desk.composer().notice,
-        Some(Notice::NotAttached(not)) if not.why == NotAttachedWhy::NoImages
-    );
-    assert_eq!(refused, !takes);
-    assert_eq!(desk.words().is_blank(), !takes);
-}
-

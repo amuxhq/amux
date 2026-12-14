@@ -7,13 +7,10 @@ mod screen;
 
 use std::collections::BTreeSet;
 
-use app_core::accounts::AccountsAct;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::{Act, Body, Core, News, Screen, Shape, Wanted};
 pub use screen::{DeskFrame, DeskPart};
-use wire::ByteKey;
-
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
 
@@ -58,8 +55,7 @@ impl Shape for Desk {
         match intent {
             DeskIntent::Act(act) => body.act(act, cx),
             DeskIntent::OpenChat(chat) => {
-                let profile = ByteKey(chat.profile.clone());
-                body.act(Act::Accounts(AccountsAct::Switch(profile)), cx);
+                body.accounts.switch(chat.profile.clone());
                 place.chat = Some(chat);
             }
             DeskIntent::CloseChat => place.chat = None,

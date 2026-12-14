@@ -28,8 +28,13 @@ impl Accounts {
 
     pub fn act(&mut self, act: AccountsAct, _cx: &mut Cx<'_>) {
         match act {
-            AccountsAct::Switch(profile) => self.current = Some(profile.0),
+            AccountsAct::Switch(profile) => self.switch(profile.0),
         }
+    }
+
+    /// Puts a profile in front.
+    pub fn switch(&mut self, profile: ProfileId) {
+        self.current = Some(profile);
     }
 
     pub fn settle(&mut self, _shown: bool, _cx: &mut Cx<'_>) {}

@@ -246,7 +246,6 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/app-core:app-core",
-            "//crates/wire:wire",
             "//third-party/rust:uniffi"
         ],
         "when": {},

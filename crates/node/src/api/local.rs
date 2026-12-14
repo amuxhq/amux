@@ -28,7 +28,7 @@ use wire::{
 
 use crate::api::Entry;
 use crate::api::caller::{At, Caller, for_a_caller};
-use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
+use crate::grpc::{EventStream, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 use crate::{HostId, telemetry};
 
@@ -60,13 +60,8 @@ impl Local {
         upgrade(&self.runtime)
     }
 
-    /// The runtime, for a read of what this node holds of `target`: its
-    /// conversation, its files or its draft. A person reads any agent's.
-    /// An agent reads only its own direct children's: it acts on the agents
-    /// it started, and reaches any other only by messaging it. Whether
-    /// `target` is its child is read from the child's row here, own or
-    /// copy, which carries the same parent either way. `refusal` says what
-    /// was refused.
+    /// The runtime, for a read of what this node holds of `target`, once
+    /// the caller may make it ([`Caller::may_read`]).
     async fn reading<T>(
         &self,
         request: &Request<T>,
@@ -74,28 +69,17 @@ impl Local {
         refusal: &str,
     ) -> Result<Arc<ProfileRuntime>, Status> {
         let caller = Caller::of(request)?;
-        agent_id(target)?;
         let runtime = self.runtime()?;
-        let Caller::Agent { agent, .. } = caller else {
-            return Ok(runtime);
-        };
-        let row = runtime
-            .row_by_id(target)
+        caller
+            .may_read(&*runtime, target, refusal)
             .await
-            .map_err(|error| status(wire_error(ErrorCode::Internal, error.to_string())))?;
-        let own_child = row.and_then(|row| row.parent).is_some_and(|parent| {
-            parent.host == agent.host.as_bytes() && parent.agent == agent.agent.as_bytes()
-        });
-        if own_child {
-            return Ok(runtime);
-        }
-        Err(status(wire_error(ErrorCode::PermissionDenied, refusal)))
+            .map_err(status)?;
+        Ok(runtime)
     }
 }
 
 const CHATS: &str = "an agent reads only its own children's chats";
 const FILES: &str = "an agent reads only its own children's files";
-const DRAFTS: &str = "an agent keeps drafts only for its own children";
 
 #[tonic::async_trait]
 impl InventoryService for Local {
@@ -265,25 +249,22 @@ impl DraftService for Local {
         &self,
         request: Request<UpdateDraftRequest>,
     ) -> Result<Response<UpdateDraftResponse>, Status> {
-        let runtime = self
-            .reading(&request, &request.get_ref().agent_id, DRAFTS)
-            .await?;
-        let request = request.into_inner();
-        let draft = request.draft.unwrap_or_default();
-        runtime.update_draft(&request.agent_id, &draft).await;
-        Ok(Response::new(UpdateDraftResponse { draft: Some(draft) }))
+        let caller = Caller::of(&request)?;
+        crate::drafts::update(&*self.runtime()?, &caller, request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(status)
     }
 
     async fn get_draft(
         &self,
         request: Request<GetDraftRequest>,
     ) -> Result<Response<GetDraftResponse>, Status> {
-        let runtime = self
-            .reading(&request, &request.get_ref().agent_id, DRAFTS)
-            .await?;
-        Ok(Response::new(GetDraftResponse {
-            draft: Some(runtime.draft(&request.get_ref().agent_id).await),
-        }))
+        let caller = Caller::of(&request)?;
+        crate::drafts::get(&*self.runtime()?, &caller, request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(status)
     }
 }
 

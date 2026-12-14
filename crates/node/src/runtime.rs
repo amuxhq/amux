@@ -1310,27 +1310,6 @@ impl ProfileRuntime {
         let _ = self.ask(ClientRequest::RemoveFolder { path }).await;
     }
 
-    /// An agent's unsent draft, as this machine's clients last saved it.
-    pub async fn draft(&self, agent_id: &[u8]) -> wire::Draft {
-        let request = ClientRequest::GetDraft {
-            agent_id: agent_id.to_vec(),
-        };
-        match self.ask(request).await {
-            Ok(Some(Response::Draft(draft))) => draft,
-            _ => wire::Draft::default(),
-        }
-    }
-
-    /// Keeps an agent's unsent draft for this machine's clients; an empty
-    /// one forgets it.
-    pub async fn update_draft(&self, agent_id: &[u8], draft: &wire::Draft) {
-        let request = ClientRequest::UpdateDraft {
-            agent_id: agent_id.to_vec(),
-            draft: draft.clone(),
-        };
-        let _ = self.ask(request).await;
-    }
-
     /// Starts an exited agent's next incarnation, its queue seeded by
     /// `bootstrap` when one is given: the core waits for a dying process to
     /// release the directory, and `spec.<n+1>` is written from the current

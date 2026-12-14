@@ -81,11 +81,10 @@ impl HostService for Offers {
         request: Request<GetActivityRequest>,
     ) -> Result<Response<GetActivityResponse>, Status> {
         let runtime = upgrade(&self.runtime)?;
-        let activity = runtime
-            .activity(request.into_inner().edges_ms)
+        crate::usage::activity(&*runtime, request.into_inner())
             .await
-            .map_err(|error| status(error.to_wire()))?;
-        Ok(Response::new(activity))
+            .map(Response::new)
+            .map_err(status)
     }
 
     async fn refresh_limits(

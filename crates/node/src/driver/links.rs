@@ -144,7 +144,7 @@ impl ProfileCore for CoreLinks {
         out: tokio::sync::mpsc::Sender<wire::LinkMessage>,
     ) {
         if let Some(edge) = self.0.upgrade().and_then(|runtime| runtime.edge()) {
-            edge.sign_in_link_up(peer, signed_in, out);
+            edge.offers().link_up(peer, signed_in, out);
         }
     }
 

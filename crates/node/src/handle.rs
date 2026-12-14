@@ -88,21 +88,31 @@ impl Roots {
 pub type Parts<T> = Pin<Box<dyn Stream<Item = Result<T, wire::Error>> + Send>>;
 
 /// The parts `make` sends, made as they are read.
-pub(crate) fn parts<T, F>(make: impl FnOnce(mpsc::Sender<Result<T, wire::Error>>) -> F) -> Parts<T>
+pub(crate) fn parts<T, F>(
+    make: impl FnOnce(mpsc::Sender<Result<T, wire::Error>>) -> F + 'static,
+) -> Parts<T>
 where
     T: Send + 'static,
     F: Future<Output = ()> + Send + 'static,
 {
+    Box::pin(worked_out(make))
+}
+
+/// [`parts`] for work that may stay on one thread, and whose parts then
+/// must too.
+pub(crate) fn worked_out<T, F: Future<Output = ()>>(
+    make: impl FnOnce(mpsc::Sender<Result<T, wire::Error>>) -> F,
+) -> impl Stream<Item = Result<T, wire::Error>> {
     let (send, mut sent) = mpsc::channel(1);
     let mut making = Some(Box::pin(make(send)));
-    Box::pin(futures_util::stream::poll_fn(move |cx| {
+    futures_util::stream::poll_fn(move |cx| {
         if let Some(work) = &mut making
             && work.as_mut().poll(cx).is_ready()
         {
             making = None;
         }
         sent.poll_recv(cx)
-    }))
+    })
 }
 
 impl Host for ProfileRuntime {

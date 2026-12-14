@@ -16,6 +16,7 @@ use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
 use crate::Place;
+use crate::cloud::SERVICE;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
 use crate::shell::Shell;
@@ -67,6 +68,29 @@ impl Machine {
             at: at.expect("the device has or had the profile"),
             ..*self
         }
+    }
+
+    /// Somebody signs the profile in, with no app open.
+    pub fn sign_in(&self, email: &str) {
+        let here = self.here();
+        let session_token = self.place.with(|inside| inside.cloud.session(email));
+        let request = wire::BindProfileRequest {
+            profile_id: Some(self.profile()),
+            cloud_url: SERVICE.to_owned(),
+            session_token,
+            adopt_non_pristine: true,
+        };
+        let signed_in = self.place.finish(here.bind(request));
+        signed_in.unwrap_or_else(|error| panic!("the profile signs in: {}", error.message));
+        self.place.work();
+        self.place.settle();
+    }
+
+    /// The account the profile is signed in to, by its email.
+    pub fn signed_in_as(&self) -> Option<String> {
+        let account = self.here().shell.account.clone();
+        account.session_token()?;
+        account.record()?.email
     }
 
     /// The device's profiles as its daemon lists them, oldest first.

@@ -97,7 +97,7 @@ pub use dump::{
 pub use edge::account::{Account, AccountRecord, Binding, Login};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use edge::mdns_discovery;
-pub use edge::sign_in_offers::{Accepted, Answered, SignInOffers};
+pub use edge::sign_in_offers::{Accepted, Answered, SignInOffers, TICKET_WAIT, no_ticket};
 pub use edge::{
     Cloud, CloudLinkServer, CloudOptions, DUAL_STACK_ANY, DiscoveryFactory, Edge, EdgeOptions,
     JwtCloudLinkAuthenticator, LAN_PORT_FILE, LINK_SOCKET, LanOptions, LoopbackLink, Relay,
@@ -124,7 +124,7 @@ pub use outbox::{
 };
 pub use profile_admin::ProfileAdmin;
 pub use profiles::{PROFILE_SOCKET, ProfileId, create_profile, create_profile_as, profile_dir};
-pub use registry::{ProfileRefusal, ProfileState, Registry, SignIn};
+pub use registry::{AccountState, ProfileRefusal, ProfileState, Registry, SignIn};
 pub use relay::RelayError;
 pub use replicas::SourcePolicy;
 pub use reports::{DUMP_ARCHIVE, NotSent, REPORT_SCHEMA, Reporting, archive};

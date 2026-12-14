@@ -391,6 +391,11 @@ def run_one(
     return name, *run_process(argv, name, slow, terminate_after, local)
 
 
+def dealt(names: list[str], hands: int) -> list[list[str]]:
+    """`names` dealt out to at most `hands` processes, every one once."""
+    return [hand for hand in (names[i::hands] for i in range(hands)) if hand]
+
+
 def run_together(
     binary: list[str], names: list[str], slow: float, terminate_after: int, local: bool
 ) -> list[tuple[str, str, float, bytes]]:
@@ -674,8 +679,7 @@ def main() -> int:
             running = {}
             bounds = (args.slow, args.terminate_after, local)
             if args.together and not ignored_mode:
-                names = [name for name, _ in selected_tests]
-                for names in filter(None, (names[i::max_workers] for i in range(max_workers))):
+                for names in dealt([name for name, _ in selected_tests], max_workers):
                     running[pool.submit(run_together, binary, names, *bounds)] = False
             else:
                 for name, is_ignored in selected_tests:

@@ -159,6 +159,13 @@ class TestRunnerTest(unittest.TestCase):
         ])
         self.assertIn(b"passed alone", results[2][3])
 
+    def test_every_test_is_dealt_to_one_process(self):
+        names = [f"t{i}" for i in range(13)]
+        for hands in (1, 4, 20):
+            dealt = runner.dealt(names, hands)
+            self.assertEqual(sorted(sum(dealt, [])), sorted(names))
+            self.assertLessEqual(len(dealt), hands)
+
     def test_ignored_test_receives_ignored_flag(self):
         _, status, _, _ = runner.run_one(
             self.binary, "needs-ignored-flag", slow=60, terminate_after=1, local=False, ignored=False

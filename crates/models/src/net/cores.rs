@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use agent_core::Agent;
 use daemon_core::payload::{CallError, JobResult, Response};
-use daemon_core::{AgentId, Daemon, HostId, Job, Output, StartOptions};
+use daemon_core::{AgentId, Daemon, HostId, Job, Output, ShellWork, StartOptions};
 use interpret::testkind::TestKind;
 use store::Sqlite;
 
@@ -98,6 +98,9 @@ pub trait Ground {
 
     /// What the folder an agent works in says of its repository.
     fn read_git(&mut self, spec: &wire::AgentSpec) -> Option<wire::Git>;
+
+    /// What the host's core leaves to its shell.
+    fn shell(&mut self, host: HostId, work: ShellWork);
 }
 
 /// Every core a value between steps, restored for each over this thread's
@@ -361,6 +364,7 @@ mod tests {
         fn read_git(&mut self, _: &wire::AgentSpec) -> Option<wire::Git> {
             None
         }
+        fn shell(&mut self, _: HostId, _: ShellWork) {}
     }
 
     fn rest<C: Cores>(net: &mut Net<C>) {

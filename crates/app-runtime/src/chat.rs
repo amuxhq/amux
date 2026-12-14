@@ -384,8 +384,12 @@ impl Chat {
 
     pub fn frame(&self) -> ChatFrame {
         let ended = self.session.ended().map(|error| error.to_string());
+        let start_unknown = self.session.start_unknown();
         let state = self.session.state();
-        frame(&state, ended)
+        ChatFrame {
+            start_unknown,
+            ..frame(&state, ended)
+        }
     }
 
     /// The chat whole, for the host's model opening on it: every key, the
@@ -502,7 +506,10 @@ impl Chat {
         rows: Vec<Row>,
         views: Views,
     ) -> ChatDelta {
-        let frame = frame(state, views.ended);
+        let frame = ChatFrame {
+            start_unknown: self.session.start_unknown(),
+            ..frame(state, views.ended)
+        };
         ChatDelta {
             chat: self.id,
             keys,
@@ -1291,6 +1298,7 @@ pub(crate) fn frame(state: &SessionState, ended: Option<String>) -> ChatFrame {
                 .map(|sent| wire::ByteKey(sent.id.clone()))
         }),
         ended,
+        start_unknown: false,
         review_chip: ui_view::review_chip(agent),
     }
 }

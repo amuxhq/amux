@@ -112,8 +112,8 @@ impl Drafts {
         }
     }
 
-    /// The start is over and the agent made: what was held for it goes to
-    /// the daemon.
+    /// The start is over and the agent made, or may be, the answer to its
+    /// create being lost: what was held for it goes to the daemon.
     pub(crate) fn made(&self, client: Client, agent: &AgentKey) {
         let saves = self.saves(agent);
         let waiting = {
@@ -126,13 +126,10 @@ impl Drafts {
         }
     }
 
-    /// The start failed: what was held for the agent. Nothing more is kept
-    /// for one that was not made; one that `may_exist`, the answer to its
-    /// create being lost, keeps its drafts as any agent does.
-    pub(crate) fn failed(&self, agent: &AgentKey, may_exist: bool) -> Option<wire::Draft> {
+    /// The agent was not made: what was held for it. Nothing more is kept.
+    pub(crate) fn failed(&self, agent: &AgentKey) -> Option<wire::Draft> {
         let held = self.held(agent);
-        let to = if may_exist { To::Daemon } else { To::Nowhere };
-        *self.saves(agent).pending() = (None, to);
+        *self.saves(agent).pending() = (None, To::Nowhere);
         held
     }
 

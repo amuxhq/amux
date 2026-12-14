@@ -1078,7 +1078,7 @@ pub fn round_of(
 
 /// Whether a review call failed for not reaching the agent's host.
 pub fn unreachable(error: &ReviewError) -> bool {
-    matches!(error, ReviewError::Rpc(rpc) if rpc.not_sent().is_some() || rpc.uncertain() || matches!(rpc, RpcError::Transport(_)))
+    matches!(error, ReviewError::Rpc(rpc) if rpc.not_sent().is_some() || rpc.uncertain())
 }
 
 /// Which answers replace the summary the page shows.

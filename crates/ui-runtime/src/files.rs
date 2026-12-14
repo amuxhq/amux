@@ -1160,7 +1160,7 @@ impl Text {
 fn problem(error: &RpcError, folder: bool) -> FilesProblem {
     FilesProblem::of(
         match error {
-            RpcError::Transport(_) => None,
+            RpcError::Transport(_) | RpcError::NoConnection(_) => None,
             RpcError::Refused(error) => Some(error),
         },
         folder,

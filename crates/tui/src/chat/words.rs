@@ -306,6 +306,31 @@ pub(super) fn sign_in_notice(
     lines
 }
 
+/// The answer to an agent's start was lost.
+pub(crate) const START_UNKNOWN: &str = "It isn’t known whether the agent started";
+
+/// The notice above the composer of a new agent nobody here knows to have
+/// started: what happened, and that the chat goes on by itself if it did,
+/// so starting it again may make a second.
+pub(super) fn start_unknown_notice(host: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    const INDENT: usize = 4;
+    let mut head = Line::from(vec![
+        Span::raw(" ".repeat(INDENT - 2)),
+        Span::styled("● ", theme.attention()),
+    ]);
+    push(&mut head, START_UNKNOWN, theme.text(), width);
+    let detail = format!(
+        "The connection dropped before {host} answered. If it did start, this chat carries on."
+    );
+    let inner = width.saturating_sub(INDENT + 2).max(1);
+    let detail = text::wrap(&detail, inner).into_iter().map(|part| {
+        let mut line = Line::from(" ".repeat(INDENT));
+        push(&mut line, part, theme.muted(), width);
+        line
+    });
+    std::iter::once(head).chain(detail).collect()
+}
+
 /// How to sign in, in the provider's words as its host gives them, said on
 /// the agent's host: its closing stop gives way to where. What the words
 /// mark as code (`opencode auth login`) is drawn as code. Without any,

@@ -266,10 +266,14 @@ pub type EventStream<T> = Pin<Box<dyn Stream<Item = Result<T, RpcError>> + Send>
 /// Why a call did not return its answer.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum RpcError {
-    /// The runtime could not be reached, or the connection failed before
-    /// the answer arrived: whether the call took effect is unknown.
+    /// The connection failed before the answer arrived: whether the call
+    /// took effect is unknown.
     #[error("the local runtime is not answering: {0}")]
     Transport(String),
+    /// No connection to the runtime could be made, so the call never left
+    /// this client.
+    #[error("the local runtime is not answering: {0}")]
+    NoConnection(String),
     /// The runtime answered, with an error.
     #[error("{}", .0.message)]
     Refused(wire::Error),
@@ -279,7 +283,7 @@ impl RpcError {
     /// The error's code, when the runtime answered.
     pub fn code(&self) -> Option<ErrorCode> {
         match self {
-            RpcError::Transport(_) => None,
+            RpcError::Transport(_) | RpcError::NoConnection(_) => None,
             RpcError::Refused(error) => Some(error.code()),
         }
     }
@@ -287,7 +291,7 @@ impl RpcError {
     /// The amux reason the runtime gave, when it gave one.
     pub fn reason(&self) -> Option<wire::ErrorReason> {
         match self {
-            RpcError::Transport(_) => None,
+            RpcError::Transport(_) | RpcError::NoConnection(_) => None,
             RpcError::Refused(error) => error.reason(),
         }
     }
@@ -295,13 +299,14 @@ impl RpcError {
     /// Why a pairing came to nothing, when that is what this says.
     pub fn pairing(&self) -> Option<wire::PairingError> {
         match self {
-            RpcError::Transport(_) => None,
+            RpcError::Transport(_) | RpcError::NoConnection(_) => None,
             RpcError::Refused(error) => error.detail(),
         }
     }
 
+    /// Whether the connection to the runtime failed, or could not be made.
     pub fn is_transport(&self) -> bool {
-        matches!(self, RpcError::Transport(_))
+        matches!(self, RpcError::Transport(_) | RpcError::NoConnection(_))
     }
 }
 

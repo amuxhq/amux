@@ -155,6 +155,7 @@ object ChatComposerTags {
     const val EXITED_HEAD: String = "chat.exited"
     const val ENDED: String = "chat.ended"
     const val SIGN_IN_NOTICE: String = "chat.foot.sign-in"
+    const val START_UNKNOWN: String = "chat.foot.start-unknown"
     const val NOTICE: String = "chat.notice"
     const val DOCK: String = "chat.dock"
     const val SLASH_POPUP: String = "chat.slash.popup"
@@ -218,6 +219,8 @@ data class ChatComposerState(
     val activitySubject: String? = null,
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val signIn: SignInView? = null,
+    /** Nobody knows whether this new agent started. */
+    val startUnknown: Boolean = false,
     val queued: List<QueuedRow> = emptyList(),
     val underway: List<SentPrompt> = emptyList(),
     val refused: List<RefusedPrompt> = emptyList(),
@@ -302,9 +305,19 @@ fun ChatComposer(
         // provider subagent takes no messages, so it has no notice, nor
         // has an agent nothing resumes.
         if (state.signIn != null && nativeMode == null && !ended) {
-            SignInNoticeCard(
-                signIn = state.signIn,
-                host = state.host,
+            val signIn = state.signIn
+            NoticeCard(
+                title = remember(signIn.providerName) { ChatWords.needsSignIn(signIn.providerName) },
+                detail = remember(signIn, state.host) { ChatWords.signInDetail(signIn, host = state.host) },
+                tag = ChatComposerTags.SIGN_IN_NOTICE,
+            )
+        }
+
+        if (state.startUnknown) {
+            NoticeCard(
+                title = ChatWords.START_UNKNOWN,
+                detail = remember(state.host) { ChatWords.startUnknownDetail(state.host) },
+                tag = ChatComposerTags.START_UNKNOWN,
             )
         }
 
@@ -347,14 +360,13 @@ fun ChatComposer(
 }
 
 @Composable
-private fun SignInNoticeCard(
-    signIn: SignInView,
-    host: String,
+private fun NoticeCard(
+    title: String,
+    detail: String,
+    tag: String,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
-    val title = remember(signIn.providerName) { ChatWords.needsSignIn(signIn.providerName) }
-    val detail = remember(signIn, host) { ChatWords.signInDetail(signIn, host = host) }
 
     AmuxChrome(
         modifier = Modifier
@@ -365,7 +377,7 @@ private fun SignInNoticeCard(
                 reportedLabel = title
                 reportedValue = detail
             }
-            .testTag(ChatComposerTags.SIGN_IN_NOTICE),
+            .testTag(tag),
     ) {
         Row(
             modifier = Modifier

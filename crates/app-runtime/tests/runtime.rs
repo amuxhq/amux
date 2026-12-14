@@ -10,7 +10,7 @@ use app_runtime::values::{
     NewAgent, ReviewChange, ReviewOutcome, StartOutcome,
 };
 use app_runtime::{AppRuntime, Chat, Wake};
-use client::SystemClock;
+use client::{RpcError, SystemClock};
 use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use tokio::sync::mpsc;
@@ -88,12 +88,16 @@ async fn open(net: &Net) -> (AppRuntime, Host) {
 
 /// The runtime, with home not yet opened.
 async fn connect(net: &Net) -> (AppRuntime, Host) {
+    let node = client::Client::in_memory(net.entrance("desk").unwrap(), client::Surface::Ios);
+    connect_by(net, node).await
+}
+
+async fn connect_by(net: &Net, node: client::Client) -> (AppRuntime, Host) {
     let (sender, wakes) = mpsc::unbounded_channel();
     let wake = Arc::new(move |wake: Wake| {
         let _ = sender.send(wake);
     });
     let local = net.host("desk").unwrap().host_id.as_bytes().to_vec();
-    let node = client::Client::in_memory(net.entrance("desk").unwrap(), client::Surface::Ios);
     let runtime = AppRuntime::open(node, Arc::new(SystemClock), local, wake)
         .await
         .unwrap();
@@ -1200,6 +1204,108 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     );
     chat.discard(&sent.input_id);
 
+    net.shutdown().await.unwrap();
+}
+
+/// A node reached over a connection that loses the answer to a create: the
+/// caller hears so at once, and the host acts on the create once `land`
+/// says it got there.
+#[derive(Clone)]
+struct LosingCreates<S> {
+    node: S,
+    land: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+type Request = tonic::codegen::http::Request<tonic::body::Body>;
+
+impl<S> tonic::codegen::Service<Request> for LosingCreates<S>
+where
+    S: tonic::codegen::Service<
+            Request,
+            Response = tonic::codegen::http::Response<tonic::body::Body>,
+        > + Clone
+        + Send
+        + 'static,
+    S::Future: Send,
+    S::Error: Send,
+{
+    type Response = S::Response;
+    type Error = S::Error;
+    type Future = tonic::codegen::BoxFuture<S::Response, S::Error>;
+
+    fn poll_ready(
+        &mut self,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), S::Error>> {
+        self.node.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let mut node = self.node.clone();
+        if !request.uri().path().ends_with("/CreateAgent") {
+            return Box::pin(node.call(request));
+        }
+        let mut land = self.land.subscribe();
+        tokio::spawn(async move {
+            if land.wait_for(|land| *land).await.is_ok() {
+                let _ = node.call(request).await;
+            }
+        });
+        let lost = RpcError::Refused(wire::Error::new(
+            wire::ErrorCode::Aborted,
+            "the link to desk failed",
+        ));
+        Box::pin(async move { Ok(lost.into_status().into_http()) })
+    }
+}
+
+/// A start whose answer was lost is not handed back to be started again:
+/// its chat keeps the message and says it is not known whether the agent
+/// started, and carries on once the host turns out to have made it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_whose_answer_was_lost_stays_in_its_chat_and_carries_on() {
+    let net = Net::start(Topology::new().host("desk")).await.unwrap();
+    let land = Arc::new(tokio::sync::watch::Sender::new(false));
+    let losing = LosingCreates {
+        node: net.entrance("desk").unwrap(),
+        land: land.clone(),
+    };
+    let node = client::Client::in_memory(losing, client::Surface::Ios);
+    let (runtime, mut host) = connect_by(&net, node).await;
+    runtime.fleet_opening();
+    let desk = net.host("desk").unwrap();
+    let key = runtime.start_agent(NewAgent {
+        host_id: desk.host_id.as_bytes().to_vec().into(),
+        provider: "claude".into(),
+        folder: desk.work.display().to_string(),
+        name: String::new(),
+        model: None,
+        effort: None,
+        permission: None,
+        mode: None,
+        new_worktree: false,
+        first: Some(Draft::words("Say hello")),
+        files: Vec::new(),
+    });
+    let chat = opened(&runtime, &key).await;
+    assert_eq!(
+        runtime.start_answer(&key).await,
+        Some(StartOutcome::Started { agent: key.clone() }),
+        "nothing comes back to be started again"
+    );
+    until(&mut host, &chat, "the chat to say so", |chat| {
+        chat.frame().start_unknown
+    })
+    .await;
+    assert!(chat.frame().ended.is_none());
+    assert!(format!("{:?}", chat.frame().underway).contains("Say hello"));
+
+    land.send_replace(true);
+    until(&mut host, &chat, "the message, landed", |chat| {
+        says(chat, "Say hello") && chat.frame().underway.is_empty()
+    })
+    .await;
+    assert!(!chat.frame().start_unknown);
     net.shutdown().await.unwrap();
 }
 

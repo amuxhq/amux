@@ -41,11 +41,13 @@ use wire::{Attachment, GetChangesResponse};
 use words::{
     Hint, edge_title, ended_box, ends_with_exit, exit_words, has_draft, key_event, native_box,
     native_hint, problem_words, quiet_activity, refused_command_words, settled, sign_in_notice,
-    turn_hint, unchangeable_words, withdraw_effect,
+    start_unknown_notice, turn_hint, unchangeable_words, withdraw_effect,
 };
 pub(crate) use words::{Keys, keys, refusal_words};
 #[cfg(feature = "fixtures")]
-pub(crate) use words::{composer_lines, native_composer_lines, sign_in_composer_lines};
+pub(crate) use words::{
+    START_UNKNOWN, composer_lines, native_composer_lines, sign_in_composer_lines,
+};
 
 use self::ask::AskUi;
 use self::composer::QueueEntry;
@@ -354,6 +356,9 @@ pub struct ChatView {
     /// How this machine reaches the agent's host, kept current by the app
     /// from the fleet.
     pub reach: Reach,
+    /// Nobody here knows whether this new agent started: a notice says so
+    /// above the composer.
+    pub start_unknown: bool,
     /// How the agents this chat's rows started stand, kept current by the
     /// app from the fleet before each frame.
     pub agents: ui_view::ChatAgents,
@@ -534,6 +539,7 @@ impl ChatView {
             // Nothing is known against the host until the app reads the
             // fleet, before the chat is first drawn.
             reach: Reach::Online(wire::RouteKind::Unspecified),
+            start_unknown: false,
             agents: ui_view::ChatAgents::default(),
             leader: 'a',
             local: true,

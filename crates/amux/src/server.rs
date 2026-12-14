@@ -50,6 +50,10 @@ pub(crate) fn log_to(path: &Path) -> Result<()> {
         )
         .with_ansi(false)
         .with_writer(Mutex::new(file))
+        // Told of a failed write, it would say so on standard error, which
+        // is the same file, and std panics when that fails too: a full disk
+        // would end the process for the sake of its log.
+        .log_internal_errors(false)
         .init();
     Ok(())
 }
@@ -63,6 +67,8 @@ pub(crate) fn log_to_stderr() {
         )
         .with_ansi(false)
         .with_writer(std::io::stderr)
+        // As in [`log_to`].
+        .log_internal_errors(false)
         .init();
 }
 

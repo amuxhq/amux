@@ -1003,3 +1003,55 @@ async fn a_named_config_removed_is_no_reason_to_restart() {
     .expect("back as it was: nothing to restart for");
     assert!(install.front_door().await.is_some());
 }
+
+/// The log is a pipe whose reader has gone, so every line written to it is
+/// refused, as a full disk refuses one. Losing the log is no reason to stop.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_cannot_write_its_log_still_serves() {
+    use std::io::Read as _;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let mut install = Install::new(Vec::new());
+    let log = install.root.path().join("log");
+    let name = std::ffi::CString::new(log.as_os_str().as_bytes()).unwrap();
+    // SAFETY: `name` is a path ended by a NUL, read during the call alone.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let reader = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&log)
+        .unwrap();
+    install.daemon = Some(
+        install
+            .command(&["daemon"])
+            .env("AMUX_LOG", &log)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the daemon starts"),
+    );
+    until("the daemon starts its log", || async {
+        match (&reader).read(&mut [0; 1]) {
+            Ok(1) => Ok(()),
+            other => Err(format!("{other:?}")),
+        }
+    })
+    .await
+    .unwrap();
+    drop(reader);
+
+    until("the front door answers", || async {
+        install
+            .front_door()
+            .await
+            .map(|_| ())
+            .ok_or("no front door")
+    })
+    .await
+    .unwrap();
+    install.ok(&["ls"]).await;
+    let daemon = install.daemon.as_mut().unwrap();
+    assert_eq!(daemon.try_wait().unwrap(), None, "the daemon is gone");
+}

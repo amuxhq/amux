@@ -72,7 +72,7 @@ fn words_typed_before_the_kept_draft_was_read_go_after_it() {
     assert_eq!(desk.written(), "typed");
     desk.w.release(read);
     desk.w.settle();
-    assert_eq!(desk.written(), "kept\n\ntyped");
+    assert_eq!(desk.written(), "kept\ntyped");
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn words_to_an_agent_that_just_exited_come_back_ahead_of_new_ones() {
     desk.agent_does(&[Step::Exit { code: 0 }]);
     desk.w.release(sent);
     desk.w.settle();
-    assert_eq!(desk.written(), "first\n\nsecond");
+    assert_eq!(desk.written(), "first\nsecond");
     assert_eq!(desk.landing(), [""; 0]);
     let notice = desk.composer().notice.clone();
     assert!(matches!(notice, Some(Notice::NotSent(_))), "{notice:?}");
@@ -260,7 +260,7 @@ fn a_waiting_message_taken_back_returns_once_the_agent_let_it_go() {
     assert_eq!(desk.written(), "also");
     desk.w.release(answer);
     desk.w.settle();
-    assert_eq!(desk.written(), "then the docs\n\nalso");
+    assert_eq!(desk.written(), "then the docs\nalso");
     assert_eq!(desk.waiting(), [""; 0]);
     desk.agent_says("done");
     assert_eq!(desk.heard(), ["start"]);

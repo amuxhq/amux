@@ -123,14 +123,12 @@ impl World {
             if what(self) {
                 return;
             }
-            if !self.place.step() {
-                // Coming to rest took in what the apps last asked for.
-                assert!(
-                    what(self),
-                    "everything came to rest, and what was waited for is not so"
-                );
-                return;
-            }
+            // The last look may itself have made it so: a call is held as it
+            // is picked up.
+            assert!(
+                self.place.step() || what(self),
+                "everything came to rest, and what was waited for is not so"
+            );
         }
         panic!("what was waited for is still not so after {MOST_STEPS} steps");
     }

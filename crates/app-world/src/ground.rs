@@ -2,7 +2,7 @@
 //! real in the world's folder.
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::{fs, io};
 
@@ -11,20 +11,18 @@ use daemon_core::{HostId, Job, ShellWork};
 use futures_util::FutureExt as _;
 use models::net::Ground;
 use node::create;
-use uuid::Uuid;
 use prost::Message as _;
+use uuid::Uuid;
 
 use crate::shell::{Shell, Shells};
 
 pub(crate) struct Files {
-    /// Everything on every device is under here.
-    root: PathBuf,
     shells: Shells,
 }
 
 impl Files {
-    pub(crate) fn new(root: PathBuf, shells: Shells) -> Self {
-        Self { root, shells }
+    pub(crate) fn new(shells: Shells) -> Self {
+        Self { shells }
     }
 
     fn shell_of(&self, host: HostId) -> Rc<Shell> {
@@ -99,12 +97,8 @@ impl Ground for Files {
         // Asking git costs more than the rest of a test, and most agents in
         // one work in a plain folder.
         let folder = Path::new(&spec.folder);
-        let within = folder
-            .ancestors()
-            .take_while(|up| up.starts_with(&self.root));
-        let repository = within.into_iter().any(|up| up.join(".git").exists());
-        assert!(!repository, "a world does not read git yet");
-        None
+        git_facts::working_tree(folder)?;
+        done_here(agent::git::read(folder, spec.base_branch.as_deref()))
     }
 
     fn shell(&mut self, host: HostId, work: ShellWork) {

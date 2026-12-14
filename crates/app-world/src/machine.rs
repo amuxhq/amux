@@ -1,6 +1,10 @@
 //! A device in a world, as a test uses it: what is on it, and what its
 //! agents do.
 
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
 use app_core::kit::ChatId;
 use daemon_core::AgentId;
 use models::net::Step;
@@ -36,12 +40,60 @@ impl Machine {
         self.place.with(|inside| inside.devices[self.at].profile())
     }
 
+    /// The device as another names it.
+    pub fn host_id(&self) -> Vec<u8> {
+        self.here().id().as_bytes().to_vec()
+    }
+
     /// The agent's chat as an app on this device names it.
     pub fn chat(&self, agent: &AgentKey) -> ChatId {
         ChatId {
             profile: self.profile(),
             agent: agent.clone(),
         }
+    }
+
+    /// Where a person's own files are on it.
+    pub fn home(&self) -> PathBuf {
+        self.here().shell.home()
+    }
+
+    /// Writes a file under the person's home.
+    pub fn write(&self, path: &str, text: &str) {
+        let path = self.home().join(path);
+        let folder = path.parent().expect("a file is in a folder");
+        fs::create_dir_all(folder).expect("the file's folder is made");
+        fs::write(path, text).expect("the file is written");
+    }
+
+    /// Makes a repository of the folder at `path` under the person's home,
+    /// with what is in it committed on main.
+    pub fn repo(&self, path: &str) {
+        let folder = self.home().join(path);
+        fs::create_dir_all(&folder).expect("the repository's folder is made");
+        self.git(path, &["init", "--quiet", "--initial-branch=main"]);
+        self.git(path, &["add", "--all"]);
+        self.git(
+            path,
+            &["commit", "--quiet", "--allow-empty", "--message=start"],
+        );
+    }
+
+    /// Runs git in the folder at `path` under the person's home.
+    pub fn git(&self, path: &str, args: &[&str]) {
+        let ran = Command::new(git_facts::program())
+            .args([
+                "-c",
+                "user.name=somebody",
+                "-c",
+                "user.email=somebody@example.invalid",
+            ])
+            .args(args)
+            .current_dir(self.home().join(path))
+            .output()
+            .expect("git runs");
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        assert!(ran.status.success(), "git {args:?}: {said}");
     }
 
     /// Starts an agent called `name`, with nothing said to it yet.
@@ -51,10 +103,15 @@ impl Machine {
 
     /// The same, working in `folder`.
     pub fn agent_in(&self, name: &str, folder: &str) -> AgentKey {
+        self.agent_of("claude", name, folder)
+    }
+
+    /// The same, of `provider` by its id.
+    pub fn agent_of(&self, provider: &str, name: &str, folder: &str) -> AgentKey {
         self.start_agent(wire::CreateAgentRequest {
             name: Some(name.to_owned()),
             folder: folder.to_owned(),
-            provider: "claude".to_owned(),
+            provider: provider.to_owned(),
             ..wire::CreateAgentRequest::default()
         })
     }
@@ -79,7 +136,9 @@ impl Machine {
             agent_id: agent.agent.clone(),
             input: Some(models::net::prompt(&id, text)),
         };
-        let verdict = self.place.finish(relay::send_input(&here, &person(), &request));
+        let verdict = self
+            .place
+            .finish(relay::send_input(&here, &person(), &request));
         let verdict = verdict.unwrap_or_else(|error| panic!("it is said: {}", error.message));
         assert!(
             matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_))),
@@ -87,14 +146,21 @@ impl Machine {
         );
     }
 
-    /// Somebody at this device deletes the agent.
+    /// Somebody at this device deletes the agent, and whatever it had not
+    /// committed with it.
     pub fn delete(&self, agent: &AgentKey) {
         let here = self.here();
-        let request = wire::DeleteAgentRequest {
+        let mut request = wire::DeleteAgentRequest {
             agent_id: agent.agent.clone(),
             ..wire::DeleteAgentRequest::default()
         };
-        let gone = self.place.finish(own_agents::delete(&here, &person(), request));
+        let discard = wire::experimental::WorkspacesDeleteConsent {
+            discard_changes: true,
+        };
+        wire::experimental::DELETE_CONSENT.put(&mut request.experimental, &discard);
+        let gone = self
+            .place
+            .finish(own_agents::delete(&here, &person(), request));
         gone.unwrap_or_else(|error| panic!("the agent is deleted: {}", error.message));
         self.place.settle();
     }

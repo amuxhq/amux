@@ -13,7 +13,9 @@ use app_core::kit::{Request, Response};
 use daemon_core::payload::{self, CallError, ClientRequest, Status};
 use futures_util::{StreamExt as _, stream};
 use node::handle::Host as _;
-use node::{CatalogueError, ServeError, blobs, changes, create, drafts, files, own_agents, relay, usage};
+use node::{
+    CatalogueError, ServeError, blobs, changes, create, drafts, files, own_agents, relay, usage,
+};
 use settings::experiments;
 
 use crate::carry::Answering;
@@ -119,7 +121,10 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
             if !here.shell.runs(&experiments::WORKSPACES) {
                 return one(async { Err(no_such_service()) });
             }
-            carried!(PreviewDelete, changes::preview_delete(&here, &who, *request))
+            carried!(
+                PreviewDelete,
+                changes::preview_delete(&here, &who, *request)
+            )
         }
 
         Request::GetCatalogue(request) => one(async move {
@@ -148,7 +153,9 @@ pub(crate) fn answer(here: Here, request: Request) -> Answering {
             let removed = wire::RemoveFolderResponse {};
             Ok(Response::RemoveFolder(Box::new(removed)))
         }),
-        Request::ListFolder(request) => carried!(ListFolder, files::list_folder(&here, &who, *request)),
+        Request::ListFolder(request) => {
+            carried!(ListFolder, files::list_folder(&here, &who, *request))
+        }
 
         request @ (Request::RefreshLimits(_)
         | Request::RedeemReset(_)

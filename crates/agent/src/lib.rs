@@ -25,7 +25,7 @@ mod dir;
 mod dump;
 mod family;
 pub use family::Family;
-mod git;
+pub mod git;
 mod host;
 mod notebook;
 mod program;

@@ -373,10 +373,12 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-core:agent-core",
+            "//crates/agent:agent",
             "//crates/app-core:app-core",
             "//crates/app-test:app-test",
             "//crates/client:client",
             "//crates/daemon-core:daemon-core",
+            "//crates/git-facts:git-facts",
             "//crates/interpret:interpret",
             "//crates/models:models",
             "//crates/node:node",

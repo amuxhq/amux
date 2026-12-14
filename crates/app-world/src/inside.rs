@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use app_core::kit::{App, Handed, Input, Ms, Output, Seed};
 use app_test::{START, Story, TestApp, Who};
+use daemon_core::CallId;
 use daemon_core::payload::{ClientRequest, Status};
 use daemon_core::trust::{PUBKEY_LEN, Reachability, TrustChange};
-use daemon_core::CallId;
 use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
 use settings::experiments::{self, Experiment};
@@ -133,7 +133,7 @@ impl Inside {
         // One spelling of every path, as a host gives its own.
         let root = files.path().canonicalize().expect("the folder is there");
         let shells = Shells::default();
-        let files_of = Files::new(root.clone(), shells.clone());
+        let files_of = Files::new(shells.clone());
         let mut net = Net::of(Alive::new(root.clone(), files_of), true);
         // The apps' clock and the daemons' are one.
         net.advance(START as u64 - START_MS);
@@ -178,11 +178,7 @@ impl Inside {
 
     // --- devices ----------------------------------------------------------
 
-    pub(crate) fn add_machine(
-        &mut self,
-        name: &str,
-        running: &[&'static Experiment],
-    ) -> usize {
+    pub(crate) fn add_machine(&mut self, name: &str, running: &[&'static Experiment]) -> usize {
         let id = models::net::host_id(name);
         assert!(
             self.devices.iter().all(|device| device.shell.id != id),
@@ -217,7 +213,8 @@ impl Inside {
             let recent = self.net.read_held(at, |store| store.recent_directories());
             let recent = recent.expect("the store reads");
             let entry = device.shell.entry(self.net.generation(at), &recent);
-            self.net.feed(at, daemon_core::Input::OwnHost(Box::new(entry)));
+            self.net
+                .feed(at, daemon_core::Input::OwnHost(Box::new(entry)));
         }
     }
 
@@ -264,7 +261,10 @@ impl Inside {
     }
 
     pub(crate) fn cut(&mut self, a: usize, b: usize) -> Vec<Stage> {
-        let (here, there) = (self.devices[a].shell.name.clone(), self.devices[b].shell.name.clone());
+        let (here, there) = (
+            self.devices[a].shell.name.clone(),
+            self.devices[b].shell.name.clone(),
+        );
         self.say(move || format!("{here} and {there} are cut off"));
         let link = self.link(a, b);
         self.net.sever(link);
@@ -273,7 +273,10 @@ impl Inside {
     }
 
     pub(crate) fn mend(&mut self, a: usize, b: usize) {
-        let (here, there) = (self.devices[a].shell.name.clone(), self.devices[b].shell.name.clone());
+        let (here, there) = (
+            self.devices[a].shell.name.clone(),
+            self.devices[b].shell.name.clone(),
+        );
         self.say(move || format!("{here} and {there} can connect again"));
         let link = self.link(a, b);
         self.net.restore(link);
@@ -555,17 +558,22 @@ impl Inside {
     fn names(&self) -> Vec<(String, String)> {
         let mut names = Vec::new();
         for (at, device) in self.devices.iter().enumerate() {
-            names.push((format!("{:?}", device.shell.id.0), device.shell.name.clone()));
+            names.push((
+                format!("{:?}", device.shell.id.0),
+                device.shell.name.clone(),
+            ));
             names.push((device.shell.home().display().to_string(), "~".to_owned()));
             let profile = format!("{}'s profile", device.shell.name);
             names.push((format!("{:?}", device.profile()), profile));
             let rows = self
                 .net
                 .read_held(at, |store| store.agents().unwrap_or_default());
-            let named = rows
-                .into_iter()
-                .map(|row| (format!("{:?}", row.agent.agent), row.name));
-            names.extend(named);
+            for row in rows {
+                // The net writes the start of an agent's id.
+                let short = interpret::to_hex(&row.agent.agent[..4]);
+                names.push((short, row.name.clone()));
+                names.push((format!("{:?}", row.agent.agent), row.name));
+            }
         }
         names
     }

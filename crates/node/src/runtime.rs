@@ -37,17 +37,15 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 use wire::{
-    Agent, AgentHello, AgentSpec, CtlFrame, DumpPart, ErrorCode, Kind,
-    SendInputResponse, ctl_frame,
+    Agent, AgentHello, AgentSpec, CtlFrame, DumpPart, ErrorCode, Kind, SendInputResponse, ctl_frame,
 };
 
 use crate::handle::{Host, Roots};
 use crate::install::{AGENTS, private_dir};
 use crate::outbox::PushSender;
-use crate::own_agents;
 use crate::profiles::ProfileId;
 use crate::retention::Retention;
-use crate::spec;
+use crate::{own_agents, spec};
 
 pub type AgentId = Uuid;
 

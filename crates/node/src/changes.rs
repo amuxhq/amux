@@ -164,9 +164,9 @@ async fn preview_delete_of(
         .experiments
         .is_on(&settings::experiments::WORKSPACES)
         && {
-        let rows = host.read(|store| store.agents()).await?;
-        removes_workspace(&rows, &row.agent)
-    };
+            let rows = host.read(|store| store.agents()).await?;
+            removes_workspace(&rows, &row.agent)
+        };
     let folder = Path::new(&row.folder);
     // A folder that is gone has nothing left to lose.
     let facts = match folder.is_dir() {

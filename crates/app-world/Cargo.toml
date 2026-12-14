@@ -8,12 +8,14 @@ publish = false
 autotests = false
 
 [dependencies]
+agent = { workspace = true }
 agent-core = { workspace = true }
 app-core = { workspace = true }
 app-test = { workspace = true }
 client = { workspace = true }
 daemon-core = { workspace = true }
 futures-util = { workspace = true }
+git-facts = { workspace = true }
 interpret = { workspace = true, features = ["testkind"] }
 models = { workspace = true }
 node = { workspace = true, features = ["testing"] }

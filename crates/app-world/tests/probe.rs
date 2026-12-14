@@ -17,6 +17,7 @@ pub(crate) struct Probe {
 #[derive(Clone, Debug)]
 pub(crate) enum Do {
     Ask(Address, Request),
+    Follow(Address, Request),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +61,11 @@ impl App for Probe {
                 self.last += 1;
                 let call = CallId(self.last);
                 out.push(Output::Call { call, to, request });
+            }
+            Input::Intent(Do::Follow(to, request)) => {
+                self.last += 1;
+                let call = CallId(self.last);
+                out.push(Output::Open { call, to, request });
             }
             Input::Answer { call, result } => self.heard.push((call, Heard::Answer(result))),
             Input::Event { call, event } => self.heard.push((call, Heard::Event(event))),
@@ -117,6 +123,34 @@ pub(crate) fn answer<R: Carried>(
     let answer = answers.next()?;
     assert!(answers.next().is_none(), "a call is answered once");
     Some(answer.map(|answer| R::answer(answer).expect("the answer is this call's")))
+}
+
+/// Opens a stream, and lets everything that follows happen.
+pub(crate) fn follow<R: Carried>(
+    w: &mut World,
+    app: &mut TestApp<Probe>,
+    to: Address,
+    request: R,
+) -> CallId {
+    let before = app.asked().len();
+    app.press_stale(Do::Follow(to, request.request()));
+    let call = match &app.asked()[before..] {
+        [Output::Open { call, .. }] => *call,
+        other => panic!("one stream was opened: {other:?}"),
+    };
+    w.settle();
+    call
+}
+
+/// What a stream has said so far.
+pub(crate) fn events<R: Carried>(app: &TestApp<Probe>, of: CallId) -> Vec<R::Answer> {
+    let AllHeard(heard) = app.screen();
+    let said = heard.iter().filter_map(|(call, heard)| match heard {
+        Heard::Event(event) if *call == of => Some(event.clone()),
+        _ => None,
+    });
+    said.map(|event| R::answer(event).expect("the event is this stream's"))
+        .collect()
 }
 
 /// What a person sends an agent.

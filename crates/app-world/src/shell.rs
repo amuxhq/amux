@@ -11,8 +11,8 @@ use std::sync::Arc;
 use daemon_core::HostId;
 use node::handle::Roots;
 use node::host_settings::HostSettings;
-use prost::Message as _;
 use node::{Launch, Offers, SettingsOptions, Workspaces};
+use prost::Message as _;
 use settings::experiments::{Enabled, Experiment};
 use uuid::Uuid;
 
@@ -35,12 +35,7 @@ pub(crate) struct Shell {
 
 impl Shell {
     /// A device's daemon's, its files under `dir`.
-    pub(crate) fn new(
-        name: &str,
-        id: HostId,
-        dir: &Path,
-        running: &[&'static Experiment],
-    ) -> Self {
+    pub(crate) fn new(name: &str, id: HostId, dir: &Path, running: &[&'static Experiment]) -> Self {
         let home = dir.join("home");
         fs::create_dir_all(&home).expect("a home for the machine");
         let settings = HostSettings::new(SettingsOptions {
@@ -161,14 +156,20 @@ fn offer(kind: wire::Kind) -> wire::ProviderOffer {
     };
     let (models, permissions) = match kind {
         wire::Kind::Codex => (
-            vec![model("gpt-5", "GPT-5", true), model("gpt-5-mini", "GPT-5 mini", false)],
+            vec![
+                model("gpt-5", "GPT-5", true),
+                model("gpt-5-mini", "GPT-5 mini", false),
+            ],
             vec![
                 permission("auto", "Auto", true, false),
                 permission("full-access", "Full access", false, true),
             ],
         ),
         _ => (
-            vec![model("opus", "Opus", true), model("sonnet", "Sonnet", false)],
+            vec![
+                model("opus", "Opus", true),
+                model("sonnet", "Sonnet", false),
+            ],
             vec![
                 permission("default", "Ask first", true, false),
                 permission("bypassPermissions", "Never ask", false, true),

@@ -438,6 +438,10 @@ struct World {
     /// How many steps of its recorded journal each agent playing one has
     /// written, in any of its processes.
     played: BTreeMap<AgentId, usize>,
+    /// How much of its script each agent told its as it goes
+    /// ([`Net::go_on`]) had played when its last process ended: its next
+    /// one goes on from there, where a scripted agent's begins again.
+    told: BTreeMap<AgentId, usize>,
     failure: Option<Failure>,
 }
 
@@ -762,6 +766,7 @@ impl<C: Cores> Net<C> {
                 specs: BTreeMap::new(),
                 resumes: BTreeMap::new(),
                 played: BTreeMap::new(),
+                told: BTreeMap::new(),
                 lanes: BTreeMap::new(),
                 dialling: BTreeMap::new(),
                 outgoing: BTreeMap::new(),
@@ -838,6 +843,7 @@ impl<C: Cores> Net<C> {
         let plan = Arc::make_mut(&mut self.plan);
         let script = plan.scripts.entry(agent).or_default();
         script.extend(flatten(steps));
+        self.w.told.entry(agent).or_default();
         if let Some(&p) = self.w.running.get(&agent) {
             self.w.processes[p].provider.go_on(script);
         }
@@ -2319,12 +2325,13 @@ impl<C: Cores> Transition<'_, C> {
             .rev()
             .find(|process| process.agent == agent_id)
             .map_or(0, |process| process.provider.named());
+        let told = self.w.told.get(&agent_id).copied().unwrap_or(0);
         let p = self.w.processes.len();
         self.w.processes.push(Process {
             host: h,
             agent: agent_id,
             core: None,
-            provider: Provider::start(named),
+            provider: Provider::start(named, told),
             running: true,
             conn: None,
             conns: 0,
@@ -2502,6 +2509,9 @@ impl<C: Cores> Transition<'_, C> {
         process.running = false;
         process.timers.clear();
         let (h, agent_id) = (process.host, process.agent);
+        if let Some(told) = self.w.told.get_mut(&agent_id) {
+            *told = process.provider.played();
+        }
         if let Some(checkpoint) = self.cores.end_agent(p, process) {
             self.w.resumes.insert(agent_id, checkpoint);
         }

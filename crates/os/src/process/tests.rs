@@ -58,6 +58,35 @@ fn a_pipe_carries_bytes_on_the_runtime() {
     });
 }
 
+/// A program given more than a pipe holds and writing as much back runs to
+/// its end, in a runtime and out of one.
+#[cfg(feature = "async")]
+#[test]
+fn a_program_reads_and_writes_more_than_a_pipe_holds() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let input = vec![b'x'; 1 << 20];
+    let echo = || finished(helper("echo").into(), Some(input.clone()));
+    let inside = runtime.block_on(echo());
+    drop(runtime);
+    let outside =
+        std::pin::pin!(echo()).poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
+    let std::task::Poll::Ready(outside) = outside else {
+        panic!("it waits for a runtime");
+    };
+    for output in [inside, outside] {
+        let output = output.unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            output.stdout.len() >= input.len(),
+            "{}",
+            output.stdout.len()
+        );
+    }
+}
+
 /// This test binary in `role`, with no stream set.
 pub(crate) fn helper(role: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().expect("the test binary"));
@@ -162,6 +191,9 @@ pub(crate) fn eventually(mut done: impl FnMut() -> bool) -> bool {
 fn run_role(name: &str, rest: &[&str]) {
     match name {
         "sleep" => std::thread::sleep(Duration::from_secs(60)),
+        "echo" => {
+            std::io::copy(&mut std::io::stdin(), &mut std::io::stdout()).expect("it echoes");
+        }
         "spawner" => {
             let mut child = helper("sleep")
                 .stdin(Stdio::null())

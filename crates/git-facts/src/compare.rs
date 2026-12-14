@@ -19,10 +19,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use crate::objects::{ObjectStore, finish};
+use crate::objects::ObjectStore;
 use crate::{
     ChangedFile, GitError, Later, RawFile, Status, UsedBase, answer, branch_base_with_head,
-    default_branch, empty_tree as empty_tree_in, flagged, raw_files, succeeded, text,
+    default_branch, empty_tree as empty_tree_in, finished, flagged, raw_files, succeeded, text,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -1059,7 +1059,7 @@ async fn read_git(
     commits: &[&str],
     args: &[&str],
 ) -> Result<Vec<u8>, CompareError> {
-    let ran = finish(store.reading(root, args), None).await?;
+    let ran = finished(store.reading(root, args), None).await?;
     match succeeded(args, ran) {
         Ok(output) => Ok(output),
         Err(error) => Err(explained(root, store, commits, error).await),
@@ -1086,7 +1086,7 @@ async fn explained(
 async fn readable(root: &Path, store: &ObjectStore, commit: &str) -> Result<bool, GitError> {
     let tree = format!("{commit}^{{tree}}");
     let args = ["ls-tree", "-r", "-z", "--full-tree", &tree];
-    let listed = finish(store.reading(root, &args), None).await?;
+    let listed = finished(store.reading(root, &args), None).await?;
     if !listed.status.success() {
         return Ok(false);
     }
@@ -1104,7 +1104,7 @@ async fn readable(root: &Path, store: &ObjectStore, commit: &str) -> Result<bool
     let args = ["cat-file", "--batch-check"];
     let checked = succeeded(
         &args,
-        finish(store.reading(root, &args), Some(ids.into_bytes())).await?,
+        finished(store.reading(root, &args), Some(ids.into_bytes())).await?,
     )?;
     Ok(!text(&checked)
         .lines()
@@ -1188,7 +1188,7 @@ async fn batch(
     let args = ["cat-file", "--batch"];
     let read = succeeded(
         &args,
-        finish(store.reading(root, &args), Some(input.into_bytes())).await?,
+        finished(store.reading(root, &args), Some(input.into_bytes())).await?,
     )?;
     // Each object is `id type size LF`, its bytes, then LF; one git cannot
     // find is `name missing LF`, or `name ambiguous LF`.

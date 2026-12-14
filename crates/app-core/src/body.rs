@@ -18,7 +18,7 @@ use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Follow, Have, HostFacts, Input, Interest, Kit, Ms, Output,
     Parts, ProfileId, Seed, Told,
 };
-use crate::new_agent::NewAgent;
+use crate::new_agent::{Manner, NewAgent, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
 use crate::previews::Previews;
 use crate::review::Review;
@@ -45,6 +45,9 @@ pub trait Shape {
     type Frame: Parts + Clone + Default + PartialEq;
 
     fn new(config: Self::Config) -> Self::Nav;
+
+    /// How this app starts agents.
+    fn manner(config: &Self::Config) -> Manner;
 
     /// The person did something: gets about, or hands it to the feature it
     /// is for with [`Body::act`].
@@ -75,6 +78,7 @@ pub struct Wanted {
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
     Composer(ChatId, ComposerNews),
+    NewAgent(NewAgentNews),
 }
 
 #[derive(Debug, Default)]
@@ -84,6 +88,7 @@ pub struct Body {
     pub crashes: Crashes,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
+    manner: Manner,
     news: Vec<News>,
 }
 
@@ -141,7 +146,11 @@ impl Body {
             Act::Terminals(id, act) => self.in_chat(&id, |chat| chat.terminals.act(&id, act, cx)),
             Act::Previews(id, act) => self.in_chat(&id, |chat| chat.previews.act(&id, act, cx)),
             Act::Fleet(id, act) => self.profile(&id.0).fleet.act(&id.0, act, cx),
-            Act::NewAgent(id, act) => self.profile(&id.0).new_agent.act(&id.0, act, cx),
+            Act::NewAgent(id, act) => {
+                let new_agent = &mut self.profiles.entry(id.0.clone()).or_default().new_agent;
+                let news = new_agent.act(&id.0, act, &self.manner, &mut self.chats, cx);
+                self.news.extend(news.into_iter().map(News::NewAgent));
+            }
             Act::Devices(id, act) => self.profile(&id.0).devices.act(&id.0, act, cx),
             Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
             Act::Usage(id, act) => self.profile(&id.0).usage.act(&id.0, act, cx),
@@ -187,7 +196,9 @@ impl Body {
             }
             // Where the reader was went with what they were reading.
             chat.feed = Feed::default();
-            if told.session(id).is_some_and(undecided) {
+            let starting = (self.profiles.get(&id.profile))
+                .is_some_and(|profile| profile.new_agent.is_starting(&id.agent));
+            if starting || told.session(id).is_some_and(undecided) {
                 // A message that may not have arrived waits for the person
                 // to decide, and the chat for news of it.
                 interest.session.depth = interest.session.depth.max(Depth::Narrow);
@@ -214,7 +225,9 @@ impl Body {
         for (id, profile) in &mut self.profiles {
             let shown = |page| current.as_ref() == Some(id) && pages.contains(&page);
             profile.fleet.settle(id, shown(Page::Fleet), cx);
-            profile.new_agent.settle(id, shown(Page::NewAgent), cx);
+            let shows = shown(Page::NewAgent);
+            let news = (profile.new_agent).settle(id, shows, &self.manner, &mut self.chats, cx);
+            self.news.extend(news.into_iter().map(News::NewAgent));
             profile.devices.settle(id, shown(Page::Devices), cx);
             profile.setup.settle(id, shown(Page::Setup), cx);
             profile.usage.settle(id, shown(Page::Usage), cx);
@@ -275,7 +288,7 @@ impl Body {
         let has = |page| pages.contains(&page).then_some(());
         Pages {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
-            new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, told)),
+            new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
             devices: of(Page::Devices).map(|(id, at)| at.devices.view(id, told)),
             setup: of(Page::Setup).map(|(id, at)| at.setup.view(id, told)),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
@@ -294,6 +307,8 @@ impl Body {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,
                 gone: chat.around.gone,
+                start: (self.profiles.get(&id.profile))
+                    .and_then(|profile| profile.new_agent.unsure(id)),
                 composer: chat.composer.view(id, &chat.around, told)?,
                 asks: chat.asks.view(id, told),
                 card: chat.card.view(id, told),
@@ -346,8 +361,11 @@ impl<S: Shape> App for Core<S> {
 
     fn new(seed: Seed, config: S::Config) -> Self {
         Self {
+            body: Body {
+                manner: S::manner(&config),
+                ..Body::default()
+            },
             nav: S::new(config),
-            body: Body::default(),
             kit: Kit::new(seed),
         }
     }

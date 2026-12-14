@@ -95,6 +95,12 @@ uniffi::custom_type!(SharedAgents, ChatAgents, {
     try_lift: |agents| Ok(Shared::new(agents)),
 });
 
+pub type AgentSettings = Shared<ui_view::SettingsView>;
+uniffi::custom_type!(AgentSettings, ui_view::SettingsView, {
+    lower: |settings| (*settings).clone(),
+    try_lift: |settings| Ok(Shared::new(settings)),
+});
+
 pub type UnderwayViews = Shared<Vec<UnderwayView>>;
 uniffi::custom_type!(UnderwayViews, Vec<UnderwayView>, {
     lower: |rows| (*rows).clone(),

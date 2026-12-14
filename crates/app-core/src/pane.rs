@@ -17,7 +17,7 @@ use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::FilesView;
 use crate::fleet::FleetView;
 use crate::kit::{ChatId, Given, Handed, Parts, Shared, move_rows, rows_moved};
-use crate::new_agent::NewAgentView;
+use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::review::ReviewView;
@@ -72,6 +72,8 @@ parts! {
         ruler: Ruler(RulerView),
         /// Why it can no longer be served, if it cannot.
         gone: Gone(Option<Gone>),
+        /// Nobody knows whether its agent was started.
+        start: Start(Option<UnsureStart>),
         composer: Composer(ComposerView),
         asks: Asks(Option<AsksView>),
         card: Card(Option<CardView>),
@@ -194,6 +196,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let given = chat.composer.field.clone()?;
             Some((FieldId::Message(id.clone()), given))
         });
-        messages.collect()
+        let page = self.pages.new_agent.iter().flat_map(NewAgentView::fields);
+        messages.chain(page).collect()
     }
 }

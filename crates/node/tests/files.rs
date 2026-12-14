@@ -186,11 +186,10 @@ async fn a_folder_says_what_git_ignores_and_a_repository_lists_the_rest() {
 
     // A link to a folder is listed as itself: git knows nothing under it,
     // and would say what it ignores of none of them.
-    #[cfg(unix)]
     {
         let away = host.install.work.join("away");
         std::fs::create_dir_all(away.join("only/one")).unwrap();
-        std::os::unix::fs::symlink(&away, work.join("linked")).unwrap();
+        provider_fakes::faults::link_dir(&away, &work.join("linked")).unwrap();
         let top = list(&work).await;
         let entries: Vec<(&str, bool)> = top
             .entries
@@ -199,7 +198,7 @@ async fn a_folder_says_what_git_ignores_and_a_repository_lists_the_rest() {
             .collect();
         assert!(entries.contains(&("linked", false)), "{entries:?}");
         assert!(entries.contains(&("target/debug", true)), "{entries:?}");
-        std::fs::remove_file(work.join("linked")).unwrap();
+        provider_fakes::faults::remove_link(&work.join("linked")).unwrap();
     }
 
     // From anywhere in it, the repository's files are from its top.

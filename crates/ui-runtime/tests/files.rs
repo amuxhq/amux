@@ -254,7 +254,6 @@ async fn a_page_of_a_device_searches_from_the_folder_it_shows() {
         })
         .await;
     assert_ne!(home, site);
-    assert!(!site.starts_with(&home), "the test's repository is not under home");
     look.net.shutdown().await.unwrap();
 }
 

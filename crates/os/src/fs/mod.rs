@@ -464,6 +464,20 @@ pub fn clear_quarantine(path: &Path) -> io::Result<()> {
     imp::clear_quarantine(path)
 }
 
+/// Whether this OS asks its person, on this machine's screen, before a
+/// program first looks in some folders, and holds the program's read until
+/// they answer. macOS does, of Desktop, Documents, Downloads and others.
+/// No other does (documented exception).
+pub const ASKS_FOR_FOLDERS: bool = imp::ASKS_FOR_FOLDERS;
+
+/// Whether `error`, from reading a file or folder, is the OS keeping it from
+/// this program because its person has not allowed it
+/// ([`ASKS_FOR_FOLDERS`]): `EPERM`, where permissions answer `EACCES`.
+/// Never elsewhere.
+pub fn is_kept_by_the_system(error: &io::Error) -> bool {
+    imp::is_kept_by_the_system(error)
+}
+
 /// Whether the file at `path`, whose metadata is `meta`, can be run as a
 /// program. Unix: a regular file with an execute bit. Windows: a regular
 /// file whose extension `PATHEXT` lists (`.exe`, `.cmd`, `.bat`…).

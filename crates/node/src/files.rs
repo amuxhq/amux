@@ -59,7 +59,7 @@ async fn patiently<T: Send + 'static>(
 ) -> Result<T, Status> {
     match tokio::time::timeout(PATIENCE, tokio::task::spawn_blocking(read)).await {
         Ok(answer) => answer.expect("reading the disk does not panic"),
-        Err(_) if cfg!(target_os = "macos") => Err(kept_from_amux(asked)),
+        Err(_) if os::fs::ASKS_FOR_FOLDERS => Err(kept_from_amux(asked)),
         Err(_) => Err(refusal(
             ErrorCode::Unavailable,
             format!("{asked} did not answer"),
@@ -81,18 +81,13 @@ fn kept_from_amux(asked: &str) -> Status {
 
 /// Why reading `asked` failed.
 fn unreadable(asked: &str, error: &io::Error) -> Status {
-    /// What macOS answers for a folder its person has not let a program
-    /// see, where a file's own permissions answer EACCES.
-    const EPERM: i32 = 1;
+    if os::fs::is_kept_by_the_system(error) {
+        return kept_from_amux(asked);
+    }
     match error.kind() {
         // A path through a file, as through a missing folder, names nothing.
         ErrorKind::NotFound | ErrorKind::NotADirectory => {
             refusal(ErrorCode::NotFound, format!("there is nothing at {asked}"))
-        }
-        ErrorKind::PermissionDenied
-            if cfg!(target_os = "macos") && error.raw_os_error() == Some(EPERM) =>
-        {
-            kept_from_amux(asked)
         }
         ErrorKind::PermissionDenied => refusal(
             ErrorCode::PermissionDenied,
@@ -478,6 +473,8 @@ fn opened(asked: &str, home: Option<&Path>) -> Result<(FileHead, File), Status> 
 
 #[cfg(test)]
 mod tests {
+    use provider_fakes::faults;
+
     use super::*;
 
     fn code<T: std::fmt::Debug>(answer: Result<T, Status>) -> tonic::Code {
@@ -535,23 +532,17 @@ mod tests {
         assert_eq!((head.size, head.repository), (4, None));
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_file_this_account_may_not_read_is_denied_without_the_systems_reason() {
-        use std::os::unix::fs::PermissionsExt as _;
+    fn a_folder_this_account_may_not_read_is_denied_without_the_systems_reason() {
+        if let Some(why) = faults::unenforced() {
+            return eprintln!("nothing is denied: {why}");
+        }
         let (_temp, home) = home();
         write(home.join("shut/key"), "secret");
-        let shut = home.join("shut");
-        let mode =
-            |mode| std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
-        mode(0o000);
-        // The superuser reads it all the same.
-        if std::fs::read_dir(&shut).is_err() {
-            let refused = entries("~/shut", Some(&home)).unwrap_err();
-            assert_eq!(refused.code(), tonic::Code::PermissionDenied);
-            assert!(refused.message().contains("may not read"), "{refused:?}");
-        }
-        mode(0o700);
+        let _shut = faults::deny(&home.join("shut"), faults::Deny::Read).unwrap();
+        let refused = entries("~/shut", Some(&home)).unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+        assert!(refused.message().contains("may not read"), "{refused:?}");
     }
 
     /// A caller that has seen enough of a file ends the read: here of one
@@ -596,14 +587,17 @@ mod tests {
         assert_eq!(names(&above), ["app"]);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_link_is_what_it_leads_to_and_one_that_leads_nowhere_is_still_listed() {
         let (_temp, home) = home();
         write(home.join("real/a"), "abc");
-        std::os::unix::fs::symlink(home.join("real"), home.join("folder")).unwrap();
-        std::os::unix::fs::symlink(home.join("real/a"), home.join("link")).unwrap();
-        std::os::unix::fs::symlink(home.join("gone"), home.join("lost")).unwrap();
+        faults::link_dir(&home.join("real"), &home.join("folder")).unwrap();
+        for (target, link) in [("real/a", "link"), ("gone", "lost")] {
+            let made = faults::symlink(&home.join(target), &home.join(link)).unwrap();
+            if let faults::Linked::Skipped(why) = made {
+                return eprintln!("no link to a file: {why}");
+            }
+        }
         let listed = entries("~", Some(&home)).unwrap();
         let kinds: Vec<(&str, FolderEntryKind, u64)> = listed
             .entries

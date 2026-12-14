@@ -89,9 +89,16 @@ message ForkFrom {
   string session = 1;
   // The folder the conversation ran in, where its provider keeps it.
   string folder = 2;
-  // A chat from outside amux: the agent's chat opens with the turns it had
-  // there.
+  // A chat from outside amux: the agent's chat opens with its history.
   bool outside = 3;
+  // What that chat is called, which the agent is titled; empty where
+  // nothing says.
+  string title = 4;
+  // When that chat was last used, for one setup brings in: once its history
+  // is drawn the agent has been idle since then, not since now, and its
+  // process ends until somebody writes to it. Absent for a chat a person
+  // asked to continue, whose agent stays up.
+  optional int64 last_used_at_ms = 5;
 }
 
 message Bootstrap {
@@ -102,6 +109,21 @@ message Bootstrap {
   // Who wrote `prompt`, as the daemon authenticated whoever started the
   // agent; absent: a person. An agent message says its own sender.
   Sender prompt_from = 3;
+}
+
+// The recent chats `amux internal chats <provider>` found that a person
+// had outside amux, the last used first.
+message OutsideChats {
+  repeated OutsideChat chats = 1;
+}
+
+message OutsideChat {
+  // The provider's id for it.
+  string session = 1;
+  // The folder it ran in.
+  string folder = 2;
+  string title = 3;
+  int64 last_used_at_ms = 4;
 }
 
 // What `amux catalogue <provider>` learned by running the provider just

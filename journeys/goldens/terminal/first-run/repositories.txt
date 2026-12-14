@@ -3,18 +3,18 @@
 
 
   Where should agents work?
-  Claude and Codex ran here lately. New agents offer the ticked ones first.
+  Your agents ran here lately. New agents offer the ticked ones first.
 
 
-        Repository    Folder
-    ─────────────────────────────────────────────────────────────────────
-  › [x] app           /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app
+        Repository    Folder                                             Recent chats
+    ─────────────────────────────────────────────────────────────────────────────────
+  › [x] app           /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app               1
     +   Add a repository…
 
 
-
-
-
+    [x] Bring in 1 recent chat
+        From the last 30 days. Writing to one continues a copy, and the original stays
+        as it is.
 
 
 

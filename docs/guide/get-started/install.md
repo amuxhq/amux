@@ -104,11 +104,11 @@ until you do it or dismiss it.
    through amux's relay, which is part of
    [Pro](https://amux.sh/docs/account/plans-and-billing/). The relay can't
    read your chats or code.
-5. **Repositories.** The folders Claude Code and Codex worked in lately,
-   ticked. New agents offer these first. **+ Add a repository…** adds
-   another; **Enter** finishes. Below them, ticked, is an offer to bring in your recent Claude
-   Code and Codex chats from the repositories ticked, up to ten, so you can
-   carry on with them here or from your phone. See
+5. **Repositories.** The folders your agents worked in lately, ticked. New
+   agents offer these first. **+ Add a repository…** adds another; **Enter**
+   finishes. Below them, ticked, is an offer to bring in your most recent
+   chats from the repositories ticked, up to ten, whichever agent they were
+   with, so you can carry on with them here or from your phone. See
    [Continue a chat](../use/continue-a-chat.md).
 
 Over SSH your phone may well be on another network, so the account step comes

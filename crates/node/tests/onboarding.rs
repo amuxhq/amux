@@ -1,6 +1,6 @@
 //! First-run onboarding as the front door serves it: the steps derived
 //! from what the daemon knows, the answers a client gives kept across a
-//! restart, their usage counted, and the repositories worth suggesting.
+//! restart, and their usage counted.
 
 use std::sync::Arc;
 
@@ -182,47 +182,5 @@ async fn answers_move_the_steps_and_outlive_a_restart() {
         .unwrap();
     assert_eq!(states(&again), states(&dismissed));
     assert!(again.dismissed);
-    daemon.shutdown().await.unwrap();
-}
-
-/// The host's entry offers the folders Claude Code ran in lately, read
-/// from the home the daemon was given, which onboarding suggests.
-#[tokio::test(flavor = "multi_thread")]
-async fn suggestions_come_from_the_session_logs_in_the_home() {
-    let install = Install::new();
-    let home = install.path("home");
-    // Under the home, which is under the system's temporary directory.
-    let repo = home.join("code/app");
-    std::fs::create_dir_all(repo.join(".git")).unwrap();
-    let repo = os::fs::canonical(&repo).unwrap();
-    let log = home.join(".claude/projects/-app/session.jsonl");
-    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
-    std::fs::write(&log, format!("{}\n", serde_json::json!({"cwd": repo}))).unwrap();
-
-    let mut options = install.options("boot-1", quiet_launch());
-    options.settings.home = Some(home);
-    let daemon = node::start(options, None).await.unwrap();
-    let runtime = runtime(&daemon, &install);
-    let history = || {
-        runtime
-            .host_entry()
-            .folders
-            .into_iter()
-            .filter(|folder| folder.kind() == wire::FolderKind::History)
-            .collect::<Vec<_>>()
-    };
-    until("the entry to offer the folder Claude ran in", || {
-        std::future::ready(if history().is_empty() {
-            Err("none yet".to_owned())
-        } else {
-            Ok(())
-        })
-    })
-    .await
-    .unwrap();
-    let suggested = history();
-    assert_eq!(suggested.len(), 1, "{suggested:?}");
-    assert_eq!(suggested[0].path, repo.to_str().unwrap());
-    assert_eq!(suggested[0].name, "app");
     daemon.shutdown().await.unwrap();
 }

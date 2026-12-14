@@ -77,10 +77,10 @@ final class SetupWalk: XCTestCase {
 
         setup.later()
         XCTAssertEqual(setup.step, .repositories)
-        try await until("the suggestions") { setup.repositoriesLoaded }
+        try await until("the suggestions") { setup.choices.repositories.count == 2 }
         XCTAssertEqual(
             setup.choices.repositories.map { URL(filePath: $0.path).lastPathComponent }, ["website", "amux"],
-            "where Claude Code and Codex ran, newest first")
+            "where the chats with Claude Code and Codex ran, newest first")
 
         // Picked through a link, a folder already listed is the same one.
         let website = try XCTUnwrap(setup.choices.repositories.first)
@@ -167,8 +167,9 @@ final class SetupWalk: XCTestCase {
 /// A supervised amux of the checkout's own build, on an installation and a
 /// home of its own, so nothing it does reaches the person's: discovery is
 /// off, updates are manual, and a login item, should one be written, lands
-/// in the scratch home. Its home holds two repositories Claude Code and
-/// Codex ran in, for the repositories step to suggest.
+/// in the scratch home. Its Claude and Codex are the fakes, each with a chat
+/// its person had in a repository of the home, for the repositories step to
+/// suggest.
 final class ScratchDaemon {
     let dir: URL
     let home: URL
@@ -213,7 +214,7 @@ final class ScratchDaemon {
         dir = try Self.directory()
         home = dir.appending(path: "home")
         config = dir.appending(path: "config.toml")
-        let repositories = try seedSessions()
+        try seedChats()
         let settings = """
             host_name = "Jordan’s MacBook Pro"
             root = "\(dir.appending(path: "data").path)"
@@ -224,14 +225,24 @@ final class ScratchDaemon {
 
             """ + extra
         try settings.write(to: config, atomically: true, encoding: .utf8)
-        XCTAssertEqual(repositories.count, 2)
         let started = Self.run(Self.amux, ["server", "start"], environment: environment)
         XCTAssertTrue(started.contains("Started"), started)
     }
 
     private var environment: [String: String] {
-        ["HOME": home.path, "AMUX_CONFIG": config.path, "AMUX_TEST_DISCOVERY_MODE": "disabled"]
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        return [
+            "HOME": home.path, "AMUX_CONFIG": config.path, "AMUX_TEST_DISCOVERY_MODE": "disabled",
+            "PATH": "\(dir.appending(path: "bin").path):\(path)",
+            "CLAUDE_CONFIG_DIR": home.appending(path: ".claude").path,
+            "CODEX_HOME": home.appending(path: ".codex").path,
+            "AMUX_FAKE_SCRIPT": script.path,
+        ]
     }
+
+    /// What the stand-in Claude and Codex play: nothing said, and the chat
+    /// Codex already has.
+    private var script: URL { dir.appending(path: "script.json") }
 
     /// Runs an amux command against it.
     func run(_ arguments: [String]) { Self.run(Self.amux, arguments, environment: environment) }
@@ -246,35 +257,45 @@ final class ScratchDaemon {
         Self.run(Self.amux, ["server", "start"], environment: environment)
     }
 
-    /// Two repositories in the home, and the session logs that say Codex
-    /// ran in one two days ago and Claude Code in the other yesterday.
-    private func seedSessions() throws -> [URL] {
+    /// Two repositories in the home, and a chat in each: Codex's two days
+    /// ago, which its stand-in lists, and Claude's yesterday, a transcript.
+    private func seedChats() throws {
         let files = FileManager.default
+        let bin = dir.appending(path: "bin")
+        try files.createDirectory(at: bin, withIntermediateDirectories: true)
+        for name in ["claude", "codex"] {
+            try files.createSymbolicLink(
+                at: bin.appending(path: name),
+                withDestinationURL: Self.binaries.appending(path: "fake-\(name)"))
+        }
         let amux = home.appending(path: "src/amux")
         let website = home.appending(path: "src/website")
-        for repository in [amux, website] {
-            try files.createDirectory(
-                at: repository.appending(path: ".git"), withIntermediateDirectories: true)
+        let project = home.appending(path: ".claude/projects/-src-website")
+        for folder in [
+            amux.appending(path: ".git"), website.appending(path: ".git"), project,
+        ] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
         }
-        let claude = home.appending(path: ".claude/projects/-src-website")
-        let codex = home.appending(path: ".codex/sessions/2026/11/03")
-        for dir in [claude, codex] {
-            try files.createDirectory(at: dir, withIntermediateDirectories: true)
-        }
-        let logs = [
-            (claude.appending(path: "one.jsonl"), #"{"cwd":"\#(website.path)"}"#, 1.0),
-            (
-                codex.appending(path: "rollout-a.jsonl"),
-                #"{"type":"session_meta","payload":{"cwd":"\#(amux.path)"}}"#, 2.0
-            ),
+        let day = 86_400.0
+        let played: [String: Any] = [
+            "chats": [
+                [
+                    "session": "codex-chat", "folder": amux.path, "title": "Name the branch",
+                    "last_used_at_ms": Int((Date().timeIntervalSince1970 - 2 * day) * 1000),
+                    "turns": [["Name the branch", "quiet-harbor"]],
+                ]
+            ]
         ]
-        for (log, line, daysAgo) in logs {
-            try (line + "\n").write(to: log, atomically: true, encoding: .utf8)
-            try files.setAttributes(
-                [.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)],
-                ofItemAtPath: log.path)
-        }
-        return [amux, website]
+        try JSONSerialization.data(withJSONObject: played).write(to: script)
+        let transcript = project.appending(path: "0f4b1c52-6d9e-4a37-9c1b-2f6f0a7d1e33.jsonl")
+        let said = [
+            #"{"type":"user","uuid":"u1","cwd":"\#(website.path)","entrypoint":"cli","isSidechain":false,"timestamp":"2026-12-01T10:00:00.000Z","message":{"role":"user","content":"Name the page"}}"#,
+            #"{"type":"assistant","uuid":"a1","cwd":"\#(website.path)","isSidechain":false,"timestamp":"2026-12-01T10:00:01.000Z","message":{"id":"m1","content":[{"type":"text","text":"Landing"}]}}"#,
+        ]
+        try (said.joined(separator: "\n") + "\n").write(
+            to: transcript, atomically: true, encoding: .utf8)
+        try files.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-day)], ofItemAtPath: transcript.path)
     }
 
     /// Runs an amux command to its end with `environment` over the test's

@@ -434,7 +434,7 @@ opens each one.
 
 New Agent lists the host's repositories (the folders its person pinned)
 first, then the folders its agents worked in lately that are not among them,
-then where Claude Code and Codex ran there, all read from the host's entry in
+then where the person's chats outside amux ran there, all read from the host's entry in
 the inventory, and prefills where an agent worked last. The folder is chosen on
 its own page with one field, which searches them all, completes a path as it is
 typed, or starts from the host's folders from home (`FolderPicker`). A folder's

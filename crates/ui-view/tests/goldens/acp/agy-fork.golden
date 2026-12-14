@@ -1,0 +1,55 @@
+## 0 initial
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 25 recorded 24: input p2-1
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 36 recorded 35: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
+  composer Send activity=None queue=[] underway=[] refused=[]
+== chat
+     1 prompt:1 Prompt { text: [Text("Read the file notes.txt in the current folder and reply with only the secret word it contains.")], steered: false }
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: None, outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
+     2 tool:call_5332875002671371752 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[..tool:call_5332875002671371752 x1 recent=0]
+     3 message:2 Prose { text: [Text("lighthouse")], streaming: false, working_note: false }
+     5 prompt:70322d31 Prompt { text: [Text("What was the secret word you found earlier? Reply with that word only.")], steered: false }
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2503), outcome: Completed, work: false, open: false, loading: false, unreachable: false, failed: false })
+     6 message:3 Prose { text: [Text("lighthouse")], streaming: false, working_note: false }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None }
+== sign-in None
+== settings
+  model  gemini-4-neon "Gemini 4 Neon" efforts=[low,medium,high,xhigh]
+  model  gemini-4-carbon "Gemini 4 Carbon" efforts=[low,medium,high,xhigh]
+  model* gemini-4-hydrogen "Gemini 4 Hydrogen" efforts=[low,medium,high,xhigh]
+  model  gemini-pro-orchestrator-neon "Orchestrator (Neon)" efforts=[low,medium,high,xhigh]
+  model  gemini-pro-orchestrator "Orchestrator (Carbon)" efforts=[low,medium,high,xhigh]
+  model  gemini-pro-orchestrator-argon "Orchestrator (Argon)" efforts=[low,medium,high,xhigh]
+  model  claude-opus-5-5 "Claude Opus 5.5" efforts=[low,medium,high,xhigh]
+  model  claude-sonnet-5-5 "Claude Sonnet 5.5" efforts=[low,medium,high,xhigh]
+  effort* low
+  effort  medium
+  effort  high
+  effort  xhigh
+  permission* "default" "Default" normal
+  permission  "accept-edits" "Accept edits"
+  permission  "auto" "Auto"
+  mode* "default" "Normal" normal
+  mode  "plan" "Plan"
+  changes: model effort permission mode
+  command /model source="" hint="[model]" "Choose the model the agent runs"
+  command /effort source="" hint="[effort]" "Choose how hard the model thinks"
+  command /rename source="" hint="<name>" "Rename the agent"
+  command /goal source="" hint="" "Run until the specified goal is completely finished."
+  command /compact source="" hint="" "Compact the conversation now (summarize history to free up the context window)."
+  command /schedule source="" hint="" "Run an instruction on a recurring schedule or as a one-time timer."
+  command /browser source="" hint="" "Invoke a browser agent for web tasks."
+  command /plan source="" hint="" "Plan carefully before executing a task."
+  command /grill-me source="" hint="" "Interview me to align on a plan."
+  command /teamwork source="" hint="" "Invoke a team of agents to autonomously tackle large projects."
+  command /learn source="" hint="" "Reflect on recent successes or corrections to capture reusable skills or rules."
+  command /boost source="" hint="" "Invoke the Boost multi-agent orchestrator for complex tasks."
+  command /agy-customizations source="" hint="" "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers."
+  command /antigravity-guide source="" hint="" "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindings, and customizations (skills, rules, MCP, sidecars). Activate this skill when the user asks questions about how to use, configure, or customize Antigravity, AGY, the agy CLI, the Antigravity IDE, or…
+  command /brief source="" hint="" "Distill an agreed design into a compact outcomes-and-proofs plan plus a ready-to-run /goal prompt. Use right before handing substantial work to /goal or a fresh session. Skip for small single-sitting changes."
+  command /review source="" hint="" "Review a branch, diff, or finished chunk of work and triage findings without chasing nits. Use when asked whether to merge a branch, to review changes, or to independently verify a completed chunk."
+  command /run-workflow source="" hint="" "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits into many independent or staged pieces of agent work (fan out over files, modules, bugs, or review angles, then aggregate), or when the user asks for a workflow. Don't use for a single delegated task (u…
+  command /second-opinion source="" hint="" "Get a fresh, first-principles critique of a design, architecture, or plan before building. Use before committing to non-trivial changes when you want premises challenged and simplifications surfaced."
+  command /swarm source="" hint="" "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the same time, or when a second pair of eyes should check the first pair's work."
+  controls: model=Some("Gemini 4 Hydrogen") effort=Some("low") permission=None mode=None

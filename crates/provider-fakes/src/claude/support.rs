@@ -11,6 +11,10 @@ use serde_json::Value;
 pub struct Args {
     pub session_id: Option<String>,
     pub resume: Option<String>,
+    /// Copy the resumed session, up to this message when one is named,
+    /// into the session `session_id` names.
+    pub fork_session: bool,
+    pub resume_session_at: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub permission_mode: Option<String>,
@@ -49,6 +53,8 @@ impl Args {
                 }
                 "--session-id" => parsed.session_id = value(),
                 "--resume" | "-r" => parsed.resume = value(),
+                "--fork-session" => parsed.fork_session = true,
+                "--resume-session-at" => parsed.resume_session_at = value(),
                 "--model" => parsed.model = value(),
                 "--effort" => parsed.effort = value(),
                 "--permission-mode" => parsed.permission_mode = value(),

@@ -56,7 +56,7 @@ pub use checkpoints::Checkpoints;
 pub use deliveries::{Deliveries, DrainReport, delivery_envelope_id};
 pub use families::{
     CAUSELESS_GRACE_MS, CONTINUE_AFTER_RESTART, Create, Ended, FamilyState, Filing, Refusal,
-    Resume, Waiting, reopens,
+    Resume, reopens,
 };
 pub use fingerprint::Fingerprint;
 pub use ids::{

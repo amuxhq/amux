@@ -11,6 +11,7 @@ use codex_protocol::{ClientMessage, ClientNotification, ClientRequest, RequestId
 use serde::{Deserialize, Serialize};
 use wire::AgentSpec;
 
+use super::history::History;
 use super::{RESUME_REQUEST, State, THREAD_REQUEST, permission};
 use crate::{Effect, Emit};
 
@@ -41,12 +42,9 @@ pub(super) struct OpenWith {
     /// The thread the last incarnation saved, as the agent process read
     /// it: the one to resume should the state have lost its own.
     saved: Option<String>,
-    /// The fork copies a chat from outside amux.
+    /// The fork copies a chat from outside amux, whose history is drawn.
     #[serde(default)]
     outside: bool,
-    /// The turns that chat had, as the agent process told them.
-    #[serde(default)]
-    earlier_turns: Vec<crate::PastTurn>,
 }
 
 impl OpenWith {
@@ -63,7 +61,6 @@ impl OpenWith {
             fork: spec.fork.as_ref().map(|fork| fork.session.clone()),
             saved: None,
             outside: spec.fork.as_ref().is_some_and(|fork| fork.outside),
-            earlier_turns: Vec::new(),
         }
     }
 }
@@ -82,6 +79,9 @@ pub(super) enum Opening {
         sent_ms: i64,
         again_ms: Option<i64>,
     },
+    /// The copy of a chat from outside amux is made, and its history is
+    /// being read and drawn.
+    Reading(Box<History>),
     /// Nothing more to send: the thread answered, or the opening gave up.
     #[default]
     Done,
@@ -161,23 +161,27 @@ impl State {
     /// The agent process's word on what it found on disk.
     pub(super) fn launched(&mut self, launch: crate::Launch) {
         self.launch.saved = launch.conversation;
-        self.launch.earlier_turns = launch.earlier_turns;
     }
 
-    /// Whether the first prompt waits to be drawn: a chat continued from
-    /// outside amux draws its earlier turns first, once the copy is made.
+    /// Whether the thread that opens is a fresh copy of a chat from outside
+    /// amux, whose history is drawn first. Once it is made, later
+    /// incarnations resume that copy.
+    pub(super) fn continues_outside(&self) -> bool {
+        self.launch.outside && self.launch.saved.is_none()
+    }
+
+    /// Whether the first prompt waits to be drawn: the history of a chat
+    /// continued from outside amux goes above it.
     pub(super) fn holds_opening(&self) -> bool {
-        self.launch.outside && !matches!(self.opening, Opening::Done)
+        self.in_history()
+            || self.continues_outside()
+                && self.thread_id.is_none()
+                && !matches!(self.opening, Opening::Done)
     }
 
     /// No copy is coming in this process: the first prompt waits no longer.
     pub(super) fn release_opening(&mut self) {
         self.launch.outside = false;
-    }
-
-    /// The turns a chat continued from outside amux opens with, once.
-    pub(super) fn take_earlier_turns(&mut self) -> Vec<crate::PastTurn> {
-        std::mem::take(&mut self.launch.earlier_turns)
     }
 
     /// Codex answered `initialize`: the thread is opened, unless Codex

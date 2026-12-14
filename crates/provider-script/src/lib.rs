@@ -129,6 +129,27 @@ pub struct Script {
     /// What an ACP agent is and offers (fake-acp only).
     #[serde(default)]
     pub acp: AcpAgent,
+    /// The chats the provider already has, to list and to copy (fake-codex,
+    /// fake-acp). Claude's are transcripts on disk.
+    #[serde(default)]
+    pub chats: Vec<PastChat>,
+}
+
+/// A chat a provider had before it was started.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PastChat {
+    pub session: String,
+    pub folder: String,
+    pub title: String,
+    pub last_used_at_ms: i64,
+    /// The client that started it, as Codex keeps; Codex's own terminal
+    /// when empty.
+    pub originator: String,
+    /// Each turn's prompt and reply; a command ran between them.
+    pub turns: Vec<(String, String)>,
+    /// A copy's history is given only once this file exists.
+    pub held_until: Option<PathBuf>,
 }
 
 /// What a scripted ACP agent says it is and can do, and how it acts where
@@ -148,6 +169,15 @@ pub struct AcpAgent {
     /// neither this nor `load` the agent cannot reopen a session in a new
     /// process.
     pub resume: bool,
+    /// `session/list` and `session/fork`, over the script's
+    /// [`Script::chats`]: without both, a chat from outside amux cannot be
+    /// continued (Grok forks nothing).
+    pub list: bool,
+    pub fork: bool,
+    /// `session/list` names only the chats of the folder it is asked of,
+    /// and none when it names no folder, as OpenCode's does of chats in a
+    /// repository.
+    pub lists_by_folder: bool,
     /// The prompt capabilities: images and embedded resources.
     pub image: bool,
     pub embedded_context: bool,
@@ -189,6 +219,9 @@ impl Default for AcpAgent {
             anonymous: false,
             load: true,
             resume: true,
+            list: true,
+            fork: true,
+            lists_by_folder: false,
             image: true,
             embedded_context: true,
             modes: None,

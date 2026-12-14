@@ -216,6 +216,13 @@ pub struct AgentCapabilities {
         skip_serializing_if = "Option::is_none"
     )]
     pub session_capabilities_again: Option<SessionCapabilities>,
+    /// `mcpCapabilities` again, as Antigravity also writes it.
+    #[serde(
+        rename = "mcp_capabilities",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mcp_capabilities_again: Option<McpCapabilities>,
     #[serde(
         rename = "_meta",
         default,

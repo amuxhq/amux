@@ -139,12 +139,12 @@ The steps, in order:
   shows only after pairing a phone that is signed out, as `Sign in Jordan's iPhone too?`: Enter offers the phone the
   account, and the phone asks to confirm. The pairing screen waits up to three seconds for the phone to say whether it
   is signed in.
-- **Where should agents work?** A table of the repositories Claude Code and Codex ran in lately, ticked, each with its
+- **Where should agents work?** A table of the repositories the person's agents ran in lately, outside amux, ticked, each with its
   folder and how many recent chats it has, and `+ Add a repository…` for a typed path, which the daemon checks as it
   saves. A list longer than the window scrolls with the focus. Under it, when chats started outside amux were found,
-  `Bring in 7 recent chats`, ticked: those from the last two weeks in the repositories ticked, the ten newest at most,
-  counted again as repositories are ticked and unticked. They come in as stopped agents, each continuing a copy of its
-  chat when written to; the originals stay as they were. Enter finishes from every row but the one that adds: it adds
+  `Bring in 7 recent chats`, ticked: those from the last 30 days in the repositories ticked, the ten newest at most,
+  counted again as repositories are ticked and unticked. They come in as sleeping agents, each on a copy of its
+  chat and woken by a message; the originals stay as they were. Enter finishes from every row but the one that adds: it adds
   the ticked repositories to those already chosen and goes home.
 
 Over SSH, and on a machine with no private network address, the account comes before the phone, since the phone is
@@ -882,7 +882,7 @@ only with all of its callers:
 | `amux relay` | The cloud relay's service unit: the relay in the foreground, from the configuration `--config` names. See [CLOUD.md](CLOUD.md). |
 | `amux internal agent <dir>` | The daemon: one agent's process. |
 | `amux internal catalogue <provider>` | The daemon: asks a provider what it offers on this host. |
-| `amux internal history <dir>` | The daemon: reads the turns of a chat started outside amux into the journal of the agent continuing it. |
+| `amux internal chats <provider>` | The daemon: lists the chats a person had with a provider outside amux. |
 | `amux internal mcp <dir>` | An agent's provider: amux's tool server. |
 | `amux internal ssh-add` | SSH, on the machine being added: starts amux there, trades identities over its standard streams and does what it is given. `--installed` says the installer ran just before. |
 | `amux internal ssh-ask <question>` | `ssh` on the near machine, as its `SSH_ASKPASS`: hands the question to the daemon and prints the reply. |

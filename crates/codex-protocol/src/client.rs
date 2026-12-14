@@ -26,6 +26,9 @@ method_enum! {
         "thread/unsubscribe" => ThreadUnsubscribe(ThreadIdParams),
         "thread/name/set" => ThreadSetName(ThreadSetNameParams),
         "thread/read" => ThreadRead(ThreadReadParams),
+        "thread/list" => ThreadList(ThreadListParams),
+        "thread/turns/list" => ThreadTurnsList(ThreadTurnsListParams),
+        "thread/items/list" => ThreadItemsList(ThreadItemsListParams),
         "thread/compact/start" => ThreadCompactStart(ThreadIdParams),
         "thread/inject_items" => ThreadInjectItems(InjectItemsParams),
         "thread/backgroundTerminals/list" => BackgroundTerminalsList(BackgroundTerminalsListParams),
@@ -254,6 +257,76 @@ pub struct CustomReview {
 pub struct BackgroundTerminalsTerminateParams {
     pub thread_id: String,
     pub process_id: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// The threads on this machine, by default those a person drove: neither
+/// `codex exec`'s nor subagents'.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadListParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Newest created first when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_key: Option<ThreadSortKey>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+string_enum! {
+    /// Written in snake case, unlike the rest of the protocol.
+    pub enum ThreadSortKey {
+        CreatedAt = "created_at",
+        UpdatedAt = "updated_at",
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadTurnsListParams {
+    pub thread_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Newest first when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_direction: Option<SortDirection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items_view: Option<TurnItemsView>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+string_enum! {
+    pub enum SortDirection {
+        Ascending = "asc",
+        Descending = "desc",
+    }
+}
+
+string_enum! {
+    /// How much of a turn's items its entry carries.
+    pub enum TurnItemsView {
+        NotLoaded = "notLoaded",
+        Summary = "summary",
+        Full = "full",
+    }
+}
+
+/// A thread's items across its turns, oldest first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadItemsListParams {
+    pub thread_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
     #[serde(flatten)]
     pub extra: Extra,
 }

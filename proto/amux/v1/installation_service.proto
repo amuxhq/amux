@@ -219,10 +219,10 @@ message Onboarding {
   // plan to an account that can start a trial, an agent here has finished a
   // turn, and the person has not dismissed the offer. 0: no offer.
   uint32 trial_days = 7;
-  // How many Claude Code and Codex chats from the last fourteen days each
-  // repository has, for Repositories' "Bring in 7 recent chats" line: the
-  // client adds up the repositories ticked. Found once a step is shown;
-  // empty before that, and once they have been brought in.
+  // How many chats from the last 30 days, with any agent, each repository
+  // has, for Repositories' "Bring in 7 recent chats" line: the client adds
+  // up the repositories ticked. Found once a step is shown; empty before
+  // that, and once they have been brought in.
   repeated RecentChats recent_chats = 8;
 }
 
@@ -302,9 +302,8 @@ message AnswerOnboardingRequest {
 
 message RepositoriesKept {
   // Bring in the ten most recent of the chats Onboarding.recent_chats
-  // counts, from the repositories kept, as stopped agents that each show
-  // the chat so far and continue a copy once written to. Done once per
-  // profile.
+  // counts, from the repositories kept, as agents that each draw a copy of
+  // the chat so far and sleep until written to. Done once per profile.
   bool bring_in_recent_chats = 1;
 }
 

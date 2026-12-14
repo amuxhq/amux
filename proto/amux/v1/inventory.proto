@@ -53,7 +53,7 @@ message HostEntry {
   // Where this host offers to start an agent, said on its own entry and
   // repeated as it said them: the folders its person pinned, in their
   // order, then the ones its agents started in, newest first, then the ones
-  // Claude Code and Codex ran in lately outside amux. Each path once, at
+  // its person's chats outside amux ran in lately. Each path once, at
   // most a few dozen. Clients search it themselves.
   repeated Folder folders = 7;
   // New on this machine's device list and not looked at yet: a host to pair
@@ -92,7 +92,7 @@ enum FolderKind {
   FOLDER_KIND_PINNED = 1;
   // An agent started there lately.
   FOLDER_KIND_RECENT = 2;
-  // Claude Code or Codex ran there lately, outside amux.
+  // A chat its person had outside amux ran there lately.
   FOLDER_KIND_HISTORY = 3;
 }
 

@@ -21,6 +21,18 @@ pub struct LoggedTurn {
     pub reply: String,
     /// When the person sent the prompt; 0 when the row carried no time.
     pub at_ms: u64,
+    /// When Claude wrote last in the turn; the prompt's time when it wrote
+    /// nothing.
+    pub ended_at_ms: u64,
+}
+
+/// What a chat's log held when it was read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Logged {
+    pub turns: Vec<LoggedTurn>,
+    /// The id of the newest message, a tool call's and its result's
+    /// included: `--resume-session-at` copies the chat up to one.
+    pub last_message: Option<String>,
 }
 
 /// What a chat's log says by its first prompt.
@@ -37,21 +49,28 @@ pub struct Opening {
 
 /// Prompts and reply text, in order. A line that is not JSON, or a row this
 /// reader does not know, is skipped.
-pub fn turns(log: impl BufRead) -> Vec<LoggedTurn> {
+pub fn turns(log: impl BufRead) -> Logged {
     let mut turns: Vec<LoggedTurn> = Vec::new();
+    let mut last_message = None;
     // The reply so far: the newest assistant message's text, by its id.
     let mut reply_id: Option<String> = None;
     for row in rows(log) {
         if row.sidechain == Some(true) {
             continue;
         }
+        let at_ms = row.timestamp.as_deref().and_then(parse_ms);
+        if matches!(row.kind.as_deref(), Some("user" | "assistant")) && row.uuid.is_some() {
+            last_message.clone_from(&row.uuid);
+        }
         match row.kind.as_deref() {
             Some("user") => {
                 if let Some(prompt) = row.prompt() {
+                    let at_ms = at_ms.unwrap_or(0);
                     turns.push(LoggedTurn {
                         prompt,
                         reply: String::new(),
-                        at_ms: row.timestamp.as_deref().and_then(parse_ms).unwrap_or(0),
+                        at_ms,
+                        ended_at_ms: at_ms,
                     });
                     reply_id = None;
                 }
@@ -60,6 +79,7 @@ pub fn turns(log: impl BufRead) -> Vec<LoggedTurn> {
                 let Some(turn) = turns.last_mut() else {
                     continue;
                 };
+                turn.ended_at_ms = turn.ended_at_ms.max(at_ms.unwrap_or(0));
                 let Some(message) = &row.message else {
                     continue;
                 };
@@ -81,7 +101,10 @@ pub fn turns(log: impl BufRead) -> Vec<LoggedTurn> {
             _ => {}
         }
     }
-    turns
+    Logged {
+        turns,
+        last_message,
+    }
 }
 
 /// How a chat opened, reading no further than its first prompt; `None` for a
@@ -111,12 +134,12 @@ pub fn opening(log: impl BufRead) -> Option<Opening> {
     None
 }
 
-/// Claude's own title for the chat, the last it gave; reads the whole log.
+/// Claude's own title for the chat, the last it gave in `log`, which can be
+/// a log's end alone: a line cut short is skipped.
 pub fn title(log: impl BufRead) -> Option<String> {
-    log.lines()
+    log.split(b'\n')
         .map_while(Result::ok)
-        .filter(|line| line.contains("\"aiTitle\""))
-        .filter_map(|line| serde_json::from_str::<Row>(&line).ok()?.ai_title)
+        .filter_map(|line| serde_json::from_slice::<Title>(&line).ok()?.ai_title)
         .filter(|title| !title.trim().is_empty())
         .last()
 }
@@ -131,6 +154,7 @@ fn rows(log: impl BufRead) -> impl Iterator<Item = Row> {
 struct Row {
     #[serde(rename = "type")]
     kind: Option<String>,
+    uuid: Option<String>,
     cwd: Option<String>,
     entrypoint: Option<String>,
     timestamp: Option<String>,
@@ -140,9 +164,13 @@ struct Row {
     meta: Option<bool>,
     #[serde(rename = "isCompactSummary")]
     compact_summary: Option<bool>,
+    message: Option<Message>,
+}
+
+#[derive(Deserialize)]
+struct Title {
     #[serde(rename = "aiTitle")]
     ai_title: Option<String>,
-    message: Option<Message>,
 }
 
 impl Row {

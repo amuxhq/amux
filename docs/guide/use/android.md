@@ -73,7 +73,7 @@ the row's actions. Sending a message to a settled agent starts it again.
 
 Tap **New Agent** at the bottom right to start an agent. Pick the device and
 the folder (your repositories come first, then folders your agents used lately,
-then ones you used with Claude Code or Codex). Type part of a name to find one
+then ones you used outside amux). Type part of a name to find one
 or a path to go straight there, or tap **Browse** to go through the device's
 folders. Touch and hold a folder to
 keep it among that device's repositories, or to take it out of them or of the

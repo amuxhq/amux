@@ -423,8 +423,8 @@ impl AppRuntime {
     /// Where a host offers to start an agent, as its own entry in the
     /// inventory says, filtered by `query` (by name or path, ignoring case)
     /// and at most `limit` in all, in the host's order: its repositories,
-    /// where its agents started lately, then where Claude Code and Codex
-    /// ran. A host this device has no entry for offers nothing.
+    /// where its agents started lately, then where the person's chats
+    /// outside amux ran. A host this device has no entry for offers nothing.
     pub async fn directories(
         &self,
         host_id: &[u8],

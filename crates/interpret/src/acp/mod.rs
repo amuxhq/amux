@@ -19,6 +19,7 @@
 
 mod facts;
 mod grok;
+mod history;
 mod offer;
 mod opening;
 #[cfg(any(test, feature = "golden"))]
@@ -115,6 +116,10 @@ pub enum Opening {
     /// offer `session/fork`: it exits with [`UNFORKABLE`] rather than start
     /// a fresh conversation that would pass as the copy.
     Unforkable,
+    /// The agent was to continue a chat from outside amux, and does not
+    /// offer both `session/fork` and the `session/load` that shows it: it
+    /// exits with [`UNCONTINUABLE`] rather than open without its history.
+    Uncontinuable,
 }
 
 /// The exit cause of an agent whose conversation no new process can
@@ -125,30 +130,41 @@ pub const UNRESUMABLE: &str = "the agent cannot reopen its conversation in a new
 /// that it cannot copy.
 pub const UNFORKABLE: &str = "the agent cannot copy a conversation, so it cannot continue one";
 
+/// The exit cause of an agent asked to continue a chat from outside amux
+/// that it cannot copy and show.
+pub const UNCONTINUABLE: &str =
+    "the agent cannot both copy a chat and show it, so it cannot continue one from outside amux";
+
 /// How a new process opens the session after `initialize`: the saved one
 /// by `session/resume` where the agent offers it, which replays nothing,
 /// else by `session/load`. With neither, a saved conversation is over
 /// ([`Opening::Unresumable`]), which [`Interpreter::holds`] reports while
 /// its process runs, so the agent never suspends on its own.
 pub fn opening(init: &InitializeResponse, saved: Option<&str>) -> Opening {
-    opening_or_fork(init, saved, None)
+    opening_or_fork(init, saved, None, false)
 }
 
 /// As [`opening`], for an agent whose first incarnation copies the
 /// conversation `fork`: with no conversation of its own yet, it forks that
 /// one where the agent offers `session/fork`. An agent that does not exits
 /// ([`Opening::Unforkable`]): a subagent's host refuses such a fork before
-/// the agent exists, but a chat a person continues names an agent whose
-/// offer is known only once it starts.
-fn opening_or_fork(init: &InitializeResponse, saved: Option<&str>, fork: Option<&str>) -> Opening {
+/// the agent exists, but a chat a person continues (`outside`) names an
+/// agent whose offer is known only once it starts.
+fn opening_or_fork(
+    init: &InitializeResponse,
+    saved: Option<&str>,
+    fork: Option<&str>,
+    outside: bool,
+) -> Opening {
+    let reopens = Reopens::of(init);
     let Some(saved) = saved else {
         return match fork {
-            Some(fork) if Reopens::of(init).fork => Opening::Fork(fork.to_owned()),
-            Some(_) => Opening::Unforkable,
+            Some(_) if outside && !(reopens.fork && reopens.load) => Opening::Uncontinuable,
+            Some(_) if !reopens.fork => Opening::Unforkable,
+            Some(fork) => Opening::Fork(fork.to_owned()),
             None => Opening::New,
         };
     };
-    let reopens = Reopens::of(init);
     if reopens.resume {
         Opening::Resume(saved.to_owned())
     } else if reopens.load {
@@ -417,6 +433,9 @@ struct Reopens {
     /// It offers `session/fork`: a new session from a copy of another.
     #[serde(default)]
     fork: bool,
+    /// It offers `session/list`.
+    #[serde(default)]
+    list: bool,
 }
 
 impl Reopens {
@@ -435,8 +454,16 @@ impl Reopens {
             load: caps.load_session.or(caps.load_session_again) == Some(true)
                 || session.is_some_and(|session| session.load.is_some()),
             fork: session.is_some_and(|session| matches!(session.fork, Some(Some(_)))),
+            list: session.is_some_and(|session| matches!(session.list, Some(Some(_)))),
         }
     }
+}
+
+/// Whether an agent lists its chats and can copy one and show it: what
+/// finding one to continue takes.
+pub fn lists_to_continue(init: &InitializeResponse) -> bool {
+    let reopens = Reopens::of(init);
+    reopens.fork && reopens.load && reopens.list
 }
 
 /// What a prompt may carry beyond text, as the agent last said at
@@ -830,6 +857,10 @@ pub struct State {
     /// the chat already holds; what it says about the session's state
     /// (commands, settings, usage, title) still counts.
     opened: bool,
+    /// The replay now coming is the history of the chat from outside amux
+    /// this agent continues, which is drawn.
+    #[serde(default)]
+    history: Option<history::History>,
     choices: Vec<Choice>,
     /// The values the agent was created with or a person picked, which a
     /// reopened session is given again where it lost them.
@@ -1067,6 +1098,7 @@ impl State {
             reopens: None,
             takes: None,
             opened: false,
+            history: None,
             choices: Vec::new(),
             wanted,
             starting: BTreeMap::new(),
@@ -1401,7 +1433,10 @@ impl State {
         format!("{prefix}:{}", self.next_item)
     }
 
-    fn emit_item(&mut self, emit: &mut Emit, draft: ItemDraft) {
+    fn emit_item(&mut self, emit: &mut Emit, mut draft: ItemDraft) {
+        if self.in_history() {
+            draft.at_ms = Some(self.clock());
+        }
         self.shared.item(emit, draft);
     }
 
@@ -1621,7 +1656,7 @@ impl State {
             .filter(|(_, tool)| !finished(tool.state))
             .map(|(id, _)| id.clone())
             .collect();
-        let now = self.shared.now_ms();
+        let now = self.clock();
         for id in open {
             if let Some(tool) = self.tools.get_mut(&id) {
                 tool.state = wire::ToolState::Cancelled as i32;
@@ -1717,7 +1752,16 @@ impl State {
     }
 
     fn draw_opening(&mut self, emit: &mut Emit) {
+        if self.holds_opening() {
+            return;
+        }
         if let Some(entry) = self.shared.opening_to_draw() {
+            // Held until the session opened, it has the session's own
+            // boundary above it.
+            if self.opened {
+                self.prompt_row(emit, entry);
+                return;
+            }
             let kind = if self.incarnation > 1 {
                 wire::BoundaryKind::Resumed
             } else {
@@ -2160,6 +2204,9 @@ impl State {
     }
 
     pub(super) fn exited(&mut self, emit: &mut Emit, exit: wire::IncarnationEnd) {
+        self.history_over(emit, true);
+        self.release_opening();
+        self.draw_opening(emit);
         emit.end_incarnation(exit.clone());
         self.shared.provider_exited_as(&exit);
         self.close_stream(emit);
@@ -2191,6 +2238,7 @@ impl State {
     /// What lived only in the agent's process.
     fn forget_process(&mut self) {
         self.opened = false;
+        self.history = None;
         self.start = opening::Start::Done;
         self.opening_request = None;
         // A new process asks to open the session itself.

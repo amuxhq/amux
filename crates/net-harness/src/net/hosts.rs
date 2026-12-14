@@ -256,6 +256,7 @@ impl Net {
             return Ok(());
         }
         self.wait_lan_port(name).await?;
+        self.wait_front_door(name).await?;
         let host = &self.hosts[name];
         let decl = &host.decl;
         let mut edge = EdgeOptions {

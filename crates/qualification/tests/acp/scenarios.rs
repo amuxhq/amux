@@ -41,6 +41,7 @@ pub enum Scenario {
     Config,
     Resume,
     Load,
+    Fork,
     Catalogue,
     SignedOut,
     Elicitation,
@@ -63,6 +64,7 @@ impl Scenario {
         Scenario::Config,
         Scenario::Resume,
         Scenario::Load,
+        Scenario::Fork,
         Scenario::Catalogue,
         Scenario::SignedOut,
         Scenario::Elicitation,
@@ -85,6 +87,7 @@ impl Scenario {
             Scenario::Config => "config",
             Scenario::Resume => "resume",
             Scenario::Load => "load",
+            Scenario::Fork => "fork",
             Scenario::Catalogue => "catalogue",
             Scenario::SignedOut => "signed_out",
             Scenario::Elicitation => "elicitation",
@@ -121,6 +124,10 @@ impl Scenario {
             }
             Scenario::Load => {
                 "a prompt, the process ended, then session/load in a new process and a prompt"
+            }
+            Scenario::Fork => {
+                "a prompt that reads a file, the process ended, then in a new process \
+                 session/fork of it, session/load of the copy and a prompt"
             }
             Scenario::Catalogue => "initialize alone, with no session opened",
             Scenario::SignedOut => "initialize and session/new under an empty home, signed out",
@@ -169,6 +176,7 @@ impl Scenario {
             Scenario::Config => config(cx, notes).await,
             Scenario::Resume => reopen(cx, notes, "session/resume").await,
             Scenario::Load => reopen(cx, notes, "session/load").await,
+            Scenario::Fork => fork(cx, notes).await,
             Scenario::Catalogue => catalogue(cx, notes).await,
             Scenario::SignedOut => signed_out(cx, notes).await,
             Scenario::Elicitation => elicitation(cx, notes).await,
@@ -1028,6 +1036,128 @@ async fn reopen(cx: &Cx, notes: &mut Notes, method: &str) -> Result<Verdict, Str
     let remembered = said(&conn, from).to_lowercase().contains("kiwi");
     close(conn, &reopened, notes).await;
     Ok(if remembered {
+        Verdict::Pass
+    } else {
+        Verdict::Finding
+    })
+}
+
+/// A chat had outside amux, continued as amux continues one: a new process
+/// copies it with `session/fork`, then reopens the copy with `session/load`
+/// to read its history from the replay. The original's turn reads a file,
+/// so the replay shows whether tool calls come back too.
+async fn fork(cx: &Cx, notes: &mut Notes) -> Result<Verdict, String> {
+    std::fs::write(
+        cx.project.join("notes.txt"),
+        "The secret word is lighthouse.\n",
+    )
+    .map_err(|error| error.to_string())?;
+    let (mut conn, session) = open(cx, notes, json!([])).await?;
+    reported_turn(
+        &mut conn,
+        &session,
+        vec![text(
+            "Read the file notes.txt in the current folder and reply with only the secret word \
+             it contains.",
+        )],
+        "original",
+        notes,
+    )
+    .await?;
+    conn.settle(QUIET, SETTLE_CAP).await;
+    conn.end().await;
+
+    let (mut conn, capabilities) = start(cx, notes, &[]).await?;
+    let params = |id: &str| json!({"sessionId": id, "cwd": cx.project, "mcpServers": []});
+    let answer = conn.call("session/fork", params(&session.id), OPEN).await?;
+    let Some(copy) = answer.pointer("/result/sessionId").and_then(Value::as_str) else {
+        notes.add(format!("session/fork: error {}", answer["error"]));
+        conn.end().await;
+        return Ok(Verdict::Finding);
+    };
+    let copy = copy.to_owned();
+    notes.add(format!(
+        "session/fork: ok, a copy distinct from the original: {}",
+        copy != session.id
+    ));
+    conn.settle(QUIET, SETTLE_CAP).await;
+
+    let mut from = conn.seen.len();
+    let mut answer = conn.call("session/load", params(&copy), OPEN).await?;
+    if let Some(error) = answer.get("error") {
+        notes.add(format!(
+            "session/load of the open copy: error {error}; closing it first"
+        ));
+        let closed = conn
+            .call("session/close", json!({"sessionId": copy}), SETTING)
+            .await?;
+        notes.add(format!(
+            "session/close: {}",
+            closed
+                .get("error")
+                .map_or("ok".to_owned(), Value::to_string)
+        ));
+        from = conn.seen.len();
+        answer = conn.call("session/load", params(&copy), OPEN).await?;
+    }
+    let answered = conn.seen.len();
+    conn.settle(QUIET, SETTLE_CAP).await;
+    let replayed: Vec<String> = conn.seen[from..answered]
+        .iter()
+        .filter_map(|message| {
+            let update = message.pointer("/params/update")?;
+            let kind = update["sessionUpdate"].as_str()?;
+            let detail = match kind {
+                "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" => {
+                    snippet(update.pointer("/content/text")?.as_str()?)
+                }
+                "tool_call" | "tool_call_update" => format!(
+                    "{} {}",
+                    update["title"].as_str().unwrap_or_default(),
+                    update["status"].as_str().unwrap_or_default()
+                ),
+                _ => return Some(kind.to_owned()),
+            };
+            Some(format!("{kind}: {detail}"))
+        })
+        .collect();
+    notes.add(format!(
+        "session/load of the copy: {} | replayed in order: {replayed:?} | after its answer: {}",
+        match answer.get("result") {
+            Some(_) => "ok".to_owned(),
+            None => format!("error {}", answer["error"]),
+        },
+        traffic(&conn, answered)
+    ));
+    let Some(result) = answer.get("result") else {
+        conn.end().await;
+        return Ok(Verdict::Finding);
+    };
+    let mut copied = Session {
+        id: copy,
+        capabilities,
+        options: result["configOptions"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+        opened: result.clone(),
+    };
+    if !copied.options.is_empty() {
+        cheapen(&mut conn, &mut copied, &cx.agent, notes).await?;
+    }
+    let (_, from) = reported_turn(
+        &mut conn,
+        &copied,
+        vec![text(
+            "What was the secret word you found earlier? Reply with that word only.",
+        )],
+        "copy",
+        notes,
+    )
+    .await?;
+    let remembered = said(&conn, from).to_lowercase().contains("lighthouse");
+    close(conn, &copied, notes).await;
+    Ok(if remembered && !replayed.is_empty() {
         Verdict::Pass
     } else {
         Verdict::Finding

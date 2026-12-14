@@ -1,0 +1,11 @@
+{
+  "about": "opencode 1.18.33, recorded live: a chat of one turn, its process ended, then session/fork and session/load of the copy in a new process, and a prompt. The copy's replay is drawn as the chat's history, under a turn of its own. OpenCode replays the chat while it copies as well, which is not drawn twice.",
+  "spec": {
+    "provider": "opencode",
+    "continues": "ses_d990d3cb7ffeIG39dxBeBjTj2n"
+  },
+  "recording": {
+    "path": "live/opencode-fork/io.jsonl",
+    "format": "acp_io:2"
+  }
+}

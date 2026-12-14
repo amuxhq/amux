@@ -1,9 +1,9 @@
 == feed, folded
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
-     2 turn-line:1 ── Stopped after 0ms ›
+     2 turn-line:1 ── Stopped ›
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
-     2 turn-line:1 ── Stopped after 0ms ⌄
+     2 turn-line:1 ── Stopped ⌄
      4 fc-1 FileChange { files: [FileRow { path: "/work/a.txt", change: Edited, added: 1, removed: 1, line: None }], state: Denied } run[..fc-1 x2 recent=0] decision=Decision { outcome: Denied, granted: None, note: None } folded[1 commands, 1 denied]
      5 ask:9 [Answered: Token = (hidden); Env = staging note="rotate it after the deploy" skipped=0] Ask(Questions { questions: [QuestionView { header: "Token", question: "Paste the deploy token.", header_runs: ["Token"], question_runs: ["Paste the deploy token."], multi_select: false, options: [], allow_other: true, secret: true }, QuestionView { header: "Env", question: "Which environment?", heade…
      6 ask:20 Ask(Grant { reason: "Read the shared config and reach the registry.", read: ["/etc/shared"], write: ["/var/cache"], network: true, hosts: [], granted: Some(Granted { read: ["/etc/shared"], write: [], network: true, for_session: true }), resolution: Answered })

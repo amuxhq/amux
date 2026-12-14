@@ -18,7 +18,7 @@ use codex_protocol::server::{
     SkillsListResponse, ThreadResponse, TurnStartResponse,
 };
 use codex_protocol::thread::{
-    AskForApproval, CodexErrorInfo, ReasoningEffort, SandboxPolicy, TurnError,
+    AskForApproval, CodexErrorInfo, ReasoningEffort, SandboxPolicy, TurnError, TurnStatus,
 };
 use codex_protocol::{
     ClientRequest, ClientResponse, RequestId, RpcError, ServerMessage, ServerNotification,
@@ -482,6 +482,10 @@ impl State {
             self.thread_id = None;
         }
         self.thread_started(emit, &response.thread, Some(&response), fresh);
+        // Its history comes first, and the rest after it.
+        if self.in_history() {
+            return;
+        }
         if self.thread_id.as_ref() == Some(&response.thread.id) {
             self.name_thread(emit);
         }
@@ -601,6 +605,8 @@ impl State {
                 }
                 return;
             }
+            Request::PastTurns => return self.past_turns(emit, result.ok().as_ref()),
+            Request::PastItems => return self.past_items(emit, result.ok().as_ref()),
             _ => {}
         }
         if let Request::Models { page, listed } = request {
@@ -750,6 +756,8 @@ impl State {
                     | Request::Unarchive
                     | Request::Resume
                     | Request::Fresh
+                    | Request::PastTurns
+                    | Request::PastItems
                     | Request::Unsubscribe
                     | Request::ChildRead { .. }
                     | Request::ChildInterrupt { .. }
@@ -807,6 +815,8 @@ impl State {
             | Request::Unarchive
             | Request::Resume
             | Request::Fresh
+            | Request::PastTurns
+            | Request::PastItems
             | Request::Unsubscribe
             | Request::ChildRead { .. }
             | Request::ChildInterrupt { .. }
@@ -1112,7 +1122,7 @@ impl State {
     /// thread answer arrives: the agent process writes the handshake beside
     /// the interpreter until then, and the order of what reaches the server
     /// would depend on which wrote first.
-    fn list_offers(&mut self, emit: &mut Emit) {
+    pub(super) fn list_offers(&mut self, emit: &mut Emit) {
         if std::mem::replace(&mut self.offers_asked, true) {
             return;
         }
@@ -1208,20 +1218,16 @@ impl State {
             // restart or on its own; a thread started anywhere else is a
             // child's.
             if response.is_some() && *known == id {
-                self.opened();
-                self.shared.provider_started();
-                self.start_boundary(emit, wire::BoundaryKind::Resumed);
-                self.release_held(emit);
+                self.thread_ready(emit, wire::BoundaryKind::Resumed);
             }
             return;
         }
         self.keep_thread(emit, id);
-        let earlier = self.take_earlier_turns();
-        for draft in crate::continued::drafts(wire::Kind::Codex, &earlier) {
-            self.emit_item(emit, draft);
+        if self.continues_outside() && !fresh {
+            self.shared
+                .past_chat_titled(&[thread.name.as_deref(), thread.preview.as_deref()]);
+            return self.read_history(emit);
         }
-        self.opened();
-        self.shared.provider_started();
         let kind = if some_of(thread.forked_from_id.as_deref()).is_some() {
             wire::BoundaryKind::Forked
         } else if !fresh && (self.incarnation > 1 || !thread.turns.is_empty()) {
@@ -1229,6 +1235,13 @@ impl State {
         } else {
             wire::BoundaryKind::Started
         };
+        self.thread_ready(emit, kind);
+    }
+
+    /// The agent's thread takes input: whatever waited for it goes on.
+    pub(super) fn thread_ready(&mut self, emit: &mut Emit, kind: wire::BoundaryKind) {
+        self.opened();
+        self.shared.provider_started();
         self.start_boundary(emit, kind);
         self.release_held(emit);
     }
@@ -1942,7 +1955,7 @@ impl State {
     }
 
     /// A warning row in Codex's words, under the kind Codex sent it as.
-    fn warning(&mut self, emit: &mut Emit, kind: &str, words: String) {
+    pub(super) fn warning(&mut self, emit: &mut Emit, kind: &str, words: String) {
         let key = self.local_key("warning");
         self.emit_item(
             emit,
@@ -2080,7 +2093,7 @@ impl State {
 
     // --- items -----------------------------------------------------------
 
-    fn item_event(
+    pub(super) fn item_event(
         &mut self,
         emit: &mut Emit,
         item: &ThreadItem,
@@ -2244,7 +2257,7 @@ impl State {
     /// answer, streaming or whole. The agent's own complete answer is its
     /// turn's newest message and the line its row quotes; a subagent's is
     /// the line its row quotes.
-    fn message_item(
+    pub(super) fn message_item(
         &mut self,
         emit: &mut Emit,
         id: &str,
@@ -2443,6 +2456,9 @@ impl State {
             // Called on a child's thread, it is the subagent saying what it
             // works on, not the agent.
             if is_status_tool(&call.server, &call.tool) {
+                if self.in_history() {
+                    return;
+                }
                 let arguments = compact_json(&call.arguments);
                 if let Some(working_on) = status_working_on(arguments.as_bytes()) {
                     match self
@@ -2461,7 +2477,9 @@ impl State {
             }
         }
         let prior = self.works.get(id).cloned();
-        if completed && prior.is_none() {
+        // History holds each call once, whole.
+        let past = self.in_history();
+        if completed && prior.is_none() && !past {
             self.shared.result_without_call("item/completed");
         }
         let status = match item {
@@ -2481,6 +2499,10 @@ impl State {
         };
         if !completed && state != ToolState::Running {
             state = ToolState::Running;
+        }
+        // Whatever ran on past its turn does not run under this agent.
+        if past && state == ToolState::Running {
+            state = ToolState::Cancelled;
         }
         let (of, class) = match item {
             ThreadItem::CommandExecution(command) => {
@@ -2566,6 +2588,7 @@ impl State {
                     agent_ids: call
                         .receiver_thread_ids
                         .iter()
+                        .filter(|_| !past)
                         .map(|thread| self.shared.subagent_id(thread))
                         .collect(),
                 }),
@@ -2581,7 +2604,10 @@ impl State {
                     }
                     .to_owned(),
                     prompt: String::new(),
-                    agent_ids: vec![self.shared.subagent_id(&activity.agent_thread_id)],
+                    agent_ids: (!past)
+                        .then(|| self.shared.subagent_id(&activity.agent_thread_id))
+                        .into_iter()
+                        .collect(),
                 }),
                 ToolClass::Consequential,
             ),
@@ -2822,12 +2848,7 @@ impl State {
     }
 
     fn turn_completed(&mut self, emit: &mut Emit, turn: &codex_protocol::Turn) {
-        let outcome = match turn.status.as_str() {
-            "completed" => TurnOutcome::Completed,
-            "interrupted" => TurnOutcome::Interrupted,
-            "failed" => TurnOutcome::Failed,
-            _ => TurnOutcome::Unspecified,
-        };
+        let outcome = turn_outcome(&turn.status);
         let turn_id = turn.id.clone();
         if let Some(duration_ms) = turn.duration_ms.and_then(|ms| u64::try_from(ms).ok()) {
             self.shared.turn_measured(duration_ms);
@@ -3011,6 +3032,7 @@ impl State {
     pub(super) fn exited(&mut self, emit: &mut Emit, exit: wire::IncarnationEnd) {
         // A first prompt still waiting for a continued chat's earlier turns
         // waits no more: the person sees what they wrote.
+        self.history_lost(emit);
         self.release_opening();
         self.draw_opening(emit);
         emit.end_incarnation(exit.clone());
@@ -3045,6 +3067,16 @@ impl State {
         self.active_turn = None;
         self.interrupt_pending = false;
         self.boundary(emit, wire::BoundaryKind::Exited, exit);
+    }
+}
+
+/// How a turn ended, by the status Codex gives it.
+pub(super) fn turn_outcome(status: &TurnStatus) -> TurnOutcome {
+    match status {
+        TurnStatus::Completed => TurnOutcome::Completed,
+        TurnStatus::Interrupted => TurnOutcome::Interrupted,
+        TurnStatus::Failed => TurnOutcome::Failed,
+        _ => TurnOutcome::Unspecified,
     }
 }
 
@@ -3085,11 +3117,14 @@ fn notice_words(notice: DeprecationNotice) -> String {
 const CYBER_CHECKS: &str = "Your conversations have multiple flags for possible cybersecurity risk. Responses may take longer because extra safety checks are on. To get authorized for security work, join the Trusted Access for Cyber program: https://chatgpt.com/cyber";
 
 /// A patch's changes as the wire carries them; the first changed line only
-/// once the patch applied.
+/// once the patch applied. One longer than twice
+/// [`OUTPUT_CAP`](crate::shared::OUTPUT_CAP) keeps the lines that fit the
+/// cap from its start, and says it was cut.
 fn file_changes(changes: &[FileUpdateChange], applied: bool) -> Vec<wire::FileChange> {
     changes
         .iter()
-        .map(|change| wire::FileChange {
+        .map(|change| (change, crate::shared::head_cut(&change.diff)))
+        .map(|(change, kept)| wire::FileChange {
             path: change.path.clone(),
             kind: match &change.kind {
                 PatchChangeKind::Add(_) => wire::FileChangeKind::Add,
@@ -3101,7 +3136,8 @@ fn file_changes(changes: &[FileUpdateChange], applied: bool) -> Vec<wire::FileCh
                 PatchChangeKind::Update(update) => update.move_path.clone().unwrap_or_default(),
                 _ => String::new(),
             },
-            patch: change.diff.clone(),
+            patch: change.diff[..kept].to_owned(),
+            truncated: kept < change.diff.len(),
             line: match &change.kind {
                 PatchChangeKind::Update(_) if applied => patch_first_change(&change.diff),
                 _ => None,

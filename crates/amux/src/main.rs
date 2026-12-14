@@ -394,9 +394,27 @@ enum Internal {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Write the earlier turns of the chat an agent continues into its
-    /// journal, before any provider runs for it.
-    History { dir: PathBuf },
+    /// List the chats a person had with a provider outside amux, and write
+    /// them to a file.
+    Chats {
+        /// The provider: claude, codex, or an ACP agent's id.
+        provider: String,
+        /// How the provider is started.
+        #[arg(long)]
+        command: String,
+        /// One of an ACP agent's arguments, in order; repeated.
+        #[arg(long = "arg", value_name = "ARG", allow_hyphen_values = true)]
+        args: Vec<String>,
+        /// Only chats in this folder, however old.
+        #[arg(long)]
+        folder: Option<String>,
+        /// A folder to ask an ACP agent of by name, as well as for all its
+        /// chats; repeated.
+        #[arg(long, conflicts_with = "folder")]
+        also: Vec<String>,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Serve amux's tools over stdio to the agent in the directory.
     Mcp { dir: PathBuf },
     /// Host one terminal: the directory holds its spec, lock and socket.
@@ -488,8 +506,19 @@ fn main() -> ExitCode {
             )
         }
         Command::Internal {
-            command: Internal::History { dir },
-        } => ExitCode::from(agent::history::main(&dir).clamp(0, 255) as u8),
+            command:
+                Internal::Chats {
+                    provider,
+                    command,
+                    args,
+                    folder,
+                    also,
+                    out,
+                },
+        } => ExitCode::from(
+            agent::chats::main(&provider, &command, &args, folder.as_deref(), &also, &out)
+                .clamp(0, 255) as u8,
+        ),
         Command::Daemon => {
             // SAFETY: no other thread exists yet.
             let pipe = unsafe { node::InheritedPipe::take() };
@@ -995,7 +1024,7 @@ mod tests {
             ]
         );
         // Every line here but `internal agent`, `internal catalogue` and
-        // `internal history` is run by something an earlier build wrote or a host at another
+        // `internal chats` is run by something an earlier build wrote or a host at another
         // version: a login item or service unit, a supervisor handing over to
         // the release it installed, a running agent's provider, a paired
         // host over SSH. Those lines keep parsing in every later build; a
@@ -1015,7 +1044,16 @@ mod tests {
             &["amux", "daemon"],
             &["amux", "relay"],
             &["amux", "internal", "agent", "/dir"],
-            &["amux", "internal", "history", "/dir"],
+            &[
+                "amux",
+                "internal",
+                "chats",
+                "grok",
+                "--command=/bin/grok",
+                "--arg=--stdio",
+                "--folder=/code",
+                "--out=/out",
+            ],
             &["amux", "internal", "mcp", "/dir"],
             &["amux", "internal", "ssh-add", "--installed"],
             &[

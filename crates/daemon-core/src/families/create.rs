@@ -51,9 +51,6 @@ impl Daemon {
         // The row comes first: a crash after it leaves a row the sweep
         // marks exited, never a directory nothing lists.
         let folder = create.folder.clone();
-        if let Some(waiting) = create.waiting.clone() {
-            return self.create_waiting(&create, &name, &folder, waiting, out);
-        }
         let row = self.new_row(&create, &name, &folder);
         self.put_own_row(&row, out)?;
         self.remember_directory(&create, out);
@@ -65,26 +62,6 @@ impl Daemon {
         Ok(Began::Waiting(
             self.start_incarnation(create, name, folder, None, out)?,
         ))
-    }
-
-    /// Writes a waiting agent's row, stopped, and starts nothing: its
-    /// driver keeps its spec, which the first resume carries on from.
-    fn create_waiting(
-        &mut self,
-        create: &Create,
-        name: &str,
-        folder: &str,
-        waiting: crate::families::Waiting,
-        out: &mut Vec<Output>,
-    ) -> Result<Began, Refusal> {
-        let mut row = self.new_row(create, name, folder);
-        row.lifecycle = Lifecycle::Exited as i32;
-        row.set_exit(&ended_as(ExitCause::Stopped));
-        row.status.phase_since_ms = waiting.since_ms;
-        row.title = waiting.title.filter(|title| !title.is_empty());
-        self.put_own_row(&row, out)?;
-        self.remember_directory(create, out);
-        Ok(Began::Finished(Box::new(self.row_outcome(create.agent))))
     }
 
     /// The new agent's name. Names are unique on this host, counting exited
@@ -359,6 +336,17 @@ impl Daemon {
             .started_by
             .as_ref()
             .map(|agent| AgentKey::new(agent.host_id.clone(), agent.agent_id.clone()));
+        // A chat from outside amux comes titled, and one setup brings in is
+        // listed by when it was last used.
+        row.title = create.spec.title.clone();
+        let used_at_ms = create
+            .spec
+            .fork
+            .as_ref()
+            .and_then(|fork| fork.last_used_at_ms);
+        if let Some(at_ms) = used_at_ms {
+            row.status.phase_since_ms = at_ms;
+        }
         // Until the agent reads its own git facts, what the host read as it
         // made the agent, so the row names its repository from the start.
         row.status.git = super::checkout_of(create, folder).map(|checkout| wire::Git {

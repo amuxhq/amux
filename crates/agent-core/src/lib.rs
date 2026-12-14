@@ -42,7 +42,10 @@
 //!   with cause suspended. That housekeeping is no break: it neither ends
 //!   the stretch nor restarts the delay. The daemon resumes it with the
 //!   next message, and one arriving as it exits is refused as
-//!   `REFUSAL_EXITING`, as for a one-shot agent.
+//!   `REFUSAL_EXITING`, as for a one-shot agent. An agent made for a chat
+//!   setup brings in from outside amux, whose spec says when that was last
+//!   used, waits for no delay and needs no experiment: it suspends once its
+//!   history is drawn.
 //! - The provider exiting ends the agent, whatever state it was in.
 
 #![forbid(unsafe_code)]
@@ -341,13 +344,21 @@ impl Params {
             0 => default,
             ms => u64::from(ms),
         };
+        let brought_in = spec
+            .fork
+            .as_ref()
+            .is_some_and(|fork| fork.last_used_at_ms.is_some());
         // The daemon writes the delay only for an agent without a parent
         // while the experiment is on; an entry that does not decode is
         // never worth failing over.
-        let suspend_after_ms = wire::experimental::SUSPENSION
-            .get(&spec.experimental)
-            .map(|suspension| suspension.after_ms)
-            .filter(|after| *after > 0 && spec.parent.is_none());
+        let suspend_after_ms = if brought_in {
+            Some(0)
+        } else {
+            wire::experimental::SUSPENSION
+                .get(&spec.experimental)
+                .map(|suspension| suspension.after_ms)
+                .filter(|after| *after > 0 && spec.parent.is_none())
+        };
         Self {
             agent_id: spec.agent_id.clone(),
             one_shot: spec.parent.is_some(),

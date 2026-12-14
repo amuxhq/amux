@@ -45,7 +45,7 @@ import sh.amux.words.name
  * its looper (each message it dispatches, timed: the longest is the longest
  * the thread was busy at a stretch, their sum how busy it was), the window's
  * frame metrics (frames whose own work, on the main and render threads,
- * took over the 16.7 ms a 60 Hz frame has; and frames over it in total,
+ * took over the 8.3 ms a 120 Hz frame has; and frames over it in total,
  * which on an emulator counts its host's GPU too), the main
  * thread's CPU time, the process's proportional set size and the bytes the
  * app's uid received. Whether the screen shows a turn's words is read from
@@ -381,8 +381,8 @@ internal object BenchDoor {
     /** Texts the feed draws once a chat's rows are on screen, not a notice. */
     private const val ROWS_DRAWN = 3
 
-    /** A 60 Hz frame's budget. */
-    private const val FRAME_BUDGET_NS = 16_700_000L
+    /** The frame of a 120 Hz screen. */
+    private const val FRAME_BUDGET_NS = 8_300_000L
 
     /** What the app does over a stretch, as the app itself measures it. */
     private class Probe(private val window: Window) {

@@ -215,7 +215,7 @@ final class ReviewPerf: XCTestCase {
         add(name, "longest main-thread stretch", "ms", span.longest * 1000)
         add(name, "main-thread busy", "ms", span.allBusy * 1000)
         add(name, "missed frame time", "ms", span.missed * 1000)
-        add(name, "frames over 16.7ms", "count", Double(span.over))
+        add(name, "frames over 8.3ms", "count", Double(span.over))
         add(name, "hitches (>50ms)", "count", Double(span.hitches))
         if recordStats {
             add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytesBefore))
@@ -254,7 +254,7 @@ final class ReviewPerf: XCTestCase {
         add(name, "main-thread busy", "ms/s", span.allBusy / elapsed * 1000)
         add(name, "main-thread CPU", "%", span.cpuSeconds / elapsed * 100)
         add(name, "missed frame time", "ms", span.missed * 1000)
-        add(name, "frames over 16.7ms", "count", Double(span.over))
+        add(name, "frames over 8.3ms", "count", Double(span.over))
         add(name, "hitches (>50ms)", "count", Double(span.hitches))
         add(name, "distance scrolled", "pt", Double(moved))
     }
@@ -325,7 +325,7 @@ final class ReviewPerf: XCTestCase {
         add(name, "main-thread busy", "ms", span.allBusy * 1000)
         add(name, "main-thread busy rate", "ms/s", span.allBusy / elapsed * 1000)
         add(name, "missed frame time", "ms", span.missed * 1000)
-        add(name, "frames over 16.7ms", "count", Double(span.over))
+        add(name, "frames over 8.3ms", "count", Double(span.over))
         add(name, "hitches (>50ms)", "count", Double(span.hitches))
         add(name, "settled", "ms", span.settled * 1000)
     }

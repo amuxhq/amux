@@ -606,6 +606,11 @@ other, so the person is in it at the press.
   gives back goes on with what the person wrote in the chat meanwhile, the prompts that waited and then the draft in
   the composer, and holds the files attached there, so nothing is lost with the chat. Each start is answered by its own key, so two under way do
   not mix.
+- A create whose answer was lost is not a refusal, since the host may have made the agent and a second start would be
+  a second agent. `start_answer` says started, and nothing is handed back or sent again. If the fleet lists the agent,
+  the chat goes on as from any start. Until it does, `ChatFrame::start_unknown` (`Session::start_unknown`) has the chat
+  say above its composer that it is not known whether the agent started, what is sent in it waits, and the draft goes to
+  the daemon. A create that never left (no connection to the daemon, or none from it to the host) is a refusal.
 - A file attached before the agent exists is held by the session (`Session::put_blob` answers at once) and stored
   once it is made, before any message that carries it goes.
 - The composer's draft is held by the client until the start is over, and only then kept with the daemon.

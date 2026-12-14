@@ -5545,6 +5545,18 @@
         }
       }
     },
+    "It isn’t known whether the agent started" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It isn’t known whether the agent started"
+          }
+        }
+      }
+    },
     "It takes no messages." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/Subagents.swift.",
       "extractionState" : "manual",
@@ -10861,6 +10873,18 @@
         }
       }
     },
+    "The connection dropped before %@ answered. If it did start, this chat carries on." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection dropped before %@ answered. If it did start, this chat carries on."
+          }
+        }
+      }
+    },
     "The connection dropped before the agent answered." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/ChatModel.swift.",
       "extractionState" : "manual",
@@ -12249,6 +12273,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "What went wrong?"
+          }
+        }
+      }
+    },
+    "What you typed wasn’t sent" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/TerminalWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you typed wasn’t sent"
           }
         }
       }

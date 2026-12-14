@@ -60,9 +60,12 @@ public enum TerminalWords {
         return said.joined(separator: " · ")
     }
 
-    /// Beside the terminal's name: that it is out of reach, or the folder the
-    /// shell is in.
-    public static func under(_ header: TerminalHeader) -> String? {
+    /// Beside the terminal's name: that what was typed at it out of reach was
+    /// dropped, until something typed is sent again; that it is out of reach;
+    /// or the folder the shell is in.
+    public static func under(_ header: TerminalHeader?, unsent: Bool) -> String? {
+        if unsent, header?.exited != true { return String(localized: "What you typed wasn’t sent") }
+        guard let header else { return nil }
         if !header.connected, !header.exited { return String(localized: "Reconnecting…") }
         let folder = header.item.cwd
         return folder.isEmpty ? nil : PlaceNames.path(folder)

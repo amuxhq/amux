@@ -55,10 +55,12 @@ impl RpcError {
     }
 
     /// Whether the call may have taken effect though no answer came: the
-    /// connection failed, or the call left for its host and was lost.
+    /// connection failed, or the call left for its host and was lost. A
+    /// connection that could not be made is read so too, though that call
+    /// never left: [`RpcError::NoConnection`] says which it was.
     pub fn uncertain(&self) -> bool {
         match self {
-            RpcError::Transport(_) => true,
+            RpcError::Transport(_) | RpcError::NoConnection(_) => true,
             RpcError::Refused(error) => error.code() == ErrorCode::Aborted,
         }
     }
@@ -68,7 +70,9 @@ impl RpcError {
     /// node's own.
     pub fn into_status(self) -> Status {
         match self {
-            RpcError::Transport(words) => Status::unavailable(words),
+            RpcError::Transport(words) | RpcError::NoConnection(words) => {
+                Status::unavailable(words)
+            }
             RpcError::Refused(error) => {
                 let code = match Code::from_i32(error.code) {
                     Code::Ok => Code::Internal,
@@ -95,6 +99,9 @@ impl From<Status> for RpcError {
         {
             return RpcError::Refused(error);
         }
+        if unconnected(&status) {
+            return RpcError::NoConnection(status.message().to_owned());
+        }
         if made_here(&status) {
             return RpcError::Transport(status.message().to_owned());
         }
@@ -114,6 +121,20 @@ impl From<Status> for RpcError {
             )),
         }
     }
+}
+
+/// Whether `status` says that no connection to the server could be made:
+/// the call was still on this side.
+fn unconnected(status: &Status) -> bool {
+    use std::error::Error as _;
+    let mut source = status.source();
+    while let Some(error) = source {
+        if error.is::<tonic::ConnectError>() {
+            return true;
+        }
+        source = error.source();
+    }
+    false
 }
 
 /// Whether tonic made `status` on this side for a call the server never

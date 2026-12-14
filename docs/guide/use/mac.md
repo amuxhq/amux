@@ -26,7 +26,9 @@ new branch, so your checkout stays as it is.
 
 You can leave the page at any time. Your message waits in the list, marked
 **Draft**, and is still there if you quit the app. Click it to carry on. If the
-agent can't be started, the message comes back with the reason.
+agent can't be started, the message comes back with the reason. If the
+connection drops before its device answers, the chat stays open and says it isn't
+known whether the agent started; if it did, the chat carries on by itself.
 
 ## The list of agents
 

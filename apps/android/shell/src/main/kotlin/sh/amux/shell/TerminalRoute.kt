@@ -117,6 +117,7 @@ internal fun TerminalRoute(
             terminals = state.list?.terminals.orEmpty(),
             notOffered = !offered,
             gone = state.gone,
+            unsent = state.unsent,
             failure = state.failure ?: lease?.exceptionOrNull()?.failureDescription,
             notice = notice,
         ),

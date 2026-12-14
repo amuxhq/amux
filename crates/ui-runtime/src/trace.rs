@@ -44,7 +44,9 @@ pub enum DriverError {
 impl From<&client::RpcError> for DriverError {
     fn from(error: &client::RpcError) -> DriverError {
         match error {
-            client::RpcError::Transport(_) => DriverError::Transport,
+            client::RpcError::Transport(_) | client::RpcError::NoConnection(_) => {
+                DriverError::Transport
+            }
             client::RpcError::Refused(refused) => DriverError::Refused {
                 code: refused.code(),
                 reason: refused.reason(),

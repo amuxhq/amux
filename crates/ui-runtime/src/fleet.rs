@@ -1052,7 +1052,7 @@ async fn pump(inner: Arc<Inner>, stream: EventStream<InventoryEvent>, ended: Opt
                     inner.apply(FleetMsg::Connection(Connection::Live));
                     stream = Some(opened);
                 }
-                Err(RpcError::Transport(_)) => {
+                Err(error) if error.is_transport() => {
                     inner.note(DriverEvent::SubscribeFailed);
                     if !wait {
                         inner.apply(FleetMsg::Connection(Connection::Reconnecting));

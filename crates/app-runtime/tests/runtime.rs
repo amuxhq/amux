@@ -10,7 +10,7 @@ use app_runtime::values::{
     NewAgent, ReviewChange, ReviewOutcome, StartOutcome,
 };
 use app_runtime::{AppRuntime, Chat, Wake};
-use client::SystemClock;
+use client::{RpcError, SystemClock};
 use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use tokio::sync::mpsc;
@@ -88,12 +88,16 @@ async fn open(net: &Net) -> (AppRuntime, Host) {
 
 /// The runtime, with home not yet opened.
 async fn connect(net: &Net) -> (AppRuntime, Host) {
+    let node = client::Client::in_memory(net.entrance("desk").unwrap(), client::Surface::Ios);
+    connect_by(net, node).await
+}
+
+async fn connect_by(net: &Net, node: client::Client) -> (AppRuntime, Host) {
     let (sender, wakes) = mpsc::unbounded_channel();
     let wake = Arc::new(move |wake: Wake| {
         let _ = sender.send(wake);
     });
     let local = net.host("desk").unwrap().host_id.as_bytes().to_vec();
-    let node = client::Client::in_memory(net.entrance("desk").unwrap(), client::Surface::Ios);
     let runtime = AppRuntime::open(node, Arc::new(SystemClock), local, wake)
         .await
         .unwrap();
@@ -1203,6 +1207,108 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     net.shutdown().await.unwrap();
 }
 
+/// A node reached over a connection that loses the answer to a create: the
+/// caller hears so at once, and the host acts on the create once `land`
+/// says it got there.
+#[derive(Clone)]
+struct LosingCreates<S> {
+    node: S,
+    land: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+type Request = tonic::codegen::http::Request<tonic::body::Body>;
+
+impl<S> tonic::codegen::Service<Request> for LosingCreates<S>
+where
+    S: tonic::codegen::Service<
+            Request,
+            Response = tonic::codegen::http::Response<tonic::body::Body>,
+        > + Clone
+        + Send
+        + 'static,
+    S::Future: Send,
+    S::Error: Send,
+{
+    type Response = S::Response;
+    type Error = S::Error;
+    type Future = tonic::codegen::BoxFuture<S::Response, S::Error>;
+
+    fn poll_ready(
+        &mut self,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), S::Error>> {
+        self.node.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let mut node = self.node.clone();
+        if !request.uri().path().ends_with("/CreateAgent") {
+            return Box::pin(node.call(request));
+        }
+        let mut land = self.land.subscribe();
+        tokio::spawn(async move {
+            if land.wait_for(|land| *land).await.is_ok() {
+                let _ = node.call(request).await;
+            }
+        });
+        let lost = RpcError::Refused(wire::Error::new(
+            wire::ErrorCode::Aborted,
+            "the link to desk failed",
+        ));
+        Box::pin(async move { Ok(lost.into_status().into_http()) })
+    }
+}
+
+/// A start whose answer was lost is not handed back to be started again:
+/// its chat keeps the message and says it is not known whether the agent
+/// started, and carries on once the host turns out to have made it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_whose_answer_was_lost_stays_in_its_chat_and_carries_on() {
+    let net = Net::start(Topology::new().host("desk")).await.unwrap();
+    let land = Arc::new(tokio::sync::watch::Sender::new(false));
+    let losing = LosingCreates {
+        node: net.entrance("desk").unwrap(),
+        land: land.clone(),
+    };
+    let node = client::Client::in_memory(losing, client::Surface::Ios);
+    let (runtime, mut host) = connect_by(&net, node).await;
+    runtime.fleet_opening();
+    let desk = net.host("desk").unwrap();
+    let key = runtime.start_agent(NewAgent {
+        host_id: desk.host_id.as_bytes().to_vec().into(),
+        provider: "claude".into(),
+        folder: desk.work.display().to_string(),
+        name: String::new(),
+        model: None,
+        effort: None,
+        permission: None,
+        mode: None,
+        new_worktree: false,
+        first: Some(Draft::words("Say hello")),
+        files: Vec::new(),
+    });
+    let chat = opened(&runtime, &key).await;
+    assert_eq!(
+        runtime.start_answer(&key).await,
+        Some(StartOutcome::Started { agent: key.clone() }),
+        "nothing comes back to be started again"
+    );
+    until(&mut host, &chat, "the chat to say so", |chat| {
+        chat.frame().start_unknown
+    })
+    .await;
+    assert!(chat.frame().ended.is_none());
+    assert!(format!("{:?}", chat.frame().underway).contains("Say hello"));
+
+    land.send_replace(true);
+    until(&mut host, &chat, "the message, landed", |chat| {
+        says(chat, "Say hello") && chat.frame().underway.is_empty()
+    })
+    .await;
+    assert!(!chat.frame().start_unknown);
+    net.shutdown().await.unwrap();
+}
+
 /// Two agents started before the host has answered either: each chat
 /// opens at its press with its own message, and each start is answered
 /// for itself. The one the host refuses (a program it does not offer)
@@ -1853,10 +1959,13 @@ struct Drawn {
     header: Option<app_runtime::values::TerminalHeader>,
     lines: Vec<app_runtime::values::TerminalLine>,
     terminals: Option<app_runtime::values::TerminalListView>,
+    /// What was typed last was dropped.
+    unsent: bool,
 }
 
 impl Drawn {
     fn take(&mut self, delta: ChatDelta) {
+        self.unsent = delta.terminal_unsent.unwrap_or(self.unsent);
         if let Some(list) = delta.terminals {
             self.terminals = Some(list);
         }
@@ -2081,16 +2190,17 @@ async fn a_terminal_opens_on_a_chat_and_a_command_goes_to_the_composer() {
     net.shutdown().await.unwrap();
 }
 
-/// Opening takes a moment, and what happens meanwhile counts: keys typed
-/// reach the new shell, a size taken is the one it gets, and a terminal
+/// Opening takes a moment, and what happens meanwhile counts: what is typed,
+/// pasted and pressed on the phone's key row reaches the new shell, in
+/// order, a size taken is the one it gets, and a terminal
 /// left before it opened is never shown nor held at this view's size.
 /// Copying a long command's output gives all of it, history never scrolled
 /// to included. The tab of a terminal left for another tab still ends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     use app_runtime::values::{
-        TerminalCopyOf, TerminalKeyPress, TerminalOutcome, TerminalPoint, TerminalRunState,
-        TerminalSelection,
+        TerminalCopyOf, TerminalKeyPress, TerminalOutcome, TerminalPoint, TerminalRowKey,
+        TerminalRunState, TerminalSelection,
     };
     let topology = Topology::new()
         .host_decl(net_harness::HostDecl {
@@ -2116,7 +2226,10 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     chat.expect_terminal();
     chat.press_terminal(typed("seq "));
     let (opened, ()) = tokio::join!(chat.open_terminal(None, true, 80, 24, true), async {
-        chat.press_terminal(typed("1 900"));
+        chat.paste_terminal("1 00".to_owned());
+        chat.terminal_row_key(TerminalRowKey::Left);
+        chat.terminal_row_key(TerminalRowKey::Left);
+        chat.press_terminal(typed("9"));
         chat.resize_terminal(90, 30);
     });
     assert!(
@@ -2218,5 +2331,85 @@ async fn an_opening_terminal_takes_keys_and_a_copy_is_whole() {
     let id = drawn.terminals.as_ref().unwrap().terminals[0].id.clone();
     assert_eq!(opened, TerminalOutcome::Opened { id: id.clone() });
     assert_eq!(chat.end_terminal(&id).await, TerminalOutcome::Done);
+    net.shutdown().await.unwrap();
+}
+
+/// What is typed at a terminal left open on a host that is away is dropped
+/// once the host has had its moment to answer, and the chat says so: it
+/// never runs when the host is back, whenever that is. Typed again then, it
+/// runs, and the chat stops saying so.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_typed_at_a_terminal_out_of_reach_never_runs_later() {
+    use app_runtime::values::{
+        TerminalKeyPress, TerminalOutcome, TerminalRowKey, TerminalRunState,
+    };
+    let topology = Topology::new()
+        .host("desk")
+        .host_decl(net_harness::HostDecl {
+            name: "studio".to_owned(),
+            experiments: vec!["terminals".to_owned()],
+            ..net_harness::HostDecl::default()
+        })
+        .link("desk", "studio")
+        .agent(
+            AgentDecl::new("worker", "studio")
+                .kind(FakeKind::Claude)
+                .steps(vec![text("hello"), Step::TurnEnd])
+                .prompt("go"),
+        );
+    let mut net = Net::start(topology).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let chat = opened(&runtime, &worker(&net)).await;
+    let mut drawn = Drawn::default();
+    let typed = |text: &str| TerminalKeyPress::Text {
+        text: text.to_owned(),
+    };
+    let at_prompt = |drawn: &Drawn| {
+        drawn
+            .header
+            .as_ref()
+            .is_some_and(|header| header.connected && header.item.state == TerminalRunState::Prompt)
+    };
+    let opened = chat.open_terminal(None, true, 80, 24, true).await;
+    let TerminalOutcome::Opened { id } = opened else {
+        panic!("not opened: {opened:?}");
+    };
+    drawn_until(&mut host, &chat, &mut drawn, "the prompt", at_prompt).await;
+
+    // The tab left for another, and come back to with the host away.
+    chat.close_terminal(false);
+    net.sever_link("desk", "studio").unwrap();
+    net.wait_link("desk", "studio", false).await.unwrap();
+    chat.expect_terminal();
+    chat.press_terminal(typed("echo e"));
+    let opened = chat
+        .open_terminal(Some(id.clone()), false, 80, 24, true)
+        .await;
+    assert_eq!(opened, TerminalOutcome::Opened { id });
+    chat.paste_terminal("ar".to_owned());
+    chat.press_terminal(typed("ly"));
+    chat.terminal_row_key(TerminalRowKey::Space);
+    chat.press_terminal(typed("\r"));
+    drawn_until(&mut host, &chat, &mut drawn, "the keys dropped", |drawn| {
+        drawn.unsent
+    })
+    .await;
+    chat.press_terminal(typed("echo still-away\r"));
+
+    net.restore_link("desk", "studio").await.unwrap();
+    drawn.header = None;
+    drawn_until(&mut host, &chat, &mut drawn, "the host back", at_prompt).await;
+    assert!(drawn.unsent, "it still says so once the host is back");
+    chat.press_terminal(typed("echo now\r"));
+    drawn_until(&mut host, &chat, &mut drawn, "the new command", |drawn| {
+        drawn.text().iter().any(|line| line == "now")
+    })
+    .await;
+    assert!(!drawn.unsent, "what was typed last was sent");
+    let screen = drawn.text().join("\n");
+    assert!(
+        !screen.contains("early") && !screen.contains("still-away"),
+        "{screen}"
+    );
     net.shutdown().await.unwrap();
 }

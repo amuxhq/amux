@@ -804,10 +804,14 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
 /// means.
 pub(crate) fn refused(error: client::RpcError) -> anyhow::Error {
     match error {
-        client::RpcError::Transport(words) if words.is_empty() => {
+        client::RpcError::Transport(words) | client::RpcError::NoConnection(words)
+            if words.is_empty() =>
+        {
             anyhow::anyhow!("the amux daemon went away")
         }
-        client::RpcError::Transport(words) => anyhow::anyhow!("the amux daemon went away: {words}"),
+        client::RpcError::Transport(words) | client::RpcError::NoConnection(words) => {
+            anyhow::anyhow!("the amux daemon went away: {words}")
+        }
         client::RpcError::Refused(error) if error.message.is_empty() => {
             anyhow::anyhow!("{}", Code::from_i32(error.code).description())
         }

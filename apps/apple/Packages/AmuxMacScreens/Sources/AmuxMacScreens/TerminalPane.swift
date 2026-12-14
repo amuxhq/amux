@@ -135,7 +135,7 @@ public struct TerminalPane: View {
     /// be done to it.
     private var bar: some View {
         HStack(spacing: 8) {
-            if let under = header.flatMap({ TerminalWords.under($0) }) {
+            if let under = TerminalWords.under(header, unsent: surface.terminalUnsent) {
                 Text(under).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                     .lineLimit(1).truncationMode(.head)
             }

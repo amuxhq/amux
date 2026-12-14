@@ -44,6 +44,10 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// How long what a person asked for waits on a host that is out of reach:
 /// long enough for a phone back from another app to reconnect.
 const RECONNECT: Duration = Duration::from_secs(10);
+/// How long a terminal being opened has to answer before it is out of reach
+/// and what was typed at it is dropped: as long as the apps show the screen
+/// it was left with before they dim it.
+const LOST: Duration = Duration::from_secs(1);
 /// How long a copy waits for the history it needs: all a terminal keeps is
 /// a few megabytes.
 const COPY: Duration = Duration::from_secs(20);
@@ -64,9 +68,11 @@ struct State {
     keys: KeyRow,
     to_host: Option<mpsc::UnboundedSender<TerminalClientMessage>>,
     /// What was typed before the host first answered, which it then gets.
-    /// None from then on: keys typed at a dimmed screen are dropped, not
-    /// run later out of sight.
+    /// None from then on, and once the terminal is [`LOST`]: keys typed at a
+    /// dimmed screen are dropped, not run later out of sight.
     early: Option<Vec<TerminalInput>>,
+    /// What was typed last was dropped.
+    unsent: bool,
     /// A frame arrived on the current call.
     connected: bool,
     exited: Option<Option<i32>>,
@@ -134,6 +140,7 @@ impl TerminalSession {
                 keys: KeyRow::default(),
                 to_host: None,
                 early: Some(Vec::new()),
+                unsent: false,
                 connected: false,
                 exited: None,
                 started: false,
@@ -152,7 +159,32 @@ impl TerminalSession {
         });
         let pump = tokio::spawn(pump(Arc::downgrade(&session)));
         *session.pump.lock().unwrap() = Some(pump);
+        let opening = Arc::downgrade(&session);
+        tokio::spawn(async move {
+            tokio::time::sleep(LOST).await;
+            if let Some(session) = opening.upgrade() {
+                session.drop_early();
+            }
+        });
         session
+    }
+
+    /// Lets go of what was typed at a host that has still not answered.
+    fn drop_early(&self) {
+        {
+            let mut state = self.state();
+            let dropped = state.early.take().unwrap_or_default();
+            if !dropped.iter().any(typed) {
+                return;
+            }
+            state.unsent = true;
+        }
+        (self.wake)();
+    }
+
+    /// Whether what was typed last was dropped, the host being out of reach.
+    pub(crate) fn unsent(&self) -> bool {
+        self.state().unsent
     }
 
     pub fn id(&self) -> &str {
@@ -173,10 +205,15 @@ impl TerminalSession {
 
     fn input(state: &mut State, input: TerminalInput) {
         state.started = true;
-        match &mut state.early {
-            Some(early) => early.push(input),
-            None => Self::send(state, terminal_client_message::Of::Input(input)),
+        if let Some(early) = &mut state.early {
+            early.push(input);
+            return;
         }
+        if typed(&input) {
+            let over = state.exited.is_some() || state.gone;
+            state.unsent = state.to_host.is_none() && !over;
+        }
+        Self::send(state, terminal_client_message::Of::Input(input));
     }
 
     /// What moved since the app last took it, everything with `whole`;
@@ -255,6 +292,7 @@ impl TerminalSession {
                 of: Some(terminal_input::Of::Paste(text)),
             },
         );
+        (self.wake)();
     }
 
     /// A tap at `line`, `column` of the screen: in the command being typed
@@ -675,6 +713,15 @@ fn failed(error: &RpcError) -> TerminalOutcome {
     TerminalOutcome::Failed {
         reason: reason(error),
     }
+}
+
+/// Whether `input` is something the person typed or pasted, rather than the
+/// pointer or the view's focus.
+fn typed(input: &TerminalInput) -> bool {
+    !matches!(
+        input.of,
+        None | Some(terminal_input::Of::Mouse(_) | terminal_input::Of::Focus(_))
+    )
 }
 
 fn appearance(dark: bool) -> TerminalAppearance {

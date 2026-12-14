@@ -384,8 +384,8 @@ impl AppRuntime {
         key
     }
 
-    /// What the host answered the start of `agent`, once it has: made, or
-    /// refused with what was asked for, for the new-agent screen to bring
+    /// What the host answered the start of `agent`, once it has: made, as
+    /// one whose answer was lost may have been, or refused with what was asked for, for the new-agent screen to bring
     /// back, its message followed by everything written in the agent's chat
     /// meanwhile, sent or not. None for a key no start answers.
     pub async fn start_answer(&self, agent: &AgentKey) -> Option<StartOutcome> {

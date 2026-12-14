@@ -264,7 +264,10 @@ and finishes without a tokio runtime, so a test calls the function the
 daemon calls over a core it steps itself
 ([`without_a_runtime.rs`](../crates/node/tests/without_a_runtime.rs)). The
 tonic services in `node::api` settle the caller, call it and turn its error
-into a status.
+into a status. Signing in, and offering a paired device one's account, are
+written the same way over the account service
+([`AccountService`](../crates/node/src/account_service.rs)), which a test
+answers for ([`signing_in.rs`](../crates/node/tests/signing_in.rs)).
 
 ### The two handles
 

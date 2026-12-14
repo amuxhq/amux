@@ -10,6 +10,7 @@
 //! [`start`] is the one startup path; [`Daemon::shutdown`] the clean
 //! shutdown that marks the installation clean.
 
+pub mod account_service;
 mod activation;
 mod add_over_ssh;
 pub mod agents;
@@ -63,6 +64,7 @@ mod runtime;
 mod seal;
 mod serve;
 mod services;
+pub mod sign_in;
 mod spec;
 mod ssh_machines;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -91,8 +93,10 @@ pub use dump::{
     AGENT_RECORD, CLIENT_CHECKPOINT, CLIENT_EVENTS, CLIENT_SESSIONS, CORE_JOURNALS, DAEMON_LOG,
     DumpError, MANIFEST, PERSON, REPORT_LIMIT, SUPERVISOR_LOG, pack,
 };
+pub use edge::account::{Account, AccountRecord, Binding, Login};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use edge::mdns_discovery;
+pub use edge::sign_in_offers::{Accepted, Answered, SignInOffers};
 pub use edge::{
     Cloud, CloudLinkServer, CloudOptions, DUAL_STACK_ANY, DiscoveryFactory, Edge, EdgeOptions,
     JwtCloudLinkAuthenticator, LAN_PORT_FILE, LINK_SOCKET, LanOptions, LoopbackLink, Relay,

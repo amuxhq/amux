@@ -49,11 +49,14 @@ send (`driver/mod.rs`) and the replica blob files' least-recently-used
 eviction against their budget (`retention.rs`): the core decides which rows
 are kept, and the files are the driver's.
 
-The rules a service adds to the core's (`reviews/`, `changes.rs`,
-`files.rs`, `create.rs`, `blobs.rs`, `drafts.rs`, `usage.rs`) are functions
-of a `Host` (`handle.rs`), which start no task and need no runtime; `api/`
-calls them with the profile's runtime. Where the work belongs to the whole
-installation, what it decides is apart from doing it: which profile a
+The rules a service adds to the core's (`reviews/`, `changes.rs`, `files.rs`,
+`create.rs`, `blobs.rs`, `drafts.rs`, `usage.rs`) are functions of a `Host`
+(`handle.rs`), which start no task and need no runtime; `api/` calls them with
+the profile's runtime. Signing in is too, over the two it needs: the account
+service (`account_service.rs`, over HTTPS in the daemon) and the
+installation's profiles (`sign_in.rs`), with a paired device's offer and its
+ticket beside them (`edge/sign_in_offers.rs`). Where the work belongs to the
+whole installation, what it decides is apart from doing it: which profile a
 sign-in goes to and what a rename or a delete may do (`profiles.rs`), what an
 onboarding answer changes and leaves to do (`onboarding.rs`), and what a
 settings change writes (`host_settings.rs`).
@@ -148,7 +151,7 @@ slots shared between the tasks above.
 | `daemon.rs` | `launch`, `edge`, `applied`, `hosted`, `profile_changes` | The settings as last applied, written by the settings follower and front-door calls and read as a profile opens; front-door handlers start and stop hosted profiles across awaits; one create, rename or delete at a time. |
 | `host_settings.rs` | The config file as last read or written | The settings poll and front-door calls read and write it. |
 | `onboarding.rs` | The onboarding answers kept | Front-door answers and the profiles' agents write them; each profile's steps read them. |
-| `front_door.rs` | Sign-ins waiting for their client to say whether to adopt a profile that holds data | The sign-in's task waits; the answer arrives on another call. |
+| `sign_in.rs` | Sign-ins waiting for their client to say whether to adopt a profile that holds data | The sign-in waits; the answer arrives on another call. |
 | `reviews/` | One call at a time on each agent's review (a tokio `Mutex` per directory, in a map of them); the `#!` lines read for languages; the highlighting cache | A snapshot and the directory's removal must not interleave; calls on many tasks share what was read and highlighted. |
 | `workspaces/wt.rs` | amux's hold on each wt tree | Workspace jobs on their own threads take and release them. |
 | `telemetry.rs` | Turn counts since the last check-in | Ingest adds, the check-in takes. |

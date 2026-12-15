@@ -147,7 +147,7 @@ pub struct Composer {
     asked: Vec<InputId>,
     /// The review comments that went with a message, hidden until the
     /// agent's host says what became of them.
-    carried: Option<(InputId, Comments)>,
+    carried: Option<Carried>,
     once_attached: bool,
     dictation: Dictation,
     /// While the person speaks.
@@ -212,6 +212,16 @@ enum Commanding {
         outcome: Outcome<wire::RenameAgentResponse>,
         typed: Words,
     },
+}
+
+#[derive(Debug)]
+struct Carried {
+    /// The message they went with.
+    id: InputId,
+    comments: Comments,
+    /// The turn under way when it went, which a message sent to a busy
+    /// agent waits behind.
+    turn: Option<u64>,
 }
 
 #[derive(Debug)]

@@ -246,9 +246,10 @@ fun AskCardView(
 }
 
 @Composable
-private fun AskCardHeader(
+internal fun AskCardHeader(
     card: AskCard,
     onInterrupt: () -> Unit,
+    interrupts: Boolean = true,
 ) {
     val colors = AmuxTheme.colors
     var menuExpanded by remember(card.key) { mutableStateOf(false) }
@@ -290,7 +291,7 @@ private fun AskCardHeader(
                 modifier = Modifier.testTag(AskReviewTags.ASK_POSITION),
             )
         }
-        if (card.stopsTurn) {
+        if (card.stopsTurn && interrupts) {
             Box {
                 val moreLabel = stringResource(R.string.action_more)
                 // A 28 dp hairline circle on the card's trailing edge, its
@@ -353,7 +354,7 @@ private val AskMarkSize = 24.dp
 private val AskMoreSize = 28.dp
 
 @Composable
-private fun AskStateBanner(
+internal fun AskStateBanner(
     state: CardState,
     onResend: () -> Unit,
     onDiscard: () -> Unit,
@@ -450,7 +451,7 @@ private fun AskCardBody(
                 modifier = modifier,
             )
         }
-        is AskBody.Command -> {
+        is AskBody.Command, is AskBody.Edit, is AskBody.Tool -> {
             PermissionAskSection(
                 card = card,
                 draft = draft,
@@ -458,82 +459,7 @@ private fun AskCardBody(
                 dispatch = dispatch,
                 modifier = modifier,
             ) {
-                AskSubjectBox(text = body.command)
-                val desc = body.description.ifEmpty { body.reason }
-                val cwdLabel = if (body.cwd.isNotEmpty()) {
-                    stringResource(R.string.ask_command_in_cwd, body.cwd)
-                } else {
-                    ""
-                }
-                val purpose = listOf(desc, cwdLabel).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (purpose.isNotEmpty()) {
-                    AskWhyText(text = purpose)
-                }
-            }
-        }
-        is AskBody.Edit -> {
-            var showWholeDiff by remember(card.key) { mutableStateOf(false) }
-            PermissionAskSection(
-                card = card,
-                draft = draft,
-                view = view,
-                dispatch = dispatch,
-                modifier = modifier,
-            ) {
-                // A path too long for its line is cut in its middle, so the
-                // file's name stays. Compose cuts a middle on one line only.
-                AskSubjectBox(
-                    text = body.path,
-                    added = body.added.toInt(),
-                    removed = body.removed.toInt(),
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                )
-                val lines = remember(body.patch) { editLines(body.patch) }
-                if (lines.isNotEmpty()) {
-                    EditDiffPreview(
-                        lines = lines,
-                        showWhole = showWholeDiff,
-                        patch = body.patch,
-                        path = body.path,
-                    )
-                    if (lines.size > DIFF_PREVIEW_LIMIT) {
-                        val toggleLabel = stringResource(
-                            if (showWholeDiff) R.string.ask_diff_show_less else R.string.ask_diff_show_whole,
-                        )
-                        Row(
-                            modifier = Modifier
-                                .spillTarget()
-                                .clickable(role = Role.Button) { showWholeDiff = !showWholeDiff }
-                                .testTag(AskReviewTags.ASK_DIFF_TOGGLE),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(
-                                text = toggleLabel,
-                                style = AmuxTheme.typography.bodyEmphasis,
-                                color = AmuxTheme.colors.ink,
-                            )
-                            AmuxDisclosureChevron(tint = AmuxTheme.colors.inkMuted)
-                        }
-                    }
-                }
-                if (body.reason.isNotEmpty()) {
-                    AskWhyText(text = body.reason)
-                }
-            }
-        }
-        is AskBody.Tool -> {
-            PermissionAskSection(
-                card = card,
-                draft = draft,
-                view = view,
-                dispatch = dispatch,
-                modifier = modifier,
-            ) {
-                if (body.arguments.isNotEmpty()) {
-                    AskSubjectBox(text = body.arguments, maxLines = 8)
-                }
+                PermissionSubject(card)
             }
         }
         is AskBody.Plan -> {
@@ -600,6 +526,76 @@ private fun AskCardBody(
                 )
             }
         }
+    }
+}
+
+/** What a permission is asked for: the command, the edit or the tool's arguments. */
+@Composable
+internal fun PermissionSubject(card: AskCard) {
+    when (val body = card.body) {
+        is AskBody.Command -> {
+            AskSubjectBox(text = body.command)
+            val desc = body.description.ifEmpty { body.reason }
+            val cwdLabel = if (body.cwd.isNotEmpty()) {
+                stringResource(R.string.ask_command_in_cwd, body.cwd)
+            } else {
+                ""
+            }
+            val purpose = listOf(desc, cwdLabel).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (purpose.isNotEmpty()) {
+                AskWhyText(text = purpose)
+            }
+        }
+        is AskBody.Edit -> {
+            var showWholeDiff by remember(card.key) { mutableStateOf(false) }
+            // A path too long for its line is cut in its middle, so the
+            // file's name stays. Compose cuts a middle on one line only.
+            AskSubjectBox(
+                text = body.path,
+                added = body.added.toInt(),
+                removed = body.removed.toInt(),
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+            val lines = remember(body.patch) { editLines(body.patch) }
+            if (lines.isNotEmpty()) {
+                EditDiffPreview(
+                    lines = lines,
+                    showWhole = showWholeDiff,
+                    patch = body.patch,
+                    path = body.path,
+                )
+                if (lines.size > DIFF_PREVIEW_LIMIT) {
+                    val toggleLabel = stringResource(
+                        if (showWholeDiff) R.string.ask_diff_show_less else R.string.ask_diff_show_whole,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .spillTarget()
+                            .clickable(role = Role.Button) { showWholeDiff = !showWholeDiff }
+                            .testTag(AskReviewTags.ASK_DIFF_TOGGLE),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = toggleLabel,
+                            style = AmuxTheme.typography.bodyEmphasis,
+                            color = AmuxTheme.colors.ink,
+                        )
+                        AmuxDisclosureChevron(tint = AmuxTheme.colors.inkMuted)
+                    }
+                }
+            }
+            if (body.reason.isNotEmpty()) {
+                AskWhyText(text = body.reason)
+            }
+        }
+        is AskBody.Tool -> {
+            if (body.arguments.isNotEmpty()) {
+                AskSubjectBox(text = body.arguments, maxLines = 8)
+            }
+        }
+        else -> Unit
     }
 }
 

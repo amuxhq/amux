@@ -13,11 +13,14 @@
 mod carry;
 mod driver;
 mod failure;
+mod hosted;
 mod places;
+pub mod proxies;
 mod runner;
 mod wake;
 
 pub use driver::Driver;
 pub use failure::of_call as failure_of;
+pub use hosted::{AccountCall, Hosted, Session};
 pub use runner::{Changes, Runner};
 pub use wake::{Wake, Woken};

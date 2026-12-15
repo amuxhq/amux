@@ -12,6 +12,7 @@ mod files;
 mod history;
 mod keys;
 mod menus;
+mod notices;
 mod place;
 mod screen;
 mod sidebar;
@@ -24,7 +25,7 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
-use app_core::files::{FilesAct, FilesNews, FilesOf, FindAct, Finder, Listing};
+use app_core::files::{FileAct, FileFind, FilesAct, FilesNews, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{
     Broken, ChatId, Cx, Depth, HostFacts, Interest, KeysTarget, Kit, SessionWant, Told,
@@ -34,13 +35,14 @@ use app_core::previews::{PreviewsAct, PreviewsNews};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
+use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
-    DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskOpened, DeskPart, DeviceFilesView,
-    MenuView, PickerView, SidebarView, TabView, ToolsView, Windows,
+    DeskChanges, DeskFrame, DeskNotice, DeskOffer, DeskOfferView, DeskOpened, DeskPart,
+    DeviceFilesView, MenuView, NotMadeNotice, SidebarView, TabView, ToolsView, UsageAt, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
@@ -57,6 +59,9 @@ pub enum Desk {}
 pub struct DeskConfig {
     pub manner: Manner,
     pub holder: Holder,
+    /// The app was opened only to tell the person a device asks to pair:
+    /// it shows no window, and quits once no ask waits unless one is shown.
+    pub opened_for_ask: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -73,9 +78,13 @@ pub enum DeskIntent {
     Tools(ChatId, ToolsAct),
     Window(WindowAct),
     Code(CodeStep),
-    PutAwayPicker,
-    /// Looks through a device's own files, over the Devices part.
-    OpenFilesOf {
+    /// Puts away the word of an agent that was not started.
+    PutAwayNotMade,
+    /// Opens Usage at one provider account of the profile in front, by
+    /// its key.
+    UsageAt(ByteKey),
+    /// Opens what a notice of a device asking to pair was about.
+    OpenAsk {
         profile: ByteKey,
         host: ByteKey,
     },
@@ -119,7 +128,8 @@ pub enum ToolsAct {
     Terminal,
     /// A blank page of the agent's workspace.
     Browser,
-    /// Searches the folders of the Files tab, with the keys.
+    /// Searches what is in front, with the keys: the folders of the Files
+    /// tab, the review, or a file aside in its own text.
     Find,
     /// A search for a file of the agent's over the chat, with the keys.
     GoToFile,
@@ -134,6 +144,8 @@ pub enum WindowAct {
     CloseSettings,
     /// The platform says which window the person put in front.
     Front(Window),
+    /// The app is about to quit.
+    Quitting,
 }
 
 impl From<Act> for DeskIntent {
@@ -152,8 +164,10 @@ impl Shape for Desk {
     const OVERVIEW: Overview = Overview::Beside;
     const RESTARTS_IN_FRONT: bool = false;
 
-    fn new(_: DeskConfig) -> Place {
-        Place::default()
+    fn new(config: DeskConfig) -> Place {
+        let mut place = Place::default();
+        (place.main, place.for_ask) = (!config.opened_for_ask, config.opened_for_ask);
+        place
     }
 
     fn holder(config: &DeskConfig) -> Holder {
@@ -173,7 +187,34 @@ impl Shape for Desk {
             place.start.touched();
         }
         match intent {
-            DeskIntent::Act(act) => body.act(act, cx),
+            DeskIntent::Act(act) => {
+                // A comment begun, or one to change, takes the keys in its
+                // field.
+                let writes = matches!(
+                    act,
+                    Act::Review(
+                        _,
+                        ReviewAct::Comment | ReviewAct::CommentOn(_) | ReviewAct::Edit(_)
+                    )
+                );
+                // A search opened takes them in its own.
+                let find = match &act {
+                    Act::Files(of, FilesAct::Find(at, FindAct::Open)) => {
+                        Some(FieldId::FindFiles(of.clone(), at.clone()))
+                    }
+                    Act::Files(of, FilesAct::File(id, FileAct::Find(FileFind::Open))) => {
+                        Some(FieldId::FileSearch(of.clone(), *id))
+                    }
+                    _ => None,
+                };
+                body.act(act, cx);
+                if writes {
+                    place.owe(Owed::Front, cx);
+                }
+                if let Some(field) = find {
+                    cx.give_keys(KeysTarget::Field(field));
+                }
+            }
             DeskIntent::OpenChat(chat) => {
                 place.open(body, chat, cx.told());
                 place.owe(Owed::Words, cx);
@@ -183,17 +224,35 @@ impl Shape for Desk {
             DeskIntent::Sidebar(act) => place.sidebar(body, act, cx),
             DeskIntent::Tools(chat, act) => place.tools_act(body, chat, act, cx),
             DeskIntent::Window(WindowAct::Show) => {
-                (place.main, place.window) = (true, Window::Main)
+                (place.main, place.window) = (true, Window::Main);
+                place.for_ask = false;
             }
+            DeskIntent::Window(WindowAct::Quitting) => place.quitting(),
+            DeskIntent::OpenAsk { profile, host } => place.open_ask(body, profile, host, cx),
             DeskIntent::Window(WindowAct::Close) => place.main = false,
             DeskIntent::Window(WindowAct::CloseSettings) => {
                 (place.settings, place.window) = (false, Window::Main);
             }
             DeskIntent::Window(WindowAct::Front(window)) => place.window = window,
-            DeskIntent::Code(step) => place.start.step_code(step, cx),
-            DeskIntent::PutAwayPicker => place.picker = None,
-            DeskIntent::OpenFilesOf { profile, host } => {
-                place.device_files(FilesOf::Device { profile, host });
+            // With a page in front only that page changes size.
+            DeskIntent::Code(step) => {
+                let shown = place.chat_shown().cloned();
+                let page = shown.is_some_and(|chat| place.tools_of(&chat).zoom(step));
+                if !page {
+                    place.start.step_code(step, cx);
+                }
+            }
+            DeskIntent::UsageAt(account) => {
+                if let Some(profile) = body.accounts.current().cloned() {
+                    let open = UsageAct::OpenAccount(account);
+                    body.act(Act::Usage(ByteKey(profile), open), cx);
+                    place.show(Rail::Usage);
+                }
+            }
+            DeskIntent::PutAwayNotMade => {
+                if let Some(walk) = place.walk_mut() {
+                    walk.not_made = None;
+                }
             }
             DeskIntent::CloseFiles => place.device = None,
         }
@@ -204,11 +263,6 @@ impl Shape for Desk {
             News::Composer(chat, ComposerNews::Sent) => {
                 if let Some(at) = body.chats.get_mut(&chat) {
                     at.feed.to_newest(&chat, cx);
-                }
-            }
-            News::Composer(chat, ComposerNews::Pick(command)) => {
-                if place.chat_shown() == Some(&chat) {
-                    place.picker = Some((chat, command));
                 }
             }
             // Words added to the message from a tool: the chat comes back
@@ -222,7 +276,7 @@ impl Shape for Desk {
             // Nothing on screen belongs to another account: the place follows
             // the profile in front as it settles.
             News::Switched => {}
-            News::Composer(_, ComposerNews::AskName) => {}
+            News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {
                 place.open(body, chat, cx.told());
@@ -272,7 +326,8 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
-            News::Paired { .. } | News::OfferAccount { .. } => {}
+            News::Paired { profile, host } => place.paired_here(profile, host),
+            News::OfferAccount { .. } => {}
             News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
             // The review goes to the file's changes as it comes up.
             News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
@@ -280,12 +335,15 @@ impl Shape for Desk {
                 body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
             }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
+            News::OpenFiles(of) => place.device_files(of),
+            News::NewAgentOn { .. } => place.open_new_agent(body),
         }
     }
 
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
+        place.settle_notices(cx);
         // A shell a notification named shows once its chat is there.
         let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));
         if let Some((chat, terminal)) = asked.clone() {
@@ -404,8 +462,9 @@ impl Place {
             Page::Settings => (self.settings, self.window) = (true, Window::Settings),
             // Always in the main window, beside the rest.
             Page::Accounts => self.main = true,
-            // Setup takes the window by itself.
-            Page::Setup => {}
+            // Setup takes the window by itself; a computer buys Pro on
+            // the web.
+            Page::Setup | Page::Pro => {}
         }
     }
 
@@ -482,6 +541,18 @@ impl Place {
             ToolsAct::Find if tools.front().is_some_and(|tab| tab.shows == Shows::Review) => {
                 if shown {
                     cx.give_keys(KeysTarget::Field(FieldId::ReviewSearch(chat)));
+                }
+                return;
+            }
+            // So is a file aside in front, in its own text.
+            ToolsAct::Find
+                if let Some(Shows::File(id)) = tools.front().map(|tab| tab.shows.clone()) =>
+            {
+                let of = FilesOf::Agent(chat);
+                let find = FilesAct::File(id, FileAct::Find(FileFind::Open));
+                body.act(Act::Files(of.clone(), find), cx);
+                if shown {
+                    cx.give_keys(KeysTarget::Field(FieldId::FileSearch(of, id)));
                 }
                 return;
             }

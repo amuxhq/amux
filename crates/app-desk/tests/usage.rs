@@ -271,6 +271,29 @@ fn what_is_left_shows_beside_the_chats_without_opening_usage() {
 }
 
 #[test]
+fn an_account_beside_the_chats_opens_usage_at_its_own_page() {
+    let mut p = person();
+    p.studio.signs_in_to("codex", SAM);
+    p.laptop.signs_in_to("claude", WORK);
+    p.w.settle();
+    let left = p.app.screen().frame.usage.clone().expect("it is known");
+    let work = left.accounts.iter().find(|account| account.email == WORK);
+    let key = work.expect("it is listed").key.clone();
+    let at = p
+        .app
+        .screen()
+        .frame
+        .usage_at
+        .iter()
+        .find(|at| at.account == key);
+    let open = at.expect("it opens").open.clone();
+    p.app.press(&open);
+    p.w.settle();
+    assert_eq!(p.app.screen().frame.rail, app_desk::Rail::Usage);
+    assert_eq!(p.account().account.email, WORK);
+}
+
+#[test]
 fn an_account_signed_out_of_keeps_what_it_used_and_is_never_the_nearest() {
     let mut p = person();
     p.w.at_provider("claude", SAM, |account| {

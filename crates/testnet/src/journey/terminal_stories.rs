@@ -1477,7 +1477,13 @@ fn queue_and_steer(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
-        |frame| spaced(frame, STEER, "queued") && spaced(frame, WITHDRAWN, "queued"),
+        // The running step counts its time from its first second: waited
+        // for, the frame is the same however long the queueing took.
+        |frame| {
+            spaced(frame, STEER, "queued")
+                && spaced(frame, WITHDRAWN, "queued")
+                && frame.contains("● Soak · ")
+        },
         "two queued",
     )?;
     journey.frame(&pane, "queued")?;

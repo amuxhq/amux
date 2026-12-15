@@ -131,58 +131,6 @@ extension [DrawnRow] {
     }
 }
 
-/// The field over a list, which narrows it or searches from it. The arrows
-/// move through the list under it and Return takes the row they are on, so
-/// a file is found and opened without leaving the keys.
-struct FindField: View {
-    let prompt: String
-    var hint = ""
-    @Binding var text: String
-    /// Whether it has the keyboard; the ones asking for it set this.
-    @Binding var focus: Bool
-    var move: @MainActor (Int) -> Void = { _ in }
-    /// Return, with ⌘ held or not.
-    var enter: @MainActor (_ aside: Bool) -> Void = { _ in }
-    var escape: @MainActor () -> Void = {}
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Icon(.search, size: 14).foregroundStyle(Palette.textTertiary)
-            TextField(prompt, text: $text)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .onKeyPress(.downArrow) { move(1); return .handled }
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-                .onKeyPress(keys: [.return], phases: .down) { press in
-                    enter(press.modifiers.contains(.command))
-                    return .handled
-                }
-                .onKeyPress(.escape) { escape(); return .handled }
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                    focused = true
-                } label: {
-                    Icon(.x, size: 12, optical: false).foregroundStyle(Palette.textSecondary).frame(width: 18, height: 18)
-                }
-                .buttonStyle(HoverButtonStyle(radius: Radius.tag))
-                .help("Clear")
-                .accessibilityLabel("Clear")
-            } else if !hint.isEmpty {
-                Text(hint).font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
-            }
-        }
-        .font(.ui(.body))
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.hover))
-        .onAppear { if focus { focused = true } }
-        .onChange(of: focus) { if focus != focused { focused = focus } }
-        .onChange(of: focused) { if focus != focused { focus = focused } }
-    }
-}
-
 @MainActor
 final class DrawnListView: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
     static let padding: CGFloat = 6

@@ -1,0 +1,81 @@
+import AmuxAppCore
+import AmuxMacScreens
+import AmuxMirror
+import SwiftUI
+
+/// The app's window: amux installing or being reached, then setting up while
+/// that is under way, then the window the core draws.
+struct DeskWindow: View {
+    let app: MacApp
+
+    var body: some View {
+        switch app.phase {
+        case .installing: launch(.installing)
+        case .attaching: launch(.attaching)
+        case .failed(let reason): launch(.failed(reason))
+        case .running(let desk): MainWindow(mirror: desk.mirror, keys: app.keys).environment(\.feeds, app.feeds)
+        }
+    }
+
+    private func launch(_ state: LaunchState) -> some View {
+        LaunchScreen(state: state, updateReady: false, retry: { Task { await app.start() } }, restartToUpdate: {})
+    }
+}
+
+/// The window once amux is reached: setting up while that is under way,
+/// else the rail, the list, the middle and the tools.
+private struct MainWindow: View {
+    let mirror: DeskMirror
+    let keys: FocusFollower<KeysTarget>
+
+    var body: some View {
+        let pages = mirror.shared.pages
+        Group {
+            if let setup = pages.setup, setup.step != nil {
+                SetupPart(setup: setup, pages: pages)
+            } else {
+                DeskScreen(mirror: mirror) {
+                    sidebar
+                } detail: {
+                    middle
+                } inspector: {
+                    tools
+                }
+            }
+        }
+        .environment(\.keys, keys)
+        .environment(\.codeSize, Double(mirror.frame.codeSize))
+        .onChange(of: pages.keys, initial: true) { _, wanted in
+            if let wanted { keys.follow(wanted.target, request: wanted.asked) }
+        }
+        .modifier(OverEverything(pages: pages, frame: mirror.frame))
+    }
+
+    @ViewBuilder private var sidebar: some View {
+        switch mirror.frame.rail {
+        case .agents: DeskSidebar(mirror: mirror)
+        case .devices: DevicesSidebarPart(mirror: mirror)
+        case .usage: UsageSidebarPart(mirror: mirror)
+        }
+    }
+
+    /// The chat, the New Agent page, a device or usage.
+    @ViewBuilder private var middle: some View {
+        switch mirror.frame.rail {
+        case .agents:
+            if let chat = mirror.chat {
+                ChatPart(chat: chat, mirror: mirror)
+            } else {
+                NewAgentPart(mirror: mirror)
+            }
+        case .devices: DevicesPart(mirror: mirror)
+        case .usage: UsagePart(mirror: mirror)
+        }
+    }
+
+    @ViewBuilder private var tools: some View {
+        if let tools = mirror.frame.tools, let chat = mirror.shared.chats[tools.chat] {
+            ToolsPart(tools: tools, chat: chat, mirror: mirror)
+        }
+    }
+}

@@ -6,16 +6,19 @@ use wire::{AgentNameProblem, ByteKey};
 
 use crate::accounts::AccountsAct;
 use crate::asks::{AskField, AsksAct};
+use crate::buying::BuyingAct;
 use crate::card::CardAct;
 use crate::composer::ComposerAct;
 use crate::crashes::CrashesAct;
 use crate::devices::DevicesAct;
 use crate::feed::FeedAct;
-use crate::files::{FilesAct, FilesOf, FindAct, Finder};
+use crate::files::{FileAct, FileFind, FilesAct, FilesOf, FindAct, Finder};
 use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
+use crate::network::NetworkAct;
 use crate::new_agent::{FoldersAct, NewAgentAct};
+use crate::notifications::NotificationsAct;
 use crate::previews::PreviewsAct;
 use crate::reports::ReportsAct;
 use crate::review::ReviewAct;
@@ -49,6 +52,12 @@ pub enum Act {
     Crashes(CrashesAct),
     Updates(UpdatesAct),
     Reports(ReportsAct),
+    /// What the phone can see of the network it is on.
+    Network(NetworkAct),
+    /// Whether the phone may notify the person.
+    Notifications(NotificationsAct),
+    /// Buying Pro in the phone's own store, for the account in front.
+    Buying(BuyingAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.
@@ -82,6 +91,8 @@ pub enum Why {
     OutOfReach,
     /// The agent's device does not run terminals.
     NoTerminals,
+    /// None was chosen to start in; or the agent has none of its own, as a
+    /// provider's subagent works in its parent's.
     NoFolder,
     /// The device has not said which agents it runs.
     NoAgent,
@@ -94,6 +105,16 @@ pub enum Why {
     NotAName(AgentNameProblem),
     /// Nothing can be written to the agent.
     TakesNoMessage,
+    /// The window it would act in is shut.
+    WindowShut,
+    /// Setting up comes first.
+    SettingUp,
+    /// What it acts on is not in front: no chat, review or tool is.
+    NothingInFront,
+    /// There is no place before, or after, this one.
+    NowhereToGo,
+    /// The agent works in no workspace whose device shows its pages.
+    NoPreview,
 }
 
 /// Why this device's amux did not do what was asked of it.
@@ -154,14 +175,28 @@ pub enum FieldId {
     ReviewSearch(ChatId),
     /// What files are searched for.
     FindFiles(FilesOf, Finder),
+    /// What one open file, by its id, is searched for.
+    FileSearch(FilesOf, u64),
     /// The email of an account, typed to delete it.
     AccountEmail,
     /// In one profile, by its id: what ssh asked as a machine is added.
     SshReply(ByteKey),
+    /// In one profile, by its id: a machine to add typed by hand, and what
+    /// ssh is given and the name it is to have once it is chosen.
+    SshTarget(ByteKey),
+    SshConnectsAs(ByteKey),
+    SshName(ByteKey),
     /// The computer's name, on the first step of setting up in one profile.
     SetupName(ByteKey),
     /// On the ask this names, which a chat's agent has open.
     Ask(ChatId, String, AskField),
+}
+
+/// What a native field says after each edit: the whole of its words, and
+/// the number of the words it was given that the edit was made to.
+#[uniffi::export]
+pub fn field_typed(field: FieldId, words: Words, rev: u64) -> Act {
+    field.typed(words, rev)
 }
 
 impl FieldId {
@@ -177,6 +212,15 @@ impl FieldId {
             FieldId::AccountEmail => Act::Accounts(AccountsAct::EmailTyped { words, rev }),
             FieldId::SshReply(profile) => {
                 Act::Devices(profile.clone(), DevicesAct::ReplyTyped { words, rev })
+            }
+            FieldId::SshTarget(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::TargetTyped { words, rev })
+            }
+            FieldId::SshConnectsAs(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::ConnectsAsTyped { words, rev })
+            }
+            FieldId::SshName(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::AddNameTyped { words, rev })
             }
             FieldId::SetupName(profile) => {
                 Act::Setup(profile.clone(), SetupAct::NameTyped { words, rev })
@@ -214,6 +258,10 @@ impl FieldId {
             FieldId::FindFiles(of, at) => {
                 let typed = FindAct::Typed { words, rev };
                 Act::Files(of.clone(), FilesAct::Find(at.clone(), typed))
+            }
+            FieldId::FileSearch(of, id) => {
+                let typed = FileAct::Find(FileFind::Typed { words, rev });
+                Act::Files(of.clone(), FilesAct::File(*id, typed))
             }
             FieldId::Ask(chat, ask, field) => Act::Asks(
                 chat.clone(),

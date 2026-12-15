@@ -22,7 +22,7 @@
 
     Starting the long run.
 
-  ● Soak
+  ● Soak · <t>
   │   $ scripts/soak --for 1h
 
     Also log the peak.                                                                              queued

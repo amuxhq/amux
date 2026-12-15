@@ -29,6 +29,7 @@ mod pairing;
 mod provider;
 mod reports;
 mod says;
+pub mod seeds;
 mod shell;
 mod terminals;
 
@@ -304,6 +305,12 @@ impl World {
         panic!("what was waited for is still not so after {MOST_STEPS} steps");
     }
 
+    /// Lets the one thing the seed picks among those ready happen: whether
+    /// anything was.
+    pub fn step(&mut self) -> bool {
+        self.place.step()
+    }
+
     /// Passes time, stopping at each moment something was waiting for.
     pub fn advance(&mut self, ms: Ms) {
         self.place.advance(ms);
@@ -319,6 +326,19 @@ impl World {
     /// Lets the two connect again.
     pub fn mend(&mut self, a: Machine, b: Machine) {
         self.place.with(|inside| inside.mend(a.at, b.at));
+        self.settle();
+    }
+
+    /// What `of` tells `told` of its agents waits on the way, as on a slow
+    /// link: the link stays up, and `told` goes on reading `of`'s agents as
+    /// caught up with what it heard before.
+    pub fn lag(&mut self, of: Machine, told: Machine) {
+        self.place.with(|inside| inside.lag(of.at, told.at, true));
+    }
+
+    /// What waited of `of`'s agents reaches `told`, and so does the rest.
+    pub fn catch_up(&mut self, of: Machine, told: Machine) {
+        self.place.with(|inside| inside.lag(of.at, told.at, false));
         self.settle();
     }
 
@@ -367,7 +387,12 @@ impl World {
 
     /// Lets things happen until what is to be held is.
     pub fn until_held(&mut self, held: &Held) {
-        self.until(|world| world.place.with(|inside| inside.holds_now(held)));
+        self.until(|world| world.holds(held));
+    }
+
+    /// Whether the call to hold has been made, and is held.
+    pub fn holds(&self, held: &Held) -> bool {
+        self.place.with(|inside| inside.holds_now(held))
     }
 
     /// Lets the held call go on as it was.
@@ -459,7 +484,9 @@ impl Place {
     /// Lets one thing happen; false when nothing is ready to.
     pub(crate) fn step(self) -> bool {
         // Dropped outside the world, as letting a call go tells its host.
-        drop(self.with(Inside::collect));
+        let gone = self.with(Inside::collect);
+        let let_go = !gone.is_empty();
+        drop(gone);
         let next = self.with(Inside::next);
         match next {
             None => return false,
@@ -470,7 +497,14 @@ impl Place {
             Some(Next::Post(at)) => self.with(|inside| inside.post(at)),
             Some(Next::Due(app)) => self.with(|inside| inside.due(app)),
         }
-        self.work();
+        // What the hosts answer is worked on until it rests after every
+        // step, and it reads nothing an app holds: after a step only an app
+        // took, with no call let go, working on it again comes to the same.
+        // That is most steps, and polling every answer is a good part of one.
+        let only_an_app = matches!(next, Some(Next::Hear(_) | Next::Due(_)));
+        if let_go || !only_an_app {
+            self.work();
+        }
         true
     }
 

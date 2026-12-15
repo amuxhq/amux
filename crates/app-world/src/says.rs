@@ -60,6 +60,12 @@ impl Machine {
         self.says(agent, json!({ "type": "model", "model": model }));
     }
 
+    /// The agent's provider names the conversation, which is what shows of
+    /// an agent nobody named.
+    pub fn agent_titles(&self, agent: &AgentKey, title: &str) {
+        self.says(agent, json!({ "type": "title", "title": title }));
+    }
+
     /// The agent starts a subagent that runs inside it, with a chat of its
     /// own. `child` is the agent's own name for it.
     pub fn starts_inside(&self, agent: &AgentKey, child: &str) -> AgentKey {
@@ -71,6 +77,14 @@ impl Machine {
         let mut now = self.agents().into_iter();
         now.find(|one| !before.contains(one))
             .expect("it has a chat of its own")
+    }
+
+    /// The same, started by a call of the agent's that stays in its chat
+    /// and leads to the one inside.
+    pub fn calls_inside(&self, agent: &AgentKey, child: &str) -> AgentKey {
+        let call = json!({ "type": "tool", "id": child, "name": "Agent", "child": child });
+        self.says(agent, call);
+        self.starts_inside(agent, child)
     }
 
     /// The one inside asks leave to run something, and waits.

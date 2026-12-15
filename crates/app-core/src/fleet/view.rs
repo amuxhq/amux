@@ -146,6 +146,14 @@ pub struct AgentView {
     pub card: Option<FleetCard>,
     pub menu: Option<AgentMenu>,
     pub doing: Option<Change>,
+    /// The agent that started it, while the list holds that one.
+    pub parent: Option<AgentParent>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AgentParent {
+    pub agent: AgentKey,
+    pub name: String,
 }
 
 impl NotDone {
@@ -346,6 +354,14 @@ impl Fleet {
         Some(card)
     }
 
+    /// What can be done to a chat's agent, once its fleet lists it: the
+    /// agent's view without the card, which costs a walk of the fleet.
+    pub fn agent_menu(&self, chat: &ChatId, told: &Told) -> Option<AgentMenu> {
+        let fleet = told.fleet_so_far(&chat.profile)?;
+        let agent = fleet.agent(&chat.agent)?;
+        Some(self.menu(&chat.profile, fleet, agent))
+    }
+
     /// An agent as its chat shows it, whatever the list is narrowed to.
     pub fn agent(&self, chat: &ChatId, told: &Told) -> Option<AgentView> {
         let at = &chat.agent;
@@ -359,6 +375,12 @@ impl Fleet {
                 .zip(agent)
                 .map(|(fleet, agent)| self.menu(&chat.profile, fleet, agent)),
             doing: self.doing.get(at).map(|doing| doing.what),
+            parent: fleet
+                .and_then(|fleet| fleet.parent(at))
+                .map(|parent| AgentParent {
+                    agent: ui_state::agent_key(parent),
+                    name: shown_name(parent).to_owned(),
+                }),
         })
     }
 }

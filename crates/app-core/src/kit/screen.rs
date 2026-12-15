@@ -68,6 +68,48 @@ pub trait Handed: Clone + PartialEq {
     fn keys(&self) -> Option<super::KeysWanted> {
         None
     }
+
+    /// How much a handover carries, as a native app pays for it.
+    fn tally(changes: &[Self::Change]) -> Tally {
+        Tally {
+            changes: changes.len(),
+            ..Tally::default()
+        }
+    }
+}
+
+/// How much crossed to a native app: changes handed over, the rows whose
+/// body came with them (put in a list or changed in place), the rows a list
+/// put in or took out, which move what is drawn around them, and the
+/// attachments' bytes that came or failed, which redraw only where they are
+/// shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub changes: usize,
+    pub row_bodies: usize,
+    pub rows_placed: usize,
+    pub resources: usize,
+}
+
+impl std::ops::AddAssign for Tally {
+    fn add_assign(&mut self, other: Self) {
+        self.changes += other.changes;
+        self.row_bodies += other.row_bodies;
+        self.rows_placed += other.rows_placed;
+        self.resources += other.resources;
+    }
+}
+
+impl<T> RowsMoved<T> {
+    /// What these rows' move adds to a tally, beside the change it is.
+    pub fn tally(&self) -> Tally {
+        Tally {
+            changes: 0,
+            row_bodies: self.inserted.len() + self.changed.len(),
+            rows_placed: self.inserted.len() + self.removed.len(),
+            resources: 0,
+        }
+    }
 }
 
 /// Values shown together and handed over one at a time, each when it is
@@ -147,6 +189,12 @@ impl<T> Clone for Shared<T> {
 impl<T: Default> Default for Shared<T> {
     fn default() -> Self {
         Self::new(T::default())
+    }
+}
+
+impl<T> std::borrow::Borrow<T> for Shared<T> {
+    fn borrow(&self) -> &T {
+        &self.0
     }
 }
 

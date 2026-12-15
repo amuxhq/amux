@@ -48,6 +48,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if ((application as AmuxApplication).phone != null) {
+            startActivity(Intent(intent).setClass(this, PhoneActivity::class.java))
+            finish()
+            return
+        }
         enableEdgeToEdge()
         DebugHooks.onActivityCreated(this, composition)
         val appComposition = composition

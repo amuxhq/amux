@@ -1,47 +1,18 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import AppKit
 import SwiftUI
 
-/// What the card's rows do.
-public struct ChatCardActions {
-    public var openReview: @MainActor () -> Void
-    public var openAgent: @MainActor (AgentKey) -> Void
-    /// Stops one background job, by the key its `JobStop` gives.
-    public var stopJob: @MainActor (String) -> Void
-    /// Shows a terminal, by its id, or a page in the tools pane.
-    public var openTerminal: @MainActor (String) -> Void
-    public var openPreview: @MainActor (UUID) -> Void
-
-    public init(
-        openReview: @escaping @MainActor () -> Void = {},
-        openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        stopJob: @escaping @MainActor (String) -> Void = { _ in },
-        openTerminal: @escaping @MainActor (String) -> Void = { _ in },
-        openPreview: @escaping @MainActor (UUID) -> Void = { _ in }
-    ) {
-        self.openReview = openReview
-        self.openAgent = openAgent
-        self.stopJob = stopJob
-        self.openTerminal = openTerminal
-        self.openPreview = openPreview
-    }
-}
-
 /// The card floating at the top right of a chat: where the agent works and
-/// what it changed, then what it has under way, then, past a firmer rule,
-/// what the person opened beside it.
-struct ChatCardView: View, @MainActor Equatable {
-    let card: ChatCard
-    let apps: FolderApps
-    let actions: ChatCardActions
-
-    @AppStorage("foldedCardSections") private var folds = CardFolds()
-
-    /// The actions do the same whichever time they were made.
-    static func == (a: ChatCardView, b: ChatCardView) -> Bool {
-        a.card == b.card && a.apps == b.apps
-    }
+/// what it changed, then what it has under way, each part under a heading
+/// that folds it.
+struct ChatCardView: View {
+    let card: CardView
+    /// The agent's offer to open its folder in the person's app, hidden
+    /// where the folder is not on this Mac.
+    var openFolder: Offer = .hidden
+    @Environment(\.desk) private var desk
 
     var body: some View {
         // A card taller than the chat scrolls inside itself.
@@ -49,11 +20,23 @@ struct ChatCardView: View, @MainActor Equatable {
             rows
             ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
         }
-        .frame(width: ChatColumn.card)
         .background(shape.fill(Palette.card))
         .clipShape(shape)
         .overlay(shape.strokeBorder(Palette.line))
         .elevation(.floating)
+        .alert(
+            stopTitle, isPresented: Binding(get: { card.stopping != nil }, set: { _ in }), presenting: card.stopping
+        ) { question in
+            Button("Cancel", role: .cancel) { desk.press(question.keep) }
+            Button("Stop", role: .destructive) { desk.press(question.stop) }
+        } message: { _ in
+            Text("It can’t be had back.")
+        }
+    }
+
+    private var stopTitle: String {
+        guard let question = card.stopping else { return "" }
+        return question.job.map { String(localized: "Stop \($0)?") } ?? String(localized: "Stop this agent?")
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.panel, style: .continuous) }
@@ -61,56 +44,45 @@ struct ChatCardView: View, @MainActor Equatable {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             head
-            if card.reviews { changes }
+            if card.worksIn.reviews { changes }
             if let parent = card.parent { startedBy(parent) }
-            ForEach(parts) { part in
-                let section = part.id
-                if section == .tools {
-                    Rectangle().fill(Palette.line).frame(height: 2).padding(.vertical, 6)
-                } else if !part.follows {
+            if let notDone = card.notDone { NotDoneRow(notDone: notDone) }
+            if card.stopAgent.shown {
+                CardRow(icon: .square, open: { desk.press(card.stopAgent) }) { Text("Stop This Agent") }
+                    .disabled(card.stopAgent.ready == nil)
+            }
+            ForEach(Array(card.sections.enumerated()), id: \.element.section) { at, line in
+                // Under another folded heading and folded too, the two read
+                // as one list, with no rule between them.
+                let follows = line.folded && at > 0 && card.sections[at - 1].folded
+                if !follows {
                     Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 4)
                 }
                 SectionHead(
-                    title: Self.title(section), count: card.count(section), urgent: card.urgent(section),
-                    current: section == .tasks ? card.tasks?.current : nil, folded: part.folded
-                ) { folds.toggle(section) }
-                if !part.folded { content(section) }
+                    title: Self.title(line.section), count: count(line), urgent: line.urgent,
+                    current: line.section == .tasks ? card.tasks?.current : nil, folded: line.folded, fold: line.fold)
+                if !line.folded { content(line.section) }
             }
         }
         .padding(4)
         .font(.ui(.body))
     }
 
-    /// A section and how it stands. The list is of these rather than of the
-    /// sections: SwiftUI leaves a row of a list as it was while its element
-    /// is the same, so a fold read inside the row showed only by chance.
-    private struct Part: Identifiable {
-        let id: ChatCard.Section
-        let folded: Bool
-        /// Under another folded heading and folded too: the two read as one
-        /// list, with no rule between them.
-        let follows: Bool
-    }
-
-    private var parts: [Part] {
-        var above = false
-        return card.sections.map { section in
-            let folded = folds.contains(section)
-            defer { above = folded }
-            return Part(id: section, folded: folded, follows: folded && above)
-        }
-    }
-
-    private static func title(_ section: ChatCard.Section) -> String {
+    private static func title(_ section: AmuxAppCore.Section) -> String {
         switch section {
         case .tasks: "Tasks"
         case .background: "Background"
         case .subagents: "Subagents"
-        case .tools: "Tools"
         }
     }
 
-    @ViewBuilder private func content(_ section: ChatCard.Section) -> some View {
+    /// Of tasks, how many of all are done; of the rest, how many lines.
+    private func count(_ line: SectionLine) -> String {
+        if line.section == .tasks, let tasks = card.tasks { return "\(line.count)/\(tasks.total)" }
+        return "\(line.count)"
+    }
+
+    @ViewBuilder private func content(_ section: AmuxAppCore.Section) -> some View {
         switch section {
         case .tasks:
             if let tasks = card.tasks {
@@ -120,23 +92,10 @@ struct ChatCardView: View, @MainActor Equatable {
             }
         case .background:
             ForEach(card.servers, id: \.name) { ServerRow(server: $0) }
-            ForEach(Array(card.jobs.enumerated()), id: \.offset) { _, job in
-                BackgroundRow(job: job, stop: actions.stopJob)
-            }
+            ForEach(Array(card.jobs.enumerated()), id: \.offset) { _, job in BackgroundRow(job: job) }
         case .subagents:
-            ForEach(card.subagents, id: \.card.agent) { subagent in
-                SubagentRow(subagent: subagent) { actions.openAgent(subagent.card.agent) }
-            }
-        case .tools:
-            ForEach(card.terminals) { terminal in
-                TerminalRow(terminal: terminal) { actions.openTerminal(terminal.id) }
-            }
-            ForEach(card.previews) { preview in
-                CardRow(icon: .globe, open: { actions.openPreview(preview.id) }) {
-                    Text(preview.title).lineLimit(1).truncationMode(.middle)
-                }
-                .help("Show the page")
-            }
+            ForEach(card.subagents, id: \.card.agent) { SubagentRow(subagent: $0) }
+            if !card.over.isEmpty { OverRow(over: card.over) }
         }
     }
 
@@ -144,38 +103,39 @@ struct ChatCardView: View, @MainActor Equatable {
 
     private var head: some View {
         HStack(spacing: 8) {
-            switch card.head {
-            case .branch(let name, let base):
+            if card.worksIn.repository {
+                let name = card.worksIn.branch
                 CardIcon(.gitBranch)
                 Text(name ?? "No branch")
                     .foregroundStyle(name == nil ? Palette.textTertiary : Palette.text)
                     .lineLimit(1).truncationMode(.middle)
                     .layoutPriority(1)
                     .help(name ?? "This folder is at a commit, not on a branch")
-                if let base {
+                if let base = card.worksIn.base {
                     Text("from \(base)").foregroundStyle(Palette.textTertiary).lineLimit(1)
                 }
-            case .folder(let name):
+            } else {
                 CardIcon(.folder)
-                Text(name).lineLimit(1).truncationMode(.middle)
+                Text(folderName).lineLimit(1).truncationMode(.middle)
+                    .help(card.worksIn.folder)
             }
             Spacer(minLength: 4)
-            if let folder = card.editable {
-                EditorButton(apps: apps, folder: folder, branch: branch).padding(.trailing, -4)
+            if openFolder.shown {
+                EditorButton(folder: card.worksIn.folder, branch: card.worksIn.branch, open: openFolder)
             }
         }
         .padding(.horizontal, 8)
         .frame(height: CardRow<EmptyView>.height)
     }
 
-    private var branch: String? {
-        if case .branch(let name, _) = card.head { return name }
-        return nil
+    private var folderName: String {
+        let folder = card.worksIn.folder
+        return folder.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? folder
     }
 
     @ViewBuilder private var changes: some View {
-        if let changes = card.changes {
-            CardRow(icon: .review, open: actions.openReview) {
+        if let changes = card.worksIn.changes {
+            CardRow(icon: .review, open: { desk.press(card.worksIn.review) }) {
                 Text(changes.files == 1 ? "1 file changed" : "\(changes.files) files changed").lineLimit(1)
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
@@ -192,10 +152,10 @@ struct ChatCardView: View, @MainActor Equatable {
         }
     }
 
-    private func startedBy(_ parent: FleetCard) -> some View {
-        CardRow(icon: .arrowUpLeft, open: { actions.openAgent(parent.agent) }) {
+    private func startedBy(_ parent: RelatedAgent) -> some View {
+        CardRow(icon: .arrowUpLeft, open: { desk.press(parent.go) }) {
             Text("Started by").foregroundStyle(Palette.textSecondary)
-            Text(parent.name.isEmpty ? String(localized: "New agent") : parent.name).lineLimit(1)
+            Text(parent.card.name.isEmpty ? String(localized: "New agent") : parent.card.name).lineLimit(1)
         }
         .help("Open the agent that started it")
     }
@@ -234,18 +194,53 @@ private struct CardRow<Content: View>: View {
     }
 }
 
+/// What was asked of the agent and not done, until put away.
+private struct NotDoneRow: View {
+    let notDone: NotDoneView
+    @Environment(\.desk) private var desk
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Icon(.triangleAlert, size: 13, optical: false).foregroundStyle(Palette.caution).frame(width: 14)
+            Text(words).font(.ui(.meta)).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            ActButton(notDone.putAway) {
+                Icon(.x, size: 11, optical: false).foregroundStyle(Palette.textSecondary)
+                    .frame(width: 18, height: 18).contentShape(Rectangle())
+            }
+            .buttonStyle(HoverButtonStyle())
+            .help("Dismiss")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    private var words: String {
+        let asked = switch notDone.asked {
+        case .stop: String(localized: "The agent didn’t stop")
+        case .set(.model(let model)): String(localized: "The model didn’t change to \(model)")
+        case .set(.effort(let effort)): String(localized: "The effort didn’t change to \(effort)")
+        case .set: String(localized: "The setting didn’t change")
+        }
+        guard let detail = notDone.why?.detail, !detail.isEmpty else { return asked }
+        return "\(asked): \(detail)"
+    }
+}
+
 /// A section's heading, which folds it: its name, then at the end what a
 /// fold must not hide, the current task, and the count.
 private struct SectionHead: View {
     let title: String
     let count: String
-    let urgent: ChatCard.Urgent?
+    let urgent: Urgent?
     let current: String?
     let folded: Bool
-    let toggle: @MainActor () -> Void
+    let fold: Offer
+    @Environment(\.desk) private var desk
 
     var body: some View {
-        Button(action: toggle) {
+        Button { desk.press(fold) } label: {
             HStack(spacing: 6) {
                 Text(title).fontWeight(.medium).fixedSize()
                 Spacer(minLength: 8)
@@ -266,11 +261,12 @@ private struct SectionHead: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HoverButtonStyle())
+        .disabled(fold.ready == nil)
         .accessibilityLabel(count.isEmpty ? title : "\(title), \(count)")
         .accessibilityHint(folded ? "Shows them" : "Folds them away")
     }
 
-    @ViewBuilder private func mark(_ urgent: ChatCard.Urgent) -> some View {
+    @ViewBuilder private func mark(_ urgent: Urgent) -> some View {
         switch urgent {
         case .waiting:
             Icon(.needsYou, size: 13, optical: false).foregroundStyle(Palette.you)
@@ -295,12 +291,18 @@ private struct TaskRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Icon(glyph, size: 14, optical: false)
-                .foregroundStyle(task.mark == .current ? Palette.text : task.mark == .done ? Palette.textTertiary : Palette.textQuaternary)
+                .foregroundStyle(
+                    task.mark == .current
+                        ? Palette.text : task.mark == .done ? Palette.textTertiary : Palette.textQuaternary
+                )
                 .frame(width: 14)
                 .onLowercaseMiddle(.body)
             Text(task.mark == .current && !current.isEmpty ? current : task.subject)
                 .fontWeight(task.mark == .current ? .medium : .regular)
-                .foregroundStyle(task.mark == .current ? Palette.text : task.mark == .done ? Palette.textTertiary : Palette.textSecondary)
+                .foregroundStyle(
+                    task.mark == .current
+                        ? Palette.text : task.mark == .done ? Palette.textTertiary : Palette.textSecondary
+                )
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -320,50 +322,47 @@ private struct TaskRow: View {
 }
 
 /// A command the agent left running, or a watch its provider keeps, and how
-/// long it has run; under the pointer, Stop, which ends it alone.
+/// long it has run; under the pointer, Stop, which ends it alone. Clicked,
+/// it goes to the step that started it.
 private struct BackgroundRow: View {
-    let job: JobRow
-    let stop: @MainActor (String) -> Void
+    let job: JobLine
+    @Environment(\.desk) private var desk
     @State private var hovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 CardIcon(job.kind == .monitor ? .eye : .terminal)
-                Text(ChatWords.firstLine(job.command))
+                Text(ChatWords.firstLine(job.words))
                     .font(isCommand ? .mono(.small) : .ui(.body))
-                    .foregroundStyle(job.stop == .stopping ? Palette.textTertiary : Palette.text)
+                    .foregroundStyle(job.stopping ? Palette.textTertiary : Palette.text)
                     .lineLimit(1)
-                    .help(job.command)
+                    .help(job.words)
                 Spacer(minLength: 4)
                 end
             }
             .frame(height: CardRow<EmptyView>.height)
-            if case .refused(_, let error) = job.stop {
-                Text(ChatWords.firstLine(error)).font(.ui(.meta)).foregroundStyle(Palette.failure)
+            if let refused = job.refused {
+                Text(ChatWords.firstLine(refused)).font(.ui(.meta)).foregroundStyle(Palette.failure)
                     .lineLimit(2).padding(.leading, 22).padding(.bottom, 6)
             }
         }
         .padding(.horizontal, 8)
-        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(hovering ? Palette.hover : .clear))
+        .background(
+            RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(hovering ? Palette.hover : .clear)
+        )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onTapGesture { desk.press(job.show) }
     }
 
     private var isCommand: Bool { job.kind == .shell || job.kind == .unspecified }
 
-    private var key: String? {
-        switch job.stop {
-        case .offered(let key), .refused(let key, _): key
-        case .stopping, .unavailable: nil
-        }
-    }
-
     @ViewBuilder private var end: some View {
-        if job.stop == .stopping {
+        if job.stopping {
             Text(ChatWords.stoppingJob).foregroundStyle(Palette.textTertiary).fixedSize()
-        } else if let key, hovering {
-            Button { stop(key) } label: {
+        } else if job.stop.shown, hovering {
+            Button { desk.press(job.stop) } label: {
                 HStack(spacing: 4) {
                     Icon(.square, size: 10, optical: false)
                     Text("Stop")
@@ -375,6 +374,7 @@ private struct BackgroundRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(job.stop.ready == nil)
             .help(ChatWords.stopJobLeaves)
         } else {
             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -429,20 +429,13 @@ private struct ServerRow: View {
 
 /// An agent this one started. One simply running carries no mark.
 private struct SubagentRow: View {
-    let subagent: FamilyChild
-    let open: @MainActor () -> Void
+    let subagent: RelatedAgent
+    @Environment(\.desk) private var desk
 
     var body: some View {
-        Button(action: open) {
+        Button { desk.press(subagent.go) } label: {
             HStack(spacing: 8) {
-                Group {
-                    if let mark = ProviderMark.glyph(subagent.card.provider) {
-                        Icon(mark, size: 12, brand: true, optical: false)
-                    } else {
-                        Icon(.agent, size: 13, optical: false).foregroundStyle(Palette.textSecondary)
-                    }
-                }
-                .frame(width: 14)
+                AgentMark(card: subagent.card)
                 Text(subagent.card.name.isEmpty ? String(localized: "New agent") : subagent.card.name).lineLimit(1)
                 Spacer(minLength: 4)
                 mark
@@ -461,7 +454,7 @@ private struct SubagentRow: View {
         case .waiting: "Waiting on you"
         case .failed: "Failed"
         case .away: "Its device is away"
-        case .running, .over: "Running"
+        case .running, .over, nil: "Running"
         }
     }
 
@@ -473,8 +466,54 @@ private struct SubagentRow: View {
             Icon(.failed, size: 14, optical: false).foregroundStyle(Palette.failure)
         case .away:
             Icon(.offline, size: 14, optical: false).foregroundStyle(Palette.textTertiary)
-        case .running, .over: EmptyView()
+        case .running, .over, nil: EmptyView()
         }
+    }
+}
+
+/// The agents it started that are over, one line between them, each
+/// opened from its menu.
+private struct OverRow: View {
+    let over: [RelatedAgent]
+    @Environment(\.desk) private var desk
+
+    var body: some View {
+        Menu {
+            ForEach(over, id: \.card.agent) { agent in
+                ActButton(agent.go) {
+                    Text(agent.card.name.isEmpty ? String(localized: "New agent") : agent.card.name)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                CardIcon(.circleCheck)
+                Text(over.count == 1 ? "1 finished" : "\(over.count) finished")
+                    .foregroundStyle(Palette.textSecondary)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: CardRow<EmptyView>.height)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(HoverButtonStyle())
+        .menuIndicator(.hidden)
+    }
+}
+
+/// An agent's mark: its provider's, else the plain agent glyph.
+private struct AgentMark: View {
+    let card: FleetCard
+
+    var body: some View {
+        Group {
+            if let mark = ProviderMark.glyph(card.provider) {
+                Icon(mark, size: 12, brand: true, optical: false)
+            } else {
+                Icon(.agent, size: 13, optical: false).foregroundStyle(Palette.textSecondary)
+            }
+        }
+        .frame(width: 14)
     }
 }
 
@@ -488,25 +527,5 @@ struct NeedsYouMark: View {
             .foregroundStyle(Palette.you)
             .frame(width: Self.size, height: Self.size)
             .background(Circle().fill(Palette.you.opacity(0.14)))
-    }
-}
-
-/// A terminal the person opened: what it runs, and how that went once it
-/// has. It is stopped in the terminal, not from here.
-private struct TerminalRow: View {
-    let terminal: ChatCard.Terminal
-    let open: @MainActor () -> Void
-
-    var body: some View {
-        CardRow(icon: .terminal, open: open) {
-            Text(terminal.words).font(terminal.isCommand ? .mono(.small) : .ui(.body)).lineLimit(1)
-            Spacer(minLength: 4)
-            switch terminal.end {
-            case .failed: Text("failed").foregroundStyle(Palette.failure).fixedSize()
-            case .exited: Text("exited").foregroundStyle(Palette.textTertiary).fixedSize()
-            case nil: EmptyView()
-            }
-        }
-        .help("Show the terminal")
     }
 }

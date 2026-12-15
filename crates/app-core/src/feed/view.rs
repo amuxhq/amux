@@ -1,8 +1,9 @@
-use ui_state::Key;
-use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, Row};
+use ui_state::{AgentKey, Key};
+use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Row};
 
-use super::{Feed, Jump, NotRead, Opening, Spot};
+use super::{Feed, FeedAct, Jump, NotRead, Opening, Spot};
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
+use crate::{Act, Offer};
 
 /// A chat's rows in order, oldest first.
 pub type FeedRows = Shared<Vec<Shared<Row>>>;
@@ -18,6 +19,13 @@ pub struct FeedView {
     pub activity: Option<ActivityNotice>,
     /// How the agents its calls opened stand now.
     pub agents: Shared<ChatAgents>,
+    /// The way to each of those agents' chats, in the same order.
+    pub go_to: Vec<AgentGo>,
+    /// The row that shows the agent at work; nothing where the work takes a
+    /// line of its own under the rows, or there is none.
+    pub live: Option<LiveRow>,
+    /// There are rows older than the oldest here, to read in above it.
+    pub has_older: bool,
     pub older: Older,
     /// Nothing to show yet, for long enough to say so.
     pub loading: bool,
@@ -36,8 +44,14 @@ pub struct FeedView {
     /// Where the reader left the chat, for a list made anew; nothing for
     /// one that opens at its newest row.
     pub left_at: Option<Spot>,
-    /// The rows whose detail the reader opened, in order of their keys.
-    pub opened: Vec<Key>,
+    /// The rows whose detail is open, in order.
+    pub expanded: Vec<Key>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AgentGo {
+    pub agent: AgentKey,
+    pub go: Offer,
 }
 
 impl Keyed for Row {
@@ -97,10 +111,25 @@ impl Feed {
             || ui_view::chat_agents(state, fleet),
         );
         let activity = state.activity();
+        let rows = self.rows(chat, told)?;
+        let asked = ui_view::ask_card(state).map(|card| card.item_key);
+        let landing = !ui_view::prompts_underway(state).is_empty();
+        let newest = ui_view::newest_row(&rows, asked.as_deref(), landing);
+        // As the composer has it: none while the device is out of reach, as
+        // the last phase heard may be over.
+        let working = ui_view::composer(state).activity;
         Some(FeedView {
             problem: ui_view::chat_problem(state, reach, host),
+            live: ui_view::live_row(working.as_ref(), newest, &agents.live),
             activity: activity.map(|activity| ui_view::activity_notice(&activity, &agents.live)),
+            go_to: (agents.agents.iter())
+                .map(|opened| AgentGo {
+                    agent: opened.agent.clone(),
+                    go: Offer::Ready(Act::Feed(chat.clone(), FeedAct::GoTo(opened.agent.clone()))),
+                })
+                .collect(),
             agents,
+            has_older: state.transcript().has_older(),
             older: session.older(),
             loading: self.slow,
             following: state.following(),
@@ -110,11 +139,33 @@ impl Feed {
             not_read: self.messages.not_read.clone(),
             opening: self.opening.clone(),
             left_at: self.at.clone().filter(|_| !state.following()),
-            opened: {
-                let mut opened: Vec<Key> = self.fold.expanded.iter().cloned().collect();
-                opened.sort();
-                opened
+            expanded: {
+                let mut expanded: Vec<Key> = self.fold.expanded.iter().cloned().collect();
+                expanded.sort();
+                expanded
             },
         })
     }
+}
+
+/// The bytes of a picture or file asked for in a chat, by its hash. They
+/// stand beside the rows, so a picture arriving redraws where it is shown
+/// without its row being handed over again.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BytesView {
+    pub key: wire::ByteKey,
+    pub status: ui_state::BlobStatus,
+}
+
+/// Every attachment's bytes asked for in a chat, while it is followed.
+pub fn bytes(chat: &ChatId, told: &Told) -> Vec<BytesView> {
+    let Some(session) = told.session(chat) else {
+        return Vec::new();
+    };
+    let blobs = session.blobs();
+    let blobs = blobs.map(|(hash, status)| BytesView {
+        key: wire::ByteKey(hash.to_vec()),
+        status,
+    });
+    blobs.collect()
 }

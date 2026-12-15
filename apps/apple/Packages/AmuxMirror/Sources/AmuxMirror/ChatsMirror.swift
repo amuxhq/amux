@@ -10,6 +10,16 @@ public final class ChatMirror: Identifiable {
     public let parts: Parts<ChatParts>
     /// Oldest first.
     public private(set) var rows: [Row] = []
+    /// Moves each time a row comes or changes, by row id, so a list that
+    /// measured a row knows to measure it again. A row never handed over
+    /// has none.
+    @ObservationIgnored public private(set) var revisions: [String: Int] = [:]
+    /// Moves each time any row comes, goes or changes.
+    public private(set) var revision = 0
+    /// The lines of the terminal on screen.
+    public private(set) var terminal: [AmuxAppCore.TerminalLine] = []
+    /// The rows of its review, while that is on screen.
+    public private(set) var review: [ReviewRow] = []
 
     init(_ id: ChatId, _ parts: ChatParts) {
         self.id = id
@@ -27,13 +37,37 @@ public final class ChatMirror: Identifiable {
         case .asks(let now): parts.set(\.asks, now)
         case .card(let now): parts.set(\.card, now)
         case .review(let now): parts.set(\.review, now)
+        case .reviewMap(let now): parts.set(\.reviewMap, now)
         case .terminals(let now): parts.set(\.terminals, now)
         case .previews(let now): parts.set(\.previews, now)
+        case .bytes(let now): parts.set(\.bytes, now)
         }
     }
 
+    /// Has a row measured again though the core did not change it: what
+    /// the reader opened under it moved.
+    public func restamp(_ id: String) {
+        revision += 1
+        revisions[id] = revision
+    }
+
     func move(_ moved: FeedMoved) {
+        revision += 1
+        for one in moved.inserted { revisions[one.row.id] = revision }
+        for one in moved.changed { revisions[one.row.id] = revision }
         rows.move(
+            removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.row) },
+            changed: moved.changed.lazy.map { ($0.at, $0.row) })
+    }
+
+    func move(_ moved: TerminalLinesMoved) {
+        terminal.move(
+            removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.line) },
+            changed: moved.changed.lazy.map { ($0.at, $0.line) })
+    }
+
+    func move(_ moved: ReviewMoved) {
+        review.move(
             removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.row) },
             changed: moved.changed.lazy.map { ($0.at, $0.row) })
     }
@@ -110,6 +144,8 @@ public final class SharedMirror {
             case .closed(let id): chats[id] = nil
             case .chat(let id, let part): chats[id]?.set(part)
             case .rows(let id, let moved): chats[id]?.move(moved)
+            case .terminalLines(let id, let moved): chats[id]?.move(moved)
+            case .reviewRows(let id, let moved): chats[id]?.move(moved)
             case .filesOpened(let of, let parts): files[of] = FilesMirror(parts)
             case .filesClosed(let of): files[of] = nil
             case .files(let of, let part): files[of]?.set(part)
@@ -127,12 +163,17 @@ public final class SharedMirror {
         case .usage(let now): pages.set(\.usage, now)
         case .accounts(let now): pages.set(\.accounts, now)
         case .settings(let now): pages.set(\.settings, now)
+        case .pro(let now): pages.set(\.pro, now)
+        case .appearance(let now): pages.set(\.appearance, now)
         case .account(let now): pages.set(\.account, now)
+        case .devicesAround(let now): pages.set(\.devicesAround, now)
         case .agents(let now): pages.set(\.agents, now)
         case .crashes(let now): pages.set(\.crashes, now)
         case .report(let now): pages.set(\.report, now)
         case .export(let now): pages.set(\.export, now)
         case .update(let now): pages.set(\.update, now)
+        case .network(let now): pages.set(\.network, now)
+        case .notifications(let now): pages.set(\.notifications, now)
         case .keys(let now): pages.set(\.keys, now)
         }
     }

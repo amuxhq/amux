@@ -1,6 +1,6 @@
 use ui_view::{
     FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound,
-    ReviewHeader, ReviewOutlineEntry, ReviewPageComposer, ReviewPageState,
+    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState,
 };
 
 use super::round::{At, Round};
@@ -68,6 +68,17 @@ pub struct ReviewPageView {
     pub picked: Option<ReviewPicked>,
     pub writing: Option<ReviewWritingView>,
     pub jump: Option<ReviewJump>,
+    /// What each comment on the page offers, by its id, as its row names it.
+    pub comments: Vec<ReviewCommentOffers>,
+}
+
+/// What a comment's row offers.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReviewCommentOffers {
+    pub id: wire::ByteKey,
+    /// Its words in the field, to change; hidden while they are.
+    pub edit: Offer,
+    pub delete: Offer,
 }
 
 /// Rows picked to comment on, the first and last by where they are on the
@@ -161,7 +172,7 @@ pub struct ReviewMapFile {
     pub in_change: bool,
     pub comments: u32,
     /// The functions and types changed in it.
-    pub outline: Vec<ReviewOutlineEntry>,
+    pub outline: ReviewOutline,
 }
 
 impl ReviewMapFile {
@@ -320,7 +331,35 @@ impl Review {
             picked: self.picked(ready),
             writing: self.writing_view(ready),
             jump: page.jump.clone(),
+            comments: self.comment_offers(ready),
         }
+    }
+
+    /// Each comment of the review can be changed, unless its words are in
+    /// the field already, and deleted.
+    fn comment_offers(&self, ready: &impl Fn(ReviewAct) -> Offer) -> Vec<ReviewCommentOffers> {
+        let Some((sheet, ..)) = self.page.drawn() else {
+            return Vec::new();
+        };
+        let writing = self.writing.as_ref().map(|writing| &writing.id);
+        let comments = sheet.summary.comments.iter();
+        let offers = comments.map(|comment| {
+            let id = wire::ByteKey(comment.id.clone());
+            let deleting = Doing::Delete(id.clone());
+            let deleting = self.doing.iter().any(|(doing, _)| *doing == deleting);
+            ReviewCommentOffers {
+                edit: match writing == Some(&comment.id) {
+                    true => Offer::Hidden,
+                    false => ready(ReviewAct::Edit(id.clone())),
+                },
+                delete: match deleting {
+                    true => Offer::Disabled(Why::Working),
+                    false => ready(ReviewAct::Delete(id.clone())),
+                },
+                id,
+            }
+        });
+        offers.collect()
     }
 
     /// What the search finds, in the files read so far.

@@ -168,6 +168,14 @@ fn asking_to_report_a_problem_takes_the_place_of_an_offer() {
 // --- writing one --------------------------------------------------------
 
 #[test]
+fn the_report_shows_the_screen_as_it_froze_to_mark_on() {
+    let p = reporting();
+    let frozen = a_frozen_screen(1);
+    assert_eq!(p.report().size, frozen.size);
+    assert_eq!(p.report().pictures, frozen.pictures);
+}
+
+#[test]
 fn a_report_goes_with_what_was_written_and_marked() {
     let mut p = reporting();
     p.write("  the list jumps  ");

@@ -41,6 +41,9 @@ public final class Desk {
     /// A picture's or a file's bytes, once they are here.
     public func blob(_ hash: ByteKey) -> Data? { app.blob(hash: hash) }
 
+    /// A file's content read through the core, once it is here.
+    public func file(_ content: ByteKey) -> ReadFile? { app.file(content: content) }
+
     /// What became of a file the core had the platform read. Off the main
     /// thread, since the bytes are hashed here.
     public nonisolated func fileRead(_ source: UInt64, _ read: Result<Data, any Error>) {

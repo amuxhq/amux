@@ -325,7 +325,10 @@ fn stage(doc: &mut Doc, name: &str, stage: &PairingStage) {
             others(doc, with);
             doc.line().offer("they match", yes).offer("no", no);
         }
-        PairingStage::Waiting => {
+        PairingStage::Waiting { number } => {
+            if let Some(number) = number {
+                doc.para(&format!("{name} shows {number}."), MARGIN, theme.text());
+            }
             doc.para(
                 &format!("Waiting for {name} to say they match…"),
                 MARGIN,

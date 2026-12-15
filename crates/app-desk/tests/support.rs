@@ -3,16 +3,15 @@
 use app_core::accounts::AccountsAct;
 use app_core::composer::{ComposerAct, ComposerView, QueuedView, UnderwayView};
 use app_core::fleet::{AgentListView, AgentQuestion, AgentRow, AgentView, AgentsView, FleetAct};
-use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Output, Request, Response, Words};
+use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Words};
 use app_core::message::{MessageAct, Picked};
 use app_core::{Act, ChatPane, FieldId, Offer, Page};
-use app_desk::{DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskOffer, Rail};
+use app_desk::{DeskCore, DeskFrame, DeskIntent, DeskOffer, Rail};
 use app_test::TestApp;
 use app_world::{Ask, Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
 use ui_view::{AttachmentView, ProsePart, RowKind, Segment};
 use wire::ByteKey;
-use wire::inventory_event::Of;
 
 pub struct Desk {
     pub w: World,
@@ -530,35 +529,4 @@ pub fn provider_subagent() -> Step {
         outcome: Default::default(),
         wait_for: None,
     })
-}
-
-/// The list in front of somebody whose daemon says this of an agent, which
-/// no world can have one be.
-pub fn told_of(agent: wire::Agent) -> TestApp<DeskCore> {
-    let mut app = TestApp::<DeskCore>::bare(DeskConfig::default());
-    let profile = AccountsAct::Switch(ByteKey(vec![1]));
-    app.press_stale(Act::Accounts(profile));
-    app.press_stale(DeskIntent::OpenPage(Page::Fleet));
-    for of in [Of::Agent(agent), Of::CaughtUp(wire::CaughtUp::default())] {
-        tell(&mut app, of);
-    }
-    app
-}
-
-/// Its daemon says more of what the list is made from.
-pub fn tell(app: &mut TestApp<DeskCore>, of: Of) {
-    let follows = |asked: &Output| match asked {
-        Output::Open {
-            call,
-            request: Request::Inventory(_),
-            ..
-        } => Some(*call),
-        _ => None,
-    };
-    let call = app.asked().iter().find_map(follows);
-    let call = call.expect("the app follows the list");
-    let event = Some(wire::InventoryEvent { of: Some(of) });
-    let told = wire::SubscribeInventoryResponse { event };
-    let event = Response::Inventory(Box::new(told));
-    app.step(Input::Event { call, event });
 }

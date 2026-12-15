@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use wire::{ByteKey, Kind, Lifecycle};
 
-use crate::accounts::{Accounts, Holder, LastSeen};
+use crate::accounts::{Accounts, Holder, LastSeen, Standing};
 use crate::act::{Act, FieldId, Gone};
 use crate::asks::{Asks, Questions};
+use crate::buying::Buying;
 use crate::card::{AgentSetting, Card, Cards, Overview};
 use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
 use crate::crashes::Crashes;
@@ -18,11 +19,13 @@ use crate::feed::{Feed, FeedAct};
 use crate::files::{AroundFiles, FileContent, Files, FilesAct, FilesNews, FilesOf, FilesPane};
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
-    App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest, Keyboard,
-    KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
+    self, App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest,
+    Keyboard, KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
 };
 use crate::message::MessageAct;
+use crate::network::Network;
 use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
+use crate::notifications::Notifications;
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
 use crate::reports::Reports;
@@ -140,6 +143,13 @@ pub enum News {
     /// Its agent was deleted from here.
     Deleted(ChatId),
     Files(FilesOf, FilesNews),
+    /// Somebody asked to look through these files.
+    OpenFiles(FilesOf),
+    /// Somebody asked to start an agent on this device.
+    NewAgentOn {
+        profile: ProfileId,
+        host: Vec<u8>,
+    },
     /// Another profile is in front.
     Switched,
     /// A device was paired with this profile from here, just now.
@@ -163,6 +173,9 @@ pub struct Body {
     pub crashes: Crashes,
     pub updates: Updates,
     pub reports: Reports,
+    pub network: Network,
+    pub notifications: Notifications,
+    pub buying: Buying,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     proxies: Proxies,
@@ -252,6 +265,10 @@ impl Body {
             Act::Feed(id, FeedAct::Link(url)) => {
                 self.act(Act::Previews(id, PreviewsAct::Link { url }), cx);
             }
+            Act::Feed(id, FeedAct::GoTo(agent)) => {
+                let profile = id.profile;
+                self.news.push(News::OpenChat(ChatId { profile, agent }));
+            }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
             Act::Asks(id, act) => {
                 let way = self.questions;
@@ -313,7 +330,10 @@ impl Body {
                 let news = new_agent.act(&id.0, act, &self.manner, &mut self.chats, cx);
                 self.news.extend(news.into_iter().map(News::NewAgent));
             }
-            Act::Devices(id, act) => self.profile(&id.0).devices.act(&id.0, act, cx),
+            Act::Devices(id, act) => {
+                let news = self.profile(&id.0).devices.act(&id.0, act, cx);
+                self.news.extend(news);
+            }
             Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
             Act::Usage(id, act) => {
                 let news = self.profile(&id.0).usage.act(&id.0, act, cx);
@@ -324,6 +344,9 @@ impl Body {
             Act::Crashes(act) => self.news.extend(self.crashes.act(act)),
             Act::Updates(act) => self.updates.act(act, cx),
             Act::Reports(act) => self.reports.act(act, self.accounts.current(), cx),
+            Act::Network(act) => self.network.act(act, cx),
+            Act::Notifications(act) => self.notifications.act(act, cx),
+            Act::Buying(act) => self.buying.act(act, self.accounts.current(), cx),
         }
     }
 
@@ -388,9 +411,13 @@ impl Body {
                 let there = NewAgentAct::InFolder {
                     device: host.clone(),
                     path: path.clone(),
-                    in_repository: Some(*in_repository),
+                    in_repository: *in_repository,
                 };
                 self.act(Act::NewAgent(profile.clone(), there), cx);
+            }
+            News::NewAgentOn { profile, host } => {
+                let on = NewAgentAct::OnDevice(ByteKey(host.clone()));
+                self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
             }
             News::Deleted(id) => {
                 // Its row may still be listed for a moment.
@@ -491,12 +518,19 @@ impl Body {
     }
 
     fn settle(&mut self, pages: &BTreeSet<Page>, devices: &DeviceFiles, cx: &mut Cx<'_>) {
-        self.news.extend(self.accounts.settle(cx));
+        // Notifications are taken away before an account's sign-in goes,
+        // as that needs it.
+        self.notifications.settle(&self.accounts.leaving(), cx);
+        let holds = |profile: &ProfileId| self.notifications.holds(profile);
+        self.news.extend(self.accounts.settle(&holds, cx));
         let current = self.accounts.current();
-        self.settings
-            .settle(pages.contains(&Page::Settings), current, cx);
+        let shown = pages.contains(&Page::Settings);
+        let hosted = self.holder == Holder::App;
+        self.settings.settle(shown, hosted, current, cx);
         self.crashes.settle(current, cx);
         self.reports.settle(current, cx);
+        self.network.settle(current, cx);
+        self.buying.settle(pages.contains(&Page::Pro), current, cx);
         self.settle_profiles(pages, cx);
         self.settle_seen_in_front(cx);
         self.settle_chats(cx);
@@ -709,6 +743,8 @@ impl Body {
         let current = current.and_then(|id| Some((id, self.profiles.get(id)?)));
         let of = |page| current.filter(|_| pages.contains(&page));
         let has = |page| pages.contains(&page).then_some(());
+        let profile = front.and_then(|id| crate::accounts::profile(id, told));
+        let pro = profile.is_some_and(|one| Standing::of(one) == Standing::Pro);
         Pages {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
             new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
@@ -724,6 +760,7 @@ impl Body {
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
+            appearance: self.settings.appearance(),
             account: self.accounts.around(self.holder, told).map(|mut around| {
                 // Setting up asks about it on its own step.
                 if current.is_some_and(|(_, at)| at.setup.running()) {
@@ -737,13 +774,16 @@ impl Body {
             report: self.reports.view(front),
             export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
+            network: self.network.view(facts.local_network),
+            notifications: self.notifications.view(facts.notifying, pro),
+            pro: has(Page::Pro).map(|()| self.buying.view(pro)),
             keys: keys.wanted(),
         }
     }
 
     /// The asks to pair waiting in every profile, each naming its profile
     /// where it is not the one in front.
-    fn devices_around(&self, told: &Told) -> DevicesAround {
+    pub fn devices_around(&self, told: &Told) -> DevicesAround {
         let front = self.accounts.current();
         let mut around = DevicesAround::default();
         for (id, profile) in &self.profiles {
@@ -804,19 +844,19 @@ impl Body {
         chats.chain(devices).collect()
     }
 
-    /// A chat as it is on screen: absent until its agent is known.
     /// Whether the chat's card is open, where it is a pane a person opens.
     pub fn card_open(&self, chat: &ChatId) -> bool {
         self.cards.is_open(chat)
     }
 
+    /// A chat as it is on screen: absent until its agent is known.
     pub fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
         let chat = self.chats.get(id)?;
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
             review: chat.review.rows(),
-            parts: ChatParts {
+            parts: Box::new(ChatParts {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
@@ -834,7 +874,8 @@ impl Body {
                 review_map: chat.review.map(),
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, &self.proxies, told),
-            },
+                bytes: crate::feed::bytes(id, told),
+            }),
         })
     }
 }
@@ -881,6 +922,8 @@ pub struct Core<S: Shape> {
     nav: S::Nav,
     body: Body,
     kit: Kit,
+    /// How many text fields it has made, which each new one counts past.
+    fields: u64,
 }
 
 impl<S: Shape> Core<S> {
@@ -900,30 +943,10 @@ impl<S: Shape> Core<S> {
     }
 }
 
-impl<S: Shape> App for Core<S> {
-    type Config = S::Config;
-    type Intent = S::Intent;
-    type Screen = Screen<S::Frame>;
-
-    fn new(seed: Seed, config: S::Config) -> Self {
-        Self {
-            body: Body {
-                manner: S::manner(&config),
-                holder: S::holder(&config),
-                accounts: Accounts::at(S::service(&config)),
-                questions: S::QUESTIONS,
-                pages: S::PAGES,
-                cards: Cards::new(S::OVERVIEW),
-                updates: Updates::new(S::idle_before_restart(&config)),
-                ..Body::default()
-            },
-            nav: S::new(config),
-            kit: Kit::new(seed),
-        }
-    }
-
-    fn step(&mut self, now: Ms, input: Input<S::Intent>, out: &mut Vec<Output>) {
-        let Self { nav, body, kit } = self;
+impl<S: Shape> Core<S> {
+    /// One step, with the fields it makes counted by [`kit::making`].
+    fn stepped(&mut self, now: Ms, input: Input<S::Intent>, out: &mut Vec<Output>) {
+        let Self { nav, body, kit, .. } = self;
         if let Some(intent) = kit.hear(now, input) {
             S::go(nav, body, intent, &mut kit.cx(now));
         }
@@ -958,9 +981,44 @@ impl<S: Shape> App for Core<S> {
         }
         kit.finish(now, out);
     }
+}
+
+impl<S: Shape> App for Core<S> {
+    type Config = S::Config;
+    type Intent = S::Intent;
+    type Screen = Screen<S::Frame>;
+
+    fn new(seed: Seed, config: S::Config) -> Self {
+        let mut fields = 0;
+        let (body, nav) = kit::making(&mut fields, || {
+            let body = Body {
+                manner: S::manner(&config),
+                holder: S::holder(&config),
+                accounts: Accounts::at(S::service(&config)),
+                questions: S::QUESTIONS,
+                pages: S::PAGES,
+                cards: Cards::new(S::OVERVIEW),
+                updates: Updates::new(S::idle_before_restart(&config)),
+                ..Body::default()
+            };
+            (body, S::new(config))
+        });
+        Self {
+            body,
+            nav,
+            kit: Kit::new(seed),
+            fields,
+        }
+    }
+
+    fn step(&mut self, now: Ms, input: Input<S::Intent>, out: &mut Vec<Output>) {
+        let mut fields = self.fields;
+        kit::making(&mut fields, || self.stepped(now, input, out));
+        self.fields = fields;
+    }
 
     fn screen(&self) -> Screen<S::Frame> {
-        let Self { nav, body, kit } = self;
+        let Self { nav, body, kit, .. } = self;
         let told = kit.told();
         let wanted = S::wanted(nav, body, kit.facts());
         let open = wanted
@@ -979,6 +1037,9 @@ impl<S: Shape> App for Core<S> {
 
     fn check(&self) -> Result<(), Broken> {
         self.kit.check()?;
+        for chat in self.body.chats.values() {
+            chat.terminals.check()?;
+        }
         S::check(&self.nav, &self.body, &self.kit)
     }
 }

@@ -407,7 +407,7 @@ fn welcome_says_by_itself_when_an_agent_program_signs_in() {
         };
         let mut agents = welcome.agents.iter();
         agents
-            .find(|agent| agent.name == "Claude")
+            .find(|agent| agent.provider == "claude")
             .map(|agent| agent.state.clone())
     };
     let mut s = s;
@@ -475,6 +475,7 @@ fn a_phone_paired_moves_on_to_staying_awake_which_is_on_and_applied_only_on_goin
         unreachable!()
     };
     assert!(choices.keep_awake.on && choices.start_at_login.is_none());
+    assert_eq!(choices.computer, "laptop");
     assert_eq!(p.s.laptop.settings().keep_awake, was);
     p.s.next();
     assert!(p.s.laptop.settings().keep_awake);
@@ -488,6 +489,7 @@ fn the_pairing_step_shows_a_code_without_a_press_that_stops_working_once_left() 
     let mut p = with_phone(None, None);
     p.s.walk_to(SetupStep::PairPhone);
     let link = pairing(&p.s.desk).code.clone().expect("a code is up");
+    assert_eq!(pairing(&p.s.desk).computer, "laptop");
     p.s.later();
     p.phone_does(DevicesAct::PairByLink(link));
     let stage = &devices(&p.phone).pairing.as_ref().unwrap().stage;
@@ -797,6 +799,22 @@ fn repositories_offers_the_folders_used_outside_amux_ticked_and_keeps_those_left
     s.next();
     assert_eq!(s.laptop.settings().repositories, [site]);
     assert_eq!(at(&s.desk), None);
+}
+
+#[test]
+fn a_repository_offered_wears_the_mark_its_checkout_draws_everywhere() {
+    let mut s = first_run();
+    s.laptop.repo("code/app");
+    found(&s, "code/app");
+    found(&s, "code/notes");
+    s.w.settle();
+    s.walk_to(SetupStep::Repositories);
+    let marks = repositories(&s.desk).rows.iter();
+    let marks: Vec<_> = marks
+        .map(|row| row.mark.as_ref().map(|mark| mark.name.as_str()))
+        .collect();
+    // Outside Git there is no checkout to draw it from.
+    assert_eq!(marks, [None, Some("app")]);
 }
 
 #[test]

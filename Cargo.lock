@@ -326,10 +326,13 @@ dependencies = [
  "http-body",
  "http-body-util",
  "net-harness",
+ "node",
  "patience",
  "prost",
  "provider-fakes",
+ "settings",
  "tokio",
+ "tokio-util",
  "tonic",
  "tower",
  "ui-state",
@@ -383,6 +386,7 @@ name = "app-runtime"
 version = "0.2.0"
 dependencies = [
  "agent-dir",
+ "app-driver",
  "app-values",
  "client",
  "futures-util",
@@ -398,7 +402,6 @@ dependencies = [
  "tempfile",
  "terminal",
  "tokio",
- "tokio-util",
  "tonic",
  "ui-runtime",
  "ui-state",
@@ -450,6 +453,8 @@ dependencies = [
  "app-core",
  "app-desk",
  "app-driver",
+ "app-phone",
+ "app-term",
  "app-test",
  "daemon-core",
  "futures-util",
@@ -1401,8 +1406,12 @@ dependencies = [
  "app-desk",
  "app-test",
  "app-world",
+ "prost",
+ "serde_json",
  "ui-state",
+ "ui-view",
  "uniffi",
+ "wire",
 ]
 
 [[package]]

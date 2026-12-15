@@ -124,6 +124,8 @@ pub struct FolderPlace {
     /// None for every device.
     pub device: Option<ByteKey>,
     pub name: String,
+    /// What kind of device it is; none for every device.
+    pub platform: Option<wire::Platform>,
     pub shown: bool,
     pub reachable: bool,
     /// How many of its folders the words found.
@@ -761,6 +763,7 @@ fn places(
     let everywhere = FolderPlace {
         device: None,
         name: String::new(),
+        platform: None,
         shown: choosing.on.is_none(),
         reachable: true,
         found: None,
@@ -770,6 +773,7 @@ fn places(
         let id = host.host_id().to_vec();
         FolderPlace {
             name: host.name().to_owned(),
+            platform: Some(super::rules::platform(host)),
             shown: choosing.on.as_ref() == Some(&id),
             reachable: host.reachable(),
             found: found.get(&id).copied(),

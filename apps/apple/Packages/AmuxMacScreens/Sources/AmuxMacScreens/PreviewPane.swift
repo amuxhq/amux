@@ -1,31 +1,35 @@
+import AmuxAppCore
 import AmuxPreview
 import AmuxValues
 import AmuxWords
 import SwiftUI
+import WebKit
 
-/// A browser tab in the tool window: pages of the agent's workspace, where
+/// A page in the tool window: pages of the agent's workspace, where
 /// `localhost` means the device the workspace is on, or an `.html` file
-/// from the chat. A bar with back, forward, reload, the address and a menu
-/// with the real address; under it, while a load runs, a hairline of
-/// progress; then the page, or in its place why it did not load.
-public struct PreviewPane: View {
-    let page: PreviewPage
+/// from the chat. A bar with back, forward, reload, the address and a menu;
+/// under it, while a load runs, a hairline of progress; then the page, or
+/// in its place why it did not load.
+struct PreviewPane: View {
+    let chat: ChatId
+    let page: PageView
+    /// The device the agent's pages open on, when they can.
+    let device: String?
+    let web: PageWeb
+
+    @Environment(\.desk) private var desk
     @State private var typing = ""
     @FocusState private var editing: Bool
 
-    public init(page: PreviewPage) {
-        self.page = page
-    }
-
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 0) {
             bar
             ZStack(alignment: .top) {
                 Rectangle().fill(Palette.line).frame(height: 0.5)
-                if page.loading, page.progress < 1 {
+                if web.loading, web.progress < 1 {
                     GeometryReader { proxy in
                         Rectangle().fill(Palette.accent)
-                            .frame(width: proxy.size.width * max(0.08, page.progress), height: 2)
+                            .frame(width: proxy.size.width * max(0.08, web.progress), height: 2)
                     }
                     .frame(height: 2)
                     .transition(.opacity)
@@ -34,41 +38,59 @@ public struct PreviewPane: View {
             .frame(height: 2, alignment: .top)
             if let address = page.notice {
                 PreviewNotice(
-                    address: address, device: page.device, loopback: page.loopback, dismiss: page.dismissNotice)
+                    words: previewNotice(
+                        address: address, device: deviceName, thisDevice: "Mac",
+                        loopback: page.here ? .thisDevice : .blocked),
+                    learnMore: true, dismiss: page.dismiss)
+            } else if page.reloaded {
+                PreviewNotice(words: previewReloaded(device: deviceName), learnMore: false, dismiss: page.dismiss)
             }
             ZStack {
-                PreviewWebView(page: page)
+                PageWebView(web: web)
                     .opacity(page.failure == nil ? 1 : 0)
                 if let failure = page.failure {
-                    PreviewFailureView(failure: failure, retry: page.reload)
-                } else if page.blank {
+                    PreviewFailureView(failure: failure, device: deviceName, retry: page.reload)
+                } else if page.go == nil, case .preview = page.kind {
                     ToolMessage(
-                        symbol: .globe, title: "Open a page on \(page.device)",
+                        symbol: .globe, title: "Open a page on \(deviceName)",
                         detail: "Type a port like 5173, or an address.\n"
-                            + "Here, localhost means \(page.device).")
+                            + "Here, localhost means \(deviceName).")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Palette.content)
+        .onChange(of: page, initial: true) { _, page in
+            web.act = { [desk, chat] in desk.act(.previews(chat, $0)) }
+            web.follow(page)
+        }
+    }
+
+    private var deviceName: String {
+        if case .preview(let device, _, _, _, _) = page.kind { return device }
+        return device ?? String(localized: "its device")
+    }
+
+    private var label: String {
+        if case .preview(_, _, let label, _, _) = page.kind { return label }
+        return ""
     }
 
     private var bar: some View {
         HStack(spacing: 2) {
-            BarButton(symbol: .chevronLeft, help: "Back", disabled: !page.canGoBack) { page.goBack() }
-            BarButton(symbol: .chevronRight, help: "Forward", disabled: !page.canGoForward) { page.goForward() }
-            BarButton(symbol: .refreshCw, help: "Reload", size: 14, disabled: page.blank) { page.reload() }
+            BarButton(symbol: .chevronLeft, help: "Back", disabled: !web.canGoBack) { web.goBack() }
+            BarButton(symbol: .chevronRight, help: "Forward", disabled: !web.canGoForward) { web.goForward() }
+            BarButton(
+                symbol: .refreshCw, help: page.reload.why.map(ChatWords.why) ?? "Reload", size: 14,
+                disabled: page.reload.ready == nil
+            ) {
+                desk.press(page.reload)
+            }
             addressField
                 .padding(.horizontal, 6)
             Menu {
-                Button("Copy Address") {
-                    guard let address = page.realAddress else { return }
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(address, forType: .string)
-                }
-                .disabled(page.realAddress == nil)
-                Button("Reload") { page.reload() }
-                    .disabled(page.blank)
+                ActButton("Copy Address", page.copyAddress)
+                ActButton("Reload", page.reload)
             } label: {
                 Icon(.ellipsis, size: 16, optical: false)
                     .foregroundStyle(Palette.textSecondary)
@@ -92,17 +114,18 @@ public struct PreviewPane: View {
                 .textFieldStyle(.plain)
                 .font(.ui(.body))
                 .focused($editing)
+                .keysTarget(.address(chat, page.id), focused: $editing)
                 .onSubmit {
-                    page.submit(typing)
+                    desk.act(.previews(chat, .go(page: page.id, typed: typing)))
                     editing = false
                 }
             // A file's address is its name already.
-            if !page.label.isEmpty, page.label != page.address {
-                Text(page.label)
+            if !label.isEmpty, label != page.address {
+                Text(label)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textTertiary)
                     .lineLimit(1)
-                    .help("Pages of \(page.label) on \(page.device)")
+                    .help("Pages of \(label) on \(deviceName)")
             }
         }
         .padding(.horizontal, 8)
@@ -110,33 +133,54 @@ public struct PreviewPane: View {
         .background(
             RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                 .fill(Palette.hover))
-        .onAppear {
-            typing = page.address
-            editing = page.blank
-        }
+        .onAppear { typing = page.address }
         .onChange(of: page.address) { _, address in if !editing { typing = address } }
         .onChange(of: editing) { _, now in if !now { typing = page.address } }
     }
 }
 
-/// Said when a page calls a literal loopback address, which means this Mac
-/// rather than the workspace's device.
+/// A page's web view, once it has one.
+private struct PageWebView: View {
+    let web: PageWeb
+
+    var body: some View {
+        if let view = web.webView {
+            Hosted(view: view)
+        } else {
+            Color.clear
+        }
+    }
+
+    private struct Hosted: NSViewRepresentable {
+        let view: WKWebView
+        func makeNSView(context: Context) -> WKWebView { view }
+        func updateNSView(_ nsView: WKWebView, context: Context) {}
+    }
+}
+
+/// Said over a page: that it called a literal loopback address, which
+/// means this Mac rather than the workspace's device, or that it loaded
+/// again after the app was away.
 struct PreviewNotice: View {
-    let address: String
-    let device: String
-    let loopback: PreviewPage.Loopback
-    let dismiss: @MainActor () -> Void
+    let words: String
+    let learnMore: Bool
+    let dismiss: Offer
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Icon(.triangleAlert, size: 13).foregroundStyle(Palette.caution)
-            (Text(previewNotice(address: address, device: device, thisDevice: "Mac", loopback: loopback)) + Text(" ")
-                + Text("[Learn more](\(previewGuide.absoluteString))"))
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.text)
-                .tint(Palette.accent)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: dismiss) {
+            Group {
+                if learnMore {
+                    Text(words) + Text(" ") + Text("[Learn more](\(previewGuide.absoluteString))")
+                } else {
+                    Text(words)
+                }
+            }
+            .font(.ui(.meta))
+            .foregroundStyle(Palette.text)
+            .tint(Palette.accent)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ActButton(dismiss) {
                 Icon(.x, size: 12, optical: false)
                     .foregroundStyle(Palette.textSecondary)
                     .frame(width: 18, height: 18)
@@ -154,25 +198,74 @@ struct PreviewNotice: View {
 
 /// Why a page did not load, in place of WebKit's error page.
 struct PreviewFailureView: View {
-    let failure: PreviewFailure
-    let retry: @MainActor () -> Void
+    let failure: PageProblem
+    let device: String
+    let retry: Offer
 
     var body: some View {
-        ToolMessage(symbol: symbol, title: failure.title, detail: failure.detail) {
-            Button("Try Again", action: retry)
+        let (title, detail) = Self.words(failure, device: device)
+        ToolMessage(symbol: symbol, title: title, detail: detail) {
+            ActButton("Try Again", retry)
                 .controlSize(.large)
                 .padding(.top, 6)
         }
     }
 
     private var symbol: AmuxIcon {
-        switch failure.kind {
+        switch failure {
         case .nothingListening: .server
         case .unreachable: .offline
         case .planLapsed: .cloud
         case .tunnelsOff: .settings
         case .notTheDevice: .shieldAlert
-        case .failed: .triangleAlert
+        case .refused, .notLoaded, .stopped, .noProxy: .triangleAlert
+        }
+    }
+
+    static func words(_ failure: PageProblem, device: String) -> (String, String) {
+        switch failure {
+        case .nothingListening(let port):
+            (
+                String(localized: "Nothing is running on port \(port)"),
+                String(
+                    localized:
+                        "Nothing on \(device) is listening on localhost:\(port). Start the server there, or ask the agent to, then reload."
+                )
+            )
+        case .planLapsed:
+            (
+                String(localized: "\(device) is reachable only through the relay"),
+                String(
+                    localized:
+                        "Previews through the relay need a subscription. On the same network as \(device), they connect directly."
+                )
+            )
+        case .notTheDevice(let address):
+            (
+                String(localized: "\(address) isn’t on \(device)"),
+                String(localized: "A preview reaches only \(device)’s own localhost and names under .localhost.")
+            )
+        case .tunnelsOff:
+            (
+                String(localized: "Previews are off on \(device)"),
+                String(localized: "Switch on the Tunnels experiment in \(device)’s settings to preview its pages.")
+            )
+        case .unreachable:
+            (
+                String(localized: "\(device) can’t be reached"),
+                String(localized: "The preview loads again once \(device) is back online.")
+            )
+        case .refused(let address, let said):
+            (String(localized: "\(address) didn’t load"), said)
+        case .notLoaded(let said):
+            (String(localized: "This page didn’t load"), said)
+        case .stopped:
+            (
+                String(localized: "This page stopped"),
+                String(localized: "It crashed or ran out of memory twice in a row. Reload to try it again.")
+            )
+        case .noProxy(let said):
+            (String(localized: "Pages can’t open on this Mac"), said)
         }
     }
 }

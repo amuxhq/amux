@@ -36,9 +36,9 @@ use sheet::Sheet;
 use ui_view::{ReviewChip, ReviewFound, ReviewView, SentReviewRef};
 use view::Seat;
 pub use view::{
-    ReviewCode, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView, ReviewPicked, ReviewQuestion,
-    ReviewRoundView, ReviewShown, ReviewTrouble, ReviewWritingView, SeatAt, SharedFound,
-    TextInstead, WrittenOf,
+    ReviewCode, ReviewCommentOffers, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView,
+    ReviewPicked, ReviewQuestion, ReviewRoundView, ReviewShown, ReviewTrouble, ReviewWritingView,
+    SeatAt, SharedFound, TextInstead, WrittenOf,
 };
 use wire::{ByteKey, EditReviewResponse, OpenReviewResponse, ReviewSummary};
 use writing::Writing;
@@ -95,6 +95,10 @@ pub enum ReviewAct {
     },
     NextChange,
     PreviousChange,
+    /// To the head of the file after the one being read, or before it, in
+    /// the page's order.
+    NextFile,
+    PreviousFile,
     Search {
         words: Words,
         rev: u64,
@@ -202,6 +206,17 @@ struct Newest {
     reading: Option<(Version, Outcome<OpenReviewResponse>)>,
     /// How many times it was given.
     taken: u64,
+}
+
+impl Newest {
+    /// Whether what was read is at least as new as the row's `version`: of
+    /// the same review, at its counter or later. An answer to this device's
+    /// own edit can be ahead of the row.
+    fn covers(&self, version: &Version) -> bool {
+        self.version
+            .as_ref()
+            .is_some_and(|(id, at)| *id == version.0 && *at >= version.1)
+    }
 }
 
 /// Whether the agent's device can be asked anything.

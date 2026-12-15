@@ -364,6 +364,7 @@ pub(super) fn placeholder(doc: &mut super::doc::Doc, page: Page) {
         Page::Devices => "Devices",
         Page::Setup => "Setting up",
         Page::Accounts => "Accounts",
+        Page::Pro => "Pro",
         Page::Fleet | Page::NewAgent => "",
     };
     doc.blank().line().put(words, theme.emphasis());

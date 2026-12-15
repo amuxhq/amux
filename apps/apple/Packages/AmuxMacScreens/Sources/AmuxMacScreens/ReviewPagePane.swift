@@ -1,28 +1,41 @@
+import AmuxAppCore
+import AmuxMirror
 import AmuxReview
 import AmuxValues
 import AmuxWords
 import SwiftUI
 
 /// The tool window's Review tab over the agent's review, read and written
-/// at the agent's host, drawn as the runtime composed it: what it compares
-/// and how much is read in the bar, then each file under a head that stays,
-/// with its changes, the lines left out between them, and the comments
-/// where they sit. A list of the files and the definitions touched stands
-/// beside it where there is room, and floats over it where there is not.
+/// at the agent's host, drawn as the core has it: what it compares and how
+/// much is read in the bar, then each file under a head that stays, with
+/// its changes, the lines left out between them, and the comments where
+/// they sit. A list of the files and the definitions touched stands beside
+/// it where there is room, and floats over it where there is not. A round
+/// that was sent takes the page's place while it is looked at.
 ///
-/// A click on a line picks it and opens a comment on it; dragging across
-/// lines picks them all, within the file it began in, with the page running
-/// under a pointer held at its top or bottom edge; Shift-click takes in
-/// more. From the keyboard, the arrow keys move a line at a time and Shift
-/// with them takes in more, Return opens a comment on what is picked, and
-/// Escape steps back out. Every draft written here rides on the chat's next
-/// message under the composer's chip.
+/// A press on a line picks it, and on another in its file stretches to it;
+/// dragging across lines picks them all, within the file it began in, with
+/// the page running under a pointer held at its top or bottom edge. From the
+/// keyboard, the arrow keys move a line at a time and Shift with them takes
+/// in more, Return begins a comment on what is picked, and Escape lets it
+/// go. Every draft written here rides on the chat's next message under the
+/// composer's chip.
 struct ReviewPagePane: View {
-    let review: any ReviewPageSurface
-    /// The chat is out of sight, so its composer is asked for from here.
-    var writeMessage: (@MainActor () -> Void)?
-    @State private var discarding = false
-    @State private var startingOver = false
+    let chat: ChatMirror
+    /// The tool window has the chat's room as well, so the chat is hidden.
+    let wide: Bool
+    /// The menu bar's, whose moves to the next change or file and the one
+    /// before the review's menu offers too.
+    let menu: MenuView
+    /// Where the core wants the keys: the list with the search shows when
+    /// they are asked for there.
+    let keysWanted: KeysWanted?
+    @Environment(\.desk) private var desk
+    @State private var kept = ReviewKept()
+    @State private var floating = false
+    /// The files whose definitions the person opened in the list, or shut;
+    /// the rest list them while they are read.
+    @State private var outlined: [String: Bool] = [:]
     /// The list has a column of its own wherever there is room for one: the
     /// person's choice, the same in every review.
     @AppStorage("reviewFileColumn") private var column = true
@@ -31,31 +44,93 @@ struct ReviewPagePane: View {
     /// The narrowest pane that has room for the list beside the code.
     private static let room: CGFloat = 800
 
-    private var reading: ReviewReading { review.reading }
-
     var body: some View {
-        let header = review.page.header
-        let banners = review.page.banners
-        let lists = header != nil && !review.page.rows.isEmpty
-        VStack(spacing: 0) {
-            WindowBar(leading: 8) { bar(header, banners: banners, lists: lists) }
-            if header != nil {
-                ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
-                    BannerRow(banner: banner, act: { review.refresh() })
+        let shown = chat.parts.review
+        Group {
+            if let round = shown?.round {
+                RoundPane(round: round, rows: chat.review)
+            } else if let shown, let page = shown.page {
+                pageView(shown, page)
+            } else {
+                VStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(ChatWords.reviewOpening).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Palette.content)
+        .confirmationDialog(Self.title(shown?.question), isPresented: asked) {
+            if let question = shown?.question {
+                Button(Self.verb(question), role: .destructive) { desk.press(Self.confirm(question)) }
+            }
+        } message: {
+            Text(Self.detail(shown?.question))
+        }
+    }
+
+    /// Whether a question is up; put away, it is answered no.
+    private var asked: Binding<Bool> {
+        Binding(
+            get: { chat.parts.review?.question != nil },
+            set: { up in
+                if !up, let question = chat.parts.review?.question { desk.press(Self.cancel(question)) }
+            })
+    }
+
+    private static func title(_ question: ReviewQuestion?) -> String {
+        switch question {
+        case .discard(let comments, _, _)?: ChatWords.discardDrafts(comments)
+        case .startOver?: ChatWords.startOverQuestion
+        case nil: ""
+        }
+    }
+
+    private static func detail(_ question: ReviewQuestion?) -> String {
+        switch question {
+        case .discard?: ChatWords.discardDraftsDetail
+        case .startOver?: ChatWords.startOverDetail
+        case nil: ""
+        }
+    }
+
+    private static func verb(_ question: ReviewQuestion) -> String {
+        if case .discard = question { "Discard Drafts" } else { "Start Over" }
+    }
+
+    private static func confirm(_ question: ReviewQuestion) -> Offer {
+        switch question {
+        case .discard(_, let confirm, _), .startOver(_, let confirm, _): confirm
+        }
+    }
+
+    private static func cancel(_ question: ReviewQuestion) -> Offer {
+        switch question {
+        case .discard(_, _, let cancel), .startOver(_, _, let cancel): cancel
+        }
+    }
+
+    private func pageView(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
+        let lists = page.header != nil && !chat.review.isEmpty
+        return VStack(spacing: 0) {
+            WindowBar(leading: 8) { bar(shown, page, lists: lists) }
+            if page.header != nil {
+                ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
+                    BannerRow(banner: banner, act: { desk.press(page.refresh) })
                 }
             }
             HStack(spacing: 0) {
-                content(header, banners: banners)
+                content(page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .topTrailing) { if reading.floating, !roomy, lists { floatingMap } }
-                    .overlay(alignment: .bottom) { waiting(header) }
+                    .overlay(alignment: .topTrailing) { if floating, !roomy, lists { floatingMap(page) } }
+                    .overlay(alignment: .bottom) { foot(page) }
                 if column, roomy, lists {
                     Rectangle().fill(Palette.line).frame(width: 1)
-                    ReviewMapPane(review: review).frame(width: ReviewMapPane.column - 1)
+                    map(page, ground: Palette.nsContent).frame(width: ReviewMapPane.column - 1)
                 }
             }
-            if let notice = review.notice {
-                Text(notice)
+            if let trouble = shown.trouble {
+                Text(RenameSheet.words(trouble.why))
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.failure)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,46 +141,38 @@ struct ReviewPagePane: View {
         }
         .onGeometryChange(for: Bool.self) { $0.size.width >= Self.room } action: { now in
             roomy = now
-            if now { reading.floating = false }
+            if now { floating = false }
         }
-        .onChange(of: reading.finds) { if roomy { column = true } else { reading.floating = true } }
-        .focusedSceneValue(\.findInTool, lists ? finds : nil)
-        .focusedSceneValue(\.reviewMoves, lists ? moves : nil)
-        .confirmationDialog(ChatWords.discardDrafts(header?.drafts ?? 0), isPresented: $discarding) {
-            Button("Discard Drafts", role: .destructive) { review.discardDrafts() }
-        } message: {
-            Text(ChatWords.discardDraftsDetail)
+        .onChange(of: keysWanted?.asked, initial: true) {
+            guard keysWanted?.target == .field(.reviewSearch(chat.id)) else { return }
+            if roomy { column = true } else { floating = true }
         }
-        .confirmationDialog(ChatWords.startOverQuestion, isPresented: $startingOver) {
-            Button("Start Over", role: .destructive) { review.startOver() }
-        } message: {
-            Text(ChatWords.startOverDetail)
-        }
-    }
-
-    private var finds: @MainActor () -> Void { { reading.find() } }
-
-    private var moves: ReviewMoves {
-        ReviewMoves(change: { reading.feed.step(change: $0) }, file: { reading.feed.step(file: $0) })
     }
 
     // MARK: - The list
 
+    private func map(_ page: ReviewPageView, ground: NSColor, went: @escaping @MainActor () -> Void = {}) -> ReviewMapPane {
+        ReviewMapPane(
+            chat: chat.id, files: chat.parts.reviewMap, page: page, following: kept.following, outlined: $outlined,
+            ground: ground, went: went)
+    }
+
     /// The list over the code, gone with a click anywhere else.
-    private var floatingMap: some View {
-        let map = ReviewMapPane(review: review, ground: Palette.nsCard, went: { reading.floating = false })
-        return FloatingList(height: max(map.height, 220), close: { reading.floating = false }) { map }
+    private func floatingMap(_ page: ReviewPageView) -> some View {
+        let map = map(page, ground: Palette.nsCard, went: { floating = false })
+        return FloatingList(height: max(map.height, 220), close: { floating = false }) { map }
     }
 
     // MARK: - The bar
 
-    @ViewBuilder private func bar(_ header: ReviewHeader?, banners: [ReviewBanner], lists: Bool) -> some View {
-        if let header {
-            ViewSwitch(header: header, show: { review.show($0) })
+    @ViewBuilder private func bar(_ shown: ReviewShown, _ page: ReviewPageView, lists: Bool) -> some View {
+        let working = page.refresh == .disabled(.working)
+        if let header = page.header {
+            ViewSwitch(header: header, show: { desk.act(.review(chat.id, .view($0))) })
             Counts(changed: LinesChanged(added: header.added, removed: header.removed))
                 .help(ChatWords.reviewCounts(header))
             Spacer(minLength: 6)
-            if review.waiting > 0 { ProgressView().controlSize(.mini) }
+            if working { ProgressView().controlSize(.mini) }
             if header.files > 0 {
                 Text(ChatWords.reviewRead(header))
                     .font(.ui(.meta).monospacedDigit())
@@ -114,25 +181,34 @@ struct ReviewPagePane: View {
                     .fixedSize()
                     .padding(.trailing, 4)
             }
-            BarButton(symbol: .refreshCw, help: FilesWords.refresh, size: 14) { review.refresh() }
+            refresh(page)
             if lists {
-                let shown = roomy ? column : reading.floating
-                BarButton(
-                    symbol: .list, help: shown ? "Hide the files" : "Show the files", active: shown, size: 15
-                ) { if roomy { column.toggle() } else { reading.floating.toggle() } }
+                let on = roomy ? column : floating
+                BarButton(symbol: .list, help: on ? "Hide the files" : "Show the files", active: on, size: 15) {
+                    if roomy { column.toggle() } else { floating.toggle() }
+                }
             }
-            menu(header)
-        } else if !review.page.opening {
+            more(shown, page)
+        } else if !page.opening {
             // Nothing could be opened: why, in a word, beside the way to
             // ask again. The note below says it in full.
-            Text(Self.unopened(banners))
+            Text(Self.unopened(page.banners))
                 .font(.ui(.meta))
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(1)
                 .padding(.leading, 6)
             Spacer(minLength: 6)
-            if review.waiting > 0 { ProgressView().controlSize(.mini) }
-            BarButton(symbol: .refreshCw, help: FilesWords.refresh, size: 14) { review.refresh() }
+            if working { ProgressView().controlSize(.mini) }
+            refresh(page)
+        }
+    }
+
+    private func refresh(_ page: ReviewPageView) -> some View {
+        BarButton(
+            symbol: .refreshCw, help: page.refresh.why.map(ChatWords.why) ?? FilesWords.refresh, size: 14,
+            disabled: page.refresh.ready == nil
+        ) {
+            desk.press(page.refresh)
         }
     }
 
@@ -146,16 +222,16 @@ struct ReviewPagePane: View {
         }
     }
 
-    private func menu(_ header: ReviewHeader) -> some View {
+    private func more(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
         Menu {
             // Their keys are the menu bar's, whose commands these are.
-            Button("Next Change") { reading.feed.step(change: true) }
-            Button("Previous Change") { reading.feed.step(change: false) }
-            Button("Next File") { reading.feed.step(file: true) }
-            Button("Previous File") { reading.feed.step(file: false) }
+            DeskButton("Next Change", menu.nextChange)
+            DeskButton("Previous Change", menu.previousChange)
+            DeskButton("Next File", menu.nextFile)
+            DeskButton("Previous File", menu.previousFile)
             Divider()
-            Button("Discard Drafts…") { discarding = true }.disabled(!header.discardDrafts)
-            Button("Start Over…") { startingOver = true }.disabled(!header.startOver)
+            ActButton("Discard Drafts…", shown.discard)
+            ActButton("Start Over…", page.startOver)
         } label: {
             Icon(.ellipsis, size: 15, optical: false)
                 .foregroundStyle(Palette.textSecondary)
@@ -169,22 +245,47 @@ struct ReviewPagePane: View {
         .help("More")
     }
 
-    /// The comments waiting, and the way to the message that carries them,
-    /// while the chat is hidden behind the review.
-    @ViewBuilder private func waiting(_ header: ReviewHeader?) -> some View {
-        if let writeMessage, let drafts = header?.drafts, drafts > 0, !review.writing {
+    // MARK: - Over the foot of the page
+
+    /// A comment whose lines are not on the page, what can be done with the
+    /// lines picked, or the comments waiting while the chat is hidden.
+    @ViewBuilder private func foot(_ page: ReviewPageView) -> some View {
+        if let writing = page.writing {
+            if writing.under == nil {
+                CommentWriter(chat: chat.id, writing: writing)
+                    .frame(maxWidth: 560)
+                    .padding(.bottom, 12)
+            }
+        } else if let picked = page.picked {
+            BottomBar(words: pickedWords(picked)) {
+                ActButton("Comment", picked.comment)
+                    .buttonStyle(PillButtonStyle(prominent: true, small: true))
+            }
+        } else if wide, page.toMessage.shown, let drafts = page.header?.drafts, drafts > 0 {
             BottomBar(words: ChatWords.reviewWaiting(drafts: drafts)) {
-                Button(ChatWords.reviewWriteMessage, action: writeMessage)
+                ActButton(ChatWords.reviewWriteMessage, page.toMessage)
                     .buttonStyle(PillButtonStyle(prominent: true, small: true))
             }
         }
     }
 
+    /// Which lines are picked, as their numbers say it; a file's head picks
+    /// the whole file.
+    private func pickedWords(_ picked: ReviewPicked) -> String {
+        func number(_ key: String) -> UInt32? {
+            guard let row = chat.review.first(where: { $0.key == key }) else { return nil }
+            if case .line(let line) = row.of { return line.newLine ?? line.oldLine }
+            return nil
+        }
+        guard let first = number(picked.first) else { return ChatWords.reviewCommentOn(start: 0, end: 0) }
+        return ChatWords.reviewLines(start: first, end: number(picked.last) ?? first)
+    }
+
     // MARK: - The page
 
-    @ViewBuilder private func content(_ header: ReviewHeader?, banners: [ReviewBanner]) -> some View {
-        if header == nil {
-            if review.page.opening {
+    @ViewBuilder private func content(_ page: ReviewPageView) -> some View {
+        if page.header == nil {
+            if page.opening {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text(ChatWords.reviewOpening).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
@@ -192,22 +293,71 @@ struct ReviewPagePane: View {
             } else {
                 // Nothing could be opened: what the page says is all of it.
                 VStack(spacing: 14) {
-                    ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
+                    ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
                         CentreNote(
                             symbol: BannerRow.symbol(banner), text: ChatWords.reviewBanner(banner),
-                            action: ChatWords.reviewBannerAction(banner), act: { review.refresh() })
+                            action: ChatWords.reviewBannerAction(banner), act: { desk.press(page.refresh) })
                     }
                 }
                 .padding(24)
             }
-        } else if review.page.rows.isEmpty, let empty = review.page.empty {
+        } else if chat.review.isEmpty, let empty = page.empty {
             CentreNote(
                 symbol: empty == .nothing ? .circleCheck : .diff, text: ChatWords.reviewEmpty(empty),
-                action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil, act: { review.show(.all) })
+                action: empty == .nothingSince ? ChatWords.reviewView(.all) : nil,
+                act: { desk.act(.review(chat.id, .view(.all))) })
                 .padding(24)
         } else {
-            ReviewRows(review: review)
-                .focusedValue(\.keepsAnswerKeys, true)
+            ReviewRows(feed: kept.feed, chat: chat.id, rows: chat.review, page: page)
+        }
+    }
+}
+
+/// What a review tab keeps of its own while it is on screen: its list,
+/// laid out and scrolled, and which file that list is at.
+@MainActor
+final class ReviewKept {
+    let following = FollowedFile()
+    private(set) lazy var feed: ReviewFeedView = {
+        let feed = ReviewFeedView()
+        feed.following = following
+        return feed
+    }()
+}
+
+/// A round that was sent, in the review's place: each comment it sent under
+/// its file with the code it was written on, or the text the agent read
+/// when that is all there is, and the way on to the review as it is now.
+private struct RoundPane: View {
+    let round: ReviewRoundView
+    let rows: [ReviewRow]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            WindowBar(leading: 12) {
+                Icon(.messageSquareText, size: 15).foregroundStyle(Palette.textSecondary)
+                Text(ChatWords.reviewRound(round.number)).font(.ui(.body, weight: .medium))
+                Spacer(minLength: 6)
+                ActButton(ChatWords.reviewOpenReview, round.toReview)
+                    .buttonStyle(PillButtonStyle(small: true))
+                    .help("Show the agent’s changes as they are now")
+            }
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if round.opening {
+            VStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(ChatWords.reviewOpening).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+            }
+        } else if let why = round.why {
+            RoundText(
+                instead: why == .unreachable ? ChatWords.reviewRoundUnreachable : ChatWords.reviewRoundGone,
+                text: round.text ?? "")
+        } else {
+            RoundRows(banners: round.banners, rows: rows)
         }
     }
 }
@@ -504,41 +654,17 @@ final class PaintedRowsView: NSView {
     }
 }
 
-/// Preserves in-progress comment edit drafts keyed by comment id so scrolling a
-/// hosted `CommentCard` outside the scroll view's overscan area never discards
-/// typed text.
-@MainActor
-@Observable
-final class CommentEdits {
-    var drafts: [[UInt8]: String] = [:]
-}
-
 /// A comment where the page places it: whether it is a draft or which
 /// round sent it, where it sits when not under its lines, the code it was
 /// written on when that is not drawn above it, and its words. An outdated
 /// one is folded to a line until opened. Under the pointer it offers to
-/// edit or delete it, where it can be changed.
+/// edit or delete it, as the review offers.
 struct CommentCard: View {
     let comment: ReviewCommentRow
-    var edits: CommentEdits? = nil
     var toggle: () -> Void = {}
-    var reword: ((String) -> Void)?
-    var delete: (() -> Void)?
+    /// What the review offers to do with it; none for a round's.
+    var offers: ReviewCommentOffers?
     @State private var hovering = false
-    @State private var localEditing: String?
-
-    private var editingText: String? {
-        if let edits { return edits.drafts[comment.id] }
-        return localEditing
-    }
-
-    private func setEditing(_ value: String?) {
-        if let edits {
-            edits.drafts[comment.id] = value
-        } else {
-            localEditing = value
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -552,20 +678,10 @@ struct CommentCard: View {
                         .truncationMode(.head)
                 }
                 if !comment.snippet.isEmpty { snippet }
-                if let editing = editingText {
-                    CommentWriter(
-                        on: nil, words: Binding(get: { editing }, set: { setEditing($0) }),
-                        save: {
-                            reword?(editing)
-                            setEditing(nil)
-                        },
-                        cancel: { setEditing(nil) }, framed: false, verb: "Save")
-                } else {
-                    Text(comment.text)
-                        .font(.ui(.body))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(comment.text)
+                    .font(.ui(.body))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(10)
@@ -601,17 +717,12 @@ struct CommentCard: View {
                 Text(comment.text).foregroundStyle(Palette.textTertiary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if hovering, editingText == nil, reword != nil {
-                Button { setEditing(comment.text) } label: { Icon(.pencil, size: 12) }
+            if hovering, let offers {
+                ActButton(offers.edit) { Icon(.pencil, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Edit")
-            }
-            if hovering, editingText == nil, let delete {
-                Button {
-                    setEditing(nil)
-                    delete()
-                } label: { Icon(.trash, size: 12) }
+                ActButton(offers.delete) { Icon(.trash, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Delete")
@@ -640,213 +751,178 @@ struct CommentCard: View {
     }
 }
 
-/// Where a comment is written: what it is on, a field that grows with it
-/// (Return saves, Shift-Return starts a line, Escape steps back), and
-/// Cancel and Comment.
+/// Where a comment is written, as the core has it: what it is on and what
+/// became of it meanwhile, a field that grows with it (Return saves,
+/// Shift-Return starts a line, Escape cancels), and Delete, Cancel and Save.
+/// Its words are the core's, which every device writing the same review
+/// shares.
 struct CommentWriter: View {
-    /// "Comment on 2 lines"; nil when editing a comment in place.
-    let on: String?
-    @Binding var words: String
-    let save: () -> Void
-    let cancel: () -> Void
-    var framed = true
-    var verb = "Comment"
+    let chat: ChatId
+    let writing: ReviewWritingView
+    @Environment(\.desk) private var desk
     @FocusState private var focused: Bool
+    @State private var text = ""
+    @State private var rev: UInt64?
     @State private var selection: TextSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField(on ?? "Add a comment", text: $words, selection: $selection, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...8)
-                .focused($focused)
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
-                        words.insertLine(at: &selection)
-                    } else if !blank {
-                        save()
-                    }
-                    return .handled
+            if let note = Self.note(writing) {
+                Text(note)
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if writing.at == .changed, !writing.code.isEmpty {
+                PaintedRows(code: writing.code, ground: Palette.nsInset)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Palette.inset))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.well, style: .continuous))
+            }
+            TextField(
+                ChatWords.reviewCommentOn(start: writing.first ?? 0, end: writing.last ?? 0), text: $text,
+                selection: $selection, axis: .vertical
+            )
+            .textFieldStyle(.plain)
+            .lineLimit(1...8)
+            .focused($focused)
+            .keysTarget(.field(.reviewComment(chat)), focused: $focused)
+            .onKeyPress(.return, phases: .down) { press in
+                if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
+                    text.insertLine(at: &selection)
+                } else {
+                    desk.press(writing.save)
                 }
-                .onKeyPress(.escape) {
-                    cancel()
-                    return .handled
-                }
+                return .handled
+            }
+            .onKeyPress(.escape) {
+                desk.press(writing.cancel)
+                return .handled
+            }
+            if let failed = writing.failed {
+                Text(RenameSheet.words(failed))
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.failure)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
+                ActButton("Delete", writing.delete).buttonStyle(PillButtonStyle(small: true))
                 Spacer()
-                Button("Cancel", action: cancel).buttonStyle(PillButtonStyle(small: true))
-                Button(verb, action: save)
+                ActButton("Cancel", writing.cancel).buttonStyle(PillButtonStyle(small: true))
+                ActButton(writing.of == .new ? "Comment" : "Save", writing.save)
                     .buttonStyle(PillButtonStyle(prominent: true, small: true))
-                    .disabled(blank)
             }
         }
         .font(.ui(.body))
-        .padding(framed ? 10 : 0)
-        .background {
-            if framed {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card)
-            }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.accent))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .onChange(of: writing.field.rev, initial: true) { _, now in
+            guard now != rev else { return }
+            rev = now
+            text = writing.field.words.text
         }
-        .overlay {
-            if framed {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.accent)
-            }
+        .onChange(of: text) { _, now in
+            guard let rev, now != writing.field.words.text else { return }
+            desk.act(
+                fieldTyped(field: .reviewComment(chat), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
         }
-        .padding(.horizontal, framed ? 10 : 0)
-        .padding(.vertical, framed ? 4 : 0)
-        .onAppear { focused = true }
         // Taking the keyboard selects all of a field's words, and what is
         // typed next would replace a comment come back to.
         .onChange(of: focused) {
-            if focused { selection = TextSelection(insertionPoint: words.endIndex) }
+            if focused { selection = TextSelection(insertionPoint: text.endIndex) }
         }
     }
 
-    private var blank: Bool { words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// What became of the comment while it was being written, and where its
+    /// lines are.
+    static func note(_ writing: ReviewWritingView) -> String? {
+        var said: [String] = []
+        switch writing.of {
+        case .new, .draft: break
+        case .sent(let round): said.append("Sent in round \(round): the agent has the words as they were.")
+        case .sentMeanwhile(let round):
+            said.append("Sent in round \(round) while you changed it: these words are saved as a comment of their own.")
+        case .deleted: said.append("Deleted while you changed it: saving puts it back.")
+        }
+        switch writing.at {
+        case .lines: break
+        case .hidden: said.append("Its lines aren’t shown just now.")
+        case .changed: said.append("Its lines have changed since.")
+        }
+        if writing.lost {
+            said.append("The device no longer has the code this was begun on: refreshing finds its lines again.")
+        }
+        return said.isEmpty ? nil : said.joined(separator: " ")
+    }
 }
 
-/// The round a review sent into the chat closed, as a sheet over the
-/// window from its chip: each comment it sent under its file, with the
-/// code it was written on as stored with it, read from the agent's host.
-/// When the host no longer holds the round, as after starting over, it
-/// shows the text the agent read. The review as it is now is one click
-/// away.
-public struct ReviewRoundSheet: View {
-    /// The round the chip expected; the host's own number once read.
-    let round: UInt32
-    /// What the agent read.
-    let text: String
-    let read: @MainActor () async -> ReviewPage?
-    let openReview: @MainActor () -> Void
-    let close: @MainActor () -> Void
-    @State private var asked: Bool
-    @State private var page: ReviewPage?
+/// A round's comments, each under its file with the code it was written on.
+struct RoundRows: View {
+    let banners: [ReviewBanner]
+    let rows: [ReviewRow]
 
-    public init(
-        round: UInt32, text: String, page: ReviewPage? = nil, read: @escaping @MainActor () async -> ReviewPage?,
-        openReview: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void
-    ) {
-        self.round = round
-        self.text = text
-        self.read = read
-        self.openReview = openReview
-        self.close = close
-        _page = State(initialValue: page)
-        _asked = State(initialValue: page != nil)
-    }
-
-    public var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Icon(.messageSquareText, size: 16).foregroundStyle(Palette.textSecondary)
-                Text(ChatWords.reviewRound(number)).font(.ui(.title, weight: .semibold))
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .frame(height: 52)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: 8) {
-                Spacer()
-                if asked {
-                    Button(ChatWords.reviewOpenReview) {
-                        close()
-                        openReview()
-                    }
-                    .buttonStyle(PillButtonStyle())
-                    .help("Show the agent’s changes as they are now")
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
+                    BannerRow(banner: banner, act: {})
                 }
-                Button("Done", action: close)
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(16)
-            .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
-        }
-        .frame(width: 520, height: 560)
-        .background(Palette.content)
-        .onExitCommand(perform: close)
-        .task {
-            guard !asked else { return }
-            page = await read()
-            asked = true
-        }
-    }
-
-    /// "Round 2", as the agent's host numbered it when the message arrived.
-    private var number: UInt32 {
-        page?.rows.lazy.compactMap { row -> UInt32? in
-            if case .comment(let comment) = row.of, case .sent(let round) = comment.state { return round }
-            return nil
-        }.first ?? round
-    }
-
-    /// Why the sheet shows the text the agent read rather than the round:
-    /// the host holds none of it, or cannot be reached and none of it was
-    /// loaded. Nil while it shows the round.
-    private var instead: String? {
-        guard let page else { return ChatWords.reviewRoundGone }
-        let unloaded = page.header == nil && page.banners.contains(.unreachable)
-        return unloaded ? ChatWords.reviewRoundUnreachable : nil
-    }
-
-    @ViewBuilder private var content: some View {
-        if !asked {
-            VStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(ChatWords.reviewOpening).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-            }
-        } else if let page, instead == nil {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
-                        BannerRow(banner: banner, act: {})
-                    }
-                    ForEach(RoundFile.of(page.rows)) { file in
-                        Section {
-                            ForEach(Array(file.parts.enumerated()), id: \.offset) { _, part in
-                                switch part {
-                                case .comment(let comment): CommentCard(comment: comment)
-                                case .code(let rows): PaintedRows(rows)
-                                }
+                ForEach(RoundFile.of(rows)) { file in
+                    Section {
+                        ForEach(Array(file.parts.enumerated()), id: \.offset) { _, part in
+                            switch part {
+                            case .comment(let comment): CommentCard(comment: comment)
+                            case .code(let rows): PaintedRows(rows)
                             }
-                        } header: {
-                            if let head = file.head {
-                                HStack(spacing: 6) {
-                                    FileName(path: head.path, from: head.oldPath).layoutPriority(1)
-                                    if !head.inChange {
-                                        Text(ChatWords.reviewOutsideChange)
-                                            .foregroundStyle(Palette.textTertiary)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer(minLength: 6)
+                        }
+                    } header: {
+                        if let head = file.head {
+                            HStack(spacing: 6) {
+                                FileName(path: head.path, from: head.oldPath).layoutPriority(1)
+                                if !head.inChange {
+                                    Text(ChatWords.reviewOutsideChange)
+                                        .foregroundStyle(Palette.textTertiary)
+                                        .lineLimit(1)
                                 }
-                                .font(.ui(.meta))
-                                .padding(.horizontal, 12)
-                                .frame(height: 34)
-                                .background(Palette.content)
-                                .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+                                Spacer(minLength: 6)
                             }
+                            .font(.ui(.meta))
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(Palette.content)
+                            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
                         }
                     }
                 }
-                .padding(.bottom, 12)
             }
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(instead ?? ChatWords.reviewRoundGone)
-                        .font(.ui(.body))
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(text)
-                        .font(.mono(.small))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(20)
+            .padding(.bottom, 12)
+        }
+    }
+}
+
+/// The text the agent read of a round, and why it is shown in place of the
+/// round.
+struct RoundText: View {
+    let instead: String
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(instead)
+                    .font(.ui(.body))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(text)
+                    .font(.mono(.small))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(20)
         }
     }
 }
@@ -885,5 +961,23 @@ struct RoundFile: Identifiable {
         } else {
             parts.append(.code([row]))
         }
+    }
+}
+
+/// A file's name in the text colour after its folder in a quieter one, so
+/// the eye finds the file; its old path first when it moved.
+struct FileName: View {
+    let path: String
+    let from: String?
+
+    var body: some View {
+        let folder = (path as NSString).deletingLastPathComponent
+        let name = (path as NSString).lastPathComponent
+        (Text(from.map { "\($0) → " } ?? "").foregroundStyle(Palette.textTertiary)
+            + Text(folder.isEmpty ? "" : folder + "/").foregroundStyle(Palette.textTertiary)
+            + Text(name).foregroundStyle(.primary).fontWeight(.medium))
+            .font(.ui(.meta))
+            .lineLimit(1)
+            .truncationMode(.head)
     }
 }

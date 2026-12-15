@@ -156,15 +156,6 @@ internal fun BrowserRoute(
 /** The page the notice links to, on what a preview is and why `localhost` there is the phone. */
 private const val LEARN_MORE = "https://amux.sh/docs/use/previews"
 
-/**
- * The reserved host `.html` files from the chat are served under: `.invalid`
- * never resolves, so nothing but the app answers it. An `https` host rather
- * than a scheme of the app's own, under which the web view gives relative
- * fetches and modules an opaque origin.
- */
-internal const val PAGE_HOST: String = "amux-page.invalid"
-internal const val PAGE_BASE: String = "https://$PAGE_HOST"
-
 /** How long a page's file may take to arrive from the agent's device. */
 private const val PAGE_READ_MS: Long = 60_000
 
@@ -339,7 +330,7 @@ internal class PreviewSession(
             val also = (opening as? BrowserOpening.Address)?.also
             val rules = PreviewProxyRules.rules(
                 port = proxy.port.toInt(),
-                also = also,
+                also = listOfNotNull(also),
                 reverseSupported = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS),
             )
             overridden = true

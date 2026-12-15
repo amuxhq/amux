@@ -9,20 +9,23 @@ use std::collections::BTreeMap;
 use crate::accounts::{AccountView, AccountsView, LeavingQuestion};
 use crate::act::{FieldId, Gone};
 use crate::asks::AsksView;
+use crate::buying::ProView;
 use crate::card::CardView;
 use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
 use crate::devices::{DevicesAround, DevicesView};
-use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
+use crate::feed::{BytesView, FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
-use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, move_rows, rows_moved};
+use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, Tally, move_rows, rows_moved};
+use crate::network::NetworkView;
 use crate::new_agent::{NewAgentView, UnsureStart};
+use crate::notifications::NotificationsView;
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
-use crate::settings::SettingsPage;
+use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
 use crate::updates::UpdateView;
@@ -38,6 +41,8 @@ pub enum Page {
     Usage,
     Accounts,
     Settings,
+    /// Buying Pro in a phone's own store.
+    Pro,
 }
 
 /// Something of one chat that is on screen beside its words, or over them.
@@ -69,6 +74,10 @@ parts! {
         usage: Usage(Option<UsagePage>),
         accounts: Accounts(Option<AccountsView>),
         settings: Settings(Option<SettingsPage>),
+        /// How a phone is drawn, wherever the person is; absent on a
+        /// computer, which follows its system.
+        appearance: Appearance(Option<AppearanceView>),
+        pro: Pro(Option<ProView>),
         /// The account in front, and what there is to say about signing in
         /// wherever the person is. Absent until there is a profile.
         account: Account(Option<AccountView>),
@@ -88,6 +97,11 @@ parts! {
         export: Export(Option<ExportView>),
         /// On screen whenever another amux is in place of this one.
         update: Update(Option<UpdateView>),
+        /// What a phone can see of the network it is on, wherever devices
+        /// are found; absent on a computer.
+        network: Network(Option<NetworkView>),
+        /// Whether a phone may notify; absent on a computer.
+        notifications: Notifications(Option<NotificationsView>),
         /// What should take the keyboard once it is on screen.
         keys: Keys(Option<KeysWanted>),
     }
@@ -111,6 +125,8 @@ parts! {
         review_map: ReviewMap(ReviewMap),
         terminals: Terminals(Option<TerminalsView>),
         previews: Previews(Option<PreviewsView>),
+        /// The pictures' and files' bytes asked for: whether each is here.
+        bytes: Bytes(Vec<BytesView>),
     }
 }
 
@@ -122,7 +138,10 @@ pub struct ChatPane {
     pub terminal: TerminalLines,
     /// The rows of its review, while that is on screen.
     pub review: ReviewRows,
-    pub parts: ChatParts,
+    /// Boxed: the parts run to kilobytes, and a map of panes allocates room
+    /// for a node's worth of them however few chats are open, afresh for
+    /// every screen.
+    pub parts: Box<ChatParts>,
 }
 
 impl std::ops::Deref for ChatPane {
@@ -209,7 +228,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         for (id, now) in &self.chats {
             let was = was.and_then(|was| was.chats.get(id));
             match was {
-                None => shared.push(SharedMoved::Opened(id.clone(), now.parts.clone())),
+                None => shared.push(SharedMoved::Opened(id.clone(), (*now.parts).clone())),
                 Some(was) => {
                     let parts = now.parts.moved(&was.parts).into_iter();
                     shared.extend(parts.map(|part| SharedMoved::Chat(id.clone(), part)));
@@ -266,7 +285,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                         rows,
                         terminal,
                         review,
-                        parts,
+                        parts: Box::new(parts),
                     };
                     copy.chats.insert(id, pane);
                 }
@@ -319,6 +338,31 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         self.pages.keys.clone()
     }
 
+    fn tally(changes: &[Self::Change]) -> Tally {
+        let mut tally = Tally {
+            changes: changes.len(),
+            ..Tally::default()
+        };
+        for change in changes {
+            let ScreenMoved::Shared(shared) = change else {
+                continue;
+            };
+            tally += match shared {
+                SharedMoved::Agents(moved) => moved.tally(),
+                SharedMoved::Rows(_, moved) => moved.tally(),
+                SharedMoved::TerminalLines(_, moved) => moved.tally(),
+                SharedMoved::ReviewRows(_, moved) => moved.tally(),
+                SharedMoved::Folder(_, _, moved) => moved.tally(),
+                SharedMoved::Chat(_, ChatPart::Bytes(_)) => Tally {
+                    resources: 1,
+                    ..Tally::default()
+                },
+                _ => Tally::default(),
+            };
+        }
+        tally
+    }
+
     /// Every text field on screen.
     fn fields(&self) -> Vec<(FieldId, Given)> {
         let messages = self.chats.iter().filter_map(|(id, chat)| {
@@ -358,6 +402,20 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 FieldId::SshReply(page.profile.clone()),
                 question.reply.clone(),
             ))
+        });
+        let ssh = devices.into_iter().flat_map(|page| {
+            let profile = &page.profile;
+            let typed = (FieldId::SshTarget(profile.clone()), page.ssh_typed.clone());
+            let choosing = page.choosing.iter().flat_map(|choosing| {
+                [
+                    (
+                        FieldId::SshConnectsAs(profile.clone()),
+                        choosing.connects_as.clone(),
+                    ),
+                    (FieldId::SshName(profile.clone()), choosing.name.clone()),
+                ]
+            });
+            std::iter::once(typed).chain(choosing)
         });
         let setup = self.pages.setup.as_ref();
         let setup = setup.and_then(|page| match &page.step.as_ref()?.screen {
@@ -399,6 +457,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 (id, find.words.clone())
             })
         });
+        let file_finds = self.files.iter().flat_map(|(of, files)| {
+            let searched = files.open.iter();
+            searched.filter_map(|file| {
+                let id = FieldId::FileSearch(of.clone(), file.id);
+                Some((id, file.search.as_ref()?.words.clone()))
+            })
+        });
         let asks = self
             .chats
             .iter()
@@ -411,11 +476,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let fields = messages
             .chain(review)
             .chain(finds)
+            .chain(file_finds)
             .chain(search)
             .chain(name)
             .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        fields.chain(reply).chain(setup).chain(report).collect()
+        let fields = fields.chain(reply).chain(ssh);
+        fields.chain(setup).chain(report).collect()
     }
 }
 

@@ -8,7 +8,7 @@ use std::sync::{Arc, mpsc as std_mpsc};
 use std::task::{Context, Poll};
 
 use app_core::kit::{Input, Output};
-use app_driver::{Driver, Wake, Woken};
+use app_driver::{Driver, Hosted, Wake, Woken};
 use bytes::{Buf as _, Bytes};
 use client::{Client, Installation, ManualClock, Surface};
 use futures_util::future::BoxFuture;
@@ -190,6 +190,15 @@ pub struct Outside {
 
 impl Outside {
     pub fn new() -> Self {
+        Self::with(None)
+    }
+
+    /// One whose app hosts its installation, as a phone does.
+    pub fn hosting(hosted: Arc<dyn Hosted>) -> Self {
+        Self::with(Some(hosted))
+    }
+
+    fn with(hosted: Option<Arc<dyn Hosted>>) -> Self {
         let (heard, calls) = std_mpsc::channel();
         let node = Node(heard);
         let profile = node.clone();
@@ -198,13 +207,17 @@ impl Outside {
         });
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let clock = ManualClock::new(START);
+        let driver = Driver::new(
+            installation,
+            runtime.handle().clone(),
+            Arc::new(clock.clone()),
+            Wake::new(),
+        );
         Self {
-            driver: Driver::new(
-                installation,
-                runtime.handle().clone(),
-                Arc::new(clock.clone()),
-                Wake::new(),
-            ),
+            driver: match hosted {
+                Some(hosted) => driver.hosting(hosted),
+                None => driver,
+            },
             clock,
             runtime,
             calls,

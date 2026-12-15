@@ -27,6 +27,7 @@ import sh.amux.core.runtime.failureDescription
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.features.TerminalCallbacks
+import sh.amux.features.TerminalHold
 import sh.amux.features.TerminalScreen
 import sh.amux.features.TerminalScreenState
 import sh.amux.uistate.AgentKey
@@ -109,6 +110,7 @@ internal fun TerminalRoute(
         }
     }
 
+    var held by remember(session) { mutableStateOf<TerminalHold?>(null) }
     TerminalScreen(
         state = TerminalScreenState(
             header = state.header,
@@ -120,6 +122,7 @@ internal fun TerminalRoute(
             unsent = state.unsent,
             failure = state.failure ?: lease?.exceptionOrNull()?.failureDescription,
             notice = notice,
+            held = held,
         ),
         callbacks = remember(session, model, stores, router, context, agent) {
             TerminalCallbacks(
@@ -138,7 +141,7 @@ internal fun TerminalRoute(
                 onFocus = { session?.focus(it) },
                 onUseThisPhone = { session?.raise() },
                 onLookBack = { first, count -> session?.lookBack(first, count) },
-                wordAt = { session?.wordAt(it) },
+                onHold = { held = TerminalHold(it, session?.wordAt(it)) },
                 onCopySelection = { copy(TerminalCopyOf.Selection(it)) },
                 onCopyText = { ShellPlatform.copyToClipboard(context, it) },
                 onCopyOutput = { mark -> copy(TerminalCopyOf.Output(mark.row)) },

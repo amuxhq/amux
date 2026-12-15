@@ -591,6 +591,24 @@ fn a_setting_picked_for_an_agent_no_longer_shown_is_not_taken() {
 }
 
 #[test]
+fn the_agent_picker_stays_open_through_choosing_an_agent_and_closes_on_a_setting() {
+    let mut desk = two_devices();
+    assert!(!desk.page().picking);
+    let open = desk.page().turn_picker.clone();
+    desk.press(&open);
+    assert!(desk.page().picking);
+    desk.pick_agent("Codex");
+    assert!(desk.page().picking);
+    desk.pick(NewAgentPick::Model(Some("gpt-5".to_owned())));
+    assert!(!desk.page().picking);
+    let open = desk.page().turn_picker.clone();
+    desk.press(&open);
+    let close = desk.page().turn_picker.clone();
+    desk.press(&close);
+    assert!(!desk.page().picking);
+}
+
+#[test]
 fn a_model_picked_is_the_devices_next_time_from_anywhere_and_a_permission_is_not() {
     let mut desk = two_devices();
     desk.on("studio");
@@ -950,6 +968,22 @@ fn what_return_takes_stays_on_its_folder_as_the_list_changes() {
     let enter = desk.folders().enter.clone();
     desk.press(&enter);
     assert_eq!(desk.folder(), Some(lit.as_str()));
+}
+
+#[test]
+fn each_place_to_list_folders_from_says_what_kind_of_device_it_is() {
+    let mut desk = two_devices();
+    desk.choose();
+    let places = desk.folders().places.iter();
+    let places: Vec<_> = places.map(|at| (at.name.as_str(), at.platform)).collect();
+    assert_eq!(
+        places,
+        [
+            ("", None),
+            ("laptop", Some(wire::Platform::Macos)),
+            ("studio", Some(wire::Platform::Macos))
+        ]
+    );
 }
 
 #[test]
@@ -1511,7 +1545,8 @@ fn someone_in_another_chat_is_told_of_a_refused_start_and_not_moved() {
         .frame
         .not_made
         .clone()
-        .expect("it is said");
+        .expect("it is said")
+        .not_made;
     assert_eq!(
         (told.begins.as_str(), told.on_page),
         ("fix the login", true)
@@ -1519,6 +1554,32 @@ fn someone_in_another_chat_is_told_of_a_refused_start_and_not_moved() {
     desk.open_page();
     assert_eq!(desk.written(), "fix the login");
     assert_eq!(desk.app.screen().frame.not_made, None);
+}
+
+#[test]
+fn a_refused_start_told_elsewhere_is_put_away_and_what_was_written_still_waits() {
+    let mut desk = two_devices();
+    folder_goes(&desk, desk.laptop, "web");
+    let made = desk
+        .w
+        .hold_request(&desk.app, Kind::CreateAgent, desk.laptop);
+    desk.start("fix the login");
+    let other = desk.studio.agents().remove(0);
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&other)));
+    desk.w.release(made);
+    desk.w.settle();
+    let told = desk
+        .app
+        .screen()
+        .frame
+        .not_made
+        .clone()
+        .expect("it is said");
+    desk.app.press(&told.put_away);
+    desk.w.settle();
+    assert_eq!(desk.app.screen().frame.not_made, None);
+    desk.open_page();
+    assert_eq!(desk.written(), "fix the login");
 }
 
 #[test]
@@ -1708,9 +1769,6 @@ fn a_start_unanswered_as_the_app_quits_is_found_the_next_time() {
     desk.attach_notes();
     desk.press_start();
     desk.w.until_held(&answer);
-    // Only the answer is held: the start's device lists the agent it made
-    // before the app quits.
-    desk.w.settle();
     let desk = desk.quit();
     // Its message waited for the file, which only this app had: it goes now.
     let agent = desk.only();
@@ -1719,7 +1777,29 @@ fn a_start_unanswered_as_the_app_quits_is_found_the_next_time() {
 }
 
 #[test]
-fn a_start_that_never_left_as_the_app_quit_is_back_on_the_page() {
+fn a_start_unanswered_as_the_app_quits_is_not_given_back_while_its_device_has_yet_to_list_it() {
+    let mut desk = two_devices();
+    desk.on("studio");
+    let answer = desk.w.hold_reply(&desk.app, Kind::CreateAgent, desk.studio);
+    // Studio makes the agent, and its word of it is slow to reach the
+    // laptop, which has read studio's agents up to then.
+    desk.w.lag(desk.studio, desk.laptop);
+    desk.write("fix the login");
+    desk.attach_notes();
+    desk.press_start();
+    desk.w.until_held(&answer);
+    let mut desk = desk.quit();
+    desk.open_page();
+    assert_eq!(desk.page().why, None);
+    assert_eq!(desk.written(), "");
+    desk.w.catch_up(desk.studio, desk.laptop);
+    let agent = desk.only();
+    assert_eq!(desk.heard(&agent).len(), 1);
+    assert_eq!(desk.files_of(&agent), 1);
+}
+
+#[test]
+fn a_start_that_never_left_as_the_app_quit_is_back_on_the_page_once_its_device_links_again() {
     let mut desk = two_devices();
     desk.on("studio");
     let asked = desk
@@ -1728,6 +1808,12 @@ fn a_start_that_never_left_as_the_app_quit_is_back_on_the_page() {
     desk.start("fix the login");
     desk.w.until_held(&asked);
     let mut desk = desk.quit();
+    desk.open_page();
+    // Studio's list, on the link it was asked on, cannot say yet.
+    assert_eq!(desk.page().why, None);
+    assert_eq!(desk.written(), "");
+    desk.w.cut(desk.laptop, desk.studio);
+    desk.w.mend(desk.laptop, desk.studio);
     desk.open_page();
     assert_eq!(desk.started(), []);
     assert_eq!(desk.written(), "fix the login");

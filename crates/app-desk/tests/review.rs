@@ -2,7 +2,7 @@
 
 use std::ops::{Deref, DerefMut};
 
-use app_core::kit::{ChatId, Effect, HostNews, Kind};
+use app_core::kit::{ChatId, Effect, HostNews, KeysTarget, Kind};
 use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
     ReviewSpot, ReviewWritingView, SeatAt, TextInstead, WrittenOf,
@@ -462,6 +462,19 @@ fn a_folder_that_is_no_repository_says_so_until_it_is_one() {
 }
 
 #[test]
+fn the_card_brings_up_the_review_of_an_agent_in_a_repository() {
+    let mut on = at_the_desk();
+    let card = on.pane().card.clone().expect("the chat has a card");
+    on.press(&card.works_in.review);
+    let frame = &on.app.screen().frame;
+    let tabs = &frame.tools.as_ref().expect("the chat is on screen").tabs;
+    assert!(
+        tabs.iter()
+            .any(|tab| tab.shows == Shows::Review && tab.front)
+    );
+}
+
+#[test]
 fn a_subagent_its_provider_runs_has_no_review_of_its_own() {
     let mut desk = super::support::while_it_works();
     desk.agent_does(&[super::support::provider_subagent()]);
@@ -470,6 +483,8 @@ fn a_subagent_its_provider_runs_has_no_review_of_its_own() {
     desk.chat = desk.here.chat(&native);
     let chat = desk.chat.clone();
     desk.open(&chat);
+    let card = desk.pane().card.clone().expect("the chat has a card");
+    assert_eq!(card.works_in.review, Offer::Hidden);
     let mut on = Reader { desk };
     on.opens();
     assert!(on.pane().parts.review.is_none());
@@ -987,6 +1002,21 @@ fn the_next_change_is_found_across_files() {
     assert_eq!(on.jumped_to(), "-two");
 }
 
+#[test]
+fn the_next_and_previous_file_go_through_the_files_in_the_pages_order() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::NextFile);
+    assert_eq!(on.jumped_to(), "# b.txt");
+    on.looks_at("+TWO");
+    on.does(ReviewAct::NextFile);
+    assert_eq!(on.jumped_to(), "# c.txt");
+    on.looks_at("+new");
+    on.does(ReviewAct::PreviousFile);
+    assert_eq!(on.jumped_to(), "# b.txt");
+}
+
 // --- writing comments ---------------------------------------------------------
 
 #[test]
@@ -1044,6 +1074,32 @@ fn the_words_stay_with_their_lines_as_rows_above_them_come_and_go() {
 }
 
 #[test]
+fn a_file_too_long_to_make_at_once_opens_whole() {
+    let mut on = at_the_desk();
+    on.agent_writes("long.txt", &numbered(1500, &[]));
+    on.opens();
+    let long = on.file("long.txt");
+    assert_eq!(long.len(), 1501);
+    assert_eq!(long[1500], "+line 1500");
+    on.comments("+line 1500", "the end");
+    assert_eq!(on.notes(), ["\"the end\""]);
+}
+
+#[test]
+fn a_comment_begun_takes_the_keys_and_gives_them_back_once_saved() {
+    let mut on = at_the_desk();
+    on.opens();
+    let row = on.row("+new");
+    on.does(ReviewAct::CommentOn(row));
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(on.field())));
+    let field = on.field();
+    on.app.type_into(&field, "say more");
+    on.saves();
+    let message = FieldId::Message(on.chat.clone());
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(message)));
+}
+
+#[test]
 fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
     let mut on = at_the_desk();
     on.opens();
@@ -1057,6 +1113,33 @@ fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
     let a = on.file("a.txt");
     let at = a.iter().position(|row| row == "+changed 30").unwrap();
     assert_eq!(a[at + 1], "\"why?\"");
+}
+
+#[test]
+fn a_comment_on_code_the_device_no_longer_keeps_follows_its_code_not_its_line_number() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+changed 30", "why?");
+    // Two refreshes elsewhere, and the device keeps only the code they
+    // took: this page's is gone.
+    let mut other = on.another();
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
+    on.w.settle();
+    for above in ["one line more\n", "two lines more\nand another\n"] {
+        on.agent_writes("a.txt", &format!("{above}{}", numbered(60, &[30])));
+        other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Refresh));
+        on.w.settle();
+    }
+    on.saves();
+    assert!(on.writing().lost);
+    on.refreshes();
+    assert_eq!(on.writing().under, Some(on.row("+changed 30")));
+    assert_eq!(on.writing().at, SeatAt::Lines);
+    on.saves();
+    let a = on.file("a.txt");
+    let at = a.iter().position(|row| row == "+changed 30").unwrap();
+    assert_eq!(a[at + 1], "\"why?\"");
+    drop(other.effects());
 }
 
 #[test]
@@ -1126,6 +1209,26 @@ fn save_pressed_twice_makes_one_comment() {
     on.app.press(&save);
     on.w.settle();
     assert_eq!(on.calls("EditReview"), 1);
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn an_open_or_a_save_is_not_followed_by_reading_the_review_again() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    assert_eq!(on.calls("OpenReview"), 1);
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn a_device_that_does_not_say_what_its_answer_covers_is_read_again() {
+    let mut on = at_the_desk();
+    on.studio.names_no_review_counter();
+    on.opens();
+    let opened = on.calls("OpenReview");
+    on.comments("+new", "say more");
+    assert_eq!(on.calls("OpenReview"), opened + 1);
     assert_eq!(on.notes(), ["\"say more\""]);
 }
 
@@ -1227,6 +1330,26 @@ fn changed_words_of_a_comment_sent_meanwhile_become_a_comment_of_their_own() {
     assert_eq!(on.writing().of, WrittenOf::SentMeanwhile { round: 1 });
     on.saves();
     assert_eq!(on.notes(), ["\"say more\" (1)", "\"say much more\""]);
+}
+
+#[test]
+fn a_comment_on_the_page_offers_to_change_and_delete_it() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    let id = on.comment_id("say more");
+    let offers = |on: &Reader| {
+        let comments = on.page().comments.iter();
+        let mut of = comments.filter(|offers| offers.id == id);
+        of.next().cloned().expect("the comment has offers")
+    };
+    on.press(&offers(&on).edit);
+    assert_eq!(on.words(), "say more");
+    assert_eq!(offers(&on).edit, Offer::Hidden);
+    on.does(ReviewAct::Cancel);
+    on.press(&offers(&on).delete);
+    assert_eq!(on.notes(), [""; 0]);
+    assert!(on.page().comments.is_empty());
 }
 
 #[test]
@@ -1367,6 +1490,25 @@ fn a_message_carries_every_comment_once_and_then_they_are_sent() {
     assert_eq!(on.heard(), ["please\u{fffc}"]);
     assert_eq!(on.chip(), None);
     assert_eq!(on.notes(), ["\"say more\" (1)"]);
+}
+
+#[test]
+fn comments_sent_alone_to_a_busy_agent_and_taken_back_on_another_device_wait_again() {
+    let mut on = at_the_desk();
+    on.say("start");
+    on.opens();
+    on.comments("+new", "say more");
+    on.press_send();
+    on.w.settle();
+    assert_eq!(on.chip(), None);
+    let mut other = on.another();
+    let there = &other.screen().chats[&on.chat].composer;
+    let back = there.queue[0].withdraw.clone();
+    other.press(&back);
+    on.w.settle();
+    assert_eq!(on.chip(), Some(1));
+    assert_eq!(on.notes(), ["\"say more\""]);
+    drop(other.effects());
 }
 
 #[test]

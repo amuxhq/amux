@@ -19,7 +19,8 @@ pub(crate) enum Owed {
     /// What is typed in the middle of the window: the question the chat's
     /// agent asks, its message, or the New Agent page's.
     Words,
-    /// The tab in front if it is typed in, else the words.
+    /// The tab in front if it is typed in (a terminal, a blank page's
+    /// address, a comment being written on the review), else the words.
     Front,
     /// The list of agents.
     Agents,
@@ -58,6 +59,11 @@ impl Place {
                     Some(Shows::Terminal(terminal)) => {
                         Some(KeysTarget::Terminal(chat.clone(), *terminal))
                     }
+                    Some(Shows::Review)
+                        if body.chats.get(chat).is_some_and(|at| at.review.writes()) =>
+                    {
+                        Some(KeysTarget::Field(FieldId::ReviewComment(chat.clone())))
+                    }
                     Some(Shows::Page(page))
                         if body
                             .chats
@@ -91,7 +97,7 @@ impl Place {
             KeysTarget::Field(FieldId::AgentSearch(_)) => {
                 self.target(Owed::Search, body, told).as_ref() == Some(target)
             }
-            KeysTarget::Terminal(..) => {
+            KeysTarget::Terminal(..) | KeysTarget::Field(FieldId::ReviewComment(_)) => {
                 self.target(Owed::Front, body, told).as_ref() == Some(target)
             }
             KeysTarget::Address(chat, page) => self.tools_shown().is_some_and(|(at, tools)| {

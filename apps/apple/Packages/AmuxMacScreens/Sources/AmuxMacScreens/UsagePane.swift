@@ -1,63 +1,31 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// What the Usage page can ask for.
-public struct UsageActions {
-    public var range: @MainActor (ActivityRange) -> Void
-    /// The page came on screen, or left it: what was used is asked for only
-    /// while it shows.
-    public var shown: @MainActor (Bool) -> Void
-    public var openAccount: @MainActor ([UInt8]) -> Void
-    /// Whether an agent is still there to open.
-    public var opens: @MainActor (AgentKey) -> Bool
-    public var openAgent: @MainActor (AgentKey) -> Void
-    /// Redeems a reset, which cannot be undone, and says what came of it.
-    public var redeem: @MainActor (ResetView, UsageAccount) async -> String
-
-    public init(
-        range: @escaping @MainActor (ActivityRange) -> Void = { _ in },
-        shown: @escaping @MainActor (Bool) -> Void = { _ in },
-        openAccount: @escaping @MainActor ([UInt8]) -> Void = { _ in },
-        opens: @escaping @MainActor (AgentKey) -> Bool = { _ in true },
-        openAgent: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        redeem: @escaping @MainActor (ResetView, UsageAccount) async -> String = { _, _ in "" }
-    ) {
-        self.range = range
-        self.shown = shown
-        self.openAccount = openAccount
-        self.opens = opens
-        self.openAgent = openAgent
-        self.redeem = redeem
-    }
-}
-
 /// The Usage page: what is left of every account and what every agent used,
 /// or the same of the one account open.
-public struct UsagePane: View {
-    let page: UsagePage
-    let account: [UInt8]?
-    let actions: UsageActions
+struct UsagePane: View {
+    let page: AmuxAppCore.UsagePage
+    let now: Date
+    @Environment(\.desk) private var desk
 
-    public init(page: UsagePage, account: [UInt8]? = nil, actions: UsageActions = UsageActions()) {
-        self.page = page
-        self.account = account
-        self.actions = actions
-    }
-
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                if let account = page.account(account) {
-                    AccountLimits(account: account, now: page.now, redeem: actions.redeem)
-                } else if !page.current.isEmpty {
-                    UsageGroup("Limits") {
-                        ForEach(page.current) { account in
-                            AccountLine(account: account, now: page.now) { actions.openAccount(account.key) }
+                if let open = page.open {
+                    AccountLimits(open: open, now: now)
+                } else {
+                    let current = page.accounts.filter(\.account.signedIn)
+                    if !current.isEmpty {
+                        UsageGroup("Limits") {
+                            ForEach(current, id: \.account.key) { line in
+                                AccountRow(account: line.account, now: now) { desk.press(line.open) }
+                            }
                         }
                     }
                 }
-                Activity(page: page, account: page.account(account)?.key, actions: actions)
+                ActivitySection(page: page)
             }
             .font(.ui(.body))
             .frame(maxWidth: 760, alignment: .leading)
@@ -65,8 +33,18 @@ public struct UsagePane: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
-        .onAppear { actions.shown(true) }
-        .onDisappear { actions.shown(false) }
+        .confirmationDialog(
+            "Redeem this reset?",
+            isPresented: Binding(
+                get: { page.question != nil },
+                set: { if !$0, let question = page.question { desk.press(question.no) } }),
+            presenting: page.question
+        ) { question in
+            Button("Redeem") { desk.press(question.yes) }.disabled(question.yes.ready == nil).whyNot(question.yes.why)
+            Button("Cancel", role: .cancel) { desk.press(question.no) }
+        } message: { question in
+            Text(UsageWords.redeemWarning(question.account))
+        }
     }
 }
 
@@ -108,7 +86,7 @@ extension View {
 // MARK: - Limits
 
 /// An account on the overview: the window it is nearest running out of.
-private struct AccountLine: View {
+private struct AccountRow: View {
     let account: UsageAccount
     let now: Date
     let open: () -> Void
@@ -144,14 +122,11 @@ private struct AccountLine: View {
 
 /// The open account: who it is, every window, and the resets it can redeem.
 private struct AccountLimits: View {
-    let account: UsageAccount
+    let open: AccountPage
     let now: Date
-    let redeem: @MainActor (ResetView, UsageAccount) async -> String
-    @State private var confirming: ResetView?
-    @State private var redeeming = false
-    @State private var outcome: String?
 
     var body: some View {
+        let account = open.account
         HStack(spacing: 8) {
             if let mark = ProviderMark.glyph(account.provider) { Icon(mark, size: 14, brand: true) }
             Text(UsageWords.detail(account)).textSelection(.enabled)
@@ -173,82 +148,84 @@ private struct AccountLimits: View {
                 }
             }
         }
-        if !account.resets.isEmpty || outcome != nil {
+        if !open.resets.isEmpty || open.redeem != nil {
             VStack(alignment: .leading, spacing: 8) {
-                if !account.resets.isEmpty {
+                if !open.resets.isEmpty {
                     UsageGroup("Resets to redeem") {
-                        ForEach(account.resets, id: \.id) { line($0) }
+                        ForEach(open.resets, id: \.reset.id) { line($0) }
                     }
                 }
-                if let outcome { Text(outcome).foregroundStyle(Palette.textSecondary).padding(.horizontal, 2) }
-            }
-            .confirmationDialog(
-                "Redeem this reset?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                presenting: confirming
-            ) { reset in
-                Button("Redeem") {
-                    redeeming = true
-                    outcome = nil
-                    Task {
-                        outcome = await redeem(reset, account)
-                        redeeming = false
-                    }
-                }
-            } message: { _ in
-                Text(UsageWords.redeemWarning(account))
+                if let standing = open.redeem { standingLine(standing).padding(.horizontal, 2) }
             }
         }
     }
 
-    private func line(_ reset: ResetView) -> some View {
+    private func line(_ line: ResetLine) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(UsageWords.reset(reset))
-                if let expires = UsageWords.expires(reset, now: now) {
+                Text(UsageWords.reset(line.reset))
+                if let expires = UsageWords.expires(line.reset, now: now) {
                     Text(expires).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                 }
             }
             Spacer(minLength: 12)
-            Button("Redeem…") { confirming = reset }
+            ActButton("Redeem…", line.redeem)
                 .buttonStyle(PillButtonStyle(small: true))
-                .disabled(redeeming || account.redeemOn == nil)
-                .help(account.redeemOn == nil ? "No device signed in to this account is in reach" : nil)
+                .help(line.redeem == .disabled(.noDeviceSignedIn) ? "No device signed in to this account is in reach" : "")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    @ViewBuilder private func standingLine(_ standing: RedeemStanding) -> some View {
+        switch standing {
+        case .underWay:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Redeeming…").foregroundStyle(Palette.textSecondary)
+            }
+        case .came(let outcome):
+            Text(UsageWords.redeemed(outcome)).foregroundStyle(Palette.textSecondary)
+        case .mayHave:
+            Text("Its device didn’t answer, so it may have been redeemed. You can redeem again once what’s left has been read.")
+                .foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .failed(let words):
+            Text(words).foregroundStyle(Palette.failure).textSelection(.enabled)
+        }
     }
 }
 
 // MARK: - Activity
 
-private struct Activity: View {
-    let page: UsagePage
-    let account: [UInt8]?
-    let actions: UsageActions
+private struct ActivitySection: View {
+    let page: AmuxAppCore.UsagePage
+    @Environment(\.desk) private var desk
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 Text("Activity").font(.ui(.title, weight: .semibold))
-                if let missing = page.activity.flatMap(UsageWords.missing) {
+                if let activity = page.activity, let missing = UsageWords.missing(Self.view(activity)) {
                     Text(missing).font(.ui(.meta)).foregroundStyle(Palette.textSecondary).lineLimit(1)
-                        .help(page.activity.map { $0.missing.map(PlaceNames.host).joined(separator: ", ") })
+                        .help(activity.missing.map(PlaceNames.host).joined(separator: ", "))
                 }
                 Spacer()
-                Picker("Range", selection: Binding(get: { page.range }, set: { actions.range($0) })) {
-                    ForEach([ActivityRange.today, .week, .month], id: \.self) { Text(UsageWords.range($0)).tag($0) }
+                Picker("Range", selection: range) {
+                    ForEach(page.ranges, id: \.range) { Text(UsageWords.range($0.range)).tag($0.range) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
             }
-            if let activity = page.activity, let summary = page.summary(account) {
-                if summary.used.tokens > 0 {
+            if let activity = page.activity {
+                let summary = Self.summary(activity)
+                if activity.summed == .some {
                     tiles(summary)
-                    ChartCard(chart: UsageChart(summary, range: page.range))
-                    lists(summary).padding(.top, 14)
+                    ChartCard(chart: UsageChart(summary, range: activity.range))
+                    lists(activity).padding(.top, 14)
                 } else {
-                    Text(UsageWords.nothingUsed(activity))
+                    Text(UsageWords.nothingUsed(Self.view(activity)))
                         .foregroundStyle(Palette.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 120)
                         .usageCard()
@@ -263,6 +240,28 @@ private struct Activity: View {
         }
     }
 
+    /// The range picked, as the core has it; picking one presses its offer.
+    private var range: Binding<ActivityRange> {
+        Binding(
+            get: { page.ranges.first(where: \.picked)?.range ?? .week },
+            set: { range in
+                if let line = page.ranges.first(where: { $0.range == range }) { desk.press(line.pick) }
+            })
+    }
+
+    /// The page's activity in the shape the chart and the words take.
+    private static func summary(_ activity: ActivityPage) -> ActivitySummary {
+        ActivitySummary(
+            used: activity.used, bars: activity.bars, providers: activity.providers, models: activity.models,
+            repositories: activity.repositories, agents: activity.agents.map(\.used))
+    }
+
+    private static func view(_ activity: ActivityPage) -> ActivityView {
+        ActivityView(
+            range: activity.range, all: summary(activity), accounts: [], devices: activity.devices,
+            missing: activity.missing)
+    }
+
     private func tiles(_ summary: ActivitySummary) -> some View {
         HStack(spacing: 10) {
             Tile(name: "Tokens", figure: UsageWords.tokens(summary.used.tokens), note: UsageWords.cached(summary.used))
@@ -274,31 +273,31 @@ private struct Activity: View {
         }
     }
 
-    @ViewBuilder private func lists(_ summary: ActivitySummary) -> some View {
+    @ViewBuilder private func lists(_ activity: ActivityPage) -> some View {
         UsedList(
             title: "By model",
-            lines: summary.models.map { model in
+            lines: activity.models.map { model in
                 .init(id: "\(model.provider)/\(model.name)", name: model.name, used: model.used) {
                     ProviderMark.glyph(model.provider).map { AnyView(Icon($0, size: 14, brand: true)) }
                 }
             })
         UsedList(
             title: "By repository",
-            lines: summary.repositories.map { of in
+            lines: activity.repositories.map { of in
                 .init(
                     id: of.repository.key, name: of.repository.name, note: UsageWords.agents(Int(of.agents)),
                     used: of.used
                 ) { AnyView(RepositoryTile(repository: of.repository, size: 16)) }
             })
-        if account != nil {
+        if page.open != nil {
             UsedList(
                 title: "Agents",
-                lines: summary.agents.map { agent in
-                    let opens = !agent.deleted && actions.opens(agent.agent)
+                lines: activity.agents.map { line in
+                    let agent = line.used
                     return .init(
                         id: "\(agent.agent.host)/\(agent.agent.agent)", name: agent.name, note: UsageWords.place(agent),
                         used: agent.used, quiet: agent.deleted,
-                        open: opens ? { actions.openAgent(agent.agent) } : nil
+                        open: line.open.ready == nil ? nil : { desk.press(line.open) }
                     ) { AnyView(RepositoryTile(repository: agent.repository, size: 16, quiet: agent.deleted)) }
                 })
         }

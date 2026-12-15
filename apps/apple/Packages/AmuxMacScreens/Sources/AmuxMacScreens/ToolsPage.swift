@@ -1,49 +1,27 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// The tools the open agent has, each opening in a tab: what the tool
-/// window shows with no tabs, and in a new one. Each says what it is for,
-/// not what goes on in it, which its tab and the chat's card say; one that
-/// can't be opened stays listed and says why. Terminal starts a new one, and
-/// holds a row for each of the workspace's terminals no tab shows.
+/// The tools the open agent has, each opening in a tab: what a tab for
+/// choosing shows. Each says what it is for, not what goes on in it, which
+/// its tab and the chat's card say; one that can't be opened stays listed
+/// and says why. Terminal opens the one used last or a new one, and holds a
+/// row for each of the workspace's terminals no tab shows.
 public struct ToolsPage: View {
-    /// Whether the agent has a folder of its own, to review and to look
-    /// through.
-    let folder: Bool
-    /// The workspace's terminals; nil until its device has said whether it
-    /// offers them.
-    let terminals: TerminalListView?
-    /// Those of them no tab shows: left running by a tab closed, or opened
-    /// from another device or another agent in the folder.
-    let untabbed: [TerminalItem]
-    /// The device pages open on; nil when the agent cannot be previewed.
-    let device: String?
-    let openReview: @MainActor () -> Void
-    let openFiles: @MainActor () -> Void
-    /// Opens one of those, or with none named a new terminal.
-    let openTerminal: @MainActor (String?) -> Void
-    let openBrowser: @MainActor () -> Void
+    let tools: ToolsView
+    /// The workspace's terminals, once its device has said.
+    let terminals: TerminalsView?
+    @Environment(\.desk) private var desk
 
-    public init(
-        folder: Bool, terminals: TerminalListView?, untabbed: [TerminalItem] = [], device: String?,
-        openReview: @escaping @MainActor () -> Void, openFiles: @escaping @MainActor () -> Void,
-        openTerminal: @escaping @MainActor (String?) -> Void,
-        openBrowser: @escaping @MainActor () -> Void
-    ) {
-        self.folder = folder
+    public init(tools: ToolsView, terminals: TerminalsView?) {
+        self.tools = tools
         self.terminals = terminals
-        self.untabbed = untabbed
-        self.device = device
-        self.openReview = openReview
-        self.openFiles = openFiles
-        self.openTerminal = openTerminal
-        self.openBrowser = openBrowser
     }
 
     public var body: some View {
         ScrollView {
-            tools
+            rows
                 .frame(maxWidth: 360)
                 .padding(24)
                 .frame(maxWidth: .infinity)
@@ -53,24 +31,51 @@ public struct ToolsPage: View {
         .background(Palette.content)
     }
 
-    private var tools: some View {
+    private var rows: some View {
         VStack(spacing: 8) {
-            if folder {
-                ToolRow(symbol: .review, title: "Review", detail: "The agent’s changes", open: openReview)
-                ToolRow(symbol: .folder, title: FilesWords.files, detail: "The agent’s folder", open: openFiles)
+            if tools.review.shown {
+                ToolRow(symbol: .review, title: "Review", detail: "The agent’s changes", open: open(tools.review))
             }
+            if tools.files.shown {
+                ToolRow(symbol: .folder, title: FilesWords.files, detail: "The agent’s folder", open: open(tools.files))
+            }
+            let terminal = terminals?.open ?? .hidden
             ToolRow(
-                symbol: .terminal, title: "Terminal",
-                detail: terminals?.offered == false
-                    ? "Needs Terminals, under Experiments in the settings of the agent’s device"
-                    : "A shell in the agent’s folder",
-                open: terminals?.offered == true ? { openTerminal(nil) } : nil,
-                terminals: untabbed, openTerminal: openTerminal)
+                symbol: .terminal, title: "Terminal", detail: Self.terminalDetail(terminal),
+                open: open(terminal),
+                terminals: untabbed)
             ToolRow(
                 symbol: .globe, title: "Browser",
-                detail: device.map { "Pages running on \($0)" }
-                    ?? "Needs Workspaces and Tunnels, under Experiments in the settings of the agent’s device",
-                open: device == nil ? nil : openBrowser)
+                detail: tools.previews.why == .noPreview
+                    ? "Needs Workspaces and Tunnels, under Experiments in the settings of the agent’s device"
+                    : "Pages running on \(tools.device)",
+                open: open(tools.previews))
+        }
+    }
+
+    private func open(_ offer: DeskOffer) -> (@MainActor () -> Void)? {
+        guard offer.ready != nil else { return nil }
+        return { desk.press(offer) }
+    }
+
+    private func open(_ offer: Offer) -> (@MainActor () -> Void)? {
+        guard offer.ready != nil else { return nil }
+        return { desk.press(offer) }
+    }
+
+    /// The shells of the workspace that no tab of this window shows: left
+    /// running by a tab closed, or opened from another device or agent.
+    private var untabbed: [AmuxAppCore.TerminalItem] {
+        guard let terminals else { return [] }
+        let tabbed = Set(terminals.tabs.compactMap { $0.shell?.id })
+        return terminals.shells.filter { !tabbed.contains($0.id) }
+    }
+
+    static func terminalDetail(_ offer: Offer) -> String {
+        switch offer {
+        case .disabled(.noTerminals): "Needs Terminals, under Experiments in the settings of the agent’s device"
+        case .disabled(.outOfReach): "The agent’s device can’t be reached"
+        default: "A shell in the agent’s folder"
         }
     }
 }
@@ -83,8 +88,7 @@ private struct ToolRow: View {
     let detail: String
     /// Nil for a tool that can't be opened now.
     let open: (@MainActor () -> Void)?
-    var terminals: [TerminalItem] = []
-    var openTerminal: @MainActor (String) -> Void = { _ in }
+    var terminals: [AmuxAppCore.TerminalItem] = []
     @State private var hovering = false
 
     /// Where the words start, after the mark.
@@ -120,7 +124,7 @@ private struct ToolRow: View {
             if !terminals.isEmpty {
                 Rectangle().fill(Palette.edge).frame(height: 0.5).padding(.leading, Self.inset)
                 ForEach(terminals, id: \.id) { terminal in
-                    OpenTerminalRow(terminal: terminal, inset: Self.inset) { openTerminal(terminal.id) }
+                    OpenTerminalRow(terminal: terminal, inset: Self.inset)
                 }
             }
         }
@@ -135,15 +139,15 @@ private struct ToolRow: View {
 /// A terminal to go back to, on one line: what runs in it, turning as its
 /// tab would, or how its last command failed.
 private struct OpenTerminalRow: View {
-    let terminal: TerminalItem
+    let terminal: AmuxAppCore.TerminalItem
     let inset: CGFloat
-    let open: @MainActor () -> Void
+    @Environment(\.desk) private var desk
     @State private var hovering = false
 
     var body: some View {
-        Button(action: open) {
+        Button { desk.press(terminal.show) } label: {
             HStack(spacing: 8) {
-                Text(TerminalWords.name(terminal))
+                Text(terminal.name)
                     .font(terminal.name == terminal.command ? .mono(.small) : .ui(.meta))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)

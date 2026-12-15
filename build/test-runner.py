@@ -83,6 +83,7 @@ import os
 import selectors
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -407,16 +408,20 @@ def run_together(
     heard = bytearray()
     last = time.monotonic()
 
-    def listen(chunk: bytes) -> None:
+    def listen(chunk: bytes) -> bool:
+        """Whether a test passed in this chunk."""
         nonlocal last
         heard.extend(chunk)
         *lines, rest = bytes(heard).split(b"\n")
         heard[:] = rest
+        moved = False
         for line in lines:
             if line.startswith(b"test ") and line.endswith(b" ... ok"):
                 now = time.monotonic()
                 passed[line[len(b"test ") : -len(b" ... ok")].decode()] = now - last
                 last = now
+                moved = True
+        return moved
 
     argv = binary + ["--test-threads=1", "--exact", *names]
     label = f"{names[0]} and {len(names) - 1} more"
@@ -472,7 +477,10 @@ def run_process(
         return "fail", time.monotonic() - start, f"{error}\n".encode()
     output = bytearray()
     chunks = Chunks(child.stdout)
-    deadline = start + slow * terminate_after
+    # Each test has its own time: tests sharing a process restart the clock
+    # as each one passes, so their number never counts against them.
+    began = start
+    deadline = began + slow * terminate_after
     reported_slow = False
     exited_at = None
     status = "pass"
@@ -486,7 +494,7 @@ def run_process(
         if exited_at is None and now > deadline:
             status = "timeout"
             break
-        if not reported_slow and now - start > slow:
+        if not reported_slow and now - began > slow:
             reported_slow = True
             print(f"SLOW  {label} ({slow:.0f}s)", flush=True)
         chunk = chunks.next(timeout=0.1)
@@ -494,8 +502,10 @@ def run_process(
             break
         if chunk:
             output += chunk
-            if listen:
-                listen(chunk)
+            if listen and listen(chunk):
+                began = time.monotonic()
+                deadline = began + slow * terminate_after
+                reported_slow = False
             if local:
                 sys.stdout.buffer.write(chunk)
                 sys.stdout.flush()
@@ -670,6 +680,7 @@ def main() -> int:
     selected_tests = shard_tests(tests(binary, filters, ignored_mode=ignored_mode), args.shard)
     repeat = int(os.environ.get("AMUX_TEST_REPEAT", "1"))
     failures: list[tuple[str, str, float, bytes, bool]] = []
+    took: list[tuple[float, str]] = []
     ran = 0
     max_workers = effective_threads(args.threads)
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
@@ -689,6 +700,7 @@ def main() -> int:
                 for name, status, seconds, output in done.result():
                     ran += 1
                     print(f"{status.upper():5} {name} ({seconds:.2f}s)", flush=True)
+                    took.append((seconds, name))
                     if status != "pass":
                         failures.append((name, status, seconds, output, running[done]))
             if failures and not probe:
@@ -714,8 +726,26 @@ def main() -> int:
             "Verify against origin/main before quarantining: `just flake-verify <target> <test>`",
             flush=True,
         )
+    print(timings(took), end="", flush=True)
     print(f"\n{ran - len(failures)} passed, {len(failures)} failed", flush=True)
     return 1 if failures else 0
+
+
+def timings(took: list[tuple[float, str]]) -> str:
+    """How long the run's tests took, for a run whose lines are not kept
+    (a passing run on a remote worker): the median, the time each file of
+    tests took all told, and the slowest tests."""
+    if len(took) < 2:
+        return ""
+    took = sorted(took, reverse=True)
+    median = statistics.median(seconds for seconds, _ in took)
+    files: dict[str, float] = {}
+    for seconds, name in took:
+        files[name.split("::")[0]] = files.get(name.split("::")[0], 0.0) + seconds
+    lines = [f"\ntimes: {len(took)} tests, median {median * 1000:.1f} ms, all told {sum(s for s, _ in took):.1f}s"]
+    lines += [f"  {name}: {seconds:.1f}s" for name, seconds in sorted(files.items(), key=lambda it: -it[1])[:12]]
+    lines += ["slowest:"] + [f"  {name}: {seconds:.2f}s" for seconds, name in took[:10]]
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

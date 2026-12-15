@@ -225,7 +225,12 @@ impl Shape for Term {
             News::OpenReview(chat) => place.tool_in(&chat, Tool::Review),
             // The terminal browses no device's files, and offers no shells:
             // the person is in one already.
-            News::Files(FilesOf::Device { .. }, _) | News::Terminals(..) | News::Previews(..) => {}
+            News::Files(FilesOf::Device { .. }, _)
+            | News::OpenFiles(_)
+            | News::Terminals(..)
+            | News::Previews(..) => {}
+            // It lists no devices to start one from.
+            News::NewAgentOn { .. } => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             // A chat of an account no longer in front goes back to the list.

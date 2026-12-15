@@ -31,6 +31,7 @@ amux_jvm_library(
         ":uniffi-kotlin[amux_app_desk.kt]",
         ":uniffi-kotlin[amux_app_phone.kt]",
         ":uniffi-kotlin[Values.kt]",
+        ":uniffi-kotlin[amux_bridge.kt]",
     ],
     exported_deps = [
         "//apps/android/push:push",

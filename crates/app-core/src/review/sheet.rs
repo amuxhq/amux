@@ -29,8 +29,11 @@ const FIRST_FILES: usize = 16;
 /// it the same few git processes whatever it asks for.
 const BATCH_FILES: usize = 64;
 
-/// How many lines of code are made into rows at a time. What is left is made
-/// in steps of its own, so that nobody waits for all of a large change.
+/// How many lines of code, and definitions a change touches, are made into
+/// rows at a time. What is left is made in steps of its own, so that nobody
+/// waits for all of a large change: a step holds the core, which the screen
+/// waits for. A file larger than this is made over several steps and shown
+/// once all of it is.
 const LINES_A_STEP: usize = 400;
 
 /// One comparison of two commits, with everything its files depend on: the
@@ -428,7 +431,21 @@ impl Sheet {
                 if room == 0 {
                     break;
                 }
-                room = room.saturating_sub(lines(&file));
+                let size = size(&file);
+                if size > room {
+                    let (summary, context, asked) = (&self.summary, &self.context, &self.asked);
+                    let snapshot = &summary.snapshot;
+                    let composer = &mut drawn.composer;
+                    match composer.prepare(&file, snapshot, context, asked, room) {
+                        Some(left) => room = left,
+                        None => {
+                            room = 0;
+                            break;
+                        }
+                    }
+                } else {
+                    room -= size;
+                }
                 drawn.given.insert(file.path.clone(), file);
             }
             drawn.meta = self.compose(&mut drawn.composer, &drawn.given, choices);
@@ -484,8 +501,11 @@ impl Drawn {
     }
 }
 
-fn lines(file: &ReviewFileDiff) -> usize {
-    file.hunks.iter().map(|hunk| hunk.lines.len()).sum()
+/// What making a file's rows costs: its lines, and the definitions its
+/// change touches.
+fn size(file: &ReviewFileDiff) -> usize {
+    let lines: usize = file.hunks.iter().map(|hunk| hunk.lines.len()).sum();
+    lines + file.outline.len()
 }
 
 fn map(rows: &ReviewRows) -> ReviewMap {

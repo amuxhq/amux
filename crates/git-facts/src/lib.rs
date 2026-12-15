@@ -362,9 +362,9 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
     let cwd = Path::new(&root);
     let branch = answer(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
     let head = answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?;
-    let base_branch = match recorded_base {
-        Some(base) => Some(base.to_owned()),
-        None => default_branch(cwd).await?,
+    let (base_branch, listed) = match recorded_base {
+        Some(base) => (Some(base.to_owned()), None),
+        None => default_branch(cwd).await?.unzip(),
     };
     let against = match &head {
         Some(head) => head.clone(),
@@ -372,7 +372,7 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
     };
     let uncommitted = Some(totals(cwd, &against).await?);
     let on_branch = match (&base_branch, &head) {
-        (Some(base), Some(head)) => match branch_base(cwd, base).await? {
+        (Some(base), Some(head)) => match branch_base(cwd, base, listed.flatten()).await? {
             Some(used) if used.commit.as_deref() == Some(head.as_str()) => uncommitted,
             Some(used) => Some(totals(cwd, used.commit.as_deref().unwrap_or(head)).await?),
             None => None,
@@ -552,7 +552,7 @@ pub async fn changes(cwd: &Path, base: &Base, lines_of: &[String]) -> Result<Cha
         },
         Base::Branch(branch) => {
             let fork = match head {
-                Some(_) => fork_point(cwd, branch).await?,
+                Some(_) => fork_point(cwd, branch, None).await?,
                 None => None,
             };
             UsedBase {
@@ -562,12 +562,12 @@ pub async fn changes(cwd: &Path, base: &Base, lines_of: &[String]) -> Result<Cha
             }
         }
         Base::Default { recorded_branch } => {
-            let branch = match recorded_branch {
-                Some(branch) => Some(branch.clone()),
-                None => default_branch(cwd).await?,
+            let (branch, listed) = match recorded_branch {
+                Some(branch) => (Some(branch.clone()), None),
+                None => default_branch(cwd).await?.unzip(),
             };
             match (branch, &head) {
-                (Some(branch), Some(_)) => branch_base(cwd, &branch)
+                (Some(branch), Some(_)) => branch_base(cwd, &branch, listed.flatten())
                     .await?
                     .ok_or(GitError::NoForkPoint(branch))?,
                 // Before the first commit, or with no base branch to be
@@ -678,8 +678,10 @@ pub fn branch_goes(own_commits: Option<u32>) -> bool {
 
 /// The repository's default branch: what `origin/HEAD` names, else the
 /// configured default for new repositories, else `main` or `master`,
-/// whichever exists.
-async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
+/// whichever exists. With it, the refs it is read from ([`branch_refs`])
+/// when finding it listed them, so reading where HEAD left it next need not
+/// list them again.
+async fn default_branch(cwd: &Path) -> Result<Option<(String, Option<Vec<String>>)>, GitError> {
     if let Some(remote) = answer(
         cwd,
         &[
@@ -691,11 +693,10 @@ async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
     )
     .await?
     {
-        return Ok(Some(
-            remote
-                .strip_prefix("origin/")
-                .map_or(remote.clone(), str::to_owned),
-        ));
+        let name = remote
+            .strip_prefix("origin/")
+            .map_or(remote.clone(), str::to_owned);
+        return Ok(Some((name, None)));
     }
     let configured = answer(cwd, &["config", "--get", "init.defaultBranch"]).await?;
     for candidate in configured
@@ -703,8 +704,9 @@ async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
         .map(String::as_str)
         .chain(["main", "master"])
     {
-        if !branch_refs(cwd, candidate).await?.is_empty() {
-            return Ok(Some(candidate.to_owned()));
+        let refs = branch_refs(cwd, candidate).await?;
+        if !refs.is_empty() {
+            return Ok(Some((candidate.to_owned(), Some(refs))));
         }
     }
     Ok(None)
@@ -743,9 +745,16 @@ async fn branch_refs(cwd: &Path, branch: &str) -> Result<Vec<String>, GitError> 
 /// while the local branch was last pulled days ago, and commits made on the
 /// local branch may not be pushed yet. HEAD left the base at the last
 /// commit it shares with either, which is what git answers for one commit
-/// against several.
-async fn fork_point(cwd: &Path, base: &str) -> Result<Option<String>, GitError> {
-    let refs = branch_refs(cwd, base).await?;
+/// against several. `listed` are `base`'s refs when they are known.
+async fn fork_point(
+    cwd: &Path,
+    base: &str,
+    listed: Option<Vec<String>>,
+) -> Result<Option<String>, GitError> {
+    let refs = match listed {
+        Some(refs) => refs,
+        None => branch_refs(cwd, base).await?,
+    };
     if refs.is_empty() {
         return Ok(None);
     }
@@ -765,8 +774,12 @@ async fn fork_point(cwd: &Path, base: &str) -> Result<Option<String>, GitError> 
 /// its own, though its merge base is HEAD as on `base` itself: asking its
 /// upstream would count `base`'s commits since it was pushed as the
 /// agent's.
-async fn branch_base(cwd: &Path, base: &str) -> Result<Option<UsedBase>, GitError> {
-    Ok(branch_base_with_head(cwd, base)
+async fn branch_base(
+    cwd: &Path,
+    base: &str,
+    listed: Option<Vec<String>>,
+) -> Result<Option<UsedBase>, GitError> {
+    Ok(branch_base_with_head(cwd, base, listed)
         .await?
         .map(|(used, _)| used))
 }
@@ -776,9 +789,10 @@ async fn branch_base(cwd: &Path, base: &str) -> Result<Option<UsedBase>, GitErro
 async fn branch_base_with_head(
     cwd: &Path,
     base: &str,
+    listed: Option<Vec<String>>,
 ) -> Result<Option<(UsedBase, Option<String>)>, GitError> {
     let (fork, checked_out) = tokio::try_join!(
-        fork_point(cwd, base),
+        fork_point(cwd, base, listed),
         answer(cwd, &["symbolic-ref", "--quiet", "HEAD"]),
     )?;
     let Some(fork) = fork else {

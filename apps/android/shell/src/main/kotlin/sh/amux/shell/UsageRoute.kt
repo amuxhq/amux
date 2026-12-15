@@ -5,11 +5,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import sh.amux.core.runtime.StoreBundle
 import sh.amux.core.runtime.failureDescription
 import sh.amux.features.UsageAction
 import sh.amux.features.UsageScreen
+import sh.amux.uiview.ResetView
 import sh.amux.wire.ByteKey
 import sh.amux.words.UsageWords
 import sh.amux.words.id
@@ -32,14 +38,28 @@ internal fun UsageRoute(account: ByteKey?, stores: StoreBundle, router: Router) 
         stores.usage.opened()
         onDispose { stores.usage.closed() }
     }
+    var asking by remember { mutableStateOf<ResetView?>(null) }
+    var outcome by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     UsageScreen(
         page = page,
         account = account,
         opens = { agent -> stores.fleet.snapshot.rows.any { it.id == agent } },
-        redeem = { reset, of ->
-            stores.usage.redeem(of.key, reset.id)
-                .fold(onSuccess = UsageWords::redeemed, onFailure = { it.failureDescription })
+        onRedeem = { asking = it },
+        asking = asking?.let { page.account(account) },
+        onAnswer = { yes ->
+            val reset = asking
+            asking = null
+            val of = page.account(account)
+            if (yes && reset != null && of != null) {
+                outcome = null
+                scope.launch {
+                    outcome = stores.usage.redeem(of.key, reset.id)
+                        .fold(onSuccess = UsageWords::redeemed, onFailure = { it.failureDescription })
+                }
+            }
         },
+        outcome = outcome,
         onAction = { action ->
             when (action) {
                 UsageAction.Back -> router.pop()

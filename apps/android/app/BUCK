@@ -37,6 +37,7 @@ APP_VERSION_NAME = read_config("amux", "android_version_name", VERSION_NAME)
 DEPS = [
     "//apps/android/core/values:values",
     "//apps/android/core/words:words",
+    "//apps/android/core/mirror:mirror",
     "//apps/android/push:push",
     "//apps/android/core/runtime:runtime",
     "//apps/android/design:design",

@@ -7,6 +7,8 @@
 //! same. Every client asks this one rule, so no two draw the live work in
 //! different places.
 
+use std::borrow::Borrow;
+
 use serde::Serialize;
 use ui_state::{Activity, ActivityKind, Key};
 
@@ -62,11 +64,16 @@ pub fn live_row(
 /// The newest of `rows` that [`live_row`] reads: the last, passing over the
 /// open ask's own, and None while `landing` (a prompt on its way stands
 /// under the rows).
-pub fn newest_row<'a>(rows: &'a [Row], asked: Option<&str>, landing: bool) -> Option<&'a Row> {
+pub fn newest_row<'a, R: Borrow<Row>>(
+    rows: &'a [R],
+    asked: Option<&str>,
+    landing: bool,
+) -> Option<&'a Row> {
     if landing {
         return None;
     }
-    rows.iter().rev().find(|row| Some(row.id.as_str()) != asked)
+    let mut rows = rows.iter().rev().map(Borrow::borrow);
+    rows.find(|row| Some(row.id.as_str()) != asked)
 }
 
 /// Whether the row is drawn itself, not counted in a folded run's line.

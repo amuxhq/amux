@@ -10,6 +10,7 @@ use wire::BlobRef;
 
 use crate::support::{
     Desk, at_a_long_chat, at_the_desk, far_away, far_away_after_a_long_chat, text, tool,
+    while_it_works,
 };
 
 impl Desk {
@@ -222,17 +223,29 @@ fn older_rows_come_above_until_the_start_of_the_chat() {
     let mut desk = at_a_long_chat();
     desk.scroll_to("question 60", 4);
     let mut held = desk.read();
-    loop {
+    // The 70 exchanges above come in three pages.
+    for _ in 0..3 {
+        assert!(desk.pane().feed.has_older);
         desk.feed(FeedAct::Older);
         let read = desk.read();
-        assert!(read.ends_with(&held), "nothing below moves");
-        if read.len() == held.len() {
-            break;
-        }
+        assert!(
+            read.len() > held.len() && read.ends_with(&held),
+            "nothing below moves"
+        );
         held = read;
     }
     assert_eq!(held[0], "> the first thing");
+    assert!(!desk.pane().feed.has_older);
+    desk.feed(FeedAct::Older);
+    assert_eq!(desk.read(), held, "there is nothing older");
     assert!(!desk.pane().feed.following);
+}
+
+#[test]
+fn a_short_chat_has_nothing_older() {
+    let mut desk = at_the_desk();
+    desk.talk(2);
+    assert!(!desk.pane().feed.has_older);
 }
 
 #[test]
@@ -257,6 +270,43 @@ fn older_messages_on_a_device_that_is_away_are_not_the_start_of_the_chat() {
     let held = desk.read().len();
     desk.feed(FeedAct::Older);
     assert!(desk.read().len() > held, "it can be tried again");
+}
+
+// --- the agent at work ------------------------------------------------------------------
+
+#[test]
+fn the_newest_step_carries_the_mark_while_the_agent_goes_on() {
+    let mut desk = while_it_works();
+    assert_eq!(
+        desk.pane().feed.live,
+        None,
+        "the person's message carries none"
+    );
+    desk.agent_does(&[tool()]);
+    let live = desk.pane().feed.live.clone().expect("the step carries it");
+    let newest = desk.pane().rows.last().expect("there are rows");
+    assert_eq!(live.row, newest.id);
+    assert!(!live.timed, "the step itself is over");
+    desk.agent_does(&[text("done"), Step::TurnEnd]);
+    assert_eq!(desk.pane().feed.live, None, "a finished turn has none");
+}
+
+#[test]
+fn a_row_that_opened_an_agent_leads_to_its_chat() {
+    let mut desk = while_it_works();
+    let scout = desk.studio.calls_inside(&desk.agent, "scout");
+    desk.w.settle();
+    let feed = &desk.pane().feed;
+    let [opened] = &feed.agents.agents[..] else {
+        panic!("one agent was opened: {:?}", feed.agents.agents);
+    };
+    let [go] = &feed.go_to[..] else {
+        panic!("one way to it: {:?}", feed.go_to);
+    };
+    assert_eq!((&go.agent, &opened.agent), (&scout, &scout));
+    let (chat, go) = (desk.here.chat(&opened.agent), go.go.clone());
+    desk.press(&go);
+    assert_eq!(desk.app.screen().frame.chat.as_ref(), Some(&chat));
 }
 
 // --- going back to something they said ----------------------------------------------------
@@ -536,4 +586,22 @@ fn what_was_being_written_is_there_once_its_device_is_paired_again() {
     desk.w.advance(60_000);
     desk.open(&chat);
     assert_eq!(desk.written(), "half a message");
+}
+
+#[test]
+fn a_rows_detail_opened_is_said_to_be_open_until_it_is_folded_again() {
+    let mut desk = at_the_desk();
+    desk.say("look into the crash");
+    desk.agent_does(&[tool()]);
+    let step = desk
+        .pane()
+        .rows
+        .iter()
+        .find(|row| matches!(row.kind, RowKind::ToolCall { .. }));
+    let id = step.expect("the step is a row").id.clone();
+    assert!(desk.pane().feed.expanded.is_empty());
+    desk.feed(FeedAct::Detail(id.clone()));
+    assert_eq!(desk.pane().feed.expanded, std::slice::from_ref(&id));
+    desk.feed(FeedAct::Detail(id));
+    assert!(desk.pane().feed.expanded.is_empty());
 }

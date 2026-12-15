@@ -9,6 +9,7 @@ amux_android_library(
     deps = [
         "//apps/android/core/values:values",
         "//apps/android/core/words:words",
+        "//apps/android/core/mirror:mirror",
         "//apps/android/core/runtime:runtime",
         "//apps/android/design:design",
         "//apps/android/features:features",
@@ -31,6 +32,9 @@ amux_android_library(
         "//third-party/android:kotlinx-coroutines-test",
     ],
     test_vm_args = HOST_UNIFFI_VM_ARGS,
+    # The shell is drawn from what the phone core handed over through one
+    # long visit (crates/phone-stories).
+    test_env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
 )
 
 # The Kotlin sources at their paths in the checkout, for the repository

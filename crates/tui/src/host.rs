@@ -105,8 +105,27 @@ impl Host {
             }
             // A chat's file opens from bytes only the core holds, so the
             // client opens it. The terminal listens to nobody, signs nobody
-            // in and opens no previews: those are the apps'.
+            // in, opens no previews, sells nothing and is notified of
+            // nothing: those are the apps'. Its core never asks it to quit.
             Effect::ShowFile(_)
+            | Effect::Quit
+            | Effect::Browse(_)
+            | Effect::OpenSettings(_)
+            | Effect::ShareText(_)
+            | Effect::AskToNotify
+            | Effect::ReadPushToken
+            | Effect::NotificationKey { .. }
+            | Effect::ForgetNotificationKey { .. }
+            | Effect::StorePlans
+            | Effect::Buy { .. }
+            | Effect::RestorePurchases
+            | Effect::FinishPurchase { .. }
+            | Effect::Sharing { .. }
+            | Effect::WantNotifications { .. }
+            | Effect::RegisterDevice { .. }
+            | Effect::RemoveDevice { .. }
+            | Effect::RecordPurchase { .. }
+            | Effect::RefreshEntitlement { .. }
             | Effect::OpenProxy { .. }
             | Effect::CloseProxy { .. }
             | Effect::PageFile { .. }

@@ -146,14 +146,14 @@ impl ChatFace {
             }
             self.rows = Rows::new(&pane.rows, Some(std::mem::take(&mut self.rows)));
         }
-        if pane.feed.opened.len() != self.expanded.len()
+        if pane.feed.expanded.len() != self.expanded.len()
             || pane
                 .feed
-                .opened
+                .expanded
                 .iter()
                 .any(|key| !self.expanded.contains(key))
         {
-            self.expanded = pane.feed.opened.iter().cloned().collect();
+            self.expanded = pane.feed.expanded.iter().cloned().collect();
         }
         if pane.feed.to_newest != self.to_newest {
             self.to_newest = pane.feed.to_newest;

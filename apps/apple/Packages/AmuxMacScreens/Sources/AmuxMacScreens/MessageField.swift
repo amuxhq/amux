@@ -106,7 +106,8 @@ final class MessageFieldView: MessageTextView {
         return true
     }
 
-    override func changed() { field.edited() }
+    // The field puts the core's first words in while it is being made.
+    override func changed() { field?.edited() }
 
     private func write(_ what: MessageAct) { act(.composer(chat.id, .write(what))) }
 

@@ -210,6 +210,12 @@ impl Machine {
         self.said_again();
     }
 
+    /// From now on the device answers reviews as a host that does not say
+    /// which of the row's counters a summary covers.
+    pub fn names_no_review_counter(&self) {
+        self.here().shell.no_review_counter.set(true);
+    }
+
     /// What the device says of one of its providers.
     pub fn provider(&self, id: &str) -> Option<wire::ProviderOnHost> {
         let here = self.here();
@@ -319,6 +325,22 @@ impl Machine {
         );
     }
 
+    /// The same, for an agent that may not take it: whether it did.
+    pub(crate) fn may_say(&self, agent: &AgentKey, text: &str) -> bool {
+        let here = self.here();
+        let id = here.new_id().as_bytes().to_vec();
+        let request = wire::SendInputRequest {
+            agent_id: agent.agent.clone(),
+            input: Some(models::net::prompt(&id, text)),
+        };
+        let verdict = self
+            .place
+            .finish(relay::send_input(&here, &person(), &request));
+        verdict.is_ok_and(|verdict| {
+            matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_)))
+        })
+    }
+
     /// Somebody at this device deletes the agent, and whatever it had not
     /// committed with it.
     pub fn delete(&self, agent: &AgentKey) {
@@ -336,6 +358,28 @@ impl Machine {
             .finish(own_agents::delete(&here, &person(), request));
         gone.unwrap_or_else(|error| panic!("the agent is deleted: {}", error.message));
         self.place.settle();
+    }
+
+    /// The device ran a newer amux, which started an agent `name` of a
+    /// kind this version has no word for, and was then put back to this
+    /// version: its daemon starts again over a store holding that agent.
+    pub fn kept_from_a_newer_amux(&self, name: &str, kind: i32) -> AgentKey {
+        let host = self.host_id();
+        let agent = self.with(|inside| inside.rng.bytes::<16>().to_vec());
+        let mut row = AgentRow::new(store::AgentKey::new(host.clone(), agent.clone()), kind, "/");
+        row.name = name.to_owned();
+        row.lifecycle = wire::Lifecycle::Exited as i32;
+        let lost = self.with(|inside| {
+            row.created_at_ms = inside.now();
+            let name = inside.devices[self.at].shell.name.clone();
+            inside.say(move || format!("{name} was put back from a newer amux"));
+            inside.restart_over(self.at, |store| {
+                store.put_agent(&row).expect("the store writes")
+            })
+        });
+        drop(lost);
+        self.place.settle();
+        AgentKey { host, agent }
     }
 
     /// Somebody at this device unpairs it from the other.

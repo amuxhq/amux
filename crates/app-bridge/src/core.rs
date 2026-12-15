@@ -15,11 +15,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use app_core::ScreenMoved;
+use app_core::files::FileContent;
 use app_core::kit::{FileBytes, HostNews, Seed};
 use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPart};
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_values::{AttachConfig, BridgeError};
 use client::{Installation, Surface, SystemClock};
+use ui_view::{CodeScope, FoundInFile, HighlightedCode, Markdown};
 use wire::ByteKey;
 
 use crate::{front_door, shared_runtime};
@@ -49,6 +51,49 @@ impl From<FileRead> for Result<FileBytes, String> {
     }
 }
 
+/// What was read of a file, as a screen names it. Holding it costs nothing;
+/// colouring it or reading its prose takes time, so the app does those off
+/// the main thread.
+#[derive(uniffi::Object)]
+pub struct ReadFile(Arc<FileContent>);
+
+#[uniffi::export]
+impl ReadFile {
+    /// Empty for a picture.
+    pub fn text(&self) -> String {
+        self.0.text().to_owned()
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        self.0.bytes().to_vec()
+    }
+
+    pub fn code(&self) -> HighlightedCode {
+        self.0.code()
+    }
+
+    pub fn prose(&self) -> Markdown {
+        self.0.prose()
+    }
+
+    pub fn scopes(&self) -> Vec<CodeScope> {
+        self.0.scopes()
+    }
+
+    /// Where its text holds what its search was given.
+    pub fn find(&self, words: String) -> FoundInFile {
+        self.0.find(&words)
+    }
+}
+
+/// Whether a page's web view may go to `url` by itself, asked before each
+/// navigation of the whole page; one it may not make is cancelled and told
+/// to the core as `PreviewsAct::Went`.
+#[uniffi::export]
+pub fn page_may_go(url: String) -> bool {
+    app_core::previews::page_may_go(&url)
+}
+
 fn seed() -> Result<Seed, String> {
     let mut seed = Seed::default();
     aws_lc_rs::rand::fill(&mut seed).map_err(|_| "this device gives no random numbers")?;
@@ -67,15 +112,20 @@ impl Drop for DeskApp {
     }
 }
 
-/// Starts the desktop app on amux on this machine.
+/// Starts the desktop app on amux on this machine. `opened_for_ask` says
+/// it was opened only to tell the person a device asks to pair.
 #[uniffi::export]
-pub fn desk_start(config: AttachConfig) -> Result<Arc<DeskApp>, BridgeError> {
-    let started = front_door(config).and_then(|door| attach_desk(&door));
+pub fn desk_start(config: AttachConfig, opened_for_ask: bool) -> Result<Arc<DeskApp>, BridgeError> {
+    let desk = DeskConfig {
+        opened_for_ask,
+        ..DeskConfig::default()
+    };
+    let started = front_door(config).and_then(|door| attach_desk(&door, desk));
     started.map(Arc::new).map_err(BridgeError::from)
 }
 
 /// Starts the desktop app on the daemon answering at `door`.
-pub fn attach_desk(door: &Path) -> Result<DeskApp, String> {
+pub fn attach_desk(door: &Path, desk: DeskConfig) -> Result<DeskApp, String> {
     let runtime = shared_runtime()?;
     let installation = runtime
         .block_on(Installation::connect(door, Surface::Mac))
@@ -87,7 +137,7 @@ pub fn attach_desk(door: &Path) -> Result<DeskApp, String> {
         Wake::new(),
     );
     Ok(DeskApp {
-        runner: Runner::start(seed()?, DeskConfig::default(), driver),
+        runner: Runner::start(seed()?, desk, driver),
     })
 }
 
@@ -142,10 +192,16 @@ impl DeskApp {
         self.runner.kept(name, bytes);
     }
 
-    /// A picture's or a file's bytes, once they are here.
+    /// A picture's or an attachment's bytes, once they are here.
     pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
         let bytes = self.runner.with(|core| core.blob(&hash))?;
         Some(bytes.to_vec())
+    }
+
+    /// What was read of a file a screen names by `content`.
+    pub fn file(&self, content: ByteKey) -> Option<Arc<ReadFile>> {
+        let file = self.runner.with(|core| core.file(&content))?;
+        Some(Arc::new(ReadFile(file)))
     }
 
     /// Lets every call go, and ends the core thread's wait.
@@ -166,11 +222,12 @@ mod phone {
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, StartConfig};
     use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
-    use app_values::{BridgeError, Lifecycle};
+    use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
     use wire::ByteKey;
 
-    use super::{FileRead, seed};
+    use super::{FileRead, ReadFile, seed};
+    use crate::installed::Installed;
     use crate::unix::StopLatch;
 
     /// The phone app, over the installation it hosts.
@@ -233,7 +290,8 @@ mod phone {
             phone.handle().clone(),
             Arc::new(SystemClock),
             Wake::new(),
-        );
+        )
+        .hosting(Arc::new(Installed(Arc::downgrade(phone.embedded()))));
         Ok(PhoneApp {
             runner: Runner::start(seed()?, shape, driver),
             phone: Mutex::new(Some(phone)),
@@ -291,6 +349,16 @@ mod phone {
             crate::feed(&phone, input)
         }
 
+        /// Everything the phone's own browser finds on the local network, the
+        /// whole set each time it changes: only the system may browse there.
+        pub fn discovered(&self, found: Vec<Found>) {
+            let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            if let Some(phone) = phone {
+                let _entered = phone.handle().enter();
+                phone.embedded().discovered(found);
+            }
+        }
+
         /// What became of the file asked for as `source`. Its bytes are hashed
         /// here, so call it off the main thread.
         pub fn file_read(&self, source: u64, read: FileRead) {
@@ -302,10 +370,16 @@ mod phone {
             self.runner.kept(name, bytes);
         }
 
-        /// A picture's or a file's bytes, once they are here.
+        /// A picture's or an attachment's bytes, once they are here.
         pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
             let bytes = self.runner.with(|core| core.blob(&hash))?;
             Some(bytes.to_vec())
+        }
+
+        /// What was read of a file a screen names by `content`.
+        pub fn file(&self, content: ByteKey) -> Option<Arc<ReadFile>> {
+            let file = self.runner.with(|core| core.file(&content))?;
+            Some(Arc::new(ReadFile(file)))
         }
 
         /// Lets every call go, ends the core thread's wait and stops stepping

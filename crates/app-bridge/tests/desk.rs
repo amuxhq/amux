@@ -12,7 +12,7 @@ use app_core::composer::ComposerAct;
 use app_core::kit::{ChatId, Effect, Handed as _, Words};
 use app_core::message::{MessageAct, Picked};
 use app_core::{Act, ChatPane, ScreenMoved};
-use app_desk::{DeskChanges, DeskIntent, DeskScreen};
+use app_desk::{DeskChanges, DeskConfig, DeskIntent, DeskScreen};
 use app_driver::Woken;
 use net_harness::Net;
 use ui_state::AgentKey;
@@ -110,7 +110,7 @@ fn the_desktop_app_writes_in_a_chat_with_a_file() {
     let tokio = tokio::runtime::Runtime::new().unwrap();
     let net = tokio.block_on(Net::start(topology())).unwrap();
     let desk = net.host("desk").unwrap();
-    let mut window = Window::open(attach_desk(&desk.front_door).unwrap());
+    let mut window = Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
     let worker = net.agent("worker").unwrap();
     let chat = ChatId {
         profile: desk.profile.as_bytes().to_vec(),
@@ -139,7 +139,13 @@ fn the_desktop_app_writes_in_a_chat_with_a_file() {
         }],
         at: None,
     }));
-    assert_eq!(window.effects, [Effect::ReadFile { source: 9 }]);
+    // Which previews keep their web data is said once the fleet loads,
+    // whenever that is; the attachment's only effect is its read.
+    let effects = window.effects.iter();
+    let effects: Vec<_> = effects
+        .filter(|it| !matches!(it, Effect::KeepPreviewData { .. }))
+        .collect();
+    assert_eq!(effects, [&Effect::ReadFile { source: 9 }]);
     let given = window.pane().unwrap().composer.field.clone().unwrap();
     assert_eq!(given.words.text, "look at \u{FFFC}");
 

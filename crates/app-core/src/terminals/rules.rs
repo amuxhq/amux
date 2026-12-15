@@ -13,9 +13,9 @@ use wire::experimental::{
 
 use super::keys::key_input;
 use super::{
-    Copying, Doing, Link, Patient, TerminalCaptureOf, TerminalCopyOf, TerminalLinkKind,
-    TerminalPoint, TerminalProblem, TerminalSelection, Terminals, TerminalsAct, TerminalsDid,
-    TerminalsNews, TerminalsProblem, View,
+    Copying, Doing, Link, Patient, TerminalCaptureOf, TerminalCopyOf, TerminalHeld,
+    TerminalLinkKind, TerminalPoint, TerminalProblem, TerminalSelection, Terminals, TerminalsAct,
+    TerminalsDid, TerminalsNews, TerminalsProblem, View,
 };
 use crate::Tool;
 use crate::kit::calls::{Change, Host, OfAgent};
@@ -432,7 +432,10 @@ impl View {
             }
             TerminalsAct::Hold { at, .. } => {
                 let word = self.screen.word_at(at);
-                self.word = word.map(|(start, end)| TerminalSelection { start, end });
+                self.held = Some(TerminalHeld {
+                    at,
+                    word: word.map(|(start, end)| TerminalSelection { start, end }),
+                });
             }
             TerminalsAct::Wheel {
                 up, line, column, ..

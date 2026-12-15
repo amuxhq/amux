@@ -461,6 +461,23 @@ fn a_turn_whose_device_is_away_stays_folded_says_so_and_can_be_tried_again() {
 }
 
 #[test]
+fn opening_a_turn_line_while_following_stops_following() {
+    let mut desk = at_the_desk();
+    desk.say("go");
+    desk.agent_does(&[
+        text("working on it"),
+        tool(),
+        text("all done"),
+        Step::TurnEnd,
+    ]);
+    assert!(desk.pane().feed.following);
+    let turn = desk.turns()[0].turn;
+    desk.feed(FeedAct::Turn(turn));
+    assert!(desk.turns()[0].open);
+    assert!(!desk.pane().feed.following, "what opened stays where it is");
+}
+
+#[test]
 fn a_turn_closed_before_its_steps_came_stays_closed() {
     let mut desk = far_away_after_a_long_chat();
     let first = desk.pane().ruler.marks[0].order;

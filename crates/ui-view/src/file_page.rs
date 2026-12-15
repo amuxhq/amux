@@ -86,7 +86,7 @@ pub fn file_page(
             mime: mime.to_owned(),
             bytes,
         },
-        None => match text(bytes, cut) {
+        None => match file_text(bytes, cut) {
             None => FileBody::Other,
             Some(text) if is_prose(&name) => FileBody::Prose {
                 markdown: Markdown::of_file(&text, &read.path),
@@ -110,7 +110,7 @@ pub fn file_page(
 
 /// `bytes` as text, or None when they are something else. A cut can fall
 /// inside a character, which goes with the rest of the file.
-fn text(mut bytes: Vec<u8>, cut: bool) -> Option<String> {
+pub fn file_text(mut bytes: Vec<u8>, cut: bool) -> Option<String> {
     if bytes.contains(&0) {
         return None;
     }
@@ -123,7 +123,8 @@ fn text(mut bytes: Vec<u8>, cut: bool) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn is_prose(name: &str) -> bool {
+/// Whether a file called this is prose, drawn as a reply is.
+pub fn is_prose(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, extension)| {
         ["md", "markdown"]
             .iter()

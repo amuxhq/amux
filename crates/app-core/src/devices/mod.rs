@@ -17,9 +17,10 @@ use code::Code;
 use ssh::Ssh;
 use ui_view::{Device, DeviceLine, DevicePlace, PairEnd, Reach};
 pub use view::{
-    AddEnd, AddFailed, AddStep, AddStepView, AddingView, AskFailed, AskView, CodeView, DeviceRow,
-    DeviceTool, DevicesAround, DevicesProblem, DevicesView, FoundThere, ListChange, Others,
-    PairingStage, PairingView, SshOffer, SshQuestionView, ToolState, UnpairQuestion,
+    AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
+    CodeView, DeviceRow, DeviceTool, DevicesAround, DevicesProblem, DevicesView, FoundThere,
+    ListChange, Others, PairingStage, PairingView, SshOffer, SshQuestionView, ToolState,
+    UnpairQuestion,
 };
 use wire::ask_to_pair_request::Of;
 use wire::{ByteKey, HostEntry, answer_ask_request};
@@ -76,8 +77,30 @@ pub enum DevicesAct {
     CancelUnpair,
     /// Takes off the list a device that already unpaired this one.
     Remove(ByteKey),
-    /// Adds the machine SSH reaches by this name.
+    /// Asks how to add the machine SSH reaches by this name: one listed,
+    /// or `user@host` typed by hand.
     Add(String),
+    TargetTyped {
+        words: Words,
+        rev: u64,
+    },
+    /// Asks how to add the machine typed.
+    AddTyped,
+    ConnectsAsTyped {
+        words: Words,
+        rev: u64,
+    },
+    AddNameTyped {
+        words: Words,
+        rev: u64,
+    },
+    AddChoice {
+        choice: AddChoice,
+        on: bool,
+    },
+    /// Adds the machine as chosen.
+    ConfirmAdd,
+    CancelAdd,
     ReplyTyped {
         words: Words,
         rev: u64,
@@ -87,6 +110,14 @@ pub enum DevicesAct {
     AddAgain,
     PutAwayAdding,
     PutAwayProblem,
+}
+
+/// A choice about a machine to add over SSH.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AddChoice {
+    SignIn,
+    Introduce,
+    StartAtBoot,
 }
 
 #[derive(Debug, Default)]
@@ -261,10 +292,17 @@ impl Devices {
                     call: Call::Unpaired(cx.profile(profile).change(request)),
                 });
             }
-            DevicesAct::Add(target) => {
+            DevicesAct::Add(target) => self.ssh.choose(&target),
+            DevicesAct::TargetTyped { words, rev } => self.ssh.target_typed(words, rev),
+            DevicesAct::AddTyped => self.ssh.choose_typed(),
+            DevicesAct::ConnectsAsTyped { words, rev } => self.ssh.connects_as_typed(words, rev),
+            DevicesAct::AddNameTyped { words, rev } => self.ssh.name_typed(words, rev),
+            DevicesAct::AddChoice { choice, on } => self.ssh.tick(choice, on),
+            DevicesAct::ConfirmAdd => {
                 let account = signed_in_as(profile, cx.told());
-                self.ssh.add(profile, &target, account, cx);
+                self.ssh.add(profile, account, cx);
             }
+            DevicesAct::CancelAdd => self.ssh.cancel(),
             DevicesAct::ReplyTyped { words, rev } => self.ssh.typed(words, rev),
             DevicesAct::Reply => self.ssh.reply(cx),
             DevicesAct::StopAdding | DevicesAct::PutAwayAdding => self.ssh.stop(),
@@ -443,6 +481,7 @@ impl Devices {
             _ => None,
         };
         let changing = |host: &[u8]| self.changing.iter().any(|one| one.host == host);
+        let (ssh_typed, add_typed) = self.ssh.typed_view(profile);
         let rows = devices.iter().map(|device| {
             let entry = device.entry;
             let host = entry.host_id();
@@ -542,6 +581,9 @@ impl Devices {
                 None => ready(DevicesAct::ShowCode),
             },
             ssh: self.ssh.offers(profile, &devices),
+            ssh_typed,
+            add_typed,
+            choosing: self.ssh.choices(profile, signed_in_as(profile, told)),
             adding: self.ssh.view(profile),
             unpair: self.unpair_view(profile, &devices),
             problem: self

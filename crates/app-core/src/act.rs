@@ -158,6 +158,11 @@ pub enum FieldId {
     AccountEmail,
     /// In one profile, by its id: what ssh asked as a machine is added.
     SshReply(ByteKey),
+    /// In one profile, by its id: a machine to add typed by hand, and what
+    /// ssh is given and the name it is to have once it is chosen.
+    SshTarget(ByteKey),
+    SshConnectsAs(ByteKey),
+    SshName(ByteKey),
     /// The computer's name, on the first step of setting up in one profile.
     SetupName(ByteKey),
     /// On the ask this names, which a chat's agent has open.
@@ -177,6 +182,15 @@ impl FieldId {
             FieldId::AccountEmail => Act::Accounts(AccountsAct::EmailTyped { words, rev }),
             FieldId::SshReply(profile) => {
                 Act::Devices(profile.clone(), DevicesAct::ReplyTyped { words, rev })
+            }
+            FieldId::SshTarget(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::TargetTyped { words, rev })
+            }
+            FieldId::SshConnectsAs(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::ConnectsAsTyped { words, rev })
+            }
+            FieldId::SshName(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::AddNameTyped { words, rev })
             }
             FieldId::SetupName(profile) => {
                 Act::Setup(profile.clone(), SetupAct::NameTyped { words, rev })

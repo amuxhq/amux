@@ -2,8 +2,8 @@
 
 use app_core::accounts::{AccountView, AccountsAct, Holder, OfferFailure, SignInOfferView};
 use app_core::devices::{
-    AddEnd, AddFailed, AddStep, AskView, DeviceRow, DevicesAct, DevicesAround, DevicesView,
-    ListChange, PairingStage,
+    AddChoices, AddEnd, AddFailed, AddStep, AskView, DeviceRow, DevicesAct, DevicesAround,
+    DevicesView, ListChange, PairingStage,
 };
 use app_core::kit::{HostNews, Kind};
 use app_core::{Act, FieldId, NotTaken, Offer, Page};
@@ -793,14 +793,25 @@ fn over_ssh(asks: &[(&str, &str)]) -> Two {
     two
 }
 
+fn choices(app: &TestApp<DeskCore>) -> &AddChoices {
+    page(app).choosing.as_ref().expect("the choices are up")
+}
+
 impl Two {
-    fn adds_the_studio(&mut self) {
+    /// Opens the choices for adding the studio.
+    fn chooses_the_studio(&mut self) {
         let ssh = &page(&self.here).ssh;
         let studio = ssh.iter().find(|machine| machine.name == "studio");
         let add = studio
             .unwrap_or_else(|| panic!("the studio is offered: {ssh:?}"))
             .add
             .clone();
+        self.press_here(&add);
+    }
+
+    fn adds_the_studio(&mut self) {
+        self.chooses_the_studio();
+        let add = choices(&self.here).add.clone();
         self.press_here(&add);
     }
 
@@ -906,7 +917,78 @@ fn a_machine_added_over_ssh_is_signed_in_to_this_account() {
         adding.steps.last().map(|step| step.step),
         Some(AddStep::SignIn)
     );
+    assert_eq!(adding.account.as_deref(), Some(ADA));
     assert_eq!(two.studio.signed_in_as().as_deref(), Some(ADA));
+}
+
+#[test]
+fn adding_a_machine_asks_how_first_and_cancelling_adds_nothing() {
+    let mut two = over_ssh(&[]);
+    two.chooses_the_studio();
+    let asked = choices(&two.here).clone();
+    assert_eq!(asked.connects_as.words.text, "person@studio");
+    assert_eq!(asked.name.words.text, "studio");
+    assert!(asked.start_at_boot.on);
+    // Nothing to sign it in to, and no other device to pair it with.
+    assert_eq!((asked.sign_in, asked.introduce), (None, None));
+    two.press_here(&asked.cancel);
+    assert!(page(&two.here).choosing.is_none() && page(&two.here).adding.is_none());
+    assert_ne!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+}
+
+#[test]
+fn a_machine_typed_by_hand_is_added_as_typed_and_named_after_its_host() {
+    let mut two = over_ssh(&[]);
+    assert_eq!(
+        page(&two.here).add_typed,
+        Offer::Disabled(app_core::Why::NothingWritten)
+    );
+    let field = FieldId::SshTarget(ByteKey(two.laptop.profile()));
+    two.here.type_into(&field, " person@studio ");
+    let add = page(&two.here).add_typed.clone();
+    two.press_here(&add);
+    assert_eq!(two.here.written(&field).text, "");
+    let asked = choices(&two.here).clone();
+    assert_eq!(
+        (
+            asked.connects_as.words.text.as_str(),
+            asked.name.words.text.as_str()
+        ),
+        ("person@studio", "studio")
+    );
+    two.press_here(&asked.add);
+    assert!(page(&two.here).choosing.is_none());
+    assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+}
+
+#[test]
+fn an_address_typed_by_hand_leaves_the_machine_its_own_name() {
+    let mut two = over_ssh(&[]);
+    let field = FieldId::SshTarget(ByteKey(two.laptop.profile()));
+    two.here.type_into(&field, "person@10.0.0.7");
+    let add = page(&two.here).add_typed.clone();
+    two.press_here(&add);
+    assert_eq!(choices(&two.here).name.words.text, "");
+}
+
+#[test]
+fn a_machine_added_with_the_account_unticked_is_left_signed_out() {
+    let mut two = over_ssh(&[]);
+    two.laptop.sign_in(ADA);
+    two.w.settle();
+    two.chooses_the_studio();
+    let sign_in = choices(&two.here)
+        .sign_in
+        .clone()
+        .expect("the account is offered");
+    assert_eq!(choices(&two.here).account.as_deref(), Some(ADA));
+    assert!(sign_in.on);
+    two.press_here(&sign_in.turn);
+    let add = choices(&two.here).add.clone();
+    two.press_here(&add);
+    assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+    assert_eq!(page(&two.here).adding.as_ref().unwrap().account, None);
+    assert_eq!(two.studio.signed_in_as(), None);
 }
 
 #[test]

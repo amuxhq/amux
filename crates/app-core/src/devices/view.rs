@@ -25,6 +25,12 @@ pub struct DevicesView {
     pub show_code: Offer,
     /// The machines this person reaches over SSH that could be added.
     pub ssh: Vec<SshOffer>,
+    /// One typed by hand, `user@host` or a name ssh knows.
+    pub ssh_typed: Given,
+    /// Asks how to add the one typed.
+    pub add_typed: Offer,
+    /// How a machine is to be added, asked before it is.
+    pub choosing: Option<AddChoices>,
     pub adding: Option<AddingView>,
     pub unpair: Option<UnpairQuestion>,
     pub problem: Option<DevicesProblem>,
@@ -210,11 +216,43 @@ pub struct SshOffer {
 }
 
 /// A machine being added over SSH.
+/// How a machine is to be added over SSH.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AddChoices {
+    /// What it was offered as: a name ssh knows, or what was typed.
+    pub target: String,
+    pub platform: Platform,
+    /// What ssh is given; left alone, the machine as offered.
+    pub connects_as: Given,
+    /// What the person's devices are to call it; empty for the name it
+    /// has.
+    pub name: Given,
+    /// Signing it in to the profile's account; absent where there is none.
+    pub sign_in: Option<AddTick>,
+    pub account: Option<String>,
+    /// Pairing it with this device's other devices too; absent where there
+    /// are none.
+    pub introduce: Option<AddTick>,
+    pub others: Vec<String>,
+    pub start_at_boot: AddTick,
+    pub add: Offer,
+    pub cancel: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AddTick {
+    pub on: bool,
+    pub turn: Offer,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AddingView {
     pub name: String,
     /// Who SSH signs in as there; empty when only SSH knows.
     pub user: String,
+    /// The account it is being signed in to; none where that was not
+    /// chosen, or it has one of its own.
+    pub account: Option<String>,
     pub steps: Vec<AddStepView>,
     /// The amux found there, and whether it was put there just now.
     pub found: Option<FoundThere>,

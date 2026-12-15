@@ -386,6 +386,20 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 question.reply.clone(),
             ))
         });
+        let ssh = devices.into_iter().flat_map(|page| {
+            let profile = &page.profile;
+            let typed = (FieldId::SshTarget(profile.clone()), page.ssh_typed.clone());
+            let choosing = page.choosing.iter().flat_map(|choosing| {
+                [
+                    (
+                        FieldId::SshConnectsAs(profile.clone()),
+                        choosing.connects_as.clone(),
+                    ),
+                    (FieldId::SshName(profile.clone()), choosing.name.clone()),
+                ]
+            });
+            std::iter::once(typed).chain(choosing)
+        });
         let setup = self.pages.setup.as_ref();
         let setup = setup.and_then(|page| match &page.step.as_ref()?.screen {
             SetupScreen::Welcome(welcome) => Some((
@@ -442,7 +456,8 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             .chain(name)
             .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        fields.chain(reply).chain(setup).chain(report).collect()
+        let fields = fields.chain(reply).chain(ssh);
+        fields.chain(setup).chain(report).collect()
     }
 }
 

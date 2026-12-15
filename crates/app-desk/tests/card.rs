@@ -435,23 +435,25 @@ fn an_agent_inside_another_is_reached_and_left_with_one_press_each() {
 
 #[test]
 fn one_that_waits_on_the_person_comes_first_and_one_that_is_over_is_put_aside() {
-    let desk = while_it_works();
-    for child in ["one", "two", "three"] {
+    let mut desk = while_it_works();
+    let one = desk.studio.starts(&desk.agent, desk.studio, "one");
+    for child in ["two", "three"] {
         desk.studio.starts_inside(&desk.agent, child);
     }
     desk.studio.asks_inside(&desk.agent, "three", "leave");
-    desk.studio.ends_inside(&desk.agent, "one");
+    desk.studio.agent_does(&one, &[Step::Exit { code: 0 }]);
+    desk.w.settle();
     let names = |lines: &[app_core::card::RelatedAgent]| -> Vec<String> {
         lines.iter().map(|line| line.card.name.clone()).collect()
     };
     let card = desk.card();
     assert_eq!(names(&card.subagents), ["three", "two"]);
     assert_eq!(names(&card.over), ["one"]);
-    let one = LiveWork::Waiting {
+    let waits = LiveWork::Waiting {
         name: Some("three".to_owned()),
         count: 1,
     };
-    assert_eq!(card.live, Some(one));
+    assert_eq!(card.live, Some(waits));
 }
 
 #[test]

@@ -63,7 +63,13 @@ pub fn at_a_long_chat() -> Desk {
 fn long_chat(studio: Machine) -> AgentKey {
     let agent = studio.agent("fix-login");
     studio.say(&agent, "the first thing");
-    studio.agent_says(&agent, "answer 0");
+    let answer = [
+        text("having a look"),
+        tool(),
+        text("answer 0"),
+        Step::TurnEnd,
+    ];
+    studio.agent_does(&agent, &answer);
     for n in 1..=70 {
         studio.say(&agent, &format!("question {n}"));
         studio.agent_says(&agent, &format!("answer {n}"));

@@ -2,7 +2,7 @@
 
 use app_core::asks::{AnswerKey, AskField, AsksAct, AsksView, FormEntry};
 use app_core::composer::Notice;
-use app_core::kit::{Effect, Kind, Offer};
+use app_core::kit::{Effect, HostNews, Kind, Offer};
 use app_core::{Act, FieldId, Why};
 use app_world::{Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
@@ -890,6 +890,23 @@ fn a_half_written_answer_stays_while_its_ask_is_open() {
     desk.open(&chat);
     assert_eq!(desk.picked(0), [false, true]);
     assert_eq!(desk.entered(AskField::Other(2)), "in the spring");
+}
+
+#[test]
+fn a_half_written_answer_holds_an_update_back_until_it_is_sent() {
+    let mut desk = while_it_works();
+    desk.asked("one", questions(vec![question("Which?", &["A", "B"])]));
+    desk.app.host(HostNews::Update(Some("0.12.0".to_owned())));
+    desk.app.host(HostNews::Active(false));
+    desk.write_in(AskField::Other(0), "neither");
+    let restarts = |desk: &mut Desk| {
+        desk.w.advance(60 * 60_000);
+        let mut effects = desk.app.effects().into_iter();
+        effects.any(|effect| matches!(effect, Effect::Restart { .. }))
+    };
+    assert!(!restarts(&mut desk));
+    desk.answer(send);
+    assert!(restarts(&mut desk));
 }
 
 #[test]

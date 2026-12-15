@@ -84,11 +84,11 @@ pub struct DeviceTool {
     /// Which program it is: "claude", "codex".
     pub provider: String,
     pub name: String,
-    pub state: ToolState,
+    pub state: DeviceToolState,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
-pub enum ToolState {
+pub enum DeviceToolState {
     SignedIn,
     /// With the command that signs in to it there; empty where amux knows
     /// none.

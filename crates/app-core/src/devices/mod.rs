@@ -18,8 +18,8 @@ use ssh::Ssh;
 use ui_view::{Device, DeviceLine, DevicePlace, PairEnd, Reach};
 pub use view::{
     AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
-    CodeView, DeviceRow, DeviceTool, DevicesAround, DevicesProblem, DevicesView, FoundThere,
-    ListChange, Others, PairingStage, PairingView, SshOffer, SshQuestionView, ToolState,
+    CodeView, DeviceRow, DeviceTool, DeviceToolState, DevicesAround, DevicesProblem, DevicesView,
+    FoundThere, ListChange, Others, PairingStage, PairingView, SshOffer, SshQuestionView,
     UnpairQuestion,
 };
 use wire::ask_to_pair_request::Of;
@@ -764,11 +764,11 @@ fn tools(entry: &HostEntry) -> Vec<DeviceTool> {
             provider: provider.provider.clone(),
             name: provider.name().to_owned(),
             state: match provider.signed_in {
-                _ if !provider.installed => ToolState::NotInstalled {
+                _ if !provider.installed => DeviceToolState::NotInstalled {
                     url: provider.install_url.clone(),
                 },
-                Some(true) => ToolState::SignedIn,
-                _ => ToolState::SignedOut {
+                Some(true) => DeviceToolState::SignedIn,
+                _ => DeviceToolState::SignedOut {
                     command: wire::agents::provider(&provider.provider)
                         .map_or_else(String::new, |known| known.sign_in_command.to_owned()),
                 },

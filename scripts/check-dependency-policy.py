@@ -72,6 +72,7 @@ PURE_EXTERNAL = {
 TEST_SUPPORT = {
     "app-test",
     "app-world",
+    "desk-stories",
     "patience",
     "net-harness",
     "simnet",

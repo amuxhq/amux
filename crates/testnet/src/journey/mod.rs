@@ -89,6 +89,9 @@ enum Suite {
     BenchMac {
         #[arg(long, default_value_t = 3)]
         runs: usize,
+        /// Only what a key costs in the composer.
+        #[arg(long)]
+        typing: bool,
     },
     /// The iPhone app's chat benchmarks on the leased golden simulator,
     /// written to target/bench/phone.json.
@@ -169,7 +172,7 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::Android { stories } => android::run(stories),
         Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),
-        Suite::BenchMac { runs } => apple_bench::mac::run(runs),
+        Suite::BenchMac { runs, typing } => apple_bench::mac::run(runs, typing),
         Suite::BenchPhone { runs } => apple_bench::phone::run(runs),
         Suite::Perf {
             describe,

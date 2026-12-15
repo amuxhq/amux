@@ -13,9 +13,9 @@ use crate::asks::{Asks, Questions};
 use crate::card::{AgentSetting, Card, Cards, Overview};
 use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
 use crate::crashes::Crashes;
-use crate::devices::Devices;
+use crate::devices::{Devices, DevicesAround};
 use crate::feed::Feed;
-use crate::files::{AroundFiles, FileContent, Files, FilesNews, FilesOf, FilesPane};
+use crate::files::{AroundFiles, FileContent, Files, FilesAct, FilesNews, FilesOf, FilesPane};
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest, Keyboard,
@@ -30,7 +30,7 @@ use crate::review::{Review, ReviewAct};
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::Setup;
-use crate::terminals::Terminals;
+use crate::terminals::{Terminals, TerminalsNews};
 use crate::updates::Updates;
 use crate::usage::Usage;
 
@@ -116,8 +116,9 @@ pub enum News {
     AlwaysReport,
     /// Somebody asked for its review, or for a round of it that was sent.
     OpenReview(ChatId),
-    /// They tapped a notification about a terminal of its.
-    OpenTerminal(ChatId, u64),
+    /// They tapped a notification about a shell of its, named by its id.
+    OpenTerminal(ChatId, String),
+    Terminals(ChatId, TerminalsNews),
     /// Its agent was settled from here, or will be once its device is back.
     Settled(ChatId),
     /// Its agent was deleted from here.
@@ -125,6 +126,11 @@ pub enum News {
     Files(FilesOf, FilesNews),
     /// Another profile is in front.
     Switched,
+    /// A device was paired with this profile from here, just now.
+    Paired {
+        profile: ProfileId,
+        host: Vec<u8>,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -242,7 +248,15 @@ impl Body {
                     self.news.extend(chat.review.act(&id, act, cx));
                 }
             }
-            Act::Terminals(id, act) => self.in_chat(&id, |chat| chat.terminals.act(&id, act, cx)),
+            Act::Terminals(id, act) => {
+                let others = self.shells_elsewhere(&id);
+                let Some(chat) = self.chats.get_mut(&id) else {
+                    return;
+                };
+                let news = chat.terminals.act(&id, act, &others, cx).into_iter();
+                self.news
+                    .extend(news.map(|news| News::Terminals(id.clone(), news)));
+            }
             Act::Previews(id, act) => self.in_chat(&id, |chat| chat.previews.act(&id, act, cx)),
             Act::Files(of, act) => {
                 let news = self.files(&of).and_then(|files| files.act(&of, act, cx));
@@ -277,6 +291,22 @@ impl Body {
             News::Composer(chat, ComposerNews::AskName) => {
                 let ask = FleetAct::Rename(chat.agent.clone());
                 self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
+            }
+            News::Paired { profile, host } => {
+                self.accounts.paired(profile.clone(), host.clone());
+            }
+            News::Terminals(id, TerminalsNews::Captured(attachment)) => {
+                let attachment = attachment.clone();
+                self.in_chat(id, |chat| chat.composer.add(attachment));
+            }
+            // A path the shell printed opens as one in the chat does.
+            News::Terminals(id, TerminalsNews::OpenFile { path, line }) => {
+                let link = ui_view::FileLink {
+                    line: *line,
+                    ..ui_view::FileLink::whole(path)
+                };
+                let open = FilesAct::Open { link, aside: false };
+                self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);
             }
             News::Composer(chat, ComposerNews::Pick(command)) => {
                 if let Some(setting) = AgentSetting::named(*command) {
@@ -314,6 +344,15 @@ impl Body {
         }
     }
 
+    /// The shells the views of the other chats of `of`'s device show.
+    fn shells_elsewhere(&self, of: &ChatId) -> BTreeSet<String> {
+        let others = self.chats.iter().filter(|(id, _)| {
+            *id != of && id.profile == of.profile && id.agent.host == of.agent.host
+        });
+        let shells = others.flat_map(|(_, chat)| chat.terminals.shells());
+        shells.cloned().collect()
+    }
+
     /// The files of a chat, or of a device whose files are looked through.
     pub fn files(&mut self, of: &FilesOf) -> Option<&mut Files> {
         match of {
@@ -349,7 +388,10 @@ impl Body {
         for (id, chat) in &mut self.chats {
             let interest = wanted.entry(id.clone()).or_default();
             chat.around.open = interest.session.open;
-            interest.keep |= chat.composer.holds() || chat.review.holds() || chat.files.holds();
+            interest.keep |= chat.composer.holds()
+                || chat.review.holds()
+                || chat.files.holds()
+                || chat.terminals.holds();
             if interest.session.depth == Depth::Wide {
                 chat.left = None;
                 continue;
@@ -431,6 +473,15 @@ impl Body {
             cx.follow(Follow::Inventory(current.clone()));
             self.profile(current);
         }
+        // A device may ask to pair with any profile, open here or not.
+        let asks = cx.told().pairing_asks().newest();
+        let asked: Vec<ProfileId> = asks
+            .into_iter()
+            .flat_map(|told| told.asks.iter().map(|ask| ask.profile_id.clone()))
+            .collect();
+        for id in &asked {
+            self.profile(id);
+        }
         for (id, profile) in &mut self.profiles {
             let in_front = current.as_ref() == Some(id);
             let shown = |page| in_front && pages.contains(&page);
@@ -442,7 +493,8 @@ impl Body {
             let shows = shown(Page::NewAgent);
             let news = (profile.new_agent).settle(id, shows, &self.manner, &mut self.chats, cx);
             self.news.extend(news.into_iter().map(News::NewAgent));
-            profile.devices.settle(id, shown(Page::Devices), cx);
+            let news = profile.devices.settle(id, shown(Page::Devices), cx);
+            self.news.extend(news);
             profile.setup.settle(id, shown(Page::Setup), cx);
             profile.usage.settle(id, shown(Page::Usage), cx);
         }
@@ -520,7 +572,13 @@ impl Body {
             for one in chat.files.settle(&files, shown, cx) {
                 self.news.push(News::Files(files.clone(), one));
             }
-            chat.terminals.settle(id, tools, cx);
+            // Only the chat in front shows a terminal; another chat's tab is
+            // out of sight.
+            let none = BTreeSet::new();
+            let shown = if chat.around.open { tools } else { &none };
+            for one in chat.terminals.settle(id, shown, cx) {
+                self.news.push(News::Terminals(id.clone(), one));
+            }
             chat.previews.settle(id, tools, cx);
             chat.around.covered = chat.asks.covers(id, cx.told());
             chat.around.comments = chat.review.comments();
@@ -537,6 +595,7 @@ impl Body {
         }
         for id in gone {
             if let Some(mut chat) = self.chats.remove(&id) {
+                chat.terminals.let_go(&id, cx);
                 chat.review.let_go(cx);
             }
         }
@@ -589,6 +648,7 @@ impl Body {
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
             account: self.accounts.around(self.holder, told),
+            devices_around: self.devices_around(told),
             agents: current.map(|(id, at)| at.fleet.around(id, reading, told)),
             crashes: self.crashes.view(),
             report: self.reports.view(front),
@@ -596,6 +656,29 @@ impl Body {
             update: self.updates.view(facts, fleet),
             keys: keys.wanted(),
         }
+    }
+
+    /// The asks to pair waiting in every profile, each naming its profile
+    /// where it is not the one in front.
+    fn devices_around(&self, told: &Told) -> DevicesAround {
+        let front = self.accounts.current();
+        let mut around = DevicesAround::default();
+        for (id, profile) in &self.profiles {
+            let label = || {
+                let listed = crate::accounts::profile(id, told);
+                let named = listed.map(|listed| match listed.label.is_empty() {
+                    true => &listed.email,
+                    false => &listed.label,
+                });
+                named.cloned().unwrap_or_default()
+            };
+            let other = (front != Some(id)).then(label);
+            profile.devices.around(id, other, told, &mut around);
+        }
+        around.new = front
+            .and_then(|id| Some((id, self.profiles.get(id)?)))
+            .is_some_and(|(id, at)| at.devices.new_on_list(id, told));
+        around
     }
 
     /// The rows of the list of agents, while it is on screen.
@@ -643,6 +726,7 @@ impl Body {
         let chat = self.chats.get(id)?;
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
+            terminal: chat.terminals.lines(),
             review: chat.review.rows(),
             parts: ChatParts {
                 feed: chat.feed.view(id, told)?,

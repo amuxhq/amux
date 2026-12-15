@@ -26,6 +26,7 @@ members = [
     "crates/codex-protocol",
     "crates/core-ring",
     "crates/daemon-core",
+    "crates/desk-stories",
     "crates/exe-resource",
     "crates/fake-amux",
     "crates/ghostty-vt",

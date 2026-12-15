@@ -38,11 +38,14 @@ pub struct ComposerView {
     /// Ends the turn under way, whatever is written meanwhile; in the chat of
     /// a subagent its parent runs, stops the subagent.
     pub stop: Offer,
+    /// For a client with one button for both.
+    pub button: SendOrStop,
     /// With nothing written, writes the chat's last message again.
     pub recall: Offer,
     /// The agent's commands that match what is being written, and what is
     /// written once one is picked.
     pub commands: Vec<CommandOffer>,
+    pub keys: ComposerKeys,
     /// The review comments that go with the next message.
     pub comments: Option<ReviewChip>,
     /// Messages the agent holds until its turn ends.
@@ -76,10 +79,32 @@ pub(super) struct Lists {
     recalls: bool,
 }
 
+/// The one button of a composer.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SendOrStop {
+    Send(Offer),
+    /// Sends, for the agent to read once its turn has ended.
+    Queue(Offer),
+    /// The agent works and there is nothing to send.
+    Stop(Offer),
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CommandOffer {
     pub command: ui_view::CommandView,
+    /// The one the keys pick.
+    pub lit: bool,
     pub pick: Offer,
+}
+
+/// What a keyboard's keys do while the message has them. One that is hidden
+/// is the field's own.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ComposerKeys {
+    pub up: Offer,
+    pub down: Offer,
+    pub tab: Offer,
+    pub enter: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -132,6 +157,19 @@ impl Composer {
             recalls: rules::last_message(state).is_some(),
         });
         let shown = ui_view::composer(state);
+        let commands = if writes {
+            self.commands(state, &of)
+        } else {
+            Vec::new()
+        };
+        let stop = match rules::stop(chat, told).map(|_| of(ComposerAct::Stop)) {
+            stop if here => stop,
+            _ => Offer::Hidden,
+        };
+        let recall = match writes && here && lists.recalls && self.message.words().is_empty() {
+            true => Offer::Ready(of(ComposerAct::Recall)),
+            false => Offer::Hidden,
+        };
         Some(ComposerView {
             activity: shown.activity,
             sign_in: ui_view::sign_in(state),
@@ -150,6 +188,12 @@ impl Composer {
                 }
                 offer => offer.clone(),
             },
+            button: match &stop {
+                Offer::Hidden => SendOrStop::Send(send.clone()),
+                _ if self.has_message(around) => SendOrStop::Queue(send.clone()),
+                _ => SendOrStop::Stop(stop.clone()),
+            },
+            keys: keys(&commands, &recall, &send, &of),
             send,
             restart: match (&mode, &self.restarting) {
                 _ if !here => Offer::Hidden,
@@ -157,19 +201,9 @@ impl Composer {
                 (Mode::Resume, Some(_)) => Offer::Disabled(Why::Starting),
                 _ => Offer::Hidden,
             },
-            stop: match rules::stop(chat, told).map(|_| of(ComposerAct::Stop)) {
-                stop if here => stop,
-                _ => Offer::Hidden,
-            },
-            recall: match writes && here && lists.recalls && self.message.words().is_empty() {
-                true => Offer::Ready(of(ComposerAct::Recall)),
-                false => Offer::Hidden,
-            },
-            commands: if writes {
-                self.commands(state, &of)
-            } else {
-                Vec::new()
-            },
+            stop,
+            recall,
+            commands,
             comments: self.comments(around).map(|waiting| waiting.chip.clone()),
             queue: lists.queue.clone(),
             underway: lists.underway.clone(),
@@ -199,14 +233,8 @@ impl Composer {
         if !written.contains(['/', '$']) {
             return Vec::new();
         }
-        ui_view::command_matches(&ui_view::settings(state).commands, written)
-            .into_iter()
-            .take(COMMANDS)
-            .map(|CommandMatch { command, picked }| CommandOffer {
-                command,
-                pick: Offer::Ready(of(ComposerAct::Write(MessageAct::Fill(picked)))),
-            })
-            .collect()
+        let matches = ui_view::command_matches(&ui_view::settings(state).commands, written);
+        offered(matches, self.lit.as_deref(), of)
     }
 
     fn underway(
@@ -269,4 +297,127 @@ fn queue(
         }
     })
     .collect()
+}
+
+/// The commands listed, the one the arrows went to last lit while it is
+/// among them, and else the first.
+fn offered(
+    mut matches: Vec<CommandMatch>,
+    lit: Option<&str>,
+    of: &impl Fn(ComposerAct) -> Act,
+) -> Vec<CommandOffer> {
+    matches.truncate(COMMANDS);
+    let on = |one: &CommandMatch| lit == Some(one.command.name.as_str());
+    let lit = matches.iter().position(on).unwrap_or_default();
+    let matches = matches.into_iter().enumerate();
+    matches
+        .map(|(at, CommandMatch { command, picked })| CommandOffer {
+            command,
+            lit: at == lit,
+            pick: Offer::Ready(of(ComposerAct::Write(MessageAct::Fill(picked)))),
+        })
+        .collect()
+}
+
+/// The arrows move among the commands listed, and Tab and Return pick the one
+/// they are on. With none listed the up arrow brings the last message back.
+fn keys(
+    commands: &[CommandOffer],
+    recall: &Offer,
+    send: &Offer,
+    of: &impl Fn(ComposerAct) -> Act,
+) -> ComposerKeys {
+    let Some(at) = commands.iter().position(|one| one.lit) else {
+        return ComposerKeys {
+            up: recall.clone(),
+            down: Offer::Hidden,
+            tab: Offer::Hidden,
+            enter: send.clone(),
+        };
+    };
+    let to = |one: &CommandOffer| Offer::Ready(of(ComposerAct::Light(one.command.name.clone())));
+    let pick = &commands[at].pick;
+    ComposerKeys {
+        up: to(&commands[at.saturating_sub(1)]),
+        down: to(commands.get(at + 1).unwrap_or(&commands[at])),
+        tab: pick.clone(),
+        enter: pick.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the keys do, pressed one after another with these listed.
+    struct Listed(Vec<CommandMatch>, Option<String>);
+
+    impl Listed {
+        fn keys(&self) -> (Vec<CommandOffer>, ComposerKeys) {
+            let chat = ChatId {
+                profile: vec![1],
+                agent: ui_state::AgentKey {
+                    host: vec![2],
+                    agent: vec![3],
+                },
+            };
+            let of = |act| Act::Composer(chat.clone(), act);
+            let offers = offered(self.0.clone(), self.1.as_deref(), &of);
+            let keys = keys(
+                &offers,
+                &Offer::Hidden,
+                &Offer::Disabled(Why::NothingWritten),
+                &of,
+            );
+            (offers, keys)
+        }
+
+        fn press(&mut self, key: fn(&ComposerKeys) -> &Offer) -> String {
+            if let Some(Act::Composer(_, ComposerAct::Light(name))) = key(&self.keys().1).ready() {
+                self.1 = Some(name.clone());
+            }
+            let offers = self.keys().0.into_iter();
+            let lit: Vec<_> = offers.filter(|one| one.lit).collect();
+            assert_eq!(lit.len(), 1);
+            lit[0].command.name.clone()
+        }
+    }
+
+    fn command(name: &str) -> CommandMatch {
+        CommandMatch {
+            command: ui_view::CommandView {
+                name: name.to_owned(),
+                description: String::new(),
+                argument_hint: String::new(),
+                source: String::new(),
+                sigil: "/".to_owned(),
+                anywhere: false,
+            },
+            picked: format!("/{name} "),
+        }
+    }
+
+    #[test]
+    fn the_arrows_move_among_the_commands_and_return_picks_the_one_they_are_on() {
+        let mut listed = Listed(["model", "effort", "rename"].map(command).to_vec(), None);
+        assert_eq!(listed.press(|keys| &keys.up), "model", "no further up");
+        assert_eq!(listed.press(|keys| &keys.down), "effort");
+        // Another letter: it stays the one while it still matches.
+        listed.0.remove(0);
+        let (offers, keys) = listed.keys();
+        assert!(offers[0].lit);
+        assert_eq!((&keys.enter, &keys.tab), (&offers[0].pick, &offers[0].pick));
+        assert_eq!(listed.press(|keys| &keys.down), "rename");
+        assert_eq!(listed.press(|keys| &keys.down), "rename", "nor down");
+        listed.0.pop();
+        assert_eq!(listed.press(|keys| &keys.up), "effort");
+    }
+
+    #[test]
+    fn with_no_command_listed_the_arrows_are_the_fields_and_return_sends() {
+        let (_, keys) = Listed(Vec::new(), None).keys();
+        let own = [&keys.up, &keys.down, &keys.tab];
+        assert_eq!(own, [&Offer::Hidden; 3]);
+        assert_eq!(keys.enter, Offer::Disabled(Why::NothingWritten));
+    }
 }

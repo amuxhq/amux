@@ -295,8 +295,9 @@ pub const PASTE_CHARS: usize = 1_000;
 /// attachment rather than as words: [`PASTE_LINES`] lines or
 /// [`PASTE_CHARS`] characters. A last line break ends a line rather than
 /// starting one.
-pub fn pastes_as_attachment(text: &str) -> bool {
-    text.lines().count() >= PASTE_LINES || text.chars().count() >= PASTE_CHARS
+#[uniffi::export]
+pub fn pastes_as_attachment(pasted: &str) -> bool {
+    pasted.lines().count() >= PASTE_LINES || pasted.chars().count() >= PASTE_CHARS
 }
 
 /// The block that quotes `words` into a draft whose text before the cursor

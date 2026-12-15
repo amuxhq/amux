@@ -29,7 +29,6 @@ import sh.amux.bridge.agentNameProblem
 import sh.amux.bridge.attachmentLimit
 import sh.amux.bridge.version as bridgeVersion
 import sh.amux.bridge.newAgentPick
-import sh.amux.bridge.pastesAsAttachment
 import sh.amux.uiview.NewAgentChoices
 import sh.amux.uiview.NewAgentPick
 import sh.amux.wire.AgentNameProblem
@@ -57,8 +56,6 @@ class NativeBridgeJvmTest {
         assertNull(agentNameProblem("fix-login"))
         assertEquals(AgentNameProblem.EMPTY, agentNameProblem(""))
 
-        assertTrue(pastesAsAttachment("line\n".repeat(8)))
-        assertFalse(pastesAsAttachment("two\nlines"))
 
         val catalogue = Catalogue(
             models = listOf(

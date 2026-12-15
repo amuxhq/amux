@@ -157,14 +157,25 @@ struct Composer: View {
     /// The slash commands the draft matches, to pick one: the one the keys
     /// pick lit.
     private var commands: some View {
+        let lit = min(highlighted, chat.slashMatches.count - 1)
+        return CommandList(commands: chat.slashMatches.enumerated().map { at, match in
+            (match.command, at == lit, { chat.pick(match) })
+        })
+    }
+}
+
+/// The commands a message matches as it is written.
+struct CommandList: View {
+    /// Each with whether the keys pick it, and what picking it does.
+    let commands: [(command: CommandView, lit: Bool, pick: () -> Void)]
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(chat.slashMatches.enumerated()), id: \.offset) { index, match in
-                Button {
-                    chat.pick(match)
-                } label: {
+            ForEach(Array(commands.enumerated()), id: \.offset) { _, one in
+                Button(action: one.pick) {
                     HStack(spacing: 8) {
-                        Text(ChatWords.command(match.command)).font(.mono(.callout))
-                        Text(match.command.description).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+                        Text(ChatWords.command(one.command)).font(.mono(.callout))
+                        Text(one.command.description).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                             .lineLimit(1)
                         Spacer()
                     }
@@ -172,7 +183,7 @@ struct Composer: View {
                     .frame(height: 26)
                     .background(
                         RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                            .fill(index == min(highlighted, chat.slashMatches.count - 1) ? Palette.selection : .clear))
+                            .fill(one.lit ? Palette.selection : .clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(HoverButtonStyle())
@@ -203,6 +214,32 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     @ViewBuilder let above: Above
     @ViewBuilder let controls: Controls
     @ViewBuilder let action: Action
+
+    var body: some View {
+        ComposerFrame(field: field, dropFolder: dropFolder) {
+            above
+        } words: { focused, dropping in
+            DraftField(
+                surface: surface, message: surface.message, placeholder: placeholder, lines: lines, handle: field,
+                submit: submit, key: key, dropFolder: dropFolder, focused: focused, dropping: dropping)
+        } controls: {
+            controls
+        } action: {
+            action
+        }
+    }
+}
+
+/// How a composer is drawn around its field, whoever keeps the message.
+struct ComposerFrame<Above: View, Words: View, Controls: View, Action: View>: View {
+    let field: DraftFieldHandle
+    var dropFolder: (URL) -> Bool = { _ in false }
+    @ViewBuilder let above: Above
+    /// The field, told whom to tell that it has the keys and that files are
+    /// dragged over it.
+    @ViewBuilder let words: (_ focused: @escaping (Bool) -> Void, _ dropping: @escaping (Bool) -> Void) -> Words
+    @ViewBuilder let controls: Controls
+    @ViewBuilder let action: Action
     @Environment(\.colorScheme) private var scheme
     @State private var focused = false
     /// Files are being dragged over the composer, its field or around it.
@@ -212,11 +249,7 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             above
-            DraftField(
-                surface: surface, message: surface.message, placeholder: placeholder, lines: lines, handle: field,
-                submit: submit, key: key, dropFolder: dropFolder, focused: { focused = $0 },
-                dropping: { droppingIn = $0 }
-            )
+            words({ focused = $0 }, { droppingIn = $0 })
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 4)

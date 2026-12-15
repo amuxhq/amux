@@ -833,6 +833,13 @@ is drawn, for what a screen shows only then. The window is drawn as the one
 in front, its buttons and selection in colour, though it never takes the
 keyboard. A capture fails when a story's window comes out empty.
 
+Stories of screens the app's Rust core decides (`composer.states`, the
+composer in each state that changes how it is drawn) are not built by hand:
+`crates/desk-stories` runs the core in front of devices held in memory as the
+storybook builds, and writes each screen as the bytes the bridge would hand
+the app. The storybook reads them into the same mirror the app keeps
+(`AmuxDeskScreens`), still without linking the bridge.
+
 The stories are `Packages/AmuxMacScreens/Sources/AmuxMacStories/Stories.swift`.
 The list of stories is `tests/stories.json`, shared with the terminal and the
 phone: a story drawn on the Mac names `mac` among its clients, and a test fails

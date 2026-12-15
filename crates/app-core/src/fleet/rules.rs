@@ -104,7 +104,7 @@ impl Fleet {
             }
             FleetAct::Notice { agent, terminal } => {
                 let chat = chat(profile, &agent);
-                return Some(match terminal.and_then(|id| id.parse().ok()) {
+                return Some(match terminal {
                     Some(terminal) => News::OpenTerminal(chat, terminal),
                     None => News::OpenChat(chat),
                 });

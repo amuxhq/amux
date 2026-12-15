@@ -5,7 +5,11 @@
 //! screen kept level by what the core hands over, as a native app keeps
 //! one: what a test reads is what a person would see. After every step the
 //! copy is compared with a screen built from nothing, and the app's own
-//! always-true rules are checked.
+//! always-true rules are checked. A step that changed nothing on screen is
+//! compared later, when the screen is next read or a step changes it: an
+//! app that wakes every second, or hears its devices as often, would
+//! otherwise build each screen twice that often. A part gone stale for a
+//! few quiet steps and right again by then goes unseen.
 //!
 //! On its own a test app has no daemon: what the core asks for is parked
 //! where the test can see it. `app-world` carries it to a real one.
@@ -67,6 +71,9 @@ struct Inside<A: App> {
     keys_wait: bool,
     wake: Option<Ms>,
     story: Story,
+    /// The comparison with a screen built from nothing that a step which
+    /// changed nothing on screen put off.
+    unchecked: Option<fn(&mut Self)>,
 }
 
 impl<A: App> TestApp<A>
@@ -120,6 +127,7 @@ where
                 keys_wait: false,
                 wake: None,
                 story,
+                unchecked: None,
             })),
             screens: Kept::default(),
             calls: Kept::default(),
@@ -231,6 +239,7 @@ where
     /// window closed and opened does. Nothing is done twice for it.
     pub fn remount(&mut self) -> &mut Self {
         let mut inside = self.inside();
+        inside.check_put_off();
         let whole = inside.core.screen().since(None);
         inside.copy = A::Screen::apply(None, whole).map(Rc::new);
         inside.fields.clear();
@@ -247,6 +256,7 @@ where
 
     /// What a native app shows now.
     pub fn screen(&self) -> &A::Screen {
+        self.inside.borrow_mut().check_put_off();
         let inside = self.inside.borrow();
         let copy = inside.copy.as_ref().expect("a started app has a screen");
         self.screens.keep(copy)
@@ -326,14 +336,16 @@ where
         }
         let handed = self.core.screen();
         let changes = handed.since(self.copy.as_deref());
+        let quiet = changes.is_empty();
         let copy = self.copy.take().map(Rc::unwrap_or_clone);
-        let copy = A::Screen::apply(copy, changes);
-        let fresh = without_memos(|| self.core.screen());
-        assert!(
-            copy.as_ref() == Some(&fresh),
-            "what a native app would show is not what the core shows\nshown: {copy:#?}\ncore: {fresh:#?}",
-        );
-        self.copy = copy.map(Rc::new);
+        self.copy = A::Screen::apply(copy, changes).map(Rc::new);
+        match quiet {
+            true => self.unchecked = Some(Self::check_copy),
+            false => {
+                self.unchecked = None;
+                self.check_copy();
+            }
+        }
         if let Err(broken) = self.core.check() {
             panic!("{}", broken.0);
         }
@@ -372,6 +384,23 @@ where
             at: Some(wanted.target),
             asked: Some(wanted.asked),
         }));
+    }
+
+    /// The copy is what a screen built from nothing shows: no memo kept a
+    /// part that what it was built from has since changed.
+    fn check_copy(&mut self) {
+        let fresh = without_memos(|| self.core.screen());
+        let copy = self.copy.as_deref();
+        assert!(
+            copy == Some(&fresh),
+            "what a native app would show is not what the core shows\nshown: {copy:#?}\ncore: {fresh:#?}",
+        );
+    }
+
+    fn check_put_off(&mut self) {
+        if let Some(check) = self.unchecked.take() {
+            check(self);
+        }
     }
 
     /// As native fields do: one that comes on screen takes the words, and
@@ -464,6 +493,17 @@ where
         inside.step(Input::Intent(typed.into()));
         drop(inside);
         self
+    }
+}
+
+/// A test that ends on a quiet step still has its screen compared.
+impl<A: App> Drop for Inside<A> {
+    fn drop(&mut self) {
+        if !std::thread::panicking()
+            && let Some(check) = self.unchecked.take()
+        {
+            check(self);
+        }
     }
 }
 

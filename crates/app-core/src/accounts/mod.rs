@@ -446,7 +446,7 @@ fn may_sign_in(
     mine && !Standing::of(profile).works()
 }
 
-fn profile<'a>(id: &ProfileId, told: &'a Told) -> Option<&'a wire::Profile> {
+pub(crate) fn profile<'a>(id: &ProfileId, told: &'a Told) -> Option<&'a wire::Profile> {
     let told = told.profiles().newest()?;
     told.profiles.iter().find(|one| one.id == *id)
 }

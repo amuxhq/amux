@@ -226,7 +226,12 @@ private struct Footer: View {
                             title: ChatWords.startUnknown, detail: ChatWords.startUnknownDetail(host: host))
                     }
                     if let frame = chat.frame, !frame.queue.isEmpty {
-                        QueueList(chat: chat, queue: frame.queue)
+                        QueueList(queue: frame.queue.map { row in
+                            (
+                                row, row.canSendNow ? { chat.sendNow(row) } : nil,
+                                row.canWithdraw ? { chat.withdraw(row) } : nil
+                            )
+                        })
                     }
                     Composer(
                         chat: chat, name: name, host: host, reach: row?.hostReach,
@@ -292,23 +297,23 @@ private struct NativeBar: View {
 }
 
 /// Prompts waiting their turn, each to take back or send now.
-private struct QueueList: View {
-    let chat: any ChatSurface
-    let queue: [QueuedRow]
+struct QueueList: View {
+    /// Each with what sends it now and what takes it back, where it can be.
+    let queue: [(row: QueuedRow, sendNow: (() -> Void)?, takeBack: (() -> Void)?)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(queue.enumerated()), id: \.offset) { _, queued in
                 HStack(spacing: 8) {
                     Icon(.clock, size: 12).foregroundStyle(Palette.textTertiary)
-                    Text(ChatWords.text(of: queued.text)).lineLimit(1)
-                    Text(ChatWords.queued(queued)).foregroundStyle(Palette.textTertiary)
+                    Text(ChatWords.text(of: queued.row.text)).lineLimit(1)
+                    Text(ChatWords.queued(queued.row)).foregroundStyle(Palette.textTertiary)
                     Spacer()
-                    if queued.canSendNow {
-                        Button("Send Now") { chat.sendNow(queued) }.buttonStyle(.link)
+                    if let sendNow = queued.sendNow {
+                        Button("Send Now", action: sendNow).buttonStyle(.link)
                     }
-                    if queued.canWithdraw {
-                        Button("Take Back") { chat.withdraw(queued) }.buttonStyle(.link)
+                    if let takeBack = queued.takeBack {
+                        Button("Take Back", action: takeBack).buttonStyle(.link)
                     }
                 }
                 .font(.ui(.meta))

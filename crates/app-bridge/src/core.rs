@@ -13,8 +13,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use app_core::ScreenMoved;
 use app_core::kit::{FileBytes, HostNews, Seed};
-use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskIntent, DeskPart};
+use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPart};
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_values::{AttachConfig, BridgeError};
 use client::{Installation, Surface, SystemClock};
@@ -89,7 +90,7 @@ pub fn attach_desk(door: &Path) -> Result<DeskApp, String> {
     })
 }
 
-fn desk_changes(changes: Changes<app_core::ScreenMoved<DeskPart>>) -> DeskChanges {
+fn desk_changes(changes: Changes<ScreenMoved<DeskFrame, DeskPart>>) -> DeskChanges {
     DeskChanges::new(changes.screen, changes.effects)
 }
 
@@ -133,6 +134,11 @@ impl DeskApp {
     /// here, so call it off the main thread.
     pub fn file_read(&self, source: u64, read: FileRead) {
         self.runner.file_read(source, read.into());
+    }
+
+    /// What is kept under a name the app asked after, if anything is.
+    pub fn kept(&self, name: String, bytes: Option<Vec<u8>>) {
+        self.runner.kept(name, bytes);
     }
 
     /// A picture's or a file's bytes, once they are here.

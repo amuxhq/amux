@@ -1044,6 +1044,18 @@ fn the_words_stay_with_their_lines_as_rows_above_them_come_and_go() {
 }
 
 #[test]
+fn a_file_too_long_to_make_at_once_opens_whole() {
+    let mut on = at_the_desk();
+    on.agent_writes("long.txt", &numbered(1500, &[]));
+    on.opens();
+    let long = on.file("long.txt");
+    assert_eq!(long.len(), 1501);
+    assert_eq!(long[1500], "+line 1500");
+    on.comments("+line 1500", "the end");
+    assert_eq!(on.notes(), ["\"the end\""]);
+}
+
+#[test]
 fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
     let mut on = at_the_desk();
     on.opens();

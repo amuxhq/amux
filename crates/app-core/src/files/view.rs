@@ -74,6 +74,9 @@ pub struct FolderView {
     pub not_again: Option<FilesProblem>,
     /// Starts an agent in it.
     pub new_agent: Offer,
+    /// Each folder listed in it starts an agent too, with its path
+    /// ([`FilesAct::NewAgent`]): a device's own files, not an agent's.
+    pub agents_in_folders: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -267,10 +270,7 @@ impl Files {
         let listed = folders.listed.get(path);
         let new_agent = match of.chat() {
             None if listed.is_some_and(|listed| listed.answer.is_some()) => {
-                Offer::Ready(of.act(FilesAct::NewAgent {
-                    path: path.to_owned(),
-                    in_repository: repository.is_some(),
-                }))
+                Offer::Ready(of.act(FilesAct::NewAgent(path.to_owned())))
             }
             _ => Offer::Hidden,
         };
@@ -284,6 +284,7 @@ impl Files {
             },
             repository: repository.is_some(),
             not_again: self.look.not_again(path).cloned(),
+            agents_in_folders: of.chat().is_none(),
             new_agent,
             path: path.to_owned(),
         }

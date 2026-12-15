@@ -114,11 +114,9 @@ pub enum FilesAct {
     },
     /// Does something to an open file.
     File(u64, FileAct),
-    /// Starts an agent in this folder of the device.
-    NewAgent {
-        path: String,
-        in_repository: bool,
-    },
+    /// Starts an agent in this folder of the device: the one shown, or one
+    /// listed in it.
+    NewAgent(String),
     /// Puts away word of a copy that came to nothing.
     PutAway(ByteKey),
 }
@@ -195,7 +193,8 @@ pub enum FilesNews {
     },
     NewAgent {
         path: String,
-        in_repository: bool,
+        /// None where its device has not said.
+        in_repository: Option<bool>,
     },
 }
 
@@ -238,10 +237,8 @@ impl Files {
                 return self.opened(page::OpenFile::new(link, true, false, false));
             }
             FilesAct::File(id, act) => return self.act_on(of, id, act, cx),
-            FilesAct::NewAgent {
-                path,
-                in_repository,
-            } => {
+            FilesAct::NewAgent(path) => {
+                let in_repository = self.look.folders.in_repository(&path);
                 return Some(FilesNews::NewAgent {
                     path,
                     in_repository,

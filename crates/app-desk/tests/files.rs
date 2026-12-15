@@ -334,16 +334,34 @@ fn an_agent_is_started_in_a_folder_of_a_device_from_its_files() {
     let rows = desk.looked_at(&of).rows[&Listing::Tree].clone();
     let row = rows.iter().find(|row| row.path == code);
     let row = row.expect("the folder is listed");
-    let start = FilesAct::NewAgent {
-        path: row.path.clone(),
-        in_repository: row.repository,
-    };
+    let start = FilesAct::NewAgent(row.path.clone());
     desk.go(Act::Files(of.clone(), start));
     assert!(desk.app.screen().files.is_empty(), "its files are left");
     let page = desk.app.screen().pages.new_agent.as_ref();
     let folder = page.and_then(|page| page.folder.clone());
     let folder = folder.expect("the page is open on a folder");
     assert_eq!(folder.path, code);
+}
+
+#[test]
+fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
+    let mut desk = looking();
+    desk.show_studio();
+    let of = desk.of_studio();
+    let code = desk.at("code");
+    desk.go(Act::Files(of.clone(), FilesAct::Toggle(code)));
+    let src = desk.at("code/src");
+    let rows = desk.looked_at(&of).rows[&Listing::Tree].clone();
+    let row = rows.iter().find(|row| row.path == src);
+    let row = row.expect("the folder is listed");
+    let folders = desk.looked_at(&of).folders.clone();
+    assert!(folders.iter().all(|folder| folder.agents_in_folders));
+    let start = FilesAct::NewAgent(row.path.clone());
+    desk.go(Act::Files(of.clone(), start));
+    let page = desk.app.screen().pages.new_agent.clone();
+    let page = page.expect("the New Agent page is open");
+    assert_eq!(page.folder.map(|folder| folder.path), Some(src));
+    assert!(page.new_workspace.is_some(), "it is in a repository");
 }
 
 #[test]

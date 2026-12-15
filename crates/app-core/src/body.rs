@@ -377,7 +377,7 @@ impl Body {
                 let there = NewAgentAct::InFolder {
                     device: host.clone(),
                     path: path.clone(),
-                    in_repository: Some(*in_repository),
+                    in_repository: *in_repository,
                 };
                 self.act(Act::NewAgent(profile.clone(), there), cx);
             }

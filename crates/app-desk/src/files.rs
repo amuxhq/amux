@@ -79,11 +79,10 @@ impl Place {
                         tools.show(Shows::Previews);
                         None
                     }
-                    FilesNews::Change { .. } => {
-                        tools.show(Shows::Review);
-                        None
-                    }
-                    FilesNews::NewAgent { .. } | FilesNews::Refer { .. } => None,
+                    // The review comes up at the change, and says so.
+                    FilesNews::Change { .. }
+                    | FilesNews::NewAgent { .. }
+                    | FilesNews::Refer { .. } => None,
                 }
             }
             FilesOf::Device { .. } => {

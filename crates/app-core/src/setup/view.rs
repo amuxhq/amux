@@ -59,6 +59,8 @@ pub struct SetupWelcome {
 /// Whether an agent can start here with one of the programs amux runs.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SetupReadiness {
+    /// Which program it is, to draw its mark: "claude", "codex".
+    pub provider: String,
     pub name: String,
     /// As the program says it; empty when not known.
     pub version: String,
@@ -88,6 +90,8 @@ pub struct SetupTick {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SetupPairing {
+    /// What this computer is called, for the phone to look for.
+    pub computer: String,
     pub way: SetupPairingWay,
     /// What a phone scans, once the daemon made it.
     pub code: Option<String>,
@@ -118,6 +122,8 @@ pub enum SetupPairingWay {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SetupReachable {
+    /// What this computer is called, which is what stays reachable.
+    pub computer: String,
     /// Absent where amux has nothing to start at login.
     pub start_at_login: Option<SetupTick>,
     pub keep_awake: SetupTick,
@@ -152,6 +158,8 @@ pub struct SetupRepositories {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SetupRepository {
     pub path: String,
+    /// Its tile, where the folder is in a Git checkout.
+    pub mark: Option<ui_view::Repository>,
     pub tick: SetupTick,
 }
 
@@ -288,6 +296,7 @@ impl Run {
                 let start = start.map(|was| self.start_at_login.unwrap_or(open || was));
                 let awake = read.is_some_and(|read| read.keep_awake);
                 SetupScreen::KeepReachable(SetupReachable {
+                    computer: computer(profile, told),
                     start_at_login: start.map(|on| tick(on, SetupAct::StartAtLogin)),
                     keep_awake: tick(
                         self.keep_awake.unwrap_or(open || awake),
@@ -317,8 +326,16 @@ impl Run {
                 })
             }
             SetupStep::Repositories => {
+                let fleet = told.fleet(profile).newest();
+                let folders = fleet
+                    .and_then(|fleet| fleet.here())
+                    .map(|here| &here.folders);
                 let rows = self.rows.iter().map(|(path, on)| SetupRepository {
                     path: path.clone(),
+                    mark: folders
+                        .and_then(|folders| folders.iter().find(|at| at.path == *path))
+                        .and_then(|at| at.checkout.as_ref())
+                        .and_then(|at| ui_view::Repository::of_checkout(Some(at), path)),
                     tick: SetupTick {
                         on: *on,
                         turn: working(SetupAct::Tick {
@@ -373,6 +390,7 @@ impl Run {
         let way = self.way(profile, onboarding, told);
         let code = self.code.as_ref();
         SetupPairing {
+            computer: computer(profile, told),
             through_account: match way {
                 SetupPairingWay::ThroughAccount { .. } => Offer::Hidden,
                 _ => offer(SetupAct::ThroughAccount, profile),
@@ -416,6 +434,14 @@ impl Run {
     }
 }
 
+/// This computer's name, as its entry says.
+fn computer(profile: &ProfileId, told: &Told) -> String {
+    let fleet = told.fleet(profile).newest();
+    let here = fleet.and_then(|fleet| fleet.here());
+    here.and_then(|here| here.host.as_ref())
+        .map_or_else(String::new, |host| host.name.clone())
+}
+
 /// Claude Code's and Codex's readiness on this computer, as its entry says.
 fn readiness(profile: &ProfileId, told: &Told) -> Vec<SetupReadiness> {
     let fleet = told.fleet(profile).newest();
@@ -437,6 +463,7 @@ fn readiness(profile: &ProfileId, told: &Told) -> Vec<SetupReadiness> {
             None => SetupAgentState::Checking,
         };
         SetupReadiness {
+            provider: provider.provider.clone(),
             name: provider.name().to_owned(),
             version: said.map_or_else(String::new, |said| said.version.clone()),
             state,

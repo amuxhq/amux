@@ -66,12 +66,38 @@ parts! {
         /// in sight without the page: the one nearest its limit, and the
         /// rest beside it.
         usage: Usage(Option<Shared<UsageView>>),
+        /// Opens Usage at each of those accounts.
+        usage_at: UsageAt(Vec<UsageAt>),
         /// How the message waiting on the New Agent page begins.
         waiting: Waiting(Option<String>),
         /// An agent that was not started, while the person was busy with
         /// something else.
-        not_made: NotMade(Option<NotMade>),
+        not_made: NotMade(Option<NotMadeNotice>),
+        /// The devices asking to pair to tell the person outside the app,
+        /// each by its ask's token: one that arrived while no window of the
+        /// app's was in front, until it is over or opened.
+        notices: Notices(Vec<DeskNotice>),
     }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DeskNotice {
+    pub ask: app_core::devices::AskView,
+    /// Opens the device's page, with its question.
+    pub open: DeskOffer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct UsageAt {
+    pub account: app_core::ByteKey,
+    pub open: DeskOffer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NotMadeNotice {
+    pub not_made: NotMade,
+    /// What was written stays on the New Agent page.
+    pub put_away: DeskOffer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

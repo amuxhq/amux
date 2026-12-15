@@ -12,6 +12,7 @@ mod files;
 mod history;
 mod keys;
 mod menus;
+mod notices;
 mod place;
 mod screen;
 mod sidebar;
@@ -34,13 +35,14 @@ use app_core::previews::{PreviewsAct, PreviewsNews};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
+use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
-    DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskOpened, DeskPart, DeviceFilesView,
-    MenuView, SidebarView, TabView, ToolsView, Windows,
+    DeskChanges, DeskFrame, DeskNotice, DeskOffer, DeskOfferView, DeskOpened, DeskPart,
+    DeviceFilesView, MenuView, NotMadeNotice, SidebarView, TabView, ToolsView, UsageAt, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
@@ -57,6 +59,9 @@ pub enum Desk {}
 pub struct DeskConfig {
     pub manner: Manner,
     pub holder: Holder,
+    /// The app was opened only to tell the person a device asks to pair:
+    /// it shows no window, and quits once no ask waits unless one is shown.
+    pub opened_for_ask: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -73,8 +78,13 @@ pub enum DeskIntent {
     Tools(ChatId, ToolsAct),
     Window(WindowAct),
     Code(CodeStep),
-    /// Looks through a device's own files, over the Devices part.
-    OpenFilesOf {
+    /// Puts away the word of an agent that was not started.
+    PutAwayNotMade,
+    /// Opens Usage at one provider account of the profile in front, by
+    /// its key.
+    UsageAt(ByteKey),
+    /// Opens what a notice of a device asking to pair was about.
+    OpenAsk {
         profile: ByteKey,
         host: ByteKey,
     },
@@ -134,6 +144,8 @@ pub enum WindowAct {
     CloseSettings,
     /// The platform says which window the person put in front.
     Front(Window),
+    /// The app is about to quit.
+    Quitting,
 }
 
 impl From<Act> for DeskIntent {
@@ -152,8 +164,10 @@ impl Shape for Desk {
     const OVERVIEW: Overview = Overview::Beside;
     const RESTARTS_IN_FRONT: bool = false;
 
-    fn new(_: DeskConfig) -> Place {
-        Place::default()
+    fn new(config: DeskConfig) -> Place {
+        let mut place = Place::default();
+        (place.main, place.for_ask) = (!config.opened_for_ask, config.opened_for_ask);
+        place
     }
 
     fn holder(config: &DeskConfig) -> Holder {
@@ -210,8 +224,11 @@ impl Shape for Desk {
             DeskIntent::Sidebar(act) => place.sidebar(body, act, cx),
             DeskIntent::Tools(chat, act) => place.tools_act(body, chat, act, cx),
             DeskIntent::Window(WindowAct::Show) => {
-                (place.main, place.window) = (true, Window::Main)
+                (place.main, place.window) = (true, Window::Main);
+                place.for_ask = false;
             }
+            DeskIntent::Window(WindowAct::Quitting) => place.quitting(),
+            DeskIntent::OpenAsk { profile, host } => place.open_ask(body, profile, host, cx),
             DeskIntent::Window(WindowAct::Close) => place.main = false,
             DeskIntent::Window(WindowAct::CloseSettings) => {
                 (place.settings, place.window) = (false, Window::Main);
@@ -225,8 +242,17 @@ impl Shape for Desk {
                     place.start.step_code(step, cx);
                 }
             }
-            DeskIntent::OpenFilesOf { profile, host } => {
-                place.device_files(FilesOf::Device { profile, host });
+            DeskIntent::UsageAt(account) => {
+                if let Some(profile) = body.accounts.current().cloned() {
+                    let open = UsageAct::OpenAccount(account);
+                    body.act(Act::Usage(ByteKey(profile), open), cx);
+                    place.show(Rail::Usage);
+                }
+            }
+            DeskIntent::PutAwayNotMade => {
+                if let Some(walk) = place.walk_mut() {
+                    walk.not_made = None;
+                }
             }
             DeskIntent::CloseFiles => place.device = None,
         }
@@ -300,7 +326,8 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
-            News::Paired { .. } | News::OfferAccount { .. } => {}
+            News::Paired { profile, host } => place.paired_here(profile, host),
+            News::OfferAccount { .. } => {}
             News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
             // The review goes to the file's changes as it comes up.
             News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
@@ -308,12 +335,15 @@ impl Shape for Desk {
                 body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
             }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
+            News::OpenFiles(of) => place.device_files(of),
+            News::NewAgentOn { .. } => place.open_new_agent(body),
         }
     }
 
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
+        place.settle_notices(cx);
         // A shell a notification named shows once its chat is there.
         let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));
         if let Some((chat, terminal)) = asked.clone() {

@@ -56,6 +56,9 @@ pub struct Place {
     /// The agent of the chat on screen waited for the person, as last
     /// settled.
     waited: bool,
+    pub(crate) notices: crate::notices::Notices,
+    /// The app was opened only for an ask, and no window has been shown.
+    pub(crate) for_ask: bool,
 }
 
 impl Default for Place {
@@ -76,6 +79,8 @@ impl Default for Place {
             device: None,
             asked: None,
             waited: false,
+            notices: crate::notices::Notices::default(),
+            for_ask: false,
         }
     }
 }

@@ -3,6 +3,7 @@
 use std::fs;
 use std::sync::Arc;
 
+use app_core::devices::DevicesAct;
 use app_core::feed::FeedAct;
 use app_core::files::{
     FileAct, FileAt, FileContent, FileShows, FileView, FilesAct, FilesOf, FilesPane, FindAct,
@@ -118,10 +119,8 @@ impl Desk {
     }
 
     fn show_studio(&mut self) {
-        self.go(DeskIntent::OpenFilesOf {
-            profile: ByteKey(self.here.profile()),
-            host: ByteKey(self.studio.host_id()),
-        });
+        let files = DevicesAct::Files(ByteKey(self.studio.host_id()));
+        self.go(Act::Devices(ByteKey(self.here.profile()), files));
     }
 
     fn looked(&self) -> &FilesPane {

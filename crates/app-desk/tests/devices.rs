@@ -2,12 +2,12 @@
 
 use app_core::accounts::{AccountView, AccountsAct, Holder, OfferFailure, SignInOfferView};
 use app_core::devices::{
-    AddEnd, AddFailed, AddStep, AskView, DeviceRow, DevicesAct, DevicesAround, DevicesView,
-    ListChange, PairingStage,
+    AddChoices, AddEnd, AddFailed, AddStep, AskView, DeviceRow, DevicesAct, DevicesAround,
+    DevicesView, ListChange, PairingStage,
 };
-use app_core::kit::{HostNews, Kind};
+use app_core::kit::{Effect, HostNews, Kind};
 use app_core::{Act, FieldId, NotTaken, Offer, Page};
-use app_desk::{DeskConfig, DeskCore, DeskIntent};
+use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, World};
 use ui_view::{AddStepState, DeviceLine, DevicePlace, PairEnd};
@@ -213,13 +213,149 @@ fn the_list_waits_rather_than_say_nothing_is_paired_before_it_is_read() {
 }
 
 #[test]
+fn a_device_opened_from_the_list_has_the_page_and_adding_one_has_it_otherwise() {
+    let mut two = paired();
+    assert_eq!(page(&two.here).open, None);
+    assert_eq!(page(&two.here).add_device, Offer::Hidden);
+    let open = row(&two.here, "studio").open.clone();
+    two.press_here(&open);
+    let studio = ByteKey(two.studio.host_id());
+    assert_eq!(page(&two.here).open, Some(studio));
+    // It stays open while the person is elsewhere.
+    two.go_here(DeskIntent::OpenPage(Page::Fleet));
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    assert!(page(&two.here).open.is_some());
+    let add = page(&two.here).add_device.clone();
+    two.press_here(&add);
+    assert_eq!(page(&two.here).open, None);
+}
+
+#[test]
+fn a_code_stops_once_a_device_page_takes_the_place_of_adding_one() {
+    let mut two = paired();
+    let show = page(&two.here).show_code.clone();
+    two.press_here(&show);
+    assert!(page(&two.here).code.is_some());
+    let open = row(&two.here, "laptop").open.clone();
+    two.press_here(&open);
+    // As closing it does: one that stopped is never shown again.
+    assert!(page(&two.here).code.is_none());
+}
+
+#[test]
+fn a_device_page_goes_with_its_device() {
+    // Paired from afar: once forgotten, nothing lists it nearby.
+    let mut w = World::new(1);
+    let (laptop, studio) = (w.machine("laptop"), w.machine("studio"));
+    w.pair(laptop, studio);
+    let (here, there) = (w.attach::<DeskCore>(laptop), w.attach::<DeskCore>(studio));
+    let mut two = Two {
+        w,
+        laptop,
+        studio,
+        here,
+        there,
+    };
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    two.go_there(DeskIntent::OpenPage(Page::Devices));
+    let open = row(&two.here, "studio").open.clone();
+    two.press_here(&open);
+    let unpair = row(&two.there, "laptop").unpair.clone();
+    two.press_there(&unpair);
+    let confirm = page(&two.there).unpair.clone().unwrap().unpair;
+    two.press_there(&confirm);
+    let remove = row(&two.here, "studio").remove.clone();
+    two.press_here(&remove);
+    assert_eq!(listed(&two.here, "studio"), None);
+    assert_eq!(page(&two.here).open, None);
+}
+
+#[test]
+fn a_paired_device_says_its_amux_its_account_its_coding_tools_and_when_it_paired() {
+    let two = paired();
+    let studio = row(&two.here, "studio");
+    assert!(studio.version.is_some());
+    assert_eq!(studio.signed_in, Some(false));
+    assert!(studio.paired_at_ms.is_some());
+    assert!(matches!(studio.reach, ui_view::Reach::Online(_)));
+    assert_eq!(studio.last_error, None);
+    assert!(studio.addresses.is_empty());
+    let tools: Vec<&str> = studio.tools.iter().map(|tool| tool.name.as_str()).collect();
+    assert!(tools.contains(&"Claude"), "{tools:?}");
+}
+
+#[test]
+fn a_device_nearby_says_where_it_was_found_and_a_phone_has_no_coding_tools() {
+    let mut two = two();
+    let pixel = two.w.phone("pixel");
+    two.w.nearby(two.laptop, pixel);
+    let studio = row(&two.here, "studio");
+    assert!(!studio.addresses.is_empty());
+    assert_eq!(studio.paired_at_ms, None);
+    assert!(row(&two.here, "pixel").tools.is_empty());
+}
+
+#[test]
+fn a_device_offers_its_files_and_a_new_agent_there_where_it_can_have_them() {
+    let mut two = paired();
+    let pixel = two.w.phone("pixel");
+    two.w.pair(two.laptop, pixel);
+    let (laptop, pixel) = (row(&two.here, "laptop"), row(&two.here, "pixel"));
+    assert!(matches!(laptop.files, Offer::Ready(_)));
+    // There is no need to go anywhere to start one here.
+    assert_eq!(laptop.new_agent, Offer::Hidden);
+    assert_eq!(
+        (&pixel.files, &pixel.new_agent),
+        (&Offer::Hidden, &Offer::Hidden)
+    );
+
+    let files = row(&two.here, "studio").files.clone();
+    two.press_here(&files);
+    let device = two
+        .here
+        .screen()
+        .frame
+        .device
+        .clone()
+        .expect("its files are up");
+    assert_eq!(
+        device.of,
+        app_core::files::FilesOf::Device {
+            profile: ByteKey(two.laptop.profile()),
+            host: ByteKey(two.studio.host_id()),
+        }
+    );
+    let new_agent = row(&two.here, "studio").new_agent.clone();
+    two.press_here(&new_agent);
+    let page = two
+        .here
+        .screen()
+        .pages
+        .new_agent
+        .clone()
+        .expect("New Agent is up");
+    let chosen = page.devices.iter().find(|device| device.chosen);
+    assert_eq!(chosen.map(|device| device.name.as_str()), Some("studio"));
+
+    two.w.cut(two.laptop, two.studio);
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    assert_eq!(row(&two.here, "studio").new_agent, Offer::Hidden);
+}
+
+#[test]
 fn both_devices_show_one_number_and_nothing_pairs_until_both_say_it_matches() {
     let mut two = two();
     two.asks_the_studio();
     let number = compared(&two.here);
     assert_eq!(Some(only_ask(&two.there).number.clone()), number);
+    let platform = page(&two.here)
+        .pairing
+        .as_ref()
+        .map(|pairing| pairing.platform);
+    assert_eq!(platform, Some(wire::Platform::Macos));
     two.says_they_match_here();
-    assert_eq!(stage(&two.here), &PairingStage::Waiting);
+    // The number stays up for the other person to compare.
+    assert_eq!(stage(&two.here), &PairingStage::Waiting { number });
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Ready));
     two.studio_says(true);
     assert_eq!(stage(&two.here), &PairingStage::Paired);
@@ -364,9 +500,11 @@ fn a_yes_that_does_not_pair_says_why_naming_the_device() {
     two.press_here(&yes);
     let put_away = page(&two.there).pairing.as_ref().unwrap().put_away.clone();
     two.press_there(&put_away);
-    let failed = &around(&two.here).failed;
+    let failed = around(&two.here).failed.clone();
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert_eq!(failed[0].name, "studio");
+    two.press_here(&failed[0].put_away);
+    assert!(around(&two.here).failed.is_empty());
 }
 
 #[test]
@@ -655,14 +793,25 @@ fn over_ssh(asks: &[(&str, &str)]) -> Two {
     two
 }
 
+fn choices(app: &TestApp<DeskCore>) -> &AddChoices {
+    page(app).choosing.as_ref().expect("the choices are up")
+}
+
 impl Two {
-    fn adds_the_studio(&mut self) {
+    /// Opens the choices for adding the studio.
+    fn chooses_the_studio(&mut self) {
         let ssh = &page(&self.here).ssh;
         let studio = ssh.iter().find(|machine| machine.name == "studio");
         let add = studio
             .unwrap_or_else(|| panic!("the studio is offered: {ssh:?}"))
             .add
             .clone();
+        self.press_here(&add);
+    }
+
+    fn adds_the_studio(&mut self) {
+        self.chooses_the_studio();
+        let add = choices(&self.here).add.clone();
         self.press_here(&add);
     }
 
@@ -768,7 +917,78 @@ fn a_machine_added_over_ssh_is_signed_in_to_this_account() {
         adding.steps.last().map(|step| step.step),
         Some(AddStep::SignIn)
     );
+    assert_eq!(adding.account.as_deref(), Some(ADA));
     assert_eq!(two.studio.signed_in_as().as_deref(), Some(ADA));
+}
+
+#[test]
+fn adding_a_machine_asks_how_first_and_cancelling_adds_nothing() {
+    let mut two = over_ssh(&[]);
+    two.chooses_the_studio();
+    let asked = choices(&two.here).clone();
+    assert_eq!(asked.connects_as.words.text, "person@studio");
+    assert_eq!(asked.name.words.text, "studio");
+    assert!(asked.start_at_boot.on);
+    // Nothing to sign it in to, and no other device to pair it with.
+    assert_eq!((asked.sign_in, asked.introduce), (None, None));
+    two.press_here(&asked.cancel);
+    assert!(page(&two.here).choosing.is_none() && page(&two.here).adding.is_none());
+    assert_ne!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+}
+
+#[test]
+fn a_machine_typed_by_hand_is_added_as_typed_and_named_after_its_host() {
+    let mut two = over_ssh(&[]);
+    assert_eq!(
+        page(&two.here).add_typed,
+        Offer::Disabled(app_core::Why::NothingWritten)
+    );
+    let field = FieldId::SshTarget(ByteKey(two.laptop.profile()));
+    two.here.type_into(&field, " person@studio ");
+    let add = page(&two.here).add_typed.clone();
+    two.press_here(&add);
+    assert_eq!(two.here.written(&field).text, "");
+    let asked = choices(&two.here).clone();
+    assert_eq!(
+        (
+            asked.connects_as.words.text.as_str(),
+            asked.name.words.text.as_str()
+        ),
+        ("person@studio", "studio")
+    );
+    two.press_here(&asked.add);
+    assert!(page(&two.here).choosing.is_none());
+    assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+}
+
+#[test]
+fn an_address_typed_by_hand_leaves_the_machine_its_own_name() {
+    let mut two = over_ssh(&[]);
+    let field = FieldId::SshTarget(ByteKey(two.laptop.profile()));
+    two.here.type_into(&field, "person@10.0.0.7");
+    let add = page(&two.here).add_typed.clone();
+    two.press_here(&add);
+    assert_eq!(choices(&two.here).name.words.text, "");
+}
+
+#[test]
+fn a_machine_added_with_the_account_unticked_is_left_signed_out() {
+    let mut two = over_ssh(&[]);
+    two.laptop.sign_in(ADA);
+    two.w.settle();
+    two.chooses_the_studio();
+    let sign_in = choices(&two.here)
+        .sign_in
+        .clone()
+        .expect("the account is offered");
+    assert_eq!(choices(&two.here).account.as_deref(), Some(ADA));
+    assert!(sign_in.on);
+    two.press_here(&sign_in.turn);
+    let add = choices(&two.here).add.clone();
+    two.press_here(&add);
+    assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+    assert_eq!(page(&two.here).adding.as_ref().unwrap().account, None);
+    assert_eq!(two.studio.signed_in_as(), None);
 }
 
 #[test]
@@ -915,4 +1135,151 @@ fn taking_an_offer_from_a_device_out_of_reach_says_so_and_the_offer_stands() {
     assert_eq!(failed, Some(OfferFailure::OutOfReach));
     assert!(matches!(accept, Offer::Ready(_)));
     assert_eq!(pixel.signed_in_as(), None);
+}
+
+// --- notices ------------------------------------------------------------------
+
+fn notices(app: &TestApp<DeskCore>) -> Vec<String> {
+    let notices = app.screen().frame.notices.iter();
+    notices.map(|notice| notice.ask.name.clone()).collect()
+}
+
+#[test]
+fn an_ask_that_comes_while_amux_is_not_in_front_is_noticed_until_it_is_over() {
+    let mut two = two();
+    two.here.host(HostNews::Active(false));
+    two.studio_asks_the_laptop();
+    assert_eq!(notices(&two.here), ["studio"]);
+    let notice = two.here.screen().frame.notices[0].ask.clone();
+    assert_eq!(notice.number, only_ask(&two.here).number);
+    let put_away = page(&two.there).pairing.as_ref().unwrap().put_away.clone();
+    two.press_there(&put_away);
+    assert!(notices(&two.here).is_empty());
+}
+
+#[test]
+fn an_ask_that_comes_while_amux_is_in_front_is_not_noticed_even_once_it_is_left() {
+    let mut two = two();
+    two.studio_asks_the_laptop();
+    two.here.host(HostNews::Active(false));
+    two.w.settle();
+    assert!(notices(&two.here).is_empty());
+}
+
+#[test]
+fn a_notice_opens_the_question_in_the_profile_it_asked_and_goes() {
+    let mut two = two();
+    let work = two.laptop.add_profile("work");
+    two.w.nearby(work, two.studio);
+    two.go_here(DeskIntent::Window(WindowAct::Close));
+    two.here.host(HostNews::Active(false));
+    let host = ByteKey(work.host_id());
+    let pair = page(&two.there).rows.iter().find(|row| row.host == host);
+    let pair = pair.expect("the work profile is listed").pair.clone();
+    two.press_there(&pair);
+    let notice = two.here.screen().frame.notices.clone();
+    let [notice] = notice.as_slice() else {
+        panic!("one ask is noticed: {notice:?}");
+    };
+    assert_eq!(notice.ask.other_profile.as_deref(), Some("work"));
+    two.here.host(HostNews::Active(true));
+    two.here.press(&notice.open);
+    two.w.settle();
+    let frame = &two.here.screen().frame;
+    assert!(frame.windows.main);
+    assert_eq!(frame.rail, Rail::Devices);
+    assert!(frame.notices.is_empty());
+    let devices = page(&two.here);
+    assert_eq!(devices.profile, ByteKey(work.profile()));
+    assert_eq!(devices.open, Some(ByteKey(two.studio.host_id())));
+    assert!(matches!(stage(&two.here), PairingStage::Asked(_)));
+}
+
+/// The studio asks the laptop to pair, which opens the app there only for
+/// that.
+fn opened_for_an_ask() -> Two {
+    let mut w = World::new(1);
+    let laptop = w.machine("laptop");
+    let studio = w.machine("studio");
+    w.nearby(laptop, studio);
+    let mut there = w.attach::<DeskCore>(studio);
+    there.press_stale(DeskIntent::OpenPage(Page::Devices));
+    w.settle();
+    let pair = row(&there, "laptop").pair.clone();
+    there.press(&pair);
+    w.settle();
+    let config = DeskConfig {
+        opened_for_ask: true,
+        ..DeskConfig::default()
+    };
+    let mut here = w.attach_with::<DeskCore>(laptop, config);
+    here.host(HostNews::Active(false));
+    w.settle();
+    Two {
+        w,
+        laptop,
+        studio,
+        here,
+        there,
+    }
+}
+
+#[test]
+fn an_app_opened_only_for_an_ask_shows_no_window_and_quits_once_none_waits() {
+    let mut two = opened_for_an_ask();
+    assert!(!two.here.screen().frame.windows.main);
+    assert_eq!(notices(&two.here), ["studio"]);
+    two.here.effects();
+    let put_away = page(&two.there).pairing.as_ref().unwrap().put_away.clone();
+    two.press_there(&put_away);
+    assert_eq!(two.here.effects(), [Effect::Quit]);
+}
+
+#[test]
+fn an_app_opened_for_an_ask_whose_window_was_shown_stays() {
+    let mut two = opened_for_an_ask();
+    two.go_here(DeskIntent::Window(WindowAct::Show));
+    two.here.effects();
+    let put_away = page(&two.there).pairing.as_ref().unwrap().put_away.clone();
+    two.press_there(&put_away);
+    assert!(!two.here.effects().contains(&Effect::Quit));
+}
+
+#[test]
+fn quitting_takes_back_every_notice() {
+    let mut two = two();
+    two.here.host(HostNews::Active(false));
+    two.studio_asks_the_laptop();
+    assert_eq!(notices(&two.here).len(), 1);
+    two.go_here(DeskIntent::Window(WindowAct::Quitting));
+    assert!(notices(&two.here).is_empty());
+}
+
+#[test]
+fn a_phone_paired_here_has_the_app_ask_to_notify_and_a_computer_does_not() {
+    let (mut w, _, _, mut computer, mut phone) = computer_and_phone(None, None);
+    computer.effects();
+    phone_pairs(&mut w, &mut computer, &mut phone);
+    w.settle();
+    let asked = computer.effects();
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|effect| **effect == Effect::AskToNotify)
+            .count(),
+        1,
+        "{asked:?}"
+    );
+
+    let mut two = two();
+    two.here.effects();
+    two.studio_asks_the_laptop();
+    let yes = only_ask(&two.here).yes.clone();
+    two.press_here(&yes);
+    let PairingStage::Compare { yes, .. } = stage(&two.there).clone() else {
+        panic!("the studio compares");
+    };
+    two.press_there(&yes);
+    assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+    assert!(!two.here.effects().contains(&Effect::AskToNotify));
 }

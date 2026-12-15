@@ -341,9 +341,10 @@ async fn add(
     };
     tell(News::Doing(AddStage::Connect as i32)).await;
     let found = here.look(|inside| {
-        let named = |ssh: &&Ssh| {
-            ssh.from == here.at && inside.devices[ssh.to].shell.install.name == machine.target
-        };
+        // Who it signs in as is ssh's to use; the rest names the machine.
+        let host = machine.target.rsplit('@').next().unwrap_or_default();
+        let named =
+            |ssh: &&Ssh| ssh.from == here.at && inside.devices[ssh.to].shell.install.name == host;
         let ssh = inside.ssh.iter().find(named)?;
         Some((ssh.to, ssh.asks.clone()))
     });

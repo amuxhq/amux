@@ -11,13 +11,14 @@ use app_core::{Act, Body, Page, Why};
 use crate::history::Way;
 use crate::place::Place;
 use crate::screen::{
-    DeskFrame, DeskOffer, DeviceFilesView, MenuView, SidebarView, TabView, ToolsView, Windows,
+    DeskFrame, DeskOffer, DeviceFilesView, MenuView, NotMadeNotice, SidebarView, TabView,
+    ToolsView, UsageAt, Windows,
 };
 use crate::start::CodeStep;
 use crate::tools::Shows;
 use crate::{DeskIntent, SidebarAct, ToolsAct, WindowAct};
 
-fn ready(intent: DeskIntent) -> DeskOffer {
+pub(crate) fn ready(intent: DeskIntent) -> DeskOffer {
     Offer::Ready(intent)
 }
 
@@ -54,6 +55,7 @@ impl Place {
         let current = body.accounts.current();
         let profile = current.and_then(|id| Some((id, body.profiles.get(id)?)));
         let walk = self.walk();
+        let usage = profile.and_then(|(id, at)| at.usage.accounts(id, told));
         DeskFrame {
             windows: Windows {
                 main: self.main,
@@ -73,9 +75,23 @@ impl Place {
                 find: ready(device_find(&device.of)),
                 close: ready(DeskIntent::CloseFiles),
             }),
-            usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
+            usage: usage.clone(),
+            usage_at: usage
+                .iter()
+                .flat_map(|usage| &usage.accounts)
+                .map(|account| UsageAt {
+                    account: account.key.clone(),
+                    open: ready(DeskIntent::UsageAt(account.key.clone())),
+                })
+                .collect(),
             waiting: profile.and_then(|(_, at)| at.new_agent.begins()),
-            not_made: walk.and_then(|walk| walk.not_made.clone()),
+            notices: self.notices(body, told),
+            not_made: walk
+                .and_then(|walk| walk.not_made.clone())
+                .map(|not_made| NotMadeNotice {
+                    not_made,
+                    put_away: ready(DeskIntent::PutAwayNotMade),
+                }),
         }
     }
 

@@ -76,6 +76,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// The feed has been laid out at its width: rows are measured from
     /// then on, not at whatever width it stood at before.
     private var laidOut = false
+    /// Where a feed made anew puts the reader once it is first laid out.
+    private var leftAt: (row: String, below: CGFloat)?
     /// The list is being moved by this code, not by the reader.
     private var moving = false
     private var settling = false
@@ -152,6 +154,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             self.context = context
             ruler.chat = chat
             jumped = chat.jump?.number
+            leftAt = chat.leftAt
             observe()
             update()
             return
@@ -317,6 +320,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         }
         settle(holding: toEnd ? nil : held)
         if toEnd { toNewest() }
+        backToWhereLeft()
         goIfAsked()
         showRuler()
     }
@@ -705,6 +709,16 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     }
 
     /// Goes to the message the chat says to, if it has not been gone to.
+    /// Puts the reader of a feed made anew where they left the chat, once,
+    /// when the rows are first laid out; a row no longer loaded leaves them
+    /// at the newest.
+    private func backToWhereLeft() {
+        guard let left = leftAt else { return }
+        leftAt = nil
+        guard stack.frame(of: .row(left.row)) != nil else { return }
+        settle(holding: FeedStack<FeedItem>.Place(item: .row(left.row), below: Self.landing + left.below))
+    }
+
     private func goIfAsked() {
         guard let jump = chat?.jump, jump.number != jumped, let frame = stack.frame(of: .row(jump.row))
         else { return }
@@ -898,7 +912,10 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         ruler.frame = bounds
         laidOut = contentView.bounds.width > 0
         settle()
-        if laidOut { goIfAsked() }
+        if laidOut {
+            backToWhereLeft()
+            goIfAsked()
+        }
     }
 
     public override func viewDidEndLiveResize() {

@@ -101,6 +101,10 @@ public protocol ChatSurface: AnyObject {
     var messageRead: UInt64? { get }
     /// The message the feed should go to now.
     var jump: MessageJump? { get }
+    /// Where the reader left the chat, for a feed made anew: the row at the
+    /// line they read from and how far below it the row begins. Nil when it
+    /// opens at its newest row.
+    var leftAt: (row: String, below: CGFloat)? { get }
     func go(to order: UInt64)
     /// What a message says, once it has been read.
     func messageCard(_ order: UInt64) -> MessageCard?

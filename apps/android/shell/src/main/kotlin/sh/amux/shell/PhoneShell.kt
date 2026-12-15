@@ -152,9 +152,14 @@ private fun PhonePages(
             // chat is; the core puts the keys in its field.
             is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
             is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
-            is PhonePage.Tool -> {
+            is PhonePage.Tool -> when (page.v2) {
+                Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
+                    CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
+                }
+                else -> {
                 val device = mirror.shared.chats[page.v1]?.agent?.value?.card?.host.orEmpty()
                 FilesPage(mirror, FilesOf.Agent(page.v1), page.v2, device, send, goBack, file)
+                }
             }
             is PhonePage.DeviceFiles -> {
                 val host = (page.v1 as? FilesOf.Device)?.host

@@ -21,6 +21,9 @@ import sh.amux.appcore.Tool
 import sh.amux.features.FilesTags
 import sh.amux.features.NewAgentTags
 import sh.amux.features.UsageTags
+import sh.amux.features.ReviewTags
+import sh.amux.appcore.ReviewAct
+import sh.amux.uiview.ReviewRowOf
 import sh.amux.features.SettingsTags
 import sh.amux.appcore.NewAgentAct
 import sh.amux.uiview.FileLink
@@ -102,6 +105,21 @@ class PhoneShellTest {
         compose.onNodeWithTag(FilesTags.row(file.name)).performClick()
         val open = FilesAct.Open(FileLink(file.path, null, null), aside = false)
         assertEquals(listOf(PhoneIntent.Act(Act.Files(of, open))), sent)
+    }
+
+    @Test
+    fun theReviewDrawsTheCoresRowsAndPicksALineTapped() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            top?.v2 == Tool.Review && m.shared.chats[top.v1]?.reviewRows?.any { it.of is ReviewRowOf.Line } == true
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val line = mirror.shared.chats.getValue(top.v1).reviewRows.first {
+            (it.of as? ReviewRowOf.Line)?.v1?.text == "fn sign_out() {}"
+        }
+        compose.onNodeWithTag(ReviewTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(ReviewTags.line(line.key)).performClick()
+        assertEquals(listOf(PhoneIntent.Act(Act.Review(top.v1, ReviewAct.Select(line.key)))), sent)
     }
 
     @Test

@@ -208,10 +208,20 @@ impl World {
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
+        self.relaunch_with(app, A::Config::default())
+    }
+
+    /// The same, for an app made in a way of its own.
+    pub fn relaunch_with<A>(&mut self, app: TestApp<A>, config: A::Config) -> TestApp<A>
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
         let (at, calls) = self.place.with(|inside| inside.close(&app));
         drop(calls);
         self.place
-            .with(|inside| inside.attach(at, A::Config::default(), app.disk()))
+            .with(|inside| inside.attach(at, config, app.disk()))
     }
 
     /// Lets everything that is ready happen, until nothing is. No time

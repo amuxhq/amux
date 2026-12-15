@@ -360,6 +360,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-phone"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-test",
+ "app-world",
+ "serde_json",
+ "ui-state",
+ "ui-view",
+ "uniffi",
+ "wire",
+]
+
+[[package]]
 name = "app-runtime"
 version = "0.2.0"
 dependencies = [

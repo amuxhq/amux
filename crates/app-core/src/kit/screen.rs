@@ -18,6 +18,13 @@ pub enum Offer<A, W = ()> {
     Ready(A),
 }
 
+/// Nothing to do, until something is offered.
+impl<A, W> Default for Offer<A, W> {
+    fn default() -> Self {
+        Offer::Hidden
+    }
+}
+
 impl<A, W> Offer<A, W> {
     pub fn ready(&self) -> Option<&A> {
         match self {

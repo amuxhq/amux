@@ -4,7 +4,7 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// Setting up a profile, in the whole window, while that is under way.
+/// Setting up a profile, in the whole window, while a step is on show.
 public struct SetupPart: View {
     let setup: SetupView
     let pages: Parts<Pages>
@@ -15,6 +15,8 @@ public struct SetupPart: View {
     }
 
     public var body: some View {
-        Text("Setting up").frame(maxWidth: .infinity, maxHeight: .infinity)
+        if let step = setup.step {
+            SetupScreen(step: step, profile: setup.profile, account: pages.account)
+        }
     }
 }

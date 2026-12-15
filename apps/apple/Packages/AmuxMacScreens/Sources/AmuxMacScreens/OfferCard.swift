@@ -1,3 +1,4 @@
+import AmuxAppCore
 import AmuxValues
 import SwiftUI
 
@@ -9,8 +10,9 @@ struct OfferCard: View {
     let card: HomeCard
     /// The sidebar is tall enough for the picture and a few agents.
     let pictured: Bool
-    let dismiss: @MainActor () -> Void
-    let openTrial: @MainActor () -> Void
+    let dismiss: Offer
+    /// The account's page that starts the trial.
+    let openTrial: Offer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,8 +25,8 @@ struct OfferCard: View {
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.top, 4)
-                if case .trial(let days) = card {
-                    Button(action: openTrial) {
+                if case .trial(let days) = card, openTrial.shown {
+                    ActButton(openTrial) {
                         Text("Try Pro Free for \(days) Days").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PillButtonStyle(prominent: true))
@@ -46,7 +48,7 @@ struct OfferCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
         .overlay(alignment: .topTrailing) {
-            Button(action: dismiss) { Icon(.x, size: 12).frame(width: 22, height: 22) }
+            ActButton(dismiss) { Icon(.x, size: 12).frame(width: 22, height: 22) }
                 .buttonStyle(HoverButtonStyle(radius: 6))
                 .foregroundStyle(Palette.textTertiary)
                 .help("Dismiss")

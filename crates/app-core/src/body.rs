@@ -728,7 +728,7 @@ impl Body {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
             review: chat.review.rows(),
-            parts: ChatParts {
+            parts: Box::new(ChatParts {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
@@ -746,7 +746,7 @@ impl Body {
                 review_map: chat.review.map(),
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, told),
-            },
+            }),
         })
     }
 }

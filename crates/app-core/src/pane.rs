@@ -121,7 +121,10 @@ pub struct ChatPane {
     pub terminal: TerminalLines,
     /// The rows of its review, while that is on screen.
     pub review: ReviewRows,
-    pub parts: ChatParts,
+    /// Boxed: the parts run to kilobytes, and a map of panes allocates room
+    /// for a node's worth of them however few chats are open, afresh for
+    /// every screen.
+    pub parts: Box<ChatParts>,
 }
 
 impl std::ops::Deref for ChatPane {
@@ -208,7 +211,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         for (id, now) in &self.chats {
             let was = was.and_then(|was| was.chats.get(id));
             match was {
-                None => shared.push(SharedMoved::Opened(id.clone(), now.parts.clone())),
+                None => shared.push(SharedMoved::Opened(id.clone(), (*now.parts).clone())),
                 Some(was) => {
                     let parts = now.parts.moved(&was.parts).into_iter();
                     shared.extend(parts.map(|part| SharedMoved::Chat(id.clone(), part)));
@@ -265,7 +268,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                         rows,
                         terminal,
                         review,
-                        parts,
+                        parts: Box::new(parts),
                     };
                     copy.chats.insert(id, pane);
                 }

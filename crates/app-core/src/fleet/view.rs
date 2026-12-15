@@ -346,6 +346,14 @@ impl Fleet {
         Some(card)
     }
 
+    /// What can be done to a chat's agent, once its fleet lists it: the
+    /// agent's view without the card, which costs a walk of the fleet.
+    pub fn agent_menu(&self, chat: &ChatId, told: &Told) -> Option<AgentMenu> {
+        let fleet = told.fleet_so_far(&chat.profile)?;
+        let agent = fleet.agent(&chat.agent)?;
+        Some(self.menu(&chat.profile, fleet, agent))
+    }
+
     /// An agent as its chat shows it, whatever the list is narrowed to.
     pub fn agent(&self, chat: &ChatId, told: &Told) -> Option<AgentView> {
         let at = &chat.agent;

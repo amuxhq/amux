@@ -144,7 +144,7 @@ impl Place {
         let can = |way| walk.is_some_and(|walk| walk.can(way, |chat| Place::exists(chat, told)));
         let agent = chat.and_then(|chat| {
             let fleet = &body.profiles.get(&chat.profile)?.fleet;
-            fleet.agent(chat, told)?.menu
+            fleet.agent_menu(chat, told)
         });
         MenuView {
             new_agent: ready(DeskIntent::OpenPage(Page::NewAgent)),

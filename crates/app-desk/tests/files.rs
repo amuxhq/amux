@@ -3,15 +3,18 @@
 use std::fs;
 use std::sync::Arc;
 
+use app_core::feed::FeedAct;
 use app_core::files::{
     FileAct, FileAt, FileContent, FileShows, FileView, FilesAct, FilesOf, FilesPane, FindAct,
     FindView, Finder, LineRange, Listing,
 };
-use app_core::kit::{CopySaid, CopyStep, Effect, HostNews, Kind, Offer};
+use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, Kind, Offer};
 use app_core::{Act, FieldId, Tool, Why};
 use app_desk::DeskIntent;
 use app_world::{Machine, World};
-use ui_view::{FileLink, FilesProblem, FolderRow, FolderRowOf, FoundRun, LinesChanged};
+use ui_view::{
+    AttachmentView, FileLink, FilesProblem, FolderRow, FolderRowOf, FoundRun, LinesChanged,
+};
 use wire::ByteKey;
 
 use crate::support::{Desk, far_away};
@@ -1119,4 +1122,121 @@ fn a_file_on_this_device_opens_in_an_editor_and_shows_in_its_folder() {
     desk.open_file("login.rs");
     let file = desk.file();
     assert_eq!((&file.edit, &file.reveal), (&Offer::Hidden, &Offer::Hidden));
+}
+
+// --- a file sent with a message ------------------------------------------------
+
+/// A chat on another device where the person sent a file, opened again
+/// by an app that has not brought it here yet.
+fn with_an_attachment() -> (Desk, wire::BlobRef) {
+    let mut desk = far_away();
+    desk.type_words("see ");
+    desk.pick_as("The plan", "text/markdown", 5, None);
+    desk.file_is(Ok(b"hello"));
+    let blob = match &desk.composer().chips[0].view {
+        AttachmentView::File(blob) => blob.clone(),
+        chip => panic!("a file: {chip:?}"),
+    };
+    desk.press_send();
+    desk.w.settle();
+    (desk.quit_and_open(), blob)
+}
+
+impl Desk {
+    fn open_attachment(&mut self, blob: &wire::BlobRef) {
+        let open = FeedAct::Open(blob.clone());
+        self.app.press_stale(Act::Feed(self.chat.clone(), open));
+    }
+
+    fn shown(&mut self) -> Vec<String> {
+        let effects = self.app.effects().into_iter();
+        let shown = effects.filter_map(|effect| match effect {
+            Effect::ShowFile(file) => Some(file.name),
+            _ => None,
+        });
+        shown.collect()
+    }
+}
+
+#[test]
+fn a_file_sent_opens_once_however_often_it_is_pressed_under_a_name_a_file_has() {
+    let (mut desk, blob) = with_an_attachment();
+    let held = desk.hold_request(Kind::GetBlob);
+    desk.open_attachment(&blob);
+    desk.w.until_held(&held);
+    desk.open_attachment(&blob);
+    desk.w.settle();
+    assert_eq!(desk.shown(), Vec::<String>::new());
+    desk.w.release(held);
+    desk.w.settle();
+    assert_eq!(desk.shown(), ["The plan.md"]);
+    assert_eq!(desk.pane().feed.opening, None);
+}
+
+#[test]
+fn a_file_sent_does_not_open_once_the_person_has_gone_elsewhere() {
+    let (mut desk, blob) = with_an_attachment();
+    let held = desk.hold_request(Kind::GetBlob);
+    desk.open_attachment(&blob);
+    desk.w.until_held(&held);
+    desk.leave();
+    desk.open(&desk.chat.clone());
+    desk.w.release(held);
+    desk.w.settle();
+    assert_eq!(desk.shown(), Vec::<String>::new());
+}
+
+#[test]
+fn a_file_sent_that_could_not_be_brought_says_why_and_comes_when_asked_again() {
+    let (mut desk, blob) = with_an_attachment();
+    let held = desk.hold_reply(Kind::GetBlob);
+    desk.open_attachment(&blob);
+    desk.w.until_held(&held);
+    desk.w.lose(held);
+    desk.w.settle();
+    let opening = desk.pane().feed.opening.clone().expect("it says why");
+    assert!(opening.failed.is_some());
+    assert_eq!(desk.shown(), Vec::<String>::new());
+    desk.app.press(&opening.again);
+    desk.w.settle();
+    assert_eq!(desk.shown(), ["The plan.md"]);
+}
+
+#[test]
+fn a_file_sent_does_not_open_over_a_file_of_the_device_opened_since() {
+    let (mut desk, blob) = with_an_attachment();
+    desk.studio.write("todo.md", "- ship\n");
+    let held = desk.hold_request(Kind::GetBlob);
+    desk.open_attachment(&blob);
+    desk.w.until_held(&held);
+    desk.show_files();
+    desk.open_file("todo.md");
+    desk.w.release(held);
+    desk.w.settle();
+    assert_eq!(desk.shown(), Vec::<String>::new());
+    assert_eq!(desk.file().path, desk.at("todo.md"));
+}
+
+// --- an agent's own subagent ------------------------------------------------------
+
+#[test]
+fn a_subagent_inside_an_agent_has_its_files_copied_not_sent_and_no_change_to_review() {
+    let mut desk = looking();
+    desk.agent_changed("code/src/login.rs", "fn other() {}\n");
+    let inside = desk.studio.starts_inside(&desk.agent, "look-around");
+    desk.w.settle();
+    desk.chat = ChatId {
+        profile: desk.chat.profile.clone(),
+        agent: inside,
+    };
+    desk.open(&desk.chat.clone());
+    desk.show_files();
+    desk.open_link(line("login.rs", 1));
+    let file = desk.file().clone();
+    assert_eq!(file.refer, Offer::Disabled(Why::TakesNoMessage));
+    assert_eq!(file.show_change, Offer::Hidden);
+    desk.app.effects();
+    desk.app.press(&file.copy);
+    let copied = Effect::Copy("fn other() {}".to_owned());
+    assert_eq!(desk.app.effects(), [copied]);
 }

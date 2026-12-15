@@ -48,6 +48,7 @@ private struct MainWindow: View {
             if let wanted { keys.follow(wanted.target, request: wanted.asked) }
         }
         .modifier(OverEverything(pages: pages))
+        .modifier(AskNotices(pages: pages))
     }
 
     @ViewBuilder private var sidebar: some View {

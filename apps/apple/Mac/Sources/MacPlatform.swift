@@ -1,6 +1,7 @@
 import AmuxAppCore
 import AmuxBridge
 import AmuxDesk
+import AmuxMacScreens
 import AmuxMirror
 import AmuxValues
 import AppKit
@@ -19,9 +20,6 @@ import os
 final class MacPlatform: DeskPlatform {
     weak var desk: Desk?
     let picked = PickedFiles()
-    /// The web pages' own requests and data, which the previews answer.
-    var pageFile: ((UInt64, AmuxAppCore.PageFile) -> Void)?
-    var keepPreviewData: ((Data, [String]) -> Void)?
 
     private let kept: URL
     /// Keeps and reads in the order asked, off the main thread.
@@ -86,9 +84,9 @@ final class MacPlatform: DeskPlatform {
             // The desk's driver serves previews itself.
             break
         case .pageFile(let request, let answer):
-            pageFile?(request, answer)
+            PageRequests.shared.pageFile?(request, answer)
         case .keepPreviewData(let profile, let workspaces):
-            keepPreviewData?(profile, workspaces)
+            PageRequests.shared.keepData?(profile, workspaces)
         }
     }
 

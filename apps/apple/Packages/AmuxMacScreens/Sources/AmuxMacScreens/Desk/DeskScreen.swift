@@ -59,6 +59,7 @@ public struct DeskScreen<Sidebar: View, Detail: View, Inspector: View>: View {
                 }
                 .padding(.bottom, Metrics.gap)
             }
+            .overlay { GoToFileOverlay(mirror: mirror) }
             // Round both rows, so their columns end at the same edge.
             .padding(.trailing, Metrics.gap)
             .background {
@@ -313,9 +314,7 @@ struct DeskRail: View {
                 waiting: !pages.devicesAround.asks.isEmpty || pages.devicesAround.new
             ) { desk.press(menu.devices) }
             Spacer()
-            RailTile(symbol: .usage, title: "Usage", shortcut: 3, selected: frame.rail == .usage, waiting: false) {
-                desk.press(menu.usage)
-            }
+            UsageRailButton(mirror: mirror)
             RailTile(symbol: .settings, title: "Settings", shortcut: nil, selected: false, waiting: false) {
                 desk.press(menu.settings)
             }

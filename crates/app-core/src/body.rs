@@ -485,7 +485,7 @@ impl Body {
     }
 
     /// A chat as it is on screen: absent until its agent is known.
-    fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
+    pub fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
         let chat = self.chats.get(id)?;
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,

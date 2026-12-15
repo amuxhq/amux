@@ -192,7 +192,7 @@ impl Place {
         };
         let agent = chat.and_then(|chat| {
             let fleet = &body.profiles.get(&chat.profile)?.fleet;
-            fleet.agent(chat, told)?.menu
+            fleet.agent_menu(chat, told)
         });
         MenuView {
             new_agent: unless(setting_up, DeskIntent::OpenPage(Page::NewAgent)),

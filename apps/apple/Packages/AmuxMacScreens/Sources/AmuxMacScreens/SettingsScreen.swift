@@ -1,90 +1,40 @@
+import AmuxAppCore
 import AmuxValues
+import AmuxWords
 import AppKit
 import SwiftUI
 
-/// What the Settings window shows.
-public enum SettingsState {
-    case connecting
-    case failed(String)
-    case ready(MachineSettings)
-}
-
-/// The account row of the Settings window.
-public struct SettingsAccount {
-    /// The profile on screen; nil while none is open.
-    public var profile: ProfileView?
-    public var signingIn: Bool
-    public var signInCode: String?
-
-    public init(profile: ProfileView?, signingIn: Bool = false, signInCode: String? = nil) {
-        self.profile = profile
-        self.signingIn = signingIn
-        self.signInCode = signInCode
-    }
-}
-
-/// What the Settings window can ask for.
-public struct SettingsActions {
-    /// Applies a change, answering why it did not take, or nil once it did.
-    public var apply: @MainActor (SettingsChange) async -> String?
-    /// Pins a folder among this Mac's repositories, or unpins it, answering
-    /// why it did not take, or nil once it did.
-    public var pin: @MainActor (_ path: String, _ pinned: Bool) async -> String?
-    public var signIn: @MainActor () -> Void
-    public var cancelSignIn: @MainActor () -> Void
-    public var signOut: @MainActor () -> Void
-
-    public init(
-        apply: @escaping @MainActor (SettingsChange) async -> String? = { _ in nil },
-        pin: @escaping @MainActor (_ path: String, _ pinned: Bool) async -> String? = { _, _ in nil },
-        signIn: @escaping @MainActor () -> Void = {},
-        cancelSignIn: @escaping @MainActor () -> Void = {},
-        signOut: @escaping @MainActor () -> Void = {}
-    ) {
-        self.apply = apply
-        self.pin = pin
-        self.signIn = signIn
-        self.cancelSignIn = cancelSignIn
-        self.signOut = signOut
-    }
-}
-
-/// The Settings window: this Mac's everyday settings, in the words setting
-/// up used, and the account of the profile on screen.
+/// The Settings window as the core has it: this Mac's everyday settings, in
+/// the words setting up used, the accounts on it, and its records to save.
 public struct SettingsScreen: View {
-    let state: SettingsState
-    let account: SettingsAccount
-    /// This Mac's repositories, as its entry pins them.
-    let repositories: [String]
-    let actions: SettingsActions
+    let page: SettingsPage?
+    let accounts: AccountsView?
+    /// The account in front, for a sign-in under way.
+    let account: AmuxAppCore.AccountView?
+    let export: ExportView?
 
     public init(
-        state: SettingsState, account: SettingsAccount, repositories: [String] = [],
-        actions: SettingsActions = SettingsActions()
+        page: SettingsPage?, accounts: AccountsView?, account: AmuxAppCore.AccountView?, export: ExportView?
     ) {
-        self.state = state
+        self.page = page
+        self.accounts = accounts
         self.account = account
-        self.repositories = repositories
-        self.actions = actions
+        self.export = export
     }
 
     public var body: some View {
         Group {
-            switch state {
-            case .ready(let settings):
+            if let page, let settings = page.settings {
                 SettingsForm(
-                    settings: settings, account: account, repositories: repositories, actions: actions)
-            case .failed(let reason):
+                    page: page, settings: settings, accounts: accounts, account: account, export: export)
+            } else if page?.unread == true {
                 VStack(spacing: 8) {
                     Text("amux isn’t running").font(.ui(.title, weight: .semibold))
-                    Text(LaunchScreen.marked(reason))
-                        .foregroundStyle(Palette.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
+                    Text("Its settings show once it answers.").foregroundStyle(Palette.textSecondary)
                 }
                 .padding(Metrics.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .connecting:
+            } else {
                 HStack(spacing: 8) {
                     Working(size: 12)
                     Text("Connecting…").foregroundStyle(Palette.textSecondary)
@@ -101,97 +51,101 @@ public struct SettingsScreen: View {
 }
 
 private struct SettingsForm: View {
-    let settings: MachineSettings
-    let account: SettingsAccount
-    let repositories: [String]
-    let actions: SettingsActions
-    @State private var name = ""
-    @State private var problem: String?
-    /// Nightly builds were asked for with usage counts or reports off:
-    /// turning them on turns both on, once the person says yes.
-    @State private var confirmingNightly = false
+    let page: SettingsPage
+    let settings: SettingLines
+    let accounts: AccountsView?
+    let account: AmuxAppCore.AccountView?
+    let export: ExportView?
+    @Environment(\.desk) private var desk
     @FocusState private var naming: Bool
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                if page.unread {
+                    Text("amux isn’t answering, so these may be out of date.")
+                        .font(.ui(.meta))
+                        .foregroundStyle(Palette.caution)
+                }
                 SettingsGroup("This Mac") {
                     SettingRow("Name", note: "How this Mac appears on your other devices.") {
-                        TextField("Name", text: $name, prompt: Text("Name"))
+                        GivenField(.deviceName, given: settings.name, prompt: "Name")
                             .labelsHidden()
                             .textFieldStyle(.plain)
                             .multilineTextAlignment(.trailing)
                             .frame(maxWidth: 200)
                             .focused($naming)
-                            .onSubmit(rename)
-                            .onChange(of: naming) { _, focused in if !focused { rename() } }
+                            .onSubmit { desk.act(.settings(.takeName)) }
+                            .onExitCommand { desk.act(.settings(.leaveName)) }
+                            .onChange(of: naming) { _, focused in if !focused { desk.act(.settings(.takeName)) } }
                     }
-                    if let startAtLogin = settings.startAtLogin {
+                    if let start = settings.startAtLogin {
                         SettingRow("Start amux when you log in") {
-                            Toggle("Start amux when you log in", isOn: change(startAtLogin) { .with(startAtLogin: $0) })
+                            SwitchControl("Start amux when you log in", line: start)
                         }
                     }
                     SettingRow(
                         "Keep this Mac awake while it’s plugged in",
                         note: "On battery, only while an agent is working."
                     ) {
-                        Toggle("Keep this Mac awake", isOn: change(settings.keepAwake) { .with(keepAwake: $0) })
+                        SwitchControl("Keep this Mac awake", line: settings.keepAwake)
                     }
                 }
 
                 SettingsGroup(
                     "Repositories", footer: "Agents work in these, whether you start them here or from your phone.",
-                    trailing: { Button("Add Repository…", action: addFolder) }
+                    trailing: { Button("Add Repository…", action: addFolders) }
                 ) {
-                    if repositories.isEmpty {
+                    if settings.repositories.isEmpty && settings.adding.isEmpty {
                         SettingRow("No repositories yet") { EmptyView() }
                     }
-                    ForEach(repositories, id: \.self) { path in
-                        RepositoryLine(path: path) { remove(path) }
+                    ForEach(settings.repositories, id: \.path) { line in
+                        RepositoryRow(path: line.path, remove: line.remove)
+                    }
+                    ForEach(settings.adding, id: \.self) { path in
+                        RepositoryRow(path: path, remove: nil)
                     }
                 }
 
                 SettingsGroup(
                     "Help improve amux",
-                    footer: settings.nightly
+                    footer: settings.nightly.on
                         ? "Nightly builds send usage counts and reports, so both stay on while you get them." : nil
                 ) {
                     SettingRow("Send usage counts", note: "Counts and choices. Never your chats, code, or file names.") {
-                        Toggle("Send usage counts", isOn: change(settings.telemetry) { .with(telemetry: $0) })
-                            .disabled(settings.nightly)
-                            // Held on by nightly builds, not the person's to change.
-                            .opacity(settings.nightly ? 0.45 : 1)
+                        SwitchControl("Send usage counts", line: settings.telemetry)
                     }
                     SettingRow(
                         "Send a report automatically when something goes wrong",
                         note: "Never your chats, code, or file names."
                     ) {
-                        Toggle("Send reports", isOn: change(settings.autoReports) { .with(autoReports: $0) })
-                            .disabled(settings.nightly)
-                            // Held on by nightly builds, not the person's to change.
-                            .opacity(settings.nightly ? 0.45 : 1)
+                        SwitchControl("Send reports", line: settings.autoReports)
                     }
                     SettingRow("Nightly builds", note: "Newer builds every few hours, ahead of stable.") {
-                        Toggle("Nightly builds", isOn: Binding(get: { settings.nightly }, set: switchNightly))
+                        SwitchControl("Nightly builds", line: settings.nightly)
                     }
                 }
                 .confirmationDialog(
-                    "Turn on nightly builds?", isPresented: $confirmingNightly, titleVisibility: .visible
+                    "Turn on nightly builds?",
+                    isPresented: desk.shown(page.nightlyQuestion != nil, putAway: page.nightlyQuestion?.no),
+                    titleVisibility: .visible
                 ) {
-                    Button("Turn On") { apply(settings.turningNightlyOn) }
-                    Button("Cancel", role: .cancel) {}
+                    if let question = page.nightlyQuestion {
+                        Button("Turn On") { desk.press(question.yes) }
+                        Button("Cancel", role: .cancel) { desk.press(question.no) }
+                    }
                 } message: {
                     Text("Nightly builds send usage counts and reports automatically, so both turn on.")
                 }
 
-                SettingsGroup("Account") {
-                    Account(account: account, actions: actions)
+                SettingsGroup("Accounts", trailing: { addAccount }) {
+                    AccountLines(accounts: accounts, account: account)
                 }
 
                 if !settings.experiments.isEmpty {
                     SettingsGroup(
                         "Experiments",
-                        footer: settings.applyingExperiments
+                        footer: settings.experiments.contains(where: \.applying)
                             ? "amux restarts to apply the change. Agents keep running." : nil
                     ) {
                         ForEach(settings.experiments, id: \.name) { experiment in
@@ -205,17 +159,36 @@ private struct SettingsForm: View {
                                         Text("Applying…").foregroundStyle(Palette.textSecondary)
                                     }
                                 } else {
-                                    Toggle(experiment.name.capitalizedFirst, isOn: change(experiment.enabled) { on in
-                                        .with(experiments: settings.switching(experiment.name, on: on))
-                                    })
+                                    SwitchControl(experiment.name.capitalizedFirst, line: experiment.switch)
                                 }
                             }
                         }
                     }
                 }
 
-                if let problem {
-                    Text(problem).foregroundStyle(Palette.failure).textSelection(.enabled)
+                if let export {
+                    SettingsGroup("Troubleshooting") {
+                        SettingRow(
+                            "Save amux’s records", note: "A file of what amux noted, to send with a problem you report."
+                        ) {
+                            ActButton("Save…", export.export)
+                        }
+                        if let failed = export.failed {
+                            SettingRow("The records weren’t saved", note: NoticeWords.notTaken(failed)) { EmptyView() }
+                        }
+                    }
+                }
+
+                if let problem = page.problem {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(NoticeWords.setting(problem.setting)): \(NoticeWords.notTaken(problem.why))")
+                            .foregroundStyle(Palette.failure)
+                            .textSelection(.enabled)
+                        ActButton(problem.putAway) { Icon(.x, size: 11).foregroundStyle(Palette.textSecondary) }
+                            .buttonStyle(.plain)
+                            .help("Dismiss")
+                            .accessibilityLabel("Dismiss")
+                    }
                 }
             }
             .padding(.horizontal, 24)
@@ -227,122 +200,131 @@ private struct SettingsForm: View {
         .toggleStyle(AccentSwitch())
         .buttonStyle(PillButtonStyle(small: true))
         .onAppear {
-            name = settings.hostName
             // The window opens with nothing in hand: the name field would
             // otherwise take the focus and show its words selected.
             Task { @MainActor in naming = false }
         }
-        .onChange(of: settings.hostName) { _, now in if !naming { name = now } }
+        .modifier(LeavingAlerts(question: accounts?.question))
     }
 
-    /// A toggle that applies its change at once, showing what the daemon
-    /// answered rather than what was asked.
-    private func change(_ value: Bool, _ make: @escaping (Bool) -> SettingsChange) -> Binding<Bool> {
-        Binding(get: { value }, set: { apply(make($0)) })
+    @ViewBuilder private var addAccount: some View {
+        if let accounts { ActButton("Add Account…", accounts.add) }
     }
 
-    /// Nightly on asks first when it would turn usage counts or reports
-    /// on; off leaves them as they are.
-    private func switchNightly(_ on: Bool) {
-        if on && settings.nightlyNeedsConsent {
-            confirmingNightly = true
-        } else {
-            apply(on ? settings.turningNightlyOn : .with(nightly: false))
-        }
-    }
-
-    private func apply(_ change: SettingsChange) {
-        Task { problem = await actions.apply(change) }
-    }
-
-    private func rename() {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != settings.hostName else { return }
-        apply(.with(hostName: trimmed))
-    }
-
-    private func addFolder() {
+    /// Folders picked in the system's own dialog join the repositories.
+    private func addFolders() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = "Add"
         guard panel.runModal() == .OK else { return }
-        let paths = panel.urls.map(\.standardizedFileURL.path).filter { !repositories.contains($0) }
-        Task {
-            for path in paths {
-                if let failed = await actions.pin(path, true) {
-                    problem = failed
-                    return
-                }
-            }
-            problem = nil
-        }
-    }
-
-    private func remove(_ path: String) {
-        Task { problem = await actions.pin(path, false) }
+        desk.act(.settings(.addFolders(panel.urls.map(\.standardizedFileURL.path))))
     }
 }
 
-/// The profile on screen's account: who it is signed in as, and Sign In or
-/// Sign Out.
-private struct Account: View {
-    let account: SettingsAccount
-    let actions: SettingsActions
+/// A setting's switch: what it is as amux last said, and pressing it asks
+/// for the other way. One the person cannot change is drawn faint.
+private struct SwitchControl: View {
+    let title: String
+    let line: SwitchLine
+    @Environment(\.desk) private var desk
+
+    init(_ title: String, line: SwitchLine) {
+        self.title = title
+        self.line = line
+    }
 
     var body: some View {
-        if let profile = account.profile {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    switch profile.account.binding {
-                    case .signedIn:
-                        Text(profile.account.name.isEmpty ? profile.account.email : profile.account.name)
-                        if !profile.account.name.isEmpty {
-                            Text(profile.account.email).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                        }
-                    case .signedOut:
-                        Text("Signed out of \(profile.account.email)")
-                        if account.signingIn {
-                            signingInStatus
-                        }
-                    case .unbound:
-                        Text("Not signed in")
-                        if account.signingIn {
-                            signingInStatus
-                        } else {
-                            Text("Sign in to reach this Mac from your phone on any network, with Pro.")
-                                .font(.ui(.meta))
-                                .foregroundStyle(Palette.textSecondary)
-                        }
-                    }
-                }
-                Spacer()
-                if profile.account.binding == .signedIn {
-                    Button("Sign Out") { actions.signOut() }
-                } else if account.signingIn {
-                    Button("Cancel") { actions.cancelSignIn() }
-                } else {
-                    Button("Sign In…") { actions.signIn() }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 44)
-        } else {
+        Toggle(title, isOn: desk.flip(line.on, line.flip))
+            .disabled(line.flip.ready == nil)
+            .opacity(line.flip.ready == nil ? 0.45 : 1)
+    }
+}
+
+/// The profiles on this Mac: who each is signed in as, and what can be done
+/// with it.
+private struct AccountLines: View {
+    let accounts: AccountsView?
+    let account: AmuxAppCore.AccountView?
+
+    var body: some View {
+        let lines = accounts?.accounts ?? account.map { [$0.account] } ?? []
+        if lines.isEmpty {
             // No profile yet: amux is starting, or not running at all.
             SettingRow("Waiting for amux…") { EmptyView() }
         }
+        ForEach(lines, id: \.profile) { line in
+            AccountLine(line: line, signing: line.signingIn || (line.inFront && account?.signingIn != nil) ? account?.signingIn : nil)
+        }
+    }
+}
+
+private struct AccountLine: View {
+    let line: ProfileLine
+    let signing: SigningInView?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProfilePicture(url: line.pictureUrl, name: shownName, size: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(shownName).lineLimit(1)
+                    if line.inFront && signing == nil {
+                        Text("In front").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
+                    }
+                }
+                if let signing {
+                    signingIn(signing)
+                } else {
+                    Text(detail).font(.ui(.meta)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                }
+            }
+            Spacer()
+            if let signing {
+                ActButton("Cancel", signing.cancel)
+            } else {
+                ActButton("Use", line.switch)
+                ActButton("Get Pro…", line.getPro)
+                ActButton("Sign In…", line.signIn)
+                ActButton("Sign Out", line.signOut)
+                ActButton("Remove…", line.remove)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
     }
 
-    @ViewBuilder
-    private var signingInStatus: some View {
+    private var shownName: String {
+        if !line.name.isEmpty { return line.name }
+        if !line.email.isEmpty { return line.email }
+        return line.label
+    }
+
+    private var detail: String {
+        let email = line.name.isEmpty || line.email.isEmpty ? nil : line.email
+        let standing: String =
+            switch line.standing {
+            case .noAccount: "Not signed in. Sign in to reach this Mac from your phone on any network, with Pro."
+            case .signedOut: line.email.isEmpty ? "Signed out" : "Signed out of \(line.email)"
+            case .connecting: "Connecting…"
+            case .free: "Free"
+            case .pro: "Pro"
+            case .retrying: "Can’t reach amux’s service. Trying again…"
+            case .signInAgain: "Sign in again to stay connected"
+            case .needsUpdate: "Update amux to stay connected"
+            }
+        return [email, standing].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func signingIn(_ signing: SigningInView) -> some View {
         HStack(spacing: 6) {
             Text("Continue in your browser…")
                 .font(.ui(.meta))
                 .foregroundStyle(Palette.textSecondary)
-            if let code = account.signInCode, !code.isEmpty {
-                Text(code)
+            if let code = signing.code, !code.code.isEmpty {
+                Text(code.code)
                     .font(.mono(.meta, weight: .semibold))
                     .tracking(1)
                     .textSelection(.enabled)
@@ -352,6 +334,61 @@ private struct Account: View {
                         RoundedRectangle(cornerRadius: Radius.well, style: .continuous)
                             .fill(Palette.well))
             }
+        }
+    }
+}
+
+/// What is asked before an account goes from this Mac.
+private struct LeavingAlerts: ViewModifier {
+    let question: LeavingQuestion?
+    @Environment(\.desk) private var desk
+
+    func body(content: Content) -> some View {
+        content
+            .alert(title, isPresented: desk.shown(asked, putAway: cancel)) {
+                switch question {
+                case .remove(_, _, let remove, let cancel)?:
+                    Button("Cancel", role: .cancel) { desk.press(cancel) }
+                    Button("Remove", role: .destructive) { desk.press(remove) }
+                case .renews(_, _, _, let stop, let cancel)?:
+                    Button("Cancel", role: .cancel) { desk.press(cancel) }
+                    Button("Stop Renewing…") { desk.press(stop) }
+                default:
+                    EmptyView()
+                }
+            } message: {
+                switch question {
+                case .remove?:
+                    Text("This Mac forgets the account’s devices. The account and its agents stay.")
+                case .renews(_, _, let at, _, _)?:
+                    Text("Nothing is deleted while a subscription renews. Stop it on \(NoticeWords.seller(at)) first.")
+                default:
+                    EmptyView()
+                }
+            }
+    }
+
+    /// Deleting an account is never asked here: it is done on a phone.
+    private var asked: Bool {
+        switch question {
+        case .remove?, .renews?: true
+        case .delete?, nil: false
+        }
+    }
+
+    private var cancel: Offer? {
+        switch question {
+        case .remove(_, _, _, let cancel)?, .renews(_, _, _, _, let cancel)?, .delete(_, _, _, _, _, let cancel)?:
+            cancel
+        case nil: nil
+        }
+    }
+
+    private var title: String {
+        switch question {
+        case .remove(_, let email, _, _)?: email.isEmpty ? "Remove this account?" : "Remove \(email)?"
+        case .renews(_, let email, _, _, _)?: email.isEmpty ? "The subscription renews" : "\(email)’s subscription renews"
+        default: ""
         }
     }
 }
@@ -425,10 +462,11 @@ private struct SettingRow<Control: View>: View {
 }
 
 /// A repository new agents start in: its name over where it is, and a
-/// remove button while the pointer is on it.
-private struct RepositoryLine: View {
+/// remove button while the pointer is on it; one still being added has a
+/// spinner in its place.
+private struct RepositoryRow: View {
     let path: String
-    let remove: () -> Void
+    let remove: Offer?
     @State private var hovering = false
 
     var body: some View {
@@ -444,16 +482,20 @@ private struct RepositoryLine: View {
             }
             .help(path)
             Spacer(minLength: 12)
-            Button(action: remove) {
-                Icon(.x, size: 12)
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+            if let remove {
+                ActButton(remove) {
+                    Icon(.x, size: 12)
+                        .foregroundStyle(Palette.textSecondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverButtonStyle())
+                .help("Remove \(tilde(path))")
+                .accessibilityLabel("Remove \(tilde(path))")
+                .opacity(hovering ? 1 : 0)
+            } else {
+                ProgressView().controlSize(.small).frame(width: 24, height: 24)
             }
-            .buttonStyle(HoverButtonStyle())
-            .help("Remove \(tilde(path))")
-            .accessibilityLabel("Remove \(tilde(path))")
-            .opacity(hovering ? 1 : 0)
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)
@@ -461,51 +503,6 @@ private struct RepositoryLine: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
-}
-
-extension SettingsChange {
-    /// A change to only the settings named.
-    public static func with(
-        hostName: String? = nil, startAtLogin: Bool? = nil, keepAwake: Bool? = nil,
-        telemetry: Bool? = nil, autoReports: Bool? = nil, nightly: Bool? = nil, experiments: [String]? = nil
-    ) -> SettingsChange {
-        SettingsChange(
-            hostName: hostName, startAtLogin: startAtLogin, keepAwake: keepAwake,
-            telemetry: telemetry, autoReports: autoReports, nightly: nightly, experiments: experiments)
-    }
-}
-
-extension MachineSettings {
-    /// Turning nightly on would turn usage counts or reports on too, which
-    /// the person agrees to first.
-    public var nightlyNeedsConsent: Bool {
-        !nightly && !(telemetry && autoReports)
-    }
-
-    /// The change that turns nightly on: with usage counts and reports,
-    /// which nightly builds send.
-    public var turningNightlyOn: SettingsChange {
-        nightlyNeedsConsent ? .with(telemetry: true, autoReports: true, nightly: true) : .with(nightly: true)
-    }
-
-    /// The names of the experiments on once `name` is switched `on`: the
-    /// whole list a change sends.
-    func switching(_ name: String, on: Bool) -> [String] {
-        experiments.filter { $0.name == name ? on : $0.enabled }.map(\.name)
-    }
-
-    /// amux is restarting to apply an experiment switch: until it has, the
-    /// settings are worth reading again.
-    public var applyingExperiments: Bool {
-        experiments.contains(where: \.applying)
-    }
-}
-
-/// A path under the home folder as `~/…`.
-func tilde(_ path: String) -> String {
-    let home = FileManager.default.homeDirectoryForCurrentUser.path
-    guard path == home || path.hasPrefix(home + "/") else { return path }
-    return "~" + path.dropFirst(home.count)
 }
 
 /// A switch in ink whether or not the window is in front, as the

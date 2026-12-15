@@ -14,6 +14,7 @@ public struct SettingsPart: View {
     }
 
     public var body: some View {
-        Text("Settings").frame(width: 480, height: 360)
+        let pages = mirror.shared.pages
+        SettingsScreen(page: pages.settings, accounts: pages.accounts, account: pages.account, export: pages.export)
     }
 }

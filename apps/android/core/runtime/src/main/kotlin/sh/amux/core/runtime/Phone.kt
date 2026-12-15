@@ -7,6 +7,7 @@ import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
 import sh.amux.bridge.FileRead
 import sh.amux.bridge.PhoneApp
+import sh.amux.bridge.ReadFile
 import sh.amux.bridge.Woken
 import sh.amux.core.mirror.PhoneMirror
 import sh.amux.wire.ByteKey
@@ -42,8 +43,11 @@ class Phone(
     /** The platform said something only it knows. */
     fun host(news: HostNews) = show(app.host(news))
 
-    /** A picture's or a file's bytes, once they are here. */
+    /** A picture's or an attachment's bytes, once they are here. */
     fun blob(hash: ByteKey): ByteArray? = app.blob(hash)
+
+    /** What was read of a file a screen names. */
+    fun file(content: ByteKey): ReadFile? = app.file(content)
 
     /** What became of a file the core had the platform read. Off the main thread: the bytes are hashed here. */
     fun fileRead(source: ULong, read: FileRead) = app.fileRead(source, read)

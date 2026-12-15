@@ -428,7 +428,7 @@ fun ShellFrame(
  * TalkBack says of it.
  */
 @Composable
-private fun TabIcon(icon: AmuxIcon, selected: Boolean, dot: String?) {
+internal fun TabIcon(icon: AmuxIcon, selected: Boolean, dot: String?) {
     Box {
         Icon(icon = icon, solid = selected, contentDescription = dot)
         if (dot != null) {

@@ -98,6 +98,8 @@ struct UsagePopover: View {
     let now: Date
     /// Opens the Usage page.
     let open: @MainActor () -> Void
+    /// Opens it at one account.
+    let openAt: @MainActor (UsageAccount) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -156,7 +158,7 @@ struct UsagePopover: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .onTapGesture { open() }
+                .onTapGesture { openAt(account) }
             }
         }
     }

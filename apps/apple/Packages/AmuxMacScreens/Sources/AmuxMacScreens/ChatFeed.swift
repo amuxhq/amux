@@ -403,6 +403,12 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     }
 
     /// The view, in the stack's space.
+    /// Where a row starts, below the top of the view; none while it is not
+    /// laid out.
+    public func top(of id: String) -> CGFloat? {
+        stack.frame(of: .row(id)).map { $0.minY - inStack.minY }
+    }
+
     private var inStack: CGRect {
         let bounds = contentView.bounds
         return CGRect(x: 0, y: bounds.minY - Self.top, width: columnWidth, height: bounds.height)

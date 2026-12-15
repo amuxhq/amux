@@ -55,7 +55,7 @@ final class ChatCardClicks: XCTestCase {
         })
 
         var height: CGFloat = 0
-        let view = Card(held: held, chat: chat.id)
+        let view = Card(held: held)
             .environment(\.desk, doing)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .frame(width: 320, height: 500, alignment: .top)
@@ -92,8 +92,7 @@ final class ChatCardClicks: XCTestCase {
 
     private struct Card: View {
         let held: Held
-        let chat: ChatId
 
-        var body: some View { ChatCardView(chat: chat, card: held.card) }
+        var body: some View { ChatCardView(card: held.card) }
     }
 }

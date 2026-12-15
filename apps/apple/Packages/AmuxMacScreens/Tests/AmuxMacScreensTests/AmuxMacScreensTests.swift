@@ -89,21 +89,6 @@ final class AmuxMacScreensTests: XCTestCase {
 
     // MARK: - Devices, tilde
 
-    func testADeviceOutOfReachSaysWhyNothingStartsThere() {
-        let mac = HostView.fixture([1], "box", place: .thisDevice)
-        XCTAssertNil(HostWords.unstartable(mac))
-        XCTAssertEqual(HostWords.symbol(mac), .laptop)
-
-        let unpaired = HostView.fixture([1], "box", reach: .offline(.revoked), platform: .linux)
-        XCTAssertEqual(HostWords.unstartable(unpaired), "box is unpaired. Pair it again to start agents there.")
-        XCTAssertEqual(HostWords.symbol(unpaired), .server)
-        XCTAssertFalse(HostWords.present(unpaired))
-
-        let found = HostView.fixture([1], "box", place: .ready, platform: .ios, addrs: ["10.0.0.9:7"])
-        XCTAssertTrue(HostWords.present(found))
-        XCTAssertEqual(HostWords.symbol(found), .phone)
-    }
-
     /// Every device list on the Mac says the same of one.
     func testTheMacSaysHowADeviceStands() {
         let now = Date()

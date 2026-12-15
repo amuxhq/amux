@@ -49,6 +49,9 @@ public struct UsageRailButton: View {
                     UsagePopover(accounts: accounts, now: time.date) {
                         glancing = false
                         desk.press(frame.menu.usage)
+                    } openAt: { account in
+                        glancing = false
+                        if let at = frame.usageAt.first(where: { $0.account == account.key }) { desk.press(at.open) }
                     }
                 }
                 .fixedSize()

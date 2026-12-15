@@ -16,8 +16,8 @@ use crate::feed::{FeedMoved, MessageCard, MessageMark};
 use crate::files::FoldersMoved;
 use crate::fleet::{AgentRow, AgentsMoved};
 use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words, Zone};
-use crate::terminals::{TerminalLine, TerminalLinesMoved};
 use crate::review::{ReviewCode, ReviewMap, ReviewMapFile, ReviewMoved, SharedFound};
+use crate::terminals::{TerminalLine, TerminalLinesMoved};
 use crate::usage::ActivityPage;
 
 uniffi::custom_newtype!(FileId, u32);

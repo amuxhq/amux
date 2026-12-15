@@ -69,8 +69,8 @@ pub trait Handed: Clone + PartialEq {
 /// another than it was. Made by [`parts!`](crate::parts).
 pub trait Parts {
     type Part;
-    /// The parts that differ from `was`, or all of them.
-    fn moved(&self, was: Option<&Self>) -> Vec<Self::Part>;
+    /// The parts that differ from `was`.
+    fn moved(&self, was: &Self) -> Vec<Self::Part>;
     fn set(&mut self, part: Self::Part);
 }
 
@@ -95,9 +95,9 @@ macro_rules! parts {
         impl $crate::kit::Parts for $whole {
             type Part = $part;
 
-            fn moved(&self, was: Option<&Self>) -> Vec<$part> {
+            fn moved(&self, was: &Self) -> Vec<$part> {
                 let mut moved = Vec::new();
-                $(if was.is_none_or(|was| was.$field != self.$field) {
+                $(if was.$field != self.$field {
                     moved.push($part::$Variant(self.$field.clone()));
                 })*
                 moved

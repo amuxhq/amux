@@ -130,24 +130,12 @@ pub struct Screen<F> {
 /// handed, applied in order.
 #[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
 #[derive(Clone, Debug, PartialEq)]
-pub enum ScreenMoved<P> {
+pub enum ScreenMoved<F, P> {
+    /// The whole screen but its chats, for a copy that holds nothing: a
+    /// native app has no empty frame of its own to bring level.
+    Whole(F, Pages),
     Frame(P),
     Shared(SharedMoved),
-}
-
-impl<P> ScreenMoved<P> {
-    /// What moved of the app's own frame, and of what every app shows. They
-    /// never speak of each other, so each may be applied on its own.
-    pub fn split(moved: Vec<Self>) -> (Vec<P>, Vec<SharedMoved>) {
-        let (mut frame, mut shared) = (Vec::new(), Vec::new());
-        for one in moved {
-            match one {
-                ScreenMoved::Frame(part) => frame.push(part),
-                ScreenMoved::Shared(moved) => shared.push(moved),
-            }
-        }
-        (frame, shared)
-    }
 }
 
 /// What moved of what every app shows.
@@ -164,15 +152,19 @@ pub enum SharedMoved {
 }
 
 impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
-    type Change = ScreenMoved<F::Part>;
+    type Change = ScreenMoved<F, F::Part>;
 
     fn since(&self, was: Option<&Self>) -> Vec<Self::Change> {
         let mut moved = Vec::new();
-        let frame = self.frame.moved(was.map(|was| &was.frame));
-        moved.extend(frame.into_iter().map(ScreenMoved::Frame));
         let mut shared = Vec::new();
-        let pages = self.pages.moved(was.map(|was| &was.pages));
-        shared.extend(pages.into_iter().map(SharedMoved::Page));
+        if let Some(was) = was {
+            let frame = self.frame.moved(&was.frame).into_iter();
+            moved.extend(frame.map(ScreenMoved::Frame));
+            let pages = self.pages.moved(&was.pages).into_iter();
+            shared.extend(pages.map(SharedMoved::Page));
+        } else {
+            moved.push(ScreenMoved::Whole(self.frame.clone(), self.pages.clone()));
+        }
         let nobody = AgentRows::default();
         let were = was.map_or(&nobody, |was| &was.agents);
         if !were.is(&self.agents) {
@@ -190,7 +182,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             match was {
                 None => shared.push(SharedMoved::Opened(id.clone(), now.parts.clone())),
                 Some(was) => {
-                    let parts = now.parts.moved(Some(&was.parts)).into_iter();
+                    let parts = now.parts.moved(&was.parts).into_iter();
                     shared.extend(parts.map(|part| SharedMoved::Chat(id.clone(), part)));
                 }
             }
@@ -210,6 +202,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let mut copy = copy.unwrap_or_default();
         for change in changes {
             match change {
+                ScreenMoved::Whole(frame, pages) => {
+                    copy = Self {
+                        frame,
+                        pages,
+                        ..Self::default()
+                    }
+                }
                 ScreenMoved::Frame(part) => copy.frame.set(part),
                 ScreenMoved::Shared(SharedMoved::Page(part)) => copy.pages.set(part),
                 ScreenMoved::Shared(SharedMoved::Agents(moved)) => {

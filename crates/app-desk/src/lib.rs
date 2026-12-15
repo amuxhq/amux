@@ -14,7 +14,7 @@ use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
-pub use screen::{DeskChanges, DeskFrame, DeskPart};
+pub use screen::{DeskChanges, DeskFrame, DeskOpened, DeskPart};
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;

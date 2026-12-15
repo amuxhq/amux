@@ -23,7 +23,7 @@ struct ChatCardView: View {
         .overlay(shape.strokeBorder(Palette.line))
         .elevation(.floating)
         .alert(
-            stopTitle, isPresented: asked(card.stopping != nil, else: card.stopping?.keep), presenting: card.stopping
+            stopTitle, isPresented: Binding(get: { card.stopping != nil }, set: { _ in }), presenting: card.stopping
         ) { question in
             Button("Cancel", role: .cancel) { desk.press(question.keep) }
             Button("Stop", role: .destructive) { desk.press(question.stop) }
@@ -35,12 +35,6 @@ struct ChatCardView: View {
     private var stopTitle: String {
         guard let question = card.stopping else { return "" }
         return question.job.map { String(localized: "Stop \($0)?") } ?? String(localized: "Stop this agent?")
-    }
-
-    /// A question the core asks stays up while it asks it; put away any
-    /// other way, it is answered as its Cancel.
-    private func asked(_ asked: Bool, else cancel: Offer?) -> Binding<Bool> {
-        Binding(get: { asked }, set: { if !$0, asked, let cancel { desk.press(cancel) } })
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.panel, style: .continuous) }

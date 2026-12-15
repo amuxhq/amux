@@ -35,7 +35,7 @@ struct TerminalPane: View {
             if case .ended(let code) = state { exited(code) }
         }
         .alert(
-            "Paste \(screen?.paste?.lines ?? 0) lines?", isPresented: shown(screen?.paste != nil, else: keepPaste),
+            "Paste \(screen?.paste?.lines ?? 0) lines?", isPresented: shown(screen?.paste != nil),
             presenting: screen?.paste
         ) { ask in
             Button("Cancel", role: .cancel) { desk.press(ask.keep) }
@@ -43,7 +43,7 @@ struct TerminalPane: View {
         } message: { _ in
             Text("Each line runs as a command as soon as it is pasted.")
         }
-        .alert("End Terminal?", isPresented: shown(screen?.ending != nil, else: keepRunning), presenting: screen?.ending)
+        .alert("End Terminal?", isPresented: shown(screen?.ending != nil), presenting: screen?.ending)
         { ask in
             Button("Cancel", role: .cancel) { desk.press(ask.keep) }
             Button("End", role: .destructive) { desk.press(ask.end) }
@@ -64,14 +64,11 @@ struct TerminalPane: View {
         if case .ended = state { true } else { false }
     }
 
-    /// A question the core asks stays up while it asks it; put away any
-    /// other way, it is answered as its Cancel.
-    private func shown(_ asked: Bool, else cancel: @escaping () -> Void) -> Binding<Bool> {
-        Binding(get: { asked }, set: { if !$0, asked { cancel() } })
+    /// A question the core asks stays up while it asks it, and goes once
+    /// one of its buttons is pressed; Escape presses its Cancel.
+    private func shown(_ asked: Bool) -> Binding<Bool> {
+        Binding(get: { asked }, set: { _ in })
     }
-
-    private func keepPaste() { if let ask = screen?.paste { desk.press(ask.keep) } }
-    private func keepRunning() { if let ask = screen?.ending { desk.press(ask.keep) } }
 
     /// The name typed, in place of the one the rename offer carries.
     private func rename() {

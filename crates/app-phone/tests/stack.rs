@@ -330,3 +330,55 @@ fn the_list_of_accounts_says_how_many_agents_wait_in_each() {
         );
     });
 }
+
+#[test]
+fn a_back_pressed_as_the_page_goes_by_itself_takes_nothing_more() {
+    on_each_phone(|mut p| {
+        let other = p.agent("other");
+        let agent = p.agent("fix-login");
+        p.open(&other);
+        p.tap_notice(&p.chat(&agent), None);
+        let back = p.frame().back.clone();
+        p.studio.delete(&agent);
+        p.w.settle();
+        p.press(&back);
+        assert_eq!(p.stack(), [PhonePage::Chat(p.chat(&other))]);
+    });
+}
+
+#[test]
+fn a_failed_delete_leaves_them_in_its_chat_with_what_they_wrote() {
+    on_each_phone(|mut p| {
+        let agent = p.agent("fix-login");
+        let chat = p.chat(&agent);
+        p.go(Act::Fleet(p.profile(), FleetAct::Settle(agent.clone())));
+        p.tap_notice(&chat, None);
+        let field = FieldId::Message(chat.clone());
+        p.app.write_over(&field, "half a thought");
+        p.go(Act::Fleet(p.profile(), FleetAct::Delete(agent.clone())));
+        p.w.cut(p.studio, p.phone);
+        let around = p.app.screen().pages.agents.as_ref().unwrap();
+        let Some(AgentQuestion::Delete { delete, .. }) = around.question.clone() else {
+            panic!("it asks first");
+        };
+        p.app.press(&delete);
+        p.w.advance(60_000);
+        assert_eq!(p.stack(), [PhonePage::Chat(chat)]);
+        assert_eq!(p.app.written(&field).text, "half a thought");
+    });
+}
+
+#[test]
+fn a_window_built_again_shows_the_same_place() {
+    on_each_phone(|mut p| {
+        let agent = p.agent("fix-login");
+        p.open(&agent);
+        p.open_over(review(&p, &agent));
+        p.new_agent();
+        p.write_new_agent("fix the login");
+        let (pages, sheet) = (p.ids(), p.sheet());
+        p.app.remount();
+        assert_eq!((p.ids(), p.sheet()), (pages, sheet));
+        assert_eq!(p.new_agent_written(), "fix the login");
+    });
+}

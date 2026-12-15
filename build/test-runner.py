@@ -407,16 +407,20 @@ def run_together(
     heard = bytearray()
     last = time.monotonic()
 
-    def listen(chunk: bytes) -> None:
+    def listen(chunk: bytes) -> bool:
+        """Whether a test passed in this chunk."""
         nonlocal last
         heard.extend(chunk)
         *lines, rest = bytes(heard).split(b"\n")
         heard[:] = rest
+        moved = False
         for line in lines:
             if line.startswith(b"test ") and line.endswith(b" ... ok"):
                 now = time.monotonic()
                 passed[line[len(b"test ") : -len(b" ... ok")].decode()] = now - last
                 last = now
+                moved = True
+        return moved
 
     argv = binary + ["--test-threads=1", "--exact", *names]
     label = f"{names[0]} and {len(names) - 1} more"
@@ -472,7 +476,10 @@ def run_process(
         return "fail", time.monotonic() - start, f"{error}\n".encode()
     output = bytearray()
     chunks = Chunks(child.stdout)
-    deadline = start + slow * terminate_after
+    # Each test has its own time: tests sharing a process restart the clock
+    # as each one passes, so their number never counts against them.
+    began = start
+    deadline = began + slow * terminate_after
     reported_slow = False
     exited_at = None
     status = "pass"
@@ -486,7 +493,7 @@ def run_process(
         if exited_at is None and now > deadline:
             status = "timeout"
             break
-        if not reported_slow and now - start > slow:
+        if not reported_slow and now - began > slow:
             reported_slow = True
             print(f"SLOW  {label} ({slow:.0f}s)", flush=True)
         chunk = chunks.next(timeout=0.1)
@@ -494,8 +501,10 @@ def run_process(
             break
         if chunk:
             output += chunk
-            if listen:
-                listen(chunk)
+            if listen and listen(chunk):
+                began = time.monotonic()
+                deadline = began + slow * terminate_after
+                reported_slow = False
             if local:
                 sys.stdout.buffer.write(chunk)
                 sys.stdout.flush()

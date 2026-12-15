@@ -87,15 +87,18 @@ pub async fn base_for_review(
 ) -> Result<UsedBase, GitError> {
     let root = top(cwd).await?;
     let cwd = root.as_path();
-    let (head, branch) = match chosen_branch.or(recorded_branch) {
+    let (head, (branch, listed)) = match chosen_branch.or(recorded_branch) {
         Some(branch) => (
             answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?,
-            Some(branch.to_owned()),
+            (Some(branch.to_owned()), None),
         ),
-        None => tokio::try_join!(
-            answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
-            default_branch(cwd),
-        )?,
+        None => {
+            let (head, found) = tokio::try_join!(
+                answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
+                default_branch(cwd),
+            )?;
+            (head, found.unzip())
+        }
     };
     let began = || began_at.map(str::to_owned);
     let (Some(branch), Some(_)) = (&branch, &head) else {
@@ -105,7 +108,7 @@ pub async fn base_for_review(
             commit: began(),
         });
     };
-    let (mut used, checked_out) = branch_base_with_head(cwd, branch)
+    let (mut used, checked_out) = branch_base_with_head(cwd, branch, listed.flatten())
         .await?
         .ok_or_else(|| GitError::NoForkPoint(branch.clone()))?;
     // `branch_base` runs from HEAD exactly when the base branch itself is

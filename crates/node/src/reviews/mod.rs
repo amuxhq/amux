@@ -251,9 +251,12 @@ async fn opened(
         }
     }
 
-    let review = match changes.is_empty() {
-        true => review,
-        false => write(host, tree.agent, changes).await?.review,
+    let (review, entry) = match changes.is_empty() {
+        true => (review, row.review.clone()),
+        false => {
+            let written = write(host, tree.agent, changes).await?;
+            (written.review, written.entry)
+        }
     };
     let review = review.ok_or_else(|| {
         refused(
@@ -261,7 +264,8 @@ async fn opened(
             "the review was started over while it was opened",
         )
     })?;
-    if take {
+    let counter = counter_of(entry.as_ref(), &review);
+    let summary = if take {
         let (_, summary) = tokio::join!(
             tree.drop_unkept(&review),
             summary(&tree, &review, moved && !take, moved_drafts),
@@ -269,7 +273,17 @@ async fn opened(
         summary
     } else {
         summary(&tree, &review, moved && !take, moved_drafts).await
-    }
+    };
+    summary.map(|summary| ReviewSummary { counter, ..summary })
+}
+
+/// The counter of the row's `entry` that `review`, as read, covers at
+/// least: the entry a write left, or one read before the review was. None
+/// when the entry is of another review.
+fn counter_of(entry: Option<&wire::AgentReview>, review: &Review) -> Option<u64> {
+    entry
+        .filter(|entry| entry.review_id == review.id)
+        .map(|entry| entry.counter)
 }
 
 /// A read-only Open: the review as it stands, changing nothing, and an
@@ -287,7 +301,9 @@ async fn read_only(host: &impl Host, row: &AgentRow) -> Result<ReviewSummary, Er
         return Ok(tree.empty());
     }
     let stale = row.review.clone().is_some_and(|entry| entry.moved);
-    summary(&tree, &review, stale, 0).await
+    let counter = counter_of(row.review.as_ref(), &review);
+    let summary = summary(&tree, &review, stale, 0).await?;
+    Ok(ReviewSummary { counter, ..summary })
 }
 
 /// ReviewService.EditReview: a person's edits to an agent's review, all of
@@ -490,8 +506,10 @@ async fn edited(
     // an edit does not look again, nor at the base branch: what the edit
     // made is answered from the store alone, so a save that landed is
     // never reported failed.
+    let counter = counter_of(entry.as_ref(), &review);
     let stale = entry.is_some_and(|entry| entry.moved);
-    summary(&tree, &review, stale, 0).await
+    let summary = summary(&tree, &review, stale, 0).await?;
+    Ok(ReviewSummary { counter, ..summary })
 }
 
 /// What one comment takes in a summary, encoded.
@@ -736,6 +754,9 @@ async fn summary(
         moved_drafts,
         index,
         read_files,
+        // Which of the row's counters this covers is known only to the
+        // caller, who read the row or wrote the review.
+        counter: None,
     })
 }
 

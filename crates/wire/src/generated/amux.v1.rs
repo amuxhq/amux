@@ -10596,6 +10596,12 @@ pub struct ReviewSummary {
     /// was marked is not here.
     #[prost(string, repeated, tag = "15")]
     pub read_files: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// AgentReview.counter of the review this summary covers at least, so a
+    /// client that has the row at this counter need not read the review
+    /// again. Absent when the host does not say, and then a client that sees
+    /// the row's counter move reads it again.
+    #[prost(uint64, optional, tag = "16")]
+    pub counter: ::core::option::Option<u64>,
 }
 impl ::prost::Name for ReviewSummary {
     const NAME: &'static str = "ReviewSummary";

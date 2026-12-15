@@ -3,8 +3,9 @@
 //! it is about: chosen a moment later it still acts on that.
 
 use app_core::fleet::Walk as Arrow;
-use app_core::kit::{ChatId, Offer, Told};
-use app_core::{Body, Page};
+use app_core::kit::{ChatId, Have, Offer, Told};
+use app_core::review::ReviewAct;
+use app_core::{Act, Body, Page};
 
 use crate::history::Way;
 use crate::place::Place;
@@ -99,6 +100,7 @@ impl Place {
             id: tab.id,
             shows: tab.shows.clone(),
             front: Some(tab.id) == front,
+            zoom: tab.zoom,
             show: ready(of(ToolsAct::Show(tab.id))),
             close: ready(of(ToolsAct::Close(tab.id))),
         });
@@ -114,20 +116,35 @@ impl Place {
             new_tab: ready(of(ToolsAct::NewTab)),
             review: own(of(ToolsAct::Open(Shows::Review))),
             files: own(of(ToolsAct::Open(Shows::Files))),
-            previews: ready(of(ToolsAct::Open(Shows::Previews))),
+            previews: match app_core::previews::target(chat, told).is_some() {
+                true => ready(of(ToolsAct::Browser)),
+                false => Offer::Disabled(()),
+            },
         })
     }
 
     fn menu(&self, body: &Body, told: &Told) -> MenuView {
-        let on = self.main;
-        let chat = self.chat_shown();
+        // Nothing changes a place nobody can see: not with the main window
+        // shut, nor while setting up has it.
+        let on = self.main && !self.setting_up(body);
+        let chat = self.chat_shown().filter(|_| on);
         let tools = chat.and_then(|chat| Some((chat, self.tools.get(chat)?)));
         let shown = self.tools_shown();
         let terminal = shown
             .and_then(|(_, tools)| tools.front())
             .map(|tab| &tab.shows);
         let terminal_shown = matches!(terminal, Some(Shows::Terminal(_)));
-        let files_shown = matches!(terminal, Some(Shows::Files));
+        let searched = matches!(terminal, Some(Shows::Files | Shows::Review));
+        let review = chat.filter(|_| matches!(terminal, Some(Shows::Review)));
+        let change = |act| match review {
+            Some(chat) => ready(DeskIntent::Act(Act::Review(chat.clone(), act))),
+            None => Offer::Disabled(()),
+        };
+        // Where there is no terminal yet, one starts once the device says
+        // it runs them.
+        let starts = chat.is_some_and(|chat| {
+            matches!(told.terminals(chat), Have::Have(_) | Have::Reconnecting(_))
+        });
         let terminals = tools
             .is_some_and(|(_, tools)| tools.last(|it| matches!(it, Shows::Terminal(_))).is_some());
         // A provider's subagent has tools once it has something to show.
@@ -147,9 +164,9 @@ impl Place {
             fleet.agent(chat, told)?.menu
         });
         MenuView {
-            new_agent: ready(DeskIntent::OpenPage(Page::NewAgent)),
+            new_agent: when(!self.setting_up(body), DeskIntent::OpenPage(Page::NewAgent)),
             find: match of(ToolsAct::Find) {
-                Some(find) if files_shown => ready(find),
+                Some(find) if searched => ready(find),
                 _ => when(on, DeskIntent::Sidebar(SidebarAct::Find)),
             },
             go_to_file: tool(own_files, ToolsAct::GoToFile),
@@ -160,10 +177,12 @@ impl Place {
             tools_wide: self.covered(),
             wide: tool(shown.is_some(), ToolsAct::Wide(!self.covered())),
             terminal_shown,
-            terminal: tool(terminals, ToolsAct::Terminal),
-            larger: ready(DeskIntent::Code(CodeStep::Larger)),
-            smaller: ready(DeskIntent::Code(CodeStep::Smaller)),
-            usual_size: ready(DeskIntent::Code(CodeStep::Usual)),
+            terminal: tool(terminals || starts, ToolsAct::Terminal),
+            next_change: change(ReviewAct::NextChange),
+            previous_change: change(ReviewAct::PreviousChange),
+            larger: when(on, DeskIntent::Code(CodeStep::Larger)),
+            smaller: when(on, DeskIntent::Code(CodeStep::Smaller)),
+            usual_size: when(on, DeskIntent::Code(CodeStep::Usual)),
             agents: when(on, DeskIntent::OpenPage(Page::Fleet)),
             devices: when(on, DeskIntent::OpenPage(Page::Devices)),
             usage: when(on, DeskIntent::OpenPage(Page::Usage)),

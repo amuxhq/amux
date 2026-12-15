@@ -4,8 +4,10 @@
 use app_core::files::{FileAct, FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
 use app_core::kit::{KeysTarget, Kind, Offer};
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Page};
 use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
+use app_world::{World, experiments};
 use ui_state::AgentKey;
 use ui_view::FileLink;
 use wire::ByteKey;
@@ -103,13 +105,13 @@ fn closing_the_tab_in_front_shows_the_next_else_the_one_before_and_the_last_shut
     let mut home = at_home();
     let agent = home.agent("fix-login");
     home.open(&agent);
-    for shows in [Shows::Review, Shows::Files, Shows::Previews] {
+    for shows in [Shows::Review, Shows::Files, Shows::Page(1)] {
         home.tool(ToolsAct::Open(shows));
     }
     home.tool(ToolsAct::Open(Shows::Files));
     home.close_tab(Shows::Files);
-    assert_eq!(home.tabs().1, Some(Shows::Previews));
-    home.close_tab(Shows::Previews);
+    assert_eq!(home.tabs().1, Some(Shows::Page(1)));
+    home.close_tab(Shows::Page(1));
     assert_eq!(home.tabs().1, Some(Shows::Review));
     home.tool(ToolsAct::Wide(true));
     home.close_tab(Shows::Review);
@@ -331,7 +333,7 @@ fn a_page_that_comes_after_the_person_went_to_another_chat_opens_beside_its_own(
     assert_eq!(home.centre(), Some(then));
     assert!(!home.tools().open);
     home.open(&first);
-    assert_eq!(home.tabs(), (vec![Shows::Previews], Some(Shows::Previews)));
+    assert_eq!(home.tabs(), (vec![Shows::Page(1)], Some(Shows::Page(1))));
 }
 
 #[test]
@@ -366,4 +368,81 @@ fn an_agent_that_asks_while_its_tools_have_the_window_brings_its_chat_back() {
     assert!(home.tools().open && !home.tools().wide);
     home.tool(ToolsAct::Wide(true));
     assert!(home.tools().wide, "the person may cover it again");
+}
+
+/// Somebody at the device the agents run on, which runs terminals.
+fn with_terminals() -> Home {
+    let mut w = World::new(1);
+    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    Home::start(w, studio, studio)
+}
+
+impl Home {
+    /// ⌃`, and the terminal it brings up says its size.
+    fn terminal_key(&mut self) -> u64 {
+        let key = self.frame().menu.terminal.clone();
+        self.press_desk(&key);
+        let Some(Shows::Terminal(view)) = self.tabs().1 else {
+            panic!("a terminal in front: {:?}", self.tabs());
+        };
+        let chat = self.frame().chat.clone().unwrap();
+        let sized = TerminalsAct::Sized {
+            view,
+            cols: 80,
+            rows: 24,
+        };
+        self.go(DeskIntent::Act(Act::Terminals(chat, sized)));
+        self.w.advance(20);
+        view
+    }
+}
+
+#[test]
+fn the_terminal_key_starts_a_terminal_where_there_is_none_with_the_keys() {
+    let mut home = with_terminals();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    let view = home.terminal_key();
+    assert_eq!(home.tabs().0, [Shows::Terminal(view)]);
+    let chat = home.here.chat(&agent);
+    assert_eq!(home.app.keys(), Some(KeysTarget::Terminal(chat, view)));
+    assert_eq!(home.studio.terminals().len(), 1);
+}
+
+#[test]
+fn a_shell_that_ends_takes_its_tab_and_only_its_tab() {
+    let mut home = with_terminals();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    home.terminal_key();
+    home.tool(ToolsAct::Open(Shows::Review));
+    let [shell] = home.studio.terminals()[..] else {
+        panic!("one shell runs");
+    };
+    shell.exits(0);
+    home.w.settle();
+    home.w.advance(20);
+    assert_eq!(home.tabs(), (vec![Shows::Review], Some(Shows::Review)));
+}
+
+#[test]
+fn a_shell_that_comes_after_the_person_left_opens_beside_its_own_chat() {
+    let mut home = with_terminals();
+    let first = home.agent("first");
+    let then = home.agent("then");
+    home.open(&first);
+    let held = home
+        .w
+        .hold_reply(&home.app, Kind::CreateTerminal, home.studio);
+    let view = home.terminal_key();
+    home.open(&then);
+    home.w.release(held);
+    home.w.settle();
+    home.w.advance(20);
+    assert_eq!(home.centre(), Some(then.clone()));
+    assert!(!home.tools().open);
+    let message = KeysTarget::Field(FieldId::Message(home.here.chat(&then)));
+    assert_eq!(home.app.keys(), Some(message));
+    home.open(&first);
+    assert_eq!(home.tabs().1, Some(Shows::Terminal(view)));
 }

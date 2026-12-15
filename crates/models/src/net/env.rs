@@ -1127,6 +1127,33 @@ impl<C: Cores> Net<C> {
                 })
     }
 
+    /// Whether the lane's first delivery is what host `of` tells a host
+    /// that follows it of its agents.
+    pub fn tells_agents(&self, lane: Lane, of: usize) -> bool {
+        let Lane::Answer(caller, call) = lane else {
+            return false;
+        };
+        let to_of = self.w.outgoing.get(&(caller, call));
+        to_of.is_some_and(|outgoing| outgoing.to == of)
+            && self
+                .w
+                .lanes
+                .get(&lane)
+                .and_then(VecDeque::front)
+                .is_some_and(|delivery| {
+                    matches!(
+                        delivery,
+                        Delivery::Host(
+                            _,
+                            Dbg(Input::PeerAnswer {
+                                answer: Answer::Inventory(_),
+                                ..
+                            })
+                        )
+                    )
+                })
+    }
+
     /// Makes the lane's first delivery; false when it has none, or the net
     /// has failed.
     pub fn deliver(&mut self, lane: Lane) -> bool {

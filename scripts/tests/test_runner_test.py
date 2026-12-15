@@ -26,15 +26,20 @@ FAKE = textwrap.dedent(
     if sys.argv[2] == "--test-threads=1":
         names = sys.argv[4:]
         for name in names:
-            ok = name == "passes"
+            if name.startswith("takes-a-while"):
+                time.sleep(0.6)
+            ok = name == "passes" or name.startswith("takes-a-while")
             print(f"test {name} ... " + ("ok" if ok else "FAILED"), flush=True)
-        sys.exit(0 if all(name == "passes" for name in names) else 101)
+        sys.exit(0 if all(name == "passes" or name.startswith("takes-a-while") for name in names) else 101)
 
     def wait_for(path):
         while not os.path.exists(path):
             time.sleep(0.02)
 
     if name == "passes":
+        sys.exit(0)
+    if name.startswith("takes-a-while"):
+        time.sleep(0.6)
         sys.exit(0)
     if name == "fails":
         sys.exit(1)
@@ -158,6 +163,11 @@ class TestRunnerTest(unittest.TestCase):
             ("passes", "pass"), ("fails", "fail"), ("flaky-once", "fail"),
         ])
         self.assertIn(b"passed alone", results[2][3])
+
+    def test_tests_run_together_each_have_a_tests_time_not_one_between_them(self):
+        names = [f"takes-a-while-{n}" for n in range(3)]
+        results = runner.run_together(self.binary, names, slow=0.5, terminate_after=2, local=False)
+        self.assertEqual([status for _, status, _, _ in results], ["pass"] * 3)
 
     def test_every_test_is_dealt_to_one_process(self):
         names = [f"t{i}" for i in range(13)]

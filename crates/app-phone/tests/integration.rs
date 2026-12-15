@@ -4,6 +4,7 @@
 mod coming;
 mod files;
 mod notices;
+mod previews;
 mod stack;
 mod starting;
 mod support;

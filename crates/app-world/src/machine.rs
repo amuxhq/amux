@@ -45,6 +45,12 @@ impl Machine {
         self.place.with(f)
     }
 
+    /// Nobody has set the device up yet: an app opened on it walks through
+    /// setting up. Said before any app is.
+    pub fn first_run(&self) {
+        self.here().shell.install.first_run.set(true);
+    }
+
     /// Adds a profile to the device: the device in it.
     pub fn add_profile(&self, label: &str) -> Machine {
         let at = self.place.with(|inside| {
@@ -204,6 +210,12 @@ impl Machine {
         self.said_again();
     }
 
+    /// From now on the device answers reviews as a host that does not say
+    /// which of the row's counters a summary covers.
+    pub fn names_no_review_counter(&self) {
+        self.here().shell.no_review_counter.set(true);
+    }
+
     /// What the device says of one of its providers.
     pub fn provider(&self, id: &str) -> Option<wire::ProviderOnHost> {
         let here = self.here();
@@ -227,6 +239,7 @@ impl Machine {
 
     fn said_again(&self) {
         self.place.with(|inside| inside.say_entries());
+        self.place.work();
         self.place.settle();
     }
 
@@ -310,6 +323,22 @@ impl Machine {
             matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_))),
             "{verdict:?}"
         );
+    }
+
+    /// The same, for an agent that may not take it: whether it did.
+    pub(crate) fn may_say(&self, agent: &AgentKey, text: &str) -> bool {
+        let here = self.here();
+        let id = here.new_id().as_bytes().to_vec();
+        let request = wire::SendInputRequest {
+            agent_id: agent.agent.clone(),
+            input: Some(models::net::prompt(&id, text)),
+        };
+        let verdict = self
+            .place
+            .finish(relay::send_input(&here, &person(), &request));
+        verdict.is_ok_and(|verdict| {
+            matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_)))
+        })
     }
 
     /// Somebody at this device deletes the agent, and whatever it had not

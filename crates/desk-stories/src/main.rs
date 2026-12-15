@@ -56,7 +56,7 @@ fn composer(write: &dyn Fn(&str, &Desk)) {
     desk.type_words("It looks like ");
     desk.pick(1, "login.png", "image/png");
     desk.file_is(1, PICTURE);
-    desk.type_words("and the log says why: ");
+    desk.type_words(" and the log says why: ");
     desk.pick(2, "server.log", "text/plain");
     write("composer-files", &desk);
 
@@ -124,7 +124,10 @@ fn steps(to: &Path) {
     desk.studio.agent_does(&desk.agent, &[Step::TurnEnd]);
     desk.w.settle();
     seen.look(&desk);
-    desk.go(DeskIntent::Tools(chat.clone(), ToolsAct::Open(Shows::Files)));
+    desk.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Files),
+    ));
     seen.look(&desk);
     for n in 0..40 {
         desk.studio

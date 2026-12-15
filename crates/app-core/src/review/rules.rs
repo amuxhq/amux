@@ -669,6 +669,18 @@ impl Review {
     /// code it shows; `edited`, an answer to something done here, brings its
     /// comments whatever code it is of.
     fn take(&mut self, now: ReviewSummary, edited: bool, cx: &mut Cx<'_>) {
+        // A summary that names the row's counter it covers spares reading
+        // the review again when the row reaches that counter, as it does
+        // after every open or edit of this device's own.
+        if let Some(counter) = now.counter {
+            let newer = match &self.newest.version {
+                Some((id, at)) if *id == now.id => counter >= *at,
+                _ => true,
+            };
+            if newer {
+                self.newest.version = Some((now.id.clone(), counter));
+            }
+        }
         let now = Arc::new(now);
         self.newest.summary = Some(now.clone());
         self.newest.taken += 1;
@@ -1032,11 +1044,16 @@ impl Review {
             self.page.asking = Some((owed, asked));
         }
         let wanted = (self.page.shown && self.page.sheet.is_some()) || (open && row.chip.is_some());
-        let busy = self.newest.reading.is_some() || self.page.asking.is_some();
+        // An edit of this device's own answers with the review as it left
+        // it, usually at the counter the row moves to meanwhile.
+        let editing = (self.writing.as_ref()).is_some_and(|writing| writing.saving.is_some())
+            || !self.doing.is_empty()
+            || !self.page.marks.is_empty();
+        let busy = self.newest.reading.is_some() || self.page.asking.is_some() || editing;
         if let Some(version) = version
             && wanted
             && !busy
-            && self.newest.version.as_ref() != Some(&version)
+            && !self.newest.covers(&version)
         {
             self.newest.reading = Some((version, look(chat, false, true, cx)));
         }
@@ -1147,7 +1164,7 @@ impl Review {
         }
         self.waiting_of = of;
         let version = row.mark.as_ref().map(|mark| &mark.version);
-        let level = self.newest.version.as_ref() == version;
+        let level = version.is_some_and(|version| self.newest.covers(version));
         let newest = self.newest.summary.as_ref().filter(|_| level);
         let attachment = newest.and_then(|now| {
             let drafts = now.comments.iter();

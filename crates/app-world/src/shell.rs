@@ -58,6 +58,9 @@ pub(crate) struct Shell {
     /// chose; none once an agent ran somewhere new. Held as the daemon holds
     /// them, as each is asked of git.
     folders: RefCell<Option<(Vec<PathBuf>, Vec<wire::Folder>)>>,
+    /// It answers reviews as a host that does not name the row's counter
+    /// a summary covers.
+    pub(crate) no_review_counter: Cell<bool>,
 }
 
 impl Shell {
@@ -98,6 +101,7 @@ impl Shell {
             providers: RefCell::default(),
             moved: Cell::new(true),
             folders: RefCell::default(),
+            no_review_counter: Cell::new(false),
         }
     }
 
@@ -204,10 +208,17 @@ impl Shell {
         host.account_signed_in = self.install.cloud.standing(&self.account).signed_in();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
         host.set_platform(self.install.platform());
+        // As the daemon says on its own entry that it answers tunnels.
+        let mut experimental = wire::experimental::Map::new();
+        if self.runs(&settings::experiments::TUNNELS) {
+            let tunnels = wire::experimental::TunnelHostEntry {};
+            wire::experimental::TUNNELS.put(&mut experimental, &tunnels);
+        }
         wire::HostEntry {
             generation,
             providers: self.providers(&launch),
             folders: self.folders(&launch.repositories, recent),
+            experimental,
             ..entry
         }
     }

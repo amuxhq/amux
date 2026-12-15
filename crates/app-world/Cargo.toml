@@ -32,6 +32,8 @@ wire = { workspace = true, features = ["grpc"] }
 
 [dev-dependencies]
 app-desk = { workspace = true }
+app-phone = { workspace = true }
+app-term = { workspace = true }
 ui-view = { workspace = true }
 
 [[test]]

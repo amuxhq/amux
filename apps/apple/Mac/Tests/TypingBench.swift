@@ -18,8 +18,21 @@ import XCTest
 /// system types, and what that changed is drawn at once.
 @MainActor
 final class TypingBench: XCTestCase {
+    /// Keeps what the core keeps for as long as the run, and does nothing
+    /// else the core asks.
     private final class Still: DeskPlatform {
-        func run(_ effect: Effect) {}
+        weak var desk: Desk?
+        private var kept: [String: Data] = [:]
+
+        func run(_ effect: Effect) {
+            switch effect {
+            case .keep(let name, let bytes): kept[name] = bytes
+            case .readKept(let name):
+                // The first effects come before the desk is there to answer.
+                DispatchQueue.main.async { [self] in desk?.kept(name, kept[name]) }
+            default: break
+            }
+        }
     }
 
     /// Between two keys: a fast typist's pace.
@@ -33,6 +46,7 @@ final class TypingBench: XCTestCase {
         let platform = Still()
         let desk = Desk(
             try deskStart(config: AttachConfig(config: environment["AMUX_CONFIG"])), platform: platform)
+        platform.desk = desk
         defer { desk.stop() }
         var sent: [Double] = []
         let act: (Act) -> Void = { act in
@@ -71,7 +85,9 @@ final class TypingBench: XCTestCase {
         field.insertText("so ", replacementRange: NSRange(location: NSNotFound, length: 0))
         composer.layoutSubtreeIfNeeded()
 
-        let rows = chat.rows.count
+        // Following the newest row, the core holds only the rows near it,
+        // so the answer shows as the last row changing, not as more rows.
+        let last = chat.rows.last
         sent = []
         var keys: [Double] = [], drawn: [Double] = []
         var typed = "so "
@@ -94,7 +110,7 @@ final class TypingBench: XCTestCase {
         let span = meter.stop()
         XCTAssertEqual(field.string, typed)
         XCTAssertEqual(chat.parts.composer.field?.words.text, typed)
-        XCTAssertGreaterThan(chat.rows.count, rows, "the answer streamed meanwhile")
+        XCTAssertNotEqual(chat.rows.last, last, "the answer streamed meanwhile")
 
         let name = "type into a stream"
         var samples = [

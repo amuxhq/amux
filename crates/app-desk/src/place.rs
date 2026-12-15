@@ -5,14 +5,13 @@ use std::collections::BTreeMap;
 
 use app_core::fleet::FleetAct;
 use app_core::kit::{ChatId, Cx, Have, ProfileId, Told};
-use app_core::terminals::TerminalsAct;
 use app_core::{Act, Attention, Body, ByteKey, Filing, Page, attention};
 
 use crate::files::DeviceFiles;
 use crate::history::Walk;
 use crate::keys::Keys;
 use crate::start::Start;
-use crate::tools::{Shows, Tools};
+use crate::tools::Tools;
 
 /// The part of the window the rail has in front.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
@@ -192,8 +191,28 @@ impl Place {
         }
     }
 
-    pub(crate) fn pages(&self) -> std::collections::BTreeSet<Page> {
+    /// Setting up has the main window to itself.
+    pub(crate) fn setting_up(&self, body: &Body) -> bool {
+        let front = self
+            .front
+            .as_ref()
+            .and_then(|front| body.profiles.get(front));
+        front.is_some_and(|front| front.setup.running())
+    }
+
+    pub(crate) fn pages(&self, body: &Body) -> std::collections::BTreeSet<Page> {
         let mut pages = std::collections::BTreeSet::new();
+        if self.settings {
+            pages.insert(Page::Settings);
+        }
+        // Setting up takes the main window while it runs, and home offers
+        // what was put off once it is over.
+        if self.main {
+            pages.insert(Page::Setup);
+        }
+        if self.setting_up(body) {
+            return pages;
+        }
         if self.main {
             pages.insert(Page::Accounts);
         }
@@ -213,9 +232,6 @@ impl Place {
                     pages.insert(Page::Usage);
                 }
             }
-        }
-        if self.settings {
-            pages.insert(Page::Settings);
         }
         pages
     }
@@ -259,13 +275,9 @@ impl Place {
             .cloned()
             .collect();
         for chat in gone {
-            // Its terminals' tabs close as ✕ closes them.
             let tools = self.tools.remove(&chat).into_iter().flat_map(|it| it.tabs);
-            for tab in tools {
-                if let Shows::Terminal(view) = tab.shows {
-                    let close = Act::Terminals(chat.clone(), TerminalsAct::Close { view });
-                    body.act(close, cx);
-                }
+            for close in tools.filter_map(|tab| tab.shows.closing(&chat)) {
+                body.act(close, cx);
             }
             moved = true;
         }

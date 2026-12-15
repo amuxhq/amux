@@ -313,6 +313,11 @@ pub struct TerminalOpen {
     /// The device the view is on, as other views name it ("Sized for iPhone").
     #[prost(string, tag = "5")]
     pub device: ::prost::alloc::string::String,
+    /// The view connects again by itself after its connection broke, rather
+    /// than being opened by the person: it goes in below the views there, so
+    /// it takes the size from nobody.
+    #[prost(bool, tag = "6")]
+    pub again: bool,
 }
 impl ::prost::Name for TerminalOpen {
     const NAME: &'static str = "TerminalOpen";

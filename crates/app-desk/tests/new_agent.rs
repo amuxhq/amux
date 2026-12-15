@@ -1716,7 +1716,29 @@ fn a_start_unanswered_as_the_app_quits_is_found_the_next_time() {
 }
 
 #[test]
-fn a_start_that_never_left_as_the_app_quit_is_back_on_the_page() {
+fn a_start_unanswered_as_the_app_quits_is_not_given_back_while_its_device_has_yet_to_list_it() {
+    let mut desk = two_devices();
+    desk.on("studio");
+    let answer = desk.w.hold_reply(&desk.app, Kind::CreateAgent, desk.studio);
+    // Studio makes the agent, and its word of it is slow to reach the
+    // laptop, which has read studio's agents up to then.
+    desk.w.lag(desk.studio, desk.laptop);
+    desk.write("fix the login");
+    desk.attach_notes();
+    desk.press_start();
+    desk.w.until_held(&answer);
+    let mut desk = desk.quit();
+    desk.open_page();
+    assert_eq!(desk.page().why, None);
+    assert_eq!(desk.written(), "");
+    desk.w.catch_up(desk.studio, desk.laptop);
+    let agent = desk.only();
+    assert_eq!(desk.heard(&agent).len(), 1);
+    assert_eq!(desk.files_of(&agent), 1);
+}
+
+#[test]
+fn a_start_that_never_left_as_the_app_quit_is_back_on_the_page_once_its_device_links_again() {
     let mut desk = two_devices();
     desk.on("studio");
     let asked = desk
@@ -1725,6 +1747,12 @@ fn a_start_that_never_left_as_the_app_quit_is_back_on_the_page() {
     desk.start("fix the login");
     desk.w.until_held(&asked);
     let mut desk = desk.quit();
+    desk.open_page();
+    // Studio's list, on the link it was asked on, cannot say yet.
+    assert_eq!(desk.page().why, None);
+    assert_eq!(desk.written(), "");
+    desk.w.cut(desk.laptop, desk.studio);
+    desk.w.mend(desk.laptop, desk.studio);
     desk.open_page();
     assert_eq!(desk.started(), []);
     assert_eq!(desk.written(), "fix the login");

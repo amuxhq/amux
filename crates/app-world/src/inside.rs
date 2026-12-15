@@ -135,6 +135,9 @@ pub(crate) struct Inside {
     pub(crate) terminals: terminals::Shells,
     holds: BTreeMap<u64, Hold>,
     held: u64,
+    /// What one device tells another of its agents that waits: the device
+    /// told, and the one telling.
+    lagging: BTreeSet<(usize, usize)>,
     /// Moves whenever a host that answers a call changes something here.
     pub(crate) asked: u64,
     /// When what is being answered next wants to look at the clock.
@@ -178,6 +181,7 @@ impl Inside {
             terminals: terminals::Shells::default(),
             holds: BTreeMap::new(),
             held: 0,
+            lagging: BTreeSet::new(),
             asked: 0,
             sleeping: BTreeSet::new(),
             story: Story::default(),
@@ -654,7 +658,18 @@ impl Inside {
     // --- what happens next ------------------------------------------------
 
     pub(crate) fn next(&mut self) -> Option<Next> {
-        let mut ready: Vec<Next> = self.net.deliverable().into_iter().map(Next::Net).collect();
+        let lags = |lane: Lane| {
+            let mut lagging = self.lagging.iter();
+            lagging.any(|&(told, of)| {
+                matches!(lane, Lane::Answer(at, _) if at == told) && self.net.tells_agents(lane, of)
+            })
+        };
+        let lanes = self
+            .net
+            .deliverable()
+            .into_iter()
+            .filter(|lane| !lags(*lane));
+        let mut ready: Vec<Next> = lanes.map(Next::Net).collect();
         for (&key, call) in &self.calls {
             if matches!(call.stage, Stage::Leaving(_)) && !self.stopped(key, Way::Request) {
                 ready.push(Next::Arrive(key));
@@ -677,6 +692,28 @@ impl Inside {
         match ready.len() {
             0 => None,
             many => Some(ready[self.rng.below(many)]),
+        }
+    }
+
+    /// What `of` tells `told` of its agents waits, or goes on again.
+    pub(crate) fn lag(&mut self, of: usize, told: usize, lagging: bool) {
+        let (of_name, told_name) = (
+            self.devices[of].shell.install.name.clone(),
+            self.devices[told].shell.install.name.clone(),
+        );
+        match lagging {
+            true => {
+                self.lagging.insert((told, of));
+                self.say(move || {
+                    format!("what {of_name} says of its agents waits on its way to {told_name}")
+                });
+            }
+            false => {
+                self.lagging.remove(&(told, of));
+                self.say(move || {
+                    format!("what {of_name} says of its agents reaches {told_name} again")
+                });
+            }
         }
     }
 

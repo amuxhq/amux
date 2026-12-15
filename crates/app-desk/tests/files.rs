@@ -751,7 +751,7 @@ fn an_html_file_opens_as_a_page_unless_a_line_is_named_or_it_cannot_be_read() {
     desk.studio.write("code/src/demo.html", "<p>Hello</p>\n");
     desk.open_file("demo.html");
     assert!(desk.app.screen().files.is_empty());
-    assert_eq!(desk.tabs(), [Shows::Previews]);
+    assert_eq!(desk.tabs(), [Shows::Page(1)]);
     desk.open_link(line("demo.html", 1));
     assert_eq!(desk.reads(), "<p>Hello</p>\n");
     desk.open_file("gone.html");

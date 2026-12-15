@@ -204,6 +204,17 @@ struct Newest {
     taken: u64,
 }
 
+impl Newest {
+    /// Whether what was read is at least as new as the row's `version`: of
+    /// the same review, at its counter or later. An answer to this device's
+    /// own edit can be ahead of the row.
+    fn covers(&self, version: &Version) -> bool {
+        self.version
+            .as_ref()
+            .is_some_and(|(id, at)| *id == version.0 && *at >= version.1)
+    }
+}
+
 /// Whether the agent's device can be asked anything.
 #[derive(Debug, Default)]
 struct Link {

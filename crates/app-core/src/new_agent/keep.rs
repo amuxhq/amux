@@ -205,11 +205,10 @@ impl NewAgent {
                 page,
                 input: start.input,
                 request,
-                // The answer went with the app.
-                stage: Stage::Unknown {
-                    links: 0,
-                    listings: 0,
-                },
+                // The answer went with the app, and with it which link to
+                // the device it was asked on: only one read coming up from
+                // now on can say it was not made.
+                stage: Stage::Unknown { links: None },
                 again: true,
             };
             if made {

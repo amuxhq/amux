@@ -582,6 +582,7 @@ fn whole_of(kind: ReviewDefinitionKind) -> Option<ReviewWholeOf> {
 /// What a file's change touches, for the list of the change: the innermost
 /// definitions, each with the row its change starts at.
 pub(crate) fn outline(path: &str, diff: &ReviewFileDiff) -> Vec<ReviewOutlineEntry> {
+    let changes = Changes::of(diff);
     let definition = |at: usize| diff.outline.get(at)?.definition.as_ref();
     let around: HashSet<u32> = (0..diff.outline.len())
         .filter_map(|at| definition(at)?.parent)
@@ -607,37 +608,58 @@ pub(crate) fn outline(path: &str, diff: &ReviewFileDiff) -> Vec<ReviewOutlineEnt
                 added: touched.added,
                 removed: touched.removed,
                 gone: def.side() == ReviewSide::Compared,
-                target: first_change(path, diff, def),
+                target: changes.first(path, def),
             })
         })
         .collect()
 }
 
-/// The key of the first line `diff` changed in `def`.
-fn first_change(path: &str, diff: &ReviewFileDiff, def: &ReviewDefinition) -> String {
-    let (start, end) = (def.start_line, def.end_line);
-    for hunk in &diff.hunks {
-        // Where a removed line stood is before the snapshot's next line.
-        let mut next = hunk.new_start;
-        for line in &hunk.lines {
-            let inside = match (line.kind(), def.side()) {
-                (ReviewLineKind::Removed, ReviewSide::Compared) => {
-                    (start..=end).contains(&line.old_line)
+/// The changed lines of a file in order, each where it stands, to find the
+/// first in each definition without reading the file again for each.
+struct Changes<'a> {
+    /// On the snapshot's side: an added line at twice its number, and a
+    /// removed one just before the snapshot's next line.
+    snapshot: Vec<(i64, &'a ReviewLine)>,
+    /// Removed lines, by their number in the compared commit.
+    compared: Vec<(i64, &'a ReviewLine)>,
+}
+
+impl<'a> Changes<'a> {
+    fn of(diff: &'a ReviewFileDiff) -> Self {
+        let (mut snapshot, mut compared) = (Vec::new(), Vec::new());
+        for hunk in &diff.hunks {
+            // Where a removed line stood is before the snapshot's next line.
+            let mut next = i64::from(hunk.new_start);
+            for line in &hunk.lines {
+                match line.kind() {
+                    ReviewLineKind::Added => snapshot.push((2 * i64::from(line.new_line), line)),
+                    ReviewLineKind::Removed => {
+                        snapshot.push((2 * next - 1, line));
+                        compared.push((i64::from(line.old_line), line));
+                    }
+                    _ => {}
                 }
-                (ReviewLineKind::Removed, _) => start < next && next <= end,
-                (ReviewLineKind::Added, ReviewSide::Compared) => false,
-                (ReviewLineKind::Added, _) => (start..=end).contains(&line.new_line),
-                _ => false,
-            };
-            if inside {
-                return key(path, line.old_line, line.new_line);
-            }
-            if line.new_line > 0 {
-                next = line.new_line + 1;
+                if line.new_line > 0 {
+                    next = i64::from(line.new_line) + 1;
+                }
             }
         }
+        Self { snapshot, compared }
     }
-    format!("f/{path}")
+
+    /// The key of the first line changed in `def`.
+    fn first(&self, path: &str, def: &ReviewDefinition) -> String {
+        let (start, end) = (i64::from(def.start_line), i64::from(def.end_line));
+        let (lines, low, high) = match def.side() {
+            ReviewSide::Compared => (&self.compared, start, end),
+            _ => (&self.snapshot, 2 * start, 2 * end),
+        };
+        let at = lines.partition_point(|(stands, _)| *stands < low);
+        match lines.get(at).filter(|(stands, _)| *stands <= high) {
+            Some((_, line)) => key(path, line.old_line, line.new_line),
+            None => format!("f/{path}"),
+        }
+    }
 }
 
 fn first_number(numbers: impl Iterator<Item = u32>) -> Option<u32> {

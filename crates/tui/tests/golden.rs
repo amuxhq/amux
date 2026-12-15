@@ -9,9 +9,18 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use std::sync::LazyLock;
+
 use tui::Theme;
-use tui::goldens::components;
+use tui::goldens::Component;
 use tui::seen::capture;
+
+/// Drawn once: the asks' worlds take a while to make.
+static COMPONENTS: LazyLock<Vec<Component>> = LazyLock::new(|| tui::goldens::components(Theme::default()));
+
+fn components(_: Theme) -> &'static [Component] {
+    &COMPONENTS
+}
 
 #[test]
 fn every_component_matches_its_golden() {
@@ -24,7 +33,7 @@ fn every_component_matches_its_golden() {
 #[test]
 fn every_golden_file_belongs_to_a_component() {
     let expected: BTreeSet<String> = components(Theme::default())
-        .into_iter()
+        .iter()
         .map(|component| format!("{}.txt", component.name))
         .collect();
     let on_disk: BTreeSet<String> = std::fs::read_dir(golden_dir())
@@ -39,7 +48,7 @@ fn every_golden_file_belongs_to_a_component() {
 #[test]
 fn a_component_name_is_used_once() {
     let names: Vec<_> = components(Theme::default())
-        .into_iter()
+        .iter()
         .map(|component| component.name)
         .collect();
     let unique: BTreeSet<_> = names.iter().collect();
@@ -50,7 +59,7 @@ fn a_component_name_is_used_once() {
 fn every_row_kind_has_a_component() {
     // A new row kind must earn a drawing here; this list is the catalogue.
     let names: BTreeSet<_> = components(Theme::default())
-        .into_iter()
+        .iter()
         .map(|component| component.name)
         .collect();
     for kind in [

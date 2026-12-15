@@ -73,3 +73,51 @@ fn paging_down_a_long_answer_skips_no_line() {
     let missed: Vec<_> = lines.iter().filter(|line| !read.contains(*line)).collect();
     assert!(missed.is_empty(), "{missed:?}");
 }
+
+#[test]
+fn a_tool_opening_beside_the_feed_wraps_its_newest_words_into_the_room_left() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    seen.here.agent_says(&agent, "The relay retries now, backing off up to five seconds.");
+    seen.w.settle();
+    assert!(seen.shows("five seconds."), "{}", seen.text());
+    seen.chord('f');
+    assert!(seen.shows("seconds."), "{}", seen.text());
+}
+
+#[test]
+fn a_click_in_the_message_puts_the_caret_where_it_lands() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    seen.typed("hello world");
+    seen.click_on("world");
+    seen.typed("big ");
+    let chat = seen.chat_of(&agent);
+    assert_eq!(seen.app.written(&app_core::FieldId::Message(chat)).text, "hello big world");
+}
+
+#[test]
+fn a_sent_quote_draws_on_a_rail() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    seen.here.say(&agent, "> what you said\n\nOh really?");
+    seen.w.settle();
+    let text = seen.text();
+    assert!(text.contains("│ what you said"), "{text}");
+    assert!(!text.contains("> what"), "{text}");
+}
+
+#[test]
+fn a_sent_message_reads_as_markdown_and_opens_its_links() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    seen.here.say(&agent, "a **bold** word, [docs](https://example.com)");
+    seen.w.settle();
+    assert!(!seen.text().contains("**"), "{}", seen.text());
+    let (x, y) = seen.find("bold").expect("drawn");
+    let bold = seen.draw()[(x, y)].modifier;
+    assert!(bold.contains(ratatui::style::Modifier::BOLD));
+    seen.effects.clear();
+    seen.click_on("docs");
+    assert!(
+        seen.effects.iter().any(|effect| matches!(effect, app_core::kit::Effect::OpenUrl(_))),
+        "{:?}",
+        seen.effects
+    );
+}

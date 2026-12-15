@@ -8,4 +8,5 @@ mod golden;
 mod home;
 mod pages;
 mod report;
+mod selection;
 mod setup;

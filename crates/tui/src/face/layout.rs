@@ -147,6 +147,19 @@ pub struct Laid {
 }
 
 impl Laid {
+    /// Which row's line each of `lines` is: none for the blank lines over
+    /// a short chat or the live end under the rows.
+    pub fn places(&self) -> Vec<Option<(Place, usize, LineText)>> {
+        let mut out = vec![None; self.pad];
+        let drawn = self.blocks.iter().flat_map(|block| {
+            let lines = 0..block.lines.len();
+            lines.map(|line| Some((block.place, line, block.text[line])))
+        });
+        out.extend(drawn.skip(self.top_offset));
+        out.resize(self.lines.len(), None);
+        out
+    }
+
     /// The anchor that draws the feed exactly as it stands, whatever
     /// lands or leaves below its top row.
     pub fn held(&self) -> Option<Anchor> {

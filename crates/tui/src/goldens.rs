@@ -12,16 +12,23 @@ use ratatui::buffer::Buffer;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ui_view::{
-    AnswerView, AskBody, AskRow, AttachmentView, CallPhase, Decision, DecisionView, ExploreVerb,
-    FileChangeView, FilePatch, FileRow, Granted, HunkStart, LineKind, Offline, OptionView,
+    AnswerView, AskRow, AttachmentView, CallPhase, Decision, DecisionView, ExploreVerb,
+    FileChangeView, FileRow, Granted, HunkStart, LineKind, OptionView,
     PatchHead, PatchHunk, PatchLine, PermissionGrant, PlanVerdict, ProsePart, QuestionView,
-    QueuedRow, Refusal, Resolution, Row, RowKind, Scope, Segment, TurnEnding,
+    QueuedRow, Resolution, Row, RowKind, Scope, Segment, TurnEnding,
 };
 use wire::{BlobRef, BoundaryKind, EnvelopeKind, SendState};
+
+use app_core::kit::Kind;
+use crossterm::event::KeyCode;
+use wire::claude_ask::Body as Ask;
+use wire::claude_tool_input::Of;
+use wire::{ClaudePermissionAsk, ClaudeToolInput, Question, QuestionAsk, QuestionOption, ShellInput};
 
 use crate::chat::composer::QueueEntry;
 use crate::chat::feed;
 use crate::chat::rows::{RowFacts, row_lines};
+use crate::seen::Seen;
 use crate::theme::Theme;
 
 /// Columns every component is drawn at.
@@ -92,6 +99,13 @@ pub fn components(theme: Theme) -> Vec<Component> {
         "Prompts waiting above the composer: one queued, one waiting for its host, one that may not have arrived, and the queued one highlighted, its controls in place of how it waits.",
         queue(w, theme),
     );
+    for (name, shows, mut seen) in asks(theme).into_iter().chain(screens(theme)) {
+        out.push(Component {
+            name,
+            shows,
+            buffer: seen.draw().clone(),
+        });
+    }
     out
 }
 
@@ -171,12 +185,6 @@ fn paint_lines(lines: Vec<Line<'static>>) -> Buffer {
         .expect("draw");
     terminal.backend().buffer().clone()
 }
-
-/// Rows the home component is drawn at: tall enough for a blank line
-/// between rows.
-const HOME_HEIGHT: u16 = 48;
-
-/// Home over an authored fleet: one agent in each state, with what its
 
 
 /// A finished turn's line, as the feed carries it.
@@ -1366,4 +1374,496 @@ fn row_sets() -> Vec<RowSet> {
             )],
         ),
     ]
+}
+
+// --- on the core's screens ---------------------------------------------------
+
+/// The size a whole screen is drawn at.
+const SCREEN: (u16, u16) = (100, 30);
+
+/// A chat in `theme` whose agent, at work, is asking: long enough ago that
+/// the ask has the keys.
+fn asking(theme: Theme, asks: &[wire::claude_ask::Body]) -> Box<Seen> {
+    let mut w = app_world::World::new(1);
+    let here = w.machine("studio");
+    // A world is large: on the heap, so a thread's stack holds many.
+    let mut seen = Box::new(Seen::with(w, here, app_term::TermConfig::default(), theme));
+    seen.resize(SCREEN.0, SCREEN.1);
+    let agent = seen.agent("fix-login");
+    seen.open(&agent);
+    seen.here.say(&agent, "Make the relay retry after a dropped link.");
+    seen.w.settle();
+    for (n, ask) in asks.iter().enumerate() {
+        seen.here.agent_asks(&agent, &format!("ask-{n}"), ask.clone());
+    }
+    seen.w.advance(600);
+    seen
+}
+
+fn to_run(command: &str, why: &str) -> ClaudePermissionAsk {
+    ClaudePermissionAsk {
+        tool_name: "Bash".to_owned(),
+        input: Some(ClaudeToolInput {
+            subject: command.to_owned(),
+            of: Some(Of::Shell(ShellInput {
+                description: why.to_owned(),
+            })),
+        }),
+        ..Default::default()
+    }
+}
+
+fn option(label: &str, description: &str) -> QuestionOption {
+    QuestionOption {
+        label: label.to_owned(),
+        description: description.to_owned(),
+        ..Default::default()
+    }
+}
+
+fn question(header: &str, words: &str, options: Vec<QuestionOption>) -> Question {
+    Question {
+        header: header.to_owned(),
+        question: words.to_owned(),
+        options,
+        allow_other: true,
+        ..Default::default()
+    }
+}
+
+fn questions(each: Vec<Question>) -> Ask {
+    Ask::Question(QuestionAsk { questions: each })
+}
+
+fn which_store() -> Question {
+    let mut sqlite = option("SQLite", "One file beside the daemon; what the tests use.");
+    sqlite.recommended = true;
+    question(
+        "Store",
+        "Where should the relay keep its retry budget?",
+        vec![sqlite, option("Postgres", "The shared database the cloud runs.")],
+    )
+}
+
+const SCHEMA: &str = r#"{"type":"object","required":["name"],"properties":{
+    "name":{"type":"string","minLength":3,"title":"Printer name"},
+    "copies":{"type":"integer","default":2,"maximum":5},
+    "loud":{"type":"boolean","default":true},
+    "size":{"enum":["small","large"]}}}"#;
+
+/// Every ask, each in the box that takes the composer's place, on a whole
+/// chat screen.
+fn asks(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
+    let mut out = Vec::new();
+    let mut command = to_run("cargo test -p relay -- --retries 3", "Runs the relay's tests");
+    command.reason = "The retry path changed.".to_owned();
+    command.scopes = vec![wire::ClaudeGrant {
+        rules: vec!["Bash(cargo test:*)".to_owned()],
+        destination: wire::ScopeDestination::LocalSettings as i32,
+        ..Default::default()
+    }];
+    out.push((
+        "ask_command",
+        "A command permission in the composer's box: the command and why, the scope it offers stated as what happens, and the refusals; one of three waiting.",
+        asking(
+            theme,
+            &[
+                Ask::Permission(command),
+                Ask::Permission(to_run("git status", "")),
+                Ask::Permission(to_run("ls", "")),
+            ],
+        ),
+    ));
+    let edit = ClaudePermissionAsk {
+        tool_name: "Edit".to_owned(),
+        input: Some(ClaudeToolInput {
+            subject: "crates/relay/src/link.rs".to_owned(),
+            of: Some(Of::Edit(wire::EditInput {
+                replacements: vec![wire::Replacement {
+                    old: "        self.dial()?;\n".to_owned(),
+                    new: "        for attempt in 0..self.retries {\n            if self.dial().is_ok() {\n                return Ok(());\n            }\n            sleep(backoff(attempt));\n        }\n".to_owned(),
+                }],
+                ..Default::default()
+            })),
+        }),
+        ..Default::default()
+    };
+    out.push((
+        "ask_edit",
+        "A file edit permission with its counts and diff.",
+        asking(theme, &[Ask::Permission(edit)]),
+    ));
+    let tool = ClaudePermissionAsk {
+        tool_name: "mcp__github__create_issue".to_owned(),
+        server: "github".to_owned(),
+        input: Some(ClaudeToolInput {
+            subject: String::new(),
+            of: Some(Of::OtherJson(
+                br#"{"title":"Relay drops links","labels":["bug"]}"#.to_vec(),
+            )),
+        }),
+        ..Default::default()
+    };
+    out.push((
+        "ask_tool",
+        "A tool-server permission with its arguments.",
+        asking(theme, &[Ask::Permission(tool)]),
+    ));
+    out.push((
+        "ask_question_single",
+        "One pick-one question with the recommended option named and Something else.",
+        asking(theme, &[questions(vec![which_store()])]),
+    ));
+    let mut many = question(
+        "Checks",
+        "Which checks should run before it lands?",
+        vec![
+            option("Unit tests", ""),
+            option("Clippy", ""),
+            option("The link journeys", "Slow: a real relay on this machine."),
+        ],
+    );
+    many.multi_select = true;
+    out.push((
+        "ask_question_multi",
+        "One multi-select question: square boxes before any pick.",
+        asking(theme, &[questions(vec![many.clone()])]),
+    ));
+    let when = question(
+        "When",
+        "When should it give up?",
+        vec![option("After 5 s", ""), option("Never", "")],
+    );
+    out.push((
+        "ask_questions_steps",
+        "Several questions: the header chips are the steps, the first open.",
+        asking(theme, &[questions(vec![which_store(), many, when.clone()])]),
+    ));
+    let mut previews = which_store();
+    previews.options[0].preview = "[relay]\nstore = \"sqlite\"\npath = \"~/.amux/relay.db\"".to_owned();
+    previews.options[1].preview = "[relay]\nstore = \"postgres\"\nurl = \"postgres://cloud/relay\"".to_owned();
+    out.push((
+        "ask_question_previews",
+        "A question with previews: the highlighted option's preview beside the options.",
+        asking(theme, &[questions(vec![previews])]),
+    ));
+    let mut secret = question("Token", "The staging relay's token?", Vec::new());
+    secret.secret = true;
+    let mut seen = asking(theme, &[questions(vec![secret])]);
+    seen.typed("hunter2");
+    out.push((
+        "ask_question_secret",
+        "A question whose answer is secret: typed characters show as bullets.",
+        seen,
+    ));
+    let plan = Ask::Plan(wire::PlanAsk {
+        choices: vec![
+            wire::PlanChoice::Start as i32,
+            wire::PlanChoice::StartSwitching as i32,
+            wire::PlanChoice::KeepPlanning as i32,
+        ],
+        switch_permission: "acceptEdits".to_owned(),
+    });
+    out.push((
+        "ask_plan",
+        "A plan to approve, approve switching to the permission the agent offers, or send back with a note.",
+        asking(theme, &[plan]),
+    ));
+    let mut seen = asking(theme, &[questions(vec![which_store()])]);
+    seen.click_on("[add a note]");
+    seen.typed("Keep it beside the journal");
+    out.push((
+        "ask_question_note",
+        "A question's note being typed under its options; Skip and Reply instead below.",
+        seen,
+    ));
+    let mut seen = asking(theme, &[questions(vec![which_store()])]);
+    seen.code(KeyCode::Down);
+    seen.code(KeyCode::Down);
+    seen.code(KeyCode::Down);
+    out.push((
+        "ask_question_skip",
+        "Skip walked to: Enter leaves the question unanswered.",
+        seen,
+    ));
+    let mut seen = asking(theme, &[questions(vec![which_store()])]);
+    seen.click_on("[reply instead]");
+    seen.typed("Neither: keep it in memory for now.");
+    out.push((
+        "ask_question_reply",
+        "Reply instead open and typed in: Enter sends the words in place of answers.",
+        seen,
+    ));
+    let mut seen = asking(theme, &[questions(vec![which_store(), when])]);
+    seen.press('1');
+    seen.click_on("[add a note]");
+    seen.typed("Ask me again tomorrow");
+    seen.click_on("[skip]");
+    out.push((
+        "ask_questions_review_skipped",
+        "The review after answering one question and skipping the next with a note on it: the skip reads skipped, and the answers go.",
+        seen,
+    ));
+    let form = Ask::Form(wire::FormAsk {
+        server: "printer".to_owned(),
+        message: "How should it print the report?".to_owned(),
+        schema_json: SCHEMA.as_bytes().to_vec(),
+    });
+    out.push((
+        "ask_form",
+        "A form from a tool server, a field at a time in the server's order, to submit or decline.",
+        asking(theme, &[form]),
+    ));
+    let link = |url: &str| {
+        Ask::Link(wire::LinkAsk {
+            server: "github".to_owned(),
+            message: "Sign in to GitHub to let the agent open issues.".to_owned(),
+            url: url.to_owned(),
+        })
+    };
+    out.push((
+        "ask_link",
+        "A tool server asking to open a link.",
+        asking(theme, &[link("https://github.com/login/oauth/authorize?client_id=amux")]),
+    ));
+    out.push((
+        "ask_link_local",
+        "A tool server's link to a page on the agent's own device.",
+        asking(theme, &[link("http://localhost:8765/callback")]),
+    ));
+    let mut seen = asking(theme, &[]);
+    let agent = seen.here.agents()[0].clone();
+    seen.here.agent_asks_the_unknown(&agent, "unknown");
+    seen.w.advance(600);
+    out.push((
+        "ask_unknown",
+        "The escape from an ask this build cannot read: ctrl+x interrupts the turn.",
+        seen,
+    ));
+    let mut seen = asking(theme, &[Ask::Permission(to_run("rm -r build", "Clears the build"))]);
+    let agent = seen.here.agents()[0].clone();
+    let held = seen.w.hold_request(&seen.app, Kind::SendInput, &agent);
+    seen.press('1');
+    seen.w.until_held(&held);
+    out.push((
+        "ask_sending",
+        "An answer on its way: the box says so and takes no second answer.",
+        seen,
+    ));
+    let mut seen = asking(theme, &[Ask::Permission(to_run("rm -r build", "Clears the build"))]);
+    let held = seen.w.hold_request(&seen.app, Kind::SendInput, &agent);
+    seen.press('1');
+    seen.w.until_held(&held);
+    seen.w.lose(held);
+    seen.w.settle();
+    out.push((
+        "ask_not_confirmed",
+        "An answer that was sent but never confirmed, with r to resend and d to discard.",
+        seen,
+    ));
+    out.push(("ask_rejected", "An answer refused because the agent's device is away, with why.", rejected(theme)));
+    out
+}
+
+/// An answer to an agent on another device, given while that device is
+/// out of reach.
+fn rejected(theme: Theme) -> Box<Seen> {
+    let mut w = app_world::World::new(1);
+    let studio = w.machine("studio");
+    let laptop = w.machine("laptop");
+    w.pair(studio, laptop);
+    let mut seen = Box::new(Seen::with(w, laptop, app_term::TermConfig::default(), theme));
+    seen.resize(SCREEN.0, SCREEN.1);
+    let agent = studio.agent_in("fix-login", "/");
+    seen.w.settle();
+    seen.open(&agent);
+    studio.say(&agent, "Make the relay retry after a dropped link.");
+    studio.agent_asks(&agent, "one", Ask::Permission(to_run("rm -r build", "Clears the build")));
+    seen.w.advance(600);
+    seen.w.cut(studio, laptop);
+    seen.w.advance(60_000);
+    seen.press('1');
+    seen
+}
+
+/// A terminal in `theme`, the size of [`SCREEN`], on a device of its own.
+fn screen(theme: Theme) -> Box<Seen> {
+    let mut w = app_world::World::new(1);
+    let here = w.machine("studio");
+    let mut seen = Box::new(Seen::with(w, here, app_term::TermConfig::default(), theme));
+    seen.resize(SCREEN.0, SCREEN.1);
+    seen
+}
+
+/// A terminal on a laptop, opening an agent that runs on a paired studio.
+fn far(theme: Theme) -> (Box<Seen>, app_world::Machine, ui_state::AgentKey) {
+    let mut w = app_world::World::new(1);
+    let studio = w.machine("studio");
+    let laptop = w.machine("laptop");
+    w.pair(studio, laptop);
+    let mut seen = Box::new(Seen::with(w, laptop, app_term::TermConfig::default(), theme));
+    seen.resize(SCREEN.0, SCREEN.1);
+    // Another device's folder is drawn as that device names it: one that
+    // is the same wherever the test runs.
+    let agent = studio.agent_in("fix-login", "/");
+    seen.w.settle();
+    studio.say(&agent, "Make the relay retry after a dropped link.");
+    studio.agent_says(&agent, "The relay retries now, backing off up to five seconds.");
+    seen.w.settle();
+    seen.open(&agent);
+    (seen, studio, agent)
+}
+
+/// A chat whose agent said its piece, the agent set up as `stands` says.
+fn standing(theme: Theme, provider: &str, stands: &wire::Snapshot) -> Box<Seen> {
+    let mut seen = screen(theme);
+    let agent = seen.here.agent_of(provider, "fix-login", "~");
+    seen.here.say(&agent, "Make the relay retry after a dropped link.");
+    seen.here.agent_says(&agent, "The relay retries now, backing off up to five seconds.");
+    seen.here.agent_stands(&agent, stands);
+    seen.w.settle();
+    seen.open(&agent);
+    seen
+}
+
+fn runs_on(model: &str, effort: &str, permission: &str) -> wire::Snapshot {
+    let mut stands = wire::Snapshot::default();
+    stands.status_mut().settings = Some(wire::AgentSettings {
+        model: Some(model.to_owned()),
+        effort: Some(effort.to_owned()),
+        permission: Some(permission.to_owned()),
+        mode: None,
+    });
+    stands
+}
+
+/// A repository with work in it, and an agent working there.
+fn repository(theme: Theme) -> (Box<Seen>, ui_state::AgentKey) {
+    let mut seen = screen(theme);
+    let lines: Vec<String> = (1..=40).map(|n| format!("    step({n});")).collect();
+    let body = format!("fn dial() {{\n{}\n}}\n", lines.join("\n"));
+    seen.here.write("relay/src/link.rs", &body);
+    seen.here.write("relay/README.md", "# relay\n\nKeeps links up.\n");
+    seen.here.repo("relay");
+    let agent = seen.here.agent_in("fix-login", "~/relay");
+    seen.here.say(&agent, "Make the relay retry after a dropped link.");
+    seen.here.agent_says(&agent, "The relay retries now, backing off up to five seconds.");
+    seen.w.settle();
+    seen.open(&agent);
+    (seen, agent)
+}
+
+/// What stands on the core's screens besides the asks: home, the composer
+/// in each state that changes it, the chat's controls, Files and Review.
+fn screens(theme: Theme) -> Vec<(&'static str, &'static str, Box<Seen>)> {
+    let mut out = Vec::new();
+    out.push(("home_rows", "Home with a row in each state the devices in memory reach: a question under Needs you, an agent at work, one idle with what it last said, one whose program exited, one on a device that is away, and settled agents unfolded.", home_rows(theme)));
+    let (mut seen, studio, _) = far(theme);
+    seen.typed("Then run the link journeys");
+    let laptop = seen.here;
+    seen.w.cut(studio, laptop);
+    seen.w.advance(60_000);
+    out.push(("composer_detached", "A chat whose device is away: the rows stay, and so does the draft, which waits until the device is back.", seen));
+    let (mut seen, studio, _) = far(theme);
+    seen.typed("Then run the link journeys");
+    studio.unpair(seen.here);
+    seen.w.settle();
+    out.push(("composer_detached_revoked", "A chat whose device was unpaired: the rows and the draft stay, and it says why nothing can be sent.", seen));
+    let mut seen = screen(theme);
+    let agent = seen.agent("fix-login");
+    seen.here.say(&agent, "Make the relay retry after a dropped link.");
+    seen.here.agent_does(&agent, &[app_world::Step::Exit { code: 0 }]);
+    seen.w.settle();
+    seen.open(&agent);
+    let mut empty = screen(theme);
+    let gone = empty.agent("fix-login");
+    empty.here.say(&gone, "Make the relay retry after a dropped link.");
+    empty.here.agent_does(&gone, &[app_world::Step::Exit { code: 0 }]);
+    empty.w.settle();
+    empty.open(&gone);
+    seen.typed("Pick up where you left off");
+    out.push(("composer_exited", "An agent whose program exited, with a draft: Enter resumes it with the draft.", seen));
+    out.push(("composer_exited_empty", "An agent whose program exited, nothing typed: Enter resumes it.", empty));
+    let signed_out = wire::Snapshot {
+        sign_in: Some(wire::SignIn {
+            state: wire::SignInState::Failed as i32,
+            message: "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    out.push(("composer_signed_out_codex", "Codex refused its sign-in: above a composer that still sends, a notice says so, with the provider's words why and how to sign in on the agent's device.", standing(theme, "codex", &signed_out)));
+    out.push(("chat_controls_claude", "A Claude agent's chat: its model, effort and permission on the composer's edge.", standing(theme, "claude", &runs_on("claude-sonnet-5", "high", "default"))));
+    out.push(("chat_controls_codex", "A Codex agent's chat: its model, effort and permission on the composer's edge.", standing(theme, "codex", &runs_on("gpt-5.5", "medium", "auto"))));
+    let (mut seen, _) = repository(theme);
+    seen.chord('f');
+    out.push(("files_tree", "Files open beside a chat: the agent's folder as a tree.", seen));
+    let (mut seen, _) = repository(theme);
+    seen.chord('f');
+    seen.press('f');
+    out.push(("files_full", "Files with the window to itself.", seen));
+    let (mut seen, _) = repository(theme);
+    seen.chord('f');
+    seen.click_on("src");
+    seen.click_on("link.rs");
+    out.push(("files_file", "A file open from Files, its lines numbered and coloured.", seen));
+    let (mut seen, studio, _) = far(theme);
+    let laptop = seen.here;
+    seen.w.cut(studio, laptop);
+    seen.w.advance(60_000);
+    seen.chord('f');
+    out.push(("files_offline", "Files for an agent whose device cannot be reached.", seen));
+    let (mut seen, _) = repository(theme);
+    seen.chord('r');
+    out.push(("review_empty", "Review with nothing changed since the base.", seen));
+    let (mut seen, agent) = repository(theme);
+    let mut lines: Vec<String> = (1..=40).map(|n| format!("    step({n});")).collect();
+    lines[2] = "    retry(step(3));".to_owned();
+    lines[36] = "    retry(step(37));".to_owned();
+    seen.here.write("relay/src/link.rs", &format!("fn dial() {{\n{}\n}}\n", lines.join("\n")));
+    seen.here.write("relay/src/backoff.rs", "pub fn backoff(attempt: u32) -> u64 {\n    200 << attempt.min(5)\n}\n");
+    seen.here.agent_says(&agent, "Two retries and a backoff.");
+    seen.w.settle();
+    seen.chord('r');
+    out.push(("review_first_look", "Review over a diff of two files: a new one, and one changed in two places with the lines between them hidden.", seen));
+    out
+}
+
+/// Home with a row in each state the devices in memory reach.
+fn home_rows(theme: Theme) -> Box<Seen> {
+    let mut w = app_world::World::new(1);
+    let studio = w.machine("studio");
+    let laptop = w.machine("laptop");
+    w.pair(studio, laptop);
+    let mut seen = Box::new(Seen::with(w, studio, app_term::TermConfig::default(), theme));
+    seen.resize(SCREEN.0, 40);
+    let asking = seen.agent("fix-login");
+    seen.here.say(&asking, "Make the relay retry.");
+    seen.here.agent_asks(&asking, "one", Ask::Permission(to_run("cargo test -p relay", "")));
+    let working = seen.agent("tidy-docs");
+    seen.here.say(&working, "Tidy the docs.");
+    seen.here.agent_does(&working, &[app_world::Step::Text { chunks: vec!["Reading the guide…".to_owned()] }]);
+    let idle = seen.agent("plan-sync");
+    seen.here.say(&idle, "Plan the sync.");
+    seen.here.agent_says(&idle, "The plan is in notes/sync.md.");
+    let exited = seen.agent("bench-it");
+    seen.here.say(&exited, "Bench the relay.");
+    seen.here.agent_does(&exited, &[app_world::Step::Exit { code: 1 }]);
+    let away = laptop.agent_in("on-laptop", "/");
+    seen.w.settle();
+    seen.w.cut(studio, laptop);
+    seen.w.advance(60_000);
+    let done = seen.agent("old-work");
+    seen.here.agent_says(&done, "Done.");
+    seen.w.settle();
+    seen.open(&done);
+    seen.chord('x');
+    seen.w.settle();
+    seen.code(KeyCode::Esc);
+    seen.fleet(app_core::fleet::FleetAct::Fold {
+        section: ui_view::SectionKind::Closed,
+        folded: false,
+    });
+    let _ = away;
+    seen
 }

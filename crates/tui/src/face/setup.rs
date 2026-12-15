@@ -10,7 +10,6 @@ use app_core::setup::{
 };
 use app_core::{FieldId, Offer};
 use app_term::TermIntent;
-use ratatui::text::{Line, Span};
 use ui_view::SetupOrder;
 use wire::ByteKey;
 

@@ -257,6 +257,21 @@ impl Place {
         panes.keys = Pane::Tool;
     }
 
+    /// A tool the core opens for a chat shows only while that chat is the
+    /// one on screen; elsewhere the person has gone on.
+    pub(crate) fn tool_in(&mut self, chat: &ChatId, tool: Tool) {
+        if self.chat() == Some(chat) {
+            self.tool(tool);
+        }
+    }
+
+    pub(crate) fn tool_gone(&mut self, chat: &ChatId, tool: &Tool) {
+        let shown = self.panes.get(chat).and_then(|panes| panes.tool.as_ref());
+        if self.chat() == Some(chat) && shown == Some(tool) {
+            self.close_tool();
+        }
+    }
+
     fn close_tool(&mut self) {
         let Some(panes) = self.panes() else {
             return;

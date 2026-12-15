@@ -15,8 +15,10 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
+use app_core::files::{FilesNews, FilesOf};
 use app_core::kit::{ChatId, Cx, Depth, Effect, HostFacts, Interest, ProfileId, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
+use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use frame::{
@@ -186,13 +188,24 @@ impl Shape for Term {
             // Settling or deleting the chat the person is in goes back to
             // the list.
             News::Settled(chat) | News::Deleted(chat) => place.left(&chat),
-            // The terminal has no file tools, and offers no shells: the
-            // person is in one already.
-            News::Files(..) | News::Terminals(..) | News::Previews(..) => {}
+            News::Files(FilesOf::Agent(chat), news) => match news {
+                FilesNews::Folder(path) => place.tool_in(&chat, Tool::Folder(path)),
+                FilesNews::File { id, .. } => place.tool_in(&chat, Tool::File(id)),
+                FilesNews::Closed(id) => place.tool_gone(&chat, &Tool::File(id)),
+                FilesNews::Change { path, line } => {
+                    let place = ReviewPlace { path, line };
+                    body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
+                }
+                // A page goes to the system's browser, a reference into the
+                // message, and a new agent through the body.
+                FilesNews::Page(_) | FilesNews::Refer { .. } | FilesNews::NewAgent { .. } => {}
+            },
+            News::OpenReview(chat) => place.tool_in(&chat, Tool::Review),
+            // The terminal browses no device's files, and offers no shells:
+            // the person is in one already.
+            News::Files(FilesOf::Device { .. }, _) | News::Terminals(..) | News::Previews(..) => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
-            // Nor a review yet.
-            News::OpenReview(_) => {}
             // A chat of an account no longer in front goes back to the list.
             News::Switched => {
                 let front = body.accounts.current();

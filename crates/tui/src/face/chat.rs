@@ -24,9 +24,11 @@ use ui_state::Composer;
 use ui_view::{ChatProblem, ControlsSummary, Lands, RowState, Underway};
 
 use super::layout::{Anchor, Block, Frame, Laid, Rows};
+use super::select::{self, FeedDrawn, On, Selection};
 use super::{Click, Face, Out, Spot};
 use crate::chat::composer::QueueEntry;
 use crate::chat::draw::{ROUNDED, framed, marked_edge_in};
+use crate::chat::selection::{Point, ScreenCells};
 use crate::chat::feed::{self, FeedHit};
 use crate::chat::words;
 use crate::text::{self, push};
@@ -46,6 +48,10 @@ const QUEUED_SHOWN: usize = 3;
 const MARGIN: usize = 2;
 
 /// Where the reader is in one chat, and what was laid out last.
+/// What a feed's blocks are laid out under: width, theme, leader, whether
+/// pictures keep a box, and the agent's device.
+type LaidEnv = (usize, Theme, char, bool, String);
+
 #[derive(Debug, Default)]
 pub struct ChatFace {
     anchor: Anchor,
@@ -53,6 +59,17 @@ pub struct ChatFace {
     rows: Rows,
     expanded: HashSet<ui_state::Key>,
     prev: Vec<Block>,
+    /// What `prev` was laid out under: its blocks are only good again
+    /// under the same width, theme, leader, thumbnails and device.
+    prev_env: Option<LaidEnv>,
+    /// Where the feed was last drawn and what each of its lines is, for a
+    /// drag over it.
+    pub(super) drawn: FeedDrawn,
+    /// The anchor that keeps the feed as last drawn, for a drag to hold it
+    /// still.
+    held: Option<Anchor>,
+    /// The width the message was last wrapped at.
+    pub(super) message_width: usize,
     pub(super) review: super::review::ReviewFace,
     /// Lines to move by at the next layout: the wheel and paging arrive
     /// between frames.
@@ -69,8 +86,15 @@ pub struct ChatFace {
 }
 
 impl ChatFace {
+    /// Holds the feed where it was last drawn, whatever arrives.
+    pub(super) fn hold(&mut self) {
+        if let Some(held) = self.held.clone() {
+            self.anchor = held;
+        }
+    }
+
     /// Back to the newest row, following it.
-    pub(crate) fn to_newest(&mut self, chat: &ChatId, _pane: &ChatPane) -> Vec<Out> {
+    pub(crate) fn follow_newest(&mut self, chat: &ChatId, _pane: &ChatPane) -> Vec<Out> {
         self.anchor = Anchor::Bottom;
         self.scroll = 0;
         vec![Act::Feed(chat.clone(), FeedAct::ToNewest).into()]
@@ -227,11 +251,15 @@ fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
     }
 }
 
+/// A click along a laid-out line: the line, the columns it covers (all of
+/// them when none), and what it does.
+type LineSpot = (usize, Option<(usize, usize)>, Click);
+
 /// Lines laid out, with what clicking along each does, by line.
 #[derive(Default)]
 struct Lines {
     lines: Vec<Line<'static>>,
-    spots: Vec<(usize, Option<(usize, usize)>, Click)>,
+    spots: Vec<LineSpot>,
 }
 
 impl Lines {
@@ -418,15 +446,18 @@ pub(super) fn draw(
     } else {
         commands(&mut bottom, composer, width, theme);
         let id = FieldId::Message(chat.clone());
+        face.chats.entry(chat.clone()).or_default().message_width =
+            width.saturating_sub(2 * MARGIN + 4).max(1);
         let empty = super::field::Editor::default();
         let editor = face.editor(&id).unwrap_or(&empty);
         let has_keys = field.as_ref() == Some(&id);
         let focused = has_keys || matches!(keys, Keys::Chat(_));
+        let editor_width = width.saturating_sub(2 * MARGIN + 4).max(1);
         let (mut body, (row, col)) = super::compose::editor_lines(
             editor,
             &composer.chips,
             &format!("Message {name}"),
-            width.saturating_sub(2 * MARGIN + 4).max(1),
+            editor_width,
             theme,
         );
         // The box already says where to type, so the edge mark becomes a
@@ -466,8 +497,21 @@ pub(super) fn draw(
         if has_keys {
             cursor = Some((bottom.len() + 1 + row - skip, MARGIN + 2 + col));
         }
-        for line in lines {
+        let edges = lines.len().saturating_sub(2);
+        for (at, line) in lines.into_iter().enumerate() {
             bottom.push(line);
+            if (1..=edges).contains(&at) {
+                let left = area.x + (MARGIN + 4) as u16;
+                bottom.spot(
+                    None,
+                    Click::Caret {
+                        chat: chat.clone(),
+                        row: skip + at - 1,
+                        left,
+                        width: editor_width,
+                    },
+                );
+            }
         }
         hint = composer_hint(composer, &mode, editor.is_empty(), &pane, leader);
     }
@@ -477,6 +521,16 @@ pub(super) fn draw(
         Some(footer) => bottom.push(footer),
         None => {
             let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+            let frame = &face.screen.frame;
+            let hint = match &frame.selected {
+                Some(selected) => {
+                    if frame.copy_on_select {
+                        line.spans.push(Span::styled("copied  ", theme.muted()));
+                    }
+                    selected_hint(selected)
+                }
+                None => hint,
+            };
             let pairs: Vec<(&str, &str)> = hint
                 .iter()
                 .map(|(key, word)| (key.as_str(), word.as_str()))
@@ -544,7 +598,25 @@ pub(super) fn draw(
             theme.muted(),
         ))];
     } else {
+        // A drag held past an edge scrolls the feed a line at a time.
+        let edge = match &mut face.selection {
+            Some(Selection {
+                on: On::Feed(at, _),
+                edge: Some((way, since)),
+                ..
+            }) if at == chat && now_ms.saturating_sub(*since) >= select::EDGE_MS => {
+                *since = now_ms;
+                chat_face.scroll += *way;
+                Some(*way)
+            }
+            _ => None,
+        };
         let scroll = std::mem::take(&mut chat_face.scroll);
+        let laid_env = (feed_width, theme, leader, thumbnails, host.clone());
+        if chat_face.prev_env.as_ref() != Some(&laid_env) {
+            chat_face.prev.clear();
+            chat_face.prev_env = Some(laid_env);
+        }
         let env = Env {
             rows: &chat_face.rows,
             expanded: &chat_face.expanded,
@@ -578,7 +650,41 @@ pub(super) fn draw(
             .first()
             .map(|block| block.row.order)
             .filter(|_| chat_face.anchor != Anchor::Bottom);
+        let places = laid.places();
+        if let Some(selection) = &mut face.selection
+            && let On::Feed(at, on) = &mut selection.on
+            && at == chat
+        {
+            let mut drawn = places.iter().flatten();
+            let end = match edge {
+                Some(..0) => drawn.next().map(|(place, line, _)| (place, line, 0)),
+                Some(_) => drawn.last().map(|(place, line, _)| (place, line, usize::MAX)),
+                None => None,
+            };
+            if let Some((place, line, col)) = end {
+                on.head = Point {
+                    place: *place,
+                    line: *line,
+                    col,
+                };
+            }
+            if selection.unread {
+                selection.unread = false;
+                let words = env.frame(&chat_face.anchor).selected_text(on);
+                outs.push(TermIntent::Selected(Some(words)).into());
+            }
+        }
         outs.extend(reading(chat_face, chat, &laid, &pane));
+        chat_face.drawn = FeedDrawn {
+            rect: Rect::new(
+                area.x,
+                area.y + feed_top as u16,
+                feed_width as u16,
+                feed_height as u16,
+            ),
+            lines: places,
+        };
+        chat_face.held = laid.held();
         feed_lines = laid.lines.clone();
         text::drop_cut_padding(&mut feed_lines);
         for (row, hits) in laid.hits.iter().enumerate().take(feed_lines.len()) {
@@ -646,6 +752,28 @@ pub(super) fn draw(
     lines.extend(feed_lines);
     lines.extend(bottom.lines);
     paint.render_widget(Paragraph::new(lines), area);
+    if let Some(Selection {
+        on: On::Feed(at, on),
+        ..
+    }) = &face.selection
+        && at == chat
+        && let Some(chat_face) = face.chats.get(chat)
+    {
+        let rect = chat_face.drawn.rect;
+        let buffer = paint.buffer_mut();
+        for (row, drawn) in chat_face.drawn.lines.iter().enumerate() {
+            let Some((place, line, text)) = drawn else {
+                continue;
+            };
+            let Some((from, to)) = on.columns(*place, *line, *text) else {
+                continue;
+            };
+            let y = rect.y + row as u16;
+            for x in from..to.min(usize::from(rect.width)) {
+                buffer[(rect.x + x as u16, y)].set_style(theme.selection());
+            }
+        }
+    }
     if let Some((row, col)) = cursor {
         paint.set_cursor_position(ratatui::layout::Position::new(
             area.x + col.min(width.saturating_sub(1)) as u16,
@@ -667,8 +795,19 @@ pub(super) fn draw(
         let mut over = match &at.tool {
             Some(tool) => {
                 face.tool_at = Some((rect, chat.clone(), tool.tool.clone()));
+                face.tool_gutters.clear();
                 let (spots, said) = super::tools::draw(face, chat, &tool.tool, paint, rect, now_ms);
                 outs.extend(said);
+                let gutters = std::mem::take(&mut face.tool_gutters);
+                face.tool_cells = Some(ScreenCells::capture(paint.buffer_mut(), rect, gutters));
+                if let Some(Selection {
+                    on: On::Tool(on, cells),
+                    ..
+                }) = &face.selection
+                    && cells.rect == rect
+                {
+                    on.paint(paint.buffer_mut(), cells, theme.selection());
+                }
                 spots
             }
             None => super::card::draw(face, chat, paint, rect, now_ms),
@@ -983,6 +1122,21 @@ fn composer_hint(
     more(&pairs, leader)
 }
 
+/// The keys for words selected: those the core offers for them, and the
+/// way to let them go.
+fn selected_hint(selected: &app_term::Selected) -> Vec<(String, String)> {
+    let pairs = [
+        ("r", "reply", selected.quote.ready().is_some()),
+        ("c", "copy", selected.copy.ready().is_some()),
+        ("esc", "clear", true),
+    ];
+    pairs
+        .into_iter()
+        .filter(|(_, _, shown)| *shown)
+        .map(|(key, word, _)| (key.to_owned(), word.to_owned()))
+        .collect()
+}
+
 fn more(pairs: &[(&str, &str)], leader: char) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = pairs
         .iter()
@@ -1071,7 +1225,14 @@ fn draw_ask(
         if fresh && page.walk.is_none() {
             let main = asks.main.as_ref().map(|main| &main.press);
             let esc = asks.refusals.first().map(|no| &no.press);
-            let lead = if asks.card.default_to_no { esc } else { main };
+            // A question leads with its first option.
+            let first = asks.questions.as_ref().and_then(|questions| {
+                let each = questions.each.get(usize::try_from(questions.step).ok()?)?;
+                each.options.first().map(|option| &option.pick)
+            });
+            // A link leads with opening it, which is what it asks for.
+            let open = asks.link.as_ref().map(|link| &link.open);
+            let lead = if asks.card.default_to_no { esc } else { open.or(main).or(first) };
             // An ask with no likely answer (a question, a form) starts on
             // its first option or field.
             page.walk = walk_to(&stops, lead).or((!stops.is_empty()).then_some(0));

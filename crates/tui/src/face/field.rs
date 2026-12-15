@@ -62,6 +62,22 @@ impl Editor {
         };
     }
 
+    /// Takes out characters `from..to`, the caret where they were.
+    pub fn remove_chars(&mut self, from: usize, to: usize) {
+        let byte = |chars: usize| {
+            self.text
+                .char_indices()
+                .nth(chars)
+                .map_or(self.text.len(), |(at, _)| at)
+        };
+        let (from, to) = (byte(from), byte(to));
+        let first = self.index_at(from);
+        let gone = self.text[from..to].matches(PLACEHOLDER).count();
+        self.files.drain(first..first + gone);
+        self.text.replace_range(from..to, "");
+        self.cursor = from;
+    }
+
     /// Replaces the whole draft and puts the cursor at its end.
     pub fn set(&mut self, text: &str, files: Vec<FileId>) {
         self.text = text.to_owned();

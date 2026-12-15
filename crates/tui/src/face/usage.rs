@@ -775,17 +775,6 @@ fn stack(parts: &[ProviderPart], top: u64, rows: usize) -> Vec<Cell> {
         .collect()
 }
 
-/// "Mon 7 Dec", or the hour for a bar of today.
-fn bar_title(at_ms: i64, range: ActivityRange) -> String {
-    let format = match range {
-        ActivityRange::Today => "%H:%M",
-        ActivityRange::Week | ActivityRange::Month => "%a %-d %b",
-    };
-    local_time(at_ms)
-        .map(|at| at.strftime(format).to_string())
-        .unwrap_or_default()
-}
-
 /// Under a bar: every sixth hour, each day of a week, and a month's days a
 /// week apart, counted back from today so the last always has its date.
 fn bar_label(

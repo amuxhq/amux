@@ -300,6 +300,28 @@ fn fold_quotes(rows: &mut Vec<Vec<Cell>>, editor: &Editor) {
     }
 }
 
+/// The quote folded right above the cursor, with nothing but its blank
+/// line or two between: one Backspace there takes the quote and the gap, as
+/// characters `from..to`, rather than a line break no one can see.
+pub fn folded_quote_above(editor: &Editor, chips: &[Chip], width: usize) -> Option<(usize, usize)> {
+    let cursor = editor.cursor_chars();
+    let chars: Vec<char> = editor.text().chars().collect();
+    let (start, end) = quote_blocks(editor.text())
+        .into_iter()
+        .take_while(|(_, end)| *end < cursor)
+        .last()?;
+    let gap = &chars[end..cursor];
+    if gap.is_empty() || gap.len() > 2 || gap.iter().any(|c| *c != '\n') {
+        return None;
+    }
+    let room = width.saturating_sub(2).max(1);
+    draft_rows(editor, chips, room)
+        .iter()
+        .flatten()
+        .any(|cell| cell.ink.fold && (start..end).contains(&cell.at))
+        .then_some((start, cursor))
+}
+
 /// The draft position under a click in the composer: `row` and `col` count
 /// from the first wrapped line and the first column after the prompt mark,
 /// wrapped at `width` as [`editor_lines`] wraps, so a click never lands
@@ -382,4 +404,127 @@ pub fn editor_lines(
         (last, rows[last].iter().map(|cell| cell.width).sum())
     });
     (lines, (row, col + 2))
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::style::{Modifier, Style};
+
+    use super::{Editor, cursor_at, editor_lines, folded_quote_above};
+    use crate::theme::{ColorMode, Theme};
+
+    const THEME: Theme = Theme::dark(ColorMode::TrueColor);
+
+    fn drafted(words: &str, cursor: usize) -> Editor {
+        let mut editor = Editor::default();
+        editor.set(words, Vec::new());
+        editor.set_cursor_chars(cursor);
+        editor
+    }
+
+    /// The rows drawn, without the mark at their start.
+    fn shown(editor: &Editor, width: usize) -> Vec<String> {
+        let (lines, _) = editor_lines(editor, &[], "", width, THEME);
+        lines
+            .iter()
+            .map(|line| {
+                let words: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
+                words.chars().skip(2).collect()
+            })
+            .collect()
+    }
+
+    /// The style of the character at `at` on the only row.
+    fn style_at(editor: &Editor, at: usize) -> Style {
+        let (lines, _) = editor_lines(editor, &[], "", 80, THEME);
+        let mut seen = 0;
+        for span in lines[0].spans.iter().skip(1) {
+            let count = span.content.chars().count();
+            if at < seen + count {
+                return span.style;
+            }
+            seen += count;
+        }
+        panic!("no character {at}");
+    }
+
+    #[test]
+    fn bold_and_italic_show_styled_with_their_marks_kept() {
+        let editor = drafted("a **bold** and *slant* word", 0);
+        assert_eq!(shown(&editor, 80), ["a **bold** and *slant* word"]);
+        assert!(style_at(&editor, 4).add_modifier.contains(Modifier::BOLD));
+        assert!(!style_at(&editor, 2).add_modifier.contains(Modifier::BOLD));
+        assert_eq!(style_at(&editor, 2).fg, THEME.faint().fg, "a mark recedes");
+        assert!(style_at(&editor, 16).add_modifier.contains(Modifier::ITALIC));
+    }
+
+    #[test]
+    fn inline_code_is_styled_and_arithmetic_is_not() {
+        let editor = drafted("run `make` now", 0);
+        assert_eq!(style_at(&editor, 5).fg, THEME.code().fg);
+        assert_eq!(style_at(&editor, 4).fg, THEME.faint().fg);
+        let sums = drafted("2 * 3 * 4 and **open", 0);
+        for at in 0..20 {
+            let style = style_at(&sums, at);
+            assert!(!style.add_modifier.intersects(Modifier::ITALIC | Modifier::BOLD));
+        }
+    }
+
+    #[test]
+    fn a_secret_is_never_styled_or_folded() {
+        let mut editor = drafted("> **a** b\n> c\n> d\n> e\n> f\n> g\n\nh", 0);
+        editor.secret = true;
+        let drawn = shown(&editor, 80);
+        assert_eq!(drawn.len(), 8);
+        assert!(drawn[0].chars().all(|c| c == '•'), "{drawn:?}");
+    }
+
+    #[test]
+    fn a_quote_draws_on_a_rail_and_its_wrapped_lines_keep_it() {
+        let editor = drafted("> one two three four five six\n\nreply", 35);
+        assert_eq!(
+            shown(&editor, 18),
+            ["│ one two three ", "│ four five six", "", "reply"]
+        );
+    }
+
+    #[test]
+    fn a_long_quote_folds_once_the_cursor_is_outside_it() {
+        let words = "> one\n> two\n> three\n> four\n> five\n> six\n\nreply";
+        let outside = drafted(words, words.chars().count());
+        assert_eq!(
+            shown(&outside, 40),
+            ["│ one", "│ two", "│ … 4 more lines", "", "reply"]
+        );
+        assert_eq!(
+            cursor_at(&outside, &[], 40, 2, 3),
+            12,
+            "a click on the count opens at the first row it hides"
+        );
+        assert_eq!(shown(&drafted(words, 3), 40).len(), 8, "the cursor is in it");
+    }
+
+    #[test]
+    fn a_short_quote_never_folds() {
+        let words = "> one\n> two\n> three\n> four\n\nreply";
+        assert_eq!(shown(&drafted(words, words.len()), 40).len(), 6);
+    }
+
+    #[test]
+    fn one_backspace_below_a_folded_quote_removes_it() {
+        let quote = "> one\n> two\n> three\n> four\n> five\n> six";
+        let words = format!("{quote}\n\nreply");
+        let start = quote.chars().count() + 2;
+        let mut editor = drafted(&words, start);
+        let (from, to) = folded_quote_above(&editor, &[], 40).expect("a folded quote above");
+        editor.remove_chars(from, to);
+        assert_eq!(editor.text(), "reply");
+        let editor = drafted(&words, start + 2);
+        assert_eq!(folded_quote_above(&editor, &[], 40), None, "mid-reply it is a Backspace");
+    }
+
+    #[test]
+    fn a_click_past_a_wrapped_row_lands_after_its_last_character() {
+        assert_eq!(cursor_at(&drafted("abcdefghijklmnop", 0), &[], 12, 0, 11), 10);
+    }
 }

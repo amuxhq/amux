@@ -24,6 +24,7 @@ pub(crate) mod layout;
 mod pages;
 mod report;
 mod review;
+mod select;
 mod settings;
 mod setup;
 mod tools;
@@ -104,6 +105,14 @@ pub(crate) enum Click {
     Field(FieldId),
     /// What an agent asks to run or change, shown whole or cut again.
     Whole(ChatId),
+    /// A drawn line of the message being written: a click puts the caret
+    /// where it lands. Its words start at column `left`, wrapped at `width`.
+    Caret {
+        chat: ChatId,
+        row: usize,
+        left: u16,
+        width: usize,
+    },
 }
 
 /// A place on the last frame a click lands on.
@@ -145,6 +154,15 @@ pub struct Face {
     /// Where the tool beside the chat was drawn, and which it is: the wheel
     /// over it, and paging while it has the keys, scroll it.
     pub(crate) tool_at: Option<(Rect, ChatId, app_core::Tool)>,
+    /// What that tool last drew, cell by cell, for a drag over it: a
+    /// press, drag and release can arrive together before the next frame.
+    tool_cells: Option<crate::chat::selection::ScreenCells>,
+    /// The columns of each of the tool's rows that are not words, such as
+    /// a diff's numbers and signs, as the tool last drew them.
+    pub(crate) tool_gutters: Vec<u16>,
+    /// Words dragged over in a chat, lit until a key or a press lets them
+    /// go.
+    selection: Option<select::Selection>,
     report: report::ReportFace,
     /// The last time the screen was frozen for a report, as the frame
     /// counts it.
@@ -226,6 +244,9 @@ impl Face {
             page: None,
             files: files::FilesFace::default(),
             tool_at: None,
+            tool_cells: None,
+            tool_gutters: Vec::new(),
+            selection: None,
             report: report::ReportFace::default(),
             frozen_at: 0,
         }
@@ -276,6 +297,11 @@ impl Face {
             .and_then(|chat| self.screen.chats.get(&chat))
             .is_some_and(|pane| pane.composer.activity.is_some());
         working || chat || self.screen.frame.notice.is_some() || self.screen.frame.quitting
+    }
+
+    /// A drag held past the feed's edge, which scrolls it while held.
+    pub fn edging(&self) -> bool {
+        self.selection.as_ref().is_some_and(|selection| selection.edge.is_some())
     }
 
     pub fn theme(&self) -> Theme {
@@ -363,6 +389,20 @@ impl Face {
             return Vec::new();
         };
         self.said = None;
+        if self.selection.is_some() {
+            match self.selected_key(key) {
+                Ok(out) => out,
+                Err(mut out) => {
+                    out.extend(self.unselected_key(event, key));
+                    out
+                }
+            }
+        } else {
+            self.unselected_key(event, key)
+        }
+    }
+
+    fn unselected_key(&mut self, event: KeyEvent, key: Key) -> Vec<Out> {
         let frame = self.screen.frame.clone();
         if key == Key::ctrl('v')
             && frame.leader == Leader::Off
@@ -432,6 +472,12 @@ impl Face {
     /// moves its caret while there is somewhere in it to move. Enter, Esc,
     /// Tab and an arrow off its first or last line are the core's.
     fn edit(&mut self, id: &FieldId, event: KeyEvent, key: Key) -> Option<Vec<Out>> {
+        if let FieldId::Message(chat) = id
+            && key == Key::plain(Code::Backspace)
+            && let Some(out) = self.backspace_quote(chat, id)
+        {
+            return Some(out);
+        }
         let held = self.fields.get_mut(id)?;
         let editor = &mut held.editor;
         let takes = match key.code {
@@ -691,7 +737,7 @@ impl Face {
             Code::End if key.ctrl => {
                 let pane = self.screen.chats.get(&chat)?;
                 let face = self.chats.get_mut(&chat)?;
-                return Some(face.to_newest(&chat, pane));
+                return Some(face.follow_newest(&chat, pane));
             }
             _ => return None,
         };
@@ -748,7 +794,17 @@ impl Face {
                 .collect(),
             MouseEventKind::Down(MouseButton::Left) => {
                 self.press = Some(at);
+                self.let_go_of_selection()
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                self.drag(at);
                 Vec::new()
+            }
+            MouseEventKind::Up(MouseButton::Left)
+                if self.selection.as_ref().is_some_and(|selection| !selection.let_go) =>
+            {
+                self.press = None;
+                self.release()
             }
             MouseEventKind::Up(MouseButton::Left) => {
                 let pressed = self.press.take();
@@ -757,6 +813,15 @@ impl Face {
                 };
                 if pressed.is_some_and(|from| self.spot(from) != Some(&click)) {
                     return Vec::new();
+                }
+                if let Click::Caret {
+                    chat,
+                    row,
+                    left,
+                    width,
+                } = click
+                {
+                    return self.caret(&chat, row, at.0.saturating_sub(left), width);
                 }
                 self.click(click)
             }
@@ -768,6 +833,171 @@ impl Face {
                 _ => Vec::new(),
             },
             _ => Vec::new(),
+        }
+    }
+
+    /// A drag from where the button went down: in the feed or the tool
+    /// beside it, it selects what it passes over.
+    fn drag(&mut self, at: (u16, u16)) {
+        if self.selection.is_none() {
+            let Some(from) = self.press else {
+                return;
+            };
+            self.selection = self.select_from(from);
+        }
+        let Some(selection) = &mut self.selection else {
+            return;
+        };
+        match &mut selection.on {
+            select::On::Tool(on, _) => on.drag_to(at.0, at.1),
+            select::On::Feed(chat, on) => {
+                let Some(face) = self.chats.get(chat) else {
+                    return;
+                };
+                let rect = face.drawn.rect;
+                let edge = match at.1 {
+                    y if y < rect.y => Some(-1),
+                    y if y >= rect.bottom() => Some(1),
+                    _ => None,
+                };
+                selection.edge = match (edge, selection.edge) {
+                    (Some(way), Some((was, since))) if way == was => Some((was, since)),
+                    (Some(way), _) => Some((way, i64::MIN)),
+                    (None, _) => None,
+                };
+                if let Some(point) = face.drawn.point(at) {
+                    on.head = point;
+                }
+            }
+        }
+    }
+
+    fn select_from(&mut self, from: (u16, u16)) -> Option<select::Selection> {
+        let inside = |rect: Rect| rect.contains(Position::new(from.0, from.1));
+        if let Some((rect, ..)) = &self.tool_at
+            && inside(*rect)
+            && let Some(cells) = &self.tool_cells
+        {
+            let on = crate::chat::selection::ScreenSelection::new(cells.rect, from);
+            return Some(select::Selection::new(select::On::Tool(on, cells.clone())));
+        }
+        let chat = chat::open(&self.screen)?;
+        let face = self.chats.get_mut(&chat)?;
+        if !inside(face.drawn.rect) {
+            return None;
+        }
+        let anchor = face.drawn.point(from)?;
+        // The feed holds still under the drag: a reader following the
+        // newest row stops following while words are picked.
+        face.hold();
+        let on = crate::chat::selection::FeedSelection {
+            anchor,
+            head: anchor,
+        };
+        Some(select::Selection::new(select::On::Feed(chat, on)))
+    }
+
+    /// The button is up over a selection: words in the tool are read from
+    /// its cells at once, the feed's at its next layout.
+    fn release(&mut self) -> Vec<Out> {
+        let Some(selection) = &mut self.selection else {
+            return Vec::new();
+        };
+        selection.let_go = true;
+        selection.edge = None;
+        match &selection.on {
+            select::On::Tool(on, cells) => {
+                vec![TermIntent::Selected(Some(on.text(cells))).into()]
+            }
+            select::On::Feed(..) => {
+                selection.unread = true;
+                Vec::new()
+            }
+        }
+    }
+
+    /// A selection lasts while what it is on is on screen, and once let go,
+    /// while the core holds its words.
+    fn keep_selection(&mut self) -> Vec<Out> {
+        let Some(selection) = &mut self.selection else {
+            return Vec::new();
+        };
+        let shown = match &selection.on {
+            select::On::Feed(chat, _) => chat::open(&self.screen).as_ref() == Some(chat),
+            select::On::Tool(_, cells) => {
+                self.tool_at.as_ref().is_some_and(|(rect, ..)| *rect == cells.rect)
+            }
+        };
+        if !shown {
+            return self.let_go_of_selection();
+        }
+        if selection.let_go && !selection.unread {
+            match self.screen.frame.selected.is_some() {
+                true => selection.held = true,
+                false if selection.held => self.selection = None,
+                false => {}
+            }
+        }
+        Vec::new()
+    }
+
+    /// The screen lets go of its selection, and the core with it.
+    fn let_go_of_selection(&mut self) -> Vec<Out> {
+        match self.selection.take() {
+            Some(selection) if selection.let_go => vec![TermIntent::Selected(None).into()],
+            _ => Vec::new(),
+        }
+    }
+
+    /// A key with words selected: `r` and `c` do what the core offers for
+    /// them and Esc only lets the words go, all three done with the key;
+    /// any other key lets them go, then does its job.
+    fn selected_key(&mut self, key: Key) -> Result<Vec<Out>, Vec<Out>> {
+        let offers = self.screen.frame.selected.clone();
+        let mut out = self.let_go_of_selection();
+        let bare = !key.ctrl && !key.alt;
+        let offer = match (key.code, &offers) {
+            (Code::Esc, _) if bare => return Ok(out),
+            (Code::Char('r'), Some(offers)) if bare => offers.quote.ready(),
+            (Code::Char('c'), Some(offers)) if bare => offers.copy.ready(),
+            _ => None,
+        };
+        match offer {
+            Some(intent) => {
+                out.insert(0, intent.clone().into());
+                Ok(out)
+            }
+            None => Err(out),
+        }
+    }
+
+    /// Backspace under a folded quote takes the whole quote.
+    fn backspace_quote(&mut self, chat: &ChatId, id: &FieldId) -> Option<Vec<Out>> {
+        let chips = &self.screen.chats.get(chat)?.composer.chips;
+        let width = self.chats.get(chat)?.message_width;
+        let held = self.fields.get_mut(id)?;
+        let (from, to) = compose::folded_quote_above(&held.editor, chips, width)?;
+        held.editor.remove_chars(from, to);
+        Some(vec![Out::typed(id, held.editor.words(), held.rev)])
+    }
+
+    /// The caret to where a click landed in the message, which then has
+    /// the keys.
+    fn caret(&mut self, chat: &ChatId, row: usize, col: u16, width: usize) -> Vec<Out> {
+        let id = FieldId::Message(chat.clone());
+        let chips = self
+            .screen
+            .chats
+            .get(chat)
+            .map(|pane| pane.composer.chips.clone())
+            .unwrap_or_default();
+        if let Some(held) = self.fields.get_mut(&id) {
+            let at = compose::cursor_at(&held.editor, &chips, width, row, usize::from(col));
+            held.editor.set_cursor_chars(at);
+        }
+        match self.screen.frame.field.as_ref() == Some(&id) {
+            true => Vec::new(),
+            false => vec![TermIntent::Go(Go::Composer).into()],
         }
     }
 
@@ -788,6 +1018,8 @@ impl Face {
                 }
                 out
             }
+            // Where it lands is the caret's: taken on the release.
+            Click::Caret { .. } => Vec::new(),
             Click::Whole(chat) => {
                 let face = self.chats.entry(chat).or_default();
                 face.ask.whole = !face.ask.whole;
@@ -918,6 +1150,7 @@ impl Face {
         if self.screen.frame.leader == Leader::Panel {
             pages::leader_panel(self, paint, area);
         }
+        out.extend(self.keep_selection());
         if self.screen.frame.freeze != self.frozen_at {
             self.frozen_at = self.screen.frame.freeze;
             let frozen = paint.buffer_mut().clone();
@@ -1133,35 +1366,6 @@ pub(crate) fn key_of(event: KeyEvent) -> Option<Key> {
         _ => return None,
     };
     Some(Key { code, ctrl, alt })
-}
-
-/// The terminal's key for one the core names, as a hint presses it.
-pub(crate) fn event_of(key: Key) -> KeyEvent {
-    let mut modifiers = KeyModifiers::NONE;
-    if key.ctrl {
-        modifiers |= KeyModifiers::CONTROL;
-    }
-    if key.alt {
-        modifiers |= KeyModifiers::ALT;
-    }
-    let code = match key.code {
-        Code::Char(c) => KeyCode::Char(c),
-        Code::Enter => KeyCode::Enter,
-        Code::Esc => KeyCode::Esc,
-        Code::Tab => KeyCode::Tab,
-        Code::BackTab => KeyCode::BackTab,
-        Code::Backspace => KeyCode::Backspace,
-        Code::Delete => KeyCode::Delete,
-        Code::Up => KeyCode::Up,
-        Code::Down => KeyCode::Down,
-        Code::Left => KeyCode::Left,
-        Code::Right => KeyCode::Right,
-        Code::Home => KeyCode::Home,
-        Code::End => KeyCode::End,
-        Code::PageUp => KeyCode::PageUp,
-        Code::PageDown => KeyCode::PageDown,
-    };
-    KeyEvent::new(code, modifiers)
 }
 
 /// A paste too long to be words goes into a message as a file of its own.

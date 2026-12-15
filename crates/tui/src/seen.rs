@@ -44,6 +44,8 @@ pub struct Seen {
     _kept: tempfile::TempDir,
     /// What the core asked of the platform, but for reading files back.
     pub effects: Vec<Effect>,
+    /// The device's home folder, which paths are read from.
+    home: std::path::PathBuf,
 }
 
 impl Seen {
@@ -70,7 +72,6 @@ impl Seen {
         let leader = config.leader;
         // Paths read from the device's home, and times in UTC, so what is
         // drawn is the same on every machine and in every time zone.
-        crate::text::set_home(&here.home().canonicalize().unwrap_or_else(|_| here.home()));
         crate::chat::feed::TIMES_IN_UTC.store(true, std::sync::atomic::Ordering::Relaxed);
         let app = w.attach_with::<TermCore>(here, config);
         let kept = tempfile::tempdir().expect("a folder to keep in");
@@ -83,6 +84,7 @@ impl Seen {
             host: Host::new(kept.path().to_owned(), false),
             _kept: kept,
             effects: Vec::new(),
+            home: here.home().canonicalize().unwrap_or_else(|_| here.home()),
             w,
         };
         seen.w.settle();
@@ -245,6 +247,7 @@ impl Seen {
     pub fn draw(&mut self) -> &Buffer {
         // Drawing can say what it found (a size, a field walked to), which
         // can change the screen: a terminal draws again after each.
+        crate::text::set_home(&self.home);
         for _ in 0..4 {
             self.level();
             let now = self.app.now();

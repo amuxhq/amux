@@ -148,6 +148,9 @@ pub(super) fn draw(
     let head = laid.lines.len();
     let mut starts: HashMap<String, usize> = HashMap::new();
     let mut cursor = None;
+    // The lines of code, whose number and sign a drag over them leaves out.
+    let mut code_rows = std::collections::HashSet::new();
+    let mut gutter = 0;
     if let Some(said) = said(&shown, &pane) {
         for (words, ink) in said {
             laid.say(&words, ink, width);
@@ -169,7 +172,12 @@ pub(super) fn draw(
             }
             let drawn = draw.row(at, row, inside);
             starts.insert(row.key.clone(), laid.lines.len());
+            let code = matches!(row.of, ReviewRowOf::Line(_));
+            gutter = draw.gutter;
             for line in drawn.lines {
+                if code {
+                    code_rows.insert(laid.lines.len());
+                }
                 laid.push(line);
                 if let Some(act) = &drawn.hit {
                     laid.click(0, width, Act::Review(chat.clone(), act.clone()));
@@ -272,6 +280,13 @@ pub(super) fn draw(
             .filter(|(row, ..)| *row >= head + top && *row < head + top + body)
             .map(|(row, columns, click)| (row - top, columns, click)),
     );
+    let rows = (0..head).chain(head + top..head + top + body);
+    face.tool_gutters = rows
+        .map(|row| match code_rows.contains(&row) {
+            true => gutter as u16,
+            false => 0,
+        })
+        .collect();
     let spots = paint_laid(paint, area, kept, 0);
     if let Some((row, column)) = cursor
         && row >= head + top

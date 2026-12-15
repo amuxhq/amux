@@ -518,6 +518,13 @@ impl At<'_> {
         let Some(switch) = &self.asks.switch else {
             return;
         };
+        // The terminal numbers every answer: one that already switches is
+        // pressed as itself, so the tick would only say it again.
+        let asks = self.asks;
+        let numbered = asks.main.iter().chain(&asks.others).any(|answer| answer.outcome == switch.with);
+        if numbered {
+            return;
+        }
         let theme = self.theme;
         let mark = if switch.on { "[x] " } else { "[ ] " };
         let words = format!("{mark}{}", outcome_words(&self.asks.card, &switch.with));

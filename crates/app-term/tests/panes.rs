@@ -1,6 +1,8 @@
 //! A chat's panes, and who has the keys.
 
-use app_core::Tool;
+use app_core::files::{FilesAct, FilesOf};
+use ui_view::FileLink;
+use app_core::{Act, Tool};
 use app_term::{Code, Go, Keys, TermIntent};
 
 use crate::support::in_a_chat;
@@ -106,4 +108,26 @@ fn ctrl_x_stops_the_turn_with_a_tool_over_the_chat() {
     term.press('f');
     assert!(term.pane().composer.stop.ready().is_some());
     term.ctrl('x');
+}
+
+#[test]
+fn a_file_opened_from_files_shows_beside_the_chat_and_esc_closes_it() {
+    let mut term = crate::support::at_home();
+    term.here.write("relay/README.md", "# relay\n");
+    let agent = term.here.agent_in("fix-login", "~/relay");
+    term.w.settle();
+    term.open(&agent);
+    term.chord('f');
+    let link = FileLink {
+        path: "README.md".to_owned(),
+        line: None,
+        last_line: None,
+    };
+    let chat = term.chat_of(&agent);
+    term.act(Act::Files(FilesOf::Agent(chat), FilesAct::Open { link, aside: true }));
+    let tool = term.chat_at().tool.clone().map(|at| at.tool);
+    assert!(matches!(tool, Some(Tool::File(_))), "{tool:?}");
+    term.code(Code::Esc);
+    assert_eq!(term.chat_at().tool, None);
+    assert_eq!(term.typing(), Some(term.message()));
 }

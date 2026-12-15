@@ -32,6 +32,9 @@ const LOOK_FOR_UPDATE: Duration = Duration::from_secs(30);
 
 /// How long a moving thing on screen waits before it is drawn again.
 const TICK: Duration = Duration::from_secs(1);
+/// How often the screen is drawn again while a drag is held past the
+/// feed's edge, each frame scrolling it on.
+const EDGE_TICK: Duration = Duration::from_millis(50);
 
 /// How the terminal client runs.
 pub struct TuiConfig {
@@ -295,6 +298,7 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
                 }
             }
             () = tokio::time::sleep(TICK), if ticks => {}
+            () = tokio::time::sleep(EDGE_TICK), if client.face.edging() => {}
         }
     }
     drop(events);

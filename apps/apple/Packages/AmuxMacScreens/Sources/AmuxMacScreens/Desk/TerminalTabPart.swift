@@ -15,6 +15,12 @@ public struct TerminalTabPart: View {
     }
 
     public var body: some View {
-        Text("Terminal").frame(maxWidth: .infinity, maxHeight: .infinity)
+        if let terminals = chat.parts.terminals {
+            TerminalPane(chat: chat.id, view: view, terminals: terminals, lines: chat.terminal)
+                .id(view)
+                .background(Palette.content)
+        } else {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }

@@ -122,6 +122,7 @@ object ChatScreenTags {
     const val MORE: String = "chat.more"
     const val NOT_DONE: String = "chat.notDone"
     const val MENU_OVERVIEW: String = "chat.menu.overview"
+    const val MENU_FILES: String = "chat.menu.files"
     const val MENU_SETTINGS: String = "chat.menu.settings"
     const val MENU_REVIEW: String = "chat.menu.review"
     const val MENU_TERMINAL: String = "chat.menu.terminal"

@@ -62,6 +62,12 @@ import sh.amux.wire.BlobRef
 import sh.amux.appcore.Older
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
+import sh.amux.uistate.Composer
+import sh.amux.uistate.Waiting
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uistate.Attention
+import sh.amux.words.PlaceNames
 import sh.amux.words.FilesWords
 import sh.amux.words.RailJoin
 
@@ -104,11 +110,13 @@ fun ChatPage(
                     .padding(top = padding.calculateTopPadding())
                     .imePadding(),
             ) {
+                ChatHead(chat, press)
                 Box(Modifier.weight(1f)) {
                     ChatFeed(chat = chat, listState = listState, act = act, blob = blob)
                     NewActivity(chat = chat, act = act, modifier = Modifier.align(Alignment.BottomCenter))
                 }
                 Column(Modifier.navigationBarsPadding().onSizeChanged { dockPx = it.height }) {
+                    HeldSettle(chat, press)
                     chat.card.value?.notDone?.let { notDone -> NotDone(notDone, press) }
                     val asks = chat.asks.value
                     asks?.let {
@@ -183,39 +191,100 @@ private fun ChatPageBar(
     open: (Tool) -> Unit,
 ) {
     val agent = chat.agent.value
-    val card = agent.card
-    var menu by remember { mutableStateOf(false) }
-    AmuxTopBar(
-        title = agent.name.ifEmpty { stringResource(R.string.overview_new_agent) },
-        subtitle = card?.placeAndDevice,
+    val fleet = agent.card
+    val card = chat.card.value
+    val detached = chat.composer.value.mode == Composer.Waiting(Waiting.DETACHED)
+    val reach = fleet?.hostReach ?: Reach.Online(RouteKind.DIRECT)
+    val works = card?.worksIn
+    ChatBar(
         scrolled = scrolled,
-        onNavigate = back,
-        navigationLabel = stringResource(R.string.action_back),
-        titleModifier = Modifier.testTag(ChatScreenTags.TITLE),
-    ) {
-        IconButton(onClick = { menu = true }, modifier = Modifier.testTag(ChatScreenTags.MORE)) {
-            Icon(icon = AmuxIcon.Ellipsis, contentDescription = stringResource(R.string.action_more))
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            @Composable
-            fun item(label: String, run: () -> Unit) = DropdownMenuItem(
-                text = { Text(text = label, style = AmuxTheme.typography.body) },
-                onClick = {
-                    menu = false
-                    run()
-                },
-            )
-            item(FilesWords.FILES) { open(Tool.Files) }
-            if (chat.review.value != null) item(stringResource(R.string.chat_menu_review)) { open(Tool.Review) }
-            if (chat.card.value?.runsOn?.let { it.models.isNotEmpty() || it.efforts.isNotEmpty() || it.permissions.isNotEmpty() || it.modes.isNotEmpty() } == true) {
-                item(stringResource(R.string.chat_settings_title)) { openSettings(chat, act) }
+        name = agent.name.ifEmpty { stringResource(R.string.overview_new_agent) },
+        placeLine = fleet?.let {
+            chatPlaceLine(located = it.placeAndDevice.ifEmpty { PlaceNames.host(it.host) }, host = it.host, reach = reach, detached = detached)
+        }.orEmpty(),
+        reading = when {
+            detached -> "detached"
+            reach is Reach.Online -> "live"
+            else -> "away"
+        },
+        unconfirmed = detached || reach !is Reach.Online,
+        changes = works?.changes?.takeIf { works.reviews },
+        onBack = back,
+        onOpenOverview = { card?.let { press(it.turn) } },
+        onOpenReview = { open(Tool.Review) },
+    ) { close ->
+        @Composable
+        fun item(label: String, icon: AmuxIcon, tag: String, destructive: Boolean = false, run: () -> Unit) =
+            ChatMenuItem(label = label, icon = icon, tag = tag, destructive = destructive) {
+                close()
+                run()
             }
-            agent.menu?.let { offers ->
-                for (action in menuActions(offers)) {
-                    item(rowMenuLabel(action)) { press(offers.offer(action)) }
+        if (card != null) item(stringResource(R.string.chat_menu_overview), AmuxIcon.Info, ChatScreenTags.MENU_OVERVIEW) { press(card.turn) }
+        if (card?.runsOn?.let { it.models.isNotEmpty() || it.efforts.isNotEmpty() || it.permissions.isNotEmpty() || it.modes.isNotEmpty() } == true) {
+            item(stringResource(R.string.chat_menu_settings), AmuxIcon.Settings, ChatScreenTags.MENU_SETTINGS) { openSettings(chat, act) }
+        }
+        if (chat.review.value != null) item(stringResource(R.string.chat_menu_review), AmuxIcon.Review, ChatScreenTags.MENU_REVIEW) { open(Tool.Review) }
+        chat.terminals.value?.open?.takeIf { it.act != null }?.let { terminal ->
+            item(stringResource(R.string.chat_menu_terminal), AmuxIcon.Terminal, ChatScreenTags.MENU_TERMINAL) { press(terminal) }
+        }
+        item(FilesWords.FILES, AmuxIcon.Folder, ChatScreenTags.MENU_FILES) { open(Tool.Files) }
+        agent.menu?.let { offers ->
+            for (action in menuActions(offers)) {
+                item(chatMenuLabel(action), action.icon(), action.chatTag(), destructive = action == RowMenuAction.Delete) {
+                    press(offers.offer(action))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun chatMenuLabel(action: RowMenuAction): String = stringResource(
+    when (action) {
+        RowMenuAction.Pin -> R.string.chat_menu_pin
+        RowMenuAction.Unpin -> R.string.chat_menu_unpin
+        RowMenuAction.Rename -> R.string.chat_menu_rename
+        RowMenuAction.Settle -> R.string.chat_menu_settle
+        RowMenuAction.Unsettle -> R.string.chat_menu_unsettle
+        RowMenuAction.CancelSettle -> R.string.chat_menu_cancel_stop
+        RowMenuAction.Delete -> R.string.chat_menu_delete
+    },
+)
+
+private fun RowMenuAction.chatTag(): String = when (this) {
+    RowMenuAction.Pin -> ChatScreenTags.MENU_PIN
+    RowMenuAction.Unpin -> ChatScreenTags.MENU_UNPIN
+    RowMenuAction.Rename -> ChatScreenTags.MENU_RENAME
+    RowMenuAction.Settle -> ChatScreenTags.MENU_SETTLE
+    RowMenuAction.Unsettle -> ChatScreenTags.MENU_UNSETTLE
+    RowMenuAction.CancelSettle -> ChatScreenTags.MENU_CANCEL_STOP
+    RowMenuAction.Delete -> ChatScreenTags.MENU_DELETE
+}
+
+/**
+ * Above the chat's rows: the agent that started this one, and why the
+ * chat can no longer be served, if it cannot.
+ */
+@Composable
+private fun ChatHead(chat: ChatMirror, press: (Offer) -> Unit) {
+    chat.card.value?.parent?.let { parent ->
+        val needsYou = parent.card.familyAttention == Attention.NEEDS_YOU || parent.card.attention == Attention.NEEDS_YOU
+        ChatParentBar(name = parent.card.name, needsYou = needsYou, onOpen = { press(parent.go) })
+    }
+    chat.gone.value?.let { gone ->
+        EndedChatBanner(message = ChatWords.gone(gone, chat.agent.value.card?.host.orEmpty()))
+    }
+}
+
+/** A settle that waits for the agent's device, with the way to take it back. */
+@Composable
+private fun HeldSettle(chat: ChatMirror, press: (Offer) -> Unit) {
+    val agent = chat.agent.value
+    val card = agent.card ?: return
+    val cancel = agent.menu?.cancelSettle ?: return
+    if (!card.closeHeld) return
+    Box(Modifier.padding(horizontal = Space.m, vertical = Space.xs)) {
+        HeldStopBanner(host = card.host, onCancelStop = { press(cancel) })
     }
 }
 

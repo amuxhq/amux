@@ -1,6 +1,7 @@
 package sh.amux.words
 
 import sh.amux.appcore.Dictation
+import sh.amux.appcore.Gone
 import sh.amux.push.PushWords
 import sh.amux.uistate.Activity
 import sh.amux.uistate.ActivityKind
@@ -716,6 +717,12 @@ object ChatWords {
     }
 
     // The composer
+
+    /** Why a chat can no longer be served. */
+    fun gone(gone: Gone, host: String): String = when (gone) {
+        Gone.DELETED -> "This agent was deleted."
+        Gone.UNLINKED -> "${PlaceNames.host(host)} unpaired this phone."
+    }
 
     /** What the composer says of dictation as it goes; nothing while it is off. */
     fun dictation(dictation: Dictation): String? = when (dictation) {

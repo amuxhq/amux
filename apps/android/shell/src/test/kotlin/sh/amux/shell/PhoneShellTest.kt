@@ -24,6 +24,7 @@ import sh.amux.uiview.CardState
 import sh.amux.appcore.SendOrStop
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.features.AskReviewTags
+import sh.amux.features.ChatScreenTags
 import sh.amux.appcore.FilesAct
 import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Listing
@@ -155,6 +156,16 @@ class PhoneShellTest {
         assertTrue(words.words.text.endsWith("Not now"))
         compose.onNodeWithTag(AskReviewTags.ASK_NOTE_BACK).performClick()
         assertEquals(PhoneIntent.Act(asks.back.act!!), sent.last())
+    }
+
+    @Test
+    fun theChatsMenuPressesTheAgentsOffersAndItsTitleOpensTheCard() {
+        val chat = draw(chatOnTop { it.agent.value.menu?.rename?.act != null && it.card.value != null }).chatOnTop()
+        compose.onNodeWithTag(ChatScreenTags.MORE).performClick()
+        compose.onNodeWithTag(ChatScreenTags.MENU_RENAME).performClick()
+        assertEquals(PhoneIntent.Act(chat.agent.value.menu!!.rename.act!!), sent.last())
+        compose.onNodeWithTag(ChatScreenTags.TITLE).performClick()
+        assertEquals(PhoneIntent.Act(chat.card.value!!.turn.act!!), sent.last())
     }
 
     @Test

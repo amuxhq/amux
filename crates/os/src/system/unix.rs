@@ -304,3 +304,18 @@ mod host_metrics {
 }
 
 pub(super) use host_metrics::{machine_model, process_memory};
+
+pub(super) fn thread_time() -> std::io::Result<std::time::Duration> {
+    let mut ran = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ran` is a timespec for the call to fill in.
+    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ran) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(std::time::Duration::new(
+        ran.tv_sec as u64,
+        ran.tv_nsec as u32,
+    ))
+}

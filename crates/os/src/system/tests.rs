@@ -37,3 +37,14 @@ fn the_system_names_this_computer() {
         assert_eq!(name, kernel.strip_suffix(".local").unwrap_or(kernel));
     }
 }
+
+#[test]
+fn a_threads_time_moves_as_it_runs() {
+    let Ok(began) = super::thread_time() else {
+        return; // Windows does not say.
+    };
+    while super::thread_time().unwrap() == began {
+        std::hint::spin_loop();
+    }
+    assert!(super::thread_time().unwrap() > began);
+}

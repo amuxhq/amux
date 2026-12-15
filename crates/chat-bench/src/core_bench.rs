@@ -13,7 +13,8 @@ use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::kit::{App, Broken, ChatId, Handed, Input, Ms, Output, Seed, Words};
 use app_core::message::MessageAct;
-use app_desk::{ChatPane, DeskConfig, DeskCore, DeskIntent, DeskScreen};
+use app_core::pane::ChatPane;
+use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskScreen};
 use app_driver::{Driver, Runner, Wake, Woken};
 use client::{Installation, Surface, SystemClock};
 use net_harness::door::Control;
@@ -38,6 +39,16 @@ struct Times {
     /// for one building of the screen.
     steps: Vec<f64>,
     screens: Vec<f64>,
+    /// What each took of the processor: on a busy machine the rest is the
+    /// scheduler's.
+    steps_cpu: Vec<f64>,
+    screens_cpu: Vec<f64>,
+}
+
+/// How long this thread has run, in milliseconds; nothing where the system
+/// does not say.
+fn cpu() -> f64 {
+    os::system::thread_time().map_or(0.0, ms)
 }
 
 /// The desktop app's core, saying how long it is held.
@@ -78,15 +89,23 @@ impl App for Timed {
             Input::Due => Input::Due,
             Input::Host(news) => Input::Host(news),
             Input::FileRead { source, read } => Input::FileRead { source, read },
+            Input::Kept { name, bytes } => Input::Kept { name, bytes },
         };
+        let ran = cpu();
         self.core.step(now, input, out);
-        self.times.lock().unwrap().steps.push(ms(began.elapsed()));
+        let (took, ran) = (ms(began.elapsed()), cpu() - ran);
+        let mut times = self.times.lock().unwrap();
+        times.steps.push(took);
+        times.steps_cpu.push(ran);
     }
 
     fn screen(&self) -> DeskScreen {
-        let began = Instant::now();
+        let (began, ran) = (Instant::now(), cpu());
         let screen = self.core.screen();
-        self.times.lock().unwrap().screens.push(ms(began.elapsed()));
+        let (took, ran) = (ms(began.elapsed()), cpu() - ran);
+        let mut times = self.times.lock().unwrap();
+        times.screens.push(took);
+        times.screens_cpu.push(ran);
         screen
     }
 
@@ -122,7 +141,7 @@ impl Main<'_> {
     }
 
     fn pane(&self) -> Option<&ChatPane> {
-        self.copy.as_ref()?.chat.as_ref()
+        self.copy.as_ref()?.chats.values().next()
     }
 
     fn rows(&self) -> usize {
@@ -283,6 +302,8 @@ fn type_through(
         ("take", &main.takes),
         ("core held for a step", &times.steps),
         ("core held for a screen", &times.screens),
+        ("a step's CPU", &times.steps_cpu),
+        ("a screen's CPU", &times.screens_cpu),
     ] {
         let mut sorted = samples.clone();
         sorted.sort_by(f64::total_cmp);

@@ -81,7 +81,7 @@ pub use devices::{
 };
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
-    feed_changes, feed_with, settle_fold, toggle_turn, turn_line_id,
+    feed_changes, feed_rows, feed_with, settle_fold, toggle_turn, turn_line_id,
 };
 pub use file_link::{FileLink, file_path};
 pub use file_page::{DrawnAs, FileBody, FilePage, drawn_as, file_page};

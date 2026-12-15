@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use ui_state::Key;
 use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, Row};
 
@@ -59,18 +57,10 @@ impl Built {
         if self.from == Some(from) {
             return;
         }
-        let now = ui_view::feed_with(state, &feed.fold, &mut self.cache).rows;
-        let mut held: HashMap<&Key, &Shared<Row>> =
-            self.rows.iter().map(|row| (&row.id, row)).collect();
         // A row that reads the same is the same one, so a list that is
         // brought level need not look inside it.
-        let rows = now
-            .into_iter()
-            .map(|row| match held.remove(&row.id) {
-                Some(was) if **was == row => was.clone(),
-                _ => Shared::new(row),
-            })
-            .collect();
+        let rows = ui_view::feed_rows(state, &feed.fold, &mut self.cache);
+        let rows = rows.into_iter().map(Shared::from).collect();
         self.rows = Shared::new(rows);
         self.from = Some(from);
     }

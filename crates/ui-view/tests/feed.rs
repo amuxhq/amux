@@ -4,11 +4,14 @@
 //! row when a chat opened on it mid-way; and only rows that draw, each
 //! placed.
 
+use std::sync::Arc;
+
 use prost::Message as _;
 use ui_state::{Msg, SessionState, Unread};
 use ui_view::{
     AskRow, CallPhase, Feed, FeedCache, FoldState, Placement, Resolution, Row, RowKind, Splice,
-    TurnEnding, earlier_work_id, feed, feed_changes, feed_with, settle_fold, turn_line_id,
+    TurnEnding, earlier_work_id, feed, feed_changes, feed_rows, feed_with, settle_fold,
+    turn_line_id,
 };
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
@@ -1558,6 +1561,42 @@ fn a_feed_reusing_folded_turns_reads_as_one_built_afresh() {
         &row.kind,
         RowKind::Prose { text, .. } if text.iter().any(|part| part.source() == Some("done, again"))
     )));
+}
+
+/// A client tells which rows changed by which are not the ones it has, so
+/// only the row that moved is another, the running turn's steps among the
+/// rest.
+#[test]
+fn a_row_that_reads_as_it_did_is_the_same_row() {
+    let mut chat = Chat::new();
+    chat.open();
+    let prompt = chat.add(It::Prompt("go"));
+    let answer = chat.add(It::Say("done"));
+    chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+    chat.open();
+    chat.add(It::Prompt("again"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Run("cargo test", 0));
+    chat.add(It::Say("it passes"));
+    chat.add(It::Read("b.rs"));
+    let last = chat.add(It::Say("and"));
+
+    let fold = FoldState::default();
+    let mut cache = FeedCache::default();
+    let was = feed_rows(&chat.state, &fold, &mut cache);
+    let mut item = chat.state.transcript().get(&last).unwrap().item.clone();
+    item.revision = chat.rev();
+    item.text = "and more".into();
+    chat.state.update(event(session_event::Of::Item(item)));
+    let now = feed_rows(&chat.state, &fold, &mut cache);
+
+    assert_eq!(was.len(), now.len());
+    let others = was
+        .iter()
+        .zip(&now)
+        .filter(|(was, now)| !Arc::ptr_eq(was, now));
+    let others: Vec<&str> = others.map(|(_, now)| now.id.as_str()).collect();
+    assert_eq!(others, [last.as_str()]);
 }
 
 /// A Reset replaces the transcript with the origin's rewritten history,

@@ -214,18 +214,15 @@ private fun CoreLiveWork.words(): LiveWork = when (this) {
  * presses the core's own offer for it, and closing tells the core.
  */
 @Composable
-internal fun CoreSettingsSheet(chat: ChatMirror, card: CardView, press: (Offer) -> Unit, act: (Act) -> Unit) {
+internal fun CoreSettingsSheet(chat: ChatMirror, card: CardView, press: (Offer) -> Unit) {
     if (card.picking == null) return
     val runs = card.runsOn
     ChatSettingsModalSheet(
         state = ChatSettingsState(settings = runs.settings(), provider = chat.agent.value.card?.providerName),
         onChange = { change -> runs.pick(change)?.let(press) },
-        onDismiss = { act(Act.Card(chat.id, CardAct.StopPicking)) },
+        onDismiss = { press(card.stopPicking) },
     )
 }
-
-/** Opens the agent's settings, at its model. */
-internal fun openSettings(chat: ChatMirror, act: (Act) -> Unit) = act(Act.Card(chat.id, CardAct.PickFrom(AgentSetting.MODEL)))
 
 /** A choice can be changed where the core offers to pick another. */
 private fun RunsOn.settings() = SettingsView(

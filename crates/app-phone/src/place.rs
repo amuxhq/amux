@@ -7,7 +7,7 @@ use app_core::card::CardAct;
 use app_core::files::{FilesNews, FilesOf};
 use app_core::fleet::Change;
 use app_core::kit::{
-    Broken, ChatId, Depth, HostFacts, Interest, Offer, ProfileId, SessionWant, Told,
+    Broken, ChatId, Depth, Have, HostFacts, Interest, Offer, ProfileId, SessionWant, Told,
 };
 use app_core::new_agent::NotMade;
 use app_core::previews::PreviewsAct;
@@ -55,6 +55,9 @@ pub struct Place {
     keys: Option<KeysTo>,
     /// Whether the account in front has an offer to answer.
     offered: bool,
+    /// The account in front has no other device paired, so its list of
+    /// agents is empty and shows the devices it could pair with instead.
+    unpaired: bool,
     /// The files open on a page, each let go once its page has gone.
     files: Vec<(FilesOf, u64)>,
     /// A shell a notification named, for its chat once that is there.
@@ -78,6 +81,7 @@ impl Place {
             gone: None,
             keys: None,
             offered: false,
+            unpaired: false,
             files: Vec::new(),
             asked: None,
             browsed: Vec::new(),
@@ -455,6 +459,15 @@ impl Place {
         let offered = body.accounts.around(Holder::App, told);
         let offered = offered.is_some_and(|around| around.offer.is_some());
         moved |= std::mem::replace(&mut self.offered, offered) != offered;
+        let unpaired = body.accounts.current().is_some_and(|current| {
+            match told.fleet(current) {
+                Have::Have(fleet) | Have::Reconnecting(fleet) => {
+                    !fleet.hosts().any(|host| host.trusted().is_some() && !host.here())
+                }
+                Have::Off | Have::Loading | Have::Failed(_) => false,
+            }
+        });
+        moved |= std::mem::replace(&mut self.unpaired, unpaired) != unpaired;
         // Nothing can be done on a page of an agent deleted elsewhere: its
         // pages go wherever they are, and the person is told.
         let mut deleted: BTreeSet<ChatId> = self
@@ -501,6 +514,9 @@ impl Place {
 
     pub(crate) fn wanted(&self, body: &Body, facts: &HostFacts) -> Wanted {
         let mut pages = BTreeSet::from([self.foot()]);
+        if self.tab == Tab::Agents && self.unpaired {
+            pages.insert(Page::Devices);
+        }
         let shown = self
             .stack(self.tab)
             .iter()

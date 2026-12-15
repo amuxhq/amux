@@ -66,6 +66,8 @@ internal fun FileRoute(route: Route.File, stores: StoreBundle, router: Router) {
             when (action) {
                 FileAction.Back -> router.pop()
                 FileAction.Refresh -> if (session == null) opens += 1 else session.read()
+                // This page offers no search of the file's text.
+                FileAction.Find, is FileAction.FindTyped, FileAction.FindClose -> Unit
                 is FileAction.OpenFolder -> router.toFolder(of, action.path, look.root)
                 is FileAction.Share -> scope.launch {
                     unshared = files?.let { ShellPlatform.sharePage(context, action.page, save = it::save) }

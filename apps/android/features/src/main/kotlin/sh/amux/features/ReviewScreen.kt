@@ -130,6 +130,8 @@ data class ReviewScreenState(
     val asking: ReviewAsking? = null,
     /** Where the review goes: to this row, once for each number. */
     val jump: ReviewJump? = null,
+    /** The comments that can be changed; null where every one can be. */
+    val editable: Set<ByteKey>? = null,
 ) {
     val canComment: Boolean
         get() = anchor != null && !closed
@@ -421,8 +423,10 @@ fun ReviewScreen(
                                 onMarkRead = ::markRead,
                                 onCommentOnFile = { index -> write(index..index) },
                                 onEdit = { comment ->
-                                    note = TextFieldValue(comment.text, selection = TextRange(comment.text.length))
-                                    editing = comment
+                                    if (state.editable?.contains(comment.id) != false) {
+                                        note = TextFieldValue(comment.text, selection = TextRange(comment.text.length))
+                                        editing = comment
+                                    }
                                 },
                             )
                         }

@@ -205,4 +205,40 @@ object DeviceWords {
     /** Agents run on computers, never on a phone. */
     private val HostView.runsAgents: Boolean
         get() = platform != Platform.IOS && platform != Platform.ANDROID
+
+    // The same words, for a device on the core's list.
+
+    /** Its own page's status line. */
+    fun status(row: DeviceRow, nowMs: Long): String {
+        if (row.new && row.introducedBy != null) return line(row, nowMs)
+        val short = short(row.line, row.lastSeenMs, nowMs)
+        return when (row.line) {
+            DeviceLine.Local, DeviceLine.Direct, DeviceLine.Ssh, DeviceLine.Relayed -> "Connected · $short"
+            DeviceLine.Offline -> seen(row.lastSeenMs, nowMs)?.let { "Offline · $it" } ?: "Offline"
+            else -> short
+        }
+    }
+
+    fun lastSeen(row: DeviceRow, nowMs: Long): String? = when {
+        row.reach is Reach.Online -> "Now"
+        row.line == DeviceLine.NotYet -> "Not yet"
+        else -> row.lastSeenMs?.let { sentence(day(it, nowMs)) }
+    }
+
+    fun paired(row: DeviceRow, nowMs: Long): String? = row.pairedAtMs?.let { sentence(day(it, nowMs)) }
+
+    fun meaning(row: DeviceRow): String? = when (row.line) {
+        DeviceLine.Away ->
+            "It’s online, but only a relayed connection reaches it, and relayed connections need Pro."
+        DeviceLine.NotYet -> "It hears about this the next time both are on. Nothing to do here."
+        DeviceLine.Unpaired ->
+            "${PlaceNames.host(row.name)} no longer trusts this phone. Pair again to reach it, or remove it from your list."
+        DeviceLine.Offline, DeviceLine.SignedOut ->
+            if (row.platform != Platform.IOS && row.platform != Platform.ANDROID) {
+                "Its agents’ status updates when it’s back online."
+            } else {
+                null
+            }
+        else -> null
+    }
 }

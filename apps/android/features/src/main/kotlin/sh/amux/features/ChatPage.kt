@@ -1,5 +1,9 @@
 package sh.amux.features
 
+import androidx.compose.runtime.CompositionLocalProvider
+import sh.amux.words.since
+import sh.amux.uiview.AgentExit
+import sh.amux.uiview.ChatProblem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -70,11 +74,8 @@ import sh.amux.appcore.FilesOf
 import sh.amux.appcore.MessageAct
 import sh.amux.appcore.Opening
 import sh.amux.appcore.ReviewAct
+import sh.amux.appcore.Spot
 import sh.amux.uistate.AgentKey
-import sh.amux.uistate.Composer
-import sh.amux.uistate.Waiting
-import sh.amux.uiview.Reach
-import sh.amux.wire.RouteKind
 import sh.amux.uistate.Attention
 import sh.amux.words.PlaceNames
 import sh.amux.words.FilesWords
@@ -97,7 +98,6 @@ fun ChatPage(
     modifier: Modifier = Modifier,
     platform: ComposerPlatform = ComposerPlatform(),
     /** Opens another agent's chat, as a subagent's row does. */
-    openAgent: (AgentKey) -> Unit = {},
 ) {
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
@@ -111,7 +111,7 @@ fun ChatPage(
             topBar = {
                 val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
-                    ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, act = act, open = open)
+                    ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, open = open)
                 }
             },
         ) { padding ->
@@ -123,7 +123,7 @@ fun ChatPage(
             ) {
                 ChatHead(chat, press)
                 Box(Modifier.weight(1f)) {
-                    ChatFeed(chat = chat, listState = listState, act = act, blob = blob, openAgent = openAgent)
+                    ChatFeed(chat = chat, listState = listState, act = act, blob = blob)
                     NewActivity(chat = chat, act = act, modifier = Modifier.align(Alignment.BottomCenter))
                 }
                 Column(Modifier.navigationBarsPadding().onSizeChanged { dockPx = it.height }) {
@@ -157,7 +157,7 @@ fun ChatPage(
             press = press,
             open = open,
         )
-        chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press, act) }
+        chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press) }
         // The review's drafts are discarded from the composer's chip too,
         // and the review asks first.
         (chat.review.value?.question as? ReviewQuestion.Discard)?.let { question ->
@@ -199,31 +199,29 @@ private fun ChatPageBar(
     scrolled: Boolean,
     back: (() -> Unit)?,
     press: (Offer) -> Unit,
-    act: (Act) -> Unit,
     open: (Tool) -> Unit,
 ) {
     val agent = chat.agent.value
     val fleet = agent.card
     val card = chat.card.value
-    val detached = chat.composer.value.mode == Composer.Waiting(Waiting.DETACHED)
-    val reach = fleet?.hostReach ?: Reach.Online(RouteKind.DIRECT)
+    val problem = chat.feed.value.problem
     val works = card?.worksIn
     ChatBar(
         scrolled = scrolled,
         name = agent.name.ifEmpty { stringResource(R.string.overview_new_agent) },
         placeLine = fleet?.let {
-            chatPlaceLine(located = it.placeAndDevice.ifEmpty { PlaceNames.host(it.host) }, host = it.host, reach = reach, detached = detached)
+            chatPlaceLine(located = it.placeAndDevice.ifEmpty { PlaceNames.host(it.host) }, host = it.host, problem = problem)
         }.orEmpty(),
-        reading = when {
-            detached -> "detached"
-            reach is Reach.Online -> "live"
-            else -> "away"
+        reading = when (problem) {
+            is ChatProblem.Detached, is ChatProblem.HostAway -> "detached"
+            is ChatProblem.ExitedAway -> "away"
+            else -> "live"
         },
-        unconfirmed = detached || reach !is Reach.Online,
+        unconfirmed = problem is ChatProblem.Detached || problem is ChatProblem.HostAway || problem is ChatProblem.ExitedAway,
         changes = works?.changes?.takeIf { works.reviews },
         onBack = back,
         onOpenOverview = { card?.let { press(it.turn) } },
-        onOpenReview = { open(Tool.Review) },
+        onOpenReview = { works?.review?.let(press) },
     ) { close ->
         @Composable
         fun item(label: String, icon: AmuxIcon, tag: String, destructive: Boolean = false, run: () -> Unit) =
@@ -231,14 +229,13 @@ private fun ChatPageBar(
                 close()
                 run()
             }
-        // Stand-in: the core says neither whether the card is worth
-        // showing nor whether the agent's settings may be picked, so both
-        // are read off what the card holds until it offers them.
-        if (card != null) item(stringResource(R.string.chat_menu_overview), AmuxIcon.Info, ChatScreenTags.MENU_OVERVIEW) { press(card.turn) }
-        if (card?.runsOn?.let { it.models.isNotEmpty() || it.efforts.isNotEmpty() || it.permissions.isNotEmpty() || it.modes.isNotEmpty() } == true) {
-            item(stringResource(R.string.chat_menu_settings), AmuxIcon.Settings, ChatScreenTags.MENU_SETTINGS) { openSettings(chat, act) }
+        if (card?.worthShowing == true) item(stringResource(R.string.chat_menu_overview), AmuxIcon.Info, ChatScreenTags.MENU_OVERVIEW) { press(card.turn) }
+        card?.runsOn?.settings?.takeIf { it.shown }?.let { settings ->
+            item(stringResource(R.string.chat_menu_settings), AmuxIcon.Settings, ChatScreenTags.MENU_SETTINGS) { press(settings) }
         }
-        if (chat.review.value != null) item(stringResource(R.string.chat_menu_review), AmuxIcon.Review, ChatScreenTags.MENU_REVIEW) { open(Tool.Review) }
+        works?.review?.takeIf { it.shown }?.let { review ->
+            item(stringResource(R.string.chat_menu_review), AmuxIcon.Review, ChatScreenTags.MENU_REVIEW) { press(review) }
+        }
         chat.terminals.value?.open?.takeIf { it.act != null }?.let { terminal ->
             item(stringResource(R.string.chat_menu_terminal), AmuxIcon.Terminal, ChatScreenTags.MENU_TERMINAL) { press(terminal) }
         }
@@ -347,7 +344,6 @@ private fun ChatFeed(
     listState: LazyListState,
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
-    openAgent: (AgentKey) -> Unit,
 ) {
     val id = chat.id
     val rows = chat.rows
@@ -357,14 +353,13 @@ private fun ChatFeed(
     val groups = remember(feed.agents) { feed.agents.groups.associate { it.first to it.state } }
     val host = chat.agent.value.card?.host.orEmpty()
     val clipboard = LocalClipboardManager.current
-    val goTo by rememberUpdatedState(openAgent)
-    // Stand-in until the core offers quoting: selected words are quoted
+    // Selected words are quoted into the message while there is one to
+    // write: a quote carries the words, so the core cannot offer it whole.
     // into the message while there is one to write.
     val takesReplies = chat.composer.value.field != null
     val callbacks = remember(id, takesReplies) {
         ChatRowCallbacks(
-            // Stand-in until the core offers a way to each agent a row holds.
-            onOpenAgent = { goTo(it) },
+            onOpenAgent = { agent -> chat.feed.value.goTo.firstOrNull { it.agent == agent }?.go?.act?.let(tell) },
             onOpenImage = { hash, label ->
                 tell(Act.Feed(id, FeedAct.Open(BlobRef(hash = hash, name = label, mime = "image/png", size = 0uL))))
             },
@@ -398,30 +393,51 @@ private fun ChatFeed(
         )
     }
 
-    // Following: each row that comes, or grows, keeps the newest in view.
+    // Following: each row that comes, or grows, keeps the newest in view,
+    // unless the reader has the list in hand.
     LaunchedEffect(listState) {
         snapshotFlow { rows.size to rows.lastOrNull() }
-            .filter { chat.feed.value.following && rows.isNotEmpty() }
+            .filter { chat.feed.value.following && rows.isNotEmpty() && !listState.isScrollInProgress }
             .collect { listState.scrollToItem(rows.lastIndex, Int.MAX_VALUE) }
     }
-    LaunchedEffect(feed.toNewest) {
-        if (rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex, Int.MAX_VALUE)
+    // A list made anew opens where the reader left the chat, else at its
+    // newest row, which the core is told it now follows.
+    var opened by remember(listState) { mutableStateOf(false) }
+    LaunchedEffect(feed.toNewest, rows.isNotEmpty()) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        val left = feed.leftAt.takeIf { !opened }?.let { at -> rows.indexOfFirst { it.id == at.row } to -at.below }
+        opened = true
+        if (left != null && left.first >= 0) {
+            listState.scrollToItem(left.first, left.second)
+            return@LaunchedEffect
+        }
+        listState.scrollToItem(rows.lastIndex, Int.MAX_VALUE)
+        if (!chat.feed.value.following) tell(Act.Feed(id, FeedAct.Reading(newest = true, at = null)))
     }
     LaunchedEffect(feed.jump?.number) {
         val jump = feed.jump ?: return@LaunchedEffect
         val at = rows.indexOfFirst { it.id == jump.row }
         if (at >= 0) listState.scrollToItem(at)
     }
+    // Where the reader is goes back each time a scroll settles. Read on every
+    // frame instead, a row growing past the bottom before following catches
+    // up would pass for the reader leaving the newest.
     LaunchedEffect(listState) {
-        snapshotFlow { !listState.canScrollForward }
+        snapshotFlow { listState.isScrollInProgress }
             .distinctUntilChanged()
+            .filter { !it }
             .drop(1)
-            .collect { newest -> tell(Act.Feed(id, FeedAct.Reading(newest = newest, at = null))) }
+            .collect {
+                val newest = !listState.canScrollForward
+                val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+                val at = first?.takeIf { !newest }?.let { Spot(row = it.key as? String ?: return@let null, below = it.offset) }
+                tell(Act.Feed(id, FeedAct.Reading(newest = newest, at = at)))
+            }
     }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.canScrollBackward.not() }
             .distinctUntilChanged()
-            .filter { it && rows.isNotEmpty() && chat.feed.value.older == Older.IDLE }
+            .filter { it && rows.isNotEmpty() && chat.feed.value.hasOlder && chat.feed.value.older == Older.IDLE }
             .collect { tell(Act.Feed(id, FeedAct.Older)) }
     }
 
@@ -436,15 +452,32 @@ private fun ChatFeed(
         itemsIndexed(items = rows, key = { _, row -> row.id }, contentType = { _, row -> chatRowContentType(row) }) { index, row ->
             val below = rows.getOrNull(index + 1)
             val rail = remember(row, below?.id, below?.kind, below?.run) { RailJoin.of(row, next = below) }
-            ChatRowView(
-                row = row,
-                rail = rail,
-                host = host,
-                openedAgents = agents,
-                groupState = row.group?.let { groups[it.first] },
-                imageBytes = { ref: BlobRef -> blob(ref.hash) },
-                callbacks = callbacks,
-            )
+            // The row the core names carries the live mark: timed on the
+            // step at work, untimed on the newest step between steps.
+            val carries = feed.live?.takeIf { it.row == row.id }
+            CompositionLocalProvider(LocalLiveStep provides feed.activity?.takeIf { carries?.timed == true }?.since) {
+                ChatRowView(
+                    row = row,
+                    rail = rail,
+                    pulsing = carries?.timed == false,
+                    host = host,
+                    openedAgents = agents,
+                    groupState = row.group?.let { groups[it.first] },
+                    imageBytes = { ref: BlobRef -> blob(ref.hash) },
+                    callbacks = callbacks,
+                )
+            }
+        }
+        // Anything else the agent is doing, or why it failed, stands at the end.
+        val failed = when (val problem = feed.problem) {
+            is ChatProblem.Exited -> problem.v1
+            is ChatProblem.ExitedAway -> problem.exit
+            else -> null
+        } as? AgentExit.Failed
+        val activity = feed.activity?.takeIf { feed.live == null }
+        val ended = failed?.takeIf { feed.activity == null }?.let(ChatWords::exited)
+        if (activity != null || ended != null) {
+            item(key = "chat-feed-end", contentType = "feed-end") { FeedEndLine(activity, ended) }
         }
     }
 }

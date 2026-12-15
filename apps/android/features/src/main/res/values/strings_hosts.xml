@@ -13,6 +13,8 @@
     <string name="host_page_fact_could_not_connect">Could not connect</string>
     <string name="host_page_provider_signed_in">Signed in</string>
     <string name="host_page_provider_not_signed_in">Not signed in</string>
+    <string name="host_page_provider_not_installed">Not installed</string>
+    <string name="host_page_fact_account">amux account</string>
     <string name="host_page_copied">Copied</string>
     <string name="host_page_copy_address_spoken">Copy address %1$s</string>
     <string name="host_page_copy_fingerprint_spoken">Copy fingerprint</string>

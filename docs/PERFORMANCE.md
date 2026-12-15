@@ -491,6 +491,7 @@ that the opens measure stays the same from run to run.
 | `scroll back long` | Pages back from the newest turn, each timed from the key or scroll to the first frame that moved: thirty pages, or twenty on the Apple clients. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
 | `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android. The Mac opens up to five folded turns (among the rows it opened with) and the iPhone up to five runs, and both count how many they opened |
 | `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 8.3 ms of a 120 Hz frame, the longest stretch, and memory growth. The Apple clients watch for 30 s from the moment the turn is sent |
+| `stream into long, marks still` | Android only: the same stream again with every mark at work held still, so the breath's cost and the stream's are told apart |
 | `type into a stream` | A key pressed about every 80 ms while the streaming turn arrives in the long chat. Measures what an app's main thread waits for the core, how long each key and each taking of changes keeps it, and how long the core is held at a time |
 | `copy up to date with <chat>` | Bytes on the link between two paired hosts while a copy catches up with a chat it last saw empty. A copy keeps itself up to date with its peer's agents before anyone opens a chat, so this is the main cost of a chat to a copy |
 | `open on this node <chat>`, `open on a copy <chat>` | Bytes a client receives opening the chat on the chat's own host and on a copy, and the bytes the copy's link carries for the open |
@@ -524,11 +525,14 @@ of chat runs on a net of its own.
 **Android** (`testnet journey android-bench`) installs the debug APK on the pinned emulator and pairs it with the
 served host by comparing the number, as a person does. The app's door has `bench` verbs, which the app measures itself:
 
-- the main thread, from its looper (each message it dispatches is timed);
+- the main thread, from its looper (each message it dispatches is timed). Busy is every message's time; work leaves
+  out the time a frame's message waits for the render thread to take it, which on the emulator is its host standing
+  in for the GPU and swings from run to run with the host. The busiest message targets and the frames' stages are
+  written as notes;
 - frames, from the window's frame metrics, counted over budget when the app's own work on the main and render
   threads took more than 8.3 ms (the count over budget in total also counts the emulator's host standing in for the
   GPU);
-- memory, as proportional set size;
+- memory, as proportional set size, and at a cold open its parts as `dumpsys meminfo` sums them;
 - bytes, as what the app's uid received.
 
 The debug APK is the only build with the door, so its numbers are for an unoptimised build on an emulator. Compare

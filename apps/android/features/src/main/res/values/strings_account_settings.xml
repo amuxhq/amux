@@ -80,6 +80,7 @@
     <string name="paywall_switching_on_title">Your subscription is still switching on</string>
     <string name="paywall_switching_on_detail">amux.sh has your purchase and is still turning your subscription on. Tap Retry in a moment to check again.</string>
     <string name="paywall_failed_title">That did not go through</string>
+    <string name="paywall_nothing_to_restore">Google Play has no Pro subscription for this account to restore.</string>
     <string name="paywall_unavailable_title">Subscribe on amux.sh</string>
     <string name="paywall_unavailable_detail">Google Play doesn’t sell Pro yet. Subscribe on amux.sh, and Pro carries over to this phone.</string>
     <string name="paywall_entitled_badge_pro">Pro</string>

@@ -30,4 +30,8 @@
     <string name="report_sent_detail">Quote this reference if you write to us about it.</string>
     <string name="report_copy_reference">Copy Reference</string>
     <string name="report_copied">Copied</string>
+    <string name="report_throw_away_title">Throw away this report?</string>
+    <string name="report_throw_away_detail">What you wrote and the boxes you drew go with it.</string>
+    <string name="report_throw_away">Throw Away</string>
+    <string name="report_keep_writing">Keep Writing</string>
 </resources>

@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +46,10 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
+import sh.amux.appcore.BuyingStage
+import sh.amux.appcore.Offer
+import sh.amux.appcore.ProView
+import sh.amux.appcore.Unconfirmed
 import sh.amux.uiview.RowState
 
 /** Semantic test tags for [PaywallScreen] and its interactive controls. */
@@ -826,4 +831,207 @@ private fun finishSentence(reason: String): String {
     if (trimmed.isEmpty()) return trimmed
     val last = trimmed.last()
     return if (last == '.' || last == '?' || last == '!') trimmed else "$trimmed."
+}
+
+/**
+ * The page that sells Pro, as the core has it: the plans Google Play
+ * prices, where buying has got to, and buy, restore and retry as the core
+ * offers them.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CorePro(
+    pro: ProView,
+    email: String?,
+    press: (Offer) -> Unit,
+    back: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AmuxTheme.colors
+    val links = LocalUriHandler.current
+    val page = PaywallScreenState()
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    val scroll = rememberScrollState()
+    val plans = pro.plans?.map { line ->
+        line to PaywallPlanUi(
+            id = line.plan.product,
+            period = if (line.plan.yearly) PaywallPlanPeriod.Yearly else PaywallPlanPeriod.Monthly,
+            price = line.plan.price,
+            saving = line.plan.saving,
+        )
+    }
+    val chosen = plans?.firstOrNull { (line, _) -> line.chosen }?.second
+    val stage = pro.stage
+    AmuxGround(modifier = modifier.testTag(PaywallTags.SCREEN)) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = colors.ink,
+            topBar = {
+                AmuxTopBar(
+                    title = stringResource(R.string.paywall_title),
+                    subtitle = email?.takeIf { it.isNotBlank() },
+                    scrolled = scroll.canScrollBackward,
+                    onNavigate = back,
+                    navigationLabel = stringResource(R.string.action_back),
+                    navigationModifier = Modifier.testTag(PaywallTags.BACK),
+                )
+            },
+            bottomBar = {
+                CoreProBar(pro = pro, chosen = chosen, storeSellsNothing = plans?.isEmpty() == true, press = press, manage = { links.openUri(page.manageUrl) })
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(scroll)
+                    .padding(horizontal = Space.margin, vertical = Space.l),
+                verticalArrangement = Arrangement.spacedBy(Space.l),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text(
+                        text = stringResource(R.string.paywall_headline),
+                        style = AmuxTheme.typography.screenTitle,
+                        color = colors.ink,
+                        modifier = Modifier.testTag(PaywallTags.TITLE),
+                    )
+                    Text(
+                        text = stringResource(R.string.paywall_explanation),
+                        style = AmuxTheme.typography.body,
+                        color = colors.inkMuted,
+                        modifier = Modifier.testTag(PaywallTags.EXPLANATION),
+                    )
+                }
+                if (stage is BuyingStage.Pro) {
+                    ProOnCard()
+                    return@Column
+                }
+                PaywallPhaseBanner(phase = stage.phase())
+                when {
+                    plans == null -> Unit
+                    plans.isEmpty() -> StoreUnavailableCard(message = null)
+                    else -> {
+                        val lines = plans.associate { (line, ui) -> ui.period to line }
+                        PlanSelector(
+                            plans = plans.map { it.second },
+                            chosen = chosen?.period ?: PaywallPlanPeriod.Yearly,
+                            enabled = plans.any { (line, _) -> line.choose.act != null },
+                            largeText = largeText,
+                            onChoose = { period -> lines[period]?.let { press(it.choose) } },
+                        )
+                        PaywallTerms(privacyUrl = page.privacyUrl, onAction = { (it as? PaywallAction.OpenLegalUrl)?.let { links.openUri(it.url) } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The stage as the old paywall's banners draw it. */
+@Composable
+private fun BuyingStage.phase(): PaywallPhaseUi = when (this) {
+    BuyingStage.Ready, BuyingStage.Pro -> PaywallPhaseUi.Ready
+    BuyingStage.Buying -> PaywallPhaseUi.Buying
+    BuyingStage.AwaitingApproval -> PaywallPhaseUi.AwaitingApproval
+    BuyingStage.Confirming -> PaywallPhaseUi.Confirming
+    is BuyingStage.Unconfirmed -> PaywallPhaseUi.Unconfirmed(
+        when (val why = v1) {
+            Unconfirmed.Unreachable -> PaywallUnconfirmedReason.Unreachable
+            is Unconfirmed.Refused -> PaywallUnconfirmedReason.Refused(why.v1)
+            Unconfirmed.SwitchingOn -> PaywallUnconfirmedReason.SwitchingOn
+        },
+    )
+    BuyingStage.NothingToRestore -> PaywallPhaseUi.Failed(stringResource(R.string.paywall_nothing_to_restore))
+    is BuyingStage.Failed -> PaywallPhaseUi.Failed(v1)
+}
+
+/** The account has Pro, bought here or anywhere else. */
+@Composable
+private fun ProOnCard() {
+    val colors = AmuxTheme.colors
+    AmuxPanel(modifier = Modifier.fillMaxWidth().testTag(PaywallTags.ENTITLED_CARD)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            AmuxStatusChip(text = stringResource(R.string.paywall_entitled_badge_pro))
+            Text(text = stringResource(R.string.paywall_entitled_granted_title), style = AmuxTheme.typography.bodyEmphasis, color = colors.ink)
+            Text(text = stringResource(R.string.paywall_entitled_web_detail), style = AmuxTheme.typography.detail, color = colors.inkMuted)
+            Text(text = stringResource(R.string.paywall_entitled_elsewhere), style = AmuxTheme.typography.caption, color = colors.inkFaint)
+        }
+    }
+}
+
+@Composable
+private fun CoreProBar(
+    pro: ProView,
+    chosen: PaywallPlanUi?,
+    storeSellsNothing: Boolean,
+    press: (Offer) -> Unit,
+    manage: () -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    val stage = pro.stage
+    Surface(color = colors.ground, contentColor = colors.ink) {
+        Column(modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
+            AmuxHairline(color = colors.hairline.copy(alpha = 0.6f))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.margin, vertical = Space.m),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val waiting = when (stage) {
+                    BuyingStage.Buying -> R.string.paywall_waiting_store
+                    BuyingStage.Confirming -> R.string.paywall_confirming
+                    BuyingStage.AwaitingApproval -> R.string.paywall_waiting_approval
+                    else -> null
+                }
+                if (waiting != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = ThumbTarget.MinSize).testTag(PaywallTags.WAITING_LINE),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        AmuxStateMark(state = RowState.Working, size = 10.dp)
+                        Spacer(modifier = Modifier.padding(horizontal = Space.xs))
+                        Text(text = stringResource(waiting), style = AmuxTheme.typography.bodyEmphasis, color = colors.inkMuted)
+                    }
+                }
+                if (pro.buy.shown) {
+                    AmuxActionButton(
+                        label = subscribeLabel(chosen),
+                        kind = ActionButtonKind.Primary,
+                        fillWidth = true,
+                        enabled = pro.buy.act != null,
+                        onClick = { press(pro.buy) },
+                        modifier = Modifier.testTag(PaywallTags.SUBSCRIBE_BUTTON),
+                    )
+                }
+                if (pro.retry.shown) {
+                    AmuxActionButton(
+                        label = stringResource(R.string.action_retry),
+                        kind = if (pro.buy.shown) ActionButtonKind.Outline else ActionButtonKind.Primary,
+                        fillWidth = true,
+                        enabled = pro.retry.act != null,
+                        onClick = { press(pro.retry) },
+                        modifier = Modifier.testTag(PaywallTags.RETRY_BUTTON),
+                    )
+                }
+                // Somewhere to go where Play sells nothing, and where Pro is
+                // to be changed once it is on.
+                if (stage is BuyingStage.Pro || storeSellsNothing) {
+                    AmuxActionButton(
+                        label = stringResource(R.string.paywall_manage_web),
+                        kind = ActionButtonKind.Outline,
+                        fillWidth = true,
+                        onClick = manage,
+                        modifier = Modifier.testTag(PaywallTags.MANAGE_WEB_BUTTON),
+                    )
+                }
+                if (pro.restore.shown) {
+                    RestorePurchasesButton(enabled = pro.restore.act != null, onClick = { press(pro.restore) })
+                }
+            }
+        }
+    }
 }

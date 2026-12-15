@@ -260,11 +260,6 @@ private fun Writing(
     )
     val runsOn = chat.card.value?.runsOn
     val controls = runsOn?.controls?.let(ChatWords::chip)
-    // Stand-in until the composer carries the agent's model and permission
-    // picker: the chip reads them off the card, and opens the card's picker
-    // wherever the card lists anything to choose from.
-    val settings = runsOn != null &&
-        (runsOn.models.isNotEmpty() || runsOn.efforts.isNotEmpty() || runsOn.permissions.isNotEmpty() || runsOn.modes.isNotEmpty())
     // At the largest text sizes the model's words get a row of their own:
     // beside the buttons there is room for only a few letters.
     val chipOwnRow = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
@@ -275,9 +270,9 @@ private fun Writing(
                 warnsPermission = runsOn.controls.permission?.neverAsks == true,
                 provider = card?.provider,
                 providerName = card?.providerName.orEmpty(),
-                enabled = settings,
+                enabled = runsOn.settings.act != null,
                 wraps = wraps,
-                onClick = { openSettings(chat, act) },
+                onClick = { runsOn.settings.act?.let(act) },
             )
         }
     }

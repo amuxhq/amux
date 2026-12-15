@@ -15,8 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.Act
 import sh.amux.appcore.ChatId
@@ -41,7 +43,10 @@ import sh.amux.wire.ByteKey
 import sh.amux.features.AccountUi
 import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
+import sh.amux.features.CoreFirstRun
+import sh.amux.features.CorePro
 import sh.amux.features.CoreSignInOfferSheet
+import sh.amux.features.CoreReport
 import sh.amux.features.NoticeDialog
 import sh.amux.features.NotMadeBanner
 import sh.amux.features.coreNotice
@@ -83,6 +88,8 @@ fun PhoneShell(
     onLocal: (SettingsAction) -> Unit = {},
     webs: PageWebs = rememberPageWebs(),
     composer: ComposerPlatform = ComposerPlatform(),
+    /** A picture the platform holds, by the source the core knows it as. */
+    picture: (ULong) -> ByteArray? = { null },
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
@@ -152,6 +159,12 @@ fun PhoneShell(
 
     val gone = frame.gone.value?.let { gone -> goneNotice(gone.name, gone.why) { go(gone.putAway) } }
     (gone ?: coreNotice(pages.crashes.value, account, pages.agents.value?.trouble, press))?.let { NoticeDialog(it) }
+
+    // A report is written over everything else, on the screen it froze.
+    val clipboard = LocalClipboardManager.current
+    pages.report.value?.let { report ->
+        CoreReport(report, picture, press, act, copy = { clipboard.setText(AnnotatedString(it)) })
+    }
 }
 
 /**
@@ -222,10 +235,9 @@ private fun PhonePages(
             PhonePage.Usage -> mirror.shared.pages.usage.value?.let { page ->
                 CoreUsage(page, press, goBack)
             }
-            // TODO: draw PaywallScreen from mirror.shared.pages.pro, and run
-            // the store's effects (StorePlans, Buy, RestorePurchases,
-            // FinishPurchase) with Play Billing.
-            PhonePage.Pro -> {}
+            PhonePage.Pro -> mirror.shared.pages.pro.value?.let { pro ->
+                CorePro(pro = pro, email = mirror.shared.pages.account.value?.account?.email, press = press, back = goBack)
+            }
         }
     }
 }
@@ -251,7 +263,6 @@ private fun ChatOnTop(
         open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
         blob = blob,
         platform = composer,
-        openAgent = { agent -> send(PhoneIntent.Open(PhonePage.Chat(ChatId(profile = id.profile, agent = agent)))) },
     )
 }
 
@@ -268,6 +279,8 @@ private fun Settings(
         accounts = pages.accounts.value,
         settings = pages.settings.value,
         export = pages.export.value,
+        appearance = pages.appearance.value,
+        notifications = pages.notifications.value,
         local = local,
         press = press,
         back = back,
@@ -297,14 +310,13 @@ private fun FilesPage(
 @Composable
 private fun DevicesFoot(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, press: (Offer) -> Unit) {
     val devices = mirror.shared.pages.devices.value ?: return
+    val clipboard = LocalClipboardManager.current
     DevicesPage(
         devices = devices,
+        network = mirror.shared.pages.network.value,
         nowMs = System.currentTimeMillis(),
         press = press,
-        browse = { row ->
-            val of = FilesOf.Device(devices.profile, row.host)
-            send(PhoneIntent.Open(PhonePage.DeviceFiles(of, Tool.Folder(""))))
-        },
+        copy = { clipboard.setText(AnnotatedString(it)) },
     )
 }
 
@@ -326,6 +338,17 @@ private fun AgentsFoot(
         newAgent = offers.newAgent.intent?.let { { go(offers.newAgent) } },
         accounts = offers.accounts.intent?.let { { go(offers.accounts) } },
         account = pages.account.value?.account?.let(::accountUi),
+        notifications = pages.notifications.value,
+        firstRun = { padding ->
+            CoreFirstRun(
+                devices = pages.devices.value?.rows.orEmpty(),
+                network = pages.network.value,
+                account = pages.account.value,
+                nowMs = System.currentTimeMillis(),
+                press = press,
+                contentPadding = padding,
+            )
+        },
     )
 }
 

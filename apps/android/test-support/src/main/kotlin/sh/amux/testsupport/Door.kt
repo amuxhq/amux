@@ -55,6 +55,8 @@ data class DoorStartConfig(
     @SerialName("scripted_cloud") val scriptedCloud: Boolean = false,
     @SerialName("use_system_discovery") val useSystemDiscovery: Boolean = false,
     @SerialName("fresh_start") val freshStart: Boolean = false,
+    /** Runs the app on its phone core, while it is built beside the old runtime. */
+    @SerialName("phone_core") val phoneCore: Boolean = false,
 )
 
 /**

@@ -59,6 +59,8 @@ import sh.amux.design.thumbTarget
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.wire.ChangeTotals
+import sh.amux.uiview.AwayReason
+import sh.amux.uiview.ChatProblem
 import sh.amux.uiview.FamilyHeader
 import sh.amux.wire.Filing
 import sh.amux.uiview.Offline
@@ -96,6 +98,26 @@ internal fun chatPlaceLine(
             Offline.SIGNED_OUT -> stringResource(R.string.chat_place_signed_out, host)
             Offline.PLAIN -> stringResource(R.string.chat_place_away, host)
         }
+    }
+}
+
+/** Where the chat's agent works, or why its device cannot be reached, as the core says. */
+@Composable
+internal fun chatPlaceLine(located: String, host: String, problem: ChatProblem?): String {
+    val away = when (problem) {
+        is ChatProblem.HostAway -> problem.away
+        is ChatProblem.ExitedAway -> problem.away
+        is ChatProblem.Detached -> return stringResource(R.string.chat_place_out_of_reach, problem.host ?: host)
+        // A stopped agent's title keeps saying where it works: how it
+        // stopped is the feed's last line.
+        else -> return located
+    }
+    val name = (problem as? ChatProblem.HostAway)?.host ?: (problem as? ChatProblem.ExitedAway)?.host ?: host
+    return when (away) {
+        AwayReason.RELAY_NEEDS_PRO -> stringResource(R.string.chat_place_away_free, name)
+        AwayReason.DEVICE_REVOKED -> stringResource(R.string.chat_place_unpaired, name)
+        AwayReason.DEVICE_SIGNED_OUT -> stringResource(R.string.chat_place_signed_out, name)
+        AwayReason.OFFLINE -> stringResource(R.string.chat_place_away, name)
     }
 }
 

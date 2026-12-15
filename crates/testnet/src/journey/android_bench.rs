@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use net_harness::door::Control;
 use net_harness::{AgentDecl, FakeKind, HostDecl, Topology};
 use serde_json::{Value, json};
-use test_chats::Chat;
 use test_chats::bench::Recorder;
+use test_chats::{Chat, Turn};
 
 use super::android::{AndroidJourney, boot_emulator, debug_apk, find_adb};
 use super::driver::Driver;
@@ -74,7 +74,10 @@ fn one_run(recorder: &mut Recorder, apk: &Path, adb: &Path, serial: &str) -> Res
     let stream = Chat {
         name: "stream".to_owned(),
         seed: test_chats::SEED,
-        turns: vec![test_chats::stream()],
+        turns: vec![
+            test_chats::stream(),
+            test_chats::stream_ending("The still stream ends here."),
+        ],
     };
     let dir = root().join("target/bench/android");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
@@ -261,9 +264,38 @@ fn measure(
     );
 
     // Streaming: the long chat open at its newest row while the streaming
-    // turn arrives.
-    open_quietly(journey, "long", &long_mark)?;
-    let turn = &stream.turns[0];
+    // turn arrives; then the same stream again with the marks at work held
+    // still, so what their breath costs and what the stream costs are told
+    // apart.
+    stream_into(
+        journey,
+        recorder,
+        &long_mark,
+        &stream.turns[0],
+        "stream into long",
+    )?;
+    bench(journey, json!({"op": "breathe", "on": false}), 30)?;
+    let still = stream_into(
+        journey,
+        recorder,
+        &stream.turns[0].mark,
+        &stream.turns[1],
+        "stream into long, marks still",
+    );
+    bench(journey, json!({"op": "breathe", "on": true}), 30)?;
+    still
+}
+
+/// One streaming turn into the long chat, opened at the turn that is its
+/// newest, measured from the prompt until the app shows the turn's end.
+fn stream_into(
+    journey: &mut AndroidJourney,
+    recorder: &mut Recorder,
+    newest: &str,
+    turn: &Turn,
+    case: &str,
+) -> Result<(), String> {
+    open_quietly(journey, "long", newest)?;
     bench(journey, json!({"op": "start"}), 30)?;
     let sent = journey.request(
         Control::Send {
@@ -293,7 +325,6 @@ fn measure(
         std::thread::sleep(Duration::from_millis(500));
     }
     let stopped = bench(journey, json!({"op": "stop"}), 30)?;
-    let case = "stream into long";
     let elapsed = (number(&stopped["elapsed_ms"]) / 1_000.0).max(0.001);
     recorder.add(
         case,
@@ -305,6 +336,12 @@ fn measure(
         case,
         "main-thread busy",
         number(&stopped["main_busy_ms"]) / elapsed,
+        "ms/s",
+    );
+    recorder.add(
+        case,
+        "main-thread work",
+        number(&stopped["main_work_ms"]) / elapsed,
         "ms/s",
     );
     recorder.add(
@@ -339,11 +376,21 @@ fn measure(
         "MiB",
     );
     recorder.add(case, "stream duration", elapsed, "s");
+    if let Some(busiest) = stopped["busiest"].as_array() {
+        let busiest: Vec<&str> = busiest.iter().filter_map(Value::as_str).collect();
+        recorder.note(format!(
+            "{case}: busiest on the main thread: {}",
+            busiest.join("; ")
+        ));
+    }
+    if let Some(stages) = stopped["frame_stages"].as_str() {
+        recorder.note(format!("{case}: its frames: {stages}"));
+    }
     if !following {
-        recorder.note(
-            "stream into long: the app had left the newest row (it offered New activity) \
+        recorder.note(format!(
+            "{case}: the app had left the newest row (it offered New activity) \
              and did not show the stream's end; its numbers are for a reader it stopped following",
-        );
+        ));
     }
     recorder.add(
         case,
@@ -410,6 +457,23 @@ fn open(
             number(&stopped["pss_kb"]) / 1_024.0,
             "MiB",
         );
+        // Where the footprint is, in the system's own summary of it.
+        for (part, key) in [
+            ("Java heap", "java_heap_kb"),
+            ("native heap", "native_heap_kb"),
+            ("code", "code_kb"),
+            ("graphics", "graphics_kb"),
+            ("stack", "stack_kb"),
+            ("other", "other_kb"),
+            ("system", "system_kb"),
+        ] {
+            recorder.add(
+                case,
+                &format!("memory: {part}"),
+                number(&stopped[key]) / 1_024.0,
+                "MiB",
+            );
+        }
     }
     Ok(())
 }

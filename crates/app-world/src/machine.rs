@@ -360,6 +360,28 @@ impl Machine {
         self.place.settle();
     }
 
+    /// The device ran a newer amux, which started an agent `name` of a
+    /// kind this version has no word for, and was then put back to this
+    /// version: its daemon starts again over a store holding that agent.
+    pub fn kept_from_a_newer_amux(&self, name: &str, kind: i32) -> AgentKey {
+        let host = self.host_id();
+        let agent = self.with(|inside| inside.rng.bytes::<16>().to_vec());
+        let mut row = AgentRow::new(store::AgentKey::new(host.clone(), agent.clone()), kind, "/");
+        row.name = name.to_owned();
+        row.lifecycle = wire::Lifecycle::Exited as i32;
+        let lost = self.with(|inside| {
+            row.created_at_ms = inside.now();
+            let name = inside.devices[self.at].shell.name.clone();
+            inside.say(move || format!("{name} was put back from a newer amux"));
+            inside.restart_over(self.at, |store| {
+                store.put_agent(&row).expect("the store writes")
+            })
+        });
+        drop(lost);
+        self.place.settle();
+        AgentKey { host, agent }
+    }
+
     /// Somebody at this device unpairs it from the other.
     pub fn unpair(&self, other: Machine) {
         let request = wire::UnpairRequest {

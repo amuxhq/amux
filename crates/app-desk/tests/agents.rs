@@ -4,19 +4,15 @@ use std::fs;
 use std::path::PathBuf;
 
 use app_core::fleet::{AgentQuestion, Change, FleetAct, NotDone};
-use app_core::kit::{CallId, Failure, Input, Kind, NotSent, Output, Request, Words};
+use app_core::kit::{Kind, Words};
 use app_core::{Act, FieldId, Offer, Why};
-use app_desk::{DeskCore, DeskIntent};
-use app_test::TestApp;
+use app_desk::DeskIntent;
 use app_world::{Held, World, experiments};
 use ui_state::{AgentKey, DeleteWarning};
 use ui_view::{RowState, SectionKind, SettleTurn};
-use wire::host_entry::Standing;
-use wire::inventory_event::Of;
-use wire::trusted::Reach;
 use wire::{AgentNameProblem, ByteKey, Filing};
 
-use crate::support::{Home, around, at_home, home_from_afar, names, row, tell, told_of};
+use crate::support::{Home, at_home, home_from_afar, names, row};
 
 impl Home {
     fn settle_agent(&mut self, agent: &AgentKey) {
@@ -184,17 +180,16 @@ fn settling_an_agent_that_asks_you_something_asks_first() {
 
 #[test]
 fn settling_an_agent_nothing_can_resume_asks_and_says_so() {
-    // Its host has not said that anything can.
-    let agent = wire::Agent {
-        agent_id: vec![7; 16],
-        name: "fix-login".to_owned(),
-        ..Default::default()
-    };
-    let key = ui_state::agent_key(&agent);
-    let mut app = told_of(agent);
-    app.press(&row(&app, &key).menu.settle.clone());
-    let Some(AgentQuestion::Settle { warning, .. }) = &around(&app).question else {
-        panic!("it asks first");
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    // Its device says its program cannot take a conversation up again.
+    let mut program = home.studio.provider("claude").expect("the device has it");
+    program.capabilities.get_or_insert_default().resumable = false;
+    home.studio.says_of_provider(program);
+    home.w.settle();
+    home.settle_agent(&agent);
+    let AgentQuestion::Settle { warning, .. } = home.question() else {
+        panic!("it asks first: {:?}", home.question());
     };
     assert!(warning.ends_for_good() && !warning.cuts());
 }
@@ -251,60 +246,26 @@ fn a_settle_waits_for_a_device_that_is_away_and_says_so() {
 
 #[test]
 fn a_settle_waits_until_its_device_was_away_and_is_back() {
-    let agent = wire::Agent {
-        agent_id: vec![7; 16],
-        host_id: vec![8; 16],
-        ..Default::default()
-    };
-    let key = ui_state::agent_key(&agent);
-    let its_device = |reach| {
-        Of::Host(wire::HostEntry {
-            host: Some(wire::Host {
-                host_id: vec![8; 16],
-                ..Default::default()
-            }),
-            standing: Some(Standing::Trusted(wire::Trusted {
-                current: matches!(reach, Reach::Online(_)),
-                reach: Some(reach),
-                ..Default::default()
-            })),
-            ..Default::default()
-        })
-    };
-    let sent = |app: &TestApp<DeskCore>| -> Vec<CallId> {
-        let calls = app.asked().iter().filter_map(|asked| match asked {
-            Output::Call {
-                call,
-                request: Request::SetFiling(_),
-                ..
-            } => Some(*call),
-            _ => None,
-        });
-        calls.collect()
-    };
-    let mut app = told_of(agent);
-    tell(&mut app, its_device(Reach::Online(wire::Online::default())));
-    let profile = ByteKey(vec![1]);
-    for act in [
-        FleetAct::Settle(key.clone()),
-        FleetAct::SettleNow(key.clone()),
-    ] {
-        app.press_stale(Act::Fleet(profile.clone(), act));
-    }
-    // The link is down before the list says so.
-    app.step(Input::Answer {
-        call: sent(&app)[0],
-        result: Err(Failure::NotSent(NotSent::Unreachable)),
-    });
-    assert_eq!(sent(&app).len(), 1, "it is not tried over and over");
-    assert!(row(&app, &key).row.card.close_held);
-    tell(
-        &mut app,
-        its_device(Reach::Offline(wire::Offline::default())),
+    let mut home = home_from_afar();
+    let agent = home.agent("fix-login");
+    // The device is cut off as the person settles the agent: the call is
+    // not sent.
+    home.away();
+    home.act(FleetAct::Settle(agent.clone()));
+    home.act(FleetAct::SettleNow(agent.clone()));
+    assert!(home.row(&agent).row.card.close_held);
+    let again = home.hold_request(Kind::SetFiling, &agent);
+    home.w.advance(60_000);
+    assert!(!home.w.holds(&again), "it is not tried over and over");
+    assert_eq!(home.filed(&agent), Filing::Open);
+    home.back();
+    assert!(
+        home.w.holds(&again),
+        "it is sent again once the device is back"
     );
-    assert_eq!(sent(&app).len(), 1);
-    tell(&mut app, its_device(Reach::Online(wire::Online::default())));
-    assert_eq!(sent(&app).len(), 2);
+    home.w.release(again);
+    home.w.settle();
+    assert_eq!(home.filed(&agent), Filing::Closed);
 }
 
 #[test]
@@ -539,24 +500,22 @@ fn a_new_name_is_so_on_every_device() {
 
 #[test]
 fn renaming_starts_from_the_name_and_not_the_title() {
-    let agent = wire::Agent {
-        host_id: vec![1; 16],
-        agent_id: vec![7; 16],
-        name: "fix-login".to_owned(),
-        status: Some(Box::new(wire::AgentStatus {
-            title: Some("Fix the login bug".to_owned()),
-            ..Default::default()
-        })),
+    let mut home = at_home();
+    // Nobody named it, so its device chose a name and its provider's title
+    // is what shows.
+    let agent = home.studio.start_agent(wire::CreateAgentRequest {
+        folder: "~".to_owned(),
+        provider: "claude".to_owned(),
         ..Default::default()
+    });
+    home.studio.agent_titles(&agent, "Fix the login bug");
+    home.w.settle();
+    assert_eq!(home.names(), ["Fix the login bug"]);
+    home.act(FleetAct::Rename(agent.clone()));
+    let AgentQuestion::Rename { name, .. } = home.question() else {
+        panic!("it asks for a name: {:?}", home.question());
     };
-    let key = ui_state::agent_key(&agent);
-    let mut app = told_of(agent);
-    assert_eq!(names(&app), ["Fix the login bug"]);
-    app.press(&row(&app, &key).menu.rename.clone());
-    let Some(AgentQuestion::Rename { name, .. }) = &around(&app).question else {
-        panic!("it asks for a name");
-    };
-    assert_eq!(name.words.text, "fix-login");
+    assert_eq!(name.words.text, home.studio.name_of(&agent));
 }
 
 #[test]

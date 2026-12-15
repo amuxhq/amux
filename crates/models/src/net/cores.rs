@@ -54,6 +54,15 @@ pub trait Cores {
 
     fn read_store<R>(&self, id: HostId, host: &HostState, f: impl FnOnce(&Sqlite) -> R) -> R;
 
+    /// Writes the store of a host that is down, as something other than
+    /// its daemon does to its files.
+    fn write_store<R>(
+        &mut self,
+        id: HostId,
+        host: &mut HostState,
+        f: impl FnOnce(&mut Sqlite) -> R,
+    ) -> R;
+
     fn read_core<R>(&self, id: HostId, host: &HostState, f: impl FnOnce(&Daemon) -> R) -> R;
 
     /// An agent's journal grew by `frame`, in the segment starting at
@@ -166,6 +175,15 @@ impl Cores for AsValues {
 
     fn read_store<R>(&self, id: HostId, host: &HostState, f: impl FnOnce(&Sqlite) -> R) -> R {
         with_scratch(|scratch| scratch.of(id).0.read(&host.held.store, f))
+    }
+
+    fn write_store<R>(
+        &mut self,
+        id: HostId,
+        host: &mut HostState,
+        f: impl FnOnce(&mut Sqlite) -> R,
+    ) -> R {
+        with_scratch(|scratch| scratch.of(id).0.write(&mut host.held, f))
     }
 
     fn read_core<R>(&self, id: HostId, host: &HostState, f: impl FnOnce(&Daemon) -> R) -> R {
@@ -301,6 +319,18 @@ impl<G: Ground> Cores for Alive<G> {
             Some(Host::Up(daemon)) => f(daemon.store()),
             Some(Host::Down(store)) => f(store),
             _ => panic!("the host was added"),
+        }
+    }
+
+    fn write_store<R>(
+        &mut self,
+        id: HostId,
+        _: &mut HostState,
+        f: impl FnOnce(&mut Sqlite) -> R,
+    ) -> R {
+        match self.hosts.get_mut(&id) {
+            Some(Host::Down(store)) => f(store),
+            _ => panic!("only a host that is down has its store written from outside"),
         }
     }
 

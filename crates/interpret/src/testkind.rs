@@ -22,6 +22,8 @@
 //! `housekeep`, and the provider's `housekept` ends it.
 //!
 //! `spent` says what work used of the account, as tokens of one `model`.
+//! `title` is the provider's name for the conversation, which shows where
+//! nobody named the agent.
 //!
 //! It also runs provider subagents, each named by the fact's `child`:
 //! `sub_start` (with the `call` that started it, its `title`, and `by`, the
@@ -169,6 +171,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
         {
             "ready" => shared.provider_started(),
             "model" => state.model = Some(text_of(&value, "model")),
+            "title" => shared.provider_titled(&text_of(&value, "title")),
             "wake" => state.wake = value.get("at").and_then(Value::as_i64),
             "turn_start" => {
                 shared.turn_started();

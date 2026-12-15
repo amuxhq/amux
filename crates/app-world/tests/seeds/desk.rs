@@ -29,11 +29,7 @@ fn at_the_desk(walk: &mut Walk<DeskCore>) -> Option<DeskIntent> {
         }
         3 => DeskIntent::Tools(chat?, walk.pick(&[ToolsAct::NewTab, ToolsAct::Browser])?),
         4 => {
-            let shows = [
-                Shows::Review,
-                Shows::Files,
-                Shows::Choosing,
-            ];
+            let shows = [Shows::Review, Shows::Files, Shows::Choosing];
             DeskIntent::Tools(chat?, ToolsAct::Open(walk.pick(&shows)?))
         }
         5 => DeskIntent::Tools(chat?, ToolsAct::Terminal),

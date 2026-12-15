@@ -19,6 +19,7 @@ use node::sign_in::Asking;
 use node::{Account, AccountState, ProfileId, ProfileRefusal, ProfileState, SettingsOptions, Tier};
 use settings::experiments::{Enabled, Experiment};
 use uuid::Uuid;
+use wire::answer_onboarding_request::Answer;
 
 use crate::cloud::Cloud;
 use crate::here::Here;
@@ -49,6 +50,11 @@ pub(crate) struct Install {
     pub(crate) moved: Cell<u64>,
     /// How many apps have been opened on it, to tell them apart.
     pub(crate) apps: Cell<usize>,
+    /// Nobody has set it up yet. Otherwise each profile's setup was walked
+    /// through, every step put off, before anything looks at it, so an app
+    /// opens at home as it does after the first time.
+    pub(crate) first_run: Cell<bool>,
+    pub(crate) walked: RefCell<BTreeSet<ProfileId>>,
 }
 
 impl Install {
@@ -81,6 +87,8 @@ impl Install {
             profiles: RefCell::default(),
             moved: Cell::new(0),
             apps: Cell::new(0),
+            first_run: Cell::new(false),
+            walked: RefCell::default(),
         }
     }
 
@@ -216,6 +224,22 @@ pub(crate) fn there(here: &Here, wanted: &[u8]) -> Refused<ProfileId> {
     found.ok_or_else(|| ProfileRefusal::NoProfile(id).to_wire())
 }
 
+/// On a device that is not on its first run, the profile's setup was
+/// walked through before, every step put off and the offer to finish them
+/// dismissed, as the daemon's own answer leaves it.
+fn walked_through(here: &Here, profile: ProfileId) {
+    let install = &here.shell.install;
+    if install.first_run.get() || !install.walked.borrow_mut().insert(profile) {
+        return;
+    }
+    // Dismissing what is left to finish puts off every step still needed.
+    let dismiss = Answer::Dismiss(wire::Empty {});
+    let answered = install
+        .onboarding
+        .answer(profile, Some(&dismiss), &facts(here, profile));
+    answered.expect("what setup keeps is written");
+}
+
 /// What the profile's setup is derived from.
 fn facts(here: &Here, profile: ProfileId) -> Facts {
     let phone = |host: &store::TrustedHost| {
@@ -266,6 +290,7 @@ pub(crate) fn setup(
             }
             _ => return Poll::Ready(None),
         };
+        walked_through(&here, id);
         let now = here.shell.install.onboarding.view(id, &facts(&here, id));
         if said.as_ref() == Some(&now) {
             return Poll::Pending;
@@ -282,6 +307,7 @@ pub(crate) fn answer_setup(
     request: &wire::AnswerOnboardingRequest,
 ) -> Refused<wire::AnswerOnboardingResponse> {
     let profile = setting_up(here, &request.profile_id)?;
+    walked_through(here, profile);
     let onboarding = &here.shell.install.onboarding;
     let facts = facts(here, profile);
     // What is left to do is to count the step and to look for chats held

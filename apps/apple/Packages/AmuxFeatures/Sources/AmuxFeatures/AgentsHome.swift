@@ -1,65 +1,15 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
+import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// What happened on the Agents home. The screen never navigates and never
-/// reaches the network; it says what the person did and the shell decides
-/// where that leads.
-public enum HomeAction: Equatable, Sendable {
-    case open(AgentKey)
-    /// List only the agents this keeps: typed words, a state or a host.
-    case filter(FleetFilter)
-    /// Done with it: stops it when live; a message resumes it.
-    case close(AgentKey)
-    /// Takes back a close held while the agent's host is out of reach.
-    case cancelClose(AgentKey)
-    /// Keeps an agent with no parent at the top of the list.
-    case pin(AgentKey)
-    /// Files it back as open: its pin taken away, or reopened without
-    /// resuming it.
-    case unfile(AgentKey)
-    /// Removes a closed agent for good, once the person has confirmed it,
-    /// keeping any uncommitted changes in a workspace that goes with it.
-    case delete(AgentKey)
-    /// Removes a closed agent for good, agreeing to lose the uncommitted
-    /// changes its confirmation named.
-    case deleteDiscardingChanges(AgentKey)
-    case rename(AgentKey, String)
-    /// The closed agents, on a page of their own.
-    case showClosed
-    case newAgent
-    /// What is left of the provider accounts and what the agents used.
-    case openUsage
-    case switchAccount(AccountId)
-    case addAccount
-    case signIn
-    /// Sign back into one account this phone lists, from its row.
-    case signInAgain(AccountId)
-    case subscribe
-    /// Raise the settings sheet from the account menu.
-    case openSettings
-    /// Pair with a device this phone has found, while nothing is paired yet.
-    /// After that the Devices tab is where one is offered.
-    case pair(HostId)
-    /// Take the person to this app's page in the system's settings, the only
-    /// place a refused local network can be granted again.
-    case openSystemSettings
-    /// Ask iOS to show a notification when an agent needs you.
-    case turnOnNotifications
-    /// Put a card above the list away, by its name (`CalloutKey`). An offer
-    /// stays away; a status stays away while it lasts.
-    case dismiss(String)
-    /// Forget statuses put away whose cards are gone, so they come back if
-    /// their conditions do.
-    case forget(Set<String>)
-    case openExceptions
-    /// The list was pulled, or the screen came back into view. Only then may
-    /// the ordering regroup.
-    case refresh
-    /// The person read why amux looks at this network and asked it to look,
-    /// which is when iOS asks for local network access.
-    case lookOnNetwork
+/// Which agents the screen lists: the fleet, with the closed ones behind
+/// one row at its foot, or those closed ones on a page of their own.
+public enum HomeScope: Sendable {
+    case fleet
+    case closed
 }
 
 /// The screen the app opens onto.
@@ -71,212 +21,112 @@ public enum HomeAction: Equatable, Sendable {
 /// The title, its subtitle and the buttons beside it are the system
 /// navigation bar's: a large title that shrinks as the list scrolls, with
 /// glass buttons, the way a chat app's list reads.
-/// Which agents the screen lists: the fleet, with the closed ones behind
-/// one row at its foot, or those closed ones on a page of their own.
-public enum HomeScope: Sendable {
-    case fleet
-    case closed
-}
-
 public struct AgentsHome: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.design) private var design
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.phone) private var phone
     @Environment(\.photographed) private var photographed
     @Environment(\.reducesMotion) private var reducesMotion
-    @Environment(\.scenePhase) private var phase
-    private let store: FleetStore
-    /// The fleet as it stood when something covered this screen: a chat
-    /// pushed over it, another tab. Shown instead of the live fleet until
-    /// the screen is back, so nothing under the cover is redrawn.
-    @State private var covered: FleetStore?
-    private var model: FleetStore { covered ?? store }
-    private let accounts: AccountRegistry
-    /// The devices, for the one thing this screen says about them: with
-    /// nothing paired there are no agents to show, and what this phone has
-    /// found is the shortest way out of that.
-    private let hosts: HostsStore
-    /// Whether to offer notifications above the list: iOS has not asked,
-    /// and nobody has put the offer away.
-    private let offerNotifications: Bool
-    /// The cards above the list the person put away, by name.
-    private let dismissed: Set<String>
-    /// Whether a sign-in is under way, so the Sign In this screen offers says
-    /// so in its place rather than looking as if the press was dropped.
-    private let signingIn: Bool
-    private let actions: @MainActor (HomeAction) -> Void
-    /// Asks what deleting an agent does to its workspace, for the delete's
-    /// dialog to say.
-    private let deleteWarning: @MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>
-    /// What settling an agent costs, by the fleet's shared rule: whether
-    /// to ask first, and what the question says.
-    private let settleWarning: @MainActor (AgentKey) -> SettleWarning?
+    private let mirror: PhoneMirror
     private let scope: HomeScope
-    /// The fold is view state, not fleet state: opening it is a thing this
-    /// screen is doing, and coming back to the screen starts it closed again.
-    /// Whether the account switcher is out. View state for the same reason,
-    /// and handed in only so a capture can ask for the panel: which accounts
-    /// this phone has is a fact, having the list open is not.
-    /// What the list is narrowed to: words typed into the search field, and
-    /// the chip chosen under it.
-    @State private var words = ""
-    @State private var only: FleetOnly?
-    /// The offer that has stood long enough to be made; see `offer`.
-    @State private var offered: Offer?
+    @State private var searchText = ""
+    @State private var searchRev: UInt64?
+    @State private var dismissed: Set<String> = []
     @State private var discs = AccountDiscs()
-    /// A row's close or delete being asked about, and a rename being typed.
-    @State private var confirming: Confirming?
-    /// A delete's question to the agent's host about what its worktree
-    /// holds, while its dialog waits on the answer; see `DeleteAsking`.
-    @State private var asking: Task<Void, Never>?
-    @State private var renaming: FleetRow?
-    @State private var newName = ""
-    /// Looked for a while with nothing paired, and found nothing.
-    @State private var foundNothing = false
+    /// Rows frozen while a pushed page covers the fleet, so streaming into an
+    /// open chat does not redraw the list underneath it.
+    @State private var coveredRows: [AgentRow]?
 
-    public init(
-        model: FleetStore,
-        accounts: AccountRegistry,
-        hosts: HostsStore,
-        offerNotifications: Bool = false,
-        dismissed: Set<String> = [],
-        signingIn: Bool = false,
-        scope: HomeScope = .fleet,
-        deleteWarning: (@MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>)? = nil,
-        settleWarning: @escaping @MainActor (AgentKey) -> SettleWarning? = { _ in nil },
-        actions: @escaping @MainActor (HomeAction) -> Void
-    ) {
+    public init(mirror: PhoneMirror, scope: HomeScope = .fleet) {
+        self.mirror = mirror
         self.scope = scope
-        self.deleteWarning = deleteWarning ?? { _ in await DeleteWords.unasked() }
-        self.settleWarning = settleWarning
-        self.store = model
-        self.accounts = accounts
-        self.hosts = hosts
-        self.offerNotifications = offerNotifications
-        self.dismissed = dismissed
-        self.signingIn = signingIn
-        self.actions = actions
-        // Picked up from the fleet so the list comes back narrowed as it was
-        // left, rather than with an empty field over a filtered list.
-        _words = State(initialValue: model.filter.words)
-        _only = State(initialValue: model.filter.only)
     }
 
     public var body: some View {
-        home
-            .onChange(of: liveStatuses) { was, now in
-                let ended = CalloutKey.ended(dismissed, was: was, now: now)
-                if !ended.isEmpty { actions(.forget(ended)) }
-            }
-    }
+        let pages = mirror.shared.pages
+        let list = pages.fleet
+        let rows = coveredRows ?? mirror.shared.agents
+        let accounts = pages.accounts
+        let account = pages.account
+        let devices = pages.devices
+        let notifications = pages.notifications
+        let network = pages.network
+        let offers = mirror.frame.offers
+        let notMade = mirror.frame.notMade
+        let waiting = mirror.frame.waiting
+        let narrowed = list.map { !$0.search.words.text.trimmingCharacters(in: .whitespaces).isEmpty || $0.showAll.shown } ?? false
+        let any = !rows.isEmpty || (list?.sections.contains { $0.count > 0 } ?? false) || narrowed
+        let sub = subtitle(list: list, any: any)
 
-    private var home: some View {
-        ZStack {
-            Ground()
-            VStack(alignment: .leading, spacing: 0) {
-                // The list whenever there is one. An account is never what
-                // decides this: a phone that is signed out and paired with a
-                // machine on its own network has a fleet worth reading, and a
-                // phone that remembers agents it cannot refresh has one too.
-                // A machine it cannot reach is marked on its rows, and an
-                // account that would reach it is offered above them.
-                //
-                // Without agents, what is worth saying depends on whether this
-                // phone has a machine at all. One that has paired is not a
-                // phone with nothing paired, and offering to pair again there
-                // would say the pairing it just did never happened.
-                if scope == .closed {
-                    fleet
-                } else if !model.rows.isEmpty || filtering {
-                    fleet
-                } else if !model.loaded {
-                    // A reopened app draws before its saved hosts are read;
-                    // saying nothing is paired then would be untrue a moment
-                    // later, so nothing is said until it is known.
-                    Color.clear
-                } else if !model.machines.isEmpty {
-                    noAgentsYet
-                } else {
-                    nothingPairedYet
+        TimelineView(.everyMinute) { time in
+            let now = time.date
+            ZStack {
+                Ground()
+                VStack(alignment: .leading, spacing: 0) {
+                    if scope == .closed {
+                        fleet(
+                            list: list, rows: rows, account: account, devices: devices,
+                            notifications: notifications, offers: offers, notMade: notMade,
+                            waiting: waiting, narrowed: narrowed, now: now)
+                    } else if any {
+                        fleet(
+                            list: list, rows: rows, account: account, devices: devices,
+                            notifications: notifications, offers: offers, notMade: notMade,
+                            waiting: waiting, narrowed: narrowed, now: now)
+                    } else if let list {
+                        switch list.nothing {
+                        case .unknown?, nil:
+                            Color.clear
+                        case .none(let paired)? where paired:
+                            noAgentsYet(
+                                account: account, devices: devices, notifications: notifications,
+                                offers: offers)
+                        case .none?:
+                            nothingPairedYet(
+                                accounts: accounts, account: account, devices: devices,
+                                network: network, now: now)
+                        case .noneFound?:
+                            fleet(
+                                list: list, rows: rows, account: account, devices: devices,
+                                notifications: notifications, offers: offers, notMade: notMade,
+                                waiting: waiting, narrowed: narrowed, now: now)
+                        }
+                    } else {
+                        Color.clear
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .navigationTitle(scope == .fleet ? String(localized: "Agents") : String(localized: "Settled"))
-        .navigationSubtitle(subtitle)
-        // Pulled down from under the title, as a chat app's search is. It
-        // matches what a row says, as the terminal's filter does, and offers
-        // the narrowings as the field's scopes. Only over a list: an empty
-        // phone has nothing to search.
+        .navigationSubtitle(sub)
         .modifier(FleetSearch(
-            shown: scope == .fleet && (!model.rows.isEmpty || filtering), words: $words,
-            only: $only, scopes: scopes))
-        .onChange(of: filter) { _, filter in actions(.filter(filter)) }
+            shown: scope == .fleet && any,
+            words: $searchText,
+            only: scopeBinding(list),
+            scopes: searchScopes(list)))
+        .onChange(of: list?.search.rev, initial: true) { _, now in
+            guard let list, let now, now != searchRev else { return }
+            searchRev = now
+            searchText = list.search.words.text
+        }
+        .onChange(of: searchText) { _, now in
+            guard let list, let searchRev, now != list.search.words.text else { return }
+            phone.act(fieldTyped(
+                field: .agentSearch(list.profile),
+                words: AmuxAppCore.Words(text: now, files: []),
+                rev: searchRev))
+        }
         .toolbar {
             ToolbarItem(placement: .largeSubtitle) {
-                LargeSubtitle(text: subtitle, identifier: "home.subtitle")
+                LargeSubtitle(text: sub, identifier: "home.subtitle")
             }
             if scope == .fleet {
                 ToolbarItem(placement: .topBarLeading) {
-                    accountMenu
+                    accountMenu(accounts: accounts, account: account, devices: devices, offers: offers, any: any)
                 }
-            }
-        }
-        .onAppear {
-            covered = nil
-            // The fleet alone. Settled is pushed under a large title, and a
-            // list redrawn as its page arrives leaves the title collapsed.
-            if scope == .fleet { actions(.refresh) }
-        }
-        .onDisappear { covered = store.still() }
-        // Signing in is offered once a machine has stood out of reach for a
-        // while on screen: a reopened app reads every machine unreached until
-        // it has dialled them. Away is certain when it is read, so its offer
-        // is made at once and kept by the fleet.
-        .task(id: OfferWait(offer: signInOffer, active: phase == .active)) {
-            offered = nil
-            guard let signInOffer, phase == .active else { return }
-            try? await Task.sleep(for: Self.offerPatience)
-            if !Task.isCancelled { offered = signInOffer }
-        }
-        // A row says no time of its own, but what an agent waits for can
-        // name one. A compared picture holds its clock still.
-        .task(id: photographed) {
-            guard !photographed else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                model.refreshOrder(now: Date())
-            }
-        }
-        .confirmationDialog(
-            confirming?.title ?? "", isPresented: Binding(
-                get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-            titleVisibility: .visible, presenting: confirming
-        ) { asked in
-            switch asked {
-            case .close:
-                Button(String(localized: "Settle"), role: .destructive) { actions(asked.confirmed) }
-                    .identified("home.settle.confirm", label: String(localized: "Settle"))
-            case .delete:
-                Button(String(localized: "Delete"), role: .destructive) { actions(asked.confirmed) }
-                    .identified("home.delete.confirm", label: String(localized: "Delete"))
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { asked in
-            Text(asked.message)
-        }
-        .onDisappear { asking?.cancel() }
-        .alert(
-            String(localized: "Rename Agent"),
-            isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
-        ) {
-            TextField(String(localized: "Name"), text: $newName)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button(String(localized: "Cancel"), role: .cancel) {}
-            Button(String(localized: "Rename")) {
-                if let row = renaming { actions(.rename(row.id, newName)) }
             }
         }
         // A screen is a container of the things on it, not a name for all of
@@ -285,160 +135,115 @@ public struct AgentsHome: View {
         // everything on the screen answers to the screen's own name, for
         // VoiceOver and for anything driving the app alike.
         .accessibilityElement(children: .contain)
-        .identified(scope == .fleet ? "home" : "settled", value: accounts.gate.name)
+        .identified(scope == .fleet ? "home" : "settled", value: gateValue(account))
+        .onAppear { coveredRows = nil }
+        .onDisappear { coveredRows = mirror.shared.agents }
+    }
+
+    private func gateValue(_ account: AmuxAppCore.AccountView?) -> String {
+        switch account?.account.standing {
+        case .pro?, .connecting?, .retrying?, .needsUpdate?: "ready"
+        case .free?: "unsubscribed"
+        case .noAccount?, .signedOut?, .signInAgain?, nil: "signed-out"
+        }
     }
 
     // MARK: - Header
 
-    /// Whether anybody is signed in on this phone. An account listed with Sign
-    /// In beside it is remembered, not signed in.
-    private var signedIn: Bool { accounts.accounts.contains(where: \.signedIn) }
-
-    /// Whether New Agent is offered: once any machine is paired, whether or
-    /// not one is answering yet. A reopened app reads every machine unreached
-    /// until its links come up, and a button that appeared a moment after the
-    /// list did was the app saying it had not connected. New Agent greys the
-    /// machines out of reach and picks one as it comes back.
-    private var offersNewAgent: Bool { !model.machines.isEmpty }
-
-    /// What the switcher asked for, in the words this screen speaks.
-    ///
-    /// Switching, adding and signing back in all leave the screen, because
-    /// none of them is something a list can do.
-    private func switcher(_ action: AccountsAction) {
-        switch action {
-        case .select(let id): actions(.switchAccount(id))
-        case .add: actions(.addAccount)
-        case .signIn(let id): actions(.signInAgain(id))
-        // Nothing else reaches this screen: the rest of an account's actions
-        // live under You, where there is room to state what they do.
-        case .signOut, .remove, .confirmRemoval, .cancelRemoval, .delete, .subscription,
-             .appearance, .shareUsage, .autoReports, .notifications, .support, .report,
-             .exportDump:
-            break
-        }
-    }
-
-    /// The accounts, in the system's own menu hung from the disc: each by its
-    /// own disc and name, with what this phone knows of it under where the
-    /// system draws a second line, the one on screen ticked, and a signed-out
-    /// one dimmed and offering to sign back in; then Settings. The discs are
-    /// what make the accounts read as people rather than as more commands,
-    /// and keep them in one column: without them, the one account not ticked
-    /// sits out at the menu's edge where its title would be. Always there,
-    /// since it is also the way to the settings.
-    ///
-    /// The disc is the account on the bar's plain glass, the same circle as
-    /// the + across from it: its picture, or its initials on the accent until
-    /// that arrives or where it has none. The glass is the menu's, which
-    /// grows into the menu and shrinks back from it, so the account sits
-    /// inside it rather than painted over it. With no account signed in
-    /// there is nobody to name, so it is a person on the same glass: hollow
-    /// rather than absent, because not having a usable account yet is a
-    /// state, not a hole.
     @ViewBuilder
-    private var accountMenu: some View {
-        if let entry = accounts.selectedAccount {
-            accountMenu {
-                disc(entry).accessibilityLabel("Switch account")
+    private func accountMenu(
+        accounts: AccountsView?,
+        account: AmuxAppCore.AccountView?,
+        devices: DevicesView?,
+        offers: PhoneOffers,
+        any: Bool
+    ) -> some View {
+        let named = accounts?.accounts.filter(\.isNamed) ?? []
+        let selected = account?.account.isNamed == true ? account?.account : named.first(where: \.inFront)
+        let paired = devices?.rows.contains(where: { $0.place == .paired }) == true || any
+        let pictures = named.compactMap(\.pictureURL)
+        Menu {
+            Section {
+                ForEach(named, id: \.profile) { line in
+                    accountMenuRow(line)
+                }
             }
-        } else {
-            accountMenu {
+            if accounts?.add.shown != false {
+                Button {
+                    if named.isEmpty, let front = accounts?.accounts.first(where: { $0.inFront && $0.signIn.shown }) {
+                        phone.press(front.signIn)
+                    } else if let add = accounts?.add, add.ready != nil {
+                        phone.press(add)
+                    } else {
+                        phone.act(.accounts(.signIn(nil)))
+                    }
+                } label: { Label("Add Account", icon: .plus) }
+                .identified("accounts.add", label: "Add Account")
+            }
+            Section {
+                if paired {
+                    Button { phone.send(.open(.usage)) } label: { Label("Usage", icon: .usage) }
+                        .identified("accounts.usage", label: "Usage")
+                }
+                if offers.settings.shown {
+                    Button { phone.press(offers.settings) } label: { Label("Settings", icon: .settings) }
+                        .identified("accounts.settings", label: "Settings")
+                }
+            }
+        } label: {
+            if let selected {
+                disc(selected).accessibilityLabel("Switch account")
+            } else {
                 Icon(.user).foregroundStyle(design.ink.color).accessibilityLabel("Switch account")
             }
         }
-    }
-
-    /// A toggle rather than a picker for its tick beside the disc: every tap
-    /// reaches it, the ticked account's too, which signs back in when it is
-    /// signed out.
-    private func accountRow(_ entry: AccountEntry) -> some View {
-        let picked = Binding(
-            get: { entry.id == accounts.selected },
-            set: { _ in switcher(entry.signedIn ? .select(entry.id) : .signIn(entry.id)) })
-        let line = entry.signedIn ? entry.line : String(localized: "Signed out · tap to sign in")
-        return Toggle(isOn: picked) {
-            Label {
-                Text(entry.name)
-                Text(line)
-            } icon: {
-                disc(entry)
-            }
-        }
-        .identified("account.\(entry.account.email)", label: entry.name)
-    }
-
-    private func disc(_ entry: AccountEntry) -> Image {
-        Image(uiImage: discs.image(of: entry, design: design, scheme: colorScheme, scale: displayScale))
-    }
-
-    private func accountMenu(@ViewBuilder label: () -> some View) -> some View {
-        Menu {
-            Section {
-                ForEach(accounts.accounts) { entry in accountRow(entry) }
-            }
-            Button { switcher(.add) } label: { Label("Add Account", icon: .plus) }
-                .identified("accounts.add", label: "Add Account")
-            // Everything else about accounts and this phone, where there is
-            // room to say what each thing does.
-            Section {
-                // Once a machine is paired: before then nothing has limits or
-                // activity to tell.
-                if !model.machines.isEmpty {
-                    Button { actions(.openUsage) } label: { Label("Usage", icon: .usage) }
-                        .identified("accounts.usage", label: "Usage")
-                }
-                Button { actions(.openSettings) } label: { Label("Settings", icon: .settings) }
-                    .identified("accounts.settings", label: "Settings")
-            }
-        } label: {
-            label()
-        }
-        .task(id: accounts.accounts.compactMap(\.account.picture)) {
-            await discs.load(accounts.accounts.compactMap(\.account.picture))
+        .task(id: pictures) {
+            await discs.load(pictures)
         }
         .accessibilityLabel("Switch account")
-        // The account the fleet is of, said where the person changes it: the
-        // title no longer carries it.
-        .accessibilityValue(accounts.selectedAccount?.name ?? "")
-        .identified("home.accounts", label: "Switch account", value: accounts.selectedAccount?.name ?? "")
+        .accessibilityValue(selected?.displayName ?? "")
+        .identified("home.accounts", label: "Switch account", value: selected?.displayName ?? "")
     }
 
-    /// Under the title, only what needs saying: how many agents need the
-    /// person, and on an empty phone why it is empty. A calm fleet has no
-    /// subtitle; the list says the rest. Whose fleet it is goes unsaid: the
-    /// account's disc beside the title says it, and two accounts a person
-    /// holds tend to carry the same name.
-    private var subtitle: String {
-        guard scope == .fleet else { return "" }
-        // Narrowed to nothing is still a fleet: the counts are the fleet's,
-        // not the filter's.
-        //
-        // Never empty over a list. A subtitle that comes and goes changes the
-        // large title's height, and one that changes while a chat covers the
-        // fleet leaves the bar collapsed on the way back, its edge effect
-        // drawn at the taller title's height over the first row and taking
-        // its taps.
-        if !model.rows.isEmpty || filtering {
-            return model.needYou == 0
-                ? String(localized: "Nothing needs you") : "\(model.needYou) need you"
+    private func accountMenuRow(_ line: ProfileLine) -> some View {
+        let picked = Binding(
+            get: { line.inFront },
+            set: { _ in
+                if line.isSignedIn {
+                    phone.press(line.switch)
+                } else {
+                    phone.press(line.signIn)
+                }
+            })
+        let subtitle = line.isSignedIn ? line.subtitleLine : String(localized: "Signed out · tap to sign in")
+        return Toggle(isOn: picked) {
+            Label {
+                Text(line.displayName)
+                Text(subtitle)
+            } icon: {
+                disc(line)
+            }
         }
-        // An empty phone says so in its own heading, under the title.
-        return ""
+        .identified("account.\(line.email)", label: line.displayName)
+    }
+
+    private func disc(_ line: ProfileLine) -> Image {
+        Image(uiImage: discs.image(of: line, design: design, scheme: colorScheme, scale: displayScale))
+    }
+
+    private func subtitle(list: AgentListView?, any: Bool) -> String {
+        guard scope == .fleet, any else { return "" }
+        let needYou = list?.needYou ?? 0
+        return needYou == 0
+            ? String(localized: "Nothing needs you") : "\(needYou) need you"
     }
 
     // MARK: - The list
 
-    private var sections: [FleetSection] { model.sections }
-
-    /// What the list draws, in one run so a row keeps its identity when its
-    /// agent starts or stops working, and slides to its new place.
     private enum Entry: Identifiable {
-        case row(FleetRow, last: Bool)
-        /// The heading over the agents at work.
+        case row(AgentRow, last: Bool)
         case working(Int)
-        /// An agent at work, on a line of its own under it.
-        case line(FleetRow)
+        case line(AgentRow)
 
         enum ID: Hashable {
             case agent(AgentKey)
@@ -447,65 +252,92 @@ public struct AgentsHome: View {
 
         var id: ID {
             switch self {
-            case .row(let row, _), .line(let row): .agent(row.id)
+            case .row(let row, _), .line(let row): .agent(row.row.id)
             case .working: .working
             }
         }
     }
 
-    /// The agents at work, which are not news until they stop: last, a line
-    /// each. A search lists what it finds in full, whatever each is doing.
-    private var working: [FleetRow] {
-        guard scope == .fleet, !filtering else { return [] }
-        return sections.first { $0.kind == .working }?.rows ?? []
-    }
-
-    /// On the fleet, every agent not closed: the pinned at the top, then the
-    /// ones that need the person, then the rest, then those at work. On the
-    /// closed page, only the closed.
-    private var listed: [Entry] {
-        let rows = switch scope {
-        case .fleet: sections.filter { $0.kind != .closed && (filtering || $0.kind != .working) }.flatMap(\.rows)
-        case .closed: model.closed?.rows ?? []
+    private func listedEntries(list: AgentListView?, rows: [AgentRow], narrowed: Bool) -> [Entry] {
+        switch scope {
+        case .closed:
+            let closed = rows.filter { $0.section == .closed }
+            return closed.enumerated().map { .row($1, last: $0 == closed.count - 1) }
+        case .fleet:
+            let main = rows.filter { $0.section != .closed && (narrowed || $0.section != .working) }
+            let working = narrowed ? [] : rows.filter { $0.section == .working }
+            let workingCount = list?.sections.first(where: { $0.kind == .working }).map { Int($0.count) } ?? working.count
+            var entries: [Entry] = main.enumerated().map { .row($1, last: $0 == main.count - 1) }
+            if !narrowed, workingCount > 0 {
+                entries.append(.working(workingCount))
+                entries.append(contentsOf: working.map(Entry.line))
+            }
+            return entries
         }
-        let working = self.working
-        return rows.enumerated().map { .row($1, last: $0 == rows.count - 1) }
-            + (working.isEmpty ? [] : [.working(working.count)] + working.map(Entry.line))
     }
 
-    private var fleet: some View {
-        let listed = self.listed
-        // The system's list, for the system's row actions: a swipe that
-        // gives way to its main action when drawn far enough, and a press
-        // that holds for the rest. Lazy as a list is, so only the rows on
-        // screen are laid out: the list is read again several times a second
-        // while an agent works, and it stays in place under an open chat.
+    private func fleet(
+        list: AgentListView?,
+        rows: [AgentRow],
+        account: AmuxAppCore.AccountView?,
+        devices: DevicesView?,
+        notifications: NotificationsView?,
+        offers: PhoneOffers,
+        notMade: NotMade?,
+        waiting: String?,
+        narrowed: Bool,
+        now: Date
+    ) -> some View {
+        let entries = listedEntries(list: list, rows: rows, narrowed: narrowed)
+        let closedSection = list?.sections.first { $0.kind == .closed }
+        let closedRows = rows.filter { $0.section == .closed }
+        let strip = callouts(account: account, devices: devices, notifications: notifications)
         return List {
             Group {
-                if scope == .fleet && !callouts.isEmpty {
-                    CalloutStrip(callouts: callouts, act: actions)
+                if scope == .fleet, !strip.isEmpty {
+                    CalloutStrip(callouts: strip) { action in action() }
                         .padding(.top, Space.xs)
                         .padding(.bottom, Space.s)
                 }
-                if filtering && model.rows.isEmpty { noMatches }
-                if scope == .closed && listed.isEmpty { nothingClosed }
+                if scope == .fleet, let notMade {
+                    notMadeBanner(notMade, openOffer: offers.newAgent)
+                        .padding(.horizontal, Space.margin)
+                        .padding(.vertical, Space.xs)
+                }
+                if scope == .fleet, let waiting, offers.newAgent.shown {
+                    waitingRow(waiting, openOffer: offers.newAgent)
+                }
+                if scope == .fleet, narrowed, rows.isEmpty {
+                    noMatches(list: list)
+                }
+                if scope == .closed, entries.isEmpty {
+                    nothingClosed
+                }
                 // At the head of the list, as a chat app keeps its archived
                 // chats: there whenever it is wanted, and never under the
                 // agents that are.
-                if scope == .fleet, !filtering, let closed = model.closed { closedLink(closed) }
-                ForEach(listed) { entry in
+                if scope == .fleet, !narrowed, let closedSection, closedSection.count > 0 {
+                    closedLink(count: Int(closedSection.count))
+                }
+                ForEach(entries) { entry in
                     switch entry {
-                    case .row(let row, let last): swipeable(row, agentRow(row), ruled: !last)
-                    case .line(let row): swipeable(row, workingRow(row), ruled: false)
-                    case .working(let count): WorkingHeading(count: count)
+                    case .row(let agentRow, let last):
+                        swipeable(agentRow, agentRowView(agentRow, now: now), ruled: !last)
+                    case .line(let agentRow):
+                        swipeable(agentRow, workingRow(agentRow, now: now), ruled: false)
+                    case .working(let count):
+                        let section = list?.sections.first { $0.kind == .working }
+                        WorkingHeading(count: count) {
+                            if let fold = section?.fold, fold.ready != nil {
+                                phone.press(fold)
+                            }
+                        }
                     }
                 }
-                if scope == .fleet, filtering, let closed = model.closed {
-                    // Found by the search, under the rest, as a chat app
-                    // finds archived chats.
+                if scope == .fleet, narrowed, !closedRows.isEmpty {
                     heading(Self.title(.closed))
-                    ForEach(Array(closed.rows.enumerated()), id: \.element.id) { index, row in
-                        swipeable(row, agentRow(row), ruled: index < closed.rows.count - 1)
+                    ForEach(Array(closedRows.enumerated()), id: \.element.row.id) { index, agentRow in
+                        swipeable(agentRow, agentRowView(agentRow, now: now), ruled: index < closedRows.count - 1)
                     }
                 }
                 Color.clear.frame(height: 120)
@@ -521,20 +353,81 @@ public struct AgentsHome: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .scrollIndicators(.hidden)
-        .refreshable { actions(.refresh) }
-        // Keyed on which rows are where and nothing else. A row is
-        // equatable over its whole card, so animating on the sections
-        // themselves would set the list moving every time an agent changed
-        // its headline.
         .animation(
             photographed || reducesMotion ? nil : Motion.standard,
-            value: sections.map { $0.rows.map(\.id) })
+            value: rows.map(\.row.id))
+    }
+
+    private func notMadeBanner(_ notMade: NotMade, openOffer: PhoneOfferView) -> some View {
+        HStack(spacing: Space.m) {
+            Icon(.triangleAlert, size: 18)
+                .foregroundStyle(design.removed.color)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text("“\(notMade.begins)…” wasn’t started")
+                    .designFont(.bodyEmphasis, design)
+                    .foregroundStyle(design.ink.color)
+                    .lineLimit(1)
+                Text(PhoneNoticeWords.notStarted(notMade.why))
+                    .designFont(.caption, design)
+                    .foregroundStyle(design.inkMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: Space.s)
+            if notMade.onPage, openOffer.shown {
+                Button { phone.press(openOffer) } label: {
+                    Text("Open")
+                        .designFont(.caption, design)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(design.onAccent.color)
+                        .padding(.horizontal, Space.m)
+                        .frame(height: 30)
+                        .background(Capsule().fill(design.accent.color))
+                }
+                .buttonStyle(.amuxControl)
+                .identified("home.notMade.open", label: "Open")
+            }
+        }
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s)
+        .background(RoundedRectangle(cornerRadius: design.metrics.controlRadius).fill(design.sunken.color))
+        .identified("home.notMade", value: notMade.begins)
+    }
+
+    private func waitingRow(_ begins: String, openOffer: PhoneOfferView) -> some View {
+        VStack(spacing: 0) {
+            Button { phone.press(openOffer) } label: {
+                HStack(alignment: .center, spacing: Space.m) {
+                    Icon(.plus, size: 18)
+                        .foregroundStyle(design.accent.color)
+                        .frame(width: Space.m)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Draft in New Agent")
+                            .designFont(.caption, design)
+                            .foregroundStyle(design.accent.color)
+                        Text(verbatim: begins)
+                            .designFont(.body, design)
+                            .foregroundStyle(design.inkMuted.color)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: Space.xs)
+                    Icon(.chevronRight, size: 14)
+                        .foregroundStyle(design.inkFaint.color)
+                }
+                .padding(.vertical, Space.s)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .padding(.horizontal, Space.margin)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.amuxPush)
+            .identified("home.draft", label: "Draft in New Agent", value: begins)
+            rule
+        }
     }
 
     /// A row with what can be done to it from the list: drawn left, closed
     /// (or, once closed, back among the agents, or deleted); drawn right,
     /// pinned or unpinned; held, all of it and a rename.
-    private func swipeable(_ row: FleetRow, _ content: some View, ruled: Bool) -> some View {
+    private func swipeable(_ agentRow: AgentRow, _ content: some View, ruled: Bool) -> some View {
         content
             .overlay(alignment: .bottom) {
                 if ruled { rule }
@@ -542,104 +435,94 @@ public struct AgentsHome: View {
             // A swipe shows its symbols alone, as Messages does: the
             // words are for VoiceOver, which reads them as the actions'.
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                trailing(row).labelStyle(.iconOnly)
+                trailing(agentRow.menu).labelStyle(.iconOnly)
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                leading(row).labelStyle(.iconOnly)
+                leading(agentRow.menu).labelStyle(.iconOnly)
             }
-            .contextMenu { menu(row) }
+            .contextMenu { menu(agentRow.menu) }
     }
 
     @ViewBuilder
-    private func trailing(_ row: FleetRow) -> some View {
-        if row.closed {
-            Button { actions(.unfile(row.id)) } label: {
+    private func trailing(_ menu: AmuxAppCore.AgentMenu) -> some View {
+        if menu.putBack.shown {
+            Button { phone.press(menu.putBack) } label: {
                 Label(String(localized: "Un-settle"), icon: .archiveRestore)
             }
             .tint(design.accent.color)
-            // A provider subagent goes with its parent, which deletes it.
-            if row.deletable {
-                Button(role: .destructive) { delete(row) } label: {
-                    Label(String(localized: "Delete"), icon: .trash)
-                }
+            .disabled(menu.putBack.ready == nil)
+        }
+        if menu.delete.shown {
+            Button(role: .destructive) { phone.press(menu.delete) } label: {
+                Label(String(localized: "Delete"), icon: .trash)
             }
-        } else if row.card.closeHeld {
-            Button { actions(.cancelClose(row.id)) } label: {
+            .disabled(menu.delete.ready == nil)
+        }
+        if menu.cancelSettle.shown {
+            Button { phone.press(menu.cancelSettle) } label: {
                 Label(String(localized: "Cancel Settle"), icon: .undo2)
             }
-        } else {
-            Button { close(row) } label: {
+            .disabled(menu.cancelSettle.ready == nil)
+        }
+        if menu.settle.shown {
+            Button { phone.press(menu.settle) } label: {
                 Label(String(localized: "Settle"), icon: .settled)
             }
             .tint(design.accent.color)
+            .disabled(menu.settle.ready == nil)
         }
     }
 
     @ViewBuilder
-    private func leading(_ row: FleetRow) -> some View {
-        if row.pinnable {
-            if row.pinned {
-                Button { actions(.unfile(row.id)) } label: {
-                    Label(String(localized: "Unpin"), icon: .pinOff)
-                }
-                .tint(.gray)
-            } else {
-                Button { actions(.pin(row.id)) } label: {
-                    Label(String(localized: "Pin"), icon: .pin)
-                }
-                .tint(.gray)
+    private func leading(_ menu: AmuxAppCore.AgentMenu) -> some View {
+        if menu.unpin.shown {
+            Button { phone.press(menu.unpin) } label: {
+                Label(String(localized: "Unpin"), icon: .pinOff)
             }
+            .tint(.gray)
+            .disabled(menu.unpin.ready == nil)
+        } else if menu.pin.shown {
+            Button { phone.press(menu.pin) } label: {
+                Label(String(localized: "Pin"), icon: .pin)
+            }
+            .tint(.gray)
+            .disabled(menu.pin.ready == nil)
         }
     }
 
     @ViewBuilder
-    private func menu(_ row: FleetRow) -> some View {
-        if row.pinnable {
-            if row.pinned {
-                Button { actions(.unfile(row.id)) } label: { Label("Unpin", icon: .pinOff) }
-            } else {
-                Button { actions(.pin(row.id)) } label: { Label("Pin", icon: .pin) }
-            }
+    private func menu(_ menu: AmuxAppCore.AgentMenu) -> some View {
+        if menu.unpin.shown {
+            Button { phone.press(menu.unpin) } label: { Label("Unpin", icon: .pinOff) }
+                .disabled(menu.unpin.ready == nil)
         }
-        Button {
-            newName = row.card.handle
-            renaming = row
-        } label: { Label("Rename", icon: .pencil) }
-        if row.closed {
-            Button { actions(.unfile(row.id)) } label: { Label("Un-settle", icon: .archiveRestore) }
-            if row.deletable {
-                Button(role: .destructive) { delete(row) } label: {
-                    Label("Delete Agent", icon: .trash)
-                }
+        if menu.pin.shown {
+            Button { phone.press(menu.pin) } label: { Label("Pin", icon: .pin) }
+                .disabled(menu.pin.ready == nil)
+        }
+        if menu.rename.shown {
+            Button { phone.press(menu.rename) } label: { Label("Rename", icon: .pencil) }
+                .disabled(menu.rename.ready == nil)
+        }
+        if menu.putBack.shown {
+            Button { phone.press(menu.putBack) } label: { Label("Un-settle", icon: .archiveRestore) }
+                .disabled(menu.putBack.ready == nil)
+        }
+        if menu.delete.shown {
+            Button(role: .destructive) { phone.press(menu.delete) } label: {
+                Label("Delete Agent", icon: .trash)
             }
-        } else if row.card.closeHeld {
-            Button { actions(.cancelClose(row.id)) } label: {
+            .disabled(menu.delete.ready == nil)
+        }
+        if menu.cancelSettle.shown {
+            Button { phone.press(menu.cancelSettle) } label: {
                 Label("Cancel Settle", icon: .undo2)
             }
-        } else {
-            Button { close(row) } label: { Label("Settle", icon: .settled) }
+            .disabled(menu.cancelSettle.ready == nil)
         }
-    }
-
-    /// Asks before deleting, saying what goes with the agent as its host
-    /// says it now.
-    private func delete(_ row: FleetRow) {
-        asking?.cancel()
-        asking = Task {
-            await DeleteAsking().run(
-                .deleting(row), ask: deleteWarning, showing: { confirming }, show: { confirming = $0 })
-        }
-    }
-
-    /// Closes at once, or asks first when that would cut work short or end
-    /// a conversation its program cannot reopen.
-    private func close(_ row: FleetRow) {
-        if let warning = settleWarning(row.id), warning.asks {
-            confirming = .close(
-                row, cuts: ChatWords.closeCuts(name: row.name, warning),
-                endsForGood: ChatWords.settleEndsForGood(provider: row.card.providerName, warning))
-        } else {
-            actions(.close(row.id))
+        if menu.settle.shown {
+            Button { phone.press(menu.settle) } label: { Label("Settle", icon: .settled) }
+                .disabled(menu.settle.ready == nil)
         }
     }
 
@@ -671,7 +554,7 @@ public struct AgentsHome: View {
 
     /// Narrowed to nothing, said as the other empty states are, with the
     /// way back beside it: the filter is the only thing hiding the fleet.
-    private var noMatches: some View {
+    private func noMatches(list: AgentListView?) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("No agents match")
@@ -680,54 +563,51 @@ public struct AgentsHome: View {
                     .identified("home.noMatches", label: "No agents match")
                 Explain("Try other words, or another scope.")
             }
-            Button {
-                words = ""
-                only = nil
-            } label: {
-                ActionLabel("Clear", kind: .outline)
+            if let showAll = list?.showAll, showAll.shown {
+                Button { phone.press(showAll) } label: {
+                    ActionLabel("Clear", kind: .outline)
+                }
+                .buttonStyle(.amuxControl)
+                .identified("home.noMatches.clear", label: "Clear")
             }
-            .buttonStyle(.amuxControl)
-            .identified("home.noMatches.clear", label: "Clear")
         }
         .padding(.horizontal, design.metrics.gutter)
         .padding(.top, Space.xl)
     }
 
-    private var filter: FleetFilter { FleetFilter(words: words, only: only) }
-
-    private var filtering: Bool {
-        !words.trimmingCharacters(in: .whitespaces).isEmpty || only != nil
+    private func scopeBinding(_ list: AgentListView?) -> Binding<FleetOnly?> {
+        Binding(
+            get: { list?.scopes.first(where: \.on)?.only },
+            set: { wanted in
+                if let match = list?.scopes.first(where: { $0.only == wanted }) {
+                    phone.press(match.pick)
+                }
+            })
     }
 
-    /// One state or one machine at a time, as a chat app's folders are:
-    /// everything, what needs you, what is working, and each machine when
-    /// the list spans more than one. Offered as the search field's scopes,
-    /// so they are out of the way until somebody goes looking.
-    private var scopes: [FleetScope] {
-        var scopes = [
-            FleetScope(id: "all", title: String(localized: "All"), only: nil),
-            FleetScope(
-                id: "needsYou",
-                title: model.needYou > 0
-                    ? String(localized: "Needs you \(model.needYou)") : String(localized: "Needs you"),
-                only: .needsYou),
-            FleetScope(id: "working", title: String(localized: "Working"), only: .working),
-        ]
-        // Counted from the machines rather than the rows, so a list narrowed
-        // to one machine still offers the others.
-        if model.machines.count > 1 {
-            scopes += model.machines.map { host in
-                FleetScope(
-                    id: "host.\(host.name)", title: PlaceNames.host(host.name), only: .host(host: host.hostId))
+    private func searchScopes(_ list: AgentListView?) -> [FleetScope] {
+        guard let list else { return [] }
+        return list.scopes.map { scope in
+            switch scope.only {
+            case nil:
+                return FleetScope(id: "all", title: String(localized: "All"), only: nil)
+            case .needsYou?:
+                return FleetScope(
+                    id: "needsYou",
+                    title: list.needYou > 0
+                        ? String(localized: "Needs you \(list.needYou)") : String(localized: "Needs you"),
+                    only: .needsYou)
+            case .working?:
+                return FleetScope(id: "working", title: String(localized: "Working"), only: .working)
+            case .host(let host)?:
+                let name = scope.device ?? KeyText.host(host)
+                return FleetScope(id: "host.\(name)", title: PlaceNames.host(name), only: .host(host: host))
             }
         }
-        return scopes
     }
 
     /// The list's hairline: from where a card starts to where its mark
-    /// ends, and fainter than a card's edge. It only says where one row
-    /// stops, so it stays inside the text it divides, as a chat app's list
-    /// draws it, rather than running off the screen's edge.
+    /// ends, and fainter than a card's edge.
     private var rule: some View {
         Rectangle()
             .fill(design.hairline.color.opacity(0.6))
@@ -736,16 +616,18 @@ public struct AgentsHome: View {
             .accessibilityHidden(true)
     }
 
-    private func agentRow(_ row: FleetRow) -> some View {
+    private func agentRowView(_ agentRow: AgentRow, now: Date) -> some View {
+        let row = agentRow.row
         let state = row.state
-        let content = AgentRowView(row: row, state: state, now: model.orderedAt)
-        return openable(row, state, content)
+        let content = AgentRowView(row: row, state: state, now: now)
+        return openable(agentRow, state, content, now: now)
             .padding(.horizontal, Space.margin)
     }
 
     /// An agent at work: its tile and its name, quieter than any agent that
     /// stopped, the heading over it saying the rest.
-    private func workingRow(_ row: FleetRow) -> some View {
+    private func workingRow(_ agentRow: AgentRow, now: Date) -> some View {
+        let row = agentRow.row
         let content = HStack(spacing: Space.s) {
             RepositoryTileView(repository: row.card.repository, native: row.native).opacity(0.5)
             Text(verbatim: row.name)
@@ -755,39 +637,38 @@ public struct AgentsHome: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
-        return openable(row, row.state, content)
+        return openable(agentRow, row.state, content, now: now)
             .padding(.horizontal, Space.margin)
     }
 
-    // An agent of a kind this build has no chat for is listed and not
-    // offered to open. A button that led to a chat of which not one row
-    // could be read would be a worse answer than the row saying so where it
-    // stands.
     @ViewBuilder
-    private func openable(_ row: FleetRow, _ state: RowState, _ content: some View) -> some View {
-        if row.readable {
-            Button { actions(.open(row.id)) } label: { content }
+    private func openable(_ agentRow: AgentRow, _ state: RowState, _ content: some View, now: Date) -> some View {
+        let row = agentRow.row
+        let key = KeyText.agent(row.id)
+        let label = spoken(row, state, now: now)
+        if agentRow.menu.open.ready != nil {
+            Button { phone.press(agentRow.menu.open) } label: { content }
                 .buttonStyle(.amuxPush)
-                .accessibilityLabel(spoken(row, state))
-                .identified("home.row.\(row.id)", label: spoken(row, state), value: state.name)
+                .accessibilityLabel(label)
+                .identified("home.row.\(key)", label: label, value: state.name)
         } else {
             content
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(spoken(row, state))
-                .identified("home.row.\(row.id)", label: spoken(row, state), value: state.name)
+                .accessibilityLabel(label)
+                .identified("home.row.\(key)", label: label, value: state.name)
         }
     }
 
     /// What a row says to somebody who cannot see it, in the order the row
     /// says it: who, whether it stopped with something new, what and where.
-    private func spoken(_ row: FleetRow, _ state: RowState) -> String {
+    private func spoken(_ row: FleetRow, _ state: RowState, now: Date) -> String {
         var parts = [row.name]
         if row.pinned { parts.append(String(localized: "pinned")) }
         if row.card.unseen { parts.append(String(localized: "new")) }
         if let said = state.spoken(machine: PlaceNames.host(row.hostName)) { parts.append(said) }
         if row.memberAsks { parts.append(String(localized: "a subagent needs you")) }
         if let second = FleetWords.secondLine(
-            row.secondLine, provider: row.card.providerName, now: model.orderedAt
+            row.secondLine, provider: row.card.providerName, now: now
         ) {
             parts.append(second)
         }
@@ -806,29 +687,20 @@ public struct AgentsHome: View {
         }
     }
 
-    /// The closed agents, behind one row at the head of the list, as a chat
-    /// app keeps its archive: drawn as a row, so it reads as a place to go
-    /// rather than a section that unfolds. At the foot it was out of reach
-    /// below a long list, and the row it costs the agents under it is a
-    /// short one. Not revealed by pulling down: that already brings the
-    /// search and a refresh.
-    private func closedLink(_ section: FleetSection) -> some View {
-        let title = "\(Self.title(section.kind)) · \(section.families)"
+    /// The closed agents, behind one row at the head of the list.
+    private func closedLink(count: Int) -> some View {
+        let title = "\(Self.title(.closed)) · \(count)"
         return VStack(spacing: 0) {
-            Button { actions(.showClosed) } label: {
+            Button { phone.send(.open(.settled)) } label: {
                 HStack(alignment: .center, spacing: Space.m) {
                     Icon(.archive, size: 20)
                         .foregroundStyle(design.inkMuted.color)
                         .frame(width: Space.m)
-                    // A way to somewhere, not an agent: it reads quieter
-                    // than the names under it.
-                    Text(Self.title(section.kind))
+                    Text(Self.title(.closed))
                         .designFont(.body, design)
                         .foregroundStyle(design.inkMuted.color)
                     Spacer(minLength: Space.xs)
-                    // The count alone, as a chat app's archive row has it:
-                    // a row at the head of a list already reads as a way in.
-                    Text("\(section.families)")
+                    Text("\(count)")
                         .designFont(.caption, design)
                         .foregroundStyle(design.inkMuted.color)
                 }
@@ -840,137 +712,80 @@ public struct AgentsHome: View {
             .buttonStyle(.amuxPush)
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isButton)
-            .identified("home.settled", label: title, value: "\(section.families)")
+            .identified("home.settled", label: title, value: "\(count)")
             rule
         }
     }
 
-    /// What this account could do to reach a machine it cannot: subscribe,
-    /// for a machine the relay would carry if the plan paid for it, or sign
-    /// in, on a phone with no account and a machine out of reach.
-    ///
-    /// Away is certain once it is read, and the fleet keeps the machine it
-    /// last read away until it is reached, so that offer is made at once and
-    /// stays across leaving the screen and putting the app away. Signing in
-    /// waits `offerPatience`: a reopened app reads every machine unreached
-    /// until it has dialled them, and an offer made then would be wrong.
-    private var offer: Offer? {
-        // Once the account pays, the machine held away is reached through
-        // the relay as soon as it answers; there is nothing left to buy.
-        if signedIn { return hosts.account?.pro == true ? nil : model.heldAway.map(Offer.subscribe) }
-        return signInOffer
-    }
+    // MARK: - Callouts
 
-    private var signInOffer: Offer? {
-        signedIn ? nil : model.unreachableHost.map(Offer.signIn)
-    }
-
-    /// Longer than a link on the local network takes to come up, by a margin.
-    static let offerPatience: Duration = .seconds(5)
-
-    /// The offer to show: a captured screen shows its state at once.
-    private var shownOffer: Offer? {
-        if photographed { return offer }
-        if case .subscribe? = offer { return offer }
-        return offered.flatMap { $0 == offer ? $0 : nil }
-    }
-
-    /// Above the list, only what the person can do something about. A
-    /// machine out of reach is not one: its ring says so on its rows, the
-    /// composer says so in its chats and the hosts tab says why, and a card
-    /// for it came and went at every launch while the phone dialled.
-    private var notice: Callout<HomeAction>? {
-        if signedIn, let trouble = model.relayTrouble {
-            let act: HomeAction = model.relay == .signInAgain ? .signIn : .openExceptions
-            return Callout(
-                id: CalloutKey.relayTrouble(trouble), glyph: glyph(for: act), title: trouble, detail: nil,
-                button: nil, act: act, identifier: "home.callout.exceptions",
-                dismiss: .dismiss(CalloutKey.relayTrouble(trouble)), working: act == .signIn && signingIn)
+    private func callouts(
+        account: AmuxAppCore.AccountView?,
+        devices: DevicesView?,
+        notifications: NotificationsView?
+    ) -> [Callout<PhoneAction>] {
+        var result: [Callout<PhoneAction>] = []
+        if let line = account?.account, line.standing == .signInAgain, line.signIn.shown {
+            let key = CalloutKey.relayTrouble("Sign in again")
+            if !dismissed.contains(key) {
+                result.append(Callout(
+                    id: key, glyph: .userX,
+                    title: String(localized: "Sign in again"),
+                    detail: String(localized: "Your sign-in expired"),
+                    button: String(localized: "Sign In"),
+                    act: PhoneAction("sign-in-again") { phone.press(line.signIn) },
+                    identifier: "home.signIn",
+                    dismiss: PhoneAction("dismiss.\(key)") { dismissed.insert(key) },
+                    working: line.signingIn))
+            }
+        } else if let away = devices?.rows.first(where: { $0.place == .paired && $0.line == .away }) {
+            let host = PlaceNames.host(away.name)
+            let key = CalloutKey.subscribeOffer(host)
+            if !dismissed.contains(key) {
+                result.append(Callout(
+                    id: key, glyph: .userX,
+                    title: String(localized: "\(host) is away"),
+                    detail: String(localized: "Relayed connections need Pro"),
+                    button: String(localized: "Subscribe"),
+                    act: PhoneAction("subscribe") {
+                        if away.getPro.ready != nil {
+                            phone.press(away.getPro)
+                        } else {
+                            phone.send(.open(.pro))
+                        }
+                    },
+                    identifier: "home.subscribe",
+                    dismiss: PhoneAction("dismiss.\(key)") { dismissed.insert(key) }))
+            }
         }
-        switch shownOffer {
-        case .subscribe(let host)?:
-            return Callout(
-                id: CalloutKey.subscribeOffer(host), glyph: glyph(for: .subscribe),
-                title: String(localized: "\(host) is away"),
-                detail: String(localized: "Relayed connections need Pro"),
-                button: String(localized: "Subscribe"), act: .subscribe,
-                identifier: "home.subscribe", dismiss: .dismiss(CalloutKey.subscribeOffer(host)))
-        case .signIn(let host)?:
-            return Callout(
-                id: CalloutKey.unreachable(host), glyph: glyph(for: .signIn),
-                title: String(localized: "\(host) is out of reach"),
-                detail: String(localized: "Sign in to reach it through the relay"),
-                button: String(localized: "Sign In"), act: .signIn,
-                identifier: "home.signIn", dismiss: .dismiss(CalloutKey.unreachable(host)), working: signingIn)
-        case nil:
-            return nil
-        }
-    }
-
-    /// What the list asks of the person before its rows: whatever stands
-    /// between the phone and the fleet, then notifications, which are worth
-    /// having and never in the way. A device to pair is not here: the dot on
-    /// the Devices tab says there is one.
-    ///
-    /// Notifications are offered here, once a machine is paired, rather than
-    /// asked for at launch: iOS asks once, and the question makes sense only
-    /// to somebody with agents that could need them.
-    private var callouts: [Callout<HomeAction>] {
-        shownCallouts.filter { !dismissed.contains($0.id) }
-    }
-
-    /// Every card the list would stand above its rows, put away or not,
-    /// each named by the key that puts it away.
-    private var shownCallouts: [Callout<HomeAction>] {
-        var callouts: [Callout<HomeAction>] = []
-        if let notice { callouts.append(notice) }
-        if offerNotifications {
-            callouts.append(Callout(
+        if let notifications, notifications.offer, notifications.turnOn.shown,
+           !dismissed.contains(CalloutKey.notificationsOffer)
+        {
+            result.append(Callout(
                 id: CalloutKey.notificationsOffer, glyph: .bell,
                 title: String(localized: "Get notified"),
                 detail: String(localized: "When an agent needs you"),
-                button: String(localized: "Turn On"), act: .turnOnNotifications,
+                button: String(localized: "Turn On"),
+                act: PhoneAction("notifications") { phone.press(notifications.turnOn) },
                 identifier: "home.callout.notifications",
-                dismiss: .dismiss(CalloutKey.notificationsOffer)))
+                dismiss: PhoneAction("dismiss.notifications") { dismissed.insert(CalloutKey.notificationsOffer) }))
         }
-        return callouts
-    }
-
-    /// The statuses whose conditions hold now, card drawn or not: one
-    /// waiting out its patience, or hidden while the app is away, still
-    /// stands. A status put away is forgotten once its condition ends.
-    private var liveStatuses: Set<String> {
-        var live: Set<String> = []
-        if signedIn, let trouble = model.relayTrouble { live.insert(CalloutKey.relayTrouble(trouble)) }
-        if case .signIn(let host)? = signInOffer { live.insert(CalloutKey.unreachable(host)) }
-        return live
-    }
-
-    /// What the line is about: a link that is down, or an account that would
-    /// open one.
-    private func glyph(for act: HomeAction) -> AmuxIcon {
-        switch act {
-        case .signIn, .subscribe: .userX
-        default: .offline
-        }
+        return result
     }
 
     // MARK: - Nothing to reach yet
 
     /// Not a splash: the real home screen, empty.
-    ///
-    /// A splash would teach that this is a service you subscribe to; an empty
-    /// list teaches that it is a client for machines you own. So the one
-    /// action is pairing, and an account is offered under it, quietly, as
-    /// what pairing is not: reaching those machines when you are not on their
-    /// network.
-    ///
-    /// What this phone has found leads, in the Devices tab's own rows: there
-    /// is nothing to type and nothing to sign into, and the device is right
-    /// there. Finding none after a few seconds, the screen says how to pair
-    /// without being found, or that this phone was not allowed to look.
-    private var nothingPairedYet: some View {
-        ScrollView {
+    private func nothingPairedYet(
+        accounts: AccountsView?,
+        account: AmuxAppCore.AccountView?,
+        devices: DevicesView?,
+        network: NetworkView?,
+        now: Date
+    ) -> some View {
+        let ready = devices?.rows.filter { $0.place == .ready } ?? []
+        let signedIn = account?.account.isSignedIn == true
+        return ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Pair your first device")
@@ -981,29 +796,46 @@ public struct AgentsHome: View {
                         .identified("home.empty.explain")
                 }
                 .padding(.horizontal, design.metrics.gutter)
-                if hosts.ready.isEmpty {
-                    nothingFound.padding(.horizontal, design.metrics.gutter)
+                if ready.isEmpty {
+                    nothingFound(network: network)
+                        .padding(.horizontal, design.metrics.gutter)
                 } else {
                     VStack(alignment: .leading, spacing: Space.l) {
-                        RowGroup(items: hosts.ready) { host in
-                            DeviceRow(
-                                host: host, now: hosts.now, onHome: true,
-                                end: DeviceRow.offer(
-                                    host, onHome: true, pair: { actions(.pair($0)) }, subscribe: { actions(.subscribe) })
-                            ) {
-                                if host.line == .needsPro {
-                                    actions(.subscribe)
-                                } else if let id = host.id {
-                                    actions(.pair(id))
+                        Surface {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(ready.enumerated()), id: \.element.host) { index, row in
+                                    CoreDeviceRow(
+                                        row: row, now: now, onHome: true,
+                                        end: CoreDeviceRow.offer(row, onHome: true, phone: phone)
+                                    ) {
+                                        if row.line == .needsPro {
+                                            if row.getPro.ready != nil {
+                                                phone.press(row.getPro)
+                                            } else {
+                                                phone.send(.open(.pro))
+                                            }
+                                        } else {
+                                            phone.press(row.pair)
+                                        }
+                                    }
+                                    if index < ready.count - 1 {
+                                        Rectangle()
+                                            .fill(design.hairline.color)
+                                            .frame(height: design.metrics.hairline)
+                                            .padding(.leading, design.surfaces.separation == .rule ? 0 : 46)
+                                    }
                                 }
                             }
                         }
-                        looking(String(localized: "Looking for more"))
+                        if network?.sight == .looking {
+                            looking(String(localized: "Looking for more"))
+                        }
                     }
                     .padding(.horizontal, design.metrics.gutter)
                 }
                 if !signedIn {
-                    haveAnAccount.padding(.horizontal, design.metrics.gutter)
+                    haveAnAccount(accounts: accounts, account: account)
+                        .padding(.horizontal, design.metrics.gutter)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1013,37 +845,55 @@ public struct AgentsHome: View {
         .scrollIndicators(.hidden)
     }
 
-    /// How long the phone looks before saying it has found nothing: a device
-    /// on the network answers well inside it.
-    private static let lookingPatience: Duration = .seconds(4)
-
     @ViewBuilder
-    private var nothingFound: some View {
-        if !hosts.networkExplained {
-            LocalNetworkPrimer(identifier: "home.localNetwork") { actions(.lookOnNetwork) }
-        } else if hosts.localNetwork == .denied {
+    private func nothingFound(network: NetworkView?) -> some View {
+        switch network?.sight {
+        case .unexplained(let look)?:
+            LocalNetworkPrimer(identifier: "home.localNetwork") { phone.press(look) }
+        case .refused(let openSettings)?:
             LocalNetworkRefused(heading: false, identifier: "home.localNetwork") {
-                actions(.openSystemSettings)
+                phone.press(openSettings)
             }
-        } else {
+        case .noNetwork(let openSettings)?:
+            VStack(alignment: .leading, spacing: 10) {
+                Text("No Wi-Fi connection")
+                    .designFont(.bodyEmphasis, design)
+                    .foregroundStyle(design.ink.color)
+                Explain("Connect to Wi-Fi so amux can find devices on your local network.")
+                if openSettings.shown {
+                    Button { phone.press(openSettings) } label: {
+                        ActionLabel("Open Settings", kind: .outline)
+                    }
+                    .buttonStyle(.plain)
+                    .identified("home.localNetwork.settings", label: "Open Settings")
+                }
+            }
+        case .failed(let lookAgain)?:
+            VStack(alignment: .leading, spacing: 10) {
+                Text("amux can’t see this network")
+                    .designFont(.bodyEmphasis, design)
+                    .foregroundStyle(design.ink.color)
+                Explain("Searching the local network failed. Try again.")
+                if lookAgain.shown {
+                    Button { phone.press(lookAgain) } label: {
+                        ActionLabel("Try Again", kind: .outline)
+                    }
+                    .buttonStyle(.plain)
+                    .identified("home.localNetwork.retry", label: "Try Again")
+                }
+            }
+        case .looking?, nil:
             VStack(alignment: .leading, spacing: Space.l) {
                 looking(String(localized: "Looking on this network"))
-                if foundNothing || photographed { otherWays }
-            }
-            .task {
-                try? await Task.sleep(for: Self.lookingPatience)
-                if !Task.isCancelled { foundNothing = true }
+                if network?.foundNothing == true || photographed {
+                    otherWays(sendLink: network?.sendLink)
+                }
             }
         }
     }
 
-    /// That the screen is not finished: browsing runs while the app is
-    /// open, and a machine that starts advertising appears here by itself.
     private func looking(_ words: String) -> some View {
         HStack(spacing: 10) {
-            // The words alone are the element: an element's frame follows
-            // what is drawn, and the breathing mark's scale would move its
-            // edge with every breath.
             StateMark(state: .working)
                 .accessibilityHidden(true)
             Text(words)
@@ -1053,9 +903,7 @@ public struct AgentsHome: View {
         }
     }
 
-    /// The way in that needs no finding: a network can keep devices apart,
-    /// and a code carries the address this phone could not hear.
-    private var otherWays: some View {
+    private func otherWays(sendLink: AmuxAppCore.Offer?) -> some View {
         Surface {
             VStack(alignment: .leading, spacing: Space.m) {
                 Text("Nothing found yet")
@@ -1064,16 +912,29 @@ public struct AgentsHome: View {
                 Explain("On your computer, open amux and choose Show QR Code, then scan it with this phone’s camera. That works on networks that keep devices apart.")
                 HStack(spacing: Space.s) {
                     Explain("No amux there yet?")
-                    ShareLink(item: Self.install) {
-                        Text("Send yourself the link")
-                            .designFont(.detail, design)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(design.accent.color)
-                            .thumbTarget(y: 13)
+                    if let sendLink, sendLink.ready != nil {
+                        Button { phone.press(sendLink) } label: {
+                            Text("Send yourself the link")
+                                .designFont(.detail, design)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(design.accent.color)
+                                .thumbTarget(y: 13)
+                        }
+                        .buttonStyle(.amuxControl)
+                        .identified("home.empty.sendLink", label: "Send yourself the link")
+                        .reclaimingThumbTarget(y: 13)
+                    } else {
+                        ShareLink(item: Self.install) {
+                            Text("Send yourself the link")
+                                .designFont(.detail, design)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(design.accent.color)
+                                .thumbTarget(y: 13)
+                        }
+                        .buttonStyle(.amuxControl)
+                        .identified("home.empty.sendLink", label: "Send yourself the link")
+                        .reclaimingThumbTarget(y: 13)
                     }
-                    .buttonStyle(.amuxControl)
-                    .identified("home.empty.sendLink", label: "Send yourself the link")
-                    .reclaimingThumbTarget(y: 13)
                 }
             }
             .padding(14)
@@ -1083,17 +944,12 @@ public struct AgentsHome: View {
         .identified("home.empty.howToPair")
     }
 
-    /// amux.sh's install page: on a Mac the app first and the terminal's
-    /// command second, on Linux or Windows that platform's command.
     private static let install = URL(string: "https://amux.sh/get")!
 
-    /// An account, offered under pairing as what it adds rather than as a
-    /// step: amux is free on the network this phone is on.
-    ///
-    /// Sign In opens the browser itself, and says it is signing in where it
-    /// was until the sign-in has ended.
-    private var haveAnAccount: some View {
-        HStack(spacing: 4) {
+    private func haveAnAccount(accounts: AccountsView?, account: AmuxAppCore.AccountView?) -> some View {
+        let signingIn = account?.signingIn != nil
+        let signInOffer = account?.account.signIn
+        return HStack(spacing: 4) {
             Text("Have an amux account?")
                 .designFont(.detail, design)
                 .foregroundStyle(design.inkMuted.color)
@@ -1102,7 +958,15 @@ public struct AgentsHome: View {
                     .frame(minHeight: 44)
                     .identified("home.empty.signIn", label: SigningIn.title, value: "signing in", enabled: false)
             } else {
-                Button { actions(.signIn) } label: {
+                Button {
+                    if let signInOffer, signInOffer.ready != nil {
+                        phone.press(signInOffer)
+                    } else if let add = accounts?.add, add.ready != nil {
+                        phone.press(add)
+                    } else {
+                        phone.act(.accounts(.signIn(nil)))
+                    }
+                } label: {
                     Text("Sign In")
                         .designFont(.detail, design)
                         .fontWeight(.semibold)
@@ -1117,15 +981,16 @@ public struct AgentsHome: View {
     }
 
     /// Paired, and nothing running yet.
-    ///
-    /// The phone has done the part that needed doing, so the screen says what
-    /// comes next rather than offering to pair again. Starting an agent is the
-    /// one action; the callouts say why no machine would run it, as they do
-    /// above a list.
-    private var noAgentsYet: some View {
-        ScrollView {
-            if !callouts.isEmpty {
-                CalloutStrip(callouts: callouts, act: actions)
+    private func noAgentsYet(
+        account: AmuxAppCore.AccountView?,
+        devices: DevicesView?,
+        notifications: NotificationsView?,
+        offers: PhoneOffers
+    ) -> some View {
+        let strip = callouts(account: account, devices: devices, notifications: notifications)
+        return ScrollView {
+            if !strip.isEmpty {
+                CalloutStrip(callouts: strip) { action in action() }
                     .padding(.top, Space.l)
             }
             VStack(alignment: .leading, spacing: 18) {
@@ -1136,8 +1001,8 @@ public struct AgentsHome: View {
                     Explain("Start an agent on a device and it appears here.")
                         .identified("home.empty.noAgents")
                 }
-                if offersNewAgent {
-                    Button { actions(.newAgent) } label: {
+                if offers.newAgent.shown {
+                    Button { phone.press(offers.newAgent) } label: {
                         ActionLabel("New Agent", kind: .primary, fill: true)
                     }
                     .buttonStyle(.amuxControl)
@@ -1153,14 +1018,230 @@ public struct AgentsHome: View {
     }
 }
 
-extension FleetGate {
-    /// The state's own word, for a capture and a door query to agree on.
-    public var name: String {
-        switch self {
-        case .ready: "ready"
-        case .signedOut: "signed-out"
-        case .unsubscribed: "unsubscribed"
+// MARK: - Agent confirmation dialogs (settle / delete / rename)
+
+/// Presents the core's `AgentsView.question` (settle, delete, or rename
+/// confirmation) over whichever surface carries it.
+public struct AgentQuestionOverlay: View {
+    private let agents: AgentsView?
+
+    public init(agents: AgentsView?) {
+        self.agents = agents
+    }
+
+    public var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .agentQuestion(agents)
+    }
+}
+
+extension View {
+    /// Attaches the core's agent question dialogs (settle, delete, rename) to
+    /// this view.
+    public func agentQuestion(_ agents: AgentsView?) -> some View {
+        modifier(AgentQuestionDialog(agents: agents))
+    }
+}
+
+public struct AgentQuestionDialog: ViewModifier {
+    @Environment(\.design) private var design
+    @Environment(\.phone) private var phone
+    private let agents: AgentsView?
+    @State private var renameText = ""
+    @State private var renameRev: UInt64?
+    @FocusState private var renameFocused: Bool
+
+    public init(agents: AgentsView?) {
+        self.agents = agents
+    }
+
+    private var question: AgentQuestion? { agents?.question }
+
+    private var renaming: (profile: ByteKey, card: FleetCard, name: Given, refused: NotDone?, rename: AmuxAppCore.Offer, cancel: AmuxAppCore.Offer)? {
+        guard let agents, case .rename(let card, let name, let refused, let rename, let cancel)? = agents.question else {
+            return nil
         }
+        return (agents.profile, card, name, refused, rename, cancel)
+    }
+
+    public func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let question {
+                    ZStack(alignment: .bottom) {
+                        Color.black.opacity(0.28)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture { cancel(question) }
+                            .accessibilityHidden(true)
+                        questionCard(question)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 12)
+                    }
+                }
+            }
+            .onChange(of: renaming?.name.rev, initial: true) { _, now in
+                guard let r = renaming, let now, now != renameRev else { return }
+                renameRev = now
+                renameText = r.name.words.text
+            }
+            .onChange(of: renameText) { _, now in
+                guard let r = renaming, let renameRev, now != r.name.words.text else { return }
+                let chat = ChatId(profile: r.profile, agent: r.card.agent)
+                phone.act(fieldTyped(field: .agentName(chat), words: AmuxAppCore.Words(text: now, files: []), rev: renameRev))
+            }
+    }
+
+    @ViewBuilder
+    private func questionCard(_ question: AgentQuestion) -> some View {
+        switch question {
+        case .rename(let card, _, let refused, let rename, let cancelOffer):
+            let current = cardName(card)
+            let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let problem: AgentNameProblem? = if case .disabled(.notAName(let p)) = rename { p } else { nil }
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(localized: "Rename \(current)"))
+                    .designFont(.bodyEmphasis, design)
+                    .foregroundStyle(design.ink.color)
+                TextField(String(localized: "Name"), text: $renameText)
+                    .designFont(.mono, design)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($renameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { if rename.ready != nil { phone.press(rename) } }
+                    .padding(10)
+                    .background {
+                        RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
+                            .fill(design.sunken.color)
+                    }
+                    .identified("chat.rename.field", value: renameText)
+                if let problem, !trimmed.isEmpty {
+                    Text(ChatWords.nameProblem(problem))
+                        .designFont(.detail, design)
+                        .foregroundStyle(design.accent.color)
+                        .identified("chat.rename.problem", value: "\(problem)")
+                } else if let refused {
+                    Text(PhoneNoticeWords.notDone(refused))
+                        .designFont(.detail, design)
+                        .foregroundStyle(design.accent.color)
+                }
+                ButtonPair {
+                    questionButton(String(localized: "Cancel"), kind: .outline, id: "chat.rename.cancel") {
+                        phone.press(cancelOffer)
+                    }
+                    questionButton(
+                        String(localized: "Rename"), kind: .primary, id: "chat.rename.confirm",
+                        enabled: rename.ready != nil
+                    ) { phone.press(rename) }
+                }
+            }
+            .padding(16)
+            .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
+            .onAppear { renameFocused = true }
+
+        case .settle(let card, let warning, let settle, let cancelOffer):
+            let name = cardName(card)
+            let cuts = ChatWords.closeCuts(name: name, warning)
+            let endsForGood = ChatWords.settleEndsForGood(provider: card.providerName, warning)
+            let said = [cuts, endsForGood].compactMap { $0 }.joined(separator: " ")
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(localized: "Settle \(name)?"))
+                    .designFont(.screenTitle, design)
+                    .foregroundStyle(design.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let cuts {
+                    Text(cuts)
+                        .designFont(.detail, design)
+                        .foregroundStyle(design.ink.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .identified("chat.settle.cuts", label: cuts)
+                }
+                consequenceRow(.x, kept: false, String(localized: "Settling stops it now."))
+                if let endsForGood {
+                    consequenceRow(.x, kept: false, endsForGood)
+                    consequenceRow(.check, kept: true, String(localized: "Its chat and edits stay."))
+                } else {
+                    consequenceRow(.check, kept: true, String(localized: "Its chat and edits stay. A message resumes it."))
+                }
+                ButtonPair {
+                    questionButton(String(localized: "Cancel"), kind: .outline, id: "chat.settle.cancel") {
+                        phone.press(cancelOffer)
+                    }
+                    questionButton(
+                        String(localized: "Settle"), kind: .destructive, id: "chat.settle.confirm",
+                        enabled: settle.ready != nil
+                    ) { phone.press(settle) }
+                }
+            }
+            .padding(16)
+            .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
+            .identified("chat.settle.card", label: said)
+
+        case .delete(let card, let warning, let delete, let cancelOffer):
+            let name = cardName(card)
+            let message = DeleteWords.message(descendants: card.descendants, warning: warning)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(localized: "Delete \(name)?"))
+                    .designFont(.screenTitle, design)
+                    .foregroundStyle(design.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(message)
+                    .designFont(.detail, design)
+                    .foregroundStyle(design.inkMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                ButtonPair {
+                    questionButton(String(localized: "Cancel"), kind: .outline, id: "chat.delete.cancel") {
+                        phone.press(cancelOffer)
+                    }
+                    questionButton(
+                        String(localized: "Delete"), kind: .destructive, id: "chat.delete.confirm",
+                        enabled: delete.ready != nil
+                    ) { phone.press(delete) }
+                }
+            }
+            .padding(16)
+            .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
+            .identified("chat.delete.card", label: message)
+        }
+    }
+
+    private func consequenceRow(_ glyph: AmuxIcon, kept: Bool, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Icon(glyph, size: 15)
+                .foregroundStyle(kept ? design.inkMuted.color : design.accent.color)
+            Text(text)
+                .designFont(.detail, design)
+                .foregroundStyle(design.ink.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func questionButton(
+        _ title: String, kind: ActionLabel.Kind, id: String, enabled: Bool = true,
+        action: @escaping @MainActor () -> Void
+    ) -> some View {
+        Button(action: action) {
+            ActionLabel(title, kind: kind, fill: true)
+        }
+        .buttonStyle(.amuxControl)
+        .disabled(!enabled)
+        .identified(id, label: title, enabled: enabled)
+    }
+
+    private func cancel(_ question: AgentQuestion) {
+        switch question {
+        case .settle(_, _, _, let cancel),
+             .rename(_, _, _, _, let cancel),
+             .delete(_, _, _, let cancel):
+            phone.press(cancel)
+        }
+    }
+
+    private func cardName(_ card: FleetCard) -> String {
+        card.name.isEmpty ? String(localized: "New agent") : card.name
     }
 }
 
@@ -1214,9 +1295,6 @@ struct AgentRowView: View {
         .contentShape(Rectangle())
     }
 
-    /// The status's mark, drawn rather than said, as on the Mac: the icon
-    /// names it, the colour says how urgent, and the third line says the
-    /// rest. Nothing for an agent at rest.
     @ViewBuilder private func status(_ face: FleetCardFace) -> some View {
         if let status = face.status {
             Icon(Self.symbol(status.mark), size: 14)
@@ -1231,8 +1309,6 @@ struct AgentRowView: View {
         }
     }
 
-    /// The agent's own words; nothing when it has said nothing yet, and
-    /// the provider's mark stands alone.
     @ViewBuilder private func third(_ face: FleetCardFace) -> some View {
         if let words = face.words {
             Text(withCode(words.text))
@@ -1241,7 +1317,7 @@ struct AgentRowView: View {
                 // What an agent is asking is worth a second line; what it
                 // is doing is a glance.
                 .lineLimit(state.needsYou || typeSize.isAccessibilitySize ? 2 : 1)
-                .reported("home.row.\(row.id).second")
+                .reported("home.row.\(KeyText.agent(row.id)).second")
         }
     }
 
@@ -1255,9 +1331,6 @@ struct AgentRowView: View {
         }
     }
 
-    /// The words with the command or path in them set in the code face, as
-    /// a terminal or an editor would show it, so it reads as something to
-    /// run or open and not as prose.
     private func withCode(_ text: String) -> AttributedString {
         var words = AttributedString(text)
         if let code, !code.isEmpty, let range = words.range(of: code) {
@@ -1266,7 +1339,6 @@ struct AgentRowView: View {
         return words
     }
 
-    /// The command or path the third line names, if it names one.
     private var code: String? {
         switch row.secondLine {
         case .said(.ask(_, let wants, _, _)):
@@ -1285,7 +1357,6 @@ struct AgentRowView: View {
     private func color(_ tone: FleetCardFace.Tone) -> Color {
         switch tone {
         case .you: design.accent.color
-        // Work going on is the normal state, and quiet.
         case .working: design.inkFaint.color
         case .done: design.ink.color
         case .failure: design.removed.color
@@ -1300,11 +1371,11 @@ struct AgentRowView: View {
 private struct WorkingHeading: View {
     @Environment(\.design) private var design
     let count: Int
+    var onTap: (@MainActor () -> Void)? = nil
 
     var body: some View {
         let words = String(localized: "Working") + " · \(count)"
-        // As Settled's row is drawn, so the two read alike.
-        HStack(spacing: Space.m) {
+        let row = HStack(spacing: Space.m) {
             Icon(.working, size: 20)
                 .frame(width: Space.m)
             Text("Working").designFont(.body, design)
@@ -1315,6 +1386,15 @@ private struct WorkingHeading: View {
         .frame(minHeight: 48)
         .padding(.horizontal, Space.margin)
         .padding(.top, Space.s)
+        .contentShape(Rectangle())
+
+        Group {
+            if let onTap {
+                Button(action: onTap) { row }.buttonStyle(.plain)
+            } else {
+                row
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words)
         .accessibilityAddTraits(.isHeader)
@@ -1433,14 +1513,10 @@ struct StateMark: View {
         .accessibilityHidden(true)
     }
 
-    /// Moving, each style is a Core Animation leaf (``WorkingMotion``), so a working
-    /// fleet costs the main thread nothing between frames; still, for a
-    /// camera, it is drawn once, at a fixed instant of the same curves.
     private struct Working: View {
         @Environment(\.design) private var design
         let style: WorkingMark
         let still: Bool
-        /// Fading only, for a reader who asked for less motion.
         let reduced: Bool
 
         var body: some View {
@@ -1451,7 +1527,6 @@ struct StateMark: View {
                     WorkingMotion(kind: .mark(style), ink: design.ink, ring: design.hairline, reduced: reduced)
                 }
             }
-            // The typing dots run a little wider than the mark's column.
             .frame(width: style == .typing ? 14 : nil)
         }
 
@@ -1490,14 +1565,12 @@ struct StateMark: View {
             }
         }
 
-        /// The faint ring a stroked border drew: inside the mark's bounds.
         private func ring(in context: inout GraphicsContext, size: CGSize, color: Color) {
             context.stroke(
                 Path(ellipseIn: MarkMotion.ringBounds(size)), with: .color(color),
                 lineWidth: MarkMotion.stroke)
         }
 
-        /// A trimmed circle turned about the centre.
         private func arc(
             in context: inout GraphicsContext, size: CGSize, from: Double, to: Double,
             turn: Double, color: Color
@@ -1518,13 +1591,11 @@ struct StateMark: View {
 enum MarkMotion {
     static let stroke: CGFloat = 1.5
 
-    /// Breathing: swells and fades over 2.2 s.
     static let breathPeriod = 2.2
     static func breath(at t: Double) -> Double { (sin(t * .pi / 1.1) + 1) / 2 }
     static func breathScale(_ phase: Double) -> CGFloat { 0.55 + 0.45 * phase }
     static func breathOpacity(_ phase: Double) -> Double { 0.35 + 0.5 * phase }
 
-    /// Typing: three dots rising in turn, each every 0.83 s.
     static let typingPeriod = 1 / 1.2
     static let typingDiameter: CGFloat = 2.6
     static func typing(_ dot: Int, at t: Double) -> Double {
@@ -1540,41 +1611,21 @@ enum MarkMotion {
             width: typingDiameter, height: typingDiameter)
     }
 
-    /// Orbit: a fifth of the ring going round every 1.4 s.
     static let orbitPeriod = 1.4
     static let orbitArc = 0.22
     static func orbitTurn(at t: Double) -> Double {
         t.truncatingRemainder(dividingBy: orbitPeriod) / orbitPeriod * 2 * .pi
     }
 
-    /// Filling: the ring fills over 1.2 s and empties over the next 1.2.
     static let fillingPeriod = 2.4
     static func filling(at t: Double) -> (start: Double, end: Double) {
         let phase = t.truncatingRemainder(dividingBy: fillingPeriod) / fillingPeriod
         return phase < 0.5 ? (0, phase * 2) : ((phase - 0.5) * 2, 1)
     }
 
-    /// Where a ring's stroke runs: inside the mark's bounds.
     static func ringBounds(_ size: CGSize) -> CGRect {
         CGRect(origin: .zero, size: size).insetBy(dx: stroke / 2, dy: stroke / 2)
     }
-}
-
-
-// MARK: - Offers
-
-/// What the home may offer a person whose account cannot reach a machine.
-enum Offer: Equatable {
-    /// The relay would carry it on a paid plan.
-    case subscribe(String)
-    /// This phone has no account, and the machine is out of reach.
-    case signIn(String)
-}
-
-/// What an offer waits on: the offer itself, and the app on screen.
-private struct OfferWait: Equatable {
-    let offer: Offer?
-    let active: Bool
 }
 
 // MARK: - Callouts
@@ -1627,17 +1678,9 @@ struct CalloutStrip<Action: Equatable>: View {
     }
 }
 
-/// The fleet's search field, there only while there is a fleet to search.
 /// Each account's disc, drawn into an image: its picture, or its initials on
 /// the accent until that arrives or where it has none, dimmed while it is
 /// signed out.
-///
-/// An image is the one label the bar sets in a glass circle the size of its
-/// other buttons. Text or a drawn view gets a capsule sized to it, and a menu
-/// grows out of that glass and shrinks back into it, so a disc as a view
-/// shows as an oblong, and one painted over the glass leaves the glass's own
-/// colour showing on every open and close. A menu row takes an image as its
-/// icon too, so the menu's discs are the same pictures.
 @MainActor @Observable
 final class AccountDiscs {
     /// The widest image the bar still sets in its 44-point circle; past this
@@ -1653,23 +1696,21 @@ final class AccountDiscs {
     }
 
     private var pictures: [URL: UIImage] = [:]
-    /// The last disc drawn for each account and what it was drawn from: the
-    /// screen is drawn again on every fleet update, and a disc almost never
-    /// changes.
-    @ObservationIgnored private var drawn: [AccountId: (of: Drawn, image: UIImage)] = [:]
+    @ObservationIgnored private var drawn: [ByteKey: (of: Drawn, image: UIImage)] = [:]
 
-    func image(of entry: AccountEntry, design: Design, scheme: ColorScheme, scale: CGFloat) -> UIImage {
-        let picture = entry.account.picture.flatMap { pictures[$0] }
+    func image(of line: ProfileLine, design: Design, scheme: ColorScheme, scale: CGFloat) -> UIImage {
+        let url = line.pictureURL
+        let picture = url.flatMap { pictures[$0] }
         let wanted = Drawn(
-            initials: InitialsDisc.initials(of: entry.name),
-            picture: picture == nil ? nil : entry.account.picture,
-            signedIn: entry.signedIn, scheme: scheme, scale: scale)
-        if let drawn = drawn[entry.id], drawn.of == wanted { return drawn.image }
+            initials: InitialsDisc.initials(of: line.displayName),
+            picture: picture == nil ? nil : url,
+            signedIn: line.isSignedIn, scheme: scheme, scale: scale)
+        if let cached = drawn[line.profile], cached.of == wanted { return cached.image }
         let renderer = ImageRenderer(content: face(wanted, picture: picture, design: design)
             .environment(\.colorScheme, scheme))
         renderer.scale = scale
         let image = (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal)
-        drawn[entry.id] = (wanted, image)
+        drawn[line.profile] = (wanted, image)
         return image
     }
 
@@ -1734,119 +1775,6 @@ struct FleetScope: Identifiable {
     let only: FleetOnly?
 }
 
-/// What the list is asking the person about one row before it acts.
-/// How a delete's dialog comes up when what goes with the worktree has to
-/// be asked of the agent's host first, as it does for an agent with no
-/// process.
-///
-/// A system dialog that is up never redraws: its words and its buttons stay
-/// as they were put up. So the dialog goes up on the answer when the answer
-/// comes within `patience`. When it doesn't, the dialog goes up saying it is
-/// checking, and confirming that one agrees to lose nothing; when the answer
-/// comes, that dialog is put away and the answered one put up in its place,
-/// unless the person has already closed it.
-@MainActor
-struct DeleteAsking {
-    var patience: Duration = .milliseconds(300)
-    /// Long enough for a dialog put away to have gone before the next goes up.
-    var swap: Duration = .milliseconds(400)
-
-    func run(
-        _ opened: Confirming,
-        ask: @MainActor (AgentKey) async -> Result<DeleteWarning?, RuntimeFailure>,
-        showing: () -> Confirming?,
-        show: @escaping @MainActor (Confirming?) -> Void
-    ) async {
-        guard let agent = opened.asking else { return show(opened) }
-        let checking = Task { @MainActor [patience] () -> Bool in
-            try? await Task.sleep(for: patience)
-            guard !Task.isCancelled else { return false }
-            show(opened)
-            return true
-        }
-        let answer = await withTaskCancellationHandler {
-            await ask(agent)
-        } onCancel: {
-            checking.cancel()
-        }
-        checking.cancel()
-        let checked = await checking.value
-        guard !Task.isCancelled else { return }
-        if checked {
-            // Closed by the person, with either button: nothing more to say.
-            guard showing()?.id == opened.id else { return }
-            show(nil)
-            try? await Task.sleep(for: swap)
-            guard !Task.isCancelled else { return }
-        }
-        show(opened.answered(answer, for: agent))
-    }
-}
-
-enum Confirming: Identifiable {
-    /// A close that would cut work short, with what it cuts, or end for
-    /// good a conversation its program cannot reopen.
-    case close(FleetRow, cuts: String?, endsForGood: String?)
-    /// A delete, with what it says goes with the workspace. A dialog is put
-    /// up on one value and keeps it, so what confirming agrees to is what
-    /// the dialog drew, never what the fleet says since.
-    case delete(FleetRow, warning: DeleteWarning?)
-
-    /// A delete's dialog as it opens: checking with the agent's host what
-    /// the delete takes with it.
-    static func deleting(_ row: FleetRow) -> Confirming {
-        .delete(row, warning: .checking)
-    }
-
-    var id: String {
-        switch self {
-        case .close(let row, _, _): "settle.\(row.id)"
-        case .delete(let row, _): "delete.\(row.id)"
-        }
-    }
-
-    /// The agent whose workspace the dialog is waiting to hear about.
-    var asking: AgentKey? {
-        if case .delete(let row, let warning) = self, DeleteWords.awaitsAnswer(warning) { row.id } else { nil }
-    }
-
-    /// The dialog once what deleting `agent` does is answered. A dialog about
-    /// another agent, or no longer checking, stays as it is.
-    func answered(_ answer: Result<DeleteWarning?, RuntimeFailure>, for agent: AgentKey) -> Confirming {
-        guard case .delete(let row, let warning) = self, row.id == agent else { return self }
-        return .delete(row, warning: DeleteWords.answered(warning, with: answer))
-    }
-
-    var title: String {
-        switch self {
-        case .close(let row, _, _): String(localized: "Settle \(row.name)?")
-        case .delete(let row, _): String(localized: "Delete \(row.name)?")
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .close(_, let cuts, let endsForGood?):
-            ([cuts].compactMap { $0 } + [String(localized: "Settling stops it now."), endsForGood,
-                String(localized: "Its chat and edits stay.")]).joined(separator: " ")
-        case .close(_, let cuts, nil):
-            String(localized: "\(cuts ?? "") Settling stops it now. Its chat and edits stay, and a message resumes it.")
-        case .delete(let row, let warning):
-            DeleteWords.message(descendants: row.card.descendants, warning: warning)
-        }
-    }
-
-    /// What confirming asks for: a delete loses uncommitted changes only
-    /// when this message named them.
-    var confirmed: HomeAction {
-        switch self {
-        case .close(let row, _, _): .close(row.id)
-        case .delete(let row, let warning):
-            DeleteWords.discards(warning) ? .deleteDiscardingChanges(row.id) : .delete(row.id)
-        }
-    }
-}
-
 /// A callout as a card: a quiet surface with its mark, its words and its
 /// button, and a close mark at its end when it can be put away.
 private struct CalloutCard<Action: Equatable>: View {
@@ -1861,11 +1789,16 @@ private struct CalloutCard<Action: Equatable>: View {
             // Two buttons side by side on one surface: a button inside
             // another's label would take every press as the outer one's.
             HStack(spacing: 0) {
-                Button { act(callout.act) } label: {
+                Button {
+                    guard !callout.working else { return }
+                    act(callout.act)
+                } label: {
                     face.padding(.leading, Space.m).contentShape(Rectangle())
                 }
                 .buttonStyle(.amuxControl)
-                .identified(identifier, label: callout.title)
+                .identified(
+                    identifier, label: callout.title, value: callout.working ? "working" : nil,
+                    enabled: !callout.working)
                 close(dismiss)
             }
             .frame(minHeight: 60)

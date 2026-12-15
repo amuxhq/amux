@@ -202,7 +202,8 @@ impl Devices {
             DevicesAct::Pair(host) => self.pair(profile, host.0, cx),
             DevicesAct::PairByLink(link) => {
                 let unknown = wire::Platform::Unspecified;
-                let asking = Asking::new(profile, Of::Link(link), String::new(), unknown, cx);
+                let name = link_peer_name(&link).unwrap_or_default();
+                let asking = Asking::new(profile, Of::Link(link), name, unknown, cx);
                 self.put_away_pairing(cx);
                 self.pairing = Some(Pairing::Asking(asking));
             }
@@ -392,7 +393,13 @@ impl Devices {
     /// What is half done on the list goes with it: a pairing on screen is
     /// withdrawn, a code stops working, and adding a machine stops after the
     /// step under way.
-    pub fn settle(&mut self, profile: &ProfileId, shown: bool, cx: &mut Cx<'_>) -> Vec<News> {
+    pub fn settle(
+        &mut self,
+        profile: &ProfileId,
+        shown: bool,
+        seen: bool,
+        cx: &mut Cx<'_>,
+    ) -> Vec<News> {
         cx.follow(Follow::PairingAsks);
         let mut news = self.asked.settle(profile, cx);
         self.settle_changes(cx);
@@ -401,6 +408,8 @@ impl Devices {
             self.put_away_pairing(cx);
             self.code = None;
             self.unpairing.take_if(|unpairing| unpairing.call.is_none());
+        }
+        if !seen {
             self.marked.clear();
             self.told_seen.clear();
         }
@@ -415,7 +424,7 @@ impl Devices {
         if let crate::kit::Have::Have(fleet) = cx.told().fleet(profile) {
             self.open.take_if(|host| fleet.host(host).is_none());
         }
-        if shown {
+        if seen {
             self.settle_seen(profile, cx);
         }
         news
@@ -741,6 +750,50 @@ impl Devices {
 /// A device on the list, as the fleet has it now.
 fn listed<'a>(profile: &ProfileId, host: &[u8], told: &'a Told) -> Option<&'a HostEntry> {
     told.fleet(profile).newest()?.host(host)
+}
+
+/// The peer's name embedded in a version-2 QR pairing link (`https://<host>/p#<b64url>`),
+/// so failures before reaching the peer (such as NeedsPro) still name the device.
+fn link_peer_name(link: &str) -> Option<String> {
+    let encoded = link.trim().split_once("/p#")?.1;
+    let bytes = decode_base64url(encoded)?;
+    // Version (1) + host_id (16) + secret (32) + port (2) + name_len (1) = 52.
+    const HEAD_LEN: usize = 52;
+    if bytes.len() < HEAD_LEN || bytes[0] != 2 {
+        return None;
+    }
+    let name_len = usize::from(bytes[HEAD_LEN - 1]);
+    let name = bytes.get(HEAD_LEN..HEAD_LEN + name_len)?;
+    std::str::from_utf8(name)
+        .ok()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+fn decode_base64url(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for byte in input.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let val = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Some(out)
 }
 
 /// A phone has no files to look through and runs no agents.

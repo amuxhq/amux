@@ -222,8 +222,11 @@ mod phone {
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, StartConfig};
     use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
+    use std::time::Duration;
+
     use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
+    use futures_util::StreamExt as _;
     use wire::ByteKey;
 
     use super::{FileRead, ReadFile, seed};
@@ -240,6 +243,9 @@ mod phone {
         /// The thread the installation's own cores step on: nothing native has
         /// to see them.
         cores: Mutex<Option<JoinHandle<()>>>,
+        /// Profiles switched to on-demand sources during a background push
+        /// wake, restored to listed sources when the app returns to the front.
+        warmed_profile: Mutex<Option<node::ProfileId>>,
     }
 
     impl Drop for PhoneApp {
@@ -297,6 +303,7 @@ mod phone {
             phone: Mutex::new(Some(phone)),
             latch,
             cores: Mutex::new(Some(cores)),
+            warmed_profile: Mutex::new(None),
         })
     }
 
@@ -346,7 +353,77 @@ mod phone {
         pub fn lifecycle(&self, input: Lifecycle) -> Result<(), BridgeError> {
             let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
             let phone = phone.ok_or_else(|| BridgeError::from(crate::STOPPED))?;
+            if input == Lifecycle::Foreground
+                && let Some(profile) = self
+                    .warmed_profile
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .take()
+            {
+                let _entered = phone.handle().enter();
+                phone.embedded().list_sources(Some(profile));
+            }
             crate::feed(&phone, input)
+        }
+
+        /// Brings one agent's replica current for a push notification without
+        /// pulling any other agent. Blocks until the stream reports caught up
+        /// or `timeout_ms` elapses.
+        pub fn warm(
+            &self,
+            host: ByteKey,
+            agent: ByteKey,
+            in_background: bool,
+            timeout_ms: u32,
+        ) -> bool {
+            let Some(phone) = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone() else {
+                return false;
+            };
+            let embedded = phone.embedded().clone();
+            let profiles = {
+                let _entered = phone.handle().enter();
+                embedded.trusting(&host).unwrap_or_default()
+            };
+            let Some(profile) = profiles.into_iter().next() else {
+                return false;
+            };
+            if in_background {
+                {
+                    let _entered = phone.handle().enter();
+                    embedded.list_sources(None);
+                }
+                *self
+                    .warmed_profile
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) = Some(profile);
+                if crate::feed(&phone, Lifecycle::Woken).is_err() {
+                    return false;
+                }
+            }
+            let Ok(client) = embedded.node(profile) else {
+                return false;
+            };
+            let limit = Duration::from_millis(u64::from(timeout_ms));
+            let (done, rx) = tokio::sync::oneshot::channel();
+            phone.handle().spawn(async move {
+                let caught_up = tokio::time::timeout(limit, async {
+                    let Ok(mut stream) = client.sessions().subscribe(&agent, 1).await else {
+                        return false;
+                    };
+                    while let Some(item) = stream.next().await {
+                        if let Ok(event) = item
+                            && matches!(event.of, Some(wire::session_event::Of::CaughtUp(_)))
+                        {
+                            return true;
+                        }
+                    }
+                    false
+                })
+                .await
+                .unwrap_or(false);
+                let _ = done.send(caught_up);
+            });
+            rx.blocking_recv().unwrap_or(false)
         }
 
         /// Everything the phone's own browser finds on the local network, the

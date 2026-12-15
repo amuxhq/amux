@@ -207,16 +207,27 @@ impl Shape for Phone {
     fn go(place: &mut Place, body: &mut Body, intent: PhoneIntent, cx: &mut Cx<'_>) {
         match intent {
             // A phone sells Pro in its own store, never on a page of the
-            // web.
-            PhoneIntent::Act(Act::Accounts(AccountsAct::GetPro(_))) => {
+            // web. Any pairing sheet that offered Get Pro steps aside first.
+            PhoneIntent::Act(Act::Accounts(AccountsAct::GetPro(profile))) => {
+                body.act(
+                    Act::Devices(profile, app_core::devices::DevicesAct::PutAwayPairing),
+                    cx,
+                );
                 place.open(body, PhonePage::Pro);
             }
-            PhoneIntent::Act(act @ Act::Devices(_, app_core::devices::DevicesAct::PairByLink(_))) => {
-                place.tab(Tab::Devices);
-                body.act(act, cx);
-            }
             PhoneIntent::Act(act) => body.act(act, cx),
-            PhoneIntent::Tab(tab) => place.tab(tab),
+            PhoneIntent::Tab(tab) => {
+                if let Some(profile) = body.accounts.current().cloned() {
+                    body.act(
+                        Act::Devices(
+                            app_core::ByteKey(profile),
+                            app_core::devices::DevicesAct::PutAwayPairing,
+                        ),
+                        cx,
+                    );
+                }
+                place.tab(tab);
+            }
             PhoneIntent::Open(PhonePage::Settled) => {
                 place.open(body, PhonePage::Settled);
                 if let Some(profile) = body.accounts.current().cloned()

@@ -167,6 +167,7 @@ package_library(
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxCore/**/*.swift"]),
     deps = [
+        ":AmuxAppCore",
         ":AmuxBridge",
         ":AmuxFeed",
         ":AmuxPreview",

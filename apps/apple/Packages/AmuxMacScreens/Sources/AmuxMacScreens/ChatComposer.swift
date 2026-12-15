@@ -28,7 +28,7 @@ public struct ChatComposer: View {
         self.act = act
     }
 
-    private var composer: AmuxAppCore.ComposerView { chat.parts.composer }
+    private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
     private var agent: AgentView { chat.parts.agent }
 
     public var body: some View {

@@ -1,11 +1,11 @@
 shell |  | agents | 0,62,402,778
-paywall |  | entitled by App Store | 0,116,402,724
+paywall |  | entitled | 0,116,402,724
 paywall.title |  | Reach your agents anywhere | 16,124,225,68
 paywall.explanation |  | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. | 16,198,370,63
-paywall.subscribed |  | App Store | 16,282,370,102
+paywall.subscribed |  | pro | 16,282,370,122
 paywall.manage | Manage Subscription |  | 26,774,350,44
  | Reach your agents\nanywhere |  | 16,124,225,68
  | Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it. |  | 16,198,370,63
- | Subscribed in the App Store, Manage your subscription in the App Store., Your other devices follow within a few minutes. |  | 16,296,321,74
+ | Pro is on for this account, A subscription bought in the App Store or on amux.sh carries over across your devices., Your other devices follow within a few minutes. |  | 16,296,368,94
  | Manage Subscription |  | 26,774,350,44
 BackButton | Agents |  | 16,62,44,44

@@ -8,8 +8,15 @@ import Observation
 public final class ChatMirror: Identifiable {
     public let id: ChatId
     public let parts: Parts<ChatParts>
-    /// Oldest first.
-    public private(set) var rows: [Row] = []
+    /// Oldest first. Not observed directly: lists watch `revision` or
+    /// `orderRevision`, and empty-state notices watch `isEmpty`.
+    @ObservationIgnored public private(set) var rows: [Row] = []
+    /// Whether `rows` is empty, tracked separately so streaming updates
+    /// never invalidate views that only care whether the chat is blank.
+    public private(set) var isEmpty = true
+    /// Row ids inserted or changed in the most recent `move(_:)`, for O(1)
+    /// single-step updates without scanning the entire list.
+    @ObservationIgnored public private(set) var lastChangedIds: [String] = []
     /// Moves each time a row comes or changes, by row id, so a list that
     /// measured a row knows to measure it again. A row never handed over
     /// has none.
@@ -25,21 +32,60 @@ public final class ChatMirror: Identifiable {
     /// The chat's host name: tracked separately so streaming agent-card
     /// updates do not re-evaluate `ChatPart.body`.
     public private(set) var hostName: String?
+    /// The composer without its fast-moving `activity` field, so headers,
+    /// standing bars, and composer fields do not invalidate on every streaming step.
+    public private(set) var composerStatic: AmuxAppCore.ComposerView
+    /// Stable subset of `FeedView` excluding fast-moving streaming fields
+    /// (`activity`, `live`, `agents`, `goTo`), so scroll buttons and notices
+    /// do not invalidate on every streaming step.
+    public struct FeedStanding: Equatable, Sendable {
+        public var older: Older
+        public var loading: Bool
+        public var nothingYet: Bool
+        public var following: Bool
+        public var newActivity: Bool
+        public var notRead: NotRead?
+        public var opening: Opening?
+        public var hasActivity: Bool
+
+        init(_ feed: FeedView) {
+            self.older = feed.older
+            self.loading = feed.loading
+            self.nothingYet = feed.nothingYet
+            self.following = feed.following
+            self.newActivity = feed.newActivity
+            self.notRead = feed.notRead
+            self.opening = feed.opening
+            self.hasActivity = feed.activity != nil
+        }
+    }
+    public private(set) var feedStanding: FeedStanding
     /// The lines of the terminal on screen.
     public private(set) var terminal: [AmuxAppCore.TerminalLine] = []
     /// The rows of its review, while that is on screen.
     public private(set) var review: [ReviewRow] = []
+
+    private static func stripActivity(_ composer: AmuxAppCore.ComposerView) -> AmuxAppCore.ComposerView {
+        var copy = composer
+        copy.activity = nil
+        return copy
+    }
 
     init(_ id: ChatId, _ parts: ChatParts) {
         self.id = id
         self.parts = Parts(parts)
         self.cardWorthShowing = parts.card?.worthShowing == true
         self.hostName = parts.agent.card?.host
+        self.composerStatic = Self.stripActivity(parts.composer)
+        self.feedStanding = FeedStanding(parts.feed)
     }
 
     func set(_ part: ChatPart) {
         switch part {
-        case .feed(let now): parts.set(\.feed, now)
+        case .feed(let now):
+            parts.set(\.feed, now)
+            let standing = FeedStanding(now)
+            if feedStanding != standing { feedStanding = standing }
         case .ruler(let now): parts.set(\.ruler, now)
         case .agent(let now):
             parts.set(\.agent, now)
@@ -47,7 +93,10 @@ public final class ChatMirror: Identifiable {
             if hostName != host { hostName = host }
         case .gone(let now): parts.set(\.gone, now)
         case .start(let now): parts.set(\.start, now)
-        case .composer(let now): parts.set(\.composer, now)
+        case .composer(let now):
+            parts.set(\.composer, now)
+            let stripped = Self.stripActivity(now)
+            if composerStatic != stripped { composerStatic = stripped }
         case .asks(let now): parts.set(\.asks, now)
         case .card(let now):
             parts.set(\.card, now)
@@ -66,16 +115,26 @@ public final class ChatMirror: Identifiable {
     public func restamp(_ id: String) {
         revision += 1
         revisions[id] = revision
+        lastChangedIds = [id]
     }
 
     func move(_ moved: FeedMoved) {
         revision += 1
         if !moved.removed.isEmpty || !moved.inserted.isEmpty { orderRevision += 1 }
-        for one in moved.inserted { revisions[one.row.id] = revision }
-        for one in moved.changed { revisions[one.row.id] = revision }
+        lastChangedIds.removeAll(keepingCapacity: true)
+        for one in moved.inserted {
+            revisions[one.row.id] = revision
+            lastChangedIds.append(one.row.id)
+        }
+        for one in moved.changed {
+            revisions[one.row.id] = revision
+            lastChangedIds.append(one.row.id)
+        }
         rows.move(
             removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.row) },
             changed: moved.changed.lazy.map { ($0.at, $0.row) })
+        let empty = rows.isEmpty
+        if isEmpty != empty { isEmpty = empty }
     }
 
     func move(_ moved: TerminalLinesMoved) {

@@ -7,7 +7,7 @@ pair.match | They Match |  | 16,748,370,44
 pair.close | Close |  | 20,82,40,36
  | Ready to pair |  | 16,180,370,40
  | desk, Nearby |  | 16,220,289,68
- | Pair desk |  | 315,232,57,44
+ | Pair desk |  | 315,232,57,44 (disabled)
  | Devices |  | 16,126,132,44
  | Agents |  | 111,795,94,54
  | Devices |  | 197,795,94,54

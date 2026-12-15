@@ -37,7 +37,7 @@ struct MessageField: NSViewRepresentable {
     ) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         // Read here, so the field is measured again when it changes.
-        _ = chat.parts.composer.field
+        _ = chat.composerStatic.field
         return CGSize(width: width, height: nsView.field.height(forWidth: width, lines: lines))
     }
 }
@@ -53,7 +53,7 @@ final class MessageFieldView: MessageTextView {
     private let act: (Act) -> Void
     private var field: CoreField!
 
-    private var composer: AmuxAppCore.ComposerView { chat.parts.composer }
+    private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
 
     init(
         _ chat: ChatMirror, files: PickedFiles, bytes: @escaping (BlobRef) -> Data?, act: @escaping (Act) -> Void

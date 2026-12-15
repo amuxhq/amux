@@ -23,18 +23,9 @@ _DRIVEN = select({
     "root//build/constraints:release": False,
 })
 
-# The door's sources, and the fixtures, scripted cloud and door wire types
-# compiled into a driven build rather than linked as a package, so a release
-# leaves them out entirely.
-_DRIVING_SOURCES = glob(["Amux/Debug/*.swift"]) + [
-    _PACKAGES + "AmuxCore:HostFixtures.swift",
-    _PACKAGES + "AmuxCore:MarkdownFixtures.swift",
-    _PACKAGES + "AmuxCore:StillLook.swift",
-    _PACKAGES + "AmuxCore:StillReview.swift",
-    _PACKAGES + "AmuxCore:StillTerminal.swift",
-    _PACKAGES + "AmuxCore:TerminalStills.swift",
-    _PACKAGES + "AmuxCore:UsageFixtures.swift",
-]
+# The door's sources, compiled into a driven build rather than linked as a
+# package, so a release leaves them out entirely.
+_DRIVING_SOURCES = glob(["Amux/Debug/*.swift"])
 
 swift_library(
     name = "Amux-module",
@@ -52,11 +43,17 @@ swift_library(
         "root//build/constraints:release": [],
     }),
     deps = [
+        _PACKAGES + "AmuxCore:AmuxAppCore",
+        _PACKAGES + "AmuxCore:AmuxBridge",
         _PACKAGES + "AmuxCore:AmuxCore",
+        _PACKAGES + "AmuxCore:AmuxPreview",
         _PACKAGES + "AmuxCore:AmuxTerminal",
+        _PACKAGES + "AmuxCore:AmuxValues",
         _PACKAGES + "AmuxCore:AmuxWords",
         _PACKAGES + "AmuxDesign:AmuxDesign",
         _PACKAGES + "AmuxFeatures:AmuxFeatures",
+        _PACKAGES + "AmuxMirror:AmuxMirror",
+        _PACKAGES + "AmuxMirror:AmuxPhone",
         _PACKAGES + "AmuxPush:AmuxPush",
         _PACKAGES + "AmuxShell:AmuxShell",
     ],

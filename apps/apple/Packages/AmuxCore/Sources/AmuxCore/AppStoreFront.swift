@@ -1,124 +1,113 @@
+import AmuxAppCore
 import Foundation
 import StoreKit
 
+/// StoreKit abstraction used by the iPhone app, so driven builds can plug in
+/// a scripted store without touching StoreKit.
+public protocol PhoneStoreClient: Sendable {
+    func plans() async -> StoreNews
+    func buy(product: String) async -> StoreNews
+    func restore() async -> StoreNews
+    func finish(id: String) async
+    func unfinished() async -> [AmuxAppCore.SignedPurchase]
+    func approvals() -> AsyncStream<AmuxAppCore.SignedPurchase>
+}
+
 /// The App Store, as this app uses it.
 ///
-/// Everything StoreKit is here and nowhere else. A screen holds a `StoreFront`
-/// and cannot tell whether there is a real store behind it, which is what lets
-/// a cancelled purchase, a pending one and a refused one all be photographed
-/// and driven without a sandbox account.
-public struct AppStoreFront: StoreFront {
+/// Everything StoreKit is here and nowhere else. Each method returns the
+/// `AmuxAppCore.StoreNews` / `SignedPurchase` values the Rust core expects.
+public struct AppStoreFront: PhoneStoreClient {
+    public static let monthlyID = "amux_pro_monthly"
+    public static let yearlyID = "amux_pro_yearly"
+    public static let identifiers = [monthlyID, yearlyID]
+
     private let identifiers: [String]
 
-    public init(identifiers: [String] = Plan.identifiers) {
+    public init(identifiers: [String] = AppStoreFront.identifiers) {
         self.identifiers = identifiers
     }
 
-    public func plans() async throws(StoreError) -> [Plan] {
+    public func plans() async -> StoreNews {
         let products: [Product]
         do {
             products = try await Product.products(for: identifiers)
         } catch {
-            throw StoreError.unavailable(error.localizedDescription)
+            return .closed(error.localizedDescription)
         }
         var plans = products.compactMap(Self.plan)
-        // What the year is worth saying about itself, worked out from the two
-        // prices rather than written down: a saving typed into the app would
-        // go on claiming two months after a price change made it one.
         if let saving = Self.monthsFree(products),
-           let year = plans.firstIndex(where: { $0.period == .yearly }) {
+           let year = plans.firstIndex(where: \.yearly) {
             plans[year].saving = saving
         }
-        // Longer plan last, the way the drawing reads: the cheaper unit price
-        // is the one worth arriving at.
-        return plans.sorted { $0.period == .monthly && $1.period == .yearly }
+        return .plans(plans.sorted { !$0.yearly && $1.yearly })
     }
 
-    public func buy(_ plan: Plan) async throws(StoreError) -> PurchaseOutcome {
+    public func buy(product productID: String) async -> StoreNews {
         let products: [Product]
         do {
-            products = try await Product.products(for: [plan.id])
+            products = try await Product.products(for: [productID])
         } catch {
-            throw StoreError.unavailable(error.localizedDescription)
+            return .closed(error.localizedDescription)
         }
         guard let product = products.first else {
-            throw StoreError.unavailable("the App Store has no such subscription")
+            return .closed("the App Store has no such subscription")
         }
         let result: Product.PurchaseResult
         do {
             result = try await product.purchase()
         } catch {
-            throw StoreError.failed(error.localizedDescription)
+            return .failed(error.localizedDescription)
         }
         switch result {
         case .success(let verification):
-            // Not finished here. A transaction is the App Store's only copy of
-            // the receipt, and finishing it is what tells the store to stop
-            // offering it; it stays unfinished until amux.sh has the signed
-            // copy, so a purchase made over a dead network is offered again on
-            // the next launch rather than lost.
-            return .bought(try Self.purchase(verification))
+            return Self.purchase(verification).map(StoreNews.bought)
+                ?? .failed("the App Store could not verify that purchase")
         case .userCancelled: return .cancelled
         case .pending: return .pending
         @unknown default:
-            // A result this build has no name for is not silently a purchase.
-            throw StoreError.failed("the App Store answered in a way this app does not know")
+            return .failed("the App Store answered in a way this app does not know")
         }
     }
 
-    /// Puts back what this Apple Account already has.
-    ///
-    /// `AppStore.sync()` is asked for first because that is what the button
-    /// means to somebody pressing it — go and look again — and only then are
-    /// the entitlements read.
-    public func restore() async throws(StoreError) -> PurchaseOutcome {
+    public func restore() async -> StoreNews {
         do {
             try await AppStore.sync()
         } catch {
-            // Cancelling the sign-in the sync asks for is not a failure to
-            // restore; it is a person deciding not to.
             if case .userCancelled? = error as? StoreKitError { return .cancelled }
-            throw StoreError.failed(error.localizedDescription)
+            return .failed(error.localizedDescription)
         }
         for await entitlement in Transaction.currentEntitlements {
-            guard let purchase = try? Self.purchase(entitlement) else { continue }
-            if identifiers.contains(purchase.productID) { return .bought(purchase) }
+            guard let purchase = Self.purchase(entitlement) else { continue }
+            if identifiers.contains(purchase.product) { return .bought(purchase) }
         }
         return .nothingToRestore
     }
 
-    /// Tells the store a purchase is dealt with, by finding it again among the
-    /// ones it is still holding. Named rather than held onto: this front owns
-    /// no state, and the store's own list is the only place a transaction
-    /// survives a launch.
-    public func finish(_ purchase: SignedPurchase) async {
+    public func finish(id: String) async {
         for await unfinished in Transaction.unfinished {
             guard case .verified(let transaction) = unfinished else { continue }
-            guard String(transaction.id) == purchase.id else { continue }
+            guard String(transaction.id) == id else { continue }
             await transaction.finish()
             return
         }
     }
 
-    public func unfinished() async -> [SignedPurchase] {
-        var held: [SignedPurchase] = []
+    public func unfinished() async -> [AmuxAppCore.SignedPurchase] {
+        var held: [AmuxAppCore.SignedPurchase] = []
         for await result in Transaction.unfinished {
-            guard let purchase = try? Self.purchase(result) else { continue }
-            if identifiers.contains(purchase.productID) { held.append(purchase) }
+            guard let purchase = Self.purchase(result) else { continue }
+            if identifiers.contains(purchase.product) { held.append(purchase) }
         }
         return held
     }
 
-    /// What the store hands over after the fact: a purchase a parent approved,
-    /// a second factor answered, a renewal. StoreKit's own advice is to listen
-    /// for the life of the app, which is what makes an Ask to Buy that lands
-    /// tomorrow reach the account it was bought for.
-    public func approvals() -> AsyncStream<SignedPurchase> {
+    public func approvals() -> AsyncStream<AmuxAppCore.SignedPurchase> {
         AsyncStream { continuation in
             let listening = Task {
                 for await result in Transaction.updates {
-                    guard let purchase = try? Self.purchase(result) else { continue }
-                    if identifiers.contains(purchase.productID) { continuation.yield(purchase) }
+                    guard let purchase = Self.purchase(result) else { continue }
+                    if identifiers.contains(purchase.product) { continuation.yield(purchase) }
                 }
                 continuation.finish()
             }
@@ -126,40 +115,19 @@ public struct AppStoreFront: StoreFront {
         }
     }
 
-    /// The store's signature and what it is over, kept together.
-    ///
-    /// The JWS is carried whole and unparsed: amux.sh is what checks it
-    /// against Apple, and an app that read fields out of it would be
-    /// believing its own reading rather than Apple's signature.
-    private static func purchase(
-        _ result: VerificationResult<Transaction>
-    ) throws(StoreError) -> SignedPurchase {
-        let transaction = try verified(result)
-        return SignedPurchase(
-            id: String(transaction.id), productID: transaction.productID,
-            signed: result.jwsRepresentation)
+    private static func purchase(_ result: VerificationResult<Transaction>) -> AmuxAppCore.SignedPurchase? {
+        guard case .verified(let transaction) = result else { return nil }
+        return AmuxAppCore.SignedPurchase(
+            store: .appStore,
+            id: String(transaction.id),
+            product: transaction.productID,
+            signed: result.jwsRepresentation
+        )
     }
 
-    /// What the store signed, or nothing.
-    ///
-    /// An unverified transaction is refused rather than trusted: it is the one
-    /// thing StoreKit's own signature is for, and an app that took it anyway
-    /// would be honouring a receipt anybody could write.
-    private static func verified(
-        _ result: VerificationResult<Transaction>
-    ) throws(StoreError) -> Transaction {
-        switch result {
-        case .verified(let transaction): return transaction
-        case .unverified:
-            throw StoreError.failed("the App Store could not verify that purchase")
-        }
-    }
-
-    /// How many months of the year the yearly plan does not charge for, where
-    /// that is a whole month or more.
     private static func monthsFree(_ products: [Product]) -> String? {
-        guard let monthly = products.first(where: { $0.id == Plan.monthlyID })?.price,
-              let yearly = products.first(where: { $0.id == Plan.yearlyID })?.price,
+        guard let monthly = products.first(where: { $0.id == monthlyID })?.price,
+              let yearly = products.first(where: { $0.id == yearlyID })?.price,
               monthly > 0
         else { return nil }
         let year = (yearly as NSDecimalNumber).doubleValue
@@ -169,17 +137,14 @@ public struct AppStoreFront: StoreFront {
         return free == 1 ? "1 month free" : "\(free) months free"
     }
 
-    private static func plan(_ product: Product) -> Plan? {
+    private static func plan(_ product: Product) -> StorePlan? {
         guard let subscription = product.subscription else { return nil }
-        let period: Plan.Period
+        let yearly: Bool
         switch (subscription.subscriptionPeriod.unit, subscription.subscriptionPeriod.value) {
-        case (.month, 1): period = .monthly
-        case (.year, 1): period = .yearly
-        // Anything else is a product this app does not draw a row for, and
-        // guessing which row it belongs in would put a price under the wrong
-        // word.
+        case (.month, 1): yearly = false
+        case (.year, 1): yearly = true
         default: return nil
         }
-        return Plan(id: product.id, period: period, price: product.displayPrice)
+        return StorePlan(product: product.id, yearly: yearly, price: product.displayPrice, saving: nil)
     }
 }

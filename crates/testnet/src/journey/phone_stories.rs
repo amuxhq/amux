@@ -2272,23 +2272,26 @@ fn strings(value: &Value) -> Vec<String> {
 /// Signs in from Settings the way a person does: Sign In opens the browser
 /// straight away, and the account it comes back as is on the phone in the
 /// sheet it was pressed in, with nothing left to press.
-fn sign_in<D: Driver>(journey: &mut D) -> Result<(), String> {
+fn sign_in_with<D: Driver>(journey: &mut D, expect_pro: bool) -> Result<(), String> {
     journey.settings()?;
     journey.wait_for(&["you.signIn"])?;
     journey.tap("you.signIn")?;
-    signed_in_as_ada(journey)?;
+    signed_in_as_ada(journey, expect_pro)?;
     journey.close_settings()
 }
 
-fn signed_in_as_ada<D: Driver>(journey: &mut D) -> Result<Drawn, String> {
+fn signed_in_as_ada<D: Driver>(journey: &mut D, expect_pro: bool) -> Result<Drawn, String> {
     journey.wait(
         |drawn| {
             drawn.value("you") == "ada@example.com"
                 && drawn.has("account.ada@example.com")
-                && (!drawn.has("settings.account.subscription")
-                    || drawn.label("settings.account.subscription").contains("Subscribed"))
-                && (!drawn.has("you.subscription")
-                    || drawn.value("you.subscription").contains("Subscribed"))
+                && (!expect_pro
+                    || ((!drawn.has("settings.account.subscription")
+                        || drawn
+                            .label("settings.account.subscription")
+                            .contains("Subscribed"))
+                        && (!drawn.has("you.subscription")
+                            || drawn.value("you.subscription").contains("Subscribed"))))
         },
         "ada in Settings",
     )
@@ -2383,7 +2386,7 @@ fn account_sign_in<D: Driver>(journey: &mut D) -> Proved {
     )?;
     journey.screen("signing-in", &[])?;
     relay_cloud(journey, json!({}))?;
-    signed_in_as_ada(journey)?;
+    signed_in_as_ada(journey, true)?;
     journey.screen("signed-in", &[])?;
     journey.close_settings()?;
     let asked_for = strings(&calls(journey, "account-service-calls")?["cloud"]);
@@ -2510,7 +2513,7 @@ fn one_tap_sign_in<D: Driver>(journey: &mut D) -> Proved {
     journey.tap("sign-in-offer.accept")?;
     journey.wait(|drawn| !drawn.has("sign-in-offer"), "the offer put away")?;
     journey.settings()?;
-    signed_in_as_ada(journey)?;
+    signed_in_as_ada(journey, true)?;
     journey.screen("signed-in", &[])?;
     journey.close_settings()?;
 
@@ -2530,7 +2533,7 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
     let desk = journey.host_id("desk");
     journey.launch(Launch::plain())?;
     let unpaid = relay_cloud(journey, json!({"entitlement": "none"}))?;
-    sign_in(journey)?;
+    sign_in_with(journey, false)?;
 
     // Nothing bought: the relay carries nothing to the desk, so the link it
     // printed, scanned with the camera, is answered with the offer of a

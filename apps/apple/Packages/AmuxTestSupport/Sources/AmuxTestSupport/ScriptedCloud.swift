@@ -1,297 +1,31 @@
+import AmuxAppCore
 import AmuxCore
+import Darwin
 import Foundation
 
-/// What the cloud will answer, declared by the test rather than discovered at
-/// runtime. Every outcome — including the failures and the waiting — is stated
-/// here, so a screen that only appears while a request is in flight is a
-/// screen a test can actually reach.
-public struct ScriptedCloudState: Codable, Sendable, Equatable {
-    public var signIn: SignInOutcome
-    public var entitlement: Entitlement
-    /// The relay credential to hand back, or nothing to refuse.
-    public var token: String?
-    /// Where that credential says the relay is. App startup dials this address
-    /// through the same coordinator used with the production account service.
-    public var relayHost: String
-    public var relayPort: Int
-    public var deletion: DeletionOutcome
-    /// What the account service does with a signed purchase handed to it.
-    public var purchase: PurchaseRecording
-    /// How long every answer takes. Zero is instant.
-    public var latency: Duration
-
-    /// What the relay will carry for this account, which is what an active
-    /// subscription buys and nothing else does.
-    public var tier: Tier {
-        switch entitlement {
-        case .active: .pro
-        case .none, .lapsed: .free
-        }
-    }
-
-    public init(
-        signIn: SignInOutcome = .succeeds(Self.ada),
-        entitlement: Entitlement = .active(grant: .purchased(.web), renews: nil),
-        token: String? = "scripted-connect-token",
-        relayHost: String = "relay.example",
-        relayPort: Int = 443,
-        deletion: DeletionOutcome = .deleted,
-        purchase: PurchaseRecording = .accepted,
-        latency: Duration = .zero
-    ) {
-        self.signIn = signIn
-        self.entitlement = entitlement
-        self.token = token
-        self.relayHost = relayHost
-        self.relayPort = relayPort
-        self.deletion = deletion
-        self.purchase = purchase
-        self.latency = latency
-    }
-
-    public static let ada = SignedInAccount(
-        id: AccountId("ada"), email: "ada@example.com", displayName: "Ada")
-
-    /// Signed out, with nothing bought.
-    public static var firstRun: ScriptedCloudState {
-        ScriptedCloudState(signIn: .cancelled, entitlement: .none, token: nil)
-    }
-
-    /// Signed in, nothing bought.
-    public static var unsubscribed: ScriptedCloudState {
-        ScriptedCloudState(entitlement: .none)
-    }
-
-    /// Signed in, entitled, and nothing was ever bought: the account was given
-    /// its access. It is a state the app got wrong for real people before the
-    /// cloud could say so — the relay let them in while the phone offered them
-    /// a paywall — so every screen that reads an entitlement can be driven
-    /// from here.
-    public static var granted: ScriptedCloudState {
-        ScriptedCloudState(entitlement: .active(grant: .granted, renews: nil))
-    }
-
-    public enum SignInOutcome: Codable, Sendable, Equatable {
-        case succeeds(SignedInAccount)
-        case cancelled
-        case refused(String)
-        case offline
-    }
-
-    /// What becomes of a purchase the phone posts.
-    ///
-    /// Accepted by default, so every state written before there was such a
-    /// thing still reaches the screen it was written for.
-    public enum PurchaseRecording: Codable, Sendable, Equatable {
-        case accepted
-        /// The account service will not take this transaction, in its words.
-        case refused(String)
-        case offline
-    }
-}
-
-/// One call a screen made, in the order it made it.
-public enum CloudCall: Sendable, Equatable {
-    /// A sign-in, with the account it asked amux.sh for.
-    case signIn(SignInIntent)
-    /// An account kept, and with it the session this phone holds for it.
-    case handOver(AccountId)
-    case forgetSession(AccountId)
-    case entitlement(AccountId)
-    case recordPurchase(AccountId)
-    case requestDeletion(AccountId, confirmedEmail: String)
-    case registerDevice(AccountId, host: HostId, device: PushDevice)
-    case removeDevice(AccountId, host: HostId)
-}
-
-/// The cloud, scripted. It answers exactly what the state says and records
-/// what it was asked, so a test can assert that a screen asked for a token
-/// once rather than on every frame.
-public final class ScriptedCloudService: CloudService, @unchecked Sendable {
-    private let lock = NSLock()
-    private var state: ScriptedCloudState
-    private var recorded: [CloudCall] = []
-
-    public init(state: ScriptedCloudState = ScriptedCloudState()) {
-        self.state = state
-    }
-
-    /// The moment a scripted lapse is stamped with, fixed so a
-    /// capture of one reads the same every run.
-    public static let now = Date(timeIntervalSince1970: 1_764_580_800)
-
-    public var calls: [CloudCall] { lock.withLock { recorded } }
-
-    public var scripted: ScriptedCloudState {
-        get { lock.withLock { state } }
-        set { lock.withLock { state = newValue } }
-    }
-
-    public func reset() {
-        lock.withLock { recorded = [] }
-    }
-
-    private func record(_ call: CloudCall) -> ScriptedCloudState {
-        lock.withLock {
-            recorded.append(call)
-            return state
-        }
-    }
-
-    private func wait(_ state: ScriptedCloudState) async {
-        guard state.latency > .zero else { return }
-        try? await Task.sleep(for: state.latency)
-    }
-
-    public func signIn(
-        _ intent: SignInIntent, presenting: any WebAuthPresenter
-    ) async throws(CloudError) -> SignedInAccount {
-        let state = record(.signIn(intent))
-        await wait(state)
-        switch state.signIn {
-        case .succeeds(let account):
-            // The app's whole part in signing in: hand over a URL and be told
-            // what came back. It never sees a password.
-            _ = try? await presenting.present(
-                URL(string: "https://amux.sh/sign-in")!, callbackScheme: "amux")
-            return account
-        case .cancelled: throw CloudError.cancelled
-        case .refused(let reason): throw CloudError.refused(reason)
-        case .offline: throw CloudError.network("offline")
-        }
-    }
-
-    /// The account's opaque session token for the runtime.
-    public func handOver(_ id: AccountId) async -> Handover? {
-        let state = record(.handOver(id))
-        guard let token = state.token,
-              let cloud = URL(string: "http://\(state.relayHost):\(state.relayPort)")
-        else { return nil }
-        return Handover(cloud: cloud, sessionToken: token)
-    }
-
-    public func lend(from lender: @escaping @Sendable (AccountId) async -> String?) async {}
-
-    public func forgetSession(_ id: AccountId) async throws {
-        _ = record(.forgetSession(id))
-    }
-
-    public func entitlement(_ id: AccountId) async throws(CloudError) -> Entitlement {
-        let state = record(.entitlement(id))
-        await wait(state)
-        return state.entitlement
-    }
-
-    public func recordPurchase(
-        _ id: AccountId, signedTransaction: String
-    ) async throws(CloudError) {
-        let state = lock.withLock {
-            recorded.append(.recordPurchase(id))
-            return self.state
-        }
-        await wait(state)
-        switch state.purchase {
-        case .accepted:
-            // What the account service does with a purchase it takes: the
-            // account is entitled from then on, as bought in the App Store.
-            lock.withLock {
-                self.state.entitlement = .active(grant: .purchased(.appStore), renews: nil)
-            }
-        case .refused(let reason): throw CloudError.refused(reason)
-        case .offline: throw CloudError.network("offline")
-        }
-    }
-
-    public func requestDeletion(
-        _ id: AccountId, confirmedEmail: String
-    ) async throws(CloudError) -> DeletionOutcome {
-        let state = record(.requestDeletion(id, confirmedEmail: confirmedEmail))
-        await wait(state)
-        return state.deletion
-    }
-
-    public func registerDevice(
-        _ id: AccountId, host: HostId, device: PushDevice
-    ) async throws(CloudError) {
-        await wait(record(.registerDevice(id, host: host, device: device)))
-    }
-
-    public func removeDevice(_ id: AccountId, host: HostId) async throws(CloudError) {
-        await wait(record(.removeDevice(id, host: host)))
-    }
-}
-
-/// A sign-in presenter that answers with the callback the cloud would have
-/// sent, without opening a browser.
-public struct ScriptedWebAuth: WebAuthPresenter {
-    public var callback: URL
-    public var outcome: Outcome
-
-    public enum Outcome: Sendable, Equatable {
-        case returns
-        case cancelled
-    }
-
-    public init(callback: URL = URL(string: "amux://callback?code=scripted")!,
-                outcome: Outcome = .returns) {
-        self.callback = callback
-        self.outcome = outcome
-    }
-
-    public func present(_ url: URL, callbackScheme: String) async throws(CloudError) -> URL {
-        switch outcome {
-        case .returns: return callback
-        case .cancelled: throw CloudError.cancelled
-        }
-    }
-}
-
-/// What the scripted account service will answer, in the door's own words.
-///
-/// The double's own Swift shape reaches a wire as Swift's synthesised encoding
-/// of nested enums — `{"succeeds":{"_0":…}}` — which nothing outside this
-/// language would write and nobody could read in a transcript of a failing
-/// run. These are the same outcomes, spelled, and every field has the answer
-/// most states want so a driver says only what it is changing.
+/// What the scripted account service will answer for sign-in in a driven
+/// journey (`door.cloud`). Every field defaults so a driver states only what
+/// it is changing.
 public struct CloudScript: Codable, Sendable, Equatable {
     /// `succeeds`, `cancelled`, `refused` or `offline`.
     public var signIn = "succeeds"
-    /// Who signing in comes back as. The identifier is the app's own and is
-    /// what a relay credential is later asked for by name.
     public var account = "ada"
     public var email = "ada@example.com"
     public var displayName: String?
-    /// Why the cloud refused, where it refused.
     public var reason = "amux.sh could not sign this account in"
-    /// `none`, `active` or `lapsed`.
     public var entitlement = "active"
-    /// Where the access came from: `appStore`, `web`, or `granted` for an
-    /// account that was given it and never bought anything.
     public var source = "web"
-    /// The relay credential to hand back. Nothing refuses to issue one, which
-    /// is what an account with no subscription is answered with.
     public var token: String? = "scripted-connect-token"
     public var relayHost = "relay.example"
     public var relayPort = 443
-    /// `deleted` or `blockedByRenewal`.
     public var deletion = "deleted"
-    /// What the account service does with a signed purchase: `accepted`,
-    /// `refused` or `network`. Accepted unless a driver says otherwise, so a
-    /// journey that is not about paying never has to mention it.
     public var recordPurchase = "accepted"
-    /// Why the account service would not take the purchase, where it would
-    /// not. Its own field so a driver changes one outcome at a time.
     public var purchaseReason = "amux.sh could not accept that purchase"
-    /// Where a blocked deletion says the billing can be stopped.
     public var manageURL = "https://apps.apple.com/account/subscriptions"
-    /// How long every answer takes, so a screen that is only on show while a
-    /// request is in flight can be reached.
     public var latencyMillis = 0
 
     public init() {}
 
-    /// Everything unsaid keeps the answer above, so a driver changing one
-    /// outcome writes one field.
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         func said(_ key: CodingKeys, _ fallback: String) throws -> String {
@@ -304,8 +38,6 @@ public struct CloudScript: Codable, Sendable, Equatable {
         reason = try said(.reason, reason)
         entitlement = try said(.entitlement, entitlement)
         source = try said(.source, source)
-        // Present and null is a cloud that will not issue a credential;
-        // absent is a cloud nobody asked about.
         token = fields.contains(.token)
             ? try fields.decodeIfPresent(String.self, forKey: .token) : token
         relayHost = try said(.relayHost, relayHost)
@@ -317,63 +49,384 @@ public struct CloudScript: Codable, Sendable, Equatable {
         latencyMillis = try fields.decodeIfPresent(Int.self, forKey: .latencyMillis)
             ?? latencyMillis
     }
+}
 
-    /// The state the double reads, which is the one thing this describes.
-    public var state: ScriptedCloudState {
-        ScriptedCloudState(
-            signIn: outcome, entitlement: entitled, token: token,
-            relayHost: relayHost, relayPort: relayPort, deletion: deleting,
-            purchase: recording, latency: .milliseconds(latencyMillis))
+/// In-process scripted sign-in responder for journeys driving `PhoneHost`:
+/// answers `SignInWent` without opening a browser and records the exact calls
+/// made (`signIn select`, `signIn hint <email>`, `handOver <account>`,
+/// `forgetSession <account>`, `recordPurchase <account>`).
+public final class ScriptedSignIn: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: CloudScript
+    private var recorded: [String] = []
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var tokenAccounts: [String: String] = [:]
+    private var proxy: ScriptedCloudProxy?
+    private var fallbackRelay: (host: String, port: Int)?
+    private var purchaseAcceptedFlag = false
+
+    public init(script: CloudScript = CloudScript()) {
+        self.current = script
     }
 
-    private var who: SignedInAccount {
-        SignedInAccount(id: AccountId(account), email: email, displayName: displayName)
-    }
-
-    private var outcome: ScriptedCloudState.SignInOutcome {
-        switch signIn {
-        case "cancelled": .cancelled
-        case "refused": .refused(reason)
-        case "offline": .offline
-        default: .succeeds(who)
+    public func startProxy(portFile: URL?, fallbackRelayURL: String? = nil) {
+        lock.withLock {
+            if let fallbackRelayURL, let url = URL(string: fallbackRelayURL),
+               let host = url.host, let port = url.port {
+                fallbackRelay = (host, port)
+            }
+            if proxy == nil {
+                proxy = ScriptedCloudProxy(owner: self, portFile: portFile)
+            }
         }
     }
 
-    /// How this account came by what it has. `granted` is access nobody paid
-    /// for, which names no store; anything else was bought in one.
-    private var bought: Grant {
-        switch source {
-        case "granted": .granted
-        case "appStore": .purchased(.appStore)
-        case "playStore": .purchased(.playStore)
-        default: .purchased(.web)
+    public var proxyURL: String? {
+        lock.withLock { proxy?.baseURL }
+    }
+
+    public var script: CloudScript {
+        get { lock.withLock { current } }
+        set {
+            let wake = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                current = newValue
+                let pending = waiters
+                waiters = []
+                return pending
+            }
+            for continuation in wake { continuation.resume() }
         }
     }
 
-    private var entitled: Entitlement {
-        switch entitlement {
-        case "none": .none
-        // A subscription that ran out says when, because a screen that only
-        // said "ended" would be telling somebody less than they knew.
-        case "lapsed": .lapsed(grant: bought, endedAt: ScriptedCloudService.now.addingTimeInterval(-86_400))
-        default: .active(grant: bought, renews: nil)
+    public var calls: [String] { lock.withLock { recorded } }
+
+    public func reset() {
+        lock.withLock {
+            recorded = []
+            purchaseAcceptedFlag = false
         }
     }
 
-    private var recording: ScriptedCloudState.PurchaseRecording {
-        switch recordPurchase {
-        case "refused": .refused(purchaseReason)
-        case "network": .offline
-        default: .accepted
+    fileprivate var purchaseAccepted: Bool {
+        get { lock.withLock { purchaseAcceptedFlag } }
+        set { lock.withLock { purchaseAcceptedFlag = newValue } }
+    }
+
+    public func record(_ call: String) {
+        lock.withLock { recorded.append(call) }
+    }
+
+    public func forgetSession(_ account: String) {
+        record("forgetSession \(account)")
+    }
+
+    fileprivate func account(forToken token: String?) -> String {
+        lock.withLock {
+            if let token, let name = tokenAccounts[token] { return name }
+            return current.account
         }
     }
 
-    private var deleting: DeletionOutcome {
-        guard deletion == "blockedByRenewal", let url = URL(string: manageURL) else {
-            return .deleted
+    fileprivate func upstreamTarget() -> (host: String, port: Int) {
+        lock.withLock {
+            if current.relayHost != "relay.example" {
+                return (current.relayHost, current.relayPort)
+            }
+            if let fallbackRelay { return fallbackRelay }
+            return (current.relayHost, current.relayPort)
         }
-        // A deletion is only ever blocked by money still moving, so the
-        // refusal names a store even when the scripted access was a gift.
-        return .blockedByRenewal(source: bought.purchase ?? .web, manageURL: url)
+    }
+
+    public func signIn(
+        hint: String?, onMismatch: @MainActor (String?) -> Void
+    ) async -> SignInWent {
+        record(hint.map { "signIn hint \($0)" } ?? "signIn select")
+        let started = ContinuousClock.now
+        while true {
+            let snap = script
+            guard snap.latencyMillis > 0 else { break }
+            let elapsed = ContinuousClock.now - started
+            let target = Duration.milliseconds(snap.latencyMillis)
+            guard elapsed < target else { break }
+            let remaining = target - elapsed
+            await sleepOrScriptChange(min(remaining, .milliseconds(200)))
+        }
+        let snap = script
+        switch snap.signIn.lowercased() {
+        case "cancelled":
+            return .cancelled
+        case "refused":
+            return .failed(snap.reason)
+        case "offline":
+            return .failed("No network connection")
+        default:
+            let service = proxyURL ?? "http://\(snap.relayHost):\(snap.relayPort)"
+            let token = snap.token ?? "amux_session-\(snap.account)"
+            lock.withLock { tokenAccounts[token] = snap.account }
+            if let hint, hint.caseInsensitiveCompare(snap.email) != .orderedSame {
+                await onMismatch(snap.account)
+            } else {
+                await onMismatch(nil)
+                record("handOver \(snap.account)")
+            }
+            return .signedIn(SignedIn(
+                service: service,
+                subject: snap.account,
+                email: snap.email,
+                sessionToken: token
+            ))
+        }
+    }
+
+    private func sleepOrScriptChange(_ duration: Duration) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { try? await Task.sleep(for: duration) }
+            group.addTask { [weak self] in
+                await withCheckedContinuation { continuation in
+                    guard let self else {
+                        continuation.resume()
+                        return
+                    }
+                    self.lock.withLock { self.waiters.append(continuation) }
+                }
+            }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+}
+
+/// Loopback HTTP proxy for scripted journeys: intercepts `POST /api/purchases`
+/// and `POST /api/auth/logout` so Rust's `app-driver` HTTP calls honour
+/// `CloudScript` and record into `ScriptedSignIn.calls`, forwarding every
+/// other endpoint straight to the served test relay.
+private final class ScriptedCloudProxy: @unchecked Sendable {
+    private let fd: Int32
+    let port: UInt16
+    private weak var owner: ScriptedSignIn?
+
+    var baseURL: String { "http://127.0.0.1:\(port)" }
+
+    init?(owner: ScriptedSignIn, portFile: URL?) {
+        self.owner = owner
+        let preferred = portFile
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            .flatMap { UInt16($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard let bound = Self.bindSocket(preferred: preferred) ?? Self.bindSocket(preferred: 0) else {
+            return nil
+        }
+        self.fd = bound.fd
+        self.port = bound.port
+        if let portFile {
+            try? FileManager.default.createDirectory(
+                at: portFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? "\(bound.port)\n".write(to: portFile, atomically: true, encoding: .utf8)
+        }
+        Thread.detachNewThread { [weak self] in
+            self?.acceptLoop()
+        }
+    }
+
+    private static func bindSocket(preferred: UInt16?) -> (fd: Int32, port: UInt16)? {
+        guard let preferred else { return nil }
+        let sock = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard sock >= 0 else { return nil }
+        var one: Int32 = 1
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = preferred.bigEndian
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        let bindRes = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindRes == 0, Darwin.listen(sock, 32) == 0 else {
+            Darwin.close(sock)
+            return nil
+        }
+        var actual = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameRes = withUnsafeMutablePointer(to: &actual) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(sock, $0, &len)
+            }
+        }
+        guard nameRes == 0 else {
+            Darwin.close(sock)
+            return nil
+        }
+        return (sock, UInt16(bigEndian: actual.sin_port))
+    }
+
+    private func acceptLoop() {
+        while true {
+            let client = Darwin.accept(fd, nil, nil)
+            if client < 0 {
+                if errno == EINTR { continue }
+                return
+            }
+            var nosig: Int32 = 1
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
+            Thread.detachNewThread { [weak self] in
+                self?.handle(client)
+            }
+        }
+    }
+
+    private func handle(_ client: Int32) {
+        defer { Darwin.close(client) }
+        guard let req = readRequest(client), let owner else { return }
+        let bearer = req.headers["authorization"].flatMap { value -> String? in
+            let trimmed = value.trimmingCharacters(in: .whitespaces)
+            guard trimmed.lowercased().hasPrefix("bearer ") else { return nil }
+            return String(trimmed.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+        }
+        let account = owner.account(forToken: bearer)
+        let pathOnly = req.path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? req.path
+
+        if req.method == "POST", pathOnly == "/api/purchases" {
+            owner.record("recordPurchase \(account)")
+            let snap = owner.script
+            switch snap.recordPurchase.lowercased() {
+            case "network":
+                // Close without writing any HTTP response so reqwest sees a network error.
+                return
+            case "accepted":
+                owner.purchaseAccepted = true
+                writeResponse(client, status: 202, reason: "Accepted", body: Data("{}".utf8))
+                return
+            case "unauthenticated":
+                writeResponse(client, status: 401, reason: "Unauthorized", body: Data("{}".utf8))
+                return
+            default:
+                let msg = snap.purchaseReason.replacingOccurrences(of: "\"", with: "\\\"")
+                writeResponse(
+                    client, status: 400, reason: "Bad Request",
+                    body: Data("{\"error\":\"\(msg)\"}".utf8))
+                return
+            }
+        }
+
+        if req.method == "POST", pathOnly == "/api/auth/logout" {
+            owner.record("forgetSession \(account)")
+        }
+
+        // Forward to the real net-harness relay.
+        let upstream = owner.upstreamTarget()
+        guard let url = URL(string: "http://\(upstream.host):\(upstream.port)\(req.path)") else {
+            writeResponse(client, status: 502, reason: "Bad Gateway", body: Data())
+            return
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = req.method
+        if let auth = req.headers["authorization"] {
+            urlRequest.setValue(auth, forHTTPHeaderField: "Authorization")
+        }
+        if let ct = req.headers["content-type"] {
+            urlRequest.setValue(ct, forHTTPHeaderField: "Content-Type")
+        }
+        if !req.body.isEmpty {
+            urlRequest.httpBody = req.body
+        }
+        final class ReplyBox: @unchecked Sendable {
+            var status = 502
+            var contentType = "application/json"
+            var body = Data()
+        }
+        let reply = ReplyBox()
+        let done = DispatchSemaphore(value: 0)
+        let task = URLSession.shared.dataTask(with: urlRequest) { data, response, _ in
+            if let http = response as? HTTPURLResponse {
+                reply.status = http.statusCode
+                if let ct = http.value(forHTTPHeaderField: "Content-Type") {
+                    reply.contentType = ct
+                }
+            }
+            if let data { reply.body = data }
+            done.signal()
+        }
+        task.resume()
+        _ = done.wait(timeout: .now() + 15)
+        var responseBody = reply.body
+        if pathOnly == "/api/connect",
+           owner.script.entitlement.lowercased() == "none",
+           !owner.purchaseAccepted,
+           let text = String(data: responseBody, encoding: .utf8),
+           text.contains("\"tier\":\"pro\"") {
+            responseBody = Data(text.replacingOccurrences(of: "\"tier\":\"pro\"", with: "\"tier\":\"free\"").utf8)
+        }
+        writeResponse(
+            client, status: reply.status, reason: "OK",
+            contentType: reply.contentType, body: responseBody)
+    }
+
+    private struct HTTPReq {
+        let method: String
+        let path: String
+        let headers: [String: String]
+        let body: Data
+    }
+
+    private func readRequest(_ client: Int32) -> HTTPReq? {
+        var buffer = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        let separator = Data([13, 10, 13, 10])
+        var headerEnd: Data.Index?
+        while headerEnd == nil {
+            let n = Darwin.recv(client, &chunk, chunk.count, 0)
+            if n <= 0 { return nil }
+            buffer.append(contentsOf: chunk[0..<n])
+            if let range = buffer.range(of: separator) {
+                headerEnd = range.upperBound
+            }
+            if buffer.count > 65536 { return nil }
+        }
+        guard let end = headerEnd,
+              let head = String(data: buffer[..<end], encoding: .utf8)
+        else { return nil }
+        let lines = head.components(separatedBy: "\r\n")
+        guard let first = lines.first else { return nil }
+        let parts = first.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        let method = String(parts[0])
+        let path = String(parts[1])
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() where !line.isEmpty {
+            if let colon = line.firstIndex(of: ":") {
+                let k = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let v = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                headers[k] = v
+            }
+        }
+        let expected = headers["content-length"].flatMap { Int($0) } ?? 0
+        var body = Data(buffer[end...])
+        while body.count < expected {
+            let n = Darwin.recv(client, &chunk, chunk.count, 0)
+            if n <= 0 { break }
+            body.append(contentsOf: chunk[0..<n])
+        }
+        if body.count > expected { body = Data(body.prefix(expected)) }
+        return HTTPReq(method: method, path: path, headers: headers, body: body)
+    }
+
+    private func writeResponse(
+        _ client: Int32, status: Int, reason: String,
+        contentType: String = "application/json", body: Data
+    ) {
+        let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        var payload = Data(header.utf8)
+        payload.append(body)
+        payload.withUnsafeBytes { ptr in
+            guard let base = ptr.baseAddress else { return }
+            var sent = 0
+            while sent < payload.count {
+                let n = Darwin.send(client, base.advanced(by: sent), payload.count - sent, 0)
+                if n <= 0 { break }
+                sent += n
+            }
+        }
     }
 }

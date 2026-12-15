@@ -1,190 +1,34 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
+import AmuxValues
 import AmuxWords
 import SwiftUI
-
-/// Who a chat is with and where it runs, from the fleet: the header paints
-/// from these before the chat's own rows arrive.
-public struct ChatSubject: Equatable, Sendable {
-    /// Nil for a chat with no agent behind it, as a catalogue draws one.
-    public let agent: AgentKey?
-    public let name: String
-    public let host: String
-    public let directory: String
-    /// Where it works, as its fleet card says it (`FleetCard.placeAndDevice`):
-    /// "amux", or "amux · Studio" when the fleet spans devices. Empty until
-    /// the fleet has its card.
-    public let cardPlace: String
-    /// The same without the device: "amux".
-    public let workplace: String
-    /// How this phone reaches the agent's host.
-    public let reach: Reach
-    /// The host is out of reach only because the app has just come forward
-    /// and is still dialling it: the chat reads as it last did, with only
-    /// the dashed ring saying it is not confirmed.
-    public let connecting: Bool
-    /// Live agents below this one on every host its host knows of, as its
-    /// fleet row counts them: children on hosts this phone is not paired
-    /// with included.
-    public let descendants: Int
-    /// Jobs its provider runs in the background, as its fleet row counts them.
-    public let backgroundJobs: Int
-    /// A close of it from this phone is held: its host cannot be reached,
-    /// and the close goes when the host is back.
-    public let closeHeld: Bool
-    /// How the person filed it, apart from its lifecycle.
-    public let filing: Filing
-    /// It has no parent, so it may be pinned.
-    public let topLevel: Bool
-    /// A subagent its parent's provider runs: it goes with its parent, has
-    /// no folder and cannot be messaged, so it is never deleted on its own
-    /// and has no address to copy.
-    public let native: Bool
-    /// What settling it costs, by the fleet's shared rule; nil when the
-    /// fleet does not hold it.
-    public let settle: SettleWarning?
-    /// Its program's name, as its host lists it.
-    public let provider: String
-    /// The device its pages preview on, through amux; nil when they
-    /// cannot be.
-    public let previewDevice: String?
-
-    public init(
-        agent: AgentKey? = nil, name: String, host: String, directory: String, cardPlace: String = "",
-        workplace: String = "", reach: Reach,
-        connecting: Bool = false, descendants: Int = 0, backgroundJobs: Int = 0, closeHeld: Bool = false,
-        filing: Filing = .open, topLevel: Bool = true,
-        native: Bool = false, settle: SettleWarning? = nil, provider: String = "", previewDevice: String? = nil
-    ) {
-        self.previewDevice = previewDevice
-        self.agent = agent
-        self.name = name
-        self.host = host
-        self.directory = directory
-        self.cardPlace = cardPlace
-        self.workplace = workplace
-        self.reach = reach
-        self.connecting = connecting
-        self.descendants = descendants
-        self.backgroundJobs = backgroundJobs
-        self.closeHeld = closeHeld
-        self.filing = filing
-        self.topLevel = topLevel
-        self.native = native
-        self.settle = settle
-        self.provider = provider
-    }
-
-    public var reachable: Bool { reach.online }
-
-    /// The card's place; the device alone before the fleet has the card.
-    private var located: String {
-        cardPlace.isEmpty ? PlaceNames.host(host) : cardPlace
-    }
-
-    /// "amux", "amux · Studio" when the fleet spans devices, or why the
-    /// host cannot be reached.
-    public var place: String {
-        if connecting { return located }
-        switch reach {
-        case .online: return located
-        case .offline(.revoked): return String(localized: "\(host) · unpaired this phone")
-        case .offline(.signedOut): return String(localized: "\(host) · this phone is signed out")
-        case .away: return String(localized: "\(host) · away on the free plan")
-        case .offline(.plain): return String(localized: "\(host) · away")
-        }
-    }
-}
-
-/// What a chat asks of whoever presented it: anything that leaves the
-/// screen, reaches the clipboard, a picker, or the agent's lifecycle.
-public enum ChatAction: Equatable, Sendable {
-    case back
-    case attach(AttachChoice)
-    case rename(String)
-    /// Done with it: ends its process when live, and a message resumes it.
-    case close
-    /// Take back a close held while the agent's host cannot be reached.
-    case cancelClose
-    /// Keep it at the top of home, or take its pin away.
-    case pin
-    case unpin
-    /// Back among the agents, without resuming it.
-    case reopen
-    /// Deletes it, keeping any uncommitted changes in a workspace that goes
-    /// with it.
-    case delete
-    /// Deletes it, agreeing to lose the uncommitted changes its confirmation
-    /// named.
-    case deleteDiscardingChanges
-    /// A parent or child in this chat's family.
-    case open(AgentKey)
-    /// A file the agent named, or one a step read or changed.
-    case openFile(FileLink)
-    /// A web link in the chat: a page of the agent's machine opens in a
-    /// browser page, anything else in the system's browser.
-    case openWeb(URL)
-    /// A web link opened as a preview as it is written, from its menu.
-    case openAsPreview(URL)
-    /// The agent's folder, from the overview.
-    case files
-    /// The agent's uncommitted changes, from the header's changes chip.
-    case review
-    /// The workspace's terminals, from the header's menu, or one of them
-    /// from the overview.
-    case terminal(String?)
-    /// Start or stop dictating into the draft.
-    case dictate
-    /// Dictation was refused: open the app's page in Settings.
-    case dictationSettings
-
-    /// The delete a confirmation that drew `warning` asks for: it loses
-    /// uncommitted changes only when it named them.
-    static func deleting(_ warning: DeleteWarning?) -> ChatAction {
-        DeleteWords.discards(warning) ? .deleteDiscardingChanges : .delete
-    }
-}
-
-/// Asks what deleting the agent does to its workspace, for its confirmation
-/// to say: nil when the workspace stays. The answer can wait on the agent's
-/// host.
-public typealias DeleteWarningAsk = @MainActor () async -> Result<DeleteWarning?, RuntimeFailure>
-
-/// What the chat has open over itself; one at a time.
-public enum ChatOverlay: String, Equatable, Sendable {
-    case rename
-    /// Closing the agent, when that cuts work short, with what it cuts
-    /// named first.
-    case close
-    case delete
-    /// The model, effort and permission mode.
-    case settings
-    /// What the plus offers, above the composer.
-    case plus
-}
 
 /// One agent's chat.
 ///
 /// The rows run full height under a floating header that names the agent
-/// and where it runs. Exactly one thing stands at the bottom: a card being
-/// asked about the agent itself, the head ask docked where the composer
-/// was, a card saying why the agent cannot take a message, or the composer
-/// with the dock above it. The draft outlives all of them.
+/// and where it runs. Exactly one thing stands at the bottom: settings or
+/// plus over the composer, the head ask docked where the composer was, a
+/// card saying why the agent cannot take a message, or the composer with
+/// the dock above it. The draft outlives all of them.
 public struct ChatScreen: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.phone) private var phone
     @Environment(\.photographed) private var photographed
     @Environment(\.reducesMotion) private var reducesMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    let model: ChatModel
-    let subject: ChatSubject
-    let family: FamilyHeader?
-    let deleteWarning: DeleteWarningAsk
-    let actions: (ChatAction) -> Void
-    private let writing: Bool
-    /// Where a photo or file picked for the draft goes in: at the caret.
-    let field: DraftFieldHandle
-    @State private var showing: ChatOverlay?
+
+    let chat: ChatMirror
+    let id: ChatId
+    let back: @MainActor () -> Void
+    let onPickPhotos: @MainActor () -> Void
+    let onPickFiles: @MainActor () -> Void
+    let onTakePhoto: @MainActor () -> Void
+
+    /// Whether the plus card stands open over the composer.
+    @State private var plusOpen = false
     /// The overview over the chat: shut, open, or under a finger.
     @State private var reveal = OverviewReveal()
     /// The overview's tab says what is live, rather than only marking it.
@@ -195,7 +39,7 @@ public struct ChatScreen: View {
     /// How much of it showed when the finger took it.
     @State private var taken: CGFloat = 0
     /// What the tab stood for when a finger took it, until it lets go.
-    @State private var heldWork: LiveWork?
+    @State private var heldWork: AmuxWords.LiveWork?
     /// How tall what stands at the chat's foot is, which the tab sits over.
     @State private var standingHeight: CGFloat = 0
     /// Bumped to put the keyboard down.
@@ -209,23 +53,21 @@ public struct ChatScreen: View {
     @State private var moreWidth: CGFloat = 44
     /// How wide the bar's trailing pill is, which the title gives way to:
     /// the changes, when there are any, and the menu.
-    private var trailingWidth: CGFloat { (model.changes == nil ? 0 : changesWidth) + moreWidth }
+    private var trailingWidth: CGFloat { (chat.parts.card?.worksIn.changes == nil ? 0 : changesWidth) + moreWidth }
     @State private var headerHeight: CGFloat = 0
 
-    /// `writing` opens with the keyboard up, to write the message.
     public init(
-        model: ChatModel, subject: ChatSubject, family: FamilyHeader? = nil,
-        showing: ChatOverlay? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
-        writing: Bool = false, actions: @escaping (ChatAction) -> Void
+        chat: ChatMirror, id: ChatId, back: @escaping @MainActor () -> Void,
+        onPickPhotos: @escaping @MainActor () -> Void = {},
+        onPickFiles: @escaping @MainActor () -> Void = {},
+        onTakePhoto: @escaping @MainActor () -> Void = {}
     ) {
-        self.model = model
-        self.subject = subject
-        self.family = family
-        self.deleteWarning = deleteWarning ?? DeleteWords.unasked
-        self.actions = actions
-        self.field = field ?? DraftFieldHandle()
-        self.writing = writing
-        _showing = State(initialValue: showing)
+        self.chat = chat
+        self.id = id
+        self.back = back
+        self.onPickPhotos = onPickPhotos
+        self.onPickFiles = onPickFiles
+        self.onTakePhoto = onTakePhoto
     }
 
     /// How much of the chat a docked ask card always leaves showing above
@@ -233,70 +75,40 @@ public struct ChatScreen: View {
     /// conversation rather than a page of its own.
     static let feedGlimpse: CGFloat = 48
 
-    /// Everyone below this agent in its family, on any host: a stop or a
-    /// delete takes them all with it. The fleet row counts them on hosts this
-    /// phone cannot see; the family this phone lists is the floor.
-    private var descendants: Int {
-        max(subject.descendants, family?.children.reduce(0) { $0 + Int($1.card.members) } ?? 0)
+    private var agentView: AgentView { chat.parts.agent }
+    private var agentCard: FleetCard? { agentView.card }
+    private var agentName: String {
+        if let card = agentCard, !card.name.isEmpty { return card.name }
+        return agentView.name
     }
+    private var host: String { chat.hostName ?? agentCard?.host ?? "" }
+    private var reach: Reach { agentCard?.hostReach ?? .online(.local) }
+    private var reachable: Bool { reach.online }
+    private var pickingSettings: Bool { chat.parts.card?.picking != nil }
 
     public var body: some View {
         ZStack(alignment: .bottom) {
             Ground()
-            feed
-            if showing == .plus {
+            ChatFeedHost(chat: chat, id: id)
+            if plusOpen {
                 // The plus card is a choice about the composer: the rows step
                 // back behind it, and a tap on them puts it away.
                 Color.black.opacity(0.22)
                     .ignoresSafeArea()
-                    .onTapGesture { showing = nil }
+                    .onTapGesture { plusOpen = false }
                     .accessibilityHidden(true)
             }
-            if model.newActivity {
-                Button { model.jumpToNewest() } label: {
-                    HStack(spacing: 6) {
-                        Icon(.arrowDown)
-                        Text("New activity")
-                    }
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frosted(Capsule(), as: .glass)
-                }
-                .buttonStyle(.amuxControl)
-                .padding(.bottom, 10)
-                .identified("chat.newActivity", label: String(localized: "New activity"), value: "shown")
-            } else if !model.following {
-                Button { model.jumpToNewest() } label: {
-                    Icon(.arrowDown)
-                        .designFont(.bodyEmphasis, design)
-                        .foregroundStyle(design.ink.color)
-                        .frame(width: 44, height: 44)
-                        .frosted(Circle(), as: .glass)
-                }
-                .buttonStyle(.amuxControl)
-                .padding(.bottom, 10)
-                .accessibilityLabel(String(localized: "Go to newest"))
-                .identified("chat.toNewest", label: String(localized: "Go to newest"), value: "shown")
-            }
+            ChatScrollButtons(chat: chat, id: id)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            Group {
-                if let parent = family?.parent {
-                    FamilyLine(parent: parent) { actions(.open($0)) }
-                        .padding(.horizontal, Space.margin)
-                        .padding(.bottom, Space.s)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+            ChatParentHeader(chat: chat)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ChatStanding(
-                model: model, subject: subject,
-                descendants: descendants, showing: $showing, putDown: putDown,
+                chat: chat, id: id, host: host, plusOpen: $plusOpen, putDown: putDown,
                 askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
-                deleteWarning: deleteWarning, field: field, writing: writing, actions: actions)
+                onPickPhotos: onPickPhotos, onPickFiles: onPickFiles, onTakePhoto: onTakePhoto)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { standingHeight = $0 }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
@@ -307,9 +119,19 @@ public struct ChatScreen: View {
         .gesture(EdgeSwipe(
             enabled: !reveal.open, moved: drag(by:), ended: { settle(after: $0, velocity: $1) }))
         .environment(\.attachmentAccess, AttachmentAccess(
-            bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
-            openRound: model.open(round:)))
-        .attachmentPreview(Binding(get: { model.opened }, set: { model.opened = $0 }))
+            bytes: { phone.blob($0.hash) },
+            failed: { blob in
+                chat.parts.bytes.contains { entry in
+                    guard entry.key == blob.hash, case .failed = entry.status else { return false }
+                    return true
+                }
+            },
+            open: { phone.act(.feed(id, .open($0))) },
+            openRound: { sent, text in phone.act(.review(id, .openRound(sent: sent, text: text))) }))
+        .onChange(of: chat.parts.card?.open) { _, now in
+            guard let now, reveal.dragged == nil, reveal.open != now else { return }
+            slide(open: now, tellCore: false)
+        }
         // The system's own way back, chevron alone: its edge swipe moves the
         // page with the finger and can be changed mid-way, as every pushed
         // page's does.
@@ -317,23 +139,19 @@ public struct ChatScreen: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar { bar }
         .accessibilityElement(children: .contain)
-        .reported("chat", value: subject.name)
-        .sheet(item: Binding(get: { model.roundOpened }, set: { model.roundOpened = $0 })) { round in
-            ReviewRoundSheet(
-                round: round, read: { await model.reviewRound(round.sent) },
-                openReview: { actions(.review) }, close: { model.roundOpened = nil })
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-            .surface()
-        }
+        .reported("chat", value: agentName)
     }
 
     // MARK: - The overview
 
-    private var card: ChatCard {
-        ChatCard(
-            git: model.frame?.git, folder: subject.directory, native: subject.native, changes: model.changes,
-            overview: model.overview, family: family, terminals: model.terminals?.terminals ?? [])
+    private static func liveWork(_ live: AmuxAppCore.LiveWork?) -> AmuxWords.LiveWork? {
+        guard let live else { return nil }
+        return switch live {
+        case .waiting(let name, let count): .waiting(name: name, count: Int(count))
+        case .tasks(let done, let total): .tasks(done: Int(done), total: Int(total))
+        case .subagents(let count): .subagents(Int(count))
+        case .background(let count): .background(Int(count))
+        }
     }
 
     /// The card's width: the reply box's less a glimpse of the chat, and all
@@ -348,41 +166,35 @@ public struct ChatScreen: View {
     /// The overview's card and its tab over the chat. The tab shows while
     /// something is live; one a finger holds stays until it is let go, even
     /// if what it stood for ends mid-drag.
+    @ViewBuilder
     private var overview: some View {
-        let card = card
-        let live = LiveWork(card: card, phase: model.frame?.phase)
-        let shown = reveal.shown(of: travel)
-        return OverviewLayer(
-            shown: shown, whole: travel, open: reveal.open, place: place, cardWidth: cardWidth,
-            tabHeight: standingHeight + 8, close: closeOverview,
-            dismiss: CardSwipe(
-                direction: .outward, moved: { drag(by: -$0) }, ended: { settle(after: -$0, velocity: -$1) })
-        ) {
-            OverviewCard(model: model, subject: subject, card: card, room: screenHeight.map { $0 - 18 }) { action in
-                closeOverview()
-                switch action {
-                case .review: actions(.review)
-                case .files: actions(.files)
-                case .open(let agent): actions(.open(agent))
-                case .terminal(let id): actions(.terminal(id))
-                }
+        if let card = chat.parts.card {
+            let live = Self.liveWork(card.live)
+            let shown = reveal.shown(of: travel)
+            OverviewLayer(
+                shown: shown, whole: travel, open: reveal.open, place: place, cardWidth: cardWidth,
+                tabHeight: standingHeight + 8, close: closeOverview,
+                dismiss: CardSwipe(
+                    direction: .outward, moved: { drag(by: -$0) }, ended: { settle(after: -$0, velocity: -$1) })
+            ) {
+                OverviewCard(chat: chat, card: card, room: screenHeight.map { $0 - 18 }, close: closeOverview)
+                    // Modal once open: VoiceOver stays on the card, and its escape
+                    // gesture closes it. On its way in or out it is not there.
+                    .accessibilityAddTraits(reveal.open ? .isModal : [])
+                    .accessibilityHidden(!reveal.open)
+                    .accessibilityAction(.escape) { closeOverview() }
+            } tab: {
+                tab(live ?? heldWork, riding: shown > 0)
             }
-            // Modal once open: VoiceOver stays on the card, and its escape
-            // gesture closes it. On its way in or out it is not there.
-            .accessibilityAddTraits(reveal.open ? .isModal : [])
-            .accessibilityHidden(!reveal.open)
-            .accessibilityAction(.escape) { closeOverview() }
-        } tab: {
-            tab(live ?? heldWork, riding: shown > 0)
-        }
-        .onChange(of: live, initial: true) { before, live in
-            announce(live, after: before == live ? nil : before)
+            .onChange(of: live, initial: true) { before, live in
+                announce(live, after: before == live ? nil : before)
+            }
         }
     }
 
     @ViewBuilder
-    private func tab(_ live: LiveWork?, riding: Bool) -> some View {
-        if let live, showing == nil, !reveal.open || reveal.dragged != nil {
+    private func tab(_ live: AmuxWords.LiveWork?, riding: Bool) -> some View {
+        if let live, !plusOpen, !pickingSettings, !reveal.open || reveal.dragged != nil {
             OverviewTab(work: live, slim: !tabSpeaks || reveal.dragged != nil, riding: riding)
                 // The finger's target reaches into the margin around a tab
                 // too slight to press on its own.
@@ -412,14 +224,14 @@ public struct ChatScreen: View {
     /// Something went live, or the person's turn came: the tab says so in
     /// words for a few seconds, then keeps only its handle. The first time,
     /// the card leans in with it to show what it is the edge of.
-    private func announce(_ live: LiveWork?, after before: LiveWork?) {
+    private func announce(_ live: AmuxWords.LiveWork?, after before: AmuxWords.LiveWork?) {
         guard let live else { return }
         guard before == nil || (live.needsYou && before?.needsYou == false) else { return }
         speaking?.cancel()
         speaking = Task {
             withAnimation(Motion.standard) { tabSpeaks = true }
-            if !photographed, !reducesMotion, !voiceOver, !reveal.open, reveal.dragged == nil, showing == nil,
-                OverviewLesson(defaults: .standard).begins(in: subject.agent)
+            if !photographed, !reducesMotion, !voiceOver, !reveal.open, reveal.dragged == nil,
+               !plusOpen, !pickingSettings, OverviewLesson(defaults: .standard).begins(in: id.agent)
             {
                 try? await Task.sleep(for: .milliseconds(600))
                 await leanIn()
@@ -445,15 +257,18 @@ public struct ChatScreen: View {
     private func openOverview() {
         putDown += 1
         hushTab()
-        slide(open: true)
+        slide(open: true, tellCore: true)
     }
 
-    private func closeOverview() { slide(open: false) }
+    private func closeOverview() { slide(open: false, tellCore: true) }
 
-    private func slide(open: Bool) {
+    private func slide(open: Bool, tellCore: Bool) {
         if open { OverviewLesson(defaults: .standard).learned() }
         withAnimation(photographed || reducesMotion ? nil : .snappy(duration: 0.3)) {
             reveal = OverviewReveal(open: open)
+        }
+        if tellCore, chat.parts.card?.open != open {
+            phone.act(.card(id, open ? .open : .close))
         }
     }
 
@@ -471,7 +286,7 @@ public struct ChatScreen: View {
             putDown += 1
             hushTab()
             taken = place.shown
-            heldWork = LiveWork(card: card, phase: model.frame?.phase)
+            heldWork = Self.liveWork(chat.parts.card?.live)
         }
         reveal.dragged = taken + moved
         reveal.leaning = 0
@@ -480,19 +295,16 @@ public struct ChatScreen: View {
     /// The finger lifted: the card settles open or shut from where it is.
     private func settle(after moved: CGFloat, velocity: CGFloat) {
         heldWork = nil
-        slide(open: OverviewReveal.settles(
-            open: taken + moved, of: travel, wasOpen: reveal.open, velocity: velocity))
+        slide(
+            open: OverviewReveal.settles(
+                open: taken + moved, of: travel, wasOpen: reveal.open, velocity: velocity),
+            tellCore: true)
     }
 
     // MARK: - The header
 
     /// The title pill's width at most: what the bar has left once the way
     /// back and the trailing pill are drawn, and never more than 220.
-    ///
-    /// The bar does not shrink an item to fit. Given items wider than
-    /// itself, it folds every one of them into its own overflow menu, the
-    /// way back with them, so a long name or a long exit reason took the
-    /// way back off the screen.
     private var titleWidth: CGFloat {
         guard let screenWidth else { return Self.widestTitle }
         return min(Self.widestTitle, max(Self.narrowestTitle, screenWidth - trailingWidth - Self.barSpends))
@@ -504,13 +316,24 @@ public struct ChatScreen: View {
     /// pieces, measured on a 402-point phone.
     private static let barSpends: CGFloat = 146
 
-    private var detached: Bool { model.frame?.composer.mode == .waiting(.detached) }
+    private var detached: Bool { chat.composerStatic.mode == .waiting(.detached) }
+
+    private var located: String {
+        if let card = agentCard, !card.placeAndDevice.isEmpty { return card.placeAndDevice }
+        return PlaceNames.host(host)
+    }
 
     /// Where the agent works, whether it is running or stopped: why it
     /// stopped is the feed's last row, and a reply starts it again.
     private var placeLine: String {
-        if detached, subject.reachable { return String(localized: "\(subject.host) · out of reach") }
-        return subject.place
+        if detached, reachable { return String(localized: "\(host) · out of reach") }
+        switch reach {
+        case .online: return located
+        case .offline(.revoked): return String(localized: "\(host) · unpaired this phone")
+        case .offline(.signedOut): return String(localized: "\(host) · this phone is signed out")
+        case .away: return String(localized: "\(host) · away on the free plan")
+        case .offline(.plain): return String(localized: "\(host) · away")
+        }
     }
 
     /// The system's bar, as Slack and Messages use it: the system's way
@@ -525,12 +348,12 @@ public struct ChatScreen: View {
         // Two items, which the bar sets on one piece of glass. One item
         // holding both would be one button to the bar: VoiceOver read it
         // out unnamed, and the menu inside it never opened for a tap.
-        if let changes = model.changes {
+        if let card = chat.parts.card, let changes = card.worksIn.changes {
             ToolbarItem(placement: .topBarTrailing) {
-                changesButton(changes)
+                changesButton(changes, open: card.worksIn.review)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { changesWidth = $0 }
             }
-            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             overflow
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { moreWidth = $0 }
@@ -546,7 +369,7 @@ public struct ChatScreen: View {
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 3) {
-                    Text(subject.name)
+                    Text(agentName)
                         .designFont(.bodyEmphasis, design)
                         .foregroundStyle(design.ink.color)
                         .lineLimit(1)
@@ -554,7 +377,7 @@ public struct ChatScreen: View {
                         .foregroundStyle(design.inkFaint.color)
                 }
                 HStack(spacing: Space.xs) {
-                    if detached || !subject.reachable {
+                    if detached || !reachable {
                         Icon(.circleDashed, size: 12)
                             .foregroundStyle(design.inkFaint.color)
                     }
@@ -572,21 +395,25 @@ public struct ChatScreen: View {
             .modifier(Capped(width: titleWidth))
             .frame(height: 36)
         }
-        .accessibilityLabel("\(subject.name), \(placeLine)")
+        .accessibilityLabel("\(agentName), \(placeLine)")
         .accessibilityHint(reveal.open ? "Back to the chat" : "Opens the overview")
-        .identified("chat.title", label: subject.name, value: subject.name)
+        .identified("chat.title", label: agentName, value: agentName)
         .identified(
             "chat.header", label: placeLine,
-            value: detached ? "detached" : (subject.reachable ? "live" : "away"))
+            value: detached ? "detached" : (reachable ? "live" : "away"))
     }
 
     /// "+42 −7", which opens the review. What the counts are against is said
     /// on the review page rather than here: a branch's name squeezed the
     /// pill until neither read.
-    private func changesButton(_ changes: ChangeTotals) -> some View {
+    private func changesButton(_ changes: ChangeTotals, open: AmuxAppCore.Offer) -> some View {
         Button {
             putDown += 1
-            actions(.review)
+            if open.ready != nil {
+                phone.press(open)
+            } else {
+                phone.act(.review(id, .open(nil)))
+            }
         } label: {
             HStack(spacing: Space.xs) {
                 Text(verbatim: "+\(changes.added)").foregroundStyle(design.added.color)
@@ -609,78 +436,54 @@ public struct ChatScreen: View {
         .identified("chat.changes", label: "+\(changes.added) \u{2212}\(changes.removed)")
     }
 
-    /// What closing would cut short, when anything.
-    static func closeCuts(subject: ChatSubject) -> String? {
-        subject.settle.flatMap { ChatWords.closeCuts(name: subject.name, $0) }
-    }
-
-    /// What settling this agent ends for good, when its program cannot
-    /// reopen the conversation; nil when a message resumes it.
-    static func endsForGood(model: ChatModel, subject: ChatSubject) -> String? {
-        subject.settle.flatMap {
-            ChatWords.settleEndsForGood(provider: model.frame?.provider.name ?? subject.provider, $0)
-        }
-    }
-
-    /// Closes at once, or asks first when that would cut work short or end
-    /// a conversation that cannot be reopened.
-    private func close() {
-        if subject.settle?.asks == true {
-            showing = .close
-        } else {
-            actions(.close)
-        }
-    }
-
-    /// The system's own menu, as the home's account menu is. The app's
-    /// `MenuButton` lays a UIKit button over its label, and in the bar a
-    /// finger never reaches that button: only an accessibility activation
-    /// opened it, so the menu worked under VoiceOver and the drivers and did
-    /// nothing for a tap.
+    /// The system's own menu, as the home's account menu is.
     private var overflow: some View {
-        let closed = subject.filing == .closed
-        return Menu {
-            Button { choose { openOverview() } } label: {
-                Label("Overview", icon: .info)
-            }
-            if model.terminals?.offered == true {
-                Button { choose { actions(.terminal(nil)) } } label: { Label("Terminal", icon: .terminal) }
-            }
-            Button { choose { showing = .rename } } label: { Label("Rename", icon: .pencil) }
-            if subject.topLevel && !closed {
-                if subject.filing == .pinned {
-                    Button { choose { actions(.unpin) } } label: { Label("Unpin", icon: .pinOff) }
-                } else {
-                    Button { choose { actions(.pin) } } label: { Label("Pin", icon: .pin) }
+        Menu {
+            if chat.parts.card != nil {
+                Button { choose { openOverview() } } label: {
+                    Label("Overview", icon: .info)
                 }
             }
-            // Closing keeps the agent to resume; only a closed one is
-            // deleted, so nothing the person has not put away is removed
-            // from here.
-            if subject.closeHeld {
-                Button { choose { actions(.cancelClose) } } label: {
-                    Label("Cancel Settle", icon: .undo2)
+            if let openTerm = chat.parts.terminals?.open, openTerm.shown {
+                Button { choose { phone.press(openTerm) } } label: { Label("Terminal", icon: .terminal) }
+                    .disabled(openTerm.ready == nil)
+            }
+            if let menu = agentView.menu {
+                if menu.rename.shown {
+                    Button { choose { phone.press(menu.rename) } } label: { Label("Rename", icon: .pencil) }
+                        .disabled(menu.rename.ready == nil)
                 }
-            } else if closed {
-                Button { choose { actions(.reopen) } } label: {
-                    Label("Un-settle", icon: .archiveRestore)
+                if menu.unpin.shown {
+                    Button { choose { phone.press(menu.unpin) } } label: { Label("Unpin", icon: .pinOff) }
+                        .disabled(menu.unpin.ready == nil)
+                } else if menu.pin.shown {
+                    Button { choose { phone.press(menu.pin) } } label: { Label("Pin", icon: .pin) }
+                        .disabled(menu.pin.ready == nil)
                 }
-                // A provider subagent goes with its parent.
-                if !subject.native {
-                    Button(role: .destructive) { choose { showing = .delete } } label: {
+                if menu.cancelSettle.shown {
+                    Button { choose { phone.press(menu.cancelSettle) } } label: {
+                        Label("Cancel Settle", icon: .undo2)
+                    }
+                    .disabled(menu.cancelSettle.ready == nil)
+                } else if menu.putBack.shown {
+                    Button { choose { phone.press(menu.putBack) } } label: {
+                        Label("Un-settle", icon: .archiveRestore)
+                    }
+                    .disabled(menu.putBack.ready == nil)
+                } else if menu.settle.shown {
+                    Button { choose { phone.press(menu.settle) } } label: {
+                        Label("Settle", icon: .settled)
+                    }
+                    .disabled(menu.settle.ready == nil)
+                }
+                if menu.delete.shown {
+                    Button(role: .destructive) { choose { phone.press(menu.delete) } } label: {
                         Label("Delete Agent", icon: .trash)
                     }
-                }
-            } else {
-                Button { choose { close() } } label: {
-                    Label("Settle", icon: .settled)
+                    .disabled(menu.delete.ready == nil)
                 }
             }
         } label: {
-            // A bare image named on itself, as the account menu's disc is:
-            // the bar makes a menu with an image label its own button, sized
-            // and named from the image. Framed or restyled, the label stays
-            // a view of ours, and the button the bar puts over it has no name.
             Icon(.ellipsis, fixed: true)
                 .foregroundStyle(design.ink.color)
                 .accessibilityLabel("More")
@@ -697,82 +500,159 @@ public struct ChatScreen: View {
     }
 
     // MARK: - The rows
+}
 
-    /// The list is a UIKit leaf (`Leaves/TranscriptList.swift`): it lays out
-    /// the rows in view, keeps the reader's place when rows land above them
-    /// and keeps the bottom while they follow. The rows it hosts are the
-    /// SwiftUI views below.
-    private var feed: some View {
-        TranscriptList(
-            model: model, notices: notices, landings: landings,
-            openAgent: { actions(.open($0)) }, openFile: { actions(.openFile($0)) },
-            links: WebLinks(
-                open: { actions(.openWeb($0)) }, previewDevice: subject.previewDevice,
-                openAsPreview: { actions(.openAsPreview($0)) }))
-            .environment(\.chatHost, subject.host)
-    }
+/// Isolated scroll-to-newest buttons so feed-following toggles don't re-run ChatScreen.body.
+private struct ChatScrollButtons: View {
+    @Environment(\.design) private var design
+    @Environment(\.phone) private var phone
+    let chat: ChatMirror
+    let id: ChatId
 
-    /// After the newest row: this client's prompts that land there.
-    private var landings: [FeedLanding] {
-        model.landingInFeed.enumerated().map { index, prompt in
-            FeedLanding(
-                id: "chat.landing.\(index)", text: prompt.text,
-                state: ChatWords.underway(prompt.underway, host: subject.host))
+    var body: some View {
+        let feed = chat.feedStanding
+        if feed.newActivity {
+            Button { phone.act(.feed(id, .toNewest)) } label: {
+                HStack(spacing: 6) {
+                    Icon(.arrowDown)
+                    Text("New activity")
+                }
+                .designFont(.bodyEmphasis, design)
+                .foregroundStyle(design.ink.color)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frosted(Capsule(), as: .glass)
+            }
+            .buttonStyle(.amuxControl)
+            .padding(.bottom, 10)
+            .identified("chat.newActivity", label: String(localized: "New activity"), value: "shown")
+        } else if !feed.following {
+            Button { phone.act(.feed(id, .toNewest)) } label: {
+                Icon(.arrowDown)
+                    .designFont(.bodyEmphasis, design)
+                    .foregroundStyle(design.ink.color)
+                    .frame(width: 44, height: 44)
+                    .frosted(Circle(), as: .glass)
+            }
+            .buttonStyle(.amuxControl)
+            .padding(.bottom, 10)
+            .accessibilityLabel(String(localized: "Go to newest"))
+            .identified("chat.toNewest", label: String(localized: "Go to newest"), value: "shown")
         }
     }
+}
 
-    /// Above the oldest row: older history on its way or out of reach, or
-    /// while the chat is empty, the loading hint or the away notice.
+/// Isolated parent-agent strip so card updates don't re-run ChatScreen.body.
+private struct ChatParentHeader: View {
+    @Environment(\.phone) private var phone
+    let chat: ChatMirror
+
+    var body: some View {
+        Group {
+            if let parent = chat.parts.card?.parent {
+                FamilyLine(parent: parent.card) { phone.press(parent.go) }
+                    .padding(.horizontal, Space.margin)
+                    .padding(.bottom, Space.s)
+            }
+        }
+    }
+}
+
+/// Isolated transcript feed host so streaming updates never re-evaluate
+/// ChatScreen.body, ChatComposer, or the toolbar.
+private struct ChatFeedHost: View {
+    @Environment(\.phone) private var phone
+    let chat: ChatMirror
+    let id: ChatId
+
+    private var agentCard: FleetCard? { chat.parts.agent.card }
+    private var host: String { chat.hostName ?? agentCard?.host ?? "" }
+    private var reach: Reach { agentCard?.hostReach ?? .online(.local) }
+    private var reachable: Bool { reach.online }
+
+    private var ended: String? {
+        guard case .failed(let detail)? = agentCard?.exitCause, !detail.isEmpty else { return nil }
+        return ChatWords.exited(.failed(detail))
+    }
+
+    var body: some View {
+        TranscriptList(
+            chat: chat, notices: notices, landings: landings, ended: ended,
+            openAgent: { agent in
+                if let go = chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go {
+                    phone.press(go)
+                } else {
+                    phone.act(.card(id, .goTo(agent)))
+                }
+            },
+            openFile: { link in phone.act(.files(.agent(id), .open(link: link, aside: false))) },
+            links: WebLinks(
+                open: { url in phone.act(.feed(id, .link(url.absoluteString))) },
+                previewDevice: chat.parts.previews?.device,
+                openAsPreview: { url in phone.act(.previews(id, .asPreview(url: url.absoluteString))) }))
+            .environment(\.chatHost, host)
+    }
+
+    private var landings: [FeedLanding] {
+        let underway = chat.composerStatic.underway
+        guard !underway.isEmpty else { return [] }
+        return underway
+            .filter { $0.prompt.lands == .feed && !$0.discard.shown }
+            .enumerated()
+            .map { index, item in
+                FeedLanding(
+                    id: "chat.landing.\(index)", text: item.prompt.text,
+                    state: ChatWords.underway(item.prompt.underway, host: host))
+            }
+    }
+
     private var notices: [FeedNotice] {
+        let feed = chat.feedStanding
         var notices: [FeedNotice] = []
-        switch model.paging {
-        case .fetching:
+        switch feed.older {
+        case .loading:
             notices.append(FeedNotice(id: "chat.paging", text: String(localized: "Loading older messages…"), value: "fetching"))
         case .unreachable:
             notices.append(FeedNotice(
-                id: "chat.paging", text: String(localized: "Can’t reach \(subject.host) for older messages"),
+                id: "chat.paging", text: String(localized: "Can’t reach \(host) for older messages"),
                 value: "unreachable"))
-        case .failed(let reason):
-            notices.append(FeedNotice(id: "chat.paging", text: reason, value: "failed"))
+        case .failed:
+            notices.append(FeedNotice(
+                id: "chat.paging", text: String(localized: "Couldn’t load older messages"), value: "failed"))
         case .idle:
             break
         }
-        if model.empty, !(model.frame?.caughtUp ?? false) {
-            if !subject.reachable && !subject.connecting {
+        if chat.isEmpty {
+            if !reachable {
                 notices.append(FeedNotice(id: "chat.away", text: awayNotice, value: awayCause))
-            } else if model.loadingHint {
+            } else if feed.loading {
                 notices.append(FeedNotice(
-                    id: "chat.loading", text: String(localized: "Loading this chat from \(subject.host)…"),
+                    id: "chat.loading", text: String(localized: "Loading this chat from \(host)…"),
+                    value: "shown"))
+            } else if feed.nothingYet, chat.composerStatic.mode == .send, !feed.hasActivity, landings.isEmpty {
+                notices.append(FeedNotice(
+                    id: "chat.blank", text: String(localized: "Nothing here yet. Write to the agent below to start."),
                     value: "shown"))
             }
-        } else if model.empty, let frame = model.frame, frame.composer.mode == .send,
-            model.activity == nil, landings.isEmpty
-        {
-            // Nothing has been said yet and nothing is under way: the chat
-            // says so rather than standing blank.
-            notices.append(FeedNotice(
-                id: "chat.blank", text: String(localized: "Nothing here yet. Write to the agent below to start."),
-                value: "shown"))
         }
         return notices
     }
 
     private var awayNotice: String {
-        switch subject.reach {
+        switch reach {
         case .offline(.revoked):
-            String(localized: "\(subject.host) unpaired this phone. Pair again to see this chat.")
+            String(localized: "\(host) unpaired this phone. Pair again to see this chat.")
         case .offline(.signedOut):
-            String(localized: "This phone is signed out, so \(subject.host) is out of reach. This chat fills in when you sign in again.")
+            String(localized: "This phone is signed out, so \(host) is out of reach. This chat fills in when you sign in again.")
         case .away:
-            String(localized: "\(subject.host) is away because reaching it from another network needs Pro. This chat fills in once it can be reached.")
+            String(localized: "\(host) is away because reaching it from another network needs Pro. This chat fills in once it can be reached.")
         case .online, .offline(.plain):
-            String(localized: "\(subject.host) is away. This chat fills in when it is back.")
+            String(localized: "\(host) is away. This chat fills in when it is back.")
         }
     }
 
-    /// The notice's cause, as a test reads it.
     private var awayCause: String {
-        switch subject.reach {
+        switch reach {
         case .offline(.revoked): "revoked"
         case .offline(.signedOut): "signedOut"
         case .online, .away, .offline(.plain): "plain"
@@ -795,143 +675,162 @@ struct FeedLanding: Hashable, Sendable {
     let state: String?
 }
 
-/// What stands at the bottom of a chat, one thing at a time: a card about
-/// the agent itself, the head ask docked where the composer was, a card
-/// saying why the agent cannot take a message, or the composer with the
-/// dock above it. The draft outlives all of them.
-public struct ChatStanding: View {
+/// What stands at the bottom of a chat, one thing at a time: settings over
+/// the composer, the plus card, the head ask docked where the composer was,
+/// a card saying why the agent cannot take a message, or the composer with
+/// the dock above it. The draft outlives all of them.
+private struct ChatStanding: View {
     @Environment(\.design) private var design
+    @Environment(\.phone) private var phone
     @Environment(\.photographed) private var photographed
-    let model: ChatModel
-    let subject: ChatSubject
-    /// The agents a delete takes with this one.
-    let descendants: Int
-    @Binding var showing: ChatOverlay?
+    let chat: ChatMirror
+    let id: ChatId
+    let host: String
+    @Binding var plusOpen: Bool
     let putDown: Int
     /// The most height an ask card docked here may take; past it the card's
     /// content scrolls under its pinned buttons.
     let askRoom: CGFloat?
-    /// What the delete card asks before it says what goes with the agent.
-    let deleteWarning: DeleteWarningAsk
-    let field: DraftFieldHandle
-    let actions: (ChatAction) -> Void
-    /// Whether the keyboard is up on the draft. Plain state rather than
-    /// SwiftUI's focus: the field is a UIKit view, which takes and gives up
-    /// the keys itself and says so.
-    @State private var focused: Bool
+    let onPickPhotos: @MainActor () -> Void
+    let onPickFiles: @MainActor () -> Void
+    let onTakePhoto: @MainActor () -> Void
 
-    /// `writing` opens with the message's field taking the keyboard.
-    public init(
-        model: ChatModel, subject: ChatSubject,
-        descendants: Int = 0, showing: Binding<ChatOverlay?> = .constant(nil), putDown: Int = 0,
-        askRoom: CGFloat? = nil, deleteWarning: DeleteWarningAsk? = nil, field: DraftFieldHandle? = nil,
-        writing: Bool = false, actions: @escaping (ChatAction) -> Void = { _ in }
-    ) {
-        self.model = model
-        self.subject = subject
-        self.descendants = descendants
-        _focused = State(initialValue: writing)
-        _showing = showing
-        self.putDown = putDown
-        self.askRoom = askRoom
-        self.deleteWarning = deleteWarning ?? DeleteWords.unasked
-        self.field = field ?? DraftFieldHandle()
-        self.actions = actions
+    @State private var handle = CoreComposerHandle()
+    @State private var focused = false
+
+    private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
+    private var agentCard: FleetCard? { chat.parts.agent.card }
+    private var picking: Bool { chat.parts.card?.picking != nil }
+    private var isNative: Bool {
+        if case .native = composer.mode { true } else { false }
     }
 
-    public var body: some View {
+    var body: some View {
         standing
             .onChange(of: putDown) { focused = false }
-            // A selection quoted into the draft: the reply is typed next.
-            .onChange(of: model.replied) { focused = true }
-            // A bare /model, /effort or /rename opens amux's own picker or
-            // the rename card, as the menu would.
-            .onChange(of: model.asks) { _, asks in
-                guard let asks else { return }
-                model.asks = nil
-                focused = false
-                switch asks {
-                case .settings: showing = .settings
-                case .rename: showing = .rename
+            .onChange(of: picking) { _, now in
+                if now {
+                    plusOpen = false
+                    focused = false
                 }
             }
-    }
-
-    /// The ask's reducer draft lives on the chat, like the message draft.
-    private func keeping(_ ask: AskCard) -> AskKeeping {
-        AskKeeping(kept: model.askDraft(onAsk: ask.key)) { [model] in
-            model.keep($0, onAsk: ask.key)
-        }
     }
 
     @ViewBuilder
     private var standing: some View {
         VStack(spacing: 8) {
-            if subject.closeHeld { heldClose }
-            if let notice = model.notice {
-                // Every notice is something that did not happen, so it reads in
-                // the failure ink rather than the accent kept for asks.
-                Text(notice)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.removed.color)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 6)
-                    .identified("chat.notice", label: notice)
+            if agentCard?.closeHeld == true { heldClose }
+            if let notice = composer.notice {
+                noticeLine(
+                    ChatWords.notice(notice, agent: agentCard?.providerName),
+                    dismiss: composer.putAwayNotice)
             }
-            switch showing {
-            case .rename?:
-                RenameCard(current: subject.name, cancel: { showing = nil }) { name in
-                    showing = nil
-                    actions(.rename(name))
-                }
-            case .close?:
-                CloseCard(
-                    name: subject.name, cuts: ChatScreen.closeCuts(subject: subject),
-                    endsForGood: ChatScreen.endsForGood(model: model, subject: subject), cancel: { showing = nil }
-                ) {
-                    showing = nil
-                    actions(.close)
-                }
-            case .delete?:
-                DeleteCard(
-                    name: subject.name, descendants: descendants, ask: deleteWarning,
-                    cancel: { showing = nil }
-                ) { shown in
-                    showing = nil
-                    actions(.deleting(shown))
-                }
-            case .settings?:
-                if let settings = model.settings {
-                    SettingsCard(
-                        view: settings, provider: model.frame?.provider, change: { model.change($0) },
-                        close: { showing = nil })
-                } else {
-                    composerStack
-                }
-            case .plus?:
-                PlusCard(settings: model.settings, capabilities: model.frame?.capabilities, attach: { choice in
-                    showing = nil
-                    focused = false
-                    actions(.attach(choice))
-                }, openSettings: {
-                    focused = false
-                    showing = .settings
-                })
+            if let opening = chat.feedStanding.opening, let failed = opening.failed {
+                noticeLine(String(localized: "It couldn’t be opened: \(failed)"), dismiss: opening.putAway)
+            }
+            if let notRead = chat.feedStanding.notRead {
+                noticeLine(Self.notReadWords(notRead), dismiss: nil)
+            }
+            if let notDone = chat.parts.card?.notDone, !isNative {
+                noticeLine(
+                    notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed,
+                    dismiss: notDone.putAway)
+            }
+            if let card = chat.parts.card, card.picking != nil {
+                settingsCard(card)
+            } else if plusOpen {
+                PlusCard(
+                    runsOn: chat.parts.card?.runsOn,
+                    onPickPhotos: {
+                        plusOpen = false
+                        focused = false
+                        onPickPhotos()
+                    },
+                    onPickFiles: {
+                        plusOpen = false
+                        focused = false
+                        onPickFiles()
+                    },
+                    onTakePhoto: {
+                        plusOpen = false
+                        focused = false
+                        onTakePhoto()
+                    },
+                    openPermissions: {
+                        plusOpen = false
+                        focused = false
+                        if let open = chat.parts.card?.runsOn.openPermissions, open.ready != nil {
+                            phone.press(open)
+                        } else if let settings = chat.parts.card?.runsOn.settings {
+                            phone.press(settings)
+                        }
+                    })
                 composerStack
-            case nil:
-                if let ask = model.ask, ask.state != .dismissed {
-                    HeightCap(cap: askRoom) {
-                        AskCardView(card: ask, keeping: keeping(ask), act: answer)
-                    }
-                } else {
-                    if let ask = model.ask { AskCardView(card: ask, keeping: keeping(ask), act: answer) }
-                    composerStack
+            } else if let asks = chat.parts.asks, asks.card.state != .dismissed {
+                HeightCap(cap: askRoom) {
+                    AskCardView(chat: id, asks: asks, stop: composer.stop)
                 }
+            } else {
+                if let asks = chat.parts.asks {
+                    AskCardView(chat: id, asks: asks, stop: composer.stop)
+                }
+                composerStack
             }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
-        .animation(photographed ? nil : Motion.standard, value: showing)
+        .animation(photographed ? nil : Motion.standard, value: plusOpen)
+        .animation(photographed ? nil : Motion.standard, value: picking)
+    }
+
+    private func noticeLine(_ text: String, dismiss: AmuxAppCore.Offer?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(text)
+                .designFont(.detail, design)
+                .foregroundStyle(design.removed.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .identified("chat.notice", label: text)
+            if let dismiss, dismiss.ready != nil {
+                Button { phone.press(dismiss) } label: {
+                    Icon(.x, size: 12)
+                        .foregroundStyle(design.inkMuted.color)
+                        .thumbTarget(x: 12, y: 12)
+                }
+                .buttonStyle(.amuxControl)
+                .accessibilityLabel("Dismiss")
+                .reclaimingThumbTarget(x: 12, y: 12)
+            }
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private static func notReadWords(_ notRead: NotRead) -> String {
+        switch notRead {
+        case .unreachable(let host):
+            String(localized: "Only \(PlaceNames.host(host)) has that message, and it can’t be reached.")
+        case .failed:
+            String(localized: "That message couldn’t be read.")
+        }
+    }
+
+    private func settingsCard(_ card: CardView) -> some View {
+        let runsOn = card.runsOn
+        let settings = SettingsView(
+            models: runsOn.models.map(\.choice),
+            efforts: runsOn.efforts.map(\.choice),
+            permissions: runsOn.permissions.map(\.choice),
+            modes: runsOn.modes.map(\.choice),
+            changeable: Changeability(
+                model: runsOn.models.contains { $0.pick.ready != nil },
+                effort: runsOn.efforts.contains { $0.pick.ready != nil },
+                permission: runsOn.permissions.contains { $0.pick.ready != nil },
+                mode: runsOn.modes.contains { $0.pick.ready != nil }),
+            commands: [])
+        let provider = agentCard.map { ProviderLabel(provider: $0.provider, name: $0.providerName) }
+        return SettingsCard(
+            view: settings, provider: provider,
+            change: { phone.act(.card(id, .set($0))) },
+            close: { phone.press(card.stopPicking) })
     }
 
     /// A close that has not gone yet, with the way to take it back.
@@ -939,21 +838,24 @@ public struct ChatStanding: View {
         HStack(spacing: 10) {
             Icon(.clock, size: 18)
                 .foregroundStyle(design.inkMuted.color)
-            Text(String(localized: "Settle held · sends when \(subject.host) is back"))
+            Text(String(localized: "Settle held · sends when \(host) is back"))
                 .designFont(.detail, design)
                 .foregroundStyle(design.ink.color)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button { actions(.cancelClose) } label: {
-                ActionLabel(String(localized: "Cancel"), kind: .outline)
+            if let cancel = chat.parts.agent.menu?.cancelSettle, cancel.shown {
+                Button { phone.press(cancel) } label: {
+                    ActionLabel(String(localized: "Cancel"), kind: .outline)
+                }
+                .buttonStyle(.amuxControl)
+                .disabled(cancel.ready == nil)
+                .identified("chat.settleHeld.cancel", label: String(localized: "Cancel"))
             }
-            .buttonStyle(.amuxControl)
-            .identified("chat.settleHeld.cancel", label: String(localized: "Cancel"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .identified("chat.settleHeld", label: String(localized: "Settle held · sends when \(subject.host) is back"))
+        .identified("chat.settleHeld", label: String(localized: "Settle held · sends when \(host) is back"))
     }
 
     @ViewBuilder
@@ -961,29 +863,49 @@ public struct ChatStanding: View {
         // A sign-in problem stands above a composer that still sends:
         // sending is how someone who signed in elsewhere tries again. A
         // provider subagent takes no messages, so it has no notice.
-        if let signIn = model.frame?.signIn, model.frame?.composer.mode.nativeStop == nil,
-            model.frame?.composer.mode != .ended
-        {
+        if let signIn = composer.signIn, !isNative, composer.mode != .ended {
             FootCard(
                 kind: "sign-in", title: ChatWords.needsSignIn(signIn.providerName),
-                detail: ChatWords.signInDetail(signIn, host: subject.host))
+                detail: ChatWords.signInDetail(signIn, host: host))
         }
-        if model.frame?.startUnknown == true {
-            FootCard(
-                kind: "start-unknown", title: ChatWords.startUnknown,
-                detail: ChatWords.startUnknownDetail(host: subject.host))
+        if let start = chat.parts.start {
+            VStack(alignment: .leading, spacing: 10) {
+                FootCard(
+                    kind: "start-unknown", title: ChatWords.startUnknown,
+                    detail: ChatWords.startUnknownDetail(host: host))
+                if start.tryAgain.shown || start.takeBack.shown {
+                    ButtonPair {
+                        if start.tryAgain.shown {
+                            choiceButton(
+                                String(localized: "Try again"), kind: .primary, id: "chat.start.retry",
+                                enabled: start.tryAgain.ready != nil
+                            ) { phone.press(start.tryAgain) }
+                        }
+                        if start.takeBack.shown {
+                            choiceButton(
+                                String(localized: "Cancel"), kind: .outline, id: "chat.start.cancel",
+                                enabled: start.takeBack.ready != nil
+                            ) { phone.press(start.takeBack) }
+                        }
+                    }
+                }
+            }
         }
-        if showing != .plus {
-            ChatDock(model: model, host: subject.host)
+        if !plusOpen {
+            ChatDock(composer: composer, host: host)
         }
-        let matches = model.slashMatches
-        if !matches.isEmpty { SlashRows(matches: matches, pick: model.pick) }
-        if let stop = model.frame?.composer.mode.nativeStop {
-            NativeComposer(model: model, stop: stop)
-        } else if model.frame?.composer.mode == .ended {
+        if !composer.commands.isEmpty {
+            SlashRows(commands: composer.commands) { offer in
+                handle.finish()
+                phone.press(offer.pick)
+            }
+        }
+        if isNative {
+            NativeComposer(chat: chat)
+        } else if composer.mode == .ended {
             // Its program cannot reopen the conversation: there is nowhere
             // to type, only what says so.
-            let ended = ChatWords.endedForGood(provider: model.frame?.provider.name ?? "")
+            let ended = ChatWords.endedForGood(provider: agentCard?.providerName ?? "")
             Text(ended)
                 .designFont(.detail, design)
                 .foregroundStyle(design.inkMuted.color)
@@ -993,39 +915,35 @@ public struct ChatStanding: View {
                 .identified("chat.ended", label: ended)
         } else {
             ComposerBox(
-                model: model, placeholder: placeholder, plusOpen: showing == .plus,
+                chat: chat, id: id, placeholder: placeholder, plusOpen: plusOpen,
                 togglePlus: {
                     focused = false
-                    showing = showing == .plus ? nil : .plus
-                }, dictate: { actions($0) }, openSettings: {
+                    plusOpen.toggle()
+                },
+                openSettings: {
                     focused = false
-                    showing = .settings
-                }, openReview: {
+                    plusOpen = false
+                    if let settings = chat.parts.card?.runsOn.settings {
+                        phone.press(settings)
+                    }
+                },
+                openReview: {
                     focused = false
-                    actions(.review)
-                }, field: field, focused: $focused)
+                    if let review = chat.parts.card?.worksIn.review, review.ready != nil {
+                        phone.press(review)
+                    } else {
+                        phone.act(.review(id, .open(nil)))
+                    }
+                },
+                handle: handle, focused: $focused)
         }
     }
 
     private var placeholder: String {
-        var working = false
-        if case .working? = model.frame?.phase { working = true }
-        let limit = model.overview?.limitReached.map { ChatWords.limitReached($0, now: Date()) }
+        let working = if case .send = composer.button { false } else { true }
+        let limit = composer.limit.map { ChatWords.limitReached($0, now: Date()) }
         return ChatWords.placeholder(
-            model.frame?.composer.mode, host: subject.host,
-            reach: subject.reach, connecting: subject.connecting, working: working, limit: limit)
-    }
-
-    private func answer(_ action: AskAction) {
-        switch action {
-        case .choose(let index, let note): model.answer(choice: index, note: note)
-        case .respond(let responses): model.answer(responses: responses)
-        case .reply(let text, let soFar): model.replyInstead(text, soFar: soFar)
-        case .submit(let values): model.submit(form: values)
-        case .stop: model.interrupt()
-        case .resend: model.resendAnswer()
-        case .discard: model.discardAnswer()
-        }
+            composer.mode, wait: composer.wait, host: host, working: working, limit: limit, device: .phone)
     }
 }
 
@@ -1034,11 +952,11 @@ public struct ChatStanding: View {
 private struct FamilyLine: View {
     @Environment(\.design) private var design
     let parent: FleetCard
-    let open: (AgentKey) -> Void
+    let open: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            Button { open(parent.agent) } label: {
+            Button(action: open) {
                 HStack(spacing: 5) {
                     if parent.familyAttention == .needsYou || parent.attention == .needsYou {
                         NeedsYouDot()
@@ -1062,192 +980,6 @@ private struct FamilyLine: View {
             Spacer(minLength: 0)
         }
         .identified("chat.family", value: "parent")
-    }
-}
-
-/// Renaming the agent, in place of the composer.
-private struct RenameCard: View {
-    @Environment(\.design) private var design
-    let current: String
-    let cancel: () -> Void
-    let confirm: (String) -> Void
-    @State private var name: String
-    @FocusState private var focused: Bool
-
-    init(current: String, cancel: @escaping () -> Void, confirm: @escaping (String) -> Void) {
-        self.current = current
-        self.cancel = cancel
-        self.confirm = confirm
-        _name = State(initialValue: current)
-    }
-
-    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// Why the host would refuse the name, said while it is typed.
-    private var problem: AgentNameProblem? {
-        Bridge.agentNameProblem(trimmed)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "Rename \(current)"))
-                .designFont(.bodyEmphasis, design)
-                .foregroundStyle(design.ink.color)
-            TextField(String(localized: "Name"), text: $name)
-                .designFont(.mono, design)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .focused($focused)
-                .submitLabel(.done)
-                .onSubmit { if problem == nil { confirm(trimmed) } }
-                .padding(10)
-                .background {
-                    RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
-                        .fill(design.sunken.color)
-                }
-                .identified("chat.rename.field", value: name)
-            if let problem, !trimmed.isEmpty {
-                Text(ChatWords.nameProblem(problem))
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.accent.color)
-                    .identified("chat.rename.problem", value: problem.rawValue)
-            }
-            ButtonPair {
-                choiceButton(String(localized: "Cancel"), kind: .outline, id: "chat.rename.cancel", action: cancel)
-                choiceButton(
-                    String(localized: "Rename"), kind: .primary, id: "chat.rename.confirm",
-                    enabled: problem == nil
-                ) { confirm(trimmed) }
-            }
-        }
-        .padding(16)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .onAppear { focused = true }
-    }
-}
-
-/// Closing an agent that is in the middle of something: a close is always
-/// now, so what it cuts short is named first. One that cuts nothing closes
-/// without asking.
-private struct CloseCard: View {
-    @Environment(\.design) private var design
-    let name: String
-    /// What the close cuts short, when anything.
-    let cuts: String?
-    /// That settling ends the conversation for good, for an agent that
-    /// cannot be resumed.
-    let endsForGood: String?
-    let cancel: () -> Void
-    let confirm: () -> Void
-
-    private var said: String { [cuts, endsForGood].compactMap { $0 }.joined(separator: " ") }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "Settle \(name)?"))
-                .designFont(.screenTitle, design)
-                .foregroundStyle(design.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-            if let cuts {
-                Text(cuts)
-                    .designFont(.detail, design)
-                    .foregroundStyle(design.ink.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .identified("chat.settle.cuts", label: cuts)
-            }
-            Consequence(.x, kept: false, String(localized: "Settling stops it now."))
-            if let endsForGood {
-                Consequence(.x, kept: false, endsForGood)
-                Consequence(.check, kept: true, String(localized: "Its chat and edits stay."))
-            } else {
-                Consequence(.check, kept: true, String(localized: "Its chat and edits stay. A message resumes it."))
-            }
-            ButtonPair {
-                choiceButton(String(localized: "Cancel"), kind: .outline, id: "chat.settle.cancel", action: cancel)
-                choiceButton(String(localized: "Settle"), kind: .destructive, id: "chat.settle.confirm", action: confirm)
-            }
-        }
-        .padding(16)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .identified("chat.settle.card", label: said)
-    }
-}
-
-/// Deleting a closed agent, with what that does named first.
-private struct DeleteCard: View {
-    @Environment(\.design) private var design
-    let name: String
-    let descendants: Int
-    /// What the card says goes with the workspace: checking while the
-    /// agent's host is asked, then the host's answer, nil when the workspace
-    /// stays. State keeps it for as long as the card stays up, so only the
-    /// answer to the card's own question changes what it says and what
-    /// confirming agrees to.
-    @State private var warning: DeleteWarning? = .checking
-    let ask: DeleteWarningAsk
-    let cancel: () -> Void
-    /// Handed the warning the card drew, to delete exactly as it said.
-    let confirm: (DeleteWarning?) -> Void
-
-    init(
-        name: String, descendants: Int, ask: @escaping DeleteWarningAsk,
-        cancel: @escaping () -> Void, confirm: @escaping (DeleteWarning?) -> Void
-    ) {
-        self.name = name
-        self.descendants = descendants
-        self.ask = ask
-        self.cancel = cancel
-        self.confirm = confirm
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "Delete \(name)?"))
-                .designFont(.screenTitle, design)
-                .foregroundStyle(design.ink.color)
-            let lines = DeleteWords.lines(for: warning)
-            if lines == nil {
-                Consequence(.check, kept: true, String(localized: "Its edits stay. Nothing is reverted."))
-            }
-            Consequence(.x, kept: false, String(localized: "The chat is deleted on every device."))
-            if descendants == 1 {
-                Consequence(.x, kept: false, String(localized: "Its subagent is deleted too."))
-            } else if descendants > 1 {
-                Consequence(.x, kept: false, String(localized: "Its \(descendants) subagents are deleted too."))
-            }
-            if let lines {
-                // Until the host answers, and when it could not be asked,
-                // nothing is said to go, so the line is not marked as a loss.
-                Consequence(lines.settled ? .x : .ellipsis, kept: !lines.settled, lines.workspace)
-                    .identified("chat.delete.workspace", label: lines.workspace)
-                if let branch = lines.branch {
-                    Consequence(lines.branchKept ? .check : .x, kept: lines.branchKept, branch)
-                }
-            }
-            ButtonPair {
-                choiceButton(String(localized: "Cancel"), kind: .outline, id: "chat.delete.cancel", action: cancel)
-                choiceButton(String(localized: "Delete"), kind: .destructive, id: "chat.delete.confirm") {
-                    confirm(warning)
-                }
-            }
-        }
-        .padding(16)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .task {
-            guard DeleteWords.awaitsAnswer(warning) else { return }
-            let answer = await ask()
-            // A card put away before its answer came has nothing to show it on.
-            guard !Task.isCancelled else { return }
-            warning = DeleteWords.answered(warning, with: answer)
-        }
-    }
-
-}
-
-extension DeleteWords {
-    /// Answers that the host could not be asked, for a screen given no way
-    /// to ask: a worktree with changes then stays on disk.
-    static func unasked() async -> Result<DeleteWarning?, RuntimeFailure> {
-        .failure(RuntimeFailure("nothing can be asked"))
     }
 }
 

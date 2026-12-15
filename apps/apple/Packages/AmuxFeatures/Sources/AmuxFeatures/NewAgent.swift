@@ -1,31 +1,12 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
 import AmuxValues
 import AmuxWords
 import Foundation
-import Observation
+import PhotosUI
 import SwiftUI
-
-/// What somebody did on New Agent. Like every other screen it decides nothing
-/// and reaches nothing: choosing a machine means asking that machine what it
-/// has to offer, and starting an agent means a request leaving the phone, and
-/// both of those belong to whoever owns the connection.
-public enum NewAgentAction: Equatable, Sendable {
-    /// Start on this machine instead. What the last machine offered goes with
-    /// it — a directory on one machine names nothing on another.
-    case point(HostId)
-    /// Keep a folder among the machine's repositories, or let it go.
-    case pin(Directory, Bool)
-    /// Take a folder off the machine's recent ones, until an agent starts
-    /// there again.
-    case remove(Directory)
-    /// Pick a photo or file for the first message.
-    case attach(AttachChoice)
-    /// Start it.
-    case start
-    /// Left without starting anything.
-    case cancel
-}
+import UniformTypeIdentifiers
 
 /// Starting an agent: one machine, one directory, one agent.
 ///
@@ -44,37 +25,26 @@ public enum NewAgentAction: Equatable, Sendable {
 public struct NewAgent: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.phone) private var phone
     @FocusState private var naming: Bool
     /// The keyboard is up on the first message.
     @State private var writing = false
-    /// Where the first message's chips stand in its field.
-    @State private var placed: [DraftChipPlace] = []
-    private let model: NewAgentStore
-    private let hosts: HostsStore
-    private let first: NewAgentMessage
-    private let field: DraftFieldHandle
-    private let folders: @MainActor (HostId) -> FolderWalk?
-    /// Choosing the folder, while its page is up.
-    @State private var choosing: Choosing?
-    private let actions: @MainActor (NewAgentAction) -> Void
+    @State private var nameText = ""
+    @State private var nameRev: UInt64?
+    @State private var pickingPhoto = false
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var pickingFile = false
+    @State private var fieldHandle = NewAgentFieldHandle()
+    private let page: NewAgentView
+    private let close: @MainActor () -> Void
 
-    /// - Parameters:
-    ///   - first: the agent's first message, sent once it has started.
-    ///   - field: where a photo or file picked for it goes in.
-    ///   - folders: choosing a folder on a device; nil where nothing can ask
-    ///     it.
-    public init(
-        model: NewAgentStore, hosts: HostsStore, first: NewAgentMessage = NewAgentMessage(),
-        field: DraftFieldHandle = DraftFieldHandle(),
-        folders: @escaping @MainActor (HostId) -> FolderWalk? = { _ in nil },
-        actions: @escaping @MainActor (NewAgentAction) -> Void
-    ) {
-        self.model = model
-        self.hosts = hosts
-        self.first = first
-        self.field = field
-        self.folders = folders
-        self.actions = actions
+    public init(page: NewAgentView, close: @escaping @MainActor () -> Void = {}) {
+        self.page = page
+        self.close = close
+    }
+
+    private func act(_ act: NewAgentAct) {
+        phone.act(.newAgent(page.profile, act))
     }
 
     public var body: some View {
@@ -116,21 +86,30 @@ public struct NewAgent: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 BarButton(.x, label: String(localized: "Cancel"), identifier: "new-agent.cancel") {
-                    actions(.cancel)
+                    fieldHandle.finish()
+                    close()
                 }
             }
         }
         // The folders are a sheet of their own over this one: what is being
         // chosen is one field of the thing being built, and the rest of it
         // stays underneath to come back to.
-        .sheet(item: $choosing) { choosing in
-            FolderPicker(walk: choosing.walk, device: machineName, menu: menu) {
-                model.choose(directory: $0.path, inRepository: $0.inRepository)
+        .sheet(isPresented: phone.shown(page.folders != nil, putAway: page.folders?.close)) {
+            if let folders = page.folders {
+                CoreFolderPicker(folders: folders, profile: page.profile, device: machineName)
+                    .surface()
             }
-            .surface()
         }
-        .onChange(of: model.machine.flatMap { hosts.host($0)?.online }, initial: true) { _, online in
-            if let online { model.machineReached(online) }
+        .photosPicker(isPresented: $pickingPhoto, selection: $pickedPhotos, maxSelectionCount: 5, matching: .images)
+        .onChange(of: pickedPhotos) { _, items in
+            guard !items.isEmpty else { return }
+            pickedPhotos = []
+            attachPhotos(items)
+        }
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                attachFiles(urls)
+            }
         }
         // A screen is a container of the things on it, not a name for all of
         // them. Without this the system spreads this identifier over every
@@ -138,7 +117,7 @@ public struct NewAgent: View {
         // everything on the screen answers to the screen's own name, for
         // VoiceOver and for anything driving the app alike.
         .accessibilityElement(children: .contain)
-        .identified("new-agent", value: model.directory)
+        .identified("new-agent", value: page.folder?.path ?? "")
     }
 
     private var rule: some View {
@@ -149,14 +128,18 @@ public struct NewAgent: View {
 
     // MARK: - Where
 
-    /// The machine and the directory on it, with the directories it was used
-    /// in most recently as chips under them: the answer is almost always
-    /// somewhere this machine has been used before, and the whole list is one
-    /// tap away for the times it is not.
+    private var chosenDevice: DeviceChoice? { page.devices.first(where: \.chosen) }
+
+    private var chosenAgent: AgentChoice? { page.agents.first(where: \.chosen) }
+
+    private var machineName: String { chosenDevice?.name ?? String(localized: "the device") }
+
+    /// The machine and the directory on it, and whether the agent gets a new
+    /// workspace of its own.
     private var place: some View {
         VStack(alignment: .leading, spacing: 9) {
             SectionHead(title: "Where")
-            if hosts.hosts.isEmpty {
+            if page.devices.isEmpty {
                 Explain("Pair a device before starting an agent.")
                     .identified("new-agent.no-hosts")
             } else {
@@ -165,121 +148,68 @@ public struct NewAgent: View {
                         machine
                         rule
                         directory
-                        if model.offersWorkspace {
+                        if let on = page.newWorkspace {
                             rule
-                            worktree
+                            worktree(on: on)
                         }
                     }
                 }
-                if !chips.isEmpty { recent }
             }
-            if model.listing == .unavailable {
-                Explain("\(machineName) could not list its folders. Choose the folder its agents work in, or type a path.")
-                    .identified("new-agent.directory.unavailable")
+            if page.deviceGone {
+                Explain("The device it was to run on is no longer paired. Choose another.")
+            }
+            if let notChanged = page.folderNotChanged {
+                Explain("The folder wasn’t changed: \(PhoneNoticeWords.whyNot(notChanged, device: machineName))")
             }
         }
     }
 
     /// The machines this phone is paired with, in a menu, whether or not they
     /// are answering.
-    ///
-    /// An unreachable one is listed and cannot be chosen. Leaving it out
-    /// would be this screen deciding that a machine somebody paired with does
-    /// not exist; listing it greyed, with why under its name, says the true
-    /// thing, which is that it is away and nothing can be started on it until
-    /// it is back.
     private var machine: some View {
-        let chosen = model.machine.flatMap { hosts.host($0) }
-        let items = hosts.hosts.map { host in
+        let items = page.devices.map { device in
             MenuItem(
-                title: host.name, subtitle: DeviceWords.line(host, now: hosts.now), chosen: model.machine == host.id,
-                disabled: !host.online
-            ) { if let id = host.id { actions(.point(id)) } }
+                title: device.name,
+                subtitle: device.here
+                    ? DeviceWords.here
+                    : (device.reach.online ? nil : String(localized: "Offline")),
+                chosen: device.chosen,
+                disabled: device.pick.ready == nil
+            ) { phone.press(device.pick) }
         }
-        let value = chosen?.name ?? String(localized: "Choose")
+        let value = chosenDevice?.name ?? String(localized: "Choose")
         return MenuButton(
             name: String(localized: "Device, \(value)"), identifier: "new-agent.host", items: items,
-            value: chosen?.name
+            value: chosenDevice?.name
         ) {
             FieldRow(label: String(localized: "Device"), value: value)
         }
     }
 
     private var directory: some View {
-        Button {
-            if let walk = model.machine.flatMap(folders) { choosing = Choosing(walk: walk) }
+        let folderPath = page.folder?.path ?? ""
+        let shown = PlaceNames.path(folderPath)
+        let enabled = page.chooseFolder.ready != nil
+        return Button {
+            phone.press(page.chooseFolder)
         } label: {
-            let shown = PlaceNames.path(model.directory)
             FieldRow(
                 label: String(localized: "Folder"),
                 value: shown.isEmpty ? String(localized: "Choose") : shown == "~" ? FolderWords.home : shown)
         }
         .buttonStyle(.amuxRow)
-        .disabled(model.machine == nil)
+        .disabled(!enabled)
         .accessibilityLabel("Folder")
         .identified(
             "new-agent.directory", label: "Folder",
-            value: model.directory, enabled: model.machine != nil)
-    }
-
-    private struct Choosing: Identifiable {
-        let walk: FolderWalk
-        var id: ObjectIdentifier { ObjectIdentifier(walk) }
-    }
-
-    /// A folder its device listed is let go of from its row.
-    private func menu(_ folder: FolderChoice) -> AnyView? {
-        let listed = model.repositories + model.recent + model.history
-        guard let directory = listed.first(where: { $0.path == folder.path }) else { return nil }
-        return AnyView(FolderMenu(folder: directory, pinned: model.isPinned(folder.path), actions: actions))
-    }
-
-    /// The other directories this machine was used in recently, then its
-    /// repositories — the chosen one is in the row above and is not repeated as
-    /// a chip.
-    private var chips: [Directory] {
-        model.likely.filter { $0.path != model.directory }.prefix(4).map { $0 }
-    }
-
-    private var recent: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 7) {
-                ForEach(chips) { repository in
-                    Button { model.choose(directory: repository.path) } label: {
-                        Text(repository.name)
-                            .designFont(.monoSmall, design)
-                            .foregroundStyle(design.ink.color)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background {
-                                Capsule().fill(design.sunken.color)
-                                    .overlay(Capsule().strokeBorder(
-                                        design.hairline.color, lineWidth: 1))
-                            }
-                            .thumbTarget(y: 8)
-                    }
-                    .buttonStyle(.amuxControl)
-                    .contextMenu {
-                        FolderMenu(folder: repository, pinned: model.isPinned(repository.path), actions: actions)
-                    }
-                    .accessibilityLabel("Start in \(repository.name)")
-                    .identified(
-                        "new-agent.recent.\(repository.name)", label: "Start in \(repository.name)",
-                        value: repository.path)
-                    .reclaimingThumbTarget(y: 8)
-                }
-            }
-            .padding(.vertical, 1)
-        }
-        .scrollIndicators(.hidden)
+            value: folderPath, enabled: enabled)
     }
 
     // MARK: - What runs there
 
     /// Which agent, and the model, effort, permission and mode it starts
     /// with, from what the host says that agent offers. The agent heads the
-    /// group because it decides what
-    /// the rows under it offer.
+    /// group because it decides what the rows under it offer.
     private var agent: some View {
         VStack(alignment: .leading, spacing: 9) {
             SectionHead(title: "Agent")
@@ -292,31 +222,34 @@ public struct NewAgent: View {
                     }
                 }
             }
-            if let chosen = model.chosenAgent, chosen.signedIn == false {
+            if let chosen = chosenAgent, let hint = chosen.signedOut {
                 // In the agent's own words for what to do, on the computer
                 // where it keeps its credential.
-                Explain("\(chosen.name) is not signed in on \(machineName). Its agents can’t work there until it is. \(ChatWords.signInStepsThere(chosen.signInHint))")
-                    .identified("new-agent.signed-out", value: chosen.provider)
+                Explain("\(chosen.name) is not signed in on \(machineName). Its agents can’t work there until it is. \(ChatWords.signInStepsThere(hint))")
+                    .identified("new-agent.signed-out", value: chosen.agent)
             }
-            if model.machine != nil, let chosen = model.chosenAgent {
-                switch model.offer {
-                case .offered(let catalogue)? where catalogue.models.isEmpty:
+            if let chosen = chosenAgent {
+                switch chosen.offered {
+                case .said where chosen.settings?.models.isEmpty == true:
                     // Nothing listed yet, as for an agent that names its
                     // models only once a conversation has started there.
                     Explain("\(chosen.name) starts on its own model and settings.")
                         .identified("new-agent.offer.own")
-                case .offered?:
+                case .said:
                     EmptyView()
-                case .unavailable?:
+                case .unavailable:
                     Explain("\(machineName) could not say what \(chosen.name) offers. The agent starts with the device’s defaults.")
                         .identified("new-agent.offer.unavailable")
-                case .asking?, nil:
+                case .asking:
                     Explain("Asking \(machineName) what \(chosen.name) offers…")
                         .identified("new-agent.offer.asking")
                 }
-            } else if model.machine != nil {
+            } else if chosenDevice != nil {
                 Explain("Asking \(machineName) which agents it runs…")
                     .identified("new-agent.agents.asking")
+            }
+            if let gaveWay = page.gaveWay {
+                Explain("\(gaveWay) isn’t offered there any more, so another agent is chosen.")
             }
         }
     }
@@ -325,39 +258,40 @@ public struct NewAgent: View {
     /// many agents as its person set up, and a menu row says which one is
     /// not signed in here.
     private var providerPicker: some View {
-        let items = model.agents.map { offered in
+        let items = page.agents.map { choice in
             MenuItem(
-                title: offered.name,
-                subtitle: offered.signedIn == false
+                title: choice.name,
+                subtitle: choice.signedOut != nil
                     ? String(localized: "Not signed in on \(machineName)") : nil,
-                chosen: model.provider == offered.provider
-            ) { model.choose(provider: offered.provider) }
+                chosen: choice.chosen,
+                disabled: choice.pick.ready == nil
+            ) { phone.press(choice.pick) }
         }
-        let name = model.chosenAgent?.name ?? String(localized: "Choose")
+        let name = chosenAgent?.name ?? String(localized: "Choose")
         return MenuButton(
             name: String(localized: "Agent, \(name)"), identifier: "new-agent.provider",
-            items: items, value: model.provider
+            items: items, value: chosenAgent?.agent
         ) {
-            FieldRow(label: String(localized: "Agent"), value: name, mark: model.chosenAgent?.provider)
+            FieldRow(label: String(localized: "Agent"), value: name, mark: chosenAgent?.agent)
         }
     }
 
     /// A row for each setting the agent takes a pick of at start; none when
     /// it lists nothing to pick from, and it starts on its own defaults.
     private var pickers: [AnyView] {
-        guard case .offered? = model.offer, let view = model.settings else { return [] }
+        guard let agent = chosenAgent, agent.offered == .said, let view = agent.settings else { return [] }
         var rows: [AnyView] = []
-        if view.changeable.model, !view.models.isEmpty { rows.append(AnyView(modelPicker(view))) }
-        if view.changeable.effort { rows.append(AnyView(effortPicker(view))) }
-        if view.changeable.permission { rows.append(AnyView(permissionPicker(view))) }
-        if view.changeable.mode { rows.append(AnyView(modePicker(view))) }
+        if view.changeable.model, !view.models.isEmpty { rows.append(AnyView(modelPicker(agent.agent, view))) }
+        if view.changeable.effort, !view.efforts.isEmpty { rows.append(AnyView(effortPicker(agent.agent, view))) }
+        if view.changeable.permission, !view.permissions.isEmpty { rows.append(AnyView(permissionPicker(agent.agent, view))) }
+        if view.changeable.mode, !view.modes.isEmpty { rows.append(AnyView(modePicker(agent.agent, view))) }
         return rows
     }
 
     /// What a setting reads when the host cannot name it.
     private var unnamed: String { "…" }
 
-    private func modelPicker(_ view: SettingsView) -> some View {
+    private func modelPicker(_ agentId: String, _ view: SettingsView) -> some View {
         let current = view.models.first(where: \.current)?.displayName ?? unnamed
         // The newest of each line, the provider's default said under it;
         // the older versions it still serves in a submenu of their own.
@@ -366,7 +300,7 @@ public struct NewAgent: View {
                 title: offered.displayName, subtitle: offered.default ? String(localized: "Default") : nil,
                 chosen: offered.current
             ) {
-                model.choose(.model(offered.value))
+                act(.pick(agent: agentId, pick: .model(offered.value)))
             }
         }
         var items = view.models.filter { !$0.older }.map(item)
@@ -377,10 +311,10 @@ public struct NewAgent: View {
         return picker(String(localized: "Model"), id: "new-agent.model", current: current, items: items)
     }
 
-    private func effortPicker(_ view: SettingsView) -> some View {
+    private func effortPicker(_ agentId: String, _ view: SettingsView) -> some View {
         let items = view.efforts.map { effort in
             MenuItem(title: ChatWords.effort(effort.value), chosen: effort.current) {
-                model.choose(.effort(effort.value))
+                act(.pick(agent: agentId, pick: .effort(effort.value)))
             }
         }
         return picker(
@@ -388,14 +322,15 @@ public struct NewAgent: View {
             current: view.efforts.first(where: \.current).map { ChatWords.effort($0.value) } ?? unnamed, items: items)
     }
 
-    private func permissionPicker(_ view: SettingsView) -> some View {
+    private func permissionPicker(_ agentId: String, _ view: SettingsView) -> some View {
         let current = view.permissions.first(where: \.current).map(ChatWords.permission) ?? unnamed
         // One that acts without asking reads red, as on a chat's settings.
-        let items = view.permissions.map { permission in
+        let items = view.permissions.filter { $0.settable || $0.current }.map { permission in
             MenuItem(
                 title: ChatWords.permission(permission),
-                destructive: permission.neverAsks, chosen: permission.current
-            ) { model.choose(.permission(permission.value)) }
+                destructive: permission.neverAsks, chosen: permission.current,
+                disabled: !permission.settable
+            ) { act(.pick(agent: agentId, pick: .permission(permission.value))) }
         }
         return picker(
             String(localized: "Permission"), id: "new-agent.permission", current: current, items: items)
@@ -404,16 +339,16 @@ public struct NewAgent: View {
     /// With none marked in force, as for an agent whose modes name no
     /// normal one, nothing is picked and the agent starts in the mode its
     /// own settings name.
-    private func modePicker(_ view: SettingsView) -> some View {
-        var items = view.modes.map { mode in
-            MenuItem(title: ChatWords.mode(mode), chosen: mode.current) {
-                model.choose(.mode(mode.value))
+    private func modePicker(_ agentId: String, _ view: SettingsView) -> some View {
+        var items = view.modes.filter { !$0.unlisted || $0.current }.map { mode in
+            MenuItem(title: ChatWords.mode(mode), chosen: mode.current, disabled: mode.unlisted) {
+                act(.pick(agent: agentId, pick: .mode(mode.value)))
             }
         }
         if !view.modes.contains(where: \.normal) {
             items.insert(
                 MenuItem(title: ChatWords.agentsOwnMode, chosen: !view.modes.contains(where: \.current)) {
-                    model.choose(.mode(nil))
+                    act(.pick(agent: agentId, pick: .mode(nil)))
                 }, at: 0)
         }
         return picker(
@@ -428,8 +363,9 @@ public struct NewAgent: View {
         }
     }
 
-    private var worktree: some View {
-        Toggle(isOn: Binding(get: { model.newWorktree }, set: { model.newWorktree = $0 })) {
+    private func worktree(on: Bool) -> some View {
+        let binding = Binding(get: { on }, set: { act(.newWorkspace($0)) })
+        return Toggle(isOn: binding) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("New workspace")
                     .designFont(.body, design)
@@ -443,38 +379,42 @@ public struct NewAgent: View {
         .tint(design.accent.color)
         .oneSwitch(
             String(localized: "New workspace, A worktree of its own, made from the folder’s repository"),
-            isOn: Binding(get: { model.newWorktree }, set: { model.newWorktree = $0 }))
+            isOn: binding)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(minHeight: 44)
-        .identified("new-agent.worktree", label: "New workspace", value: model.newWorktree ? "on" : "off")
+        .identified("new-agent.worktree", label: "New workspace", value: on ? "on" : "off")
     }
 
     // MARK: - What it is asked first
 
     private static let messageRow = "new-agent.message-row"
 
-    /// The first message, with photos and files among its words as the
-    /// chat's composer takes them. It goes once the agent has started, and
-    /// its files with it: the agent keeps them on its host, which has none
-    /// of them until then. Optional: an agent started without one waits for
-    /// its chat.
+    /// The first message, kept by the core via `CoreField`, with photos and
+    /// files standing among its words. Optional: an agent started without one
+    /// waits for its chat.
     private var message: some View {
         VStack(alignment: .leading, spacing: 9) {
             SectionHead(title: "First message")
             Surface {
                 HStack(alignment: .bottom, spacing: 6) {
-                    TokenTextField(
-                        surface: first, message: first.message, placeholder: String(localized: "Optional"),
-                        lines: 3...10, handle: field, design: design, typeSize: typeSize, focused: $writing,
-                        identifier: "new-agent.message", chipsMoved: { placed = $0 })
-                        .overlay(alignment: .topLeading) { DraftChipElements(chips: placed, field: field) }
-                        .identified(
-                            "new-agent.message", label: String(localized: "First message"),
-                            value: first.message.words)
+                    NewAgentMessageField(
+                        given: page.field,
+                        chips: page.chips,
+                        placeholder: String(localized: "Optional"),
+                        lines: 3...10,
+                        design: design,
+                        typeSize: typeSize,
+                        handle: fieldHandle,
+                        focused: $writing,
+                        typed: { words, rev in act(.write(.typed(words: words, rev: rev))) }
+                    )
+                    .identified(
+                        "new-agent.message", label: String(localized: "First message"),
+                        value: page.field.words.text)
                     Menu {
-                        Button { actions(.attach(.photo)) } label: { Label("Photo", icon: .image) }
-                        Button { actions(.attach(.file)) } label: { Label("File", icon: .file) }
+                        Button { pickingPhoto = true } label: { Label("Photo", icon: .image) }
+                        Button { pickingFile = true } label: { Label("File", icon: .file) }
                     } label: {
                         Icon(.paperclip, size: 21)
                             .foregroundStyle(design.inkMuted.color)
@@ -489,10 +429,61 @@ public struct NewAgent: View {
                 .padding(.trailing, 6)
                 .padding(.vertical, 8)
             }
-            if let refusal = first.refusal {
+            if let unattached = page.unattached {
+                let refusal = Self.notAttached(unattached)
                 Explain(refusal)
                     .identified("new-agent.message.refusal", value: refusal)
             }
+        }
+    }
+
+    private func attachPhotos(_ items: [PhotosPickerItem]) {
+        let profile = page.profile
+        let caret = fieldHandle.caret
+        let phone = phone
+        Task {
+            var picked: [Picked] = []
+            for (index, item) in items.enumerated() {
+                guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+                let attachment = PickedAttachment.photo(data, types: item.supportedContentTypes, index: index + 1)
+                picked.append(phone.picked.bytes(attachment.data, name: attachment.name, mime: attachment.mime))
+            }
+            if !picked.isEmpty {
+                phone.act(.newAgent(profile, .write(.attach(files: picked, at: caret))))
+            }
+        }
+    }
+
+    private func attachFiles(_ urls: [URL]) {
+        let profile = page.profile
+        let caret = fieldHandle.caret
+        let phone = phone
+        Task {
+            var picked: [Picked] = []
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url) {
+                    let attachment = PickedAttachment.file(data, name: url.lastPathComponent)
+                    picked.append(phone.picked.bytes(attachment.data, name: attachment.name, mime: attachment.mime))
+                } else {
+                    picked.append(phone.picked.file(url))
+                }
+            }
+            if !picked.isEmpty {
+                phone.act(.newAgent(profile, .write(.attach(files: picked, at: caret))))
+            }
+        }
+    }
+
+    private static func notAttached(_ file: NotAttached) -> String {
+        switch file.why {
+        case .tooLarge(let limitMb):
+            String(localized: "\(file.name) is not attached because it is over the \(limitMb) MB limit for attachments.")
+        case .noImages:
+            String(localized: "This agent takes no images.")
+        case .failed(let why):
+            String(localized: "\(file.name) is not attached: \(why)")
         }
     }
 
@@ -500,48 +491,59 @@ public struct NewAgent: View {
 
     private static let nameRow = "new-agent.name-row"
 
-    /// The name, standing in the field as the suggestion until it is changed.
-    ///
-    /// Filled rather than left as a placeholder: the suggestion is what will
-    /// be sent if nothing is typed, and a grey hint would suggest the field
-    /// was empty. The machine still has the last word, and a name it refuses
-    /// comes back as its own sentence under the host.
     private var name: some View {
-        Surface {
-            HStack(spacing: 10) {
-                Text("Name")
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                TextField(
-                    "Optional",
-                    text: Binding(get: { model.name }, set: { model.choose(name: $0) }))
-                    .textFieldStyle(.plain)
-                    .multilineTextAlignment(.trailing)
-                    .designFont(.mono, design)
-                    .foregroundStyle(design.inkMuted.color)
-                    .tint(design.accentColor)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($naming)
-                    .identified("new-agent.name", label: "Name", value: model.name)
+        VStack(alignment: .leading, spacing: 6) {
+            Surface {
+                HStack(spacing: 10) {
+                    Text("Name")
+                        .designFont(.body, design)
+                        .foregroundStyle(design.ink.color)
+                    TextField("Optional", text: $nameText)
+                        .textFieldStyle(.plain)
+                        .multilineTextAlignment(.trailing)
+                        .designFont(.mono, design)
+                        .foregroundStyle(design.inkMuted.color)
+                        .tint(design.accentColor)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($naming)
+                        .onChange(of: page.name.rev, initial: true) { _, now in
+                            guard now != nameRev else { return }
+                            nameRev = now
+                            nameText = page.name.words.text
+                        }
+                        .onChange(of: nameText) { _, now in
+                            guard let nameRev, now != page.name.words.text else { return }
+                            phone.act(fieldTyped(
+                                field: .newAgentName(page.profile),
+                                words: AmuxAppCore.Words(text: now, files: []),
+                                rev: nameRev))
+                        }
+                        .identified("new-agent.name", label: "Name", value: nameText)
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
+            if let problem = page.nameProblem {
+                Text(ChatWords.nameProblem(problem))
+                    .designFont(.detail, design)
+                    .foregroundStyle(design.removed.color)
+                    .padding(.horizontal, Space.xs)
+            }
         }
     }
 
     // MARK: - Starting it
 
-    private var machineName: String {
-        model.machine.flatMap { hosts.host($0)?.name } ?? "the device"
-    }
-
     private var foot: some View {
-        BottomAction {
+        let ready = page.start.ready != nil
+        let starting = page.start.working
+        return BottomAction {
             // Over the button that was pressed, in the machine's own words, as
             // pairing's refusal is said beside the code it refused.
-            if let failure = model.failure {
+            if let why = page.why {
+                let failure = PhoneNoticeWords.whyNot(why, device: machineName)
                 Text(failure)
                     .designFont(.detail, design)
                     .foregroundStyle(design.removed.color)
@@ -551,74 +553,474 @@ public struct NewAgent: View {
                     .padding(.bottom, 10)
                     .identified("new-agent.refusal", value: failure)
             }
-            Button { actions(.start) } label: {
+            if page.waiting > 0 {
+                Explain(
+                    page.waiting == 1
+                        ? String(localized: "1 more agent that wasn’t started waits to come back here.")
+                        : String(localized: "\(page.waiting) more agents that weren’t started wait to come back here."))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Space.xs)
+                    .padding(.bottom, 8)
+            }
+            Button {
+                fieldHandle.finish()
+                phone.press(page.start)
+            } label: {
                 ActionLabel(
-                    model.starting ? "Starting…" : "Start on \(machineName)", fill: true)
+                    starting ? String(localized: "Starting…") : String(localized: "Start on \(machineName)"),
+                    fill: true)
             }
             .buttonStyle(.amuxControl)
-            .disabled(!model.ready)
+            .disabled(!ready)
             .identified(
                 "new-agent.start", label: "Start on \(machineName)",
-                value: model.starting ? "starting" : "ready", enabled: model.ready)
+                value: starting ? "starting" : "ready", enabled: ready)
         }
     }
 }
 
-/// The first message of an agent being started, and its files: an agent's
-/// files are kept with it on its host, so they wait here until it is there,
-/// and go with the agent when it starts (`StoreBundle.startAgent`).
+// MARK: - First message field (CoreField over UITextView)
+
 @MainActor
-@Observable
-public final class NewAgentMessage: DraftSurface {
-    public var message = Draft(parts: []) {
-        // Said until the person writes on, not until the files taken along
-        // with the refused one are in.
-        didSet { if message.attachments == oldValue.attachments { refusal = nil } }
-    }
-    /// The bytes of what is attached to it, by hash.
-    @ObservationIgnored public private(set) var files: [[UInt8]: Data] = [:]
-    /// Why the last file offered was not attached.
-    public private(set) var refusal: String?
+private final class NewAgentFieldHandle {
+    weak var view: CoreMessageTextView?
 
-    public init() {}
-
-    /// The first message a refused start was sent with.
-    public init(of asked: AmuxValues.NewAgent) {
-        if let first = asked.first { message = first }
-        files = Dictionary(asked.files.map { ($0.hash, $0.bytes) }, uniquingKeysWith: { $1 })
+    func finish() {
+        view?.finish()
     }
 
-    /// Whether the agent takes the file at all is known only once it runs;
-    /// its chat says so then.
-    public func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
-        let limit = Bridge.attachmentLimit
-        guard data.count <= limit else {
-            refusal = String(localized: "\(name) is not attached because it is over the \(limit / (1024 * 1024)) MB limit for attachments.")
-            return nil
-        }
-        let blob = BlobRef(naming: data, name: name, mime: mime)
-        files[blob.hash] = data
-        return image ? .image(blob) : .file(blob)
+    var caret: UInt32? {
+        view?.caret
     }
-
-    public func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
-    public func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
 }
 
-/// A held folder's one act: off the machine's recent folders, or out of its
-/// repositories where it is kept there.
-private struct FolderMenu: View {
-    let folder: Directory
-    let pinned: Bool
-    let actions: @MainActor (NewAgentAction) -> Void
+private struct NewAgentMessageField: UIViewRepresentable {
+    let given: Given
+    let chips: [Chip]
+    let placeholder: String
+    let lines: ClosedRange<Int>
+    let design: Design
+    let typeSize: DynamicTypeSize
+    let handle: NewAgentFieldHandle
+    @Binding var focused: Bool
+    let typed: @MainActor (AmuxAppCore.Words, UInt64) -> Void
+
+    func makeUIView(context: Context) -> CoreMessageTextView {
+        CoreMessageTextView()
+    }
+
+    func updateUIView(_ view: CoreMessageTextView, context: Context) {
+        view.style(design: design, typeSize: typeSize)
+        view.placeholder = placeholder
+        view.accessibilityIdentifier = "new-agent.field"
+        let binding = $focused
+        view.focusChanged = { has in
+            DispatchQueue.main.async { if binding.wrappedValue != has { binding.wrappedValue = has } }
+        }
+        handle.view = view
+        view.sync(given: given, chips: chips, typed: typed)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: CoreMessageTextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        return CGSize(width: width, height: uiView.height(forWidth: width, lines: lines))
+    }
+}
+
+@MainActor
+private final class CoreMessageTextView: UITextView, UITextViewDelegate {
+    var focusChanged: (Bool) -> Void = { _ in }
+    var placeholder = "" {
+        didSet {
+            guard placeholder != oldValue else { return }
+            placeholderLabel.text = placeholder
+            accessibilityLabel = placeholder
+        }
+    }
+
+    private let placeholderLabel = UILabel()
+    private var coreField: CoreField?
+    private var currentGiven: Given?
+    private var currentChips: [Chip] = []
+    private var currentTyped: (@MainActor (AmuxAppCore.Words, UInt64) -> Void)?
+    private var plain: [NSAttributedString.Key: Any] = [:]
+    private var fontMetric: UIFont = .preferredFont(forTextStyle: .body)
+    private var inkColor: UIColor = .label
+    private var mutedColor: UIColor = .secondaryLabel
+    private var fillColor: UIColor = .secondarySystemFill
+
+    init() {
+        super.init(frame: .zero, textContainer: nil)
+        delegate = self
+        backgroundColor = .clear
+        isScrollEnabled = false
+        textContainerInset = UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
+        textContainer.lineFragmentPadding = 0
+        placeholderLabel.numberOfLines = 1
+        placeholderLabel.isUserInteractionEnabled = false
+        addSubview(placeholderLabel)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not decoded from a nib") }
+
+    func style(design: Design, typeSize: DynamicTypeSize) {
+        let uiFont = design.uiFont(.body, at: typeSize)
+        let ink = UIColor(design.ink.color)
+        let faint = UIColor(design.inkFaint.color)
+        fontMetric = uiFont
+        inkColor = ink
+        mutedColor = UIColor(design.inkMuted.color)
+        fillColor = UIColor(design.sunken.color)
+        plain = [.font: uiFont, .foregroundColor: ink]
+        font = uiFont
+        textColor = ink
+        tintColor = UIColor(design.accentColor)
+        typingAttributes = plain
+        placeholderLabel.font = uiFont
+        placeholderLabel.textColor = faint
+    }
+
+    func sync(
+        given: Given, chips: [Chip],
+        typed: @escaping @MainActor (AmuxAppCore.Words, UInt64) -> Void
+    ) {
+        currentGiven = given
+        currentChips = chips
+        currentTyped = typed
+        if coreField == nil {
+            coreField = CoreField(
+                self, plain: plain,
+                piece: { [unowned self] file in
+                    let label = currentChips.first(where: { $0.file == file })
+                        .map { ChatWords.chip($0.view) } ?? "Attachment"
+                    return CoreFileAttachment(file: file, title: label, font: fontMetric, ink: inkColor, fill: fillColor)
+                },
+                given: { [unowned self] in currentGiven },
+                typed: { [unowned self] words, rev in currentTyped?(words, rev) })
+        } else {
+            coreField?.level()
+        }
+        placeholderLabel.isHidden = textStorage.length > 0
+    }
+
+    func finish() { coreField?.finish() }
+
+    var caret: UInt32? { coreField?.caret }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let inset = textContainerInset
+        let width = max(0, bounds.width - inset.left - inset.right)
+        placeholderLabel.frame = CGRect(
+            x: inset.left, y: inset.top,
+            width: width, height: ceil(fontMetric.lineHeight))
+    }
+
+    func height(forWidth width: CGFloat, lines: ClosedRange<Int>) -> CGFloat {
+        let lineHeight = ceil(fontMetric.lineHeight)
+        let insets = textContainerInset.top + textContainerInset.bottom
+        let minHeight = lineHeight * CGFloat(lines.lowerBound) + insets
+        let maxHeight = lineHeight * CGFloat(lines.upperBound) + insets
+        let fit = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        isScrollEnabled = fit > maxHeight + 1
+        return min(max(fit, minHeight), maxHeight)
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        placeholderLabel.isHidden = textStorage.length > 0
+        coreField?.edited()
+        invalidateIntrinsicContentSize()
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) { focusChanged(true) }
+    func textViewDidEndEditing(_ textView: UITextView) { focusChanged(false) }
+}
+
+/// Inline chip standing for an attached file inside `CoreMessageTextView`.
+@MainActor
+private final class CoreFileAttachment: NSTextAttachment, FilePiece {
+    let file: FileId
+
+    init(file: FileId, title: String, font: UIFont, ink: UIColor, fill: UIColor) {
+        self.file = file
+        super.init(data: nil, ofType: nil)
+        let chipFont = font.withSize((font.pointSize * 0.82).rounded())
+        let attrs: [NSAttributedString.Key: Any] = [.font: chipFont, .foregroundColor: ink]
+        let text = NSString(string: title)
+        let measured = text.size(withAttributes: attrs)
+        let padX: CGFloat = 8
+        let height = ceil(font.ascender - font.descender)
+        let width = min(ceil(measured.width) + padX * 2, 220)
+        let size = CGSize(width: width, height: height)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        image = renderer.image { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            fill.setFill()
+            UIBezierPath(roundedRect: rect, cornerRadius: height / 2).fill()
+            let textRect = CGRect(
+                x: padX, y: (height - measured.height) / 2,
+                width: width - padX * 2, height: measured.height)
+            text.draw(in: textRect, withAttributes: attrs)
+        }
+        bounds = CGRect(x: 0, y: font.descender, width: width, height: height)
+        accessibilityLabel = title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not decoded from a nib") }
+}
+
+// MARK: - Core folder picker sheet
+
+/// Choosing a new agent's folder from the core's `FoldersView`.
+private struct CoreFolderPicker: View {
+    @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.phone) private var phone
+    let folders: FoldersView
+    let profile: ByteKey
+    let device: String
+    @State private var screen: CGFloat?
+    @State private var searchText = ""
+    @State private var searchRev: UInt64?
+    @FocusState private var focused: Bool
+
+    private var typed: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var walking: Bool { folders.inside != nil && !typed }
 
     var body: some View {
-        if pinned {
-            Button { actions(.pin(folder, false)) } label: { Label("Remove from Repositories", icon: .pinOff) }
-                .identified("new-agent.unpin", label: "Remove from Repositories")
-        } else {
-            Button { actions(.remove(folder)) } label: { Label("Remove from Recent", icon: .x) }
-                .identified("new-agent.remove", label: "Remove from Recent")
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) { listing }
+                    .padding(.bottom, Space.m)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .background(Ground())
+            .safeAreaBar(edge: .bottom) { foot }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
+            .toolbarTitleDisplayMode(.inline)
+            .toolbarRole(.editor)
+            .toolbar {
+                if folders.up.shown {
+                    ToolbarItem(placement: .topBarLeading) {
+                        BarButton(.chevronLeft, label: String(localized: "Back"), identifier: "new-agent.folder.up") {
+                            phone.press(folders.up)
+                        }
+                    }
+                    ToolbarSpacer(.fixed, placement: .topBarLeading)
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    BarTitle(title: title, screen: screen, buttons: folders.up.shown ? 2 : 1) { Text(verbatim: device) }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    BarButton(.x, label: String(localized: "Cancel"), identifier: "new-agent.folder.cancel") {
+                        phone.press(folders.close)
+                    }
+                }
+            }
         }
+        .tint(design.accentColor)
+        .onChange(of: folders.words.rev, initial: true) { _, now in
+            guard now != searchRev else { return }
+            searchRev = now
+            searchText = folders.words.words.text
+        }
+        .onChange(of: searchText) { _, now in
+            guard let searchRev, now != folders.words.words.text else { return }
+            phone.act(fieldTyped(
+                field: .newAgentFolder(profile),
+                words: AmuxAppCore.Words(text: now, files: []),
+                rev: searchRev))
+        }
+        .accessibilityElement(children: .contain)
+        .reported("new-agent.folder", value: folders.inside?.path ?? searchText)
+    }
+
+    private var title: String {
+        guard walking, let inside = folders.inside else { return String(localized: "Folder") }
+        return inside.name == "~" ? FolderWords.home : inside.name
+    }
+
+    @ViewBuilder
+    private var listing: some View {
+        let allEmpty = folders.groups.allSatisfy { $0.rows.isEmpty }
+        if let problem = folders.problem {
+            FilesProblemNote(problem: problem, device: device, folder: true)
+            if folders.askAgain.shown {
+                Button { phone.press(folders.askAgain) } label: {
+                    ActionLabel(String(localized: "Try Again"), kind: .outline)
+                }
+                .buttonStyle(.amuxControl)
+                .padding(.horizontal, design.metrics.gutter)
+                .padding(.top, Space.s)
+            }
+        } else {
+            ForEach(Array(folders.groups.enumerated()), id: \.offset) { _, group in
+                if !group.rows.isEmpty {
+                    if let heading = groupHeading(group.of) { ListHeading(title: heading) }
+                    rows(group.rows, browsed: group.of == .inside || FolderWords.isPath(searchText))
+                }
+            }
+            if folders.loading {
+                FilesLoading()
+            } else if let missing = folders.missing {
+                note(FolderWords.missing(missing, on: device)).identified("new-agent.folder.none")
+            } else if allEmpty, typed || walking {
+                note(walking || FolderWords.isPath(searchText) ? FolderWords.noFolders : FolderWords.unmatched)
+                    .identified("new-agent.folder.none")
+            }
+        }
+        if folders.browse.shown {
+            Button { phone.press(folders.browse) } label: {
+                HStack(spacing: 14) {
+                    Icon(.folder, size: 20, fixed: true)
+                        .foregroundStyle(design.inkMuted.color)
+                        .frame(width: CoreFolderRow.tile)
+                    Text(verbatim: FilesWords.browse(device))
+                        .designFont(.body, design)
+                        .foregroundStyle(design.ink.color)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Icon(.chevronRight, size: 14).foregroundStyle(design.inkFaint.color)
+                }
+                .padding(.horizontal, design.metrics.gutter)
+                .frame(minHeight: 56)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.amuxPush)
+            .disabled(folders.browse.ready == nil)
+            .padding(.top, allEmpty ? 0 : 14)
+            .identified("new-agent.folder.browse", label: FilesWords.browse(device))
+        }
+    }
+
+    private func groupHeading(_ of: FolderGroupOf) -> String? {
+        switch of {
+        case .kept: FolderWords.repositories
+        case .lately, .latelyEverywhere: FolderWords.recent
+        case .found: FolderWords.used(on: device)
+        case .inside:
+            FolderWords.isPath(searchText) ? folders.inside.map { FolderWords.inside($0.name) } : nil
+        }
+    }
+
+    private func note(_ words: String) -> some View {
+        Text(verbatim: words)
+            .designFont(.body, design)
+            .foregroundStyle(design.inkMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, design.metrics.gutter)
+            .padding(.vertical, 13)
+    }
+
+    private func rows(_ rows: [PlaceRow], browsed: Bool) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.folder.path) { index, row in
+            if index > 0 { RowRule(leading: design.metrics.gutter + CoreFolderRow.tile + 14) }
+            HStack(spacing: 0) {
+                Button { phone.press(row.press) } label: {
+                    CoreFolderRow(folder: row.folder, browsed: browsed)
+                }
+                .buttonStyle(.amuxPush)
+                .disabled(row.press.ready == nil)
+                .contextMenu {
+                    if row.letGo.shown {
+                        Button { phone.press(row.letGo) } label: {
+                            Label("Remove from Repositories", icon: .pinOff)
+                        }
+                        .identified("new-agent.unpin", label: "Remove from Repositories")
+                    }
+                    if row.keep.shown {
+                        Button { phone.press(row.keep) } label: {
+                            Label("Keep in Repositories", icon: .pin)
+                        }
+                    }
+                    if row.remove.shown {
+                        Button { phone.press(row.remove) } label: {
+                            Label("Remove from Recent", icon: .x)
+                        }
+                        .identified("new-agent.remove", label: "Remove from Recent")
+                    }
+                }
+                .identified("new-agent.folder.row", label: row.folder.path, value: row.folder.takes ? "takes" : "opens")
+                if browsed, row.lookIn.shown {
+                    Button { phone.press(row.lookIn) } label: {
+                        Icon(.chevronRight, size: 14)
+                            .foregroundStyle(design.inkFaint.color)
+                            .padding(.trailing, design.metrics.gutter)
+                            .frame(minWidth: 52, minHeight: 48, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.amuxControl)
+                    .disabled(row.lookIn.ready == nil)
+                    .accessibilityLabel(String(localized: "Look in \(row.folder.plainName)"))
+                    .identified("new-agent.folder.open", label: row.folder.path)
+                }
+            }
+        }
+    }
+
+    private var foot: some View {
+        VStack(spacing: Space.s) {
+            if let taken = folders.take {
+                let words = FilesWords.use(taken.folder.plainName == "~" ? FolderWords.home : taken.folder.plainName)
+                Button { phone.press(taken.take) } label: { ActionLabel(words, kind: .primary, fill: true) }
+                    .buttonStyle(.amuxControl)
+                    .disabled(taken.take.ready == nil)
+                    .padding(.horizontal, design.metrics.gutter)
+                    .identified("new-agent.folder.use", label: words)
+            }
+            SearchBar(
+                prompt: String(localized: "Search, or type a path"), words: $searchText, focused: $focused,
+                searching: focused || typed, identifier: "new-agent.folder.search",
+                submit: { phone.press(folders.enter) }
+            ) {
+                searchText = ""
+                focused = false
+            }
+        }
+    }
+}
+
+private struct CoreFolderRow: View {
+    @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var type
+    let folder: FolderChoice
+    let browsed: Bool
+
+    static let tile: CGFloat = 30
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Group {
+                if browsed, folder.mark == nil {
+                    Icon(.folder, size: 20, fixed: true).foregroundStyle(design.inkMuted.color)
+                } else {
+                    RepositoryTileView(repository: folder.mark, size: browsed ? 22 : Self.tile)
+                }
+            }
+            .frame(width: Self.tile)
+            VStack(alignment: .leading, spacing: 1) {
+                LitText(folder.name, .body)
+                    .lineLimit(type.isAccessibilitySize ? 3 : 1)
+                    .truncationMode(.middle)
+                if !browsed {
+                    Text(verbatim: folder.shown)
+                        .designFont(.caption, design)
+                        .foregroundStyle(design.inkMuted.color)
+                        .lineLimit(type.isAccessibilitySize ? 3 : 1)
+                        .truncationMode(.head)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, design.metrics.gutter)
+        .padding(.trailing, browsed ? 0 : design.metrics.gutter)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: browsed ? 48 : 56, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }

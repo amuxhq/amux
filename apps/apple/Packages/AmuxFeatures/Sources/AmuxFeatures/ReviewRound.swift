@@ -1,50 +1,40 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
 import AmuxReview
+import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// The round a review sent into the chat closed, raised over the chat from
-/// its chip: its whole diff, from the base to the round's snapshot, with
-/// each comment it sent on its lines, read from the agent's computer; each
-/// comment with the code stored with it once the computer no longer keeps
-/// the round's snapshot. When the computer no longer holds the round, as
-/// after starting over, or cannot be reached with none of it loaded, it
-/// shows the text the agent read. The review itself, as it stands now, is
-/// one tap away.
+/// The round a review sent into the chat closed: its whole diff, from the
+/// base to the round's snapshot, with each comment it sent on its lines, read
+/// from the agent's computer; each comment with the code stored with it once
+/// the computer no longer keeps the round's snapshot. When the computer no
+/// longer holds the round, as after starting over, or cannot be reached with
+/// none of it loaded, it shows the text the agent read. The review itself, as
+/// it stands now, is one tap away.
 public struct ReviewRoundSheet: View {
-    @Environment(\.design) private var design
-    @Environment(\.dynamicTypeSize) private var type
-    @AppStorage(CodeSize.key) private var kept = 0.0
-    let round: SentRound
-    /// The round's page from the agent's computer; nil once it holds none
-    /// of the round.
-    let read: () async -> ReviewPage?
-    let openReview: () -> Void
-    let close: () -> Void
-    @State private var asked = false
-    @State private var page: ReviewPage?
+    let round: ReviewRoundView
+    let rows: [ReviewRow]
+    let openReview: @MainActor () -> Void
+    let close: @MainActor () -> Void
 
     public init(
-        round: SentRound, page: ReviewPage? = nil, read: @escaping () async -> ReviewPage?,
-        openReview: @escaping () -> Void, close: @escaping () -> Void
+        round: ReviewRoundView, rows: [ReviewRow],
+        openReview: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void
     ) {
         self.round = round
-        self.read = read
+        self.rows = rows
         self.openReview = openReview
         self.close = close
-        _page = State(initialValue: page)
-        _asked = State(initialValue: page != nil)
     }
 
     public var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                Ground()
-                content
-                if asked { foot }
-            }
-            .navigationTitle(title)
+            ReviewRoundContent(round: round, rows: rows, openReview: {
+                close()
+                openReview()
+            })
+            .navigationTitle(ChatWords.reviewRound(round.number))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -53,52 +43,71 @@ public struct ReviewRoundSheet: View {
                 }
             }
         }
-        .task {
-            guard !asked else { return }
-            page = await read()
-            asked = true
+    }
+}
+
+/// The body of a sent review round, shared between ``ReviewRoundSheet`` and
+/// ``ReviewScreen`` when a round is open in place of the live review page.
+struct ReviewRoundContent: View {
+    @Environment(\.design) private var design
+    @Environment(\.dynamicTypeSize) private var type
+    @AppStorage(CodeSize.key) private var kept = 0.0
+    let round: ReviewRoundView
+    let rows: [ReviewRow]
+    let openReview: @MainActor () -> Void
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Ground()
+            content
+            if !round.opening { foot }
         }
         .accessibilityElement(children: .contain)
-        .reported("review.round", value: !asked ? "reading" : (instead == nil ? "round" : "text"))
-    }
-
-    /// "Round 2", as the agent's computer numbered it when the message
-    /// arrived; the chip's own guess until the round is read.
-    private var title: String {
-        let number = page?.rows.lazy.compactMap { row -> UInt32? in
-            if case .comment(let comment) = row.of, case .sent(let round) = comment.state { return round }
-            return nil
-        }.first
-        return ChatWords.reviewRound(number ?? round.sent.round)
+        .reported("review.round", value: round.opening ? "reading" : (round.text == nil ? "round" : "text"))
     }
 
     private var size: CGFloat { CodeSize.drawn(kept, at: type) }
 
-    /// Why the sheet shows the text the agent read rather than the round:
-    /// the computer holds none of it, or cannot be reached and none of it
-    /// was loaded. Nil while it shows the round.
-    private var instead: String? {
-        guard let page else { return ChatWords.reviewRoundGone }
-        let unloaded = page.header == nil && page.banners.contains(.unreachable)
-        return unloaded ? ChatWords.reviewRoundUnreachable : nil
+    private var instead: String {
+        switch round.why {
+        case .unreachable: ChatWords.reviewRoundUnreachable
+        case .notHeld, nil: ChatWords.reviewRoundGone
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        if !asked {
+        if round.opening {
             PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review.round")
-        } else if let page, instead == nil {
+        } else if let text = round.text {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Explain(instead)
+                        .identified("review.round.gone", label: instead)
+                    Text(verbatim: text)
+                        .designFont(.monoSmall, design)
+                        .foregroundStyle(design.ink.color)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .identified("review.round.text", label: text)
+                }
+                .padding(.horizontal, design.metrics.gutter)
+                .padding(.top, Space.m)
+                .padding(.bottom, 96)
+            }
+        } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     VStack(alignment: .leading, spacing: Space.s) {
-                        ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
+                        ForEach(Array(round.banners.enumerated()), id: \.offset) { _, banner in
                             ReviewBannerCard(banner: banner)
                         }
                     }
                     .padding(.horizontal, design.metrics.gutter)
-                    .padding(.vertical, page.banners.isEmpty ? 0 : Space.s)
-                    ForEach(RoundFile.of(page.rows)) { file in
-                        Section {
+                    .padding(.vertical, round.banners.isEmpty ? 0 : Space.s)
+                    ForEach(RoundFile.of(rows)) { file in
+                        SwiftUI.Section {
                             ForEach(Array(file.parts.enumerated()), id: \.offset) { _, part in
                                 switch part {
                                 case .comment(let comment):
@@ -119,23 +128,6 @@ public struct ReviewRoundSheet: View {
             }
             // Files' names stay pinned under the bar, as on the review page.
             .scrollEdgeEffectStyle(.hard, for: .top)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.m) {
-                    Explain(instead ?? ChatWords.reviewRoundGone)
-                        .identified("review.round.gone", label: instead ?? ChatWords.reviewRoundGone)
-                    Text(verbatim: round.text)
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.ink.color)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .identified("review.round.text", label: round.text)
-                }
-                .padding(.horizontal, design.metrics.gutter)
-                .padding(.top, Space.m)
-                .padding(.bottom, 96)
-            }
         }
     }
 
@@ -166,10 +158,7 @@ public struct ReviewRoundSheet: View {
     }
 
     private var foot: some View {
-        Button {
-            close()
-            openReview()
-        } label: {
+        Button(action: openReview) {
             Text(ChatWords.reviewOpenReview)
                 .designFont(.bodyEmphasis, design)
                 .foregroundStyle(design.ink.color)

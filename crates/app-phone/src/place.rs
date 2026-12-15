@@ -531,7 +531,10 @@ impl Place {
     pub(crate) fn wanted(&self, body: &Body, facts: &HostFacts) -> Wanted {
         let mut pages = BTreeSet::from([self.foot()]);
         if self.tab == Tab::Agents && self.unpaired {
-            pages.insert(Page::Devices);
+            pages.insert(Page::DevicesPeek);
+        }
+        if !self.config.system_back && self.tab == Tab::Agents && self.agents.is_empty() {
+            pages.insert(Page::Accounts);
         }
         if body
             .accounts
@@ -539,7 +542,7 @@ impl Place {
             .and_then(|id| body.profiles.get(id))
             .is_some_and(|profile| profile.devices.is_pairing())
         {
-            pages.insert(Page::Devices);
+            pages.insert(Page::DevicesPeek);
         }
         let shown = self
             .stack(self.tab)

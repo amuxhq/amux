@@ -1,101 +1,96 @@
+import AmuxAppCore
+import AmuxBridge
 import AmuxCore
-import AmuxShell
+import AmuxMirror
+import AmuxPhone
+import AmuxValues
 import Foundation
 import QuartzCore
 import UIKit
 
 /// The chat benchmarks' steps on the phone (docs/PERFORMANCE.md, "The chat
-/// benchmarks"), each timed inside the app as a person would feel it: from
-/// the act to the end of the run loop pass whose Core Animation commit first
-/// carried what it brought on screen, and the longest the main thread was
-/// away from its run loop until it went quiet. `testnet journey bench-phone`
-/// strings them together and keeps the numbers.
+/// benchmarks"), each timed inside the app as a person would feel it.
 extension DoorHost {
     func bench(_ action: String, agent: String?, count: Int?, seconds: Double?) async -> DoorReply {
-        guard let composition, let stores else { return .error("the app has not started") }
+        guard let phone, let mirror else { return .error("the app has not started") }
         let meter = BenchMeter.shared
         switch action {
         case "home":
-            composition.router.openFleet()
+            goHome(phone: phone, mirror: mirror)
             await meter.quiet()
             return .benchmark([:])
         case "open":
-            guard let named = agent,
-                  let row = stores.fleet.rows.first(where: { $0.name == named || "\($0.id)" == named })
-            else { return .error("no agent named \(agent ?? "")") }
-            return await open(row.id, composition: composition, stores: stores, meter: meter)
+            guard let named = agent, let row = findAgent(named) else {
+                return .error("no agent named \(agent ?? "")")
+            }
+            return await open(row, phone: phone, mirror: mirror, meter: meter)
         case "switch":
-            // A phone switches chats as a person does: back to home, then
-            // the other chat's row. The longest stretch covers both; the
-            // first frame is the opening's.
-            guard let named = agent,
-                  let row = stores.fleet.rows.first(where: { $0.name == named || "\($0.id)" == named })
-            else { return .error("no agent named \(agent ?? "")") }
+            guard let named = agent, let row = findAgent(named) else {
+                return .error("no agent named \(agent ?? "")")
+            }
             await meter.quiet()
             meter.start()
-            composition.router.openFleet()
+            goHome(phone: phone, mirror: mirror)
             await meter.quiet()
             let back = meter.stop()
             guard case .benchmark(var values) = await open(
-                row.id, composition: composition, stores: stores, meter: meter)
+                row, phone: phone, mirror: mirror, meter: meter)
             else { return .error("the switch never drew the other chat") }
             values["longest main-thread stretch"] = max(
                 values["longest main-thread stretch"] ?? 0, back.longest * 1000)
             values["bytes received"] = nil
             return .benchmark(values)
         case "expand":
-            return await expand(count: count ?? 5, stores: stores, meter: meter)
+            return await expand(count: count ?? 5, phone: phone, meter: meter)
         case "scroll":
-            return await scroll(pages: count ?? 20, stores: stores, meter: meter)
+            return await scroll(pages: count ?? 20, phone: phone, meter: meter)
         case "idle":
             return await idle(seconds: seconds ?? 5, meter: meter)
         case "watch":
-            return await watch(seconds: seconds ?? 30, stores: stores, meter: meter)
+            return await watch(seconds: seconds ?? 30, meter: meter)
         default:
             return .error("no bench step named \(action)")
         }
     }
 
-    /// The chat page on show and its model.
-    private func shown(_ stores: StoreBundle) -> (AgentKey, ChatModel)? {
-        guard case .conversation(let agent)? = composition?.router.top,
-              let model = try? stores.chat(agent)
-        else { return nil }
-        return (agent, model)
+    private func goHome(phone: Phone, mirror: PhoneMirror) {
+        if mirror.frame.tab != .agents { phone.send(.tab(.agents)) }
+        phone.send(.tab(.agents))
     }
 
-    /// A push from home, as a person's tap on the agent's row does; measured
-    /// to the first frame drawn with the page's rows.
     private func open(
-        _ agent: AgentKey, composition: Composition, stores: StoreBundle, meter: BenchMeter
+        _ row: AgentRow, phone: Phone, mirror: PhoneMirror, meter: BenchMeter
     ) async -> DoorReply {
+        guard let openAct = row.menu.open.ready else {
+            return .error("agent \(row.row.card.name) cannot be opened")
+        }
         await meter.quiet()
-        // What each list on show drew before the act. The page's list is
-        // one drawing the chat's rows that did not before: a new list, or
-        // the list a sideways move kept, handed the other chat's rows.
         let before = BenchMeter.drawing()
-        let route = String(describing: composition.router.top)
-        let bytes = Bridge.bytesReceived
-        let drawn = FirstFrame {
-            guard case .conversation(agent)? = composition.router.top,
-                  let model = try? stores.chat(agent), !model.ids.isEmpty
+        let route = String(describing: mirror.frame.stack.last?.page)
+        let bytes = bytesReceived()
+        let targetAgent = row.row.card.agent
+        let drawn = FirstFrame { [weak self] in
+            guard let shown = self?.shownChat,
+                  shown.mirror.parts.agent.card?.agent == targetAgent,
+                  !shown.mirror.rows.isEmpty
             else { return false }
+            let count = shown.mirror.rows.count
             return BenchMeter.drawing().contains { list, drawn in
-                !drawn.cells.isEmpty && abs(drawn.items - model.ids.count) <= 3 && before[list] != drawn
+                !drawn.cells.isEmpty && abs(drawn.items - count) <= 3 && before[list] != drawn
             }
         }
         meter.start()
         let began = BenchMeter.now
-        composition.router.open(.conversation(agent))
+        phone.send(.act(openAct))
         guard await drawn.wait(seconds: 120) else {
             _ = meter.stop()
-            let rows = (try? stores.chat(agent))?.ids.count ?? -1
+            let rows = shownChat?.mirror.rows.count ?? -1
             let lists = BenchMeter.drawing().map { list, drawn in
                 "\(drawn.cells.count) cells of \(drawn.items), before "
                     + (before[list].map { "\($0.cells.count) of \($0.items)" } ?? "none")
             }
             return .error(
-                "the chat never drew its rows: on show \(String(describing: composition.router.top)) "
+                "the chat never drew its rows: on show \(String(describing: mirror.frame.stack.last?.page)) "
                     + "(before \(route)), \(rows) rows held, lists \(lists)")
         }
         await meter.quiet()
@@ -104,22 +99,19 @@ extension DoorHost {
             "time to drawn frame": ((drawn.at ?? began) - began) * 1000,
             "longest main-thread stretch": span.longest * 1000,
             "settled": span.settled * 1000,
-            "bytes received": Double(Bridge.bytesReceived - bytes),
+            "bytes received": Double(bytesReceived() - bytes),
             "memory footprint": Footprint.megabytes(),
         ])
     }
 
-    /// The newest folded parts of the chat on show opened one at a time and
-    /// folded again: a finished turn where the chat folds turns, otherwise a
-    /// run of steps, which is all the phone folds today.
-    private func expand(count: Int, stores: StoreBundle, meter: BenchMeter) async -> DoorReply {
-        guard let (_, model) = shown(stores) else { return .error("no chat on show") }
+    private func expand(count: Int, phone: Phone, meter: BenchMeter) async -> DoorReply {
+        guard let (chatId, chat) = shownChat else { return .error("no chat on show") }
         var times: [Double] = []
         var longest: Double = 0
         var opened: Set<String> = []
         var kind = "run"
         for _ in 0..<count {
-            let rows = model.ids.reversed().lazy.compactMap { model.cell(for: $0).row }
+            let rows = chat.rows.reversed()
             let turn = rows.lazy.compactMap { row -> TurnLine? in
                 if case .turnLine(let line) = row.kind { return line }
                 return nil
@@ -136,21 +128,21 @@ extension DoorHost {
             if let turn, let id = lineId {
                 kind = "turn"
                 opened.insert(id)
-                // Open, and its work read: every page of it spliced in.
                 drawn = FirstFrame {
-                    guard case .turnLine(let line)? = model.cell(for: id).row?.kind else { return false }
+                    guard let row = chat.rows.first(where: { $0.id == id }),
+                          case .turnLine(let line) = row.kind
+                    else { return false }
                     return line.open && !line.loading
                 }
-                toggle = { model.toggleTurn(turn.turn, at: id) }
+                toggle = { phone.send(.act(.feed(chatId, .turn(turn.turn)))) }
             } else if let run {
                 opened.insert(run.last)
-                // Opened, its newest step no longer draws the folded line.
                 drawn = FirstFrame {
-                    guard let row = model.cell(for: run.last).row else { return false }
+                    guard let row = chat.rows.first(where: { $0.id == run.last }) else { return false }
                     if case .folded = row.placement { return false }
                     return true
                 }
-                toggle = { model.toggleRun(run) }
+                toggle = { phone.send(.act(.feed(chatId, .run(run.last)))) }
             } else { break }
             meter.start()
             let began = BenchMeter.now
@@ -163,11 +155,10 @@ extension DoorHost {
             let span = meter.stop()
             times.append(((drawn.at ?? began) - began) * 1000)
             longest = max(longest, span.longest)
-            // Folded again, so the chat looks as it did for the next.
-            if kind == "turn", let turn, let lineId {
-                model.toggleTurn(turn.turn, at: lineId)
-            } else if let run, let open = model.cell(for: run.last).row?.run {
-                model.toggleRun(open)
+            if kind == "turn", let turn {
+                phone.send(.act(.feed(chatId, .turn(turn.turn))))
+            } else if let run {
+                phone.send(.act(.feed(chatId, .run(run.last))))
             }
             await meter.quiet()
         }
@@ -179,31 +170,25 @@ extension DoorHost {
         ])
     }
 
-    /// The chat on show paged back from its newest rows: the list moved to
-    /// its top as a reader's swipe takes it, and each page timed from there
-    /// to the first frame drawn with its rows, until `pages` have landed or
-    /// the start is reached.
-    private func scroll(pages: Int, stores: StoreBundle, meter: BenchMeter) async -> DoorReply {
-        guard let (_, model) = shown(stores) else { return .error("no chat on show") }
+    private func scroll(pages: Int, phone: Phone, meter: BenchMeter) async -> DoorReply {
+        guard let (chatId, chat) = shownChat else { return .error("no chat on show") }
         guard let feed = BenchMeter.feeds().first(where: { $0.window != nil && !$0.visibleCells.isEmpty })
         else { return .error("no list on show") }
-        let bytesBefore = Bridge.bytesReceived
+        let bytesBefore = bytesReceived()
         var times: [Double] = []
         var longest: Double = 0
         var overBudget = 0
-        while times.count < pages, model.frame?.hasOlder == true {
+        while times.count < pages, chat.parts.feed.hasOlder {
             await meter.quiet()
-            let held = model.ids.count
-            let drawn = FirstFrame { model.ids.count > held }
+            let held = chat.rows.count
+            let drawn = FirstFrame { chat.rows.count > held }
             meter.start()
             let began = BenchMeter.now
             var moves = 0
             while drawn.at == nil, moves < 200 {
                 let top = -feed.adjustedContentInset.top
                 if feed.contentOffset.y > top + 1 {
-                    // A person's swipe leaves the newest row; an offset set
-                    // here has no finger, so the chat is told.
-                    model.reading(atNewest: false)
+                    phone.send(.act(.feed(chatId, .reading(newest: false, at: nil))))
                     feed.setContentOffset(CGPoint(x: feed.contentOffset.x, y: top), animated: false)
                 }
                 try? await Task.sleep(for: .milliseconds(16))
@@ -223,13 +208,11 @@ extension DoorHost {
             "slowest page": times.max() ?? 0,
             "longest main-thread stretch": longest * 1000,
             "frames over budget": Double(overBudget),
-            "bytes received": Double(Bridge.bytesReceived - bytesBefore),
-            "reached the start": model.frame?.hasOlder == true ? 0 : 1,
+            "bytes received": Double(bytesReceived() - bytesBefore),
+            "reached the start": chat.parts.feed.hasOlder ? 0 : 1,
         ])
     }
 
-    /// Five seconds with the chat on show at rest: measures idle main-thread
-    /// CPU, run-loop work, and display hitches when nothing is arriving.
     private func idle(seconds: Double, meter: BenchMeter) async -> DoorReply {
         await meter.quiet()
         let frames = FrameWatch()
@@ -248,15 +231,12 @@ extension DoorHost {
         ])
     }
 
-    /// The chat on show watched while the driver streams into it: the main
-    /// thread's busy time and its stretches past a frame, the display's
-    /// missed frames, and what the process grew by.
-    private func watch(seconds: Double, stores: StoreBundle, meter: BenchMeter) async -> DoorReply {
-        guard let (_, model) = shown(stores) else { return .error("no chat on show") }
+    private func watch(seconds: Double, meter: BenchMeter) async -> DoorReply {
+        guard let (_, chat) = shownChat else { return .error("no chat on show") }
         let frames = FrameWatch()
         let memory = Footprint.megabytes()
-        let bytes = Bridge.bytesReceived
-        let revision = model.revision
+        let bytes = bytesReceived()
+        let revision = chat.revision
         meter.start()
         frames.start()
         let began = BenchMeter.now
@@ -273,9 +253,9 @@ extension DoorHost {
             "hitch time": hitch,
             "memory growth": afterMemory - memory,
             "memory footprint": afterMemory,
-            "bytes received": Double(Bridge.bytesReceived - bytes),
-            "revisions": Double(model.revision - revision),
-            "following": model.following ? 1 : 0,
+            "bytes received": Double(bytesReceived() - bytes),
+            "revisions": Double(chat.revision - revision),
+            "following": chat.parts.feed.following ? 1 : 0,
         ])
     }
 }
@@ -285,8 +265,6 @@ extension DoorHost {
 @MainActor
 final class BenchMeter {
     static let shared = BenchMeter()
-    /// Shorter stretches are the run loop's own housekeeping and the
-    /// door's polling, not counted toward `quiet()` / `settled`.
     static let work: TimeInterval = 0.004
 
     private var stretches: [TimeInterval] = []
@@ -360,8 +338,6 @@ final class BenchMeter {
             allBusy, cpu, stretches.filter { $0 > 1.0 / 120 }.count)
     }
 
-    /// Until the main thread has gone a third of a second without a stretch
-    /// of work, or thirty seconds have passed.
     func quiet() async {
         let deadline = Self.now + 30
         while Self.now < deadline {
@@ -370,7 +346,6 @@ final class BenchMeter {
         }
     }
 
-    /// Every chat list in the app's windows.
     static func feeds() -> [UICollectionView] {
         var found: [UICollectionView] = []
         func walk(_ view: UIView) {
@@ -385,8 +360,6 @@ final class BenchMeter {
         return found
     }
 
-    /// What each chat list on show draws now: its cells, and how many items
-    /// it holds.
     struct Drawn: Equatable {
         let cells: Set<ObjectIdentifier>
         let items: Int
@@ -410,9 +383,6 @@ final class BenchMeter {
     }
 }
 
-/// When something first held at the end of a run loop pass: the observer
-/// runs after Core Animation's commit in the same pass, so the first pass
-/// it sees `check` hold in is the frame that drew it.
 @MainActor
 final class FirstFrame {
     private(set) var at: TimeInterval?
@@ -431,7 +401,6 @@ final class FirstFrame {
         self.observer = observer
     }
 
-    /// Whether it held within `seconds`; the watch ends either way.
     func wait(seconds: Double) async -> Bool {
         let deadline = BenchMeter.now + seconds
         while at == nil, BenchMeter.now < deadline {

@@ -1,5 +1,7 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
+import AmuxValues
 import AmuxWords
 import SwiftUI
 
@@ -14,41 +16,41 @@ import SwiftUI
 public struct OverviewCard: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var typeSize
-    let model: ChatModel
-    let subject: ChatSubject
-    let card: ChatCard
+    @Environment(\.phone) private var phone
+    let chat: ChatMirror
+    let card: CardView
     /// The most height the card may take.
     let room: CGFloat?
-    let act: (Action) -> Void
+    /// Closes the overview when a row navigates elsewhere.
+    let close: @MainActor () -> Void
     @State private var showsDone = false
     @State private var showsOver = false
-    /// The background job the person asked to stop, while they confirm.
-    @State private var stopping: JobRow?
     /// The tool server whose error is open under it.
     @State private var explained: String?
     /// There is more under the card's foot.
     @State private var more = false
 
-    /// What a row asks of the chat, which puts the card away.
-    public enum Action: Equatable, Sendable {
-        case review
-        case files
-        case open(AgentKey)
-        case terminal(String)
-    }
-
-    /// `confirming` opens on that job's stop question, for a catalogue that
-    /// shows it.
     public init(
-        model: ChatModel, subject: ChatSubject, card: ChatCard, room: CGFloat? = nil,
-        confirming: JobRow? = nil, act: @escaping (Action) -> Void
+        chat: ChatMirror, card: CardView, room: CGFloat? = nil,
+        close: @escaping @MainActor () -> Void = {}
     ) {
-        self.model = model
-        self.subject = subject
+        self.chat = chat
         self.card = card
         self.room = room
-        self.act = act
-        _stopping = State(initialValue: confirming)
+        self.close = close
+    }
+
+    private var agentCard: FleetCard? { chat.parts.agent.card }
+    private var shells: [AmuxAppCore.TerminalItem] { chat.parts.terminals?.shells ?? [] }
+    private var host: String { chat.hostName ?? agentCard?.host ?? "" }
+
+    private var sectionNames: [String] {
+        var names: [String] = []
+        if card.tasks != nil { names.append("tasks") }
+        if !card.servers.isEmpty || !card.jobs.isEmpty { names.append("background") }
+        if !card.subagents.isEmpty { names.append("subagents") }
+        if !shells.isEmpty { names.append("tools") }
+        return names
     }
 
     /// The card's corners are the reply box's, which it stands in place of.
@@ -79,23 +81,23 @@ public struct OverviewCard: View {
         .overlay(shape.strokeBorder(design.hairline.color, lineWidth: design.metrics.hairline))
         .shadow(color: .black.opacity(0.16), radius: 24, y: 12)
         .accessibilityElement(children: .contain)
-        .reported("chat.overview", value: card.sections.map(\.rawValue).joined(separator: " "))
+        .reported("chat.overview", value: sectionNames.joined(separator: " "))
     }
 
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             head
-            if card.reviews { changes }
-            if !card.folder.isEmpty, !subject.native { files }
+            if card.worksIn.reviews { changes }
+            if !card.worksIn.folder.isEmpty, agentCard?.native != true { files }
             if let parent = card.parent { startedBy(parent) }
             if let tasks = card.tasks { self.tasks(tasks) }
-            if card.sections.contains(.background) { background }
+            if !card.servers.isEmpty || !card.jobs.isEmpty { background }
             if !card.subagents.isEmpty || !card.over.isEmpty { subagents }
-            if !card.terminals.isEmpty { terminals }
+            if !shells.isEmpty { terminals }
         }
         .moving(value: showsDone)
         .moving(value: showsOver)
-        .moving(value: stopping)
+        .moving(value: card.stopping)
         .moving(value: explained)
     }
 
@@ -118,11 +120,11 @@ public struct OverviewCard: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            if case .branch(let name?, _) = card.head {
-                Button { UIPasteboard.general.string = name } label: { Label("Copy Branch", icon: .copy) }
+            if card.worksIn.repository, let name = card.worksIn.branch {
+                Button { phone.copy(name) } label: { Label("Copy Branch", icon: .copy) }
             }
-            if !card.folder.isEmpty {
-                Button { UIPasteboard.general.string = card.folder } label: { Label("Copy Folder Path", icon: .folder) }
+            if !card.worksIn.folder.isEmpty {
+                Button { phone.copy(card.worksIn.folder) } label: { Label("Copy Folder Path", icon: .folder) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -131,30 +133,33 @@ public struct OverviewCard: View {
     }
 
     private var headIcon: AmuxIcon {
-        if case .branch = card.head { return .gitBranch }
-        return .folder
+        card.worksIn.repository ? .gitBranch : .folder
     }
 
     private var headName: String {
-        switch card.head {
-        case .branch(let name, _): name ?? String(localized: "No branch")
-        case .folder(let name): name.isEmpty ? subject.name : name
+        if card.worksIn.repository {
+            return card.worksIn.branch ?? String(localized: "No branch")
         }
+        let folder = (card.worksIn.folder as NSString).lastPathComponent
+        return folder.isEmpty ? chat.parts.agent.name : folder
     }
 
     private var headPlace: String {
-        if case .branch(_, let base) = card.head {
-            return ChatWords.workplace(base: base, place: subject.workplace, device: subject.host)
+        if card.worksIn.repository {
+            return ChatWords.workplace(base: card.worksIn.base, place: agentCard?.place ?? "", device: host)
         }
-        return ChatWords.workplace(base: nil, place: "", device: subject.host)
+        return ChatWords.workplace(base: nil, place: "", device: host)
     }
 
     // MARK: - Changes and lineage
 
     @ViewBuilder
     private var changes: some View {
-        if let changes = card.changes {
-            Button { act(.review) } label: {
+        if let changes = card.worksIn.changes {
+            Button {
+                close()
+                phone.press(card.worksIn.review)
+            } label: {
                 CardRow(icon: .review, opens: true) {
                     Text(verbatim: ChatWords.filesChanged(changes.files))
                         .designFont(.body, design)
@@ -193,7 +198,10 @@ public struct OverviewCard: View {
     }
 
     private var files: some View {
-        Button { act(.files) } label: {
+        Button {
+            close()
+            phone.send(.open(.tool(chat.id, .folder(""))))
+        } label: {
             CardRow(icon: .folder, opens: true) {
                 Text(FilesWords.files)
                     .designFont(.body, design)
@@ -205,19 +213,22 @@ public struct OverviewCard: View {
         .identified("chat.overview.files", label: FilesWords.files)
     }
 
-    private func startedBy(_ parent: FleetCard) -> some View {
-        Button { act(.open(parent.agent)) } label: {
+    private func startedBy(_ parent: RelatedAgent) -> some View {
+        Button {
+            close()
+            phone.press(parent.go)
+        } label: {
             CardRow(icon: .arrowUpLeft, opens: true) {
-                Text("Started by \(Text(verbatim: named(parent)).foregroundStyle(design.ink.color))")
+                Text("Started by \(Text(verbatim: named(parent.card)).foregroundStyle(design.ink.color))")
                     .designFont(.body, design)
                     .foregroundStyle(design.inkMuted.color)
                     .cardLine(typeSize)
             } end: {
-                if waits(parent) { NeedsYouMark() }
+                if waits(parent.card) { NeedsYouMark() }
             }
         }
         .buttonStyle(.amuxRow)
-        .identified("chat.overview.parent", label: named(parent), value: waits(parent) ? "needs-you" : nil)
+        .identified("chat.overview.parent", label: named(parent.card), value: waits(parent.card) ? "needs-you" : nil)
     }
 
     private func waits(_ card: FleetCard) -> Bool {
@@ -235,7 +246,7 @@ public struct OverviewCard: View {
     private func tasks(_ tasks: TasksView) -> some View {
         let done = tasks.entries.enumerated().filter { $0.element.mark == .done }
         return VStack(alignment: .leading, spacing: 0) {
-            Heading(String(localized: "Tasks"), count: card.count(.tasks))
+            Heading(String(localized: "Tasks"), count: String(localized: "\(Int(tasks.done)) of \(Int(tasks.total))"))
             TaskBar(marks: tasks.entries.map(\.mark))
                 .padding(.horizontal, CardRowMetrics.margin)
                 .padding(.top, Space.s)
@@ -282,11 +293,13 @@ public struct OverviewCard: View {
 
     private var background: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading(String(localized: "Background"), count: card.count(.background))
+            Heading(String(localized: "Background"), count: card.jobs.isEmpty ? "" : "\(card.jobs.count)")
             ForEach(card.servers, id: \.name) { server($0) }
             ForEach(Array(card.jobs.enumerated()), id: \.offset) { index, job in
                 self.job(job, index: index)
-                if stopping == job, let key = Self.stopKey(job) { confirm(job, key: key) }
+                if let question = card.stopping, question.job == job.words {
+                    confirm(question, words: job.words)
+                }
             }
         }
     }
@@ -329,24 +342,32 @@ public struct OverviewCard: View {
     /// A command the agent left running, or a watch its provider keeps, how
     /// long it has run, and its own Stop where the provider can stop it
     /// alone.
-    private func job(_ job: JobRow, index: Int) -> some View {
+    private func job(_ job: JobLine, index: Int) -> some View {
         let command = job.kind == .shell || job.kind == .unspecified
+        let label = Self.stopJobTitle(job.words)
+        let confirming = card.stopping?.job == job.words
         return VStack(alignment: .leading, spacing: 0) {
             CardRow(icon: job.kind == .monitor ? .eye : .terminal) {
-                Text(verbatim: ChatWords.firstLine(job.command))
+                Text(verbatim: ChatWords.firstLine(job.words))
                     .designFont(command ? .mono : .body, design)
-                    .foregroundStyle(job.stop == .stopping ? design.inkFaint.color : design.ink.color)
+                    .foregroundStyle(job.stopping ? design.inkFaint.color : design.ink.color)
                     .cardLine(typeSize)
             } end: {
-                if job.stop == .stopping {
+                if job.stopping {
                     Text(verbatim: ChatWords.stoppingJob)
                         .designFont(.detail, design)
                         .foregroundStyle(design.inkFaint.color)
                 } else {
                     JobAge(startedAtMs: job.startedAtMs, index: index)
                 }
-                if Self.stopKey(job) != nil {
-                    Button { stopping = stopping == job ? nil : job } label: {
+                if job.stop.ready != nil {
+                    Button {
+                        if confirming, let keep = card.stopping?.keep {
+                            phone.press(keep)
+                        } else {
+                            phone.press(job.stop)
+                        }
+                    } label: {
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                             .fill(design.ink.color)
                             .frame(width: 11, height: 11)
@@ -359,13 +380,13 @@ public struct OverviewCard: View {
                     // Pressed over 44 points, and taking only its circle's.
                     .padding(.trailing, -6)
                     .padding(.vertical, -6)
-                    .accessibilityLabel(ChatWords.stopJob(job))
-                    .identified("chat.overview.job.\(index).stop", label: ChatWords.stopJob(job))
+                    .accessibilityLabel(label)
+                    .identified("chat.overview.job.\(index).stop", label: label)
                 }
             }
             .accessibilityElement(children: .contain)
-            .reported("chat.overview.job.\(index)", label: job.command)
-            if case .refused(_, let error) = job.stop {
+            .reported("chat.overview.job.\(index)", label: job.words)
+            if let error = job.refused {
                 Text(verbatim: ChatWords.firstLine(error))
                     .designFont(.caption, design)
                     .foregroundStyle(design.removed.color)
@@ -377,19 +398,15 @@ public struct OverviewCard: View {
         }
     }
 
-    /// The key a stop names, for a job the person can stop now.
-    private static func stopKey(_ job: JobRow) -> String? {
-        switch job.stop {
-        case .offered(let key), .refused(let key, _): key
-        case .unavailable, .stopping: nil
-        }
+    private static func stopJobTitle(_ words: String) -> String {
+        String(localized: "Stop \(ChatWords.firstLine(words))?")
     }
 
     /// "Stop cargo test? The agent keeps running.", with Stop and Cancel.
-    private func confirm(_ job: JobRow, key: String) -> some View {
+    private func confirm(_ question: StopQuestion, words: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: ChatWords.stopJob(job))
+                Text(verbatim: Self.stopJobTitle(words))
                     .designFont(.bodyEmphasis, design)
                     .foregroundStyle(design.ink.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -398,15 +415,12 @@ public struct OverviewCard: View {
                     .foregroundStyle(design.inkMuted.color)
             }
             HStack(spacing: Space.s) {
-                Button {
-                    stopping = nil
-                    model.stopJob(key)
-                } label: {
+                Button { phone.press(question.stop) } label: {
                     ActionLabel(String(localized: "Stop"), kind: .destructive, fill: true)
                 }
                 .buttonStyle(.amuxControl)
                 .identified("chat.overview.stop", label: String(localized: "Stop"))
-                Button { stopping = nil } label: {
+                Button { phone.press(question.keep) } label: {
                     ActionLabel(String(localized: "Cancel"), kind: .outline, fill: true)
                 }
                 .buttonStyle(.amuxControl)
@@ -422,9 +436,9 @@ public struct OverviewCard: View {
 
     private var subagents: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading(String(localized: "Subagents"), count: card.count(.subagents))
+            Heading(String(localized: "Subagents"), count: card.subagents.isEmpty ? "" : "\(card.subagents.count)")
             ForEach(card.subagents, id: \.card.agent) { child in
-                agent(child.card, standing: child.standing)
+                agent(child, standing: child.standing ?? .running)
             }
             if !card.over.isEmpty {
                 fold(
@@ -432,16 +446,19 @@ public struct OverviewCard: View {
                     id: "chat.overview.over"
                 ) { showsOver.toggle() }
                 if showsOver {
-                    ForEach(card.over, id: \.agent) { agent($0, standing: .over) }
+                    ForEach(card.over, id: \.card.agent) { agent($0, standing: .over) }
                 }
             }
         }
     }
 
-    private func agent(_ child: FleetCard, standing: ChildStanding) -> some View {
-        Button { act(.open(child.agent)) } label: {
-            CardRow(mark: child, opens: true) {
-                Text(verbatim: named(child))
+    private func agent(_ child: RelatedAgent, standing: ChildStanding) -> some View {
+        Button {
+            close()
+            phone.press(child.go)
+        } label: {
+            CardRow(mark: child.card, opens: true) {
+                Text(verbatim: named(child.card))
                     .designFont(.body, design)
                     .foregroundStyle(standing == .over ? design.inkMuted.color : design.ink.color)
                     .cardLine(typeSize)
@@ -455,35 +472,51 @@ public struct OverviewCard: View {
             }
         }
         .buttonStyle(.amuxRow)
-        .accessibilityLabel("\(named(child)), \(ChatWords.childState(child))")
+        .accessibilityLabel("\(named(child.card)), \(ChatWords.childState(child.card))")
         .identified(
-            "chat.family.\(child.name)", label: child.name, value: standing == .waiting ? "needs-you" : "\(standing)")
+            "chat.family.\(child.card.name)", label: child.card.name,
+            value: standing == .waiting ? "needs-you" : "\(standing)")
     }
 
     // MARK: - Terminals
 
     private var terminals: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading(String(localized: "Terminals"), count: "\(card.terminals.count)")
-            ForEach(Array(card.terminals.enumerated()), id: \.element.id) { index, terminal in
-                Button { act(.terminal(terminal.id)) } label: {
+            Heading(String(localized: "Terminals"), count: "\(shells.count)")
+            ForEach(Array(shells.enumerated()), id: \.element.id) { index, shell in
+                let isCommand = !shell.command.isEmpty && (shell.state == .running || shell.exitCode != nil)
+                let label = isCommand
+                    ? ChatWords.firstLine(shell.command)
+                    : (shell.name.isEmpty ? (shell.cwd as NSString).lastPathComponent : shell.name)
+                let failed: Bool = switch shell.state {
+                case .running: false
+                case .prompt: shell.exitCode.map { $0 != 0 } ?? false
+                case .exited: (shell.exitCode ?? 0) != 0
+                }
+                let exited: Bool = switch shell.state {
+                case .running: false
+                case .prompt: shell.exitCode == 0
+                case .exited: (shell.exitCode ?? 0) == 0
+                }
+                Button {
+                    close()
+                    phone.press(shell.show)
+                } label: {
                     CardRow(icon: .terminal, opens: true) {
-                        Text(verbatim: terminal.words)
-                            .designFont(terminal.isCommand ? .mono : .body, design)
+                        Text(verbatim: label)
+                            .designFont(isCommand ? .mono : .body, design)
                             .foregroundStyle(design.ink.color)
                             .cardLine(typeSize)
                     } end: {
-                        switch terminal.end {
-                        case .failed:
+                        if failed {
                             Text("failed").designFont(.detail, design).foregroundStyle(design.removed.color)
-                        case .exited:
+                        } else if exited {
                             Text("exited").designFont(.detail, design).foregroundStyle(design.inkFaint.color)
-                        case nil: EmptyView()
                         }
                     }
                 }
                 .buttonStyle(.amuxRow)
-                .identified("chat.overview.terminal.\(index)", label: terminal.words)
+                .identified("chat.overview.terminal.\(index)", label: label)
             }
         }
     }

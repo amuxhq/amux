@@ -30,6 +30,19 @@ package_library(
     ],
 )
 
+# The phone app's core running, with its mirror.
+package_library(
+    name = "AmuxPhone",
+    package = "AmuxMirror",
+    srcs = glob(["Sources/AmuxPhone/**/*.swift"]),
+    deps = [
+        ":AmuxMirror",
+        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
+        "//apps/apple/Packages/AmuxCore:AmuxBridge",
+        "//apps/apple/Packages/AmuxCore:AmuxValues",
+    ],
+)
+
 # The desktop app's core, run in front of devices that live in memory, says
 # what is on its screen in each state a storybook or a test wants
 # (crates/desk-stories). It is the host's own test build, whatever it is

@@ -60,4 +60,56 @@ final class MirrorTests: XCTestCase {
             XCTAssertEqual(copy.shared.files[of]?.rows, files.rows)
         }
     }
+
+    /// Applying phone frame parts updates only the moved part and isolates observation.
+    func testPhoneMirrorAppliesFramePartsAndIsolatesObservation() {
+        let initialFrame = PhoneFrame(
+            tab: .agents,
+            tabs: [],
+            stack: [],
+            back: .hidden,
+            sheet: nil,
+            offers: PhoneOffers(newAgent: .hidden, settings: .hidden, accounts: .hidden),
+            waiting: nil,
+            notMade: nil,
+            gone: nil,
+            keys: nil,
+            offer: false
+        )
+        let pages = DeskScreens.window("composer-written").shared.pages.whole
+        let first = PhoneChanges(
+            opened: PhoneOpened(frame: initialFrame, pages: pages),
+            frame: [],
+            shared: [],
+            effects: []
+        )
+        let mirror = PhoneMirror(first)
+        XCTAssertEqual(mirror.frame.whole, initialFrame)
+
+        let moved = PhoneDrawn()
+        withObservationTracking { _ = mirror.frame.tab } onChange: { moved.tab = true }
+        withObservationTracking { _ = mirror.frame.stack } onChange: { moved.stack = true }
+        withObservationTracking { _ = mirror.frame.offer } onChange: { moved.offer = true }
+
+        mirror.apply(PhoneChanges(
+            opened: nil,
+            frame: [
+                .tab(.devices),
+                .accountOffer(true),
+                .waiting("hello"),
+            ],
+            shared: [],
+            effects: []
+        ))
+        XCTAssertTrue(moved.tab)
+        XCTAssertTrue(moved.offer)
+        XCTAssertFalse(moved.stack)
+        XCTAssertEqual(mirror.frame.tab, .devices)
+        XCTAssertEqual(mirror.frame.offer, true)
+        XCTAssertEqual(mirror.frame.waiting, "hello")
+    }
+
+    private final class PhoneDrawn: @unchecked Sendable {
+        var tab = false, stack = false, offer = false
+    }
 }

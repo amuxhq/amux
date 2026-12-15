@@ -1,8 +1,8 @@
 shell |  | agents | 0,62,402,778
 chat |  | builder | 0,116,402,724
 chat.field | <bar> | 
-chat.attachment | $ sh ./check.sh · exit 3 |  | 28,752,169,21
-chat.attachment.remove | Remove |  | 164,740,45,45
+chat.attachment | $ sh ./check.sh · exit 3 · <t> |  | 28,752,188,21
+chat.attachment.remove | Remove |  | 183,740,45,45
 chat.attach | <bar> | closed
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
@@ -10,6 +10,6 @@ chat.send | <bar> |
 chat.more | <bar> | 
 chat.header | <bar> | live
 chat.title | <bar> | builder
- | Remove $ sh ./check.sh · exit 3 |  | 164,740,45,45
+ | Remove $ sh ./check.sh · exit 3 · <t> |  | 183,740,45,45
  | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,56
 BackButton | Agents |  | 16,62,44,44

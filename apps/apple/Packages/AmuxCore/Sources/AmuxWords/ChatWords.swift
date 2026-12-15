@@ -418,18 +418,32 @@ public enum ChatWords {
     /// name wraps and the size goes under it, and neither cuts the other.
     public static func chipParts(_ view: AttachmentView) -> (name: String, detail: String) {
         switch view {
-        case .image(let blob), .video(let blob), .file(let blob): (blob.name, bytes(blob.size))
+        case .image(let blob), .video(let blob), .file(let blob):
+            return (blob.name, bytes(blob.size))
         case .text(let name, let lines, _):
-            (name, lines == 1 ? String(localized: "1 line") : String(localized: "\(lines) lines"))
+            let title = name.isEmpty || isPastedName(name) ? String(localized: "Pasted text") : name
+            return (title, lines == 1 ? String(localized: "1 line") : String(localized: "\(lines) lines"))
         case .sentReview(let comments, _, _):
-            (String(localized: "Review"),
-             comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments"))
+            return (
+                String(localized: "Review"),
+                comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments")
+            )
         case .page(let title, let comments, _):
-            (title, comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments"))
+            return (
+                title,
+                comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments")
+            )
         case .terminal(let card):
-            (card.command.isEmpty ? card.name : "$ " + card.command, TerminalWords.outcome(card))
-        case .empty: (String(localized: "Attachment"), "")
+            return (card.command.isEmpty ? card.name : "$ " + card.command, TerminalWords.outcome(card))
+        case .empty:
+            return (String(localized: "Attachment"), "")
         }
+    }
+
+    private static func isPastedName(_ name: String) -> Bool {
+        guard name.hasPrefix("pasted-") else { return false }
+        let suffix = name.dropFirst("pasted-".count)
+        return !suffix.isEmpty && suffix.allSatisfy(\.isASCII) && suffix.allSatisfy(\.isNumber)
     }
 
     public static func chipGlyph(_ view: AttachmentView) -> AmuxIcon {

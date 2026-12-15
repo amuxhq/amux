@@ -166,6 +166,9 @@ pub struct DevicesAround {
     pub failed: Vec<AskFailed>,
     /// The device list of the profile in front has one not looked at yet.
     pub new: bool,
+    /// Every paired remote device of the profile in front is caught up
+    /// (false when there are none).
+    pub all_current: bool,
 }
 
 /// A device asking to pair with a profile here.

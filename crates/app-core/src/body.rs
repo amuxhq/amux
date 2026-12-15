@@ -588,7 +588,10 @@ impl Body {
             let shows = shown(Page::NewAgent);
             let news = (profile.new_agent).settle(id, shows, &self.manner, &mut self.chats, cx);
             self.news.extend(news.into_iter().map(News::NewAgent));
-            let news = profile.devices.settle(id, shown(Page::Devices), cx);
+            let devices_shown = shown(Page::Devices) || shown(Page::DevicesPeek);
+            let news = profile
+                .devices
+                .settle(id, devices_shown, shown(Page::Devices), cx);
             self.news.extend(news);
             let offerable = self.accounts.may_offer(id, self.holder, cx.told());
             let news = profile.setup.settle(id, shown(Page::Setup), offerable, cx);
@@ -770,7 +773,9 @@ impl Body {
         Pages {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
             new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
-            devices: of(Page::Devices).map(|(id, at)| at.devices.view(id, told)),
+            devices: current
+                .filter(|_| pages.contains(&Page::Devices) || pages.contains(&Page::DevicesPeek))
+                .map(|(id, at)| at.devices.view(id, told)),
             setup: of(Page::Setup).map(|(id, at)| {
                 let beside = Beside {
                     ask: at.devices.ask_here(id, told),
@@ -823,6 +828,19 @@ impl Body {
         around.new = front
             .and_then(|id| Some((id, self.profiles.get(id)?)))
             .is_some_and(|(id, at)| at.devices.new_on_list(id, told));
+        around.all_current = front.and_then(|id| told.fleet(id).newest()).is_some_and(|fleet| {
+            let mut any = false;
+            for host in fleet.hosts() {
+                if host.here() || host.trusted().is_none() {
+                    continue;
+                }
+                any = true;
+                if !host.current() {
+                    return false;
+                }
+            }
+            any
+        });
         around
     }
 

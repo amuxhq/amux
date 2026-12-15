@@ -386,7 +386,7 @@ pub(super) fn placeholder(doc: &mut super::doc::Doc, page: Page) {
     let words = match page {
         Page::Settings => "Settings",
         Page::Usage => "Usage",
-        Page::Devices => "Devices",
+        Page::Devices | Page::DevicesPeek => "Devices",
         Page::Setup => "Setting up",
         Page::Accounts => "Accounts",
         Page::Pro => "Pro",

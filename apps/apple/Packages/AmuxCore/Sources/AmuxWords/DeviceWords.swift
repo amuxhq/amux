@@ -107,6 +107,14 @@ public enum DeviceWords {
         return "\(platform) · \(words)"
     }
 
+    public static func line(_ row: DeviceRow, now: Date) -> String {
+        let words = short(row.line, seen: row.lastSeenMs, now: now)
+        if let added = added(row) { return "\(added) · \(words)" }
+        let unpaired = row.place == .ready || row.place == .ignored
+        guard !unpaired, let platform = row.platform.name else { return words }
+        return "\(platform) · \(words)"
+    }
+
     /// "Added by laptop", until somebody has looked at a device another one
     /// brought along.
     public static func added(_ host: HostView) -> String? {

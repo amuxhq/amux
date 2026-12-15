@@ -1,47 +1,43 @@
-import AmuxWords
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
+import AmuxValues
+import AmuxWords
 import SwiftUI
 
-/// What somebody did about an account.
-public enum AccountsAction: Equatable, Sendable {
-    case select(AccountId)
-    case add
-    /// Sign back into an account this phone still remembers.
-    case signIn(AccountId)
-    case signOut(AccountId)
-    /// Ask about taking an account off this phone, leaving it on amux.sh.
-    case remove(AccountId)
-    /// Take it off, once asked. It names the account, because the system's
-    /// dialog may report being put away before the press it was put away by.
-    case confirmRemoval(AccountId)
-    case cancelRemoval
-    case delete(AccountId)
-    /// Open what this account has bought.
-    case subscription
-    case appearance(Appearance?)
-    /// Turn sending amux.sh usage events on or off.
-    case shareUsage(Bool)
-    /// Turn sending the dumps amux's own checks take on or off.
-    case autoReports(Bool)
-    /// The Notifications row: ask iOS for them, or go to the system's
-    /// settings, the only place they are turned off or back on once asked.
-    case notifications
-    case support
-    case report
-    /// Write this phone's diagnostic dump and hand it to the share sheet.
-    case exportDump
-}
+extension ProfileLine {
+    /// Whether this profile is signed in to an account.
+    var isSignedIn: Bool { standing != .noAccount && standing != .signedOut }
 
-/// Whether this phone shows a notification when an agent needs you, as iOS
-/// has it. Nothing here is the app's own switch: once asked, iOS alone turns
-/// them off or on again.
-public enum NotificationsSetting: Equatable, Sendable {
-    /// iOS has not asked yet.
-    case notAsked
-    case on
-    /// Refused, or turned off in the system's settings.
-    case off
+    /// Whether this profile belongs to a named account (signed in or remembered).
+    var isNamed: Bool { standing != .noAccount }
+
+    /// How the account is named on screen.
+    var displayName: String {
+        if !name.isEmpty { return name }
+        if !email.isEmpty { return email }
+        return label
+    }
+
+    var pictureURL: URL? {
+        pictureUrl.isEmpty ? nil : URL(string: pictureUrl)
+    }
+
+    /// The second line under the account's name: what this phone actually knows.
+    var subtitleLine: String {
+        if !isSignedIn { return String(localized: "Signed out") }
+        if standing == .signInAgain { return String(localized: "Sign in again") }
+        if let devices = seen?.devices, devices > 0 {
+            return devices == 1 ? String(localized: "1 device") : String(localized: "\(devices) devices")
+        }
+        return email
+    }
+
+    /// Whether the relay carries this account's hosts, in two words.
+    var proSummary: String {
+        let pro = standing == .pro || (standing != .free && seen?.pro == true)
+        return pro ? String(localized: "Subscribed") : String(localized: "Not subscribed")
+    }
 }
 
 /// One account, as a row.
@@ -52,28 +48,33 @@ public enum NotificationsSetting: Equatable, Sendable {
 /// inferred — an account nobody has connected to says its own name and no more.
 struct AccountRow: View {
     @Environment(\.design) private var design
-    let entry: AccountEntry
-    let selected: Bool
-    /// Whether this account is being signed back into: the browser is up for
-    /// it, or what came back is being kept.
-    var signingIn = false
-    let actions: @MainActor (AccountsAction) -> Void
+    @Environment(\.phone) private var phone
+    let line: ProfileLine
 
     var body: some View {
+        let selected = line.inFront
+        let signedIn = line.isSignedIn
+        let signingIn = line.signingIn
+        let name = line.displayName
+        let subtitle = line.subtitleLine
         Button {
             // Signing back in is already under way: a second press would
             // only be refused, and a row dimmed to say so cannot be read.
             guard !signingIn else { return }
-            actions(entry.signedIn ? .select(entry.id) : .signIn(entry.id))
+            if signedIn {
+                phone.press(line.switch)
+            } else {
+                phone.press(line.signIn)
+            }
         } label: {
             HStack(spacing: 12) {
-                InitialsDisc(entry: entry, filled: selected)
+                InitialsDisc(name: name, pictureURL: line.pictureURL, signedIn: signedIn, filled: selected)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.name)
+                    Text(name)
                         .designFont(.body, design)
-                        .foregroundStyle(entry.signedIn ? design.ink.color : design.inkMuted.color)
+                        .foregroundStyle(signedIn ? design.ink.color : design.inkMuted.color)
                         .lineLimit(1)
-                    Text(entry.line)
+                    Text(subtitle)
                         .designFont(.caption, design)
                         .foregroundStyle(design.inkFaint.color)
                         .lineLimit(1)
@@ -88,26 +89,26 @@ struct AccountRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .identified(
-            "account.\(entry.account.email)",
-            label: "\(entry.name), \(entry.line)",
+            "account.\(line.email)",
+            label: "\(name), \(subtitle)",
             value: signingIn ? "signing in"
-                : selected ? "selected" : entry.signedIn ? "signed in" : "signed out",
+                : selected ? "selected" : signedIn ? "signed in" : "signed out",
             enabled: !signingIn)
     }
 
     @ViewBuilder
     private var trailing: some View {
-        if signingIn {
+        if line.signingIn {
             SigningIn(font: .caption)
-        } else if selected {
+        } else if line.inFront {
             Icon(.check, size: 17)
                 .foregroundStyle(design.accent.color)
                 .accessibilityHidden(true)
-        } else if !entry.signedIn {
+        } else if !line.isSignedIn {
             Text("Sign In")
                 .designFont(.caption, design)
                 .foregroundStyle(design.accent.color)
-        } else if let waiting = entry.attention, waiting > 0 {
+        } else if let waiting = line.seen?.needYou, waiting > 0 {
             // Only ever drawn from a count something actually reported. An
             // account this phone has no connection to says nothing here.
             Text("\(waiting)")
@@ -121,7 +122,7 @@ struct AccountRow: View {
                 // row says about the account, and the number is a fact about
                 // somewhere else that changes while the row does not.
                 .identified(
-                    "account.\(entry.account.email).waiting",
+                    "account.\(line.email).waiting",
                     label: "\(waiting) need you", value: "\(waiting)")
         }
     }
@@ -132,18 +133,20 @@ struct AccountRow: View {
 /// has none.
 struct InitialsDisc: View {
     @Environment(\.design) private var design
-    let entry: AccountEntry
+    let name: String
+    let pictureURL: URL?
+    let signedIn: Bool
     let filled: Bool
     var size: CGFloat = 30
 
     var body: some View {
-        Text(Self.initials(of: entry.name))
+        Text(Self.initials(of: name))
             .font(.system(size: size * 0.36, weight: .semibold))
             .foregroundStyle(filled ? design.onAccent.color : design.inkMuted.color)
             .frame(width: size, height: size)
             .background(Circle().fill(filled ? design.accent.color : design.sunken.color))
-            .overlay { AccountPicture(url: entry.account.picture, size: size) }
-            .opacity(entry.signedIn ? 1 : 0.5)
+            .overlay { AccountPicture(url: pictureURL, size: size) }
+            .opacity(signedIn ? 1 : 0.5)
             .accessibilityHidden(true)
     }
 
@@ -190,40 +193,46 @@ struct AccountPicture: View {
 /// selected row continued.
 public struct YouScreen: View {
     @Environment(\.design) private var design
-    private let accounts: AccountRegistry
-    private let appearance: Appearance?
-    private let shareUsage: Bool
-    private let autoReports: Bool
-    /// None while this build offers no notifications.
-    private let notifications: NotificationsSetting?
-    private let identity: Identity?
-    /// The account being asked about removing, if one is.
-    private let removing: AccountId?
-    /// Which account a sign-in in flight is for, so the row that asked for it
-    /// says so in its place.
-    private let signingIn: SignInIntent?
-    private let actions: @MainActor (AccountsAction) -> Void
+    @Environment(\.phone) private var phone
+    @Environment(\.openURL) private var openURL
+    private let accounts: AccountsView
+    private let offers: PhoneOffers
+    private let account: AmuxAppCore.AccountView?
+    private let settings: SettingsPage?
+    private let appearance: AppearanceView?
+    private let notifications: NotificationsView?
+    private let export: ExportView?
+    private let close: @MainActor () -> Void
+
+    private static let supportURL = URL(string: "https://amux.sh/support")!
+    private static let cloudHost = "amux.sh"
 
     public init(
-        accounts: AccountRegistry,
-        appearance: Appearance? = nil,
-        shareUsage: Bool = true,
-        autoReports: Bool = false,
-        notifications: NotificationsSetting? = nil,
-        identity: Identity? = nil,
-        removing: AccountId? = nil,
-        signingIn: SignInIntent? = nil,
-        actions: @escaping @MainActor (AccountsAction) -> Void
+        accounts: AccountsView,
+        offers: PhoneOffers,
+        account: AmuxAppCore.AccountView? = nil,
+        settings: SettingsPage? = nil,
+        appearance: AppearanceView? = nil,
+        notifications: NotificationsView? = nil,
+        export: ExportView? = nil,
+        close: @escaping @MainActor () -> Void = {}
     ) {
         self.accounts = accounts
+        self.offers = offers
+        self.account = account
+        self.settings = settings
         self.appearance = appearance
-        self.shareUsage = shareUsage
-        self.autoReports = autoReports
         self.notifications = notifications
-        self.identity = identity
-        self.removing = removing
-        self.signingIn = signingIn
-        self.actions = actions
+        self.export = export
+        self.close = close
+    }
+
+    private var namedAccounts: [ProfileLine] {
+        accounts.accounts.filter(\.isNamed)
+    }
+
+    private var selectedAccount: ProfileLine? {
+        namedAccounts.first(where: \.inFront)
     }
 
     public var body: some View {
@@ -232,53 +241,59 @@ public struct YouScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     accountList
-                    if let entry = accounts.selectedAccount { account(entry) }
-                    phone
-                    help
+                    if let selected = selectedAccount { accountSection(selected) }
+                    if hasPhoneSection { phoneSection }
+                    helpSection
                 }
                 .padding(.horizontal, design.metrics.gutter)
                 .padding(.bottom, 34)
             }
         }
+        .navigationTitle("Settings")
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                BarButton(.x, label: String(localized: "Close"), identifier: "you.close") {
+                    close()
+                }
+            }
+        }
         // A screen is a container of the things on it, not a name for all of
         // them: without this every row underneath answers to the screen's name.
         .accessibilityElement(children: .contain)
-        .identified("you", value: accounts.selectedAccount?.account.email ?? "none")
+        .identified("you", value: selectedAccount?.email ?? "none")
     }
 
     private var accountList: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHead(title: "Accounts")
             VStack(spacing: 0) {
-                ForEach(accounts.accounts) { entry in
-                    let selected = entry.id == accounts.selected
-                    AccountRow(
-                        entry: entry, selected: selected, signingIn: signingIn?.isReturning(to: entry.id) ?? false,
-                        actions: actions)
+                ForEach(namedAccounts, id: \.profile) { line in
+                    AccountRow(line: line)
                         .padding(.horizontal, 14)
-                        // The selected account is asked about from its own
-                        // section's row below; any other, from its row here.
-                        .removalDialog(entry, asking: !selected && removing == entry.id, actions: actions)
                         // On the row itself, because the account's own section
                         // below is only ever the selected account's, and an
                         // account signed out of is the one most likely to be
                         // taken off a phone.
                         .contextMenu {
-                            Button(role: .destructive) { actions(.remove(entry.id)) } label: {
-                                Label("Remove from This Phone", icon: .circleMinus)
+                            if line.remove.shown {
+                                Button(role: .destructive) { phone.press(line.remove) } label: {
+                                    Label("Remove from This Phone", icon: .circleMinus)
+                                }
+                                .disabled(line.remove.ready == nil)
                             }
                         }
                         .accessibilityAction(named: "Remove from This Phone") {
-                            actions(.remove(entry.id))
+                            phone.press(line.remove)
                         }
                     rule(inset: 14)
                 }
                 if adding {
-                    signingInRow(accounts.accounts.isEmpty ? "you.signIn" : "you.add")
-                } else if accounts.accounts.isEmpty {
+                    signingInRow(namedAccounts.isEmpty ? "you.signIn" : "you.add")
+                } else if namedAccounts.isEmpty {
                     signIn
-                } else {
-                    Button { actions(.add) } label: {
+                } else if accounts.add.shown {
+                    Button { phone.press(accounts.add) } label: {
                         HStack(spacing: 12) {
                             Icon(.plus, size: 18)
                                 .frame(width: 30)
@@ -292,15 +307,16 @@ public struct YouScreen: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.amuxRow)
-                    .identified("you.add", label: "Add Account")
+                    .disabled(accounts.add.ready == nil)
+                    .identified("you.add", label: "Add Account", enabled: accounts.add.ready != nil)
                 }
             }
-            if accounts.accounts.isEmpty {
+            if namedAccounts.isEmpty {
                 // What an account adds, under the offer of one. Where the
                 // browser it opens is going is said by the system as it
                 // opens: iOS names amux.sh before anything is typed, and the
                 // browser shows its address above the page.
-                Text("With an account, this phone can reach your devices through the relay, and a subscription bought on \(CloudEndpoint.production.host) carries over.")
+                Text("With an account, this phone can reach your devices through the relay, and a subscription bought on \(Self.cloudHost) carries over.")
                     .designFont(.caption, design)
                     .foregroundStyle(design.inkFaint.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -312,17 +328,19 @@ public struct YouScreen: View {
 
     /// Whether a sign-in for an account this phone does not list yet is in
     /// flight.
-    private var adding: Bool { signingIn == .adding }
+    private var adding: Bool {
+        accounts.accounts.contains { $0.standing == .noAccount && $0.signingIn }
+            || (account?.signingIn != nil && !namedAccounts.contains(where: \.signingIn))
+    }
 
     /// The first account, offered where the accounts would be. A phone with
     /// nobody signed in is not a broken phone — it pairs and runs agents on
     /// this network — so the caption under it says what an account adds
     /// rather than what is missing. An account this phone remembers is signed
     /// back into from its own row instead.
-    ///
-    /// It opens the browser itself.
     private var signIn: some View {
-        Button { actions(.add) } label: {
+        let offer = firstSignInOffer
+        return Button { phone.press(offer) } label: {
             HStack(spacing: 12) {
                 Icon(.circleUser, size: 23)
                     .foregroundStyle(design.accent.color)
@@ -337,8 +355,19 @@ public struct YouScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.amuxRow)
+        .disabled(offer.ready == nil)
         .accessibilityElement(children: .combine)
-        .identified("you.signIn", label: "Sign In")
+        .identified("you.signIn", label: "Sign In", enabled: offer.ready != nil)
+    }
+
+    private var firstSignInOffer: AmuxAppCore.Offer {
+        if let front = accounts.accounts.first(where: { $0.inFront && $0.signIn.shown }) {
+            return front.signIn
+        }
+        if let unbound = accounts.accounts.first(where: { $0.standing == .noAccount && $0.signIn.shown }) {
+            return unbound.signIn
+        }
+        return accounts.add
     }
 
     /// Sign In or Add Account while the sign-in it started is under way: the
@@ -359,9 +388,9 @@ public struct YouScreen: View {
     }
 
     /// The selected account's own actions, under the list they continue.
-    private func account(_ entry: AccountEntry) -> some View {
+    private func accountSection(_ line: ProfileLine) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHead(title: entry.name)
+            SectionHead(title: line.displayName)
             VStack(spacing: 0) {
                 // Headed by what it buys rather than by what it is called.
                 // A subscription is the only thing anybody pays amux for and
@@ -369,50 +398,67 @@ public struct YouScreen: View {
                 // reports one says which: an account with nothing bought is
                 // not an account with nothing working.
                 row(
-                    "Pro", value: entry.entitlement.summary, id: "subscription"
+                    "Pro", value: line.proSummary, id: "subscription"
                 ) {
-                    actions(.subscription)
+                    phone.send(.open(.pro))
                 }
-                rule()
-                action("Sign Out", id: "signOut") { actions(.signOut(entry.id)) }
-                rule()
-                action("Remove from This Phone", id: "remove") { actions(.remove(entry.id)) }
-                    .removalDialog(entry, asking: removing == entry.id, actions: actions)
-                rule()
-                // The one destructive thing on the page, in the colour this
-                // app keeps for exactly that.
-                action("Delete Account", id: "delete", danger: true) {
-                    actions(.delete(entry.id))
+                if line.signOut.shown {
+                    rule()
+                    action("Sign Out", id: "signOut", enabled: line.signOut.ready != nil) {
+                        phone.press(line.signOut)
+                    }
+                }
+                if line.remove.shown {
+                    rule()
+                    action("Remove from This Phone", id: "remove", enabled: line.remove.ready != nil) {
+                        phone.press(line.remove)
+                    }
+                }
+                if line.delete.shown {
+                    rule()
+                    // The one destructive thing on the page, in the colour this
+                    // app keeps for exactly that.
+                    action("Delete Account", id: "delete", danger: true, enabled: line.delete.ready != nil) {
+                        phone.press(line.delete)
+                    }
                 }
             }
         }
     }
 
-    private var phone: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var hasPhoneSection: Bool {
+        appearance != nil || settings != nil || notifications != nil
+    }
+
+    private var phoneSection: some View {
+        let lines = settings?.settings
+        let deviceName = lines?.name.words.text ?? ""
+        let deviceFingerprint = settings?.deviceFingerprint ?? ""
+        return VStack(alignment: .leading, spacing: 8) {
             SectionHead(title: "This phone")
             VStack(spacing: 0) {
-                appearanceRow
-                rule(inset: 14)
-                shareUsageRow
-                rule(inset: 14)
-                autoReportsRow
-                if let notifications {
+                if let appearance {
+                    appearanceRow(appearance)
+                }
+                if let lines {
+                    if appearance != nil { rule(inset: 14) }
+                    shareUsageRow(lines.telemetry)
                     rule(inset: 14)
+                    autoReportsRow(lines.autoReports)
+                }
+                if let notifications {
+                    if appearance != nil || lines != nil { rule(inset: 14) }
                     notificationsRow(notifications)
                 }
-                // What the machines this phone pairs with know it by: its
-                // name, and its key in full to compare against the one a
-                // machine shows. Facts, not places to go: revoking a device
-                // happens on the machine, and a machine is revoked from its
-                // own page on Hosts.
-                if let identity {
+                if !deviceName.isEmpty {
                     rule(inset: 14)
-                    FieldRow(label: String(localized: "Name"), value: identity.name, chevron: false)
+                    FieldRow(label: String(localized: "Name"), value: deviceName, chevron: false)
                         .accessibilityElement(children: .combine)
-                        .identified("you.name", label: String(localized: "Name"), value: identity.name)
+                        .identified("you.name", label: String(localized: "Name"), value: deviceName)
+                }
+                if !deviceFingerprint.isEmpty {
                     rule(inset: 14)
-                    fingerprint(identity.fingerprint)
+                    fingerprint(deviceFingerprint)
                 }
             }
         }
@@ -420,26 +466,23 @@ public struct YouScreen: View {
 
     /// Appearance is the value, not a page holding it: three words, and the
     /// screen changes under your thumb.
-    /// When the label and the three words do not fit on one line, as at
-    /// the largest text sizes, the words go under the label, and one under
-    /// another if even that is too narrow: a word is never broken.
-    private var appearanceRow: some View {
+    private func appearanceRow(_ appearance: AppearanceView) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 appearanceLabel
                 Spacer(minLength: 8)
-                appearanceChoices
+                appearanceChoices(appearance)
             }
             VStack(alignment: .leading, spacing: 8) {
                 appearanceLabel
-                appearanceChoices
+                appearanceChoices(appearance)
             }
             VStack(alignment: .leading, spacing: 8) {
                 appearanceLabel
                 VStack(alignment: .leading, spacing: 4) {
-                    choice("Light", .light)
-                    choice("Dark", .dark)
-                    choice("System", nil)
+                    appearanceButton("Light", .light, in: appearance)
+                    appearanceButton("Dark", .dark, in: appearance)
+                    appearanceButton("System", .system, in: appearance)
                 }
             }
         }
@@ -447,7 +490,7 @@ public struct YouScreen: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .accessibilityElement(children: .contain)
-        .identified("you.appearance", value: appearance?.rawValue ?? "system")
+        .identified("you.appearance", value: Self.appearanceKey(appearance.wearing))
     }
 
     private var appearanceLabel: some View {
@@ -457,74 +500,24 @@ public struct YouScreen: View {
             .fixedSize()
     }
 
-    private var appearanceChoices: some View {
+    private func appearanceChoices(_ appearance: AppearanceView) -> some View {
         HStack(spacing: 0) {
-            choice("Light", .light)
-            choice("Dark", .dark)
-            choice("System", nil)
+            appearanceButton("Light", .light, in: appearance)
+            appearanceButton("Dark", .dark, in: appearance)
+            appearanceButton("System", .system, in: appearance)
         }
         .padding(2)
         .background(Capsule().fill(design.sunken.color))
     }
 
-    /// A switch, not a page: what it sends is described on amux.sh, and the
-    /// caption says what it is in a line.
-    private var shareUsageRow: some View {
-        switchRow(
-            String(localized: "Share Usage"),
-            caption: String(localized: "Counts and choices. Never your chats, code, or file names."),
-            spoken: String(localized: "Share Usage, Counts and choices. Never your chats, code, or file names."),
-            isOn: Binding(get: { shareUsage }, set: { actions(.shareUsage($0)) }),
-            id: "you.shareUsage")
-    }
-
-    /// Off unless somebody turns it on. A check's report carries the shape of
-    /// what happened, with every word of a chat emptied out, and the caption
-    /// says so in the words setting up uses on the computer.
-    private var autoReportsRow: some View {
-        switchRow(
-            String(localized: "Send Automatic Reports"),
-            caption: String(localized: "When amux catches its own bug or quits. Never your chats, code, or file names."),
-            spoken: String(localized: "Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names."),
-            isOn: Binding(get: { autoReports }, set: { actions(.autoReports($0)) }),
-            id: "you.autoReports")
-    }
-
-    private func switchRow(
-        _ title: String, caption: String, spoken: String, isOn: Binding<Bool>, id: String
+    private func appearanceButton(
+        _ title: String, _ wanted: AmuxAppCore.Appearance, in view: AppearanceView
     ) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .designFont(.body, design)
-                    .foregroundStyle(design.ink.color)
-                Text(caption)
-                    .designFont(.caption, design)
-                    .foregroundStyle(design.inkMuted.color)
-            }
-        }
-        .tint(design.accent.color)
-        .oneSwitch(spoken, isOn: isOn)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .identified(id, value: isOn.wrappedValue ? "on" : "off")
-    }
-
-    /// What iOS says, and a press that goes where it can be changed: the
-    /// question itself the first time, the system's settings after.
-    private func notificationsRow(_ setting: NotificationsSetting) -> some View {
-        row(
-            String(localized: "Notifications"),
-            value: setting == .on ? String(localized: "On") : String(localized: "Off"),
-            id: "notifications"
-        ) {
-            actions(.notifications)
-        }
-    }
-
-    private func choice(_ title: String, _ wanted: Appearance?) -> some View {
-        let chosen = appearance == wanted
-        return Button { actions(.appearance(wanted)) } label: {
+        let chosen = view.wearing == wanted
+        let choice = view.choices.first { $0.appearance == wanted }
+        return Button {
+            if let choice { phone.press(choice.choose) }
+        } label: {
             Text(title)
                 .designFont(.caption, design)
                 .foregroundStyle(chosen ? design.ground.color : design.inkMuted.color)
@@ -539,26 +532,109 @@ public struct YouScreen: View {
         .buttonStyle(.amuxControl)
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
         .identified(
-            "you.appearance.\(wanted?.rawValue ?? "system")", label: title,
+            "you.appearance.\(Self.appearanceKey(wanted))", label: title,
             value: chosen ? "chosen" : "not chosen")
         .reclaimingThumbTarget(y: 9)
     }
 
-    private var help: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private static func appearanceKey(_ appearance: AmuxAppCore.Appearance) -> String {
+        switch appearance {
+        case .light: "light"
+        case .dark: "dark"
+        case .system: "system"
+        }
+    }
+
+    /// A switch, not a page: what it sends is described on amux.sh, and the
+    /// caption says what it is in a line.
+    private func shareUsageRow(_ line: SwitchLine) -> some View {
+        switchRow(
+            String(localized: "Share Usage"),
+            caption: String(localized: "Counts and choices. Never your chats, code, or file names."),
+            spoken: String(localized: "Share Usage, Counts and choices. Never your chats, code, or file names."),
+            isOn: phone.flip(line.on, line.flip),
+            disabled: line.flip.ready == nil,
+            id: "you.shareUsage")
+    }
+
+    /// Off unless somebody turns it on. A check's report carries the shape of
+    /// what happened, with every word of a chat emptied out, and the caption
+    /// says so in the words setting up uses on the computer.
+    private func autoReportsRow(_ line: SwitchLine) -> some View {
+        switchRow(
+            String(localized: "Send Automatic Reports"),
+            caption: String(localized: "When amux catches its own bug or quits. Never your chats, code, or file names."),
+            spoken: String(localized: "Send Automatic Reports, When amux catches its own bug or quits. Never your chats, code, or file names."),
+            isOn: phone.flip(line.on, line.flip),
+            disabled: line.flip.ready == nil,
+            id: "you.autoReports")
+    }
+
+    private func switchRow(
+        _ title: String, caption: String, spoken: String, isOn: Binding<Bool>, disabled: Bool, id: String
+    ) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .designFont(.body, design)
+                    .foregroundStyle(design.ink.color)
+                Text(caption)
+                    .designFont(.caption, design)
+                    .foregroundStyle(design.inkMuted.color)
+            }
+        }
+        .tint(design.accent.color)
+        .disabled(disabled)
+        .oneSwitch(spoken, isOn: isOn)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .identified(id, value: isOn.wrappedValue ? "on" : "off", enabled: !disabled)
+    }
+
+    /// What iOS says, and a press that goes where it can be changed: the
+    /// question itself the first time, the system's settings after.
+    private func notificationsRow(_ view: NotificationsView) -> some View {
+        row(
+            String(localized: "Notifications"),
+            value: view.notifying == .allowed ? String(localized: "On") : String(localized: "Off"),
+            id: "notifications"
+        ) {
+            if view.turnOn.ready != nil {
+                phone.press(view.turnOn)
+            }
+        }
+    }
+
+    private var helpSection: some View {
+        let exportOffer = export?.export
+        return VStack(alignment: .leading, spacing: 8) {
             SectionHead(title: "Help")
             VStack(spacing: 0) {
                 glyphRow("Contact Support", glyph: .mail, id: "support") {
-                    actions(.support)
+                    openURL(Self.supportURL)
                 }
                 rule(inset: 14)
                 glyphRow("Report a Problem", glyph: .bug, id: "report") {
-                    actions(.report)
+                    phone.beginReport()
                 }
                 rule(inset: 14)
-                glyphRow("Export Diagnostics", glyph: .share, id: "dump") {
-                    actions(.exportDump)
+                glyphRow(
+                    "Export Diagnostics", glyph: .share, id: "dump",
+                    enabled: exportOffer.map { $0.ready != nil } ?? true
+                ) {
+                    if let exportOffer {
+                        phone.press(exportOffer)
+                    } else {
+                        phone.act(.reports(.export))
+                    }
                 }
+            }
+            if let failed = export?.failed {
+                Text(PhoneNoticeWords.notTaken(failed))
+                    .designFont(.caption, design)
+                    .foregroundStyle(design.removed.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
             }
             Text("A report includes a screenshot and this phone’s diagnostic dump.")
                 .designFont(.caption, design)
@@ -602,7 +678,7 @@ public struct YouScreen: View {
     }
 
     private func action(
-        _ title: String, id: String, danger: Bool = false,
+        _ title: String, id: String, danger: Bool = false, enabled: Bool = true,
         press: @escaping @MainActor () -> Void
     ) -> some View {
         Button(action: press) {
@@ -612,18 +688,21 @@ public struct YouScreen: View {
                 tint: danger ? design.removed.color : design.accent.color)
         }
         .buttonStyle(.amuxRow)
-        .identified("you.\(id)", label: title)
+        .disabled(!enabled)
+        .identified("you.\(id)", label: title, enabled: enabled)
     }
 
     private func glyphRow(
-        _ title: String, glyph: AmuxIcon, id: String, press: @escaping @MainActor () -> Void
+        _ title: String, glyph: AmuxIcon, id: String, enabled: Bool = true,
+        press: @escaping @MainActor () -> Void
     ) -> some View {
         Button(action: press) {
             FieldRow(label: title, glyph: glyph)
         }
         .buttonStyle(.amuxRow)
+        .disabled(!enabled)
         .accessibilityElement(children: .combine)
-        .identified("you.\(id)", label: title)
+        .identified("you.\(id)", label: title, enabled: enabled)
     }
 
     private func rule(inset: CGFloat = 0) -> some View {
@@ -631,31 +710,5 @@ public struct YouScreen: View {
             .fill(design.hairline.color)
             .frame(height: design.metrics.hairline)
             .padding(.leading, inset)
-    }
-}
-
-extension View {
-    /// Asks before an account is taken off this phone, in the system's dialog
-    /// held by the row it was asked from, so it points there.
-    ///
-    /// It sits beside Delete Account and must never be mistaken for it, so
-    /// what stays is said first: the account on amux.sh, what it pays for, and
-    /// every agent on every host are untouched. What goes is this phone's own
-    /// part — the sign-in, and the hosts it paired for that account, which are
-    /// paired again if the account comes back. Nothing is typed to confirm
-    /// it, because nothing here cannot be put back by signing in.
-    func removalDialog(
-        _ entry: AccountEntry, asking: Bool, actions: @escaping @MainActor (AccountsAction) -> Void
-    ) -> some View {
-        confirmationDialog(
-            String(localized: "Remove \(entry.account.email) from this phone?"),
-            isPresented: Binding(get: { asking }, set: { if !$0, asking { actions(.cancelRemoval) } }),
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "Remove"), role: .destructive) { actions(.confirmRemoval(entry.id)) }
-                .accessibilityIdentifier("remove.confirm")
-        } message: {
-            Text("Your amux.sh account, its subscription, and your agents and files on your devices stay as they are. This phone signs out and forgets the devices it paired for this account.")
-        }
     }
 }

@@ -480,7 +480,7 @@ impl Place {
             Page::Accounts => self.main = true,
             // Setup takes the window by itself; a computer buys Pro on
             // the web.
-            Page::Setup | Page::Pro => {}
+            Page::Setup | Page::Pro | Page::DevicesPeek => {}
         }
     }
 

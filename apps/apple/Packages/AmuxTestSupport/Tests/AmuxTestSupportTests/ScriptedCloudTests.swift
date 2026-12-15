@@ -1,102 +1,53 @@
+import AmuxAppCore
 import AmuxCore
 import XCTest
 @testable import AmuxTestSupport
 
 final class ScriptedCloudTests: XCTestCase {
-    private let ada = AccountId("ada")
+    func testScriptedSignInAnswersAndRecordsCalls() async {
+        var script = CloudScript()
+        script.token = "connect-me"
+        let cloud = ScriptedSignIn(script: script)
 
-    func testItAnswersWhatTheStateSaysAndRecordsWhatItWasAsked() async throws {
-        let cloud = ScriptedCloudService(state: ScriptedCloudState(
-            entitlement: .active(grant: .purchased(.appStore), renews: ScriptedCloudService.now),
-            token: "connect-me",
-            deletion: .deleted))
-
-        let account = try await cloud.signIn(.adding, presenting: ScriptedWebAuth())
-        XCTAssertEqual(account.email, "ada@example.com")
-        let entitlement = try await cloud.entitlement(ada)
-        XCTAssertEqual(entitlement, .active(grant: .purchased(.appStore), renews: ScriptedCloudService.now))
-        let handed = await cloud.handOver(ada)
-        XCTAssertEqual(handed?.sessionToken, "connect-me")
-        let deletion = try await cloud.requestDeletion(ada, confirmedEmail: "ada@example.com")
-        XCTAssertEqual(deletion, .deleted)
-
-        XCTAssertEqual(cloud.calls, [
-            .signIn(.adding),
-            .entitlement(ada),
-            .handOver(ada),
-            .requestDeletion(ada, confirmedEmail: "ada@example.com"),
-        ])
-    }
-
-    func testEveryFailureIsDeclaredRatherThanImprovised() async {
-        let cancelled = ScriptedCloudService(state: ScriptedCloudState(signIn: .cancelled))
-        await assert(CloudError.cancelled) { try await cancelled.signIn(.adding, presenting: ScriptedWebAuth()) }
-
-        let refused = ScriptedCloudService(state: ScriptedCloudState(signIn: .refused("no such account")))
-        await assert(CloudError.refused("no such account")) {
-            try await refused.signIn(.adding, presenting: ScriptedWebAuth())
+        let went = await cloud.signIn(hint: nil) { _ in }
+        guard case .signedIn(let signed) = went else {
+            return XCTFail("expected signedIn, got \(went)")
         }
-
-        let offline = ScriptedCloudService(state: ScriptedCloudState(signIn: .offline, token: nil))
-        await assert(CloudError.network("offline")) { try await offline.signIn(.adding, presenting: ScriptedWebAuth()) }
-        let nothing = await offline.handOver(ada)
-        XCTAssertNil(nothing, "no token, nothing to hand over")
+        XCTAssertEqual(signed.email, "ada@example.com")
+        XCTAssertEqual(signed.sessionToken, "connect-me")
+        XCTAssertEqual(cloud.calls, ["signIn select", "handOver ada"])
     }
 
-    /// Latency is a state, not an accident: a screen that only exists while a
-    /// request is in flight cannot be captured unless the test can hold the
-    /// request open.
-    func testLatencyIsHonoured() async throws {
-        let cloud = ScriptedCloudService(state: ScriptedCloudState(latency: .milliseconds(120)))
-        let started = ContinuousClock.now
-        _ = try await cloud.entitlement(ada)
-        XCTAssertGreaterThanOrEqual(ContinuousClock.now - started, .milliseconds(100))
+    func testScriptedSignInFailureStates() async {
+        var cancelScript = CloudScript()
+        cancelScript.signIn = "cancelled"
+        let cancelled = ScriptedSignIn(script: cancelScript)
+        let r1 = await cancelled.signIn(hint: nil) { _ in }
+        XCTAssertEqual(r1, .cancelled)
+
+        var refuseScript = CloudScript()
+        refuseScript.signIn = "refused"
+        refuseScript.reason = "no such account"
+        let refused = ScriptedSignIn(script: refuseScript)
+        let r2 = await refused.signIn(hint: nil) { _ in }
+        XCTAssertEqual(r2, .failed("no such account"))
     }
 
-    func testAWebSignInThatIsCancelledNeverReturnsAnAccount() async throws {
-        // The app hands off to the browser and is told what came back; it has
-        // no credential field of its own to fall back on.
-        let cloud = ScriptedCloudService()
-        let account = try await cloud.signIn(.adding, presenting: ScriptedWebAuth(outcome: .cancelled))
-        XCTAssertEqual(account.id, ScriptedCloudState.ada.id)
-        XCTAssertEqual(cloud.calls, [.signIn(.adding)])
-    }
-
-    func testTheStateCanBeRewrittenBetweenCalls() async throws {
-        let cloud = ScriptedCloudService(state: .unsubscribed)
-        let before = try await cloud.entitlement(ada)
-        XCTAssertEqual(before, .none)
-        cloud.scripted.entitlement = .active(grant: .purchased(.web), renews: nil)
-        let after = try await cloud.entitlement(ada)
-        XCTAssertEqual(after, .active(grant: .purchased(.web), renews: nil))
-        cloud.reset()
-        XCTAssertTrue(cloud.calls.isEmpty)
-    }
-
-    func testAPurchaseItTakesEntitlesTheAccountAndOneItRefusesDoesNot() async throws {
-        let refusing = ScriptedCloudService(
-            state: ScriptedCloudState(entitlement: .none, purchase: .refused("not this one")))
-        try? await refusing.recordPurchase(ada, signedTransaction: "signed.jws")
-        let stillNone = try await refusing.entitlement(ada)
-        XCTAssertEqual(stillNone, .none)
-
-        let cloud = ScriptedCloudService(state: .unsubscribed)
-        try await cloud.recordPurchase(ada, signedTransaction: "signed.jws")
-        let after = try await cloud.entitlement(ada)
-        XCTAssertEqual(after, .active(grant: .purchased(.appStore), renews: nil))
-    }
-
-    private func assert(
-        _ expected: CloudError, _ body: () async throws -> some Sendable,
-        file: StaticString = #filePath, line: UInt = #line
-    ) async {
-        do {
-            _ = try await body()
-            XCTFail("expected \(expected)", file: file, line: line)
-        } catch let error as CloudError {
-            XCTAssertEqual(error, expected, file: file, line: line)
-        } catch {
-            XCTFail("expected \(expected), got \(error)", file: file, line: line)
+    func testScriptedStoreRecordsAndHoldsUnfinishedPurchases() async {
+        let store = ScriptedPhoneStore()
+        let plans = await store.plans()
+        guard case .plans(let offered) = plans else {
+            return XCTFail("expected plans")
         }
+        XCTAssertEqual(offered.count, 2)
+
+        let bought = await store.buy(product: AppStoreFront.yearlyID)
+        guard case .bought(let purchase) = bought else {
+            return XCTFail("expected bought")
+        }
+        XCTAssertEqual(store.held.count, 1)
+        await store.finish(id: purchase.id)
+        XCTAssertTrue(store.held.isEmpty)
+        XCTAssertEqual(store.calls, ["plans", "buy \(AppStoreFront.yearlyID)", "finish \(purchase.id)"])
     }
 }

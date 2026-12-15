@@ -37,6 +37,9 @@ pub enum Page {
     Fleet,
     NewAgent,
     Devices,
+    /// Showing discovered devices on an empty home or a pairing sheet,
+    /// without marking the Devices list seen.
+    DevicesPeek,
     Setup,
     Usage,
     Accounts,

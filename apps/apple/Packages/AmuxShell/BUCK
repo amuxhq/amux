@@ -8,6 +8,7 @@ package_library(
     package = "AmuxShell",
     srcs = glob(["Sources/AmuxShell/**/*.swift"]),
     deps = [
+        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxCore",
         "//apps/apple/Packages/AmuxCore:AmuxPreview",
         "//apps/apple/Packages/AmuxCore:AmuxTerminal",
@@ -22,7 +23,10 @@ package_tests(
     name = "AmuxShellTests",
     package = "AmuxShell",
     srcs = glob(["Tests/AmuxShellTests/**/*.swift"]),
-    deps = [":AmuxShell"],
+    deps = [
+        ":AmuxShell",
+        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
+    ],
 )
 
 # The Swift sources at their paths in the checkout, for the repository

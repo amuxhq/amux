@@ -1,22 +1,19 @@
+import AmuxAppCore
 import AmuxCore
 import AmuxDesign
 import AmuxFeatures
+import AmuxMirror
+import AmuxPhone
 import AmuxShell
+import AmuxValues
 import Foundation
 import Observation
 import SwiftUI
 import UIKit
-import WebKit
 import UserNotifications
+import WebKit
 
-/// What a driver reaches through the door: the running app itself.
-///
-/// A driven launch is the app against a served test network: the runtime
-/// finds the network's machines in the network's own discovery scope, pairs
-/// with them by code or link, and signs in to the network's relay. The door
-/// reads what is drawn, presses and types into it, photographs it, and
-/// answers questions about the runtime underneath. It never opens a screen
-/// with invented state behind it; every picture it takes is of the app.
+/// What a driver reaches through the door: the running app itself (`PhoneHost`).
 @MainActor
 @Observable
 final class DoorHost {
@@ -25,13 +22,13 @@ final class DoorHost {
     private init() {
         if let json = Self.said("amux-cloud-script"),
            let script = try? AmuxJSON.decoder.decode(CloudScript.self, from: Data(json.utf8)) {
-            cloud.scripted = script.state
+            signIn.script = script
         }
     }
 
     /// The appearance the driver asked for, worn over whatever the app or
     /// the phone would choose; nothing until it asks.
-    private(set) var appearance: Appearance?
+    private(set) var appearance: AmuxDesign.Appearance?
     private(set) var typeSize: DynamicTypeSize = .large
     private(set) var reduceMotion = false
     private(set) var reduceTransparency = false
@@ -43,53 +40,96 @@ final class DoorHost {
     @ObservationIgnored var rootDeclared: [IdentifiedElement] = []
     /// What each surface on screen, a sheet among them, declared.
     let surfaces = SurfaceElements()
-    let store = ScriptedStoreFront()
-    let cloud = DoorCloud()
-    let webAuth = ScriptedWebAuth()
-    @ObservationIgnored private(set) weak var composition: Composition?
-    /// Where a push handed over through the door goes: the app's own handler.
+    let store = ScriptedPhoneStore()
+    let signIn = ScriptedSignIn()
+    @ObservationIgnored private var pendingMismatchSubject: String?
+    @ObservationIgnored private(set) weak var host: PhoneHost?
     @ObservationIgnored private weak var delegate: AppDelegate?
-    /// The background time asked for, while the driver hands over a push.
     @ObservationIgnored private var held: UIBackgroundTaskIdentifier = .invalid
 
     func adopt(_ delegate: AppDelegate) {
         self.delegate = delegate
-        composition = delegate.composition
+        host = delegate.host
     }
 
-    var stores: StoreBundle? { composition?.stores }
+    var phone: Phone? { host?.phone }
+    var mirror: PhoneMirror? { host?.mirror }
 
-    /// What the app wears: the driver's appearance once it has asked for
-    /// one, else the app's own choice. One preference for both, because the
-    /// driven root's outranks the app's beneath it.
-    var worn: Appearance? { appearance ?? composition?.appearance }
+    var worn: AmuxDesign.Appearance? {
+        if let appearance { return appearance }
+        switch mirror?.shared.pages.appearance?.wearing {
+        case .light?: return .light
+        case .dark?: return .dark
+        case .system?, nil: return nil
+        }
+    }
+
+    func launchOptions() -> PhoneHost.StartOptions {
+        var options = PhoneHost.StartOptions()
+        options.discoveryScope = Self.said(Door.discoveryScopeArgument) ?? ""
+        options.lanBind = Self.said(Door.lanBindArgument)
+        options.relayTcp = Self.said(Door.relayTCPArgument)
+        options.relayQuic = Self.said(Door.relayQUICArgument)
+        options.relayRoot = Self.said(Door.relayRootArgument)
+        if let relay = Self.said(Door.relayArgument), !relay.isEmpty {
+            options.cloud = relay
+        }
+        if let named = Self.said(Door.discoverOnlyArgument) {
+            options.discoverOnly = Set(named.split(separator: ",").compactMap { HostId(String($0)) })
+        }
+        let scripted = ProcessInfo.processInfo.arguments.contains("-\(Door.scriptedCloudArgument)")
+            || Self.said(Door.readyArgument) != nil
+            || Self.said(Door.portArgument) != nil
+        if scripted {
+            let portFile = PhoneHost.defaultSupportDir.appending(path: "scripted-cloud-port")
+            signIn.startProxy(portFile: portFile, fallbackRelayURL: Self.said(Door.relayArgument))
+            if let proxyURL = signIn.proxyURL {
+                options.cloud = proxyURL
+            }
+            options.store = store
+            options.signInOverride = { [weak self] hint in
+                guard let self else { return .cancelled }
+                return await self.signIn.signIn(hint: hint) { mismatch in
+                    self.pendingMismatchSubject = mismatch
+                }
+            }
+        }
+        return options
+    }
 
     // MARK: - Requests
 
     func handle(_ request: DoorRequest) async -> DoorReply {
         switch request {
         case .cloud(let script):
-            cloud.scripted = script.state
+            signIn.script = script
             return .ack
         case .store(let script):
-            store.scripted = script.state
+            store.script = script
             return .ack
         case .calls:
-            return .calls(cloud: cloud.calls.map(Self.said), store: store.calls.map(Self.said))
-        case .accounts: return .accounts(accountsState())
+            return .calls(cloud: signIn.calls, store: store.calls)
+        case .accounts:
+            return .accounts(accountsState())
         case .connect(let relay, let token, let user, _):
-            return await signIn(user: user, relay: relay, token: token)
+            return await connectAccount(user: user, relay: relay, token: token)
         case .addAccount(let user, let token):
             guard let relay = Self.said(Door.relayArgument) else {
                 return .error("the launch named no relay to sign in to")
             }
-            return await signIn(user: user, relay: relay, token: token)
+            return await connectAccount(user: user, relay: relay, token: token)
         case .awaitReconciled(let seconds):
-            return await until(seconds, "the fleet to be read") { self.stores?.applied ?? 0 > 0 }
-        case .conversation(let agent): return reading(agent)
-        case .signposts: return .signposts(Signposts.marks)
-        case .condition: return .condition(DeviceCondition.now())
-        case .measure(let seconds): return await measure(seconds)
+            return await until(seconds, "every machine to be read current") {
+                self.mirror?.shared.pages.devicesAround.allCurrent == true
+            }
+        case .conversation(let agent):
+            return reading(agent)
+        case .signposts:
+            return .signposts(Signposts.marks)
+        case .condition:
+            return .condition(DeviceCondition.now())
+        case .measure(let seconds):
+            return await measure(seconds)
         case .appearance(let appearance):
             await wear(appearance)
             return .ack
@@ -106,8 +146,6 @@ final class DoorHost {
             return .ack
         case .geometry(let on):
             elementGeometry = on
-            // The frames arrive with the next render; a tap asked for on the
-            // ack's heels would otherwise find none to hit.
             for _ in 0..<3 where on && !declared.contains(where: { $0.frame != .zero }) {
                 await DoorFrames.next()
             }
@@ -119,63 +157,78 @@ final class DoorHost {
         case .settle:
             await settle()
             return .ack
-        case .query: return query()
-        case .capture(let path): return await capture(to: path)
-        // A finger lands where things are, and the system draws a sheet or a
-        // page at its final place before it has slid there: acted on
-        // mid-slide, a point aimed at a row in a rising sheet lands on what
-        // the sheet is about to cover. So every action waits for stillness.
+        case .query:
+            return query()
+        case .capture(let path):
+            return await capture(to: path)
         case .tap(let identifier, let after):
             await still()
             await reveal(identifier)
             return await tap(identifier, after: after)
-        case .choose(let label): await still(); return choose(label)
-        case .back: await still(); return back()
+        case .choose(let label):
+            await still()
+            return choose(label)
+        case .back:
+            await still()
+            return back()
         case .tapLink(let text):
             await still()
             guard let window = DoorWindow.current else { return .error("no window on screen") }
             return TranscriptLinks.tap(reading: text, under: window) ? .ack : .error("no link reads \(text)")
-        case .web(let script): return await web(script)
-        case .perform(let identifier, let action): await still(); return perform(action, on: identifier)
-        case .type(let identifier, let text): await still(); return type(text, into: identifier)
-        case .clear(let identifier): await still(); return clear(identifier)
-        case .search(let text): await still(); return search(text)
-        case .scroll(let direction, let identifier): await still(); return scroll(direction, holding: identifier)
-        case .paste(let identifier, let text): await still(); return paste(text, into: identifier)
-        case .pair(let qr): return await pair(link: qr)
+        case .web(let script):
+            return await web(script)
+        case .perform(let identifier, let action):
+            await still()
+            return perform(action, on: identifier)
+        case .type(let identifier, let text):
+            await still()
+            return type(text, into: identifier)
+        case .clear(let identifier):
+            await still()
+            return clear(identifier)
+        case .search(let text):
+            await still()
+            return search(text)
+        case .scroll(let direction, let identifier):
+            await still()
+            return scroll(direction, holding: identifier)
+        case .paste(let identifier, let text):
+            await still()
+            return paste(text, into: identifier)
+        case .pair(let qr):
+            return await pair(link: qr)
         case .localNetwork(let permission):
             guard let seen = Self.permission(permission) else {
                 return .error("no local network permission named \(permission)")
             }
-            // The stand-in holds for the rest of this launch: the real
-            // browser stops reporting, and the profile, which hands its
-            // stores the permission last reported when it comes up, is
-            // waited for so it cannot overwrite the stand-in either.
-            composition?.runtime.discovery?.permissionChanged = nil
-            guard case .ack = await until(30, "the account running", { self.stores?.profile != nil }),
-                  let stores
+            host?.discovery?.permissionChanged = nil
+            guard case .ack = await until(30, "the account running", { self.phone != nil }),
+                  let phone
             else { return .error("nothing is running") }
-            stores.hosts.sawLocalNetwork(seen)
+            phone.host(.localNetwork(seen))
             return .ack
         case .awaitAgent(let agent, let seconds):
             return await until(seconds, "\(agent) in the fleet") {
-                self.stores?.fleet.rows.contains { $0.name == agent || "\($0.id)" == agent }
-                    ?? false
+                self.findAgent(agent) != nil
             }
-        case .shutdown: return .ack
-        case .open(let screen, let subject): return open(screen, about: subject)
-        case .attach(let agent, let kind, let name, let mime, let base64):
-            guard let data = Data(base64Encoded: base64) else { return .error("not base64") }
-            guard let model = chat(agent) else { return .error("no agent named \(agent)") }
-            // After everything in the draft, as a picker does while the field
-            // is not on screen.
-            DraftFieldHandle().attach(data, name: name, mime: mime, image: kind == "image", to: model)
+        case .shutdown:
             return .ack
-        case .holdBackground: return holdBackground()
+        case .open(let screen, let subject):
+            return open(screen, about: subject)
+        case .attach(let agent, _, let name, let mime, let base64):
+            guard let data = Data(base64Encoded: base64) else { return .error("not base64") }
+            guard let host, let phone, let chatId = shownChatId(matching: agent) else {
+                return .error("no agent named \(agent)")
+            }
+            let picked = host.platform.picked.bytes(data, name: name, mime: mime)
+            phone.send(.act(.composer(chatId, .write(.attach(files: [picked], at: nil)))))
+            return .ack
+        case .holdBackground:
+            return holdBackground()
         case .quietNotifications:
             let granted = (try? await UNUserNotificationCenter.current()
                 .requestAuthorization(options: [.provisional, .alert, .sound, .badge])) ?? false
-            composition?.readNotifications()
+            host?.platform.refreshNotifications()
             return granted ? .ack : .error("iOS gave no provisional notification authorization")
         case .awaitBackground(let seconds):
             return await background(within: seconds)
@@ -183,12 +236,10 @@ final class DoorHost {
             guard held != .invalid else { return .error("nothing holds the app awake: holdBackground first") }
             let away = await background(within: seconds)
             guard case .ack = away else { return away }
-            // The runtime takes the moments of the app's life in order, so
-            // this returns once the suspending the app itself began is done.
-            // A runtime suspended twice is suspended.
-            await composition?.runtime.suspending()
+            await host?.suspending()
             return .ack
-        case .push(let path): return await push(from: path)
+        case .push(let path):
+            return await push(from: path)
         case .bench(let action, let agent, let count, let seconds):
             return await bench(action, agent: agent, count: count, seconds: seconds)
         }
@@ -197,93 +248,126 @@ final class DoorHost {
     private func background(within seconds: Double) async -> DoorReply {
         await until(seconds, "the app in the background") {
             UIApplication.shared.applicationState == .background
-                && self.composition?.runtime.active == false
+                && self.host?.isForeground == false
         }
     }
 
-    /// Goes where a person would tap to: a tab, or a page of the running app
-    /// about the machine or agent `subject` names. Nothing is invented: a page
-    /// about something the runtime does not list is refused.
-    private func open(_ screen: String, about subject: String?) -> DoorReply {
-        guard let composition, let stores else { return .error("the app has not started") }
-        let router = composition.router
-        let agent = subject.flatMap { named in
-            stores.fleet.rows.first { $0.name == named || "\($0.id)" == named }
+    func findAgent(_ named: String) -> AgentRow? {
+        mirror?.shared.agents.first { row in
+            row.row.card.name == named
+                || "\(row.row.card.agent)" == named
         }
-        let host = subject.flatMap { named in
-            (stores.hosts.hosts + stores.hosts.ready + stores.hosts.ignored).first {
-                $0.name == named || $0.id?.description == named
+    }
+
+    var shownChat: (id: ChatId, mirror: ChatMirror)? {
+        guard let mirror, let top = mirror.frame.stack.last?.page else { return nil }
+        let chatId: ChatId? = switch top {
+        case .chat(let id), .message(let id), .tool(let id, _): id
+        default: nil
+        }
+        guard let chatId, let chat = mirror.chat(chatId) else { return nil }
+        return (chatId, chat)
+    }
+
+    private func shownChatId(matching agent: String) -> ChatId? {
+        if let shown = shownChat,
+           let card = shown.mirror.parts.agent.card,
+           card.name == agent || "\(card.agent)" == agent {
+            return shown.id
+        }
+        guard let mirror else { return nil }
+        for (id, chat) in mirror.shared.chats {
+            if let card = chat.parts.agent.card,
+               card.name == agent || "\(card.agent)" == agent {
+                return id
             }
         }
+        return nil
+    }
+
+    private func open(_ screen: String, about subject: String?) -> DoorReply {
+        guard let phone, let mirror else { return .error("the app has not started") }
         switch screen {
-        case "home": router.setPath([], for: .agents); router.select(.agents)
+        case "home":
+            if let pairing = mirror.shared.pages.devices?.pairing, let act = pairing.putAway.ready {
+                phone.send(.act(act))
+            }
+            if mirror.frame.tab != .agents { phone.send(.tab(.agents)) }
+            phone.send(.tab(.agents))
         case "hosts":
-            router.setPath([], for: .hosts)
-            router.select(.hosts)
-        case "you", "settings": router.setPath([], for: .you); router.select(.you)
-        case "new-agent": router.composing = true
+            if let pairing = mirror.shared.pages.devices?.pairing, let act = pairing.putAway.ready {
+                phone.send(.act(act))
+            }
+            if mirror.frame.tab != .devices { phone.send(.tab(.devices)) }
+            phone.send(.tab(.devices))
+        case "you", "settings":
+            phone.send(.open(.settings))
+        case "new-agent":
+            phone.send(.open(.newAgent))
         case "paywall":
-            composition.handle(.subscribe)
+            phone.send(.open(.pro))
         case "conversation":
-            guard let agent else { return .error("no agent named \(subject ?? "")") }
-            router.open(.conversation(agent.id))
+            guard let subject, let row = findAgent(subject), let act = row.menu.open.ready else {
+                return .error("no agent named \(subject ?? "")")
+            }
+            phone.send(.act(act))
         default:
             return .error("the running app has no page named \(screen)")
         }
         return .ack
     }
 
-    /// Signs the launch's account in to the served network's relay, the way
-    /// the app keeps a sign-in: its profile is bound with the relay's own
-    /// login, what the account may do is read from the network's account
-    /// service, and the account goes on screen.
-    private func signIn(user: String, relay: String, token: String) async -> DoorReply {
-        guard let composition, let service = URL(string: relay) else {
-            return .error("nothing to sign in with")
+    private func connectAccount(user: String, relay: String, token: String) async -> DoorReply {
+        guard case .ack = await until(30, "the app started", { self.phone != nil }),
+              let phone
+        else { return .error("nothing to sign in with") }
+        let email = user.contains("@") ? user : "\(user)@example.com"
+        phone.host(.account(.signIn(.signedIn(SignedIn(
+            service: relay,
+            subject: user,
+            email: email,
+            sessionToken: token
+        )))))
+        _ = await until(15, "\(user) signed in") {
+            guard let acct = self.mirror?.shared.pages.account?.account else { return false }
+            return acct.email.caseInsensitiveCompare(email) == .orderedSame || acct.label == user
         }
-        let account = AccountId(user)
-        await cloud.read(plansFrom: service)
-        switch await composition.runtime.bind(
-            account, cloud: service, sessionToken: token) {
-        case .success:
-            // The runtime lends the read its bearer once the bound profile
-            // is listed, which can be a moment after the bind returns.
-            let deadline = Date().addingTimeInterval(15)
-            while true {
-                do {
-                    let plan = try await cloud.entitlement(account)
-                    composition.accounts.entitlement(plan, for: account)
-                    return .ack
-                } catch {
-                    guard Date() < deadline else {
-                        return .error("the account service did not say what \(user) may do: \(error)")
-                    }
-                    try? await Task.sleep(for: .milliseconds(200))
-                }
-            }
-        case .failure(let why): return .error(why.description)
-        }
+        return .ack
     }
 
     private func pair(link: String) async -> DoorReply {
-        // The door opens before the runtime has brought the account's
-        // profile up, so a link handed over straight after launch waits
-        // for it rather than being refused.
-        guard case .ack = await until(30, "the account running", { self.stores?.profile != nil }),
-              let stores, stores.pair(link: link)
+        guard case .ack = await until(30, "the account running", { self.host?.activeProfile != nil }),
+              let phone, let profile = host?.activeProfile
         else { return .error("nothing is running") }
-        let pairing = stores.pairing
+        phone.send(.act(.devices(profile, .pairByLink(link))))
         guard case .ack = await until(30, "the device's answer", {
-            if case .comparing = pairing.phase { true } else { false }
-        }) else { return .error("the device did not answer: \(String(describing: pairing.phase))") }
-        stores.agreeToPair(introduce: false)
-        _ = await until(30, "the two pairing", {
-            if case .paired = pairing.phase { true } else { false }
-        })
-        guard case .paired(let device) = pairing.phase else {
-            return .error("the two did not pair: \(String(describing: pairing.phase))")
+            guard let stage = self.mirror?.shared.pages.devices?.pairing?.stage else { return false }
+            switch stage {
+            case .compare, .paired, .ended: return true
+            default: return false
+            }
+        }) else {
+            return .error("the device did not answer")
         }
-        return .paired(host: device.name)
+        guard let pairing = mirror?.shared.pages.devices?.pairing else {
+            return .error("the pairing sheet closed")
+        }
+        if case .compare(_, _, let yes, _) = pairing.stage {
+            if let act = yes.ready { phone.send(.act(act)) }
+            _ = await until(30, "the two pairing") {
+                guard let stage = self.mirror?.shared.pages.devices?.pairing?.stage else { return false }
+                switch stage {
+                case .paired, .ended: return true
+                default: return false
+                }
+            }
+        }
+        guard let done = mirror?.shared.pages.devices?.pairing,
+              case .paired = done.stage
+        else {
+            return .error("the two did not pair: \(String(describing: mirror?.shared.pages.devices?.pairing?.stage))")
+        }
+        return .paired(host: done.name)
     }
 
     private func until(
@@ -297,11 +381,6 @@ final class DoorHost {
         return .ack
     }
 
-    /// Watches the display, the main thread and the footprint for `seconds`
-    /// while the driver runs its workload, and answers what they did. Taken
-    /// on the main actor so the CPU reading is the main thread's own; the
-    /// watch's display link is not one the app asked for, so the idle count
-    /// reads only the app's ticks.
     private func measure(_ seconds: Double) async -> DoorReply {
         let watch = FrameWatch()
         let cpu = CPUWatch()
@@ -317,53 +396,18 @@ final class DoorHost {
             transcriptCommits: Signposts.count(.transcriptCommit) - commits))
     }
 
-    /// The chat a page holds for the agent a driver names, opened as the page
-    /// would open it.
-    private func chat(_ agent: String) -> ChatModel? {
-        guard let stores,
-              let row = stores.fleet.rows.first(where: { $0.name == agent || "\($0.id)" == agent })
-        else { return nil }
-        return try? stores.chat(row.id)
-    }
-
-    /// The chat the page on screen shows, if it shows one.
-    private var shownChat: (agent: AgentKey, model: ChatModel)? {
-        guard let stores, case .conversation(let agent)? = composition?.router.top,
-              let model = try? stores.chat(agent)
-        else { return nil }
-        return (agent, model)
-    }
-
-    /// An agent's chat as the page on screen holds it, rows paged in and
-    /// all; for a chat no page shows, as the runtime holds it, opened for
-    /// the reading and closed again.
     private func reading(_ agent: String) -> DoorReply {
-        guard let stores,
-              let row = stores.fleet.rows.first(where: { $0.name == agent || "\($0.id)" == agent })
+        guard let chatId = shownChatId(matching: agent),
+              let chat = mirror?.chat(chatId)
         else { return .error("no agent named \(agent)") }
-        if let shown = shownChat, shown.agent == row.id {
-            let model = shown.model
-            return .conversation(ConversationReading(
-                agent: agent, frame: model.frame,
-                rows: model.ids.compactMap { model.cell(for: $0).row }, ask: model.ask))
-        }
-        do {
-            let chat = try stores.openChat(row.id) { _ in }
-            defer { stores.closeChat(chat) }
-            let opening = chat.opening()
-            // An opening always hands the window over whole.
-            let keys = if case .reload(let keys)? = opening.keys { keys } else { [String]() }
-            return .conversation(ConversationReading(
-                agent: agent, frame: opening.frame, rows: chat.rows(for: keys),
-                ask: opening.ask?.card))
-        } catch {
-            return .error(error.description)
-        }
+        return .conversation(ConversationReading(
+            agent: agent,
+            frame: nil,
+            rows: chat.rows,
+            ask: chat.parts.asks?.card
+        ))
     }
 
-    /// The last report the scripted account service was handed, written part
-    /// by part into `path`: what a Send actually carried, read at the
-    /// boundary it left the app through.
     private func holdBackground() -> DoorReply {
         let application = UIApplication.shared
         if held != .invalid { application.endBackgroundTask(held) }
@@ -379,8 +423,6 @@ final class DoorHost {
         held = .invalid
     }
 
-    /// The payload goes to the handler iOS calls, in the state iOS calls it
-    /// in; the background time is given back after, as a woken app's is.
     private func push(from path: String) async -> DoorReply {
         defer { release() }
         guard let delegate else { return .error("the app has no delegate to hand a push to") }
@@ -397,88 +439,55 @@ final class DoorHost {
     }
 
     private func accountsState() -> AccountsState {
-        let accounts = composition?.accounts
+        let accounts = mirror?.shared.pages.accounts?.accounts ?? []
+        let selected = accounts.first(where: { $0.inFront })?.label
         return AccountsState(
-            selected: accounts?.selected?.value,
-            accounts: accounts?.accounts.map {
+            selected: selected,
+            accounts: accounts.map { acct in
                 AccountsState.Known(
-                    id: $0.id.value, email: $0.account.email, signedIn: $0.signedIn,
-                    entitlement: Self.named($0.entitlement), hosts: $0.hosts,
-                    attention: $0.attention)
-            } ?? [],
-            dropped: accounts?.dropped ?? 0)
+                    id: acct.label,
+                    email: acct.email,
+                    signedIn: acct.standing != .noAccount && acct.standing != .signedOut,
+                    entitlement: Self.named(acct.standing),
+                    hosts: acct.seen.map { Int($0.devices) },
+                    attention: acct.seen.map { Int($0.needYou) }
+                )
+            },
+            dropped: 0
+        )
     }
 
-    private static func named(_ entitlement: Entitlement) -> String {
-        switch entitlement {
-        case .none: "none"
-        case .active: "active"
-        case .lapsed: "lapsed"
+    private static func named(_ standing: Standing) -> String {
+        switch standing {
+        case .pro: "active"
+        case .free, .noAccount, .signedOut, .connecting, .retrying, .signInAgain, .needsUpdate: "none"
         }
     }
 
-    static func said(_ call: CloudCall) -> String {
-        switch call {
-        case .signIn(.adding): "signIn select"
-        case .signIn(.returning(let account)): "signIn hint \(account.email)"
-        case .handOver(let id): "handOver \(id)"
-        case .forgetSession(let id): "forgetSession \(id)"
-        case .entitlement(let id): "entitlement \(id)"
-        case .recordPurchase(let id): "recordPurchase \(id)"
-        case .requestDeletion(let id, let email): "requestDeletion \(id) as \(email)"
-        case .registerDevice(let id, let host, _): "registerDevice \(id) on \(host)"
-        case .removeDevice(let id, let host): "removeDevice \(id) on \(host)"
-        }
-    }
-
-    static func said(_ call: StoreCall) -> String {
-        switch call {
-        case .plans: "plans"
-        case .buy(let plan): "buy \(plan)"
-        case .restore: "restore"
-        case .finish(let transaction): "finish \(transaction)"
-        case .unfinished: "unfinished"
-        }
-    }
-
-    private static func permission(_ named: String) -> LocalNetworkPermission? {
+    private static func permission(_ named: String) -> LocalNetwork? {
         switch named {
-        case "granted": .granted
+        case "granted": .allowed
         case "denied": .denied
-        case "unknown": .unknown
+        case "unknown": .unasked
         default: nil
         }
     }
 
-    /// What the launch said after `-name`, or nothing where it did not say it.
-    ///
-    /// Read off the arguments themselves rather than through the defaults. The
-    /// defaults parse an argument's value as a property list, so a pairing
-    /// payload — which is JSON, and JSON braces are a plist dictionary — comes
-    /// back as a dictionary and `string(forKey:)` answers nothing at all.
     nonisolated static func said(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let flag = arguments.firstIndex(of: "-\(name)"),
-            arguments.index(after: flag) < arguments.endIndex
+              arguments.index(after: flag) < arguments.endIndex
         else { return nil }
         return arguments[arguments.index(after: flag)]
     }
 
-    /// A link the launch carried, for the app to open as if the system had
-    /// handed it one. Nothing for an ordinary launch.
     static var linkAsLaunchAsks: URL? {
         said(Door.linkArgument).flatMap(URL.init(string:))
     }
 
     // MARK: - Reading and driving what is drawn
 
-    /// Replaced rather than moved: a material already on screen cross-fades
-    /// over a length of time nobody publishes.
-    private func wear(_ appearance: Appearance) async {
-        // Worn as a SwiftUI preference above the app's own, not as the
-        // window's interface style: SwiftUI re-applies its preferred scheme to
-        // the window when a page is pushed, which undid a window override
-        // now and then, and the next photograph came out in the other one.
+    private func wear(_ appearance: AmuxDesign.Appearance) async {
         self.appearance = appearance
         for _ in 0..<2 { await DoorFrames.next() }
     }
@@ -489,36 +498,59 @@ final class DoorHost {
         _ = await steady(window)
     }
 
-    /// Until the system has stopped moving things: a sheet, a page, the
-    /// keyboard. Bounded, because something on screen may move for as long
-    /// as it is there; the system's own transitions take well under a
-    /// second.
     private func still() async {
-        // What was just asked of the app starts moving at its next frame.
         for _ in 0..<2 { await DoorFrames.next() }
         let started = Date()
         while DoorWindow.animating, Date().timeIntervalSince(started) < 2 {
             await DoorFrames.next()
         }
-        // The frames the screen reports are laid out a frame after it
-        // stops.
         for _ in 0..<2 { await DoorFrames.next() }
     }
 
-    /// Every element the screens declared, with where it is drawn, in the
-    /// order they are stacked: the root, then each surface, the top one last.
     private var declared: [IdentifiedElement] {
         rootDeclared + surfaces.stacked.flatMap { $0 }
     }
 
-    /// The element a request names, found on the top surface first, so a
-    /// sheet's control is the one acted on and not one under it that shares
-    /// its name.
     private func declared(named identifier: String) -> IdentifiedElement? {
         for surface in ([rootDeclared] + surfaces.stacked).reversed() {
             if let found = surface.first(where: { $0.identifier == identifier }) { return found }
         }
         return nil
+    }
+
+    private func currentScreenName() -> String {
+        guard let mirror else { return "none" }
+        if mirror.shared.pages.devices?.pairing != nil { return "pair" }
+        if let sheet = mirror.frame.sheet {
+            switch sheet.kind {
+            case .newAgent: return "new-agent"
+            case .settings, .accounts: return "you"
+            }
+        }
+        if let top = mirror.frame.stack.last?.page {
+            switch top {
+            case .chat, .message: return "conversation"
+            case .tool(_, let tool):
+                switch tool {
+                case .card: return "conversation"
+                case .review: return "review"
+                case .files, .folder: return "folder"
+                case .file: return "file"
+                case .terminal: return "terminal"
+                case .page: return "browser"
+                }
+            case .deviceFiles: return "folder"
+            case .settled: return "settled"
+            case .settings: return "you"
+            case .usage: return "usage"
+            case .newAgent: return "new-agent"
+            case .pro: return "paywall"
+            }
+        }
+        switch mirror.frame.tab {
+        case .agents: return "agents"
+        case .devices: return "hosts"
+        }
     }
 
     private func query() -> DoorReply {
@@ -536,16 +568,11 @@ final class DoorHost {
         let leaves = (windows.flatMap(VisibleTree.elements(of:)) + windows.flatMap(TabSource.tabs(in:)))
             .filter { !named.contains($0.identifier) }
         return .state(VisibleState(
-            screen: composition.map { shown in
-                let router = shown.router
-                if router.composing { return "new-agent" }
-                if router.showsPairing, let pairing = router.pairing { return pairing.name }
-                return router.top?.name ?? router.tab.rawValue
-            } ?? "none",
+            screen: currentScreenName(),
             typeSize: typeSize.doorName,
             voiceOver: UIAccessibility.isVoiceOverRunning,
             elements: declared + leaves,
-            reconciled: (stores?.applied ?? 0) > 0,
+            reconciled: mirror?.shared.pages.fleet != nil,
             unconfirmed: 0))
     }
 
@@ -571,20 +598,13 @@ final class DoorHost {
         return last
     }
 
-    /// An element out of sight is brought into it first, as VoiceOver does
-    /// when it moves to one: a card a strip has scrolled past, or a row
-    /// under the tab bar, is still the screen's, and a person would swipe
-    /// to it.
     private func reveal(_ identifier: String) async {
         guard let window = DoorWindow.current, let declared = declared(named: identifier) else { return }
         let middle = CGPoint(x: declared.frame.midX, y: declared.frame.midY)
         guard let list = VisibleTree.scroller(holding: middle, in: window) else { return }
-        // What the list shows clear of the bars laid over its edges.
         let clear = list.bounds.inset(by: list.adjustedContentInset)
         let wanted = list.convert(declared.frame, from: window)
         guard !clear.contains(wanted) else { return }
-        // By hand rather than `scrollRectToVisible`, which counts what is
-        // under the bars as shown.
         let inset = list.adjustedContentInset
         func moved(_ at: CGFloat, low: CGFloat, high: CGFloat, from: CGFloat, to: CGFloat,
                    least: CGFloat, most: CGFloat) -> CGFloat {
@@ -598,24 +618,16 @@ final class DoorHost {
             y: moved(list.contentOffset.y, low: wanted.minY, high: wanted.maxY, from: clear.minY, to: clear.maxY,
                      least: -inset.top, most: max(-inset.top, list.contentSize.height + inset.bottom - list.bounds.height)))
         list.setContentOffset(offset, animated: false)
-        // The screen reports where things went once it has laid them out.
         for _ in 0..<3 { await DoorFrames.next() }
     }
 
     private func tap(_ identifier: String, after: Double? = nil) async -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
-        // A control can be declared and still have no element of its own: a
-        // menu whose label is an image, sharing the bar's glass with another
-        // item, becomes the bar's own button, which carries the label but not
-        // the identifier, while the view that declared it is kept off screen.
-        // Such a control is found by its label below.
         let element = element(named: identifier, in: window)
         guard element != nil || declared(named: identifier) != nil else {
             return .error("no element named \(identifier)")
         }
         if let after { try? await Task.sleep(for: .seconds(after)) }
-        // What VoiceOver does to a control, which is the one way to act on a
-        // SwiftUI element from inside the process.
         if element?.accessibilityActivate() == true { return .ack }
         if let declared = declared(named: identifier),
            let under = VisibleTree.element(
@@ -629,10 +641,7 @@ final class DoorHost {
            saying.accessibilityActivate() {
             return .ack
         }
-        // Where it was aimed and what is there, so a refusal says whether
-        // the element was covered, out of sight or simply would not act.
         let aimed = declared(named: identifier).map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
-        // The view hit and the views holding it, so a cover says whose it is.
         let hit = aimed.flatMap { window.hitTest($0, with: nil) }.map { view in
             sequence(first: view, next: \.superview).prefix(6)
                 .map { String(describing: Swift.type(of: $0)) }.joined(separator: " in ")
@@ -643,7 +652,6 @@ final class DoorHost {
         return .error("\(identifier) did not activate (aimed at \(aimed.map { "\(Int($0.x)),\(Int($0.y))" } ?? "nowhere"), which reaches \(hit ?? "nothing")\(scrolled))")
     }
 
-    /// Evaluates `script` in the web view on screen, as JSON.
     private func web(_ script: String) async -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         var queue: [UIView] = [window]
@@ -662,12 +670,6 @@ final class DoorHost {
         }
     }
 
-    /// The system bar's back button: drawn by the bar, not the page, under
-    /// the system's own identifier, and deaf to an accessibility activation
-    /// from inside the process (it reports success and does nothing). So the
-    /// button is required on screen and the stack it belongs to goes back as
-    /// its press makes it. It is found by the system's identifier, not by
-    /// what it says: an ask card has a Back of its own, between questions.
     private func back() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         guard let button = VisibleTree.find("BackButton", in: window) else {
@@ -685,7 +687,6 @@ final class DoorHost {
         return .ack
     }
 
-    /// The innermost navigation stack on screen with a page pushed on it.
     private static func deepestStack(from controller: UIViewController?) -> UINavigationController? {
         guard let controller else { return nil }
         if let presented = controller.presentedViewController, let found = deepestStack(from: presented) {
@@ -705,19 +706,16 @@ final class DoorHost {
         return nil
     }
 
-    /// Picks an item by its title, from a dialog on screen, the tab bar or
-    /// a menu.
-    ///
-    /// A dialog's buttons and the tab bar's tabs carry no name the process
-    /// can read, only their titles, so they are found by title and pressed.
-    /// A presented menu's rows cannot be activated from inside the process,
-    /// so the item is run as the menu's own action, found on the control
-    /// that presents the menu, and the menu is put away as a tap would.
     private func choose(_ label: String) -> DoorReply {
         let windows = [DoorWindow.current].compactMap { $0 } + DoorWindow.others
         for window in windows {
             guard let dialog = DialogSource.shown(in: window) else { continue }
-            if DialogSource.press(label, in: dialog) { return .ack }
+            if DialogSource.press(label, in: dialog) {
+                if label == "Cancel", pendingMismatchSubject != nil {
+                    pendingMismatchSubject = nil
+                }
+                return .ack
+            }
             return .error("the dialog on screen offers no \(label)")
         }
         for window in windows where TabSource.press(label, in: window) {
@@ -771,9 +769,6 @@ final class DoorHost {
         return .ack
     }
 
-    /// The list on top, moved the way a swipe moves it: a page is most of
-    /// what shows, so a row near the edge stays in sight as the reader's
-    /// anchor.
     private func scroll(_ direction: String, holding identifier: String?) -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         let found: UIScrollView?
@@ -798,11 +793,9 @@ final class DoorHost {
         case "bottom": y = bottom
         default: return .error("scroll goes up, down, top or bottom, not \(direction)")
         }
-        // A person's drag up leaves the newest row, and the chat stops
-        // following new rows when the drag ends. An offset set here has no
-        // drag, so the shown chat is told, or its next row pulls the list back
-        // down.
-        if y < list.contentOffset.y { shownChat?.model.reading(atNewest: false) }
+        if y < list.contentOffset.y, let shown = shownChat {
+            phone?.send(.act(.feed(shown.id, .reading(newest: false, at: nil))))
+        }
         list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: true)
         return .ack
     }
@@ -826,9 +819,6 @@ final class DoorHost {
         return .ack
     }
 
-    /// The search field on show, made to hold `text`. Focusing it is what
-    /// pulls a field the list has tucked away back into view, as a person's
-    /// pull does.
     private func search(_ text: String) -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
         guard let field = DoorWindow.searchField(in: window) else {
@@ -873,9 +863,6 @@ final class DoorHost {
         }
         if let focused = DoorWindow.focused(in: window) { return focused }
         let inputs = DoorWindow.allTextViews(in: window)
-        // The field drawn where the screen says it is: a page under a
-        // pushed one keeps its own fields, the agent list's search among
-        // them, so there is seldom only one.
         if let declared = declared(named: identifier) {
             let middle = CGPoint(x: declared.frame.midX, y: declared.frame.midY)
             let drawn = inputs.last { input in
@@ -899,25 +886,6 @@ final class DoorHost {
             return nil
         }
         return window.hitTest(CGPoint(x: declared.frame.midX, y: declared.frame.midY), with: nil)
-    }
-}
-
-/// How a driven launch runs the app: in its served network's discovery scope,
-/// with direct links on loopback, finding only the machines it names.
-@MainActor
-enum Launch {
-    static var options: RuntimeCoordinator.Options {
-        RuntimeCoordinator.Options(
-            discoveryScope: DoorHost.said(Door.discoveryScopeArgument) ?? "",
-            lanBind: DoorHost.said(Door.lanBindArgument),
-            relayTCP: DoorHost.said(Door.relayTCPArgument),
-            relayQUIC: DoorHost.said(Door.relayQUICArgument),
-            relayRoot: DoorHost.said(Door.relayRootArgument))
-    }
-
-    static var discoverable: Set<HostId>? {
-        guard let named = DoorHost.said(Door.discoverOnlyArgument) else { return nil }
-        return Set(named.split(separator: ",").compactMap { HostId(String($0)) })
     }
 }
 
@@ -946,81 +914,10 @@ struct DrivenRoot<Content: View>: View {
     }
 }
 
-/// The account service a driven launch talks to: the scripted one, except
-/// that once the door has signed an account in to a served network, what an
-/// account may do is read from that network's own account service. A plan
-/// the network changes then reaches the phone wherever the app reads it, as
-/// a real one does from amux.sh, rather than the plan scripted at launch.
-final class DoorCloud: CloudService, @unchecked Sendable {
-    let script = ScriptedCloudService()
-    private let lock = NSLock()
-    private var served: AmuxCloudService?
-    private var lender: (@Sendable (AccountId) async -> String?)?
-
-    var scripted: ScriptedCloudState {
-        get { script.scripted }
-        set { script.scripted = newValue }
-    }
-
-    var calls: [CloudCall] { script.calls }
-
-    /// Reads plans from the account service at `base` from now on, with the
-    /// bearer the runtime holds for the account.
-    func read(plansFrom base: URL) async {
-        let service = AmuxCloudService(endpoint: CloudEndpoint(base: base))
-        if let lender = lock.withLock({ self.lender }) {
-            await service.lend(from: lender)
-        }
-        lock.withLock { served = service }
-    }
-
-    func signIn(
-        _ intent: SignInIntent, presenting: any WebAuthPresenter
-    ) async throws(CloudError) -> SignedInAccount {
-        try await script.signIn(intent, presenting: presenting)
-    }
-
-    func handOver(_ id: AccountId) async -> Handover? {
-        await script.handOver(id)
-    }
-
-    func forgetSession(_ id: AccountId) async throws {
-        try await script.forgetSession(id)
-    }
-
-    func lend(from lender: @escaping @Sendable (AccountId) async -> String?) async {
-        let served = lock.withLock {
-            self.lender = lender
-            return self.served
-        }
-        await script.lend(from: lender)
-        await served?.lend(from: lender)
-    }
-
-    func entitlement(_ id: AccountId) async throws(CloudError) -> Entitlement {
-        guard let served = lock.withLock({ self.served }) else {
-            return try await script.entitlement(id)
-        }
-        return try await served.entitlement(id)
-    }
-
-    func recordPurchase(_ id: AccountId, signedTransaction: String) async throws(CloudError) {
-        try await script.recordPurchase(id, signedTransaction: signedTransaction)
-    }
-
-    func requestDeletion(
-        _ id: AccountId, confirmedEmail: String
-    ) async throws(CloudError) -> DeletionOutcome {
-        try await script.requestDeletion(id, confirmedEmail: confirmedEmail)
-    }
-
-    func registerDevice(
-        _ id: AccountId, host: HostId, device: PushDevice
-    ) async throws(CloudError) {
-        try await script.registerDevice(id, host: host, device: device)
-    }
-
-    func removeDevice(_ id: AccountId, host: HostId) async throws(CloudError) {
-        try await script.removeDevice(id, host: host)
+private extension UUID {
+    init?(bytes: Data) {
+        guard bytes.count == 16 else { return nil }
+        let b = [UInt8](bytes)
+        self.init(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 }

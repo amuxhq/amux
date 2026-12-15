@@ -6,6 +6,7 @@ package_library(
     package = "AmuxFeatures",
     srcs = glob(["Sources/AmuxFeatures/**/*.swift"]),
     deps = [
+        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxCore",
         "//apps/apple/Packages/AmuxCore:AmuxPreview",
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
@@ -13,6 +14,7 @@ package_library(
         "//apps/apple/Packages/AmuxCore:AmuxTerminal",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
         "//apps/apple/Packages/AmuxDesign:AmuxDesign",
+        "//apps/apple/Packages/AmuxMirror:AmuxMirror",
     ],
 )
 
@@ -22,6 +24,7 @@ package_tests(
     srcs = glob(["Tests/AmuxFeaturesTests/**/*.swift"]),
     deps = [
         ":AmuxFeatures",
+        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxFixtures",
         "//apps/apple/Packages/AmuxPush:AmuxPush",
     ],

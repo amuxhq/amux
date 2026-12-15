@@ -1,20 +1,16 @@
 shell |  | agents | 0,62,402,778
 home |  | signed-out | 0,198,402,593
-home.callout.notifications | Get notified |  | 16,202,326,60
-home.callout.notifications.dismiss | Dismiss |  | 342,202,44,60
-home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., work | idle | 16,270,370,89
-home.row.<quiet>.second |  |  | 16,327,330,20
-home.working | Working · 1 | 1 | 0,359,402,56
-home.row.<tour> | tour, Working, Lint the store crate, work | working | 16,415,370,44
+home.row.<quiet> | quiet, Idle, Every README is read; checking their links now., work | idle | 16,198,370,89
+home.row.<quiet>.second |  |  | 16,255,330,20
+home.working | Working · 1 | 1 | 0,287,402,56
+home.row.<tour> | tour, Working, Lint the store crate, work | working | 16,343,370,44
 home.subtitle |  | Nothing needs you | 16,166,370,24
 home.accounts | Switch account |  | 25,66,26,36
 home.newAgent | New Agent |  | 319,791,62,62
  | New Agent |  | 319,791,62,62
- | Get notified, When an agent needs you, Turn On |  | 16,202,326,60
- | Dismiss |  | 342,202,44,60
- | quiet, Idle, Every README is read; checking their links now., work |  | 0,270,402,89
- | Working · 1 |  | 0,359,402,56
- | tour, Working, Lint the store crate, work |  | 0,415,402,44
+ | quiet, Idle, Every README is read; checking their links now., work |  | 0,198,402,89
+ | Working · 1 |  | 0,287,402,56
+ | tour, Working, Lint the store crate, work |  | 0,343,402,44
  | Agents |  | 16,126,118,44
  | Nothing needs you |  | 16,170,129,20
  | Switch account |  | 25,66,26,36

@@ -25,7 +25,7 @@ extension ChatWords {
         case .notRunning: String(localized: "amux is not running on this device")
         case .noDevice: String(localized: "No device is chosen")
         case .outOfReach: String(localized: "The device is out of reach")
-        case .noTerminals: String(localized: "The agent's device runs no terminals")
+        case .noTerminals: String(localized: "The agent’s device runs no terminals")
         case .noFolder: String(localized: "No folder is chosen")
         case .noAgent: String(localized: "The device has not said which agents it runs")
         case .noImages: String(localized: "The agent takes no images")

@@ -37,7 +37,7 @@ DEBUG_SYMBOLS = (
 )
 # What a person reports a problem with, which a Release build must carry: the
 # two entry points, the report screen and the call that sends the report.
-REPORT_SYMBOLS = ("ReportStore", "ReportScreen", "ReportFreeze", "uniffi_app_bridge_fn_method_amuxprofile_submit_report")
+REPORT_SYMBOLS = ("PhoneHost", "ReportScreen", "beginReport", "uniffi_app_bridge_fn_func_phone_start")
 REPORT_COPY = ("Report a Problem", "What went wrong?")
 FORBIDDEN_APIS = (
     # The app browses the local network through Network.framework and nothing

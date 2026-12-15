@@ -100,9 +100,6 @@ final class HostsWordingTests: XCTestCase {
 
     func testAnAwayDeviceNamesTheFreePlan() {
         XCTAssertEqual(DeviceWords.status(host(reach: .away), now: now), "Online, needs Pro")
-        XCTAssertEqual(
-            ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .away).place,
-            "studio · away on the free plan")
     }
 
     /// One still being dialled as the app comes forward reads as it did when
@@ -110,8 +107,5 @@ final class HostsWordingTests: XCTestCase {
     func testADeviceStillBeingDialledIsConnecting() {
         XCTAssertEqual(
             DeviceWords.line(host(.connecting, reach: .offline(.plain)), now: now), "macOS · Connecting")
-        XCTAssertEqual(
-            ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .offline(.plain), connecting: true).place,
-            ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .online(.direct)).place)
     }
 }

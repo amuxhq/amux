@@ -1281,7 +1281,10 @@ object ChatWords {
         ).joinToString(" ")
 
     /** The question before one background job is stopped: `"Stop cargo test?"`. */
-    fun stopJob(job: JobRow): String = "Stop ${firstLine(job.command)}?"
+    fun stopJob(job: JobRow): String = stopJob(job.command)
+
+    /** The question that stops a job, by the words it runs. */
+    fun stopJob(command: String): String = "Stop ${firstLine(command)}?"
 
     /** What stopping one background job leaves alone. */
     const val STOP_JOB_LEAVES: String = "The agent keeps running."

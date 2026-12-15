@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use app_core::accounts::AccountsAct;
+use app_core::card::{AgentSetting, CardAct};
 use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
@@ -117,6 +118,17 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
     seen.look(&p);
     p.back();
     seen.look(&p);
+    // Its card pulled in over the chat, then its settings, then both put
+    // away.
+    for act in [
+        CardAct::Open,
+        CardAct::PickFrom(AgentSetting::Model),
+        CardAct::StopPicking,
+        CardAct::Close,
+    ] {
+        p.go(Act::Card(chat.clone(), act));
+        seen.look(&p);
+    }
     // A terminal in the agent's folder, on a page over its chat, drawn at
     // its size.
     let terminals = |p: &Pocket| p.app.screen().chats[&chat].parts.terminals.clone();

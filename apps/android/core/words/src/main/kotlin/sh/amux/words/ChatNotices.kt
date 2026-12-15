@@ -23,6 +23,12 @@ object ChatNotices {
 
     fun notSent(refused: Refusal): String = "Not sent: ${refusal(refused)}"
 
+    /** Something asked of the agent, such as a setting, that it did not do. */
+    fun notDone(refused: Refusal): String = "Not done: ${refusal(refused)}"
+
+    /** Something asked of the agent that nobody knows was done. */
+    const val MAY_NOT_BE_DONE: String = "The agent didn’t say whether it was done."
+
     /** Why something was refused: the agent's own words when it gave some, else the reason's. */
     fun refusal(refused: Refusal): String {
         refused.detail?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }

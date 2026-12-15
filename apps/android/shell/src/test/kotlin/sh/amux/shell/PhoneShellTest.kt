@@ -16,6 +16,9 @@ import org.robolectric.annotation.Config
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePage
 import sh.amux.appcore.Act
+import sh.amux.appcore.CardAct
+import sh.amux.core.mirror.ChatMirror
+import sh.amux.features.AskReviewTags
 import sh.amux.appcore.FilesAct
 import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Listing
@@ -93,6 +96,29 @@ class PhoneShellTest {
         assertEquals(chat.id, typed.last().v1)
         val write = typed.last().v2 as ComposerAct.Write
         assertEquals("hello", (write.v1 as MessageAct.Typed).words.text)
+    }
+
+    /** The chat on top, with what [also] holds of its mirror. */
+    private fun chatOnTop(also: (ChatMirror) -> Boolean): PhoneMirror = VISIT.at { m ->
+        val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Chat
+        top != null && m.shared.chats[top.v1]?.let(also) == true
+    }
+
+    private fun PhoneMirror.chatOnTop(): ChatMirror = shared.chats.getValue((frame.stack.value.last().page as PhonePage.Chat).v1)
+
+    @Test
+    fun theCardTheCoreOpensSaysWhereTheAgentWorks() {
+        draw(chatOnTop { it.card.value?.open == true })
+        compose.onNodeWithTag(AskReviewTags.OVERVIEW).assertIsDisplayed()
+        compose.onNodeWithTag(AskReviewTags.OVERVIEW_BRANCH).assertIsDisplayed()
+    }
+
+    @Test
+    fun theSettingsTheCoreOpensAreClosedThroughTheCore() {
+        val chat = draw(chatOnTop { it.card.value?.picking != null }).chatOnTop()
+        compose.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_SHEET).assertIsDisplayed()
+        compose.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_CLOSE).performClick()
+        assertEquals(PhoneIntent.Act(Act.Card(chat.id, CardAct.StopPicking)), sent.last())
     }
 
     @Test

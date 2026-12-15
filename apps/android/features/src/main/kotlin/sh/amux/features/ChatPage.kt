@@ -1,6 +1,15 @@
 package sh.amux.features
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import sh.amux.appcore.NotDoneView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,13 +87,18 @@ fun ChatPage(
 ) {
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    var barPx by remember { mutableIntStateOf(0) }
+    var dockPx by remember { mutableIntStateOf(0) }
     AmuxGround(modifier = modifier.testTag(TestTags.SCREEN_CHAT)) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             topBar = {
                 val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
-                ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, open = open)
+                Box(Modifier.onSizeChanged { barPx = it.height }) {
+                    ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, act = act, open = open)
+                }
             },
         ) { padding ->
             Column(
@@ -97,9 +111,41 @@ fun ChatPage(
                     ChatFeed(chat = chat, listState = listState, act = act, blob = blob)
                     NewActivity(chat = chat, act = act, modifier = Modifier.align(Alignment.BottomCenter))
                 }
-                chat.asks.value?.let { asks -> ChatAsk(asks = asks, press = press) }
-                ChatComposerBar(chat = chat, act = act, press = press)
+                Column(Modifier.onSizeChanged { dockPx = it.height }) {
+                    chat.card.value?.notDone?.let { notDone -> NotDone(notDone, press) }
+                    chat.asks.value?.let { asks -> ChatAsk(asks = asks, press = press) }
+                    ChatComposerBar(chat = chat, act = act, press = press)
+                }
             }
+        }
+        val below = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
+        ChatCardLayer(
+            chat = chat,
+            insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
+            dock = with(density) { dockPx.toDp() },
+            press = press,
+            open = open,
+        )
+        chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press, act) }
+    }
+}
+
+/** What was asked of the agent and not done, until it is put away. */
+@Composable
+private fun NotDone(notDone: NotDoneView, press: (Offer) -> Unit) {
+    val colors = AmuxTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = Space.margin).testTag(ChatScreenTags.NOT_DONE),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = notDoneWords(notDone),
+            style = AmuxTheme.typography.caption,
+            color = colors.removed,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = { press(notDone.putAway) }, enabled = notDone.putAway.act != null) {
+            Icon(icon = AmuxIcon.X, contentDescription = stringResource(R.string.action_close))
         }
     }
 }
@@ -110,6 +156,7 @@ private fun ChatPageBar(
     scrolled: Boolean,
     back: (() -> Unit)?,
     press: (Offer) -> Unit,
+    act: (Act) -> Unit,
     open: (Tool) -> Unit,
 ) {
     val agent = chat.agent.value
@@ -137,6 +184,9 @@ private fun ChatPageBar(
             )
             item(FilesWords.FILES) { open(Tool.Files) }
             if (chat.review.value != null) item(stringResource(R.string.chat_menu_review)) { open(Tool.Review) }
+            if (chat.card.value?.runsOn?.let { it.models.isNotEmpty() || it.efforts.isNotEmpty() || it.permissions.isNotEmpty() || it.modes.isNotEmpty() } == true) {
+                item(stringResource(R.string.chat_settings_title)) { openSettings(chat, act) }
+            }
             agent.menu?.let { offers ->
                 for (action in menuActions(offers)) {
                     item(rowMenuLabel(action)) { press(offers.offer(action)) }

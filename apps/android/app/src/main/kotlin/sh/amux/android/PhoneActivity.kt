@@ -121,6 +121,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
                                 onLocal = ::local,
                                 webs = host.platform.webs,
                                 composer = composer,
+                                picture = host.platform.picked::picture,
                             )
                         }
                     }

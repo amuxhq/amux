@@ -46,8 +46,8 @@ class PickedFiles(private val context: Context) {
         return hold(Held.Bytes(png))
     }
 
-    /** The screen as it last froze, to draw the report over. */
-    fun lastPicture(): ByteArray? = held.values.filterIsInstance<Held.Bytes>().firstOrNull()?.bytes
+    /** A picture of the screen held as [source], to draw a report over. */
+    fun picture(source: ULong): ByteArray? = (held[source.toLong()] as? Held.Bytes)?.bytes
 
     /** Reads one the core asked for: a picked file once, a picture of the screen as often as asked. Off the main thread. */
     fun read(source: ULong): Result<ByteArray> = runCatching {

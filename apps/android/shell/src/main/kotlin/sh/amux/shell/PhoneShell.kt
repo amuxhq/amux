@@ -44,6 +44,7 @@ import sh.amux.features.AccountUi
 import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
 import sh.amux.features.CoreSignInOfferSheet
+import sh.amux.features.CoreReport
 import sh.amux.features.NoticeDialog
 import sh.amux.features.NotMadeBanner
 import sh.amux.features.coreNotice
@@ -85,6 +86,8 @@ fun PhoneShell(
     onLocal: (SettingsAction) -> Unit = {},
     webs: PageWebs = rememberPageWebs(),
     composer: ComposerPlatform = ComposerPlatform(),
+    /** A picture the platform holds, by the source the core knows it as. */
+    picture: (ULong) -> ByteArray? = { null },
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
@@ -154,6 +157,12 @@ fun PhoneShell(
 
     val gone = frame.gone.value?.let { gone -> goneNotice(gone.name, gone.why) { go(gone.putAway) } }
     (gone ?: coreNotice(pages.crashes.value, account, pages.agents.value?.trouble, press))?.let { NoticeDialog(it) }
+
+    // A report is written over everything else, on the screen it froze.
+    val clipboard = LocalClipboardManager.current
+    pages.report.value?.let { report ->
+        CoreReport(report, picture, press, act, copy = { clipboard.setText(AnnotatedString(it)) })
+    }
 }
 
 /**

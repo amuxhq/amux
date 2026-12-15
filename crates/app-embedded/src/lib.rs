@@ -120,6 +120,9 @@ pub enum EmbeddedError {
     Rebind(ProfileId, io::Error),
 }
 
+/// The installation's settings, in its data directory.
+const SETTINGS_FILE: &str = "config.toml";
+
 /// One installation with every profile it hosts, in process.
 pub struct EmbeddedRuntime {
     // Held for its shutdown and to find a profile's runtime.
@@ -197,8 +200,16 @@ impl EmbeddedRuntime {
                 None => node::Telemetry::Off,
             },
         };
+        // The person's settings outlive the app's process, as a computer's
+        // config file does; one never written yet is the defaults.
+        let settings_file = config.data_dir_path().join(SETTINGS_FILE);
         let options = StartOptions {
-            settings: Default::default(),
+            settings: node::SettingsOptions {
+                initial: settings::InstallationConfig::from_file(&settings_file)
+                    .unwrap_or_default(),
+                file: Some(settings_file),
+                ..Default::default()
+            },
             data_dir: config.data_dir_path(),
             // The phone has no boot id to read; each start is its own boot.
             boot_id: Some(uuid::Uuid::new_v4().to_string()),

@@ -1092,3 +1092,34 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
     embedded.shutdown().await.unwrap();
     net.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_phone_may_share_is_kept_for_its_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+    let start = || {
+        EmbeddedRuntime::start_with(
+            &config,
+            loopback(),
+            Arc::new(SystemClock),
+            queue(),
+            Surface::Android,
+        )
+    };
+    let embedded = start().await.unwrap();
+    let installation = embedded.installation().unwrap();
+    let off = wire::UpdateSettingsRequest {
+        telemetry: Some(false),
+        auto_reports: Some(true),
+        ..Default::default()
+    };
+    installation.update_settings(off).await.unwrap();
+    drop(installation);
+    embedded.shutdown().await.unwrap();
+
+    let embedded = start().await.unwrap();
+    let settings = embedded.installation().unwrap().get_settings().await;
+    let settings = settings.unwrap();
+    assert!(!settings.telemetry && settings.auto_reports, "{settings:?}");
+    embedded.shutdown().await.unwrap();
+}

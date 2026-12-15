@@ -16,7 +16,7 @@ pub use view::{
 use wire::{GetSettingsResponse, PinFolderResponse, UpdateSettingsResponse};
 
 use crate::NotTaken;
-use crate::kit::{Asked, Cx, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
+use crate::kit::{Asked, Cx, Effect, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
 
 /// How often an open page looks at what is in force, which another app or
 /// an editor may change.
@@ -97,6 +97,9 @@ pub struct Settings {
     /// The person is writing another name.
     naming: bool,
     repository: Field,
+    /// What an installation the app hosts was last told of the sharing
+    /// switches: usage counts, then automatic reports.
+    shared: Option<(bool, bool)>,
 }
 
 #[derive(Debug)]
@@ -226,19 +229,36 @@ impl Settings {
     }
 
     /// `front` is the profile in front: the folders agents start in are
-    /// kept by the device through one.
-    pub fn settle(&mut self, shown: bool, front: Option<&ProfileId>, cx: &mut Cx<'_>) {
+    /// kept by the device through one. `hosted` is for an app that runs
+    /// the installation itself, as a phone does: what it may share is read
+    /// as the app starts, and the installation is told of every change.
+    pub fn settle(
+        &mut self,
+        shown: bool,
+        hosted: bool,
+        front: Option<&ProfileId>,
+        cx: &mut Cx<'_>,
+    ) {
         if !shown {
             // As leaving the field does.
             self.take_name();
             self.nightly = false;
         }
         while self.send(front, cx) {}
-        if shown && cx.facts().foreground {
+        if (shown && cx.facts().foreground) || (hosted && self.read.is_none()) {
             self.follow(cx);
         } else {
             self.asking = None;
             self.ask_at = 0;
+        }
+        if hosted && let Some(read) = &self.read {
+            let sharing = (read.telemetry, read.auto_reports);
+            if self.shared.replace(sharing) != Some(sharing) {
+                cx.effect(Effect::Sharing {
+                    telemetry: sharing.0,
+                    auto_reports: sharing.1,
+                });
+            }
         }
         if !self.naming
             && let Some(now) = self.now()

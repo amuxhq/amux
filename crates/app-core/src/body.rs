@@ -482,8 +482,9 @@ impl Body {
     fn settle(&mut self, pages: &BTreeSet<Page>, devices: &DeviceFiles, cx: &mut Cx<'_>) {
         self.news.extend(self.accounts.settle(cx));
         let current = self.accounts.current();
-        self.settings
-            .settle(pages.contains(&Page::Settings), current, cx);
+        let shown = pages.contains(&Page::Settings);
+        let hosted = self.holder == Holder::App;
+        self.settings.settle(shown, hosted, current, cx);
         self.crashes.settle(current, cx);
         self.reports.settle(current, cx);
         self.settle_profiles(pages, cx);

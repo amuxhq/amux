@@ -247,15 +247,19 @@ pub fn overview(state: &SessionState) -> Overview {
             needs_auth: server.status() == wire::ToolServerStatus::NeedsAuth,
         })
         .collect();
-    let limit_reached = match agent.notice.clone().and_then(Said::of) {
-        Some(Said::UsageLimit { resets_at_ms }) => Some(LimitReached { resets_at_ms }),
-        _ => None,
-    };
     Overview {
         tasks: tasks.filter(|tasks| tasks.total > 0),
         jobs,
         failed_servers,
-        limit_reached,
+        limit_reached: limit_reached(state),
+    }
+}
+
+/// The account's usage limit that stopped the last turn, if one did.
+pub fn limit_reached(state: &SessionState) -> Option<LimitReached> {
+    match state.agent_state().notice.clone().and_then(Said::of) {
+        Some(Said::UsageLimit { resets_at_ms }) => Some(LimitReached { resets_at_ms }),
+        _ => None,
     }
 }
 

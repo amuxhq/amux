@@ -18,6 +18,7 @@ use settings::experiments::{self, Experiment};
 use uuid::Uuid;
 
 use crate::carry::{Call, Came, Failed, Key, Stage};
+use crate::cloud::{Cloud, Post};
 use crate::ground::Files;
 use crate::hold::{At, Held, Hold, Way};
 use crate::install::Install;
@@ -112,6 +113,8 @@ pub(crate) enum Next {
     Write(Key),
     /// Something a host answered reaches the app.
     Hear(Key),
+    /// What one profile said to another about signing in arrives.
+    Post(usize),
     /// An app's own time has come.
     Due(usize),
 }
@@ -139,6 +142,8 @@ pub(crate) struct Inside {
     /// asks for it.
     pub(crate) written: Vec<(AgentId, Vec<u8>)>,
     pub(crate) providers: Providers,
+    pub(crate) cloud: Cloud,
+    pub(crate) posts: Vec<Post>,
     pub(crate) service: Service,
     /// What the account service took, oldest first.
     pub(crate) sent_reports: Vec<SentReport>,
@@ -175,6 +180,8 @@ impl Inside {
             story: Story::default(),
             written: Vec::new(),
             providers: Providers::default(),
+            cloud: Cloud::default(),
+            posts: Vec::new(),
             service: Service::default(),
             sent_reports: Vec::new(),
             root,
@@ -194,6 +201,7 @@ impl Inside {
     /// none of them should have taken.
     pub(crate) fn heard_net(&mut self) {
         self.say_entries();
+        self.links_moved();
         let now = self.now();
         for line in self.net.take_trace() {
             self.story.say(now, Who::Host, move || line.clone());
@@ -217,7 +225,8 @@ impl Inside {
                 .all(|device| device.shell.install.name != name),
             "two machines are named {name}"
         );
-        let install = Install::new(name, &self.root.join(name), running, phone);
+        let home = self.root.join(name);
+        let install = Install::new(name, &home, running, phone, self.cloud.clone());
         self.add_profile(&Rc::new(install), "default")
     }
 
@@ -277,6 +286,25 @@ impl Inside {
         self.look_around();
     }
 
+    /// Whether the device's daemon runs.
+    pub(crate) fn is_up(&self, install: &Rc<Install>) -> bool {
+        let all = self.of_install(install);
+        all.into_iter().any(|at| self.net.is_up(at))
+    }
+
+    /// The device's daemon stops, as it was asked to. What it has answered
+    /// is on its way; what it was still answering is lost.
+    pub(crate) fn shut_down(&mut self, install: &Rc<Install>) -> Vec<Stage> {
+        let all = self.of_install(install);
+        for &at in &all {
+            self.net.stop_host(at);
+        }
+        self.lose_calls(|call| {
+            matches!(call.stage, Stage::Answering(_))
+                && (all.contains(&call.from) || all.contains(&call.to))
+        })
+    }
+
     /// Whether the profile has agents running.
     pub(crate) fn agents_run(&self, profile: ProfileId) -> bool {
         let at = self.device_of(profile);
@@ -303,7 +331,8 @@ impl Inside {
     fn start(&mut self, at: usize) {
         let entropy = self.rng.bytes();
         self.net.start_host(at, entropy);
-        self.devices[at].shell.moved.set(true);
+        self.devices[at].shell.started();
+        self.accounts_moved();
         self.heard_net();
     }
 
@@ -419,6 +448,7 @@ impl Inside {
         for &at in &all {
             self.net.stop_host(at);
         }
+        self.heard_net();
         let lost = self.lose_calls(|call| all.contains(&call.from) || all.contains(&call.to));
         for &at in &all {
             self.start(at);
@@ -621,6 +651,7 @@ impl Inside {
                 ready.push(Next::Hear(key));
             }
         }
+        ready.extend(self.posted().map(Next::Post));
         let now = self.now();
         for (at, opened) in self.apps.iter().enumerate() {
             let wakes = opened.as_ref().and_then(|opened| opened.app.wakes_at());

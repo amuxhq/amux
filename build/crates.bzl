@@ -398,6 +398,7 @@ CRATES = {
             "//third-party/rust:prost",
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
             "//third-party/rust:uuid"
         ],
         "when": {},

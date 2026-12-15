@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -34,12 +36,19 @@ import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
+import sh.amux.design.Space
 import sh.amux.wire.ByteKey
 import sh.amux.features.AccountUi
 import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
+import sh.amux.features.CoreSignInOfferSheet
+import sh.amux.features.NoticeDialog
+import sh.amux.features.NotMadeBanner
+import sh.amux.features.coreNotice
+import sh.amux.features.goneNotice
 import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
+import sh.amux.features.ComposerPlatform
 import sh.amux.features.DevicesPage
 import sh.amux.features.NewAgentPage
 import sh.amux.features.SettingsAction
@@ -73,6 +82,7 @@ fun PhoneShell(
     local: PhoneLocal = PhoneLocal(),
     onLocal: (SettingsAction) -> Unit = {},
     webs: PageWebs = rememberPageWebs(),
+    composer: ComposerPlatform = ComposerPlatform(),
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
@@ -95,7 +105,15 @@ fun PhoneShell(
     AmuxGround(modifier = modifier.testTag(TestTags.SHELL)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs)
+                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer)
+                frame.notMade.value?.let { notMade ->
+                    val open = frame.offers.value.newAgent
+                    NotMadeBanner(
+                        notMade = notMade,
+                        open = open.intent?.let { { go(open) } },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(Space.m),
+                    )
+                }
             }
             if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
         }
@@ -126,6 +144,14 @@ fun PhoneShell(
     pages.agents.value?.let { agents ->
         agents.question?.let { question -> AgentQuestionDialog(question, agents.profile, press, act) }
     }
+
+    // The core holds the account offer back while the person is busy with
+    // something else, and says when it may come up.
+    val account = pages.account.value
+    account?.offer?.takeIf { frame.offer.value }?.let { offer -> CoreSignInOfferSheet(offer, press) }
+
+    val gone = frame.gone.value?.let { gone -> goneNotice(gone.name, gone.why) { go(gone.putAway) } }
+    (gone ?: coreNotice(pages.crashes.value, account, pages.agents.value?.trouble, press))?.let { NoticeDialog(it) }
 }
 
 /**
@@ -145,6 +171,7 @@ private fun PhonePages(
     local: PhoneLocal,
     onLocal: (SettingsAction) -> Unit,
     webs: PageWebs,
+    composer: ComposerPlatform,
 ) {
     val frame = mirror.frame
     val goBack = { go(frame.back.value) }
@@ -166,8 +193,8 @@ private fun PhonePages(
             }
             // The chat over one of its files or its review is drawn as the
             // chat is; the core puts the keys in its field.
-            is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
-            is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
+            is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer)
+            is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer)
             is PhonePage.Tool -> when (page.v2) {
                 Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
                     CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
@@ -208,6 +235,7 @@ private fun ChatOnTop(
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
+    composer: ComposerPlatform,
 ) {
     val chat = mirror.shared.chats[id] ?: return
     val back = mirror.frame.back.value
@@ -218,6 +246,8 @@ private fun ChatOnTop(
         act = act,
         open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
         blob = blob,
+        platform = composer,
+        openAgent = { agent -> send(PhoneIntent.Open(PhonePage.Chat(ChatId(profile = id.profile, agent = agent)))) },
     )
 }
 

@@ -4,7 +4,8 @@
 //! Facts arrive on the stream channel as `{"type": …}`: `ready`, `user`
 //! (a prompt's reflection, or `envelope` for an injected message's),
 //! `steered` (the reflection of the prompt sent into the turn),
-//! `text`/`text_done` (a streamed message), `tool`/`tool_result`,
+//! `text`/`text_done` (a streamed message), `tool`/`tool_result` (a `tool`
+//! with a `child` is the call that opens the provider subagent of that id),
 //! `ask`/`ask_closed`, `turn_start`, `turn_end` and `model`; for a
 //! provider subagent it runs, `subagent_start`, `subagent_text` and
 //! `subagent_end`, each naming the subagent by the provider's id for it
@@ -274,6 +275,11 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     shared.set_working_on(working_on);
                 }
                 state.tools.insert(id.clone(), name.clone());
+                let child = text_of(&value, "child");
+                let child_agent_id = match child.is_empty() {
+                    true => Vec::new(),
+                    false => shared.subagent_id(&child),
+                };
                 shared.item(
                     emit,
                     ItemDraft {
@@ -284,6 +290,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                             )),
                             name,
                             server,
+                            child_agent_id,
                             state: ToolState::Running as i32,
                             ..Default::default()
                         })),

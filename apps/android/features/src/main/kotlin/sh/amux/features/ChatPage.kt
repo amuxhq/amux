@@ -1,6 +1,15 @@
 package sh.amux.features
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import sh.amux.appcore.NotDoneView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,10 +33,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,13 +46,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import sh.amux.appcore.Act
-import sh.amux.appcore.AsksView
-import sh.amux.appcore.ChatId
-import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.FeedAct
-import sh.amux.appcore.MessageAct
 import sh.amux.appcore.Offer
-import sh.amux.appcore.SendOrStop
+import sh.amux.appcore.ReviewQuestion
 import sh.amux.appcore.Tool
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.design.AmuxGround
@@ -53,10 +57,26 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.uiview.AttachmentView
+import sh.amux.uiview.CardState
 import sh.amux.wire.BlobRef
 import sh.amux.appcore.Older
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import sh.amux.appcore.ComposerAct
+import sh.amux.appcore.FilesAct
+import sh.amux.appcore.FilesOf
+import sh.amux.appcore.MessageAct
+import sh.amux.appcore.Opening
+import sh.amux.appcore.ReviewAct
+import sh.amux.uistate.AgentKey
+import sh.amux.uistate.Composer
+import sh.amux.uistate.Waiting
+import sh.amux.uiview.Reach
+import sh.amux.wire.RouteKind
+import sh.amux.uistate.Attention
+import sh.amux.words.PlaceNames
 import sh.amux.words.FilesWords
 import sh.amux.words.RailJoin
 
@@ -75,16 +95,24 @@ fun ChatPage(
     open: (Tool) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     modifier: Modifier = Modifier,
+    platform: ComposerPlatform = ComposerPlatform(),
+    /** Opens another agent's chat, as a subagent's row does. */
+    openAgent: (AgentKey) -> Unit = {},
 ) {
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    var barPx by remember { mutableIntStateOf(0) }
+    var dockPx by remember { mutableIntStateOf(0) }
     AmuxGround(modifier = modifier.testTag(TestTags.SCREEN_CHAT)) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             topBar = {
                 val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
-                ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, open = open)
+                Box(Modifier.onSizeChanged { barPx = it.height }) {
+                    ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, act = act, open = open)
+                }
             },
         ) { padding ->
             Column(
@@ -93,13 +121,74 @@ fun ChatPage(
                     .padding(top = padding.calculateTopPadding())
                     .imePadding(),
             ) {
+                ChatHead(chat, press)
                 Box(Modifier.weight(1f)) {
-                    ChatFeed(chat = chat, listState = listState, act = act, blob = blob)
+                    ChatFeed(chat = chat, listState = listState, act = act, blob = blob, openAgent = openAgent)
                     NewActivity(chat = chat, act = act, modifier = Modifier.align(Alignment.BottomCenter))
                 }
-                chat.asks.value?.let { asks -> ChatAsk(asks = asks, press = press) }
-                ChatComposerBar(chat = chat, act = act, press = press)
+                Column(Modifier.navigationBarsPadding().onSizeChanged { dockPx = it.height }) {
+                    HeldSettle(chat, press)
+                    chat.feed.value.opening?.let { opening -> NotOpened(opening, press) }
+                    chat.card.value?.notDone?.let { notDone -> NotDone(notDone, press) }
+                    val asks = chat.asks.value
+                    asks?.let {
+                        CoreAsk(
+                            chat = chat.id,
+                            asks = it,
+                            stop = chat.composer.value.stop,
+                            press = press,
+                            act = act,
+                            modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+                        )
+                    }
+                    // An open ask stands in the composer's place; one only
+                    // left as a record stands over it.
+                    if (asks == null || asks.card.state is CardState.Dismissed) {
+                        CoreComposer(chat = chat, press = press, act = act, open = open, blob = blob, platform = platform)
+                    }
+                }
             }
+        }
+        val below = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
+        ChatCardLayer(
+            chat = chat,
+            insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
+            dock = with(density) { dockPx.toDp() },
+            press = press,
+            open = open,
+        )
+        chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press, act) }
+        // The review's drafts are discarded from the composer's chip too,
+        // and the review asks first.
+        (chat.review.value?.question as? ReviewQuestion.Discard)?.let { question ->
+            ReviewConfirm(
+                question = ChatWords.discardDrafts(question.comments.toInt()),
+                detail = ChatWords.DISCARD_DRAFTS_DETAIL,
+                confirm = stringResource(R.string.review_discard_drafts),
+                confirmTag = ChatComposerTags.REVIEW_DISCARD_CONFIRM,
+                onConfirm = { press(question.confirm) },
+                onDismiss = { press(question.cancel) },
+            )
+        }
+    }
+}
+
+/** What was asked of the agent and not done, until it is put away. */
+@Composable
+private fun NotDone(notDone: NotDoneView, press: (Offer) -> Unit) {
+    val colors = AmuxTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = Space.margin).testTag(ChatScreenTags.NOT_DONE),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = notDoneWords(notDone),
+            style = AmuxTheme.typography.caption,
+            color = colors.removed,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = { press(notDone.putAway) }, enabled = notDone.putAway.act != null) {
+            Icon(icon = AmuxIcon.X, contentDescription = stringResource(R.string.action_close))
         }
     }
 }
@@ -110,39 +199,140 @@ private fun ChatPageBar(
     scrolled: Boolean,
     back: (() -> Unit)?,
     press: (Offer) -> Unit,
+    act: (Act) -> Unit,
     open: (Tool) -> Unit,
 ) {
     val agent = chat.agent.value
-    val card = agent.card
-    var menu by remember { mutableStateOf(false) }
-    AmuxTopBar(
-        title = agent.name.ifEmpty { stringResource(R.string.overview_new_agent) },
-        subtitle = card?.placeAndDevice,
+    val fleet = agent.card
+    val card = chat.card.value
+    val detached = chat.composer.value.mode == Composer.Waiting(Waiting.DETACHED)
+    val reach = fleet?.hostReach ?: Reach.Online(RouteKind.DIRECT)
+    val works = card?.worksIn
+    ChatBar(
         scrolled = scrolled,
-        onNavigate = back,
-        navigationLabel = stringResource(R.string.action_back),
-        titleModifier = Modifier.testTag(ChatScreenTags.TITLE),
-    ) {
-        IconButton(onClick = { menu = true }, modifier = Modifier.testTag(ChatScreenTags.MORE)) {
-            Icon(icon = AmuxIcon.Ellipsis, contentDescription = stringResource(R.string.action_more))
+        name = agent.name.ifEmpty { stringResource(R.string.overview_new_agent) },
+        placeLine = fleet?.let {
+            chatPlaceLine(located = it.placeAndDevice.ifEmpty { PlaceNames.host(it.host) }, host = it.host, reach = reach, detached = detached)
+        }.orEmpty(),
+        reading = when {
+            detached -> "detached"
+            reach is Reach.Online -> "live"
+            else -> "away"
+        },
+        unconfirmed = detached || reach !is Reach.Online,
+        changes = works?.changes?.takeIf { works.reviews },
+        onBack = back,
+        onOpenOverview = { card?.let { press(it.turn) } },
+        onOpenReview = { open(Tool.Review) },
+    ) { close ->
+        @Composable
+        fun item(label: String, icon: AmuxIcon, tag: String, destructive: Boolean = false, run: () -> Unit) =
+            ChatMenuItem(label = label, icon = icon, tag = tag, destructive = destructive) {
+                close()
+                run()
+            }
+        // Stand-in: the core says neither whether the card is worth
+        // showing nor whether the agent's settings may be picked, so both
+        // are read off what the card holds until it offers them.
+        if (card != null) item(stringResource(R.string.chat_menu_overview), AmuxIcon.Info, ChatScreenTags.MENU_OVERVIEW) { press(card.turn) }
+        if (card?.runsOn?.let { it.models.isNotEmpty() || it.efforts.isNotEmpty() || it.permissions.isNotEmpty() || it.modes.isNotEmpty() } == true) {
+            item(stringResource(R.string.chat_menu_settings), AmuxIcon.Settings, ChatScreenTags.MENU_SETTINGS) { openSettings(chat, act) }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            @Composable
-            fun item(label: String, run: () -> Unit) = DropdownMenuItem(
-                text = { Text(text = label, style = AmuxTheme.typography.body) },
-                onClick = {
-                    menu = false
-                    run()
-                },
-            )
-            item(FilesWords.FILES) { open(Tool.Files) }
-            if (chat.review.value != null) item(stringResource(R.string.chat_menu_review)) { open(Tool.Review) }
-            agent.menu?.let { offers ->
-                for (action in menuActions(offers)) {
-                    item(rowMenuLabel(action)) { press(offers.offer(action)) }
+        if (chat.review.value != null) item(stringResource(R.string.chat_menu_review), AmuxIcon.Review, ChatScreenTags.MENU_REVIEW) { open(Tool.Review) }
+        chat.terminals.value?.open?.takeIf { it.act != null }?.let { terminal ->
+            item(stringResource(R.string.chat_menu_terminal), AmuxIcon.Terminal, ChatScreenTags.MENU_TERMINAL) { press(terminal) }
+        }
+        item(FilesWords.FILES, AmuxIcon.Folder, ChatScreenTags.MENU_FILES) { open(Tool.Files) }
+        agent.menu?.let { offers ->
+            for (action in menuActions(offers)) {
+                item(chatMenuLabel(action), action.icon(), action.chatTag(), destructive = action == RowMenuAction.Delete) {
+                    press(offers.offer(action))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun chatMenuLabel(action: RowMenuAction): String = stringResource(
+    when (action) {
+        RowMenuAction.Pin -> R.string.chat_menu_pin
+        RowMenuAction.Unpin -> R.string.chat_menu_unpin
+        RowMenuAction.Rename -> R.string.chat_menu_rename
+        RowMenuAction.Settle -> R.string.chat_menu_settle
+        RowMenuAction.Unsettle -> R.string.chat_menu_unsettle
+        RowMenuAction.CancelSettle -> R.string.chat_menu_cancel_stop
+        RowMenuAction.Delete -> R.string.chat_menu_delete
+    },
+)
+
+private fun RowMenuAction.chatTag(): String = when (this) {
+    RowMenuAction.Pin -> ChatScreenTags.MENU_PIN
+    RowMenuAction.Unpin -> ChatScreenTags.MENU_UNPIN
+    RowMenuAction.Rename -> ChatScreenTags.MENU_RENAME
+    RowMenuAction.Settle -> ChatScreenTags.MENU_SETTLE
+    RowMenuAction.Unsettle -> ChatScreenTags.MENU_UNSETTLE
+    RowMenuAction.CancelSettle -> ChatScreenTags.MENU_CANCEL_STOP
+    RowMenuAction.Delete -> ChatScreenTags.MENU_DELETE
+}
+
+/**
+ * Above the chat's rows: the agent that started this one, and why the
+ * chat can no longer be served, if it cannot.
+ */
+@Composable
+private fun ChatHead(chat: ChatMirror, press: (Offer) -> Unit) {
+    chat.card.value?.parent?.let { parent ->
+        val needsYou = parent.card.familyAttention == Attention.NEEDS_YOU || parent.card.attention == Attention.NEEDS_YOU
+        ChatParentBar(name = parent.card.name, needsYou = needsYou, onOpen = { press(parent.go) })
+    }
+    chat.gone.value?.let { gone ->
+        EndedChatBanner(message = ChatWords.gone(gone, chat.agent.value.card?.host.orEmpty()))
+    }
+}
+
+/** A file of the chat's that could not be brought here to open, with the way to try again. */
+@Composable
+private fun NotOpened(opening: Opening, press: (Offer) -> Unit) {
+    val why = opening.failed ?: return
+    val colors = AmuxTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Space.m, vertical = Space.xs)
+            .testTag(ChatScreenTags.FILE_NOT_OPENED),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Text(
+            text = ChatWords.notOpened(opening.file.name, why),
+            style = AmuxTheme.typography.detail,
+            color = colors.removed,
+            modifier = Modifier.weight(1f),
+        )
+        AmuxActionButton(
+            label = stringResource(R.string.action_try_again),
+            kind = ActionButtonKind.Outline,
+            onClick = { press(opening.again) },
+            enabled = opening.again.act != null,
+        )
+        AmuxEdgeIconButton(
+            icon = AmuxIcon.X,
+            contentDescription = stringResource(R.string.action_close),
+            onClick = { press(opening.putAway) },
+        )
+    }
+}
+
+/** A settle that waits for the agent's device, with the way to take it back. */
+@Composable
+private fun HeldSettle(chat: ChatMirror, press: (Offer) -> Unit) {
+    val agent = chat.agent.value
+    val card = agent.card ?: return
+    val cancel = agent.menu?.cancelSettle ?: return
+    if (!card.closeHeld) return
+    Box(Modifier.padding(horizontal = Space.m, vertical = Space.xs)) {
+        HeldStopBanner(host = card.host, onCancelStop = { press(cancel) })
     }
 }
 
@@ -152,7 +342,13 @@ private fun ChatPageBar(
  * Where the reader is goes back to the core as they move.
  */
 @Composable
-private fun ChatFeed(chat: ChatMirror, listState: LazyListState, act: (Act) -> Unit, blob: (ByteKey) -> ByteArray?) {
+private fun ChatFeed(
+    chat: ChatMirror,
+    listState: LazyListState,
+    act: (Act) -> Unit,
+    blob: (ByteKey) -> ByteArray?,
+    openAgent: (AgentKey) -> Unit,
+) {
     val id = chat.id
     val rows = chat.rows
     val feed = chat.feed.value
@@ -160,8 +356,25 @@ private fun ChatFeed(chat: ChatMirror, listState: LazyListState, act: (Act) -> U
     val agents = remember(feed.agents) { feed.agents.agents.associateBy { it.agent.agent } }
     val groups = remember(feed.agents) { feed.agents.groups.associate { it.first to it.state } }
     val host = chat.agent.value.card?.host.orEmpty()
-    val callbacks = remember(id) {
+    val clipboard = LocalClipboardManager.current
+    val goTo by rememberUpdatedState(openAgent)
+    // Stand-in until the core offers quoting: selected words are quoted
+    // into the message while there is one to write.
+    val takesReplies = chat.composer.value.field != null
+    val callbacks = remember(id, takesReplies) {
         ChatRowCallbacks(
+            // Stand-in until the core offers a way to each agent a row holds.
+            onOpenAgent = { goTo(it) },
+            onOpenImage = { hash, label ->
+                tell(Act.Feed(id, FeedAct.Open(BlobRef(hash = hash, name = label, mime = "image/png", size = 0uL))))
+            },
+            onOpenFile = { link -> tell(Act.Files(FilesOf.Agent(id), FilesAct.Open(link, aside = false))) },
+            onCopyCode = { code -> clipboard.setText(AnnotatedString(code)) },
+            onReply = if (takesReplies) {
+                { words -> tell(Act.Composer(id, ComposerAct.Write(MessageAct.Quote(words, null)))) }
+            } else {
+                null
+            },
             onToggleRun = { tell(Act.Feed(id, FeedAct.Run(it))) },
             onToggleGroup = { tell(Act.Feed(id, FeedAct.Group(it))) },
             onToggleExpand = { tell(Act.Feed(id, FeedAct.Detail(it))) },
@@ -172,6 +385,11 @@ private fun ChatFeed(chat: ChatMirror, listState: LazyListState, act: (Act) -> U
                     is AttachmentView.Image -> view.v1
                     is AttachmentView.Video -> view.v1
                     is AttachmentView.File -> view.v1
+                    is AttachmentView.Terminal -> view.v1.file
+                    is AttachmentView.SentReview -> {
+                        tell(Act.Review(id, ReviewAct.OpenRound(view.review, view.text)))
+                        null
+                    }
                     // The rest are drawn whole in the row and open nothing.
                     else -> null
                 }
@@ -253,65 +471,3 @@ private fun NewActivity(chat: ChatMirror, act: (Act) -> Unit, modifier: Modifier
     )
 }
 
-/** The ask the agent waits on, answered by the core's own answers. */
-@Composable
-private fun ChatAsk(asks: AsksView, press: (Offer) -> Unit) {
-    val colors = AmuxTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.margin, vertical = Space.s)
-            .testTag(AskReviewTags.ASK_CARD),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        Text(text = ChatWords.headline(asks.card), style = AmuxTheme.typography.bodyEmphasis, color = colors.ink)
-        val answers = listOfNotNull(asks.main) + asks.others + asks.refusals
-        for (answer in answers) {
-            AmuxActionButton(
-                label = ChatWords.outcome(answer.outcome),
-                kind = if (answer == asks.main) ActionButtonKind.Primary else ActionButtonKind.Outline,
-                onClick = { press(answer.press) },
-                enabled = answer.press.act != null,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-/** The field the person writes to the agent in, and the one button that sends or stops. */
-@Composable
-private fun ChatComposerBar(chat: ChatMirror, act: (Act) -> Unit, press: (Offer) -> Unit) {
-    val colors = AmuxTheme.colors
-    val composer = chat.composer.value
-    val id: ChatId = chat.id
-    val field = rememberCoreField(given = { chat.composer.value.field }) { words, rev ->
-        act(Act.Composer(id, ComposerAct.Write(MessageAct.Typed(words, rev))))
-    }
-    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-        if (composer.field == null) return@Column
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            AmuxField(
-                value = field.value,
-                onValueChange = field::edited,
-                singleLine = false,
-                maxLines = 6,
-                modifier = Modifier.weight(1f).testTag(ChatComposerTags.INPUT_FIELD),
-            )
-            val (icon, offer, label) = when (val button = composer.button) {
-                is SendOrStop.Send -> Triple(AmuxIcon.ArrowUp, button.v1, R.string.chat_composer_send)
-                is SendOrStop.Queue -> Triple(AmuxIcon.ArrowUp, button.v1, R.string.chat_composer_queue)
-                is SendOrStop.Stop -> Triple(AmuxIcon.Square, button.v1, R.string.chat_composer_interrupt)
-            }
-            IconButton(
-                onClick = { press(offer) },
-                enabled = offer.act != null,
-                modifier = Modifier.testTag(ChatComposerTags.SEND_BUTTON),
-            ) {
-                Icon(icon = icon, contentDescription = stringResource(label))
-            }
-        }
-    }
-}

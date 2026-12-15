@@ -1,6 +1,7 @@
 package sh.amux.android
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,6 +16,13 @@ internal object DebugHooks {
 
     @Volatile
     var compositionOverrides: CompositionOverrides? = null
+
+    /**
+     * Whether the app runs on its phone core rather than the old runtime,
+     * while both are in the app: a file named `phone-core` in its files
+     * folder says so.
+     */
+    fun runsOnPhoneCore(context: Context): Boolean = java.io.File(context.filesDir, "phone-core").exists()
 
     fun onApplicationCreated(application: AmuxApplication, composition: Composition) {
         @Suppress("UNUSED_VARIABLE")

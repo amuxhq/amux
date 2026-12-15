@@ -86,7 +86,9 @@ pub use feed::{
 pub use file_link::{FileLink, file_path};
 pub use file_page::{DrawnAs, FileBody, FilePage, drawn_as, file_page, file_text, is_prose};
 pub use files::*;
-pub use find::{FoundName, FoundRun, MOST_NAMES, Names, found_line};
+pub use find::{
+    FoundInFile, FoundName, FoundPlace, FoundRun, MOST_NAMES, Names, find_in_text, found_line,
+};
 pub use fleet::{
     ChildStanding, ExitCause, FamilyChild, FamilyHeader, FleetCard, FleetFilter, FleetOnly,
     FleetRow, FleetSection, FleetView, LastStep, Offline, Reach, RowState, SecondLine, SectionKind,

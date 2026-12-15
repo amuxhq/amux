@@ -107,6 +107,7 @@ import androidx.compose.foundation.layout.heightIn
 import sh.amux.uistate.Activity
 import sh.amux.uiview.AttachmentView
 import sh.amux.uiview.CommandMatch
+import sh.amux.uiview.CommandView
 import sh.amux.uistate.Composer
 import sh.amux.uiview.ComposerView
 import sh.amux.uiview.ControlsSummary
@@ -324,9 +325,10 @@ fun ChatComposer(
         ChatDockCard(state = state, callbacks = callbacks)
 
         if (nativeMode == null && state.slashMatches.isNotEmpty()) {
+            val matches = state.slashMatches.take(MAX_SLASH_POPUP_ITEMS)
             SlashMatchesPopup(
-                matches = state.slashMatches.take(MAX_SLASH_POPUP_ITEMS),
-                onPick = callbacks.onPickCommand,
+                commands = matches.map { it.command },
+                onPick = { callbacks.onPickCommand(matches[it]) },
             )
         }
 
@@ -334,7 +336,7 @@ fun ChatComposer(
             NativeSubagentComposerCard(
                 stop = nativeMode.stop,
                 provider = state.provider,
-                phase = state.phase,
+                exited = (state.phase as? PhaseView.Exited)?.cause,
                 onStop = callbacks.onStopNative,
             )
         } else if (ended) {
@@ -360,7 +362,7 @@ fun ChatComposer(
 }
 
 @Composable
-private fun NoticeCard(
+internal fun NoticeCard(
     title: String,
     detail: String,
     tag: String,
@@ -543,7 +545,7 @@ private fun ChatDockCard(
 
 /** A prompt on one line after its glyph, its state under it, and its acts as glyphs at the row's end. */
 @Composable
-private fun DockTrayRow(
+internal fun DockTrayRow(
     text: String,
     state: String,
     warn: Boolean,
@@ -604,10 +606,10 @@ private fun DockTrayRow(
 }
 
 /** The dock's rows: a head or background row, and a prompt row with its state under it. */
-private val DockRowHeight = 52.dp
+internal val DockRowHeight = 52.dp
 
 /** The column the dock's leading glyphs sit in. */
-private val DockGlyph = 18.dp
+internal val DockGlyph = 18.dp
 
 /** "Not sent · why", in the words every refusal in the chat uses. */
 @Composable
@@ -615,9 +617,9 @@ private fun refusalMessage(refusal: Refusal): String =
     stringResource(R.string.chat_composer_refused_prefix, ChatNotices.refusal(refusal))
 
 @Composable
-private fun SlashMatchesPopup(
-    matches: List<CommandMatch>,
-    onPick: (CommandMatch) -> Unit,
+internal fun SlashMatchesPopup(
+    commands: List<CommandView>,
+    onPick: (Int) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
@@ -632,15 +634,14 @@ private fun SlashMatchesPopup(
                 .fillMaxWidth()
                 .padding(vertical = Space.xs),
         ) {
-            matches.forEachIndexed { index, match ->
+            commands.forEachIndexed { index, command ->
                 if (index > 0) AmuxHairline(color = colors.hairline.copy(alpha = 0.5f))
-                val command = match.command
                 val spoken = remember(command) { ChatWords.command(command) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = ThumbTarget.MinSize)
-                        .clickable(role = Role.Button, onClick = { onPick(match) })
+                        .clickable(role = Role.Button, onClick = { onPick(index) })
                         .semantics { contentDescription = spoken }
                         .padding(horizontal = Space.l, vertical = Space.s)
                         .testTag(ChatComposerTags.slashMatch(command.name)),
@@ -824,7 +825,7 @@ private fun StandardComposerCard(
             // controls' targets sit close below it.
             DraftTextField(
                 field = field,
-                images = state.images,
+                images = state.images::get,
                 placeholder = placeholder,
                 style = typography.body.copy(color = colors.ink),
                 outputTransformation = markdown,
@@ -990,7 +991,7 @@ private fun StandardComposerCard(
  * capsule's ends would cut into a second line.
  */
 @Composable
-private fun ModelChip(
+internal fun ModelChip(
     chip: ChatWords.ControlsChip,
     warnsPermission: Boolean,
     provider: String?,
@@ -1127,10 +1128,10 @@ private val ModelChipHeight = 34.dp
 internal const val LARGE_TEXT_SCALE = 1.3f
 
 /** The composer's round attach, send and stop controls, as iOS draws them. */
-private val ComposerDisc = 34.dp
+internal val ComposerDisc = 34.dp
 
 /** The one gap between the footer's drawn controls: a 48 dp target's spill on each side. */
-private val ComposerGap = ThumbTarget.MinSize - ComposerDisc
+internal val ComposerGap = ThumbTarget.MinSize - ComposerDisc
 
 @Composable
 private fun ComposerPrimaryControl(
@@ -1205,18 +1206,17 @@ private fun ComposerPrimaryControl(
 }
 
 @Composable
-private fun NativeSubagentComposerCard(
+internal fun NativeSubagentComposerCard(
     stop: JobStop,
     provider: String?,
-    phase: PhaseView,
+    exited: ExitCause?,
     onStop: (key: String) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val runnerTitle = remember(provider) { ChatWords.nativeRunner(provider) }
-    val subtitle = remember(phase) {
-        val exited = phase as? PhaseView.Exited
-        if (exited != null) ChatWords.exited(exited.cause) else ChatWords.nativeTakesNoMessages
+    val subtitle = remember(exited) {
+        if (exited != null) ChatWords.exited(exited) else ChatWords.nativeTakesNoMessages
     }
 
     AmuxChrome(
@@ -1305,11 +1305,12 @@ private fun NativeSubagentComposerCard(
  * person's own work, kept on the agent's computer, not something picked.
  */
 @Composable
-private fun ReviewChipView(
+internal fun ReviewChipView(
     chip: ReviewChip,
     onOpen: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
+    asks: Boolean = true,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
@@ -1378,7 +1379,7 @@ private fun ReviewChipView(
             }
         }
         IconButton(
-            onClick = { confirming = true },
+            onClick = { if (asks) confirming = true else onDiscard() },
             modifier = Modifier.testTag(ChatComposerTags.REVIEW_DISCARD),
         ) {
             Icon(
@@ -1425,7 +1426,7 @@ private fun ReviewChipView(
  * draft's length are the typed ones. The runs are the shared reading every
  * client styles its draft from.
  */
-private class DraftMarkdown(private val faint: Color, private val muted: Color) : OutputTransformation {
+internal class DraftMarkdown(private val faint: Color, private val muted: Color) : OutputTransformation {
     override fun TextFieldBuffer.transformOutput() {
         val length = this.length
         for (run in draftRuns(asCharSequence().toString())) {

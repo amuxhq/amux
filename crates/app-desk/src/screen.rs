@@ -3,7 +3,7 @@ use app_core::fleet::AgentMenu;
 use app_core::kit::{ChatId, Effect, Offer, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
-use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, parts};
+use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, Why, parts};
 
 use crate::DeskIntent;
 use crate::place::Rail;
@@ -12,17 +12,21 @@ use crate::tools::Shows;
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DeviceFilesView {
     pub of: FilesOf,
+    /// The name of the device they are on; empty until it is known.
+    pub device: String,
+    /// Opens the search of them, which takes the keys.
+    pub find: DeskOffer,
     pub close: DeskOffer,
 }
 
 /// Something a person can do in the window, or that it cannot be done.
-pub type DeskOffer = Offer<DeskIntent>;
+pub type DeskOffer = Offer<DeskIntent, Why>;
 
 /// [`DeskOffer`] as Swift and Kotlin see it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeskOfferView {
     Hidden,
-    Disabled,
+    Disabled(Why),
     Ready(DeskIntent),
 }
 
@@ -30,12 +34,12 @@ uniffi::custom_type!(DeskOffer, DeskOfferView, {
     remote,
     lower: |offer| match offer {
         Offer::Hidden => DeskOfferView::Hidden,
-        Offer::Disabled(()) => DeskOfferView::Disabled,
+        Offer::Disabled(why) => DeskOfferView::Disabled(why),
         Offer::Ready(intent) => DeskOfferView::Ready(intent),
     },
     try_lift: |view| Ok(match view {
         DeskOfferView::Hidden => Offer::Hidden,
-        DeskOfferView::Disabled => Offer::Disabled(()),
+        DeskOfferView::Disabled(why) => Offer::Disabled(why),
         DeskOfferView::Ready(intent) => Offer::Ready(intent),
     }),
 });
@@ -56,20 +60,44 @@ parts! {
         menu: Menu(MenuView),
         /// The size code is set at in files, reviews and terminals.
         code_size: CodeSize(u32),
-        /// A chat's picker for one of its settings, over its message.
-        picker: Picker(Option<PickerView>),
         /// The device whose files are looked through, over the Devices part.
         device: Device(Option<DeviceFilesView>),
         /// What is left of the provider accounts of the profile in front,
         /// in sight without the page: the one nearest its limit, and the
         /// rest beside it.
         usage: Usage(Option<Shared<UsageView>>),
+        /// Opens Usage at each of those accounts.
+        usage_at: UsageAt(Vec<UsageAt>),
         /// How the message waiting on the New Agent page begins.
         waiting: Waiting(Option<String>),
         /// An agent that was not started, while the person was busy with
         /// something else.
-        not_made: NotMade(Option<NotMade>),
+        not_made: NotMade(Option<NotMadeNotice>),
+        /// The devices asking to pair to tell the person outside the app,
+        /// each by its ask's token: one that arrived while no window of the
+        /// app's was in front, until it is over or opened.
+        notices: Notices(Vec<DeskNotice>),
     }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DeskNotice {
+    pub ask: app_core::devices::AskView,
+    /// Opens the device's page, with its question.
+    pub open: DeskOffer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct UsageAt {
+    pub account: app_core::ByteKey,
+    pub open: DeskOffer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NotMadeNotice {
+    pub not_made: NotMade,
+    /// What was written stays on the New Agent page.
+    pub put_away: DeskOffer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -123,6 +151,9 @@ impl Default for SidebarView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ToolsView {
     pub chat: ChatId,
+    /// The name of the device the agent works on, whose files and
+    /// terminals these are; empty until it is known.
+    pub device: String,
     pub open: bool,
     /// Over the chat, which is hidden.
     pub wide: bool,
@@ -145,13 +176,6 @@ pub struct TabView {
     pub close: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct PickerView {
-    pub chat: ChatId,
-    pub command: app_core::composer::ClientCommand,
-    pub put_away: DeskOffer,
-}
-
 /// What the menus offer, each item about where the person is now. The
 /// chat's own items, its stop and its messages, are in its parts.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -164,6 +188,9 @@ pub struct MenuView {
     /// To the next or previous change of the review in front.
     pub next_change: DeskOffer,
     pub previous_change: DeskOffer,
+    /// To the next or previous file of the review in front.
+    pub next_file: DeskOffer,
+    pub previous_file: DeskOffer,
     pub sidebar_shown: bool,
     pub sidebar: DeskOffer,
     pub tools_shown: bool,
@@ -197,6 +224,8 @@ impl Default for MenuView {
             go_to_file: off(),
             next_change: off(),
             previous_change: off(),
+            next_file: off(),
+            previous_file: off(),
             sidebar_shown: false,
             sidebar: off(),
             tools_shown: false,

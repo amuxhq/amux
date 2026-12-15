@@ -1,5 +1,7 @@
 package sh.amux.words
 
+import sh.amux.appcore.Dictation
+import sh.amux.appcore.Gone
 import sh.amux.push.PushWords
 import sh.amux.uistate.Activity
 import sh.amux.uistate.ActivityKind
@@ -716,6 +718,24 @@ object ChatWords {
 
     // The composer
 
+    /** A file of the chat's that could not be brought here to open, and why. */
+    fun notOpened(name: String, why: String): String = "Couldn\u2019t open ${name.ifEmpty { "the file" }}. $why"
+
+    /** Why a chat can no longer be served. */
+    fun gone(gone: Gone, host: String): String = when (gone) {
+        Gone.DELETED -> "This agent was deleted."
+        Gone.UNLINKED -> "${PlaceNames.host(host)} unpaired this phone."
+    }
+
+    /** What the composer says of dictation as it goes; nothing while it is off. */
+    fun dictation(dictation: Dictation): String? = when (dictation) {
+        Dictation.OFF -> null
+        Dictation.STARTING -> "Getting ready to listen. Your draft stays here."
+        Dictation.LISTENING -> "Listening. Tap Stop Dictation when you’re done."
+        Dictation.DENIED -> "Dictation needs microphone and speech access. You can allow them in Settings."
+        Dictation.UNAVAILABLE -> "Dictation isn’t available right now. You can keep typing."
+    }
+
     /**
      * What the empty field says: `"Reply"`, or why sending waits while the
      * draft is kept.
@@ -1281,7 +1301,10 @@ object ChatWords {
         ).joinToString(" ")
 
     /** The question before one background job is stopped: `"Stop cargo test?"`. */
-    fun stopJob(job: JobRow): String = "Stop ${firstLine(job.command)}?"
+    fun stopJob(job: JobRow): String = stopJob(job.command)
+
+    /** The question that stops a job, by the words it runs. */
+    fun stopJob(command: String): String = "Stop ${firstLine(command)}?"
 
     /** What stopping one background job leaves alone. */
     const val STOP_JOB_LEAVES: String = "The agent keeps running."

@@ -328,6 +328,8 @@ impl Review {
             }
             ReviewAct::GoTo { path, row } => self.page.go(path, row.map_or(To::Head, To::Row)),
             ReviewAct::NextChange => self.change(true),
+            ReviewAct::NextFile => self.file(true),
+            ReviewAct::PreviousFile => self.file(false),
             ReviewAct::PreviousChange => self.change(false),
             ReviewAct::Search { words, rev } => self.search.typed(words, rev),
             ReviewAct::Select(row) => self.select(&row),
@@ -463,6 +465,27 @@ impl Review {
             let (path, row) = rows[at];
             let (path, to) = (path.to_owned(), To::Row(row.key.clone()));
             self.page.go(path, to);
+        }
+    }
+
+    /// To the head of the file after the one being read, or before it; from
+    /// the top of the page, the first.
+    fn file(&mut self, on: bool) {
+        let Some((.., drawn)) = self.page.drawn() else {
+            return;
+        };
+        let files: Vec<&str> = drawn.rows.files().map(|(path, _)| path).collect();
+        let at = self.page.at.as_ref();
+        let reading = at.and_then(|at| drawn.rows.find(&at.row));
+        let here = reading.and_then(|(path, ..)| files.iter().position(|file| *file == path));
+        let to = match (on, here) {
+            (true, None) => Some(0),
+            (true, Some(here)) => Some(here + 1),
+            (false, here) => here.and_then(|here| here.checked_sub(1)),
+        };
+        if let Some(path) = to.and_then(|to| files.get(to)) {
+            let path = (*path).to_owned();
+            self.page.go(path, To::Head);
         }
     }
 
@@ -1198,6 +1221,11 @@ impl Review {
         if self.writing.is_none() {
             page.at = None;
         }
+    }
+
+    /// Whether a comment is being written, in its field.
+    pub fn writes(&self) -> bool {
+        self.writing.is_some()
     }
 
     /// Whether the person has begun a comment, or changed one, that its

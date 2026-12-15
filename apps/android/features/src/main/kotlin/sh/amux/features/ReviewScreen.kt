@@ -1525,7 +1525,7 @@ fun ReviewCommentSheetContent(
 }
 
 @Composable
-private fun ReviewConfirm(
+internal fun ReviewConfirm(
     question: String,
     detail: String,
     confirm: String,

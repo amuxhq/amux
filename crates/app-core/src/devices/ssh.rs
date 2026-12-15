@@ -6,13 +6,13 @@ use wire::add_over_ssh_request::Of;
 use wire::add_over_ssh_response::News as Said;
 use wire::{AddFailure, AddStage, AddedMachine, ListSshMachinesResponse, SshMachine};
 
-use super::DevicesAct;
 use super::view::{
-    AddEnd, AddFailed, AddStep, AddStepView, AddingView, FoundThere, SshOffer, SshQuestionView,
-    offer,
+    AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, FoundThere, SshOffer,
+    SshQuestionView, offer,
 };
+use super::{AddChoice, DevicesAct};
 use crate::body::News;
-use crate::kit::{Asked, Cx, Field, ProfileId, Talking, Words};
+use crate::kit::{Asked, Cx, Field, Given, ProfileId, Talking, Words};
 use crate::{Offer, Why};
 
 #[derive(Debug, Default)]
@@ -21,11 +21,30 @@ pub(super) struct Ssh {
     listed: Option<ListSshMachinesResponse>,
     adding: Option<Adding>,
     reply: Field,
+    /// A machine typed by hand, `user@host` or a name ssh knows.
+    typed: Field,
+    choosing: Option<Choosing>,
+}
+
+/// How a machine is to be added, asked before it is.
+#[derive(Debug)]
+struct Choosing {
+    machine: SshMachine,
+    /// What ssh is given unless the person changes it: the machine with
+    /// who it signs in as, where that is known.
+    connects_as: String,
+    typed_as: Field,
+    name: Field,
+    sign_in: bool,
+    introduce: bool,
+    start_at_boot: bool,
 }
 
 #[derive(Debug)]
 struct Adding {
     machine: SshMachine,
+    /// What was asked, to ask again from the step that failed.
+    asked: wire::AddMachine,
     /// The account it is to be signed in to.
     account: Option<String>,
     talk: Option<Talking<wire::AddOverSshRequest>>,
@@ -50,41 +69,140 @@ const STEPS: [(AddStage, AddStep); 5] = [
 ];
 
 impl Ssh {
-    /// `account` is the profile's, which the machine is signed in to unless
-    /// it has one of its own.
-    pub fn add(
+    fn busy(&self) -> bool {
+        self.adding
+            .as_ref()
+            .is_some_and(|adding| adding.talk.is_some())
+    }
+
+    /// Asks how to add the machine SSH reaches by this name: one listed, or
+    /// one typed by hand.
+    pub fn choose(&mut self, target: &str) {
+        let target = target.trim();
+        if target.is_empty() || self.busy() {
+            return;
+        }
+        let listed = self.listed.iter().flat_map(|listed| &listed.machines);
+        let mut listed = listed.filter(|machine| machine.platform() != wire::Platform::Windows);
+        let machine = match listed.find(|machine| machine.target == target) {
+            Some(machine) => machine.clone(),
+            None => by_hand(target),
+        };
+        let connects_as = match machine.user.is_empty() || machine.target.contains('@') {
+            true => machine.target.clone(),
+            false => format!("{}@{}", machine.user, machine.target),
+        };
+        let mut typed_as = Field::default();
+        typed_as.give(Words::plain(connects_as.as_str()));
+        let mut name = Field::default();
+        name.give(Words::plain(machine.name.as_str()));
+        self.choosing = Some(Choosing {
+            machine,
+            connects_as,
+            typed_as,
+            name,
+            sign_in: true,
+            introduce: true,
+            start_at_boot: true,
+        });
+    }
+
+    /// Asks how to add the machine typed by hand.
+    pub fn choose_typed(&mut self) {
+        let typed = self.typed.words().text.clone();
+        if !typed.trim().is_empty() && !self.busy() {
+            self.choose(&typed);
+            self.typed.clear();
+        }
+    }
+
+    pub fn target_typed(&mut self, words: Words, rev: u64) {
+        self.typed.typed(words, rev);
+    }
+
+    pub fn connects_as_typed(&mut self, words: Words, rev: u64) {
+        if let Some(choosing) = &mut self.choosing {
+            choosing.typed_as.typed(words, rev);
+        }
+    }
+
+    pub fn name_typed(&mut self, words: Words, rev: u64) {
+        if let Some(choosing) = &mut self.choosing {
+            choosing.name.typed(words, rev);
+        }
+    }
+
+    pub fn tick(&mut self, choice: AddChoice, on: bool) {
+        if let Some(choosing) = &mut self.choosing {
+            match choice {
+                AddChoice::SignIn => choosing.sign_in = on,
+                AddChoice::Introduce => choosing.introduce = on,
+                AddChoice::StartAtBoot => choosing.start_at_boot = on,
+            }
+        }
+    }
+
+    pub fn cancel(&mut self) {
+        self.choosing = None;
+    }
+
+    /// Adds the machine as chosen. `account` is the profile's, which the
+    /// machine is signed in to, if that was ticked, unless it has one of its
+    /// own.
+    pub fn add(&mut self, profile: &ProfileId, account: Option<String>, cx: &mut Cx<'_>) {
+        if self.busy() {
+            return;
+        }
+        let Some(choosing) = self.choosing.take() else {
+            return;
+        };
+        let typed = choosing.typed_as.words().text.trim().to_owned();
+        if typed.is_empty() {
+            self.choosing = Some(choosing);
+            return;
+        }
+        // Left alone it is the name ssh knows it by, whose own settings say
+        // who it signs in as.
+        let mut machine = choosing.machine;
+        if typed != choosing.connects_as {
+            machine.user = match typed.split_once('@') {
+                Some((user, _)) => user.to_owned(),
+                None => String::new(),
+            };
+            machine.target = typed;
+        }
+        let name = choosing.name.words().text.trim().to_owned();
+        if !name.is_empty() {
+            machine.name = name.clone();
+        }
+        let others = self.others().is_some();
+        let account = account.filter(|_| choosing.sign_in);
+        let asked = wire::AddMachine {
+            target: machine.target.clone(),
+            name,
+            introduce: others && choosing.introduce,
+            sign_in: account.is_some(),
+            start_at_boot: choosing.start_at_boot,
+            agent_socket: None,
+        };
+        self.start(profile, machine, asked, account, cx);
+    }
+
+    fn start(
         &mut self,
         profile: &ProfileId,
-        target: &str,
+        machine: SshMachine,
+        asked: wire::AddMachine,
         account: Option<String>,
         cx: &mut Cx<'_>,
     ) {
-        if self
-            .adding
-            .as_ref()
-            .is_some_and(|adding| adding.talk.is_some())
-        {
-            return;
-        }
-        let listed = self.listed.as_ref();
-        let machines = listed.into_iter().flat_map(|listed| &listed.machines);
-        let Some(machine) = machines.into_iter().find(|one| one.target == target) else {
-            return;
-        };
-        let others = listed.is_some_and(|listed| !listed.others.is_empty());
         let first = wire::AddOverSshRequest {
-            of: Some(Of::Add(wire::AddMachine {
-                target: machine.target.clone(),
-                name: machine.name.clone(),
-                introduce: others,
-                sign_in: account.is_some(),
-                start_at_boot: true,
-                agent_socket: None,
-            })),
+            of: Some(Of::Add(asked.clone())),
         };
         self.reply.clear();
         self.adding = Some(Adding {
-            machine: machine.clone(),
+            machine,
+            asked,
             account,
             talk: Some(cx.profile(profile).converse(first)),
             now: AddStage::Connect,
@@ -94,11 +212,16 @@ impl Ssh {
         });
     }
 
+    /// The other devices a machine added could be paired with too.
+    fn others(&self) -> Option<&[String]> {
+        let listed = self.listed.as_ref()?;
+        Some(listed.others.as_slice()).filter(|others| !others.is_empty())
+    }
+
     /// Picks up from the step that failed: the machine keeps what was done.
     pub fn again(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
         if let Some(adding) = self.adding.take_if(|adding| adding.failed()) {
-            let target = adding.machine.target.clone();
-            self.add(profile, &target, adding.account, cx);
+            self.start(profile, adding.machine, adding.asked, adding.account, cx);
         }
     }
 
@@ -128,6 +251,8 @@ impl Ssh {
         if !shown {
             self.asking = None;
             self.listed = None;
+            self.choosing = None;
+            self.typed.clear();
             self.stop();
             return None;
         }
@@ -224,12 +349,56 @@ impl Ssh {
         Some(&machine.target)
     }
 
+    /// What is typed by hand, and the offer to go on with it.
+    pub fn typed_view(&self, profile: &ProfileId) -> (Given, Offer) {
+        let add = match (self.typed.words().text.trim().is_empty(), self.busy()) {
+            (true, _) => Offer::Disabled(Why::NothingWritten),
+            (false, true) => Offer::Disabled(Why::Working),
+            (false, false) => offer(DevicesAct::AddTyped, profile),
+        };
+        (self.typed.given(), add)
+    }
+
+    /// `account` is the profile's, offered to sign the machine in to.
+    pub fn choices(&self, profile: &ProfileId, account: Option<String>) -> Option<AddChoices> {
+        let choosing = self.choosing.as_ref()?;
+        let ready = |act| offer(act, profile);
+        let tick = |on: bool, choice: AddChoice| AddTick {
+            on,
+            turn: ready(DevicesAct::AddChoice { choice, on: !on }),
+        };
+        let others = self.others().unwrap_or_default().to_vec();
+        Some(AddChoices {
+            target: choosing.machine.target.clone(),
+            platform: choosing.machine.platform(),
+            connects_as: choosing.typed_as.given(),
+            name: choosing.name.given(),
+            sign_in: account
+                .is_some()
+                .then(|| tick(choosing.sign_in, AddChoice::SignIn)),
+            account,
+            introduce: (!others.is_empty()).then(|| tick(choosing.introduce, AddChoice::Introduce)),
+            others,
+            start_at_boot: tick(choosing.start_at_boot, AddChoice::StartAtBoot),
+            add: match (
+                choosing.typed_as.words().text.trim().is_empty(),
+                self.busy(),
+            ) {
+                (true, _) => Offer::Disabled(Why::NothingWritten),
+                (false, true) => Offer::Disabled(Why::Working),
+                (false, false) => ready(DevicesAct::ConfirmAdd),
+            },
+            cancel: ready(DevicesAct::CancelAdd),
+        })
+    }
+
     pub fn view(&self, profile: &ProfileId) -> Option<AddingView> {
         let adding = self.adding.as_ref()?;
         let ready = |act| offer(act, profile);
         Some(AddingView {
             name: adding.machine.name.clone(),
             user: adding.machine.user.clone(),
+            account: adding.account.clone(),
             steps: adding.steps(),
             found: adding.found.as_ref().map(|found| FoundThere {
                 version: found.version.clone(),
@@ -296,6 +465,25 @@ impl Adding {
                 },
             })
             .collect()
+    }
+}
+
+/// A machine typed by hand: named after its host, unless that is an
+/// address, which leaves it the name it has.
+fn by_hand(target: &str) -> SshMachine {
+    let (user, host) = match target.split_once('@') {
+        Some((user, host)) => (user, host),
+        None => ("", target),
+    };
+    let address = host.contains(':') || host.chars().all(|c| c.is_ascii_digit() || c == '.');
+    SshMachine {
+        target: target.to_owned(),
+        name: match address {
+            true => String::new(),
+            false => host.split('.').next().unwrap_or(host).to_owned(),
+        },
+        user: user.to_owned(),
+        ..SshMachine::default()
     }
 }
 

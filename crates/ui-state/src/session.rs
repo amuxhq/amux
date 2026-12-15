@@ -698,12 +698,15 @@ impl SessionState {
         // The running turn's items are the newest held, each stamped with
         // it: the subagent calls among them still run. Its record, which a
         // stream carries before any of its items, says when it started.
+        // Counted only when the newest item does not settle the line: it
+        // walks the whole turn, and every screen of a streaming chat asks.
         let turn = newest_first().next().map(|held| held.item.turn);
-        let subagents = newest_first()
-            .take_while(|held| Some(held.item.turn) == turn)
-            .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if tool.subagent))
-            .count() as u32;
-        let subagents = subagents.max(running_tasks);
+        let subagents = || {
+            let calls = newest_first()
+                .take_while(|held| Some(held.item.turn) == turn)
+                .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if tool.subagent));
+            (calls.count() as u32).max(running_tasks)
+        };
         let turn_start = self
             .running_turn()
             .map_or(self.state.at_ms, |turn| turn.started_at_ms);
@@ -760,10 +763,15 @@ impl SessionState {
                     key: newest.item.key.clone(),
                 },
             ),
-            _ if subagents > 0 => at(turn_start, ActivityKind::Subagents { count: subagents }),
-            // Text being written is the agent at work, whatever runs beside.
-            ItemClass::Prose { complete: false } => at(turn_start, ActivityKind::Working),
-            _ => at(turn_start, idle_kind()),
+            class => match subagents() {
+                0 if matches!(class, ItemClass::Prose { complete: false }) => {
+                    // Text being written is the agent at work, whatever runs
+                    // beside.
+                    at(turn_start, ActivityKind::Working)
+                }
+                0 => at(turn_start, idle_kind()),
+                count => at(turn_start, ActivityKind::Subagents { count }),
+            },
         })
     }
 

@@ -392,6 +392,22 @@ impl Folders {
         below(self.repository.as_deref()?, path)
     }
 
+    /// Whether `folder` is in a repository, where its listing or its
+    /// parent's says.
+    pub fn in_repository(&self, folder: &str) -> Option<bool> {
+        let answer = |path: &str| self.listed.get(path)?.answer.as_ref();
+        if let Some(answer) = answer(folder) {
+            return Some(answer.repository.is_some());
+        }
+        let (parent, name) = folder.rsplit_once('/')?;
+        let parent = answer(if parent.is_empty() { "/" } else { parent })?;
+        let top = parent
+            .entries
+            .iter()
+            .any(|entry| entry.name == name && entry.repository);
+        Some(top || parent.repository.is_some())
+    }
+
     /// The top of the repository `folder` is in, where that was answered.
     pub fn repository_of(&self, folder: &str) -> Option<&str> {
         match self.listed.get(folder).and_then(|it| it.answer.as_ref()) {

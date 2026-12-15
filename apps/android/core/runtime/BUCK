@@ -3,9 +3,7 @@ load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "LINUX_EXEC", "LINUX_ONLY", "
 amux_android_library(
     name = "runtime",
     package = "sh.amux.core.runtime",
-    srcs = glob(["src/main/kotlin/**/*.kt"]) + [
-        "//apps/android/core/values:uniffi-kotlin[amux_bridge.kt]",
-    ],
+    srcs = glob(["src/main/kotlin/**/*.kt"]),
     serialization = True,
     deps = [
         "//apps/android/core/mirror:mirror",

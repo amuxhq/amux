@@ -22,6 +22,9 @@ pub(super) enum Pairing {
         token: Vec<u8>,
         host: Vec<u8>,
         name: String,
+        platform: wire::Platform,
+        /// The number both screens show.
+        number: String,
     },
 }
 
@@ -29,6 +32,8 @@ pub(super) enum Pairing {
 pub(super) struct Asking {
     of: Of,
     name: String,
+    /// What kind of device it is, once known.
+    platform: wire::Platform,
     stream: Option<Listening<AskToPairResponse>>,
     compare: Option<PairCompare>,
     /// The person's choice about the others, once they made one.
@@ -45,7 +50,13 @@ enum End {
 }
 
 impl Asking {
-    pub fn new(profile: &ProfileId, of: Of, name: String, cx: &mut Cx<'_>) -> Self {
+    pub fn new(
+        profile: &ProfileId,
+        of: Of,
+        name: String,
+        platform: wire::Platform,
+        cx: &mut Cx<'_>,
+    ) -> Self {
         let request = wire::AskToPairRequest {
             of: Some(of.clone()),
         };
@@ -53,6 +64,7 @@ impl Asking {
             stream: Some(cx.profile(profile).listen(request)),
             of,
             name,
+            platform,
             compare: None,
             others: None,
             yes: None,
@@ -64,7 +76,8 @@ impl Asking {
     /// A fresh ask of the same device, with a new number.
     pub fn again(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
         if self.retries() {
-            let again = Asking::new(profile, self.of.clone(), self.name.clone(), cx);
+            let (name, platform) = (self.name.clone(), self.platform);
+            let again = Asking::new(profile, self.of.clone(), name, platform, cx);
             let before = std::mem::replace(self, again);
             before.put_away(cx);
         }
@@ -129,6 +142,9 @@ impl Asking {
                         if let Some(name) = name.filter(|name| !name.is_empty()) {
                             self.name = name;
                         }
+                        let platform = compare.peer.as_ref().map(wire::PairPeer::platform);
+                        let platform = platform.filter(|at| *at != wire::Platform::Unspecified);
+                        self.platform = platform.unwrap_or(self.platform);
                         self.compare = Some(compare);
                     }
                     Some(Said::Paired(peer)) => {
@@ -208,7 +224,9 @@ impl Asking {
                 add_over_ssh,
             },
             (None, None) => PairingStage::Asking,
-            (None, Some(_)) if self.said_yes => PairingStage::Waiting,
+            (None, Some(compare)) if self.said_yes => PairingStage::Waiting {
+                number: compare.number.map(pairing_digits),
+            },
             (None, Some(compare)) => PairingStage::Compare {
                 number: compare.number.map(pairing_digits),
                 others: others(compare.others.as_ref(), self.introduces(compare), |on| {
@@ -220,6 +238,7 @@ impl Asking {
         };
         PairingView {
             name: self.name.clone(),
+            platform: self.platform,
             stage,
             put_away: ready(DevicesAct::PutAwayPairing),
         }

@@ -1147,7 +1147,7 @@ private fun NewAgentMessage(
                 val placeholder = stringResource(R.string.new_agent_message_placeholder)
                 DraftTextField(
                     field = field,
-                    images = state.files,
+                    images = state.files::get,
                     placeholder = placeholder,
                     style = typography.body.copy(color = colors.ink),
                     outputTransformation = null,

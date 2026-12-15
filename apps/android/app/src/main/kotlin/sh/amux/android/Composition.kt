@@ -514,7 +514,7 @@ class Composition(
             }.getOrDefault("")
         }
 
-        private fun defaultDeviceName(): String {
+        internal fun defaultDeviceName(): String {
             val model = Build.MODEL?.trim().orEmpty()
             val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
             return when {

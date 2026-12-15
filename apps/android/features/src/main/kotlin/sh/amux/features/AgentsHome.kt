@@ -1346,6 +1346,15 @@ internal fun rowMenuLabel(action: RowMenuAction): String = stringResource(
     },
 )
 
+internal fun RowMenuAction.icon(): AmuxIcon = when (this) {
+    RowMenuAction.Pin, RowMenuAction.Unpin -> AmuxIcon.Pin
+    RowMenuAction.Rename -> AmuxIcon.Pencil
+    RowMenuAction.Settle -> AmuxIcon.Settled
+    RowMenuAction.Unsettle -> AmuxIcon.ArchiveRestore
+    RowMenuAction.CancelSettle -> AmuxIcon.Undo2
+    RowMenuAction.Delete -> AmuxIcon.Trash2
+}
+
 @Composable
 internal fun AgentRowActionSheet(
     row: FleetRow,
@@ -1365,14 +1374,7 @@ internal fun AgentRowActionSheet(
             AmuxSheetHeader(title = row.name)
             for (action in actions) {
                 AmuxActionRow(
-                    icon = when (action) {
-                        RowMenuAction.Pin, RowMenuAction.Unpin -> AmuxIcon.Pin
-                        RowMenuAction.Rename -> AmuxIcon.Pencil
-                        RowMenuAction.Settle -> AmuxIcon.Settled
-                        RowMenuAction.Unsettle -> AmuxIcon.ArchiveRestore
-                        RowMenuAction.CancelSettle -> AmuxIcon.Undo2
-                        RowMenuAction.Delete -> AmuxIcon.Trash2
-                    },
+                    icon = action.icon(),
                     label = rowMenuLabel(action),
                     onClick = { onAction(action) },
                     destructive = action == RowMenuAction.Delete,

@@ -1,8 +1,9 @@
-use ui_state::Key;
-use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, Row};
+use ui_state::{AgentKey, Key};
+use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Row};
 
-use super::{Feed, Jump, NotRead, Opening, Spot};
+use super::{Feed, FeedAct, Jump, NotRead, Opening, Spot};
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
+use crate::{Act, Offer};
 
 /// A chat's rows in order, oldest first.
 pub type FeedRows = Shared<Vec<Shared<Row>>>;
@@ -18,6 +19,13 @@ pub struct FeedView {
     pub activity: Option<ActivityNotice>,
     /// How the agents its calls opened stand now.
     pub agents: Shared<ChatAgents>,
+    /// The way to each of those agents' chats, in the same order.
+    pub go_to: Vec<AgentGo>,
+    /// The row that shows the agent at work; nothing where the work takes a
+    /// line of its own under the rows, or there is none.
+    pub live: Option<LiveRow>,
+    /// There are rows older than the oldest here, to read in above it.
+    pub has_older: bool,
     pub older: Older,
     /// Nothing to show yet, for long enough to say so.
     pub loading: bool,
@@ -38,6 +46,12 @@ pub struct FeedView {
     pub left_at: Option<Spot>,
     /// The rows whose detail is open, in order.
     pub expanded: Vec<Key>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AgentGo {
+    pub agent: AgentKey,
+    pub go: Offer,
 }
 
 impl Keyed for Row {
@@ -97,10 +111,25 @@ impl Feed {
             || ui_view::chat_agents(state, fleet),
         );
         let activity = state.activity();
+        let rows = self.rows(chat, told)?;
+        let asked = ui_view::ask_card(state).map(|card| card.item_key);
+        let landing = !ui_view::prompts_underway(state).is_empty();
+        let newest = ui_view::newest_row(&rows, asked.as_deref(), landing);
+        // As the composer has it: none while the device is out of reach, as
+        // the last phase heard may be over.
+        let working = ui_view::composer(state).activity;
         Some(FeedView {
             problem: ui_view::chat_problem(state, reach, host),
+            live: ui_view::live_row(working.as_ref(), newest, &agents.live),
             activity: activity.map(|activity| ui_view::activity_notice(&activity, &agents.live)),
+            go_to: (agents.agents.iter())
+                .map(|opened| AgentGo {
+                    agent: opened.agent.clone(),
+                    go: Offer::Ready(Act::Feed(chat.clone(), FeedAct::GoTo(opened.agent.clone()))),
+                })
+                .collect(),
             agents,
+            has_older: state.transcript().has_older(),
             older: session.older(),
             loading: self.slow,
             following: state.following(),

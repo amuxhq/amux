@@ -14,8 +14,21 @@ class AmuxApplication : Application() {
     internal val compositionOrNull: Composition?
         get() = if (::composition.isInitialized) composition else null
 
+    /** The app run on its phone core, in place of [composition], where a debug build is told to. */
+    var phone: PhoneHost? = null
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        if (DebugHooks.runsOnPhoneCore(this)) {
+            phone = PhoneHost(
+                context = this,
+                version = BuildConfig.VERSION_NAME,
+                deviceName = Composition.defaultDeviceName(),
+                cloud = CLOUD,
+            ).also { it.start() }
+            return
+        }
         val overrides = DebugHooks.compositionOverrides ?: defaultOverrides()
         composition = Composition(context = this, overrides = overrides)
         DebugHooks.onApplicationCreated(this, composition)
@@ -41,5 +54,9 @@ class AmuxApplication : Application() {
         } else {
             CompositionOverrides()
         }
+    }
+
+    private companion object {
+        const val CLOUD = "https://amux.sh"
     }
 }

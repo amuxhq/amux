@@ -456,7 +456,7 @@ internal fun QuestionAskSection(
 }
 
 @Composable
-private fun summaryText(summary: QuestionAnswerSummary): String = when (summary) {
+internal fun summaryText(summary: QuestionAnswerSummary): String = when (summary) {
     QuestionAnswerSummary.Unanswered -> stringResource(R.string.ask_question_not_answered)
     QuestionAnswerSummary.Skipped -> stringResource(R.string.ask_question_skipped)
     QuestionAnswerSummary.SecretAnswered -> stringResource(R.string.ask_question_answered_hidden)
@@ -470,7 +470,7 @@ private fun summaryText(summary: QuestionAnswerSummary): String = when (summary)
 }
 
 @Composable
-private fun QuestionStepChip(
+internal fun QuestionStepChip(
     title: String,
     current: Boolean,
     done: Boolean,
@@ -522,7 +522,7 @@ private fun QuestionStepChip(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun QuestionOptionRow(
+internal fun QuestionOptionRow(
     option: OptionView,
     multi: Boolean,
     isSelected: Boolean,

@@ -20,6 +20,7 @@
 //! its run's newest step as the run grows, so a trim never takes it.
 
 use std::collections::{BTreeSet, HashSet};
+use std::ops::RangeInclusive;
 
 use serde::Serialize;
 use ui_state::{Fold, Held, ItemClass, Key, SessionState};
@@ -272,18 +273,38 @@ pub(crate) fn place(
 /// holds hundreds of steps that draw nothing and are built again on every
 /// change.
 pub(crate) fn folded_unbuilt(state: &SessionState, held: &Held, open: &HashSet<Key>) -> bool {
-    let transcript = state.transcript();
     let order = held.item.order;
-    if transcript.turn_ended(order) {
-        return false;
+    !state.transcript().turn_ended(order)
+        && FoldedRun::at(state, order, open).is_some_and(|run| run.hides(held))
+}
+
+/// The run an item of a turn under way sits in, as [`folded_unbuilt`]
+/// reads it: looked up once for a whole run, a turn under way growing by
+/// a step every moment it streams.
+pub(crate) struct FoldedRun {
+    /// The run's held orders, from its oldest step to its newest.
+    pub(crate) span: RangeInclusive<u64>,
+    closed: bool,
+    opened: bool,
+}
+
+impl FoldedRun {
+    pub(crate) fn at(state: &SessionState, order: u64, open: &HashSet<Key>) -> Option<Self> {
+        let transcript = state.transcript();
+        Some(Self {
+            span: transcript.run_span(order)?,
+            closed: transcript.run_closed(order),
+            opened: run_is_open(state, order, open),
+        })
     }
-    let Some(span) = transcript.run_span(order) else {
-        return false;
-    };
-    // A run ends at its newest step.
-    let shown = order == *span.end()
-        || (held.class.fold() == Fold::Step && in_flight(held) && !transcript.run_closed(order));
-    !shown && !run_is_open(state, order, open)
+
+    /// Whether the run, in a turn under way, folds the item away.
+    pub(crate) fn hides(&self, held: &Held) -> bool {
+        // A run ends at its newest step.
+        let shown = held.item.order == *self.span.end()
+            || (held.class.fold() == Fold::Step && in_flight(held) && !self.closed);
+        !shown && !self.opened
+    }
 }
 
 /// Whether the run starts at the running turn's earlier work: below its

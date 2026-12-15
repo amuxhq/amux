@@ -124,7 +124,10 @@ pub struct ChatPane {
     pub terminal: TerminalLines,
     /// The rows of its review, while that is on screen.
     pub review: ReviewRows,
-    pub parts: ChatParts,
+    /// Boxed: the parts run to kilobytes, and a map of panes allocates room
+    /// for a node's worth of them however few chats are open, afresh for
+    /// every screen.
+    pub parts: Box<ChatParts>,
 }
 
 impl std::ops::Deref for ChatPane {
@@ -211,7 +214,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         for (id, now) in &self.chats {
             let was = was.and_then(|was| was.chats.get(id));
             match was {
-                None => shared.push(SharedMoved::Opened(id.clone(), now.parts.clone())),
+                None => shared.push(SharedMoved::Opened(id.clone(), (*now.parts).clone())),
                 Some(was) => {
                     let parts = now.parts.moved(&was.parts).into_iter();
                     shared.extend(parts.map(|part| SharedMoved::Chat(id.clone(), part)));
@@ -268,7 +271,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                         rows,
                         terminal,
                         review,
-                        parts,
+                        parts: Box::new(parts),
                     };
                     copy.chats.insert(id, pane);
                 }
@@ -386,6 +389,20 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 question.reply.clone(),
             ))
         });
+        let ssh = devices.into_iter().flat_map(|page| {
+            let profile = &page.profile;
+            let typed = (FieldId::SshTarget(profile.clone()), page.ssh_typed.clone());
+            let choosing = page.choosing.iter().flat_map(|choosing| {
+                [
+                    (
+                        FieldId::SshConnectsAs(profile.clone()),
+                        choosing.connects_as.clone(),
+                    ),
+                    (FieldId::SshName(profile.clone()), choosing.name.clone()),
+                ]
+            });
+            std::iter::once(typed).chain(choosing)
+        });
         let setup = self.pages.setup.as_ref();
         let setup = setup.and_then(|page| match &page.step.as_ref()?.screen {
             SetupScreen::Welcome(welcome) => Some((
@@ -426,6 +443,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 (id, find.words.clone())
             })
         });
+        let file_finds = self.files.iter().flat_map(|(of, files)| {
+            let searched = files.open.iter();
+            searched.filter_map(|file| {
+                let id = FieldId::FileSearch(of.clone(), file.id);
+                Some((id, file.search.as_ref()?.words.clone()))
+            })
+        });
         let asks = self
             .chats
             .iter()
@@ -438,11 +462,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let fields = messages
             .chain(review)
             .chain(finds)
+            .chain(file_finds)
             .chain(search)
             .chain(name)
             .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        fields.chain(reply).chain(setup).chain(report).collect()
+        let fields = fields.chain(reply).chain(ssh);
+        fields.chain(setup).chain(report).collect()
     }
 }
 

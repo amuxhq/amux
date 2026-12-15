@@ -139,38 +139,7 @@ internal fun AccessAskSection(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            if (access.reason.isNotEmpty()) {
-                AskWhyText(text = access.reason)
-            }
-            val hasFacts = access.write.isNotEmpty() || access.read.isNotEmpty() || access.network
-            if (hasFacts) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(AmuxTheme.metrics.controlRadius))
-                        .background(colors.sunken)
-                        .padding(horizontal = Space.m, vertical = Space.s),
-                    verticalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    access.write.forEach { path ->
-                        AccessFactRow(label = stringResource(R.string.ask_access_write_to), value = path)
-                    }
-                    access.read.forEach { path ->
-                        AccessFactRow(label = stringResource(R.string.ask_access_read), value = path)
-                    }
-                    if (access.network) {
-                        val hostText = if (access.hosts.isEmpty()) {
-                            stringResource(R.string.ask_access_any_host)
-                        } else {
-                            access.hosts.joinToString(", ")
-                        }
-                        AccessFactRow(
-                            label = stringResource(R.string.ask_access_network),
-                            value = hostText,
-                        )
-                    }
-                }
-            }
+            AccessFacts(access)
         }
 
         // How long a grant lasts, when the agent offers both, then one
@@ -215,6 +184,44 @@ internal fun AccessAskSection(
                 }
             },
         )
+    }
+}
+
+/** Why an agent wants wider access, and what it would read, write and reach. */
+@Composable
+internal fun AccessFacts(access: AskBody.Access) {
+    val colors = AmuxTheme.colors
+    if (access.reason.isNotEmpty()) {
+        AskWhyText(text = access.reason)
+    }
+    val hasFacts = access.write.isNotEmpty() || access.read.isNotEmpty() || access.network
+    if (hasFacts) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(AmuxTheme.metrics.controlRadius))
+                .background(colors.sunken)
+                .padding(horizontal = Space.m, vertical = Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            access.write.forEach { path ->
+                AccessFactRow(label = stringResource(R.string.ask_access_write_to), value = path)
+            }
+            access.read.forEach { path ->
+                AccessFactRow(label = stringResource(R.string.ask_access_read), value = path)
+            }
+            if (access.network) {
+                val hostText = if (access.hosts.isEmpty()) {
+                    stringResource(R.string.ask_access_any_host)
+                } else {
+                    access.hosts.joinToString(", ")
+                }
+                AccessFactRow(
+                    label = stringResource(R.string.ask_access_network),
+                    value = hostText,
+                )
+            }
+        }
     }
 }
 

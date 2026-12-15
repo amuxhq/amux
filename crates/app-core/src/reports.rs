@@ -100,6 +100,10 @@ pub enum ReportView {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct OpenReport {
+    /// The screen as it froze, which the marks are drawn on: its size, in
+    /// the unit of their areas, and the pictures the platform holds of it.
+    pub size: FrameSize,
+    pub pictures: Vec<Picture>,
     pub note: Given,
     pub marks: Vec<MarkLine>,
     /// Whose it is, where another profile has come in front since.
@@ -347,6 +351,8 @@ impl Reports {
         });
         let another = report.of.as_ref().filter(|of| front != Some(of));
         Some(ReportView::Open(OpenReport {
+            size: report.frozen.size.clone(),
+            pictures: report.frozen.pictures.clone(),
             note: report.note.given(),
             marks: marks.collect(),
             of_another: another.cloned().map(ByteKey),

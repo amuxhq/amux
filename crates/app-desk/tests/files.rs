@@ -3,12 +3,13 @@
 use std::fs;
 use std::sync::Arc;
 
+use app_core::devices::DevicesAct;
 use app_core::feed::FeedAct;
 use app_core::files::{
     FileAct, FileAt, FileContent, FileShows, FileView, FilesAct, FilesOf, FilesPane, FindAct,
     FindView, Finder, LineRange, Listing,
 };
-use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, Kind, Offer};
+use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, KeysTarget, Kind, Offer};
 use app_core::{Act, FieldId, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, World};
@@ -118,10 +119,8 @@ impl Desk {
     }
 
     fn show_studio(&mut self) {
-        self.go(DeskIntent::OpenFilesOf {
-            profile: ByteKey(self.here.profile()),
-            host: ByteKey(self.studio.host_id()),
-        });
+        let files = DevicesAct::Files(ByteKey(self.studio.host_id()));
+        self.go(Act::Devices(ByteKey(self.here.profile()), files));
     }
 
     fn looked(&self) -> &FilesPane {
@@ -334,16 +333,66 @@ fn an_agent_is_started_in_a_folder_of_a_device_from_its_files() {
     let rows = desk.looked_at(&of).rows[&Listing::Tree].clone();
     let row = rows.iter().find(|row| row.path == code);
     let row = row.expect("the folder is listed");
-    let start = FilesAct::NewAgent {
-        path: row.path.clone(),
-        in_repository: row.repository,
-    };
+    let start = FilesAct::NewAgent(row.path.clone());
     desk.go(Act::Files(of.clone(), start));
     assert!(desk.app.screen().files.is_empty(), "its files are left");
     let page = desk.app.screen().pages.new_agent.as_ref();
     let folder = page.and_then(|page| page.folder.clone());
     let folder = folder.expect("the page is open on a folder");
     assert_eq!(folder.path, code);
+}
+
+#[test]
+fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
+    let mut desk = looking();
+    desk.show_studio();
+    let of = desk.of_studio();
+    let code = desk.at("code");
+    desk.go(Act::Files(of.clone(), FilesAct::Toggle(code)));
+    let src = desk.at("code/src");
+    let rows = desk.looked_at(&of).rows[&Listing::Tree].clone();
+    let row = rows.iter().find(|row| row.path == src);
+    let row = row.expect("the folder is listed");
+    let folders = desk.looked_at(&of).folders.clone();
+    assert!(folders.iter().all(|folder| folder.agents_in_folders));
+    let start = FilesAct::NewAgent(row.path.clone());
+    desk.go(Act::Files(of.clone(), start));
+    let page = desk.app.screen().pages.new_agent.clone();
+    let page = page.expect("the New Agent page is open");
+    assert_eq!(page.folder.map(|folder| folder.path), Some(src));
+    assert!(page.new_workspace.is_some(), "it is in a repository");
+}
+
+#[test]
+fn the_tools_beside_a_chat_and_a_devices_files_name_the_device_they_are_on() {
+    let mut desk = looking();
+    let tools = desk.app.screen().frame.tools.clone();
+    assert_eq!(tools.expect("the chat is on screen").device, "studio");
+    desk.show_studio();
+    let device = desk.app.screen().frame.device.clone();
+    assert_eq!(device.expect("its files are on screen").device, "studio");
+}
+
+#[test]
+fn a_devices_files_are_searched_from_their_view_and_the_menu_with_the_keys_in_the_search() {
+    let mut desk = looking();
+    desk.show_studio();
+    let of = desk.of_studio();
+    let frame = desk.app.screen().frame.clone();
+    let device = frame.device.expect("the studio's files are on screen");
+    assert_eq!(frame.menu.find, device.find, "the menu searches them too");
+    let Offer::Ready(find) = device.find else {
+        panic!("its files offer a search: {:?}", device.find);
+    };
+    desk.go(find);
+    let field = FieldId::FindFiles(of.clone(), Finder::In(Listing::Tree));
+    assert_eq!(desk.app.keys(), Some(KeysTarget::Field(field.clone())));
+    desk.app.type_into(&field, "code");
+    desk.w.settle();
+    let finds = &desk.looked_at(&of).finds;
+    let names = finds.iter().flat_map(|find| &find.found.files);
+    let names: Vec<String> = names.map(|name| text(&name.name)).collect();
+    assert_eq!(names, ["code"]);
 }
 
 #[test]
@@ -907,6 +956,38 @@ fn another_file_takes_the_place_of_one_still_being_read_and_aside_it_has_its_own
     assert_eq!(desk.tabs(), [Shows::File(desk.file().id), Shows::Files]);
     desk.show_files();
     assert_eq!(desk.file().name, "main.rs", "still beside the folders");
+}
+
+#[test]
+fn a_file_aside_in_front_is_searched_in_itself_with_the_keys_in_its_search() {
+    let mut desk = looking();
+    let link = FileLink::whole("login.rs");
+    desk.file_act(FilesAct::Open { link, aside: true });
+    let id = desk.file().id;
+    let find = desk.tools(ToolsAct::Find);
+    assert_eq!(
+        desk.app.screen().frame.menu.find,
+        Offer::Ready(find.clone())
+    );
+    desk.go(find);
+    let field = FieldId::FileSearch(desk.of(), id);
+    assert_eq!(desk.app.keys(), Some(KeysTarget::Field(field.clone())));
+    assert!(
+        desk.looked().finds.is_empty(),
+        "its folders are not searched"
+    );
+    desk.app.type_into(&field, "check");
+    desk.w.settle();
+    let search = desk.file().search.clone().expect("its search is open");
+    assert_eq!(search.words.words.text, "check");
+    let found = desk.content().find(&search.words.words.text);
+    let places: Vec<(u32, u32)> = found.places.iter().map(|at| (at.line, at.start)).collect();
+    assert_eq!(places, [(2, 4), (5, 3)]);
+    let Offer::Ready(close) = search.close else {
+        panic!("the search can be closed: {:?}", search.close);
+    };
+    desk.go(close);
+    assert_eq!(desk.file().search, None);
 }
 
 #[test]

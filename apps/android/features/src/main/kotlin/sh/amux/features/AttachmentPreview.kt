@@ -87,6 +87,17 @@ data class ChatOpenedAttachmentUi(
     }
 }
 
+/** A picture of a chat's over the app, with the ways to open it in another app or share it. */
+@Composable
+fun ShownPictureDialog(
+    name: String,
+    bytes: ByteArray,
+    file: File,
+    onOpenExternally: (File) -> Unit,
+    onShare: (File) -> Unit,
+    onDismiss: () -> Unit,
+) = AttachmentPreviewDialog(ChatOpenedAttachmentUi(name = name, bytes = bytes, file = file), onOpenExternally, onShare, onDismiss)
+
 @Composable
 internal fun AttachmentPreviewDialog(
     attachment: ChatOpenedAttachmentUi,

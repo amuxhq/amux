@@ -9,4 +9,5 @@ mod links;
 mod mouse;
 mod panes;
 mod places;
+mod setup;
 mod support;

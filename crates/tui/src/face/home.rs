@@ -108,6 +108,11 @@ enum Item<'a> {
         flat: bool,
     },
     Note(&'static str),
+    /// Steps of setting up that were put off.
+    Finish(&'a app_core::setup::SetupFinish),
+    Card(&'a app_core::setup::SetupCard),
+    /// The first agent came from a paired device while amux ran.
+    Started(&'a app_core::setup::SetupStarted),
 }
 
 pub(super) fn draw(
@@ -197,6 +202,29 @@ pub(super) fn draw(
                     None => Vec::new(),
                 };
                 rows.push(Laid { line, spots });
+            }
+            Item::Finish(finish) => {
+                let words = format!("Finish setting up ({})", finish.left);
+                rows.push(setup_line("○", &words, &finish.finish, &finish.dismiss, width, theme));
+            }
+            Item::Card(card) => {
+                let words = match &card.card {
+                    ui_view::HomeCard::TryFromPhone { phone } => {
+                        format!("Start one from {phone}: open amux there and tap +")
+                    }
+                    ui_view::HomeCard::Trial { days } => format!(
+                        "Try Pro free for {days} days: your agents on your phone, on any network"
+                    ),
+                };
+                let none = app_core::Offer::Hidden;
+                rows.push(setup_line("◇", &words, &none, &card.dismiss, width, theme));
+            }
+            Item::Started(started) => {
+                let mut line = Line::default();
+                pad_to(&mut line, NAME_COL);
+                let words = format!("Your first agent was started from {}", started.device);
+                push(&mut line, words, theme.muted(), width);
+                rows.push(Laid::plain(line));
             }
             Item::Gap => blank(&mut rows),
             Item::Note(words) => {
@@ -305,9 +333,46 @@ pub(super) fn draw(
     over
 }
 
+/// A quiet line under New Agent of what setting up left: pressed by a
+/// click, with a cross that puts it away.
+fn setup_line(
+    mark: &str,
+    words: &str,
+    press: &app_core::Offer,
+    dismiss: &app_core::Offer,
+    width: usize,
+    theme: Theme,
+) -> Laid {
+    let mut line = control_lead(false, theme);
+    pad_to(&mut line, HEAD_COL);
+    push(&mut line, mark, theme.faint(), width);
+    pad_to(&mut line, MARK_COL);
+    push(&mut line, words, theme.muted(), width);
+    let to = text::line_width(&line);
+    let mut spots = Vec::new();
+    if let Some(act) = press.ready() {
+        spots.push((Some((HEAD_COL, to)), Click::Do(act.clone().into())));
+    }
+    if let Some(act) = dismiss.ready() {
+        push(&mut line, "  ", theme.faint(), width);
+        let from = text::line_width(&line);
+        push(&mut line, "×", theme.faint(), width);
+        let to = text::line_width(&line);
+        spots.push((Some((from, to)), Click::Do(act.clone().into())));
+    }
+    Laid { line, spots }
+}
+
 /// The list's blocks: New Agent, then each section's heading and rows.
 fn items(screen: &TermScreen) -> Vec<Item<'_>> {
-    let mut items = vec![Item::New, Item::Gap];
+    let mut items = vec![Item::New];
+    if let Some(setup) = &screen.pages.setup {
+        let home = &setup.home;
+        items.extend(home.finish.iter().map(Item::Finish));
+        items.extend(home.cards.iter().map(Item::Card));
+        items.extend(home.started.iter().map(Item::Started));
+    }
+    items.push(Item::Gap);
     let Some(list) = &screen.pages.fleet else {
         return items;
     };

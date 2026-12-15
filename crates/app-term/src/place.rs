@@ -331,6 +331,10 @@ impl Place {
             }
             return;
         }
+        if self.setting_up(body) {
+            self.setup_key(body, key, cx);
+            return;
+        }
         // Settings and usage have every key but Ctrl+C: they are screens of
         // their own, with no chat under them.
         if let At::Page(..) = self.at {
@@ -358,6 +362,50 @@ impl Place {
 
     fn holding(&self, now: Ms) -> bool {
         self.held.is_some_and(|at| now < at + HOLD_MS)
+    }
+
+    /// Setting up has taken the window: it runs over home, which is where
+    /// it opens, and only there.
+    fn setting_up(&self, body: &Body) -> bool {
+        let Some(profile) = body.accounts.current() else {
+            return false;
+        };
+        let running = body.profiles.get(profile).is_some_and(|at| at.setup.running());
+        running && matches!(self.at, At::Home(_))
+    }
+
+    /// Esc puts a step off, after calling off a sign-in it started; a step
+    /// that cannot be put off goes on instead. Enter goes on.
+    fn setup_key(&mut self, body: &mut Body, key: Key, cx: &mut Cx<'_>) {
+        let Some(profile) = body.accounts.current().cloned() else {
+            return;
+        };
+        let beside = app_core::setup::Beside::default();
+        let Some(view) = body
+            .profiles
+            .get(&profile)
+            .map(|at| at.setup.view(&profile, cx.told(), beside))
+        else {
+            return;
+        };
+        let Some(step) = view.step else {
+            return;
+        };
+        // The daemon holds the account here, as `Term::holder` says.
+        let around = body.accounts.around(app_core::accounts::Holder::Daemon, cx.told());
+        let signing_in = around.and_then(|around| around.signing_in);
+        match key.code {
+            Code::Esc if signing_in.as_ref().is_some_and(|one| one.cancel.ready().is_some()) => {
+                let cancel = signing_in.map(|one| one.cancel).unwrap_or(Offer::Hidden);
+                press(body, &cancel, cx);
+            }
+            Code::Esc => match step.later.ready() {
+                Some(_) => press(body, &step.later, cx),
+                None => press(body, &step.next, cx),
+            },
+            Code::Enter if !key.ctrl && !key.alt => press(body, &step.next, cx),
+            _ => {}
+        }
     }
 
     fn reporting(body: &Body) -> bool {
@@ -834,6 +882,9 @@ impl Place {
         let mut pages = std::collections::BTreeSet::new();
         match &self.at {
             At::Home(at) => {
+                // Setting up opens by itself where it is shown, so a chat
+                // opened from the command line has none in its way.
+                pages.insert(Page::Setup);
                 pages.insert(Page::Fleet);
                 if *at == HomeAt::Devices {
                     pages.insert(Page::Devices);
@@ -963,6 +1014,9 @@ impl Place {
         }
         if self.help.is_some() {
             return Keys::Help;
+        }
+        if self.setting_up(body) {
+            return Keys::Setup;
         }
         if let At::Page(page, _) = &self.at {
             return Keys::Page(*page);

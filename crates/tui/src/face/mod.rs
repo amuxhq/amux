@@ -23,6 +23,7 @@ pub(crate) mod layout;
 mod pages;
 mod review;
 mod settings;
+mod setup;
 mod tools;
 mod usage;
 mod words;
@@ -142,6 +143,8 @@ enum PageOf {
     Devices,
     /// What a chat's agent asks, by the ask's key.
     Ask(ChatId, String),
+    /// Setting up, over home.
+    Setup,
 }
 
 /// The fields a page draws, with the one walked to.
@@ -357,7 +360,7 @@ impl Face {
                     return out;
                 }
             }
-            Keys::Page(_) | Keys::Devices => {
+            Keys::Page(_) | Keys::Devices | Keys::Setup => {
                 if let Some(out) = self.page_key(event, key) {
                     return out;
                 }
@@ -486,10 +489,10 @@ impl Face {
             Code::PageUp => page.top = page.top.saturating_sub(rows),
             Code::PageDown => page.top += rows,
             Code::Enter if !key.ctrl && !key.alt => {
-                return Some(match walked {
-                    Some(doc::Stop::Press(intent)) => vec![intent.into()],
-                    _ => Vec::new(),
-                });
+                return match walked {
+                    Some(doc::Stop::Press(intent)) => Some(vec![intent.into()]),
+                    _ => None,
+                };
             }
             _ => return None,
         }
@@ -623,7 +626,7 @@ impl Face {
         let frame = &self.screen.frame;
         let field = match &frame.keys {
             Keys::Field(id) if frame.leader == Leader::Off => Some(id.clone()),
-            Keys::Page(_) | Keys::Devices | Keys::Ask(_) => self.walked_field(),
+            Keys::Page(_) | Keys::Devices | Keys::Setup | Keys::Ask(_) => self.walked_field(),
             _ => None,
         };
         let Some(id) = field else {
@@ -776,7 +779,9 @@ impl Face {
             self.draw_help(paint, area);
             return out;
         }
+        let setting_up = self.screen.frame.keys == Keys::Setup;
         let page = match &self.screen.frame.at {
+            app_term::At::Home if setting_up => Some(PageOf::Setup),
             app_term::At::Page(page) => Some(PageOf::Page(*page)),
             app_term::At::Home if self.screen.pages.devices.is_some() => Some(PageOf::Devices),
             _ => None,
@@ -861,6 +866,12 @@ impl Face {
                 }
             }
             PageOf::Page(page) => pages::placeholder(&mut doc, *page),
+            PageOf::Setup => {
+                let setup = pages.setup.as_ref();
+                if let Some((setup, step)) = setup.and_then(|setup| Some((setup, setup.step.as_ref()?))) {
+                    setup::draw(&mut doc, &setup.profile, step, pages.account.as_ref(), &fields);
+                }
+            }
             PageOf::Ask(..) => {}
         }
         let page = self.page.as_mut().expect("made above");
@@ -883,10 +894,14 @@ impl Face {
             Some(footer) => keys.lines.push(footer),
             None => {
                 let mut pairs = vec![("↑↓", "move", Key::plain(Code::Down))];
-                if page.walk.is_some() {
-                    pairs.push(("enter", "press", Key::plain(Code::Enter)));
+                let setup = page.of == PageOf::Setup;
+                match (page.walk.is_some(), setup) {
+                    (true, _) => pairs.push(("enter", "press", Key::plain(Code::Enter))),
+                    (false, true) => pairs.push(("enter", "continue", Key::plain(Code::Enter))),
+                    (false, false) => {}
                 }
-                pairs.push(("esc", "back", Key::plain(Code::Esc)));
+                let esc = if setup { "later" } else { "back" };
+                pairs.push(("esc", esc, Key::plain(Code::Esc)));
                 keys.line();
                 let shown: Vec<(&str, &str)> =
                     pairs.iter().map(|(key, word, _)| (*key, *word)).collect();

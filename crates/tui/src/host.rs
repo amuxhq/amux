@@ -88,9 +88,13 @@ impl Host {
                 let bytes = std::fs::read(self.kept_path(&name)).ok();
                 Done::Kept(name, bytes)
             }
-            // The terminal shows no files of its own, listens to nobody and
-            // signs nobody in: those are the apps'.
+            // The terminal shows no files of its own, listens to nobody,
+            // signs nobody in and opens no previews: those are the apps'.
             Effect::ShowFile(_)
+            | Effect::OpenProxy { .. }
+            | Effect::CloseProxy { .. }
+            | Effect::PageFile { .. }
+            | Effect::KeepPreviewData { .. }
             | Effect::CopyOut { .. }
             | Effect::Listen
             | Effect::StopListening

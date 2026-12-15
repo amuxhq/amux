@@ -106,6 +106,8 @@ pub enum Keys {
     Page(Page),
     /// The devices, over the list.
     Devices,
+    /// Setting up, which takes the window: it has every key but Ctrl+C.
+    Setup,
     Help,
     /// The next key is a command.
     Leader,

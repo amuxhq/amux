@@ -79,6 +79,10 @@ pub struct FolderView {
     /// Each folder listed in it starts an agent too, with its path
     /// ([`FilesAct::NewAgent`]): a device's own files, not an agent's.
     pub agents_in_folders: bool,
+    /// Each file listed in it can be opened aside too, in a place of its
+    /// own ([`FilesAct::Open`] with `aside`): an agent's files, beside its
+    /// chat.
+    pub files_aside: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -297,6 +301,7 @@ impl Files {
             repository: repository.is_some(),
             not_again: self.look.not_again(path).cloned(),
             agents_in_folders: of.chat().is_none(),
+            files_aside: of.chat().is_some(),
             new_agent,
             path: path.to_owned(),
         }

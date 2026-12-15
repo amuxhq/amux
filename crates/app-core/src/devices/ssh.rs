@@ -75,6 +75,10 @@ impl Ssh {
             .is_some_and(|adding| adding.talk.is_some())
     }
 
+    pub fn choosing(&self) -> bool {
+        self.choosing.is_some()
+    }
+
     /// Asks how to add the machine SSH reaches by this name: one listed, or
     /// one typed by hand.
     pub fn choose(&mut self, target: &str) {

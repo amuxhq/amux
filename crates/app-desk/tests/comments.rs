@@ -5,7 +5,7 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::{Comments, ComposerView, Notice, UnderwayView};
-use app_core::kit::{ChatId, Cx, HostFacts, Kind, Offer, Told};
+use app_core::kit::{ChatId, Cx, HostFacts, Keyboard, Kind, Offer, Told};
 use app_core::new_agent::Manner;
 use app_core::{Act, Body, Core, FieldId, News, Shape, Wanted, Why};
 use app_desk::{Desk as App, DeskConfig, DeskFrame, DeskIntent, Place};
@@ -73,8 +73,8 @@ impl Shape for Commented {
         App::wanted(place, body, facts)
     }
 
-    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
-        App::frame(place, body, told)
+    fn frame(place: &Place, body: &Body, told: &Told, keys: &Keyboard) -> DeskFrame {
+        App::frame(place, body, told, keys)
     }
 }
 

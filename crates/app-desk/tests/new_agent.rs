@@ -846,6 +846,17 @@ fn the_folders_kept_come_before_those_used_lately_each_once() {
 }
 
 #[test]
+fn closing_the_chooser_takes_nothing() {
+    let mut desk = two_devices();
+    let before = desk.folder().map(str::to_owned);
+    desk.choose();
+    let close = desk.folders().close.clone();
+    desk.press(&close);
+    assert!(desk.page().folders.is_none());
+    assert_eq!(desk.folder().map(str::to_owned), before);
+}
+
+#[test]
 fn what_another_device_does_to_the_folders_shows_in_an_open_chooser() {
     let mut desk = two_devices();
     desk.on("studio");

@@ -117,6 +117,8 @@ pub struct FoldersView {
     pub enter: Offer,
     /// Looks in what is lit, also where Return would take it.
     pub look_in: Offer,
+    /// Puts the chooser away, taking nothing.
+    pub close: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -611,6 +613,7 @@ impl NewAgent {
             loading: one.loading,
             enter: Offer::Hidden,
             look_in: Offer::Hidden,
+            close: Offer::Ready(of(FoldersAct::Close)),
         };
         view.light(choosing.lit.as_ref());
         Some(view)

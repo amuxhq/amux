@@ -470,6 +470,11 @@ impl Devices {
         self.seeing = Some(cx.profile(profile).change(seen));
     }
 
+    /// Whether how a machine is to be added over SSH is being asked.
+    pub fn choosing(&self) -> bool {
+        self.ssh.choosing()
+    }
+
     pub fn view(&self, profile: &ProfileId, told: &Told) -> DevicesView {
         let ready = |act| view::offer(act, profile);
         let fleet = told.fleet(profile);
@@ -517,7 +522,9 @@ impl Devices {
                 platform: entry.platform(),
                 place: device.place,
                 line: device.line.clone(),
+                // This device is here, not seen.
                 last_seen_ms: trusted
+                    .filter(|_| device.place != DevicePlace::ThisDevice)
                     .and_then(|trusted| trusted.last_seen_ms)
                     .filter(|at| *at > 0),
                 introduced_by: (trusted.filter(|_| entry.fresh))

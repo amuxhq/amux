@@ -5,7 +5,7 @@ use app_core::devices::{
     AddChoices, AddEnd, AddFailed, AddStep, AskView, DeviceRow, DevicesAct, DevicesAround,
     DevicesView, ListChange, PairingStage,
 };
-use app_core::kit::{Effect, HostNews, Kind};
+use app_core::kit::{Effect, HostNews, KeysTarget, Kind};
 use app_core::{Act, FieldId, NotTaken, Offer, Page};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail, WindowAct};
 use app_test::TestApp;
@@ -196,6 +196,12 @@ fn a_paired_device_out_of_reach_stays_listed_and_says_when_it_was_seen() {
         (DevicePlace::Paired, &DeviceLine::Offline)
     );
     assert!(studio.last_seen_ms.is_some());
+    let laptop = row(&two.here, "laptop");
+    assert_eq!(laptop.place, DevicePlace::ThisDevice);
+    assert_eq!(
+        laptop.last_seen_ms, None,
+        "this device is not seen, it is here"
+    );
 }
 
 #[test]
@@ -959,6 +965,21 @@ fn a_machine_typed_by_hand_is_added_as_typed_and_named_after_its_host() {
     two.press_here(&asked.add);
     assert!(page(&two.here).choosing.is_none());
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+}
+
+#[test]
+fn the_choices_for_a_machine_open_with_the_keys_in_what_ssh_is_given() {
+    let mut two = over_ssh(&[]);
+    let profile = ByteKey(two.laptop.profile());
+    two.chooses_the_studio();
+    let connects_as = KeysTarget::Field(FieldId::SshConnectsAs(profile.clone()));
+    assert_eq!(two.here.keys(), Some(connects_as));
+    let name = KeysTarget::Field(FieldId::SshName(profile));
+    two.here.click_into(Some(name.clone()));
+    assert_eq!(two.here.keys(), Some(name.clone()));
+    let cancel = choices(&two.here).cancel.clone();
+    two.press_here(&cancel);
+    assert_ne!(two.here.keys(), Some(name), "gone with the choices");
 }
 
 #[test]

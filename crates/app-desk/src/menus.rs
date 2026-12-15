@@ -4,9 +4,9 @@
 
 use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
-use app_core::kit::{ChatId, Have, Offer, ProfileId, Told};
+use app_core::kit::{ChatId, Have, Keyboard, KeysTarget, Offer, ProfileId, Told};
 use app_core::review::ReviewAct;
-use app_core::{Act, Body, Page, Why};
+use app_core::{Act, Body, ByteKey, FieldId, Page, Why};
 
 use crate::history::Way;
 use crate::place::Place;
@@ -51,7 +51,7 @@ fn of_another(chat: &ChatId, told: &Told) -> bool {
 }
 
 impl Place {
-    pub(crate) fn frame(&self, body: &Body, told: &Told) -> DeskFrame {
+    pub(crate) fn frame(&self, body: &Body, told: &Told, keys: &Keyboard) -> DeskFrame {
         let current = body.accounts.current();
         let profile = current.and_then(|id| Some((id, body.profiles.get(id)?)));
         let walk = self.walk();
@@ -65,7 +65,7 @@ impl Place {
             },
             rail: self.rail,
             chat: self.centre().cloned(),
-            sidebar: self.sidebar_view(body, told),
+            sidebar: self.sidebar_view(body, told, keys),
             tools: self.tools_view(told),
             menu: self.menu(body, told),
             code_size: self.start.code_size,
@@ -95,12 +95,20 @@ impl Place {
         }
     }
 
-    fn sidebar_view(&self, body: &Body, told: &Told) -> SidebarView {
+    fn sidebar_view(&self, body: &Body, told: &Told, keys: &Keyboard) -> SidebarView {
         let settled = self.walk().is_some_and(|walk| walk.settled);
         let stops = self.stops(body, told);
+        let front = self.front.as_ref();
+        let typed = front.and_then(|profile| body.profiles.get(profile));
+        let typed = typed.is_some_and(|at| at.fleet.typed());
+        let field =
+            front.map(|profile| KeysTarget::Field(FieldId::AgentSearch(ByteKey(profile.clone()))));
+        let wanted = keys.wanted().map(|wanted| wanted.target);
+        let keyed = field.is_some_and(|field| keys.at() == Some(&field) || wanted == Some(field));
         SidebarView {
             on: self.sidebar,
             settled,
+            search: !settled && (typed || keyed),
             lit: self.lit(&stops, told).flatten(),
             show_settled: match settled {
                 true => Offer::Hidden,

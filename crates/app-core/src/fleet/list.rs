@@ -184,6 +184,11 @@ impl Fleet {
         }
     }
 
+    /// Whether anything at all is typed in the search, if only spaces.
+    pub fn typed(&self) -> bool {
+        !self.search.words().text.is_empty()
+    }
+
     /// Whether words narrow the list. Whatever they find is shown, folded
     /// away or not.
     pub fn searching(&self) -> bool {

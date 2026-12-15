@@ -320,6 +320,7 @@ fn an_agent_in_no_repository_has_its_own_folder() {
     let folder = &desk.looked().folders[0];
     let crumbs: Vec<&str> = folder.crumbs.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(crumbs, ["~", "plans"]);
+    assert!(folder.files_aside && !folder.agents_in_folders);
 }
 
 #[test]
@@ -369,6 +370,10 @@ fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
     let row = row.expect("the folder is listed");
     let folders = desk.looked_at(&of).folders.clone();
     assert!(folders.iter().all(|folder| folder.agents_in_folders));
+    assert!(
+        folders.iter().all(|folder| !folder.files_aside),
+        "a device's own files have no chat to open beside"
+    );
     let start = FilesAct::NewAgent(row.path.clone());
     desk.go(Act::Files(of.clone(), start));
     let page = desk.app.screen().pages.new_agent.clone();
@@ -805,6 +810,18 @@ fn prose_opens_as_it_reads_unless_a_line_is_named_with_its_source_one_press_away
     desk.open_link(line("../docs/notes.md", 3));
     assert!(matches!(desk.file().shows, FileShows::Lines(_)));
     assert_eq!(desk.file().opens_at, Some(LineRange { first: 3, last: 3 }));
+}
+
+#[test]
+fn finding_in_prose_turns_it_to_its_source_where_every_match_can_be_lit() {
+    let mut desk = reading();
+    desk.open_file("../docs/notes.md");
+    assert!(matches!(desk.file().shows, FileShows::Prose(_)));
+    let find = desk.file().find.clone();
+    desk.app.press(&find);
+    desk.w.settle();
+    assert!(desk.file().search.is_some());
+    assert!(matches!(desk.file().shows, FileShows::Lines(_)));
 }
 
 #[test]

@@ -83,8 +83,13 @@ public protocol ChatSurface: AnyObject {
     var newActivity: Bool { get }
     /// Bumped whenever the list should go to its newest row.
     var toNewest: Int { get }
-    func reading(atNewest: Bool)
+    /// The reader moved the list: whether they are at its newest row, and
+    /// the row at the line they read from with how far below that line it
+    /// begins (less than nothing when part of it is above).
+    func reading(atNewest: Bool, at: (row: String, below: CGFloat)?)
     func jumpToNewest()
+    /// There are rows older than the oldest held, to read in above it.
+    var hasOlder: Bool { get }
     /// The reader reached the oldest row held.
     func reachedTop()
     /// This client's prompts on their way at the feed's end.
@@ -95,8 +100,10 @@ public protocol ChatSurface: AnyObject {
     /// Where their messages are in the whole chat, oldest first, the ones
     /// not loaded among them.
     var marks: [MessageMark] { get }
-    /// The message being gone to, while the chat is read back to it.
-    var seeking: UInt64? { get }
+    /// The message being read: the one being or just gone to, else the
+    /// last to begin by where the reader reads, or the newest while they
+    /// follow.
+    var messageRead: UInt64? { get }
     /// The message the feed should go to now.
     var jump: MessageJump? { get }
     func go(to order: UInt64)

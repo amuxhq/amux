@@ -84,7 +84,7 @@ public final class CoreChat: ChatSurface {
     }
 
     public var liveSubagents: GroupState { feed.agents.live }
-    public var live: LiveRow? { nil }
+    public var live: LiveRow? { feed.live }
 
     public func toggleTurn(_ turn: UInt64, at id: String) {
         heldRow = id
@@ -123,8 +123,13 @@ public final class CoreChat: ChatSurface {
     public var following: Bool { feed.following }
     public var newActivity: Bool { feed.newActivity }
     public var toNewest: Int { Int(feed.toNewest) }
-    public func reading(atNewest: Bool) { send(.reading(newest: atNewest, at: nil)) }
+    public func reading(atNewest: Bool, at: (row: String, below: CGFloat)?) {
+        let spot = at.map { Spot(row: $0.row, below: Int32($0.below.rounded())) }
+        send(.reading(newest: atNewest, at: spot))
+    }
+
     public func jumpToNewest() { send(.toNewest) }
+    public var hasOlder: Bool { feed.hasOlder }
     public func reachedTop() { send(.older) }
     public var landing: [SentPrompt] { [] }
 
@@ -134,7 +139,7 @@ public final class CoreChat: ChatSurface {
         chat.parts.ruler.marks.map { AmuxValues.MessageMark(order: $0.order, row: $0.row) }
     }
 
-    public var seeking: UInt64? { chat.parts.ruler.at }
+    public var messageRead: UInt64? { chat.parts.ruler.at }
 
     public var jump: MessageJump? {
         guard let jump = feed.jump, let row = row(jump.row) else { return nil }

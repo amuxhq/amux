@@ -20,7 +20,7 @@ public struct ChatPart: View {
 
     public var body: some View {
         let kept = feeds.kept(chat, desk: desk)
-        let card = chat.parts.card != nil
+        let card = chat.parts.card?.worthShowing == true
         GeometryReader { pane in
             let column = ChatColumn(room: pane.size.width, card: card)
             VStack(spacing: 0) {
@@ -80,13 +80,15 @@ public struct ChatPart: View {
     private var host: String { chat.parts.agent.card.map { PlaceNames.host($0.host) } ?? "its device" }
 
     /// What the rows open: another agent's chat, a link or a file the agent
-    /// wrote, the agent's changes.
+    /// wrote.
     private var actions: FeedActions {
         let desk = desk
         let id = chat.id
+        let chat = chat
         var actions = FeedActions()
-        actions.openChanges = { desk.send(.tools(id, .open(.review))) }
-        actions.openAgent = { agent in desk.send(.openChat(ChatId(profile: id.profile, agent: agent))) }
+        actions.openAgent = { agent in
+            if let go = chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go { desk.press(go) }
+        }
         actions.openFile = { link in desk.act(.feed(id, .link(link.path))) }
         actions.openWeb = { url in desk.act(.feed(id, .link(url.absoluteString))) }
         actions.openAsPreview = { url in desk.act(.feed(id, .link(url.absoluteString))) }

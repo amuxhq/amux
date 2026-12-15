@@ -18,6 +18,8 @@ import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Listing
 import sh.amux.appcore.Tool
 import sh.amux.features.FilesTags
+import sh.amux.features.NewAgentTags
+import sh.amux.appcore.NewAgentAct
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FolderRowOf
 import sh.amux.appcore.ComposerAct
@@ -108,6 +110,17 @@ class PhoneShellTest {
         for (row in mirror.shared.pages.devices.value!!.rows) {
             compose.onNodeWithTag(TestTags.hostsRow(row.host)).assertExists()
         }
+    }
+
+    @Test
+    fun theNewAgentPageSendsTheFirstMessageAsItIsTyped() {
+        draw(VISIT.at { m ->
+            m.frame.stack.value.lastOrNull()?.page == PhonePage.NewAgent && m.shared.pages.newAgent.value != null
+        })
+        compose.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(NewAgentTags.MESSAGE_FIELD).performTextInput("hi")
+        val written = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.NewAgent>().last().v2
+        assertEquals("hi", ((written as NewAgentAct.Write).v1 as MessageAct.Typed).words.text)
     }
 
     private companion object {

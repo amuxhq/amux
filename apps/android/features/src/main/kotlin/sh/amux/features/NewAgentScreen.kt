@@ -775,7 +775,7 @@ fun NewAgentScreen(
 }
 
 @Composable
-private fun NewAgentStartBar(
+internal fun NewAgentStartBar(
     hostName: String?,
     starting: Boolean,
     ready: Boolean,
@@ -823,7 +823,7 @@ private fun NewAgentStartBar(
 }
 
 @Composable
-private fun NewAgentFieldRow(
+internal fun NewAgentFieldRow(
     label: String,
     value: String,
     monoValue: Boolean,
@@ -921,7 +921,7 @@ private fun NewAgentFieldRow(
 }
 
 @Composable
-private fun WorktreeToggleRow(
+internal fun WorktreeToggleRow(
     checked: Boolean,
     isLargeText: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -1034,7 +1034,7 @@ private fun HostPickerSheetContent(
 }
 
 @Immutable
-private data class PickerOptionUi(
+internal data class PickerOptionUi(
     val value: String,
     val title: String,
     val detail: String,
@@ -1048,7 +1048,7 @@ private data class PickerOptionUi(
 )
 
 @Composable
-private fun ChoicePickerSheetContent(
+internal fun ChoicePickerSheetContent(
     title: String,
     options: List<PickerOptionUi>,
     onSelect: (String) -> Unit,

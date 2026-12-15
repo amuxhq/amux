@@ -40,6 +40,7 @@ import sh.amux.features.AgentQuestionDialog
 import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
 import sh.amux.features.DevicesPage
+import sh.amux.features.NewAgentPage
 import sh.amux.features.TestTags
 import sh.amux.features.act
 import sh.amux.appphone.Tab as PhoneTab
@@ -85,7 +86,10 @@ fun PhoneShell(
     frame.sheet.value?.let { sheet ->
         AmuxSheet(onDismissRequest = { go(sheet.putAway) }) {
             when (sheet.kind) {
-                SheetKind.NEW_AGENT, SheetKind.SETTINGS, SheetKind.ACCOUNTS -> Unit
+                SheetKind.NEW_AGENT -> pages.newAgent.value?.let { page ->
+                    NewAgentPage(page = page, press = press, act = act, back = { go(sheet.putAway) })
+                }
+                SheetKind.SETTINGS, SheetKind.ACCOUNTS -> Unit
             }
         }
     }
@@ -141,8 +145,10 @@ private fun PhonePages(
                 val device = mirror.shared.pages.devices.value?.rows?.firstOrNull { it.host == host }?.name.orEmpty()
                 FilesPage(mirror, page.v1, page.v2, device, send, goBack, file)
             }
+            PhonePage.NewAgent -> mirror.shared.pages.newAgent.value?.let { page ->
+                NewAgentPage(page = page, press = press, act = act, back = goBack)
+            }
             PhonePage.Usage,
-            PhonePage.NewAgent,
             PhonePage.Settings,
             -> Unit
         }

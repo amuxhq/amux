@@ -22,7 +22,9 @@ pub struct ComposerView {
     /// The usage limit that stopped the last turn. The composer still
     /// sends.
     pub limit: Option<LimitReached>,
-    /// Absent where there is nowhere to write.
+    /// Absent where there is nowhere to write. Where it is there, words
+    /// picked elsewhere are taken in as a quote or a reference, and files
+    /// as attachments; where it is absent, none of them are.
     pub field: Option<Given>,
     /// The files among the words, in order.
     pub chips: Vec<Chip>,

@@ -8,7 +8,7 @@ use app_phone::{
     PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhoneOffer, PhonePage, SheetKind,
 };
 use app_test::TestApp;
-use app_world::{Ask, Machine, Step, Tool, ToolClass, World};
+use app_world::{Machine, World};
 use ui_state::AgentKey;
 use wire::ByteKey;
 
@@ -172,17 +172,6 @@ impl Pocket {
         self.go(Act::Accounts(AccountsAct::Switch(self.profile())));
         self
     }
-}
-
-/// The agent asks before it runs something.
-pub fn asks_first() -> Step {
-    Step::Ask(Ask::Permission(Tool {
-        name: None,
-        class: ToolClass::Consequential,
-        input: None,
-        outcome: Default::default(),
-        wait_for: None,
-    }))
 }
 
 /// What the phone says as a notification about the agent, or about a

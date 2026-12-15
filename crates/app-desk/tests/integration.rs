@@ -8,6 +8,7 @@ mod card;
 mod comments;
 mod composer;
 mod crashes;
+mod devices;
 mod elsewhere;
 mod feed;
 mod files;

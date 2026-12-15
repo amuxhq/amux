@@ -186,6 +186,8 @@ impl Shape for Term {
             News::Settled(chat) | News::Deleted(chat) => place.left(&chat),
             // The terminal has no file tools.
             News::Files(..) => {}
+            // The body makes the offers; nothing here moves.
+            News::Paired { .. } => {}
             // A chat of an account no longer in front goes back to the list.
             News::Switched => {
                 let front = body.accounts.current();

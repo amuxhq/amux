@@ -269,6 +269,20 @@ impl Files {
         self.look.look_at(path);
     }
 
+    /// Whether two folders asked for are one, as far as their device has
+    /// said: a page asked for by none is where the files start.
+    pub fn same_folder(&self, one: &str, other: &str) -> bool {
+        one == other
+            || self
+                .found(one)
+                .is_some_and(|at| self.found(other) == Some(at))
+    }
+
+    fn found<'a>(&'a self, asked: &'a str) -> Option<&'a str> {
+        let place = self.look.place(asked)?;
+        self.look.place(place)
+    }
+
     /// Lets a file go that is no longer on screen anywhere.
     pub fn close(&mut self, id: u64) {
         self.open.remove(&id);

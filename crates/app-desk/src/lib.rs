@@ -239,6 +239,7 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
+            News::Paired { .. } => {}
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
         }
     }

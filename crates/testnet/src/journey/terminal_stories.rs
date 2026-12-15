@@ -1330,13 +1330,12 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.read_ask(
         &pane,
-        &["Which palette should it open in?", "Reply instead"],
+        &["Which palette should it open in?", "[reply instead]"],
     )?;
-    journey.keys(&pane, &["Escape"])?;
-    journey.wait_terms(&pane, &["› Reply instead"])?;
-    journey.keys(&pane, &["Enter"])?;
+    // Replied to by the key its button names.
+    journey.keys(&pane, &["w"])?;
     journey.type_text(&pane, QUESTION_REPLY)?;
-    journey.wait_terms(&pane, &[&format!("Reply instead: {QUESTION_REPLY}")])?;
+    journey.wait_terms(&pane, &[&format!("▎ {QUESTION_REPLY}")])?;
     journey.frame(&pane, "reply-instead")?;
     journey.keys(&pane, &["Enter"])?;
     journey.wait(

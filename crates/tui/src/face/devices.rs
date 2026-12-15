@@ -366,6 +366,26 @@ pub(super) fn ask(doc: &mut Doc, ask: &AskView) {
         MARGIN,
         theme.text(),
     );
+    answers(doc, ask);
+}
+
+/// Setup's ask to pair: the page's title asks the question, so the number
+/// stands alone, large enough to compare at a glance.
+pub(super) fn ask_number(doc: &mut Doc, ask: &AskView) {
+    let theme = doc.theme;
+    doc.blank();
+    doc.line().put(format!("   {}", ask.number), theme.emphasis());
+    doc.blank();
+    doc.para(
+        "Paired, it can run agents on this computer as you.",
+        MARGIN,
+        theme.muted(),
+    );
+    answers(doc, ask);
+}
+
+fn answers(doc: &mut Doc, ask: &AskView) {
+    let theme = doc.theme;
     others(doc, &ask.others);
     if ask.waiting {
         doc.para(&format!("Waiting for {}…", ask.name), MARGIN, theme.muted());

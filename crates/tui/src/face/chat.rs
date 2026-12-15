@@ -95,6 +95,26 @@ impl ChatFace {
         }
     }
 
+    /// A turn's work clicked open or shut. Opened, its line goes to the
+    /// top of the feed so the work is read in under it; the feed follows
+    /// again once all of it fits. Shut, the feed stays as it stands.
+    pub(super) fn turn_clicked(&mut self, turn: u64) {
+        let line = self.rows.rows.iter().find_map(|row| match &row.kind {
+            ui_view::RowKind::TurnLine(line) if line.turn == turn => Some((&row.id, line.open)),
+            ui_view::RowKind::EarlierWork { turn: of, open, .. } if *of == turn => Some((&row.id, *open)),
+            _ => None,
+        });
+        match line {
+            Some((key, false)) => {
+                self.anchor = Anchor::Top {
+                    key: key.clone(),
+                    offset: 0,
+                };
+            }
+            _ => self.hold(),
+        }
+    }
+
     /// Back to the newest row, following it.
     pub(crate) fn follow_newest(&mut self, chat: &ChatId, _pane: &ChatPane) -> Vec<Out> {
         self.anchor = Anchor::Bottom;
@@ -103,7 +123,7 @@ impl ChatFace {
     }
 
     /// To the oldest row held; reaching it asks for older ones.
-    pub(crate) fn to_oldest(&mut self) {
+    pub(crate) fn back_to_oldest(&mut self) {
         if let Some(oldest) = self.rows.rows.first() {
             self.anchor = Anchor::Top {
                 key: oldest.id.clone(),
@@ -458,7 +478,10 @@ pub(super) fn draw(
         }
         let mut pairs = Vec::new();
         if asks.by_return.ready().is_some() {
-            pairs.push(("enter", "choose"));
+            // In a reply or a form's field, Enter sends what was written.
+            let typing = face.walked_field().is_some();
+            let enter = if typing { "send" } else { "choose" };
+            pairs.push(("enter", enter));
         }
         if asks.by_escape.ready().is_some() {
             pairs.push(("esc", "back"));
@@ -681,11 +704,27 @@ pub(super) fn draw(
     let mut pictures = None;
     let mut feed_spots = Vec::new();
     if chat_face.rows.rows.is_empty() && tail.is_empty() {
-        let words = if pane.feed.loading { "Loading…" } else { "" };
-        feed_lines = vec![Line::from(Span::styled(
-            format!("  {words}"),
+        // Caught up and still empty, with nothing on its way: the chat says
+        // so rather than standing blank.
+        let composer = &pane.composer;
+        let blank = composer.mode == Composer::Send
+            && composer.activity.is_none()
+            && composer.queue.is_empty()
+            && composer.underway.is_empty();
+        let words = if pane.feed.loading {
+            "Loading…"
+        } else if blank {
+            "Nothing here yet. Write to the agent below to start."
+        } else {
+            ""
+        };
+        // Centred, where the eye lands in an empty pane.
+        let indent = feed_width.saturating_sub(text::str_width(words)) / 2;
+        feed_lines = vec![Line::default(); feed_height / 2];
+        feed_lines.push(Line::from(Span::styled(
+            format!("{}{words}", " ".repeat(indent)),
             theme.muted(),
-        ))];
+        )));
     } else {
         // A drag held past an edge scrolls the feed a line at a time.
         let edge = match &mut face.selection {
@@ -1466,7 +1505,7 @@ fn draw_ask(
     }
     // Each step of a question starts again where an ask starts, not on the
     // place the last step was left at.
-    let step = asks.questions.as_ref().map(|questions| questions.step);
+    let step = (asks.questions.as_ref()).map(|questions| (questions.step, questions.reviewing));
     let chat_face = face.chats.entry(chat.clone()).or_default();
     let stepped = !fresh && chat_face.ask.step != step;
     chat_face.ask.step = step;
@@ -1481,6 +1520,7 @@ fn draw_ask(
             .iter()
             .position(|stop| *stop == super::doc::Stop::Press(intent.clone()))
     };
+    let mut was = face.walked().filter(|_| !fresh && !stepped);
     for _ in 0..2 {
         let fields = super::Fields {
             held: &face.fields,
@@ -1528,16 +1568,17 @@ fn draw_ask(
                 .or((!stops.is_empty()).then_some(0));
         }
         if let Some(at) = opened {
+            was = None;
             let id = &ids[at];
             page.walk = stops
                 .iter()
                 .position(|stop| matches!(stop, super::doc::Stop::Field(field, _) if field == id));
             continue;
         }
-        page.walk = page
-            .walk
-            .filter(|_| !stops.is_empty())
-            .map(|at| at.min(stops.len() - 1));
+        // What was walked to stays walked to as stops come and go before
+        // it: picking an option can make the question's tabs pressable.
+        let kept = was.as_ref().and_then(|was| stops.iter().position(|stop| stop == was));
+        page.walk = kept.or(page.walk.filter(|_| !stops.is_empty()).map(|at| at.min(stops.len() - 1)));
         return drawn;
     }
     let fields = super::Fields {

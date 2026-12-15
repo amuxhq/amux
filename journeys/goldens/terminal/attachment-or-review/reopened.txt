@@ -10,7 +10,7 @@
                                                                 ▎   echo deploying
                                                                 ▎ - rsync build/ prod:/srv
                                                                 ▎ + rsync --delete build/ prod:/srv
-    Please check                              07:54             ▎ Why --delete here?
+    Please check                              hh:mm             ▎ Why --delete here?
     deploy log 0: rsync finished with status
     0
     deploy log 1: rsync finished with status

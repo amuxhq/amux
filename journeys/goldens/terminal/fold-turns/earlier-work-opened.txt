@@ -1,22 +1,5 @@
 
-  quiet │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    Read every crate's README and check their links.                                                 hh:mm
-
+  quiet │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
 
     Earlier work ⌄
 
@@ -26,7 +9,24 @@
 
     Now the views every client shares.
 
-                                          ↓ Jump to Bottom  ctrl+end
+  ▸ Read 5 files
+
+    Next, the daemon and what it runs.
+
+  ▸ Read 5 files
+
+    Then the clients.
+
+  ▸ Read 5 files
+
+    The test harnesses come last.
+
+  ▸ Read 5 files
+
+    And the odds and ends.
+
+  ▸ Read 5 files
+                                                                                         ↓ newest · ctrl+end
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message quiet                                                                                        │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯

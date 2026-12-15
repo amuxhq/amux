@@ -218,7 +218,10 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
         |frame| working(frame) && frame.contains("Check every README's links"),
         "the links being checked",
     )?;
-    journey.home(&pane)?;
+    // A client that already holds the chat's rows keeps them; a fresh one
+    // opens the chat as it stands.
+    journey.quit_client(&pane)?;
+    let pane = journey.launch("terminal-again", "laptop", &[])?;
     journey.open_chat(&pane, "quiet")?;
     journey.wait(
         &pane,

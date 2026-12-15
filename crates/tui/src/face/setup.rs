@@ -243,7 +243,7 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
             &format!("{} wants to pair", ask.name),
             "Does your phone show the same number? Confirm on both.",
         );
-        super::devices::ask(doc, ask);
+        super::devices::ask_number(doc, ask);
         return;
     }
     match pairing.way {

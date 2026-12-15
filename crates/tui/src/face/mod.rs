@@ -35,6 +35,7 @@ mod words;
 
 use std::collections::BTreeMap;
 
+use app_core::feed::FeedAct;
 use app_core::kit::{ChatId, Handed as _, HostNews};
 use app_core::{Act, FieldId, ScreenMoved};
 use app_term::{Code, Go, Key, Keys, Leader, TermFrame, TermIntent, TermScreen};
@@ -781,6 +782,9 @@ impl Face {
         for out in out {
             if let Out::Do(TermIntent::Act(act)) = out {
                 face.ask.pressed(act);
+                if let Act::Feed(_, FeedAct::Turn(turn)) = act {
+                    face.turn_clicked(*turn);
+                }
             }
         }
     }
@@ -810,7 +814,7 @@ impl Face {
                 return Some(face.follow_newest(&chat, pane));
             }
             Code::Home if key.ctrl => {
-                self.chats.get_mut(&chat)?.to_oldest();
+                self.chats.get_mut(&chat)?.back_to_oldest();
                 return Some(Vec::new());
             }
             _ => return None,

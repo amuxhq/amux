@@ -1,5 +1,9 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
+
+
+
+    Add a settings screen.                                                                           hh:mm
 
 
     Worked for <t> ⌄
@@ -21,14 +25,10 @@
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ ● Palette                                                                                              │
   │                                                                                                        │
-  │ Which palette should it open in?                                                                       │
+  │ Your reply instead:                                                                                    │
+  │ › ▎ Let me see both palettes on the desk first.                                                        │
   │                                                                                                        │
-  │   1. Terminal · The terminal's own colours.                                                            │
-  │   2. Amux · amux's colours.                                                                            │
-  │   3. Something else                                                                                    │
-  │                                                                                                        │
-  │   Skip                                                                                                 │
-  │ › Reply instead: Let me see both palettes on the desk first.                                           │
+  │ [send] [back]                                                                                          │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter send   esc clear   ctrl+x interrupt
+  enter send   esc back   ctrl+x interrupt   ctrl+a more

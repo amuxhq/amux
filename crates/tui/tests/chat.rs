@@ -14,6 +14,12 @@ fn the_chat_header_names_the_agent_and_home_takes_you_back() {
 }
 
 #[test]
+fn an_empty_caught_up_chat_says_to_write_to_the_agent() {
+    let (mut seen, _) = Seen::in_a_chat();
+    assert!(seen.shows("Nothing here yet. Write to the agent below to start."), "{}", seen.text());
+}
+
+#[test]
 fn the_composer_draws_a_combining_accent() {
     let (mut seen, _) = Seen::in_a_chat();
     seen.typed("cafe\u{301}");
@@ -85,6 +91,32 @@ fn ctrl_home_goes_to_the_oldest_row_and_ctrl_end_back_to_the_newest() {
     assert!(seen.shows("row-001"), "{}", seen.text());
     seen.key(KeyCode::End, KeyModifiers::CONTROL);
     assert!(seen.shows("row-120") && !seen.shows("row-001"), "{}", seen.text());
+}
+
+#[test]
+fn work_clicked_open_shows_from_its_start_under_its_line() {
+    use app_world::{Step, Tool, ToolClass};
+    let text = |words: &str| Step::Text { chunks: vec![words.to_owned()] };
+    let (mut seen, agent) = Seen::in_a_chat();
+    seen.here.say(&agent, "go");
+    let mut steps: Vec<Step> = (1..=30).map(|n| text(&format!("step {n}"))).collect();
+    steps.push(Step::Tool(Tool {
+        name: None,
+        class: ToolClass::Consequential,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    }));
+    steps.extend([text("all done"), Step::TurnEnd]);
+    seen.here.agent_does(&agent, &steps);
+    seen.w.settle();
+    let line_of = |text: &str, words: &str| text.lines().position(|line| line.contains(words));
+    seen.click_on("Worked ›");
+    seen.w.settle();
+    let after = seen.text();
+    let first = after.lines().position(|line| line.trim() == "step 1");
+    let opened = line_of(&after, "Worked").zip(first);
+    assert!(opened.is_some_and(|(line, first)| line < first), "{after}");
 }
 
 #[test]

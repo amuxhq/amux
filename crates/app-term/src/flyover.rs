@@ -224,7 +224,7 @@ pub(crate) fn view(
                     .map(|device| Choice {
                         what: What::Device {
                             name: device.name.clone(),
-                            reach: device.reach.clone(),
+                            reach: device.reach,
                         },
                         current: device.chosen,
                         pick: device.pick.clone().map(TermIntent::Act),

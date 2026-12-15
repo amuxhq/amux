@@ -53,8 +53,8 @@ pub(crate) struct AskFace {
     /// What shows each option's preview, by what picks it: walking onto
     /// an option shows its preview.
     pub(super) looks: Vec<(TermIntent, Act)>,
-    /// The question's step drawn last.
-    pub(super) step: Option<u32>,
+    /// The question's step drawn last, and whether it was the review.
+    pub(super) step: Option<(u32, bool)>,
 }
 
 impl AskFace {

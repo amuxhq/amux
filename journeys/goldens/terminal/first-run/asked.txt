@@ -4,13 +4,13 @@
   laptop wants to pair
   Does your phone show the same number? Confirm on both.
 
-  laptop asks to pair. Does it show 394 885?
+
+     000 000
+
+  Paired, it can run agents on this computer as you.
  ›[pair] [not now] [ignore]
 
   [later]
-
-
-
 
 
 

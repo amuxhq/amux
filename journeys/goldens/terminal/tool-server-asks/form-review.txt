@@ -31,4 +31,4 @@
   │   2. Decline  esc                                                                                      │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter choose   esc back   ctrl+x interrupt   ctrl+a more
+  enter send   esc back   ctrl+x interrupt   ctrl+a more

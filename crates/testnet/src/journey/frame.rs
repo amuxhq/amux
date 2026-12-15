@@ -166,15 +166,23 @@ fn snapshot_id(line: &str) -> String {
     }
 }
 
-/// `hh:mm` for a time of day a space before the line's end.
+/// `hh:mm` for a time of day a space before the line's end, or before a
+/// gap of spaces: a prompt's row drawn with a tool beside the chat.
 fn clock_at_end(line: &str) -> String {
-    match line.as_bytes() {
-        [.., b' ', h, hh, b':', m, mm]
-            if [h, hh, m, mm].iter().all(|digit| digit.is_ascii_digit()) =>
-        {
-            format!("{}hh:mm", &line[..line.len() - 5])
-        }
-        _ => line.to_owned(),
+    let clock = |at: usize| {
+        let t = &line.as_bytes()[at..at + 5];
+        at > 0
+            && line.as_bytes()[at - 1] == b' '
+            && t[2] == b':'
+            && [t[0], t[1], t[3], t[4]].iter().all(u8::is_ascii_digit)
+            && (at + 5 == line.len() || line[at + 5..].starts_with("  "))
+    };
+    let at = (0..line.len().saturating_sub(4))
+        .filter(|at| line.is_char_boundary(*at) && line.is_char_boundary(at + 5))
+        .find(|at| clock(*at));
+    match at {
+        Some(at) => format!("{}hh:mm{}", &line[..at], &line[at + 5..]),
+        None => line.to_owned(),
     }
 }
 
@@ -556,6 +564,11 @@ mod tests {
         assert_eq!(normalize("  keeper  now  "), "  keeper  <a>  ");
         assert_eq!(normalize("  keeper  2m  "), "  keeper  <>  ");
         assert_eq!(normalize("› hello       12:04"), "› hello       hh:mm");
+        assert_eq!(
+            normalize("  Please check     08:19      ▎ Why"),
+            "  Please check     hh:mm      ▎ Why"
+        );
+        assert_eq!(normalize("  at 08:19 sharp"), "  at 08:19 sharp");
         assert_eq!(
             normalize("limit · resets 09:30 ok"),
             "limit · resets hh:mm ok"

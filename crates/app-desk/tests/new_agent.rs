@@ -1708,6 +1708,9 @@ fn a_start_unanswered_as_the_app_quits_is_found_the_next_time() {
     desk.attach_notes();
     desk.press_start();
     desk.w.until_held(&answer);
+    // Only the answer is held: the start's device lists the agent it made
+    // before the app quits.
+    desk.w.settle();
     let desk = desk.quit();
     // Its message waited for the file, which only this app had: it goes now.
     let agent = desk.only();

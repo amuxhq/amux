@@ -269,6 +269,40 @@ impl Accounts {
         self.offers.entry(profile).or_default().paired(device);
     }
 
+    /// What setting up shows on its sign-in step: an account a paired
+    /// device offers this profile, which a computer shows nowhere else, or
+    /// this one's to offer a device just paired.
+    pub(crate) fn offer_in_setup(
+        &self,
+        id: &ProfileId,
+        holder: Holder,
+        told: &Told,
+    ) -> Option<SignInOfferView> {
+        let offers = self.offers.get(id)?;
+        let account = profile(id, told)?;
+        let received = offers.received(id, told);
+        received.or_else(|| offers.may_make(id, account, holder, told))
+    }
+
+    /// Whether this profile may offer its account to a device just paired.
+    pub(crate) fn may_offer(&self, id: &ProfileId, holder: Holder, told: &Told) -> bool {
+        let offers = self.offers.get(id);
+        let account = profile(id, told);
+        let offers = offers.zip(account);
+        offers.is_some_and(|(offers, account)| offers.may_make(id, account, holder, told).is_some())
+    }
+
+    /// The person said in setting up whether to offer the account to a
+    /// device just paired.
+    pub(crate) fn offer(&mut self, id: ProfileId, device: &[u8], make: bool, cx: &mut Cx<'_>) {
+        let offers = self.offers.entry(id.clone()).or_default();
+        offers.make(&id, device, make, cx);
+    }
+
+    pub(crate) fn signing_in(&self) -> bool {
+        self.signing.working()
+    }
+
     /// What the profile in front lists now.
     pub fn saw(&mut self, seen: LastSeen) {
         if let Some(current) = &self.current {

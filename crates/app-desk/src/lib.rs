@@ -272,7 +272,7 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
-            News::Paired { .. } => {}
+            News::Paired { .. } | News::OfferAccount { .. } => {}
             News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
             // The review goes to the file's changes as it comes up.
             News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
@@ -296,7 +296,7 @@ impl Shape for Desk {
         resumed || moved
     }
 
-    fn wanted(place: &Place, _: &Body, facts: &HostFacts) -> Wanted {
+    fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {
         let mut chats = place.chats_kept();
         if let Some(chat) = place.chat_shown() {
             let interest = chats.entry(chat.clone()).or_default();
@@ -314,7 +314,7 @@ impl Shape for Desk {
             FilesOf::Agent(_) => None,
         });
         Wanted {
-            pages: place.pages(),
+            pages: place.pages(body),
             chats,
             devices: device.into_iter().collect(),
         }

@@ -189,7 +189,7 @@ impl Shape for Term {
             // person is in one already.
             News::Files(..) | News::Terminals(..) | News::Previews(..) => {}
             // The body makes the offers; nothing here moves.
-            News::Paired { .. } => {}
+            News::Paired { .. } | News::OfferAccount { .. } => {}
             // Nor a review yet.
             News::OpenReview(_) => {}
             // A chat of an account no longer in front goes back to the list.

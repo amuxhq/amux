@@ -29,7 +29,7 @@ use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
 use crate::seen::Seen;
 use crate::settings::Settings;
-use crate::setup::Setup;
+use crate::setup::{Beside, Setup};
 use crate::terminals::{Terminals, TerminalsNews};
 use crate::updates::Updates;
 use crate::usage::Usage;
@@ -135,6 +135,13 @@ pub enum News {
     Paired {
         profile: ProfileId,
         host: Vec<u8>,
+    },
+    /// The person said in setting up whether to offer the account to a
+    /// device just paired.
+    OfferAccount {
+        profile: ProfileId,
+        device: Vec<u8>,
+        make: bool,
     },
 }
 
@@ -342,6 +349,11 @@ impl Body {
                 let open = FilesAct::Open { link, aside: false };
                 self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);
             }
+            News::OfferAccount {
+                profile,
+                device,
+                make,
+            } => self.accounts.offer(profile.clone(), device, *make, cx),
             News::Composer(chat, ComposerNews::Pick(command)) => {
                 if let Some(setting) = AgentSetting::named(*command) {
                     self.in_chat(chat, |chat| chat.card.pick_from(setting));
@@ -530,7 +542,9 @@ impl Body {
             self.news.extend(news.into_iter().map(News::NewAgent));
             let news = profile.devices.settle(id, shown(Page::Devices), cx);
             self.news.extend(news);
-            profile.setup.settle(id, shown(Page::Setup), cx);
+            let offerable = self.accounts.may_offer(id, self.holder, cx.told());
+            let news = profile.setup.settle(id, shown(Page::Setup), offerable, cx);
+            self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
         }
     }
@@ -688,11 +702,24 @@ impl Body {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
             new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
             devices: of(Page::Devices).map(|(id, at)| at.devices.view(id, told)),
-            setup: of(Page::Setup).map(|(id, at)| at.setup.view(id, told)),
+            setup: of(Page::Setup).map(|(id, at)| {
+                let beside = Beside {
+                    ask: at.devices.ask_here(id, told),
+                    offer: self.accounts.offer_in_setup(id, self.holder, told),
+                    signing_in: self.accounts.signing_in(),
+                };
+                at.setup.view(id, told, beside)
+            }),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
-            account: self.accounts.around(self.holder, told),
+            account: self.accounts.around(self.holder, told).map(|mut around| {
+                // Setting up asks about it on its own step.
+                if current.is_some_and(|(_, at)| at.setup.running()) {
+                    around.offer = None;
+                }
+                around
+            }),
             devices_around: self.devices_around(told),
             agents: current.map(|(id, at)| at.fleet.around(id, reading, told)),
             crashes: self.crashes.view(),

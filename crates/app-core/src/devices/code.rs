@@ -11,7 +11,7 @@ use crate::body::News;
 use crate::kit::{Cx, Failure, Have, Listening, ProfileId};
 
 #[derive(Debug)]
-pub(super) struct Code {
+pub(crate) struct Code {
     /// Whether whoever pairs by it is paired with the others too.
     introduce: bool,
     stream: Option<Listening<InviteResponse>>,
@@ -80,6 +80,22 @@ impl Code {
         news
     }
 
+    /// What a device scans, once the daemon made it.
+    pub fn link(&self) -> Option<String> {
+        self.open.as_ref().map(|open| open.link.clone())
+    }
+
+    /// The device that scanned it and is not paired yet.
+    pub fn joining(&self) -> Option<String> {
+        self.joining.clone()
+    }
+
+    /// A device that scanned it is pairing, and has not been said to have
+    /// paired yet.
+    pub fn finishing(&self) -> bool {
+        self.joining.is_some() && self.paired.is_none()
+    }
+
     pub fn view(&self, profile: &ProfileId) -> CodeView {
         let offered = self.open.as_ref().and_then(|open| open.others.as_ref());
         let turn = |on| match self.paired {
@@ -87,8 +103,8 @@ impl Code {
             Some(_) => crate::Offer::Hidden,
         };
         CodeView {
-            link: self.open.as_ref().map(|open| open.link.clone()),
-            joining: self.joining.clone(),
+            link: self.link(),
+            joining: self.joining(),
             paired: self.paired.clone(),
             others: others(offered, self.introduce, turn),
             close: offer(DevicesAct::CloseCode, profile),

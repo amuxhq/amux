@@ -407,8 +407,12 @@ swift_library(
         "Mac/Tests/ReaderWheel.swift",
         "Mac/Tests/ReviewPerf.swift",
         "Mac/Tests/SetupWalk.swift",
+        "Mac/Tests/TypingBench.swift",
     ],
-    deps = _MAC_PACKAGES,
+    deps = _MAC_PACKAGES + [
+        _PACKAGES + "AmuxMirror:AmuxDesk",
+        _PACKAGES + "AmuxMirror:AmuxMirror",
+    ],
     xctest = True,
     default_target_platform = _MAC_MEASURED,
 )
@@ -488,7 +492,11 @@ swift_library(
         # so both apps check the same thing.
         _PACKAGES + "AmuxFeatures:CodeContrast.swift",
     ],
-    deps = _MAC_PACKAGES + [_PACKAGES + "AmuxMacScreens:AmuxMacStories"],
+    deps = _MAC_PACKAGES + [
+        _PACKAGES + "AmuxMacScreens:AmuxMacStories",
+        _PACKAGES + "AmuxMirror:AmuxDesk",
+        _PACKAGES + "AmuxMirror:AmuxMirror",
+    ],
     xctest = True,
     default_target_platform = MAC,
 )

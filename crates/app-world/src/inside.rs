@@ -15,6 +15,7 @@ use models::net::{Alive, Lane, Net, START_MS};
 use models::rng::Rng;
 use node::{ProfileId, profiles};
 use settings::experiments::{self, Experiment};
+use store::Sqlite;
 use uuid::Uuid;
 
 use crate::carry::{Call, Came, Failed, Key, Stage};
@@ -200,7 +201,7 @@ impl Inside {
         self.net.now_ms() as Ms
     }
 
-    fn say(&self, what: impl Fn() -> String + 'static) {
+    pub(crate) fn say(&self, what: impl Fn() -> String + 'static) {
         self.story.say(self.now(), Who::World, what);
     }
 
@@ -458,10 +459,22 @@ impl Inside {
         let install = self.devices[at].shell.install.clone();
         let name = install.name.clone();
         self.say(move || format!("{name}'s daemon dies and starts again"));
+        self.restart_over(at, |_| ())
+    }
+
+    /// The same, with `change` made to the device's store while its daemon
+    /// is down.
+    pub(crate) fn restart_over(
+        &mut self,
+        at: usize,
+        change: impl FnOnce(&mut Sqlite),
+    ) -> Vec<Stage> {
+        let install = self.devices[at].shell.install.clone();
         let all = self.of_install(&install);
         for &at in &all {
             self.net.stop_host(at);
         }
+        self.net.write_held(at, change);
         self.heard_net();
         let lost = self.lose_calls(|call| all.contains(&call.from) || all.contains(&call.to));
         for &at in &all {

@@ -15,11 +15,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use app_core::ScreenMoved;
+use app_core::files::FileContent;
 use app_core::kit::{FileBytes, HostNews, Seed};
 use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPart};
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_values::{AttachConfig, BridgeError};
 use client::{Installation, Surface, SystemClock};
+use ui_view::{CodeScope, HighlightedCode, Markdown};
 use wire::ByteKey;
 
 use crate::{front_door, shared_runtime};
@@ -46,6 +48,36 @@ impl From<FileRead> for Result<FileBytes, String> {
             FileRead::Read(bytes) => Ok(FileBytes::of(bytes)),
             FileRead::Failed(why) => Err(why),
         }
+    }
+}
+
+/// What was read of a file, as a screen names it. Holding it costs nothing;
+/// colouring it or reading its prose takes time, so the app does those off
+/// the main thread.
+#[derive(uniffi::Object)]
+pub struct ReadFile(Arc<FileContent>);
+
+#[uniffi::export]
+impl ReadFile {
+    /// Empty for a picture.
+    pub fn text(&self) -> String {
+        self.0.text().to_owned()
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        self.0.bytes().to_vec()
+    }
+
+    pub fn code(&self) -> HighlightedCode {
+        self.0.code()
+    }
+
+    pub fn prose(&self) -> Markdown {
+        self.0.prose()
+    }
+
+    pub fn scopes(&self) -> Vec<CodeScope> {
+        self.0.scopes()
     }
 }
 
@@ -142,10 +174,16 @@ impl DeskApp {
         self.runner.kept(name, bytes);
     }
 
-    /// A picture's or a file's bytes, once they are here.
+    /// A picture's or an attachment's bytes, once they are here.
     pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
         let bytes = self.runner.with(|core| core.blob(&hash))?;
         Some(bytes.to_vec())
+    }
+
+    /// What was read of a file a screen names by `content`.
+    pub fn file(&self, content: ByteKey) -> Option<Arc<ReadFile>> {
+        let file = self.runner.with(|core| core.file(&content))?;
+        Some(Arc::new(ReadFile(file)))
     }
 
     /// Lets every call go, and ends the core thread's wait.
@@ -170,7 +208,7 @@ mod phone {
     use client::SystemClock;
     use wire::ByteKey;
 
-    use super::{FileRead, seed};
+    use super::{FileRead, ReadFile, seed};
     use crate::unix::StopLatch;
 
     /// The phone app, over the installation it hosts.
@@ -302,10 +340,16 @@ mod phone {
             self.runner.kept(name, bytes);
         }
 
-        /// A picture's or a file's bytes, once they are here.
+        /// A picture's or an attachment's bytes, once they are here.
         pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
             let bytes = self.runner.with(|core| core.blob(&hash))?;
             Some(bytes.to_vec())
+        }
+
+        /// What was read of a file a screen names by `content`.
+        pub fn file(&self, content: ByteKey) -> Option<Arc<ReadFile>> {
+            let file = self.runner.with(|core| core.file(&content))?;
+            Some(Arc::new(ReadFile(file)))
         }
 
         /// Lets every call go, ends the core thread's wait and stops stepping

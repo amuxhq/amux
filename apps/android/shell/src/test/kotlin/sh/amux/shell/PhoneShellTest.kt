@@ -1,0 +1,116 @@
+package sh.amux.shell
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import sh.amux.appphone.PhoneIntent
+import sh.amux.appphone.PhonePage
+import sh.amux.appcore.Act
+import sh.amux.appcore.FilesAct
+import sh.amux.appcore.FilesOf
+import sh.amux.appcore.Listing
+import sh.amux.appcore.Tool
+import sh.amux.features.FilesTags
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FolderRowOf
+import sh.amux.appcore.ComposerAct
+import sh.amux.appcore.MessageAct
+import sh.amux.features.ChatComposerTags
+import androidx.compose.ui.test.performTextInput
+import sh.amux.appphone.PhoneOfferView
+import sh.amux.core.mirror.PhoneMirror
+import sh.amux.design.AmuxTheme
+import sh.amux.features.TestTags
+import sh.amux.features.act
+import sh.amux.testsupport.PhoneVisit
+import sh.amux.appphone.Tab as PhoneTab
+
+/** The phone's shell drawn from screens its core made, pressing only what the core offers. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PhoneShellTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val sent = mutableListOf<PhoneIntent>()
+
+    private fun draw(mirror: PhoneMirror): PhoneMirror {
+        compose.setContent { AmuxTheme { PhoneShell(mirror = mirror, send = { sent += it }, blob = { null }, file = { null }) } }
+        return mirror
+    }
+
+    /** The agents tab at its foot, its list in. */
+    private fun agentsFoot(): PhoneMirror = VISIT.at {
+        it.frame.stack.value.isEmpty() && it.shared.agents.isNotEmpty()
+    }
+
+    @Test
+    fun theAgentsTabListsTheCoresRowsAndOpensWhatARowOffers() {
+        val mirror = draw(agentsFoot())
+        val row = mirror.shared.agents.first()
+        compose.onNodeWithTag(TestTags.homeRow(row.row.card.agent.agent)).assertIsDisplayed().performClick()
+        assertEquals(listOf(PhoneIntent.Act(row.menu.open.act!!)), sent)
+    }
+
+    @Test
+    fun aTabPressesItsOwnOffer() {
+        val mirror = draw(agentsFoot())
+        val devices = mirror.frame.tabs.value.first { it.tab == PhoneTab.DEVICES }
+        compose.onNodeWithTag(TestTags.TAB_HOSTS).performClick()
+        assertEquals(listOf((devices.select as PhoneOfferView.Ready).v1), sent)
+    }
+
+    @Test
+    fun aChatOnTopDrawsItsRowsAndSendsWhatIsTyped() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Chat
+            top != null && (m.shared.chats[top.v1]?.rows?.size ?: 0) > 20
+        })
+        val chat = mirror.shared.chats.getValue((mirror.frame.stack.value.last().page as PhonePage.Chat).v1)
+        compose.onNodeWithTag(TestTags.SCREEN_CHAT).assertIsDisplayed()
+        compose.onNodeWithTag(ChatComposerTags.INPUT_FIELD).performTextInput("hello")
+        val typed = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.Composer>()
+        assertEquals(chat.id, typed.last().v1)
+        val write = typed.last().v2 as ComposerAct.Write
+        assertEquals("hello", (write.v1 as MessageAct.Typed).words.text)
+    }
+
+    @Test
+    fun aFolderOnTopListsItsRowsAndOpensAFilePressed() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            val folder = top?.v2 as? Tool.Folder
+            folder != null && m.shared.files[FilesOf.Agent(top.v1)]?.rows?.get(Listing.Folder(folder.v1)) != null
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val of = FilesOf.Agent(top.v1)
+        val rows = mirror.shared.files.getValue(of).rows.getValue(Listing.Folder((top.v2 as Tool.Folder).v1))
+        val file = rows.first { it.of is FolderRowOf.File }
+        compose.onNodeWithTag(FilesTags.FOLDER).assertIsDisplayed()
+        compose.onNodeWithTag(FilesTags.row(file.name)).performClick()
+        val open = FilesAct.Open(FileLink(file.path, null, null), aside = false)
+        assertEquals(listOf(PhoneIntent.Act(Act.Files(of, open))), sent)
+    }
+
+    @Test
+    fun theDevicesTabListsTheCoresDevices() {
+        val mirror = draw(VISIT.at { m ->
+            m.frame.tab.value == PhoneTab.DEVICES && m.frame.stack.value.isEmpty() && m.shared.pages.devices.value != null
+        })
+        compose.onNodeWithTag(TestTags.HOSTS_SCREEN).assertIsDisplayed()
+        for (row in mirror.shared.pages.devices.value!!.rows) {
+            compose.onNodeWithTag(TestTags.hostsRow(row.host)).assertExists()
+        }
+    }
+
+    private companion object {
+        val VISIT = PhoneVisit.of()
+    }
+}

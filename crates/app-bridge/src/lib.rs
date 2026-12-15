@@ -26,7 +26,7 @@ mod core;
 #[cfg(unix)]
 mod unix;
 
-pub use core::{DeskApp, FileRead, attach_desk, desk_start};
+pub use core::{DeskApp, FileRead, ReadFile, attach_desk, desk_start};
 #[cfg(unix)]
 pub use core::{PhoneApp, phone_start};
 use std::collections::{BTreeSet, HashMap};

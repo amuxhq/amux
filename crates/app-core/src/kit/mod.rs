@@ -30,11 +30,11 @@ pub use app::{
 pub use calls::{Kind, Request, Response};
 pub use cx::{AtAgent, AtPlace, Cx, HostFacts, Interest, Kit};
 pub use failure::{Failure, NotSent};
-pub use field::{FILE, Field, FileId, Given, Words};
+pub use field::{FILE, Field, FileId, Given, Words, making};
 pub use flight::{Address, Asked, CallId, Landing, Listening, Outcome, Talking};
 pub use keys::{Keyboard, KeysTarget, KeysWanted};
 pub use screen::{
-    Control, Handed, Keyed, Memo, Offer, Parts, RowsMoved, Shared, memos_off, move_rows,
+    Control, Handed, Keyed, Memo, Offer, Parts, RowsMoved, Shared, Tally, memos_off, move_rows,
     rows_moved, without_memos,
 };
 pub use session::{Blob, Depth, Older, SessionFollow, SessionWant};

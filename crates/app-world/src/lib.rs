@@ -29,6 +29,7 @@ mod pairing;
 mod provider;
 mod reports;
 mod says;
+pub mod seeds;
 mod shell;
 mod terminals;
 
@@ -304,6 +305,12 @@ impl World {
         panic!("what was waited for is still not so after {MOST_STEPS} steps");
     }
 
+    /// Lets the one thing the seed picks among those ready happen: whether
+    /// anything was.
+    pub fn step(&mut self) -> bool {
+        self.place.step()
+    }
+
     /// Passes time, stopping at each moment something was waiting for.
     pub fn advance(&mut self, ms: Ms) {
         self.place.advance(ms);
@@ -380,7 +387,12 @@ impl World {
 
     /// Lets things happen until what is to be held is.
     pub fn until_held(&mut self, held: &Held) {
-        self.until(|world| world.place.with(|inside| inside.holds_now(held)));
+        self.until(|world| world.holds(held));
+    }
+
+    /// Whether the call to hold has been made, and is held.
+    pub fn holds(&self, held: &Held) -> bool {
+        self.place.with(|inside| inside.holds_now(held))
     }
 
     /// Lets the held call go on as it was.

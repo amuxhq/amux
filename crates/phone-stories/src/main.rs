@@ -98,6 +98,9 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
         p.w.settle();
         seen.look(&p);
     }
+    // Back from the file to its folder, then to the chat, long now.
+    p.back();
+    seen.look(&p);
     p.back();
     seen.look(&p);
     let notice = FleetAct::Notice {

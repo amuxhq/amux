@@ -35,7 +35,7 @@ use wire::experimental::{
 };
 
 use crate::kit::calls::Carried;
-use crate::kit::{Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
+use crate::kit::{Broken, Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
 
 /// The lines of the screen on view, top to bottom.
 pub type TerminalLines = Shared<Vec<Shared<TerminalLine>>>;
@@ -398,6 +398,28 @@ pub struct Terminals {
     /// has heard it.
     leaving: Vec<Talking<TerminalClientMessage>>,
     problem: Option<TerminalsProblem>,
+}
+
+impl Terminals {
+    /// What holds after every step: a view on screen whose shell can be
+    /// reached is being reached. The step that shows a view is the step
+    /// that connects it, so there is no moment between the two for a key
+    /// to fall into.
+    pub fn check(&self) -> Result<(), Broken> {
+        for (id, view) in &self.views {
+            let reachable = view.shown
+                && view.size.is_some()
+                && view.failed.is_none()
+                && !view.gone
+                && view.exited.is_none();
+            if reachable && matches!(view.link, Link::Idle) {
+                return Err(Broken(format!(
+                    "terminal view {id} is on screen and nothing connects it to its shell"
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// One view of a shell.

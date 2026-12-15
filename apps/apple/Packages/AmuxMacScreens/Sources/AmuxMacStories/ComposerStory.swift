@@ -5,7 +5,7 @@ import SwiftUI
 
 extension Stories {
     static let composer = [
-        Story("composer.states", window: .sheet) { ComposerStates() }
+        Story("composer.states", window: .sheet, size: CGSize(width: 720, height: 2000)) { ComposerStates() }
     ]
 }
 
@@ -28,6 +28,6 @@ private struct ComposerStates: View {
             }
         }
         .padding(24)
-        .frame(width: 680)
+        .frame(width: 720, alignment: .topLeading)
     }
 }

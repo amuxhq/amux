@@ -56,7 +56,7 @@ fn composer(write: &dyn Fn(&str, &Desk)) {
     desk.type_words("It looks like ");
     desk.pick(1, "login.png", "image/png");
     desk.file_is(1, PICTURE);
-    desk.type_words("and the log says why: ");
+    desk.type_words(" and the log says why: ");
     desk.pick(2, "server.log", "text/plain");
     write("composer-files", &desk);
 

@@ -13,10 +13,10 @@ use crate::card::CardView;
 use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
 use crate::devices::{DevicesAround, DevicesView};
-use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
+use crate::feed::{BytesView, FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
-use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, move_rows, rows_moved};
+use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, Tally, move_rows, rows_moved};
 use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::parts;
 use crate::previews::PreviewsView;
@@ -111,6 +111,8 @@ parts! {
         review_map: ReviewMap(ReviewMap),
         terminals: Terminals(Option<TerminalsView>),
         previews: Previews(Option<PreviewsView>),
+        /// The pictures' and files' bytes asked for: whether each is here.
+        bytes: Bytes(Vec<BytesView>),
     }
 }
 
@@ -317,6 +319,31 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
 
     fn keys(&self) -> Option<KeysWanted> {
         self.pages.keys.clone()
+    }
+
+    fn tally(changes: &[Self::Change]) -> Tally {
+        let mut tally = Tally {
+            changes: changes.len(),
+            ..Tally::default()
+        };
+        for change in changes {
+            let ScreenMoved::Shared(shared) = change else {
+                continue;
+            };
+            tally += match shared {
+                SharedMoved::Agents(moved) => moved.tally(),
+                SharedMoved::Rows(_, moved) => moved.tally(),
+                SharedMoved::TerminalLines(_, moved) => moved.tally(),
+                SharedMoved::ReviewRows(_, moved) => moved.tally(),
+                SharedMoved::Folder(_, _, moved) => moved.tally(),
+                SharedMoved::Chat(_, ChatPart::Bytes(_)) => Tally {
+                    resources: 1,
+                    ..Tally::default()
+                },
+                _ => Tally::default(),
+            };
+        }
+        tally
     }
 
     /// Every text field on screen.

@@ -26,12 +26,14 @@ class MirrorTest {
             val (changes, end) = visit(phone)
             assertTrue(phone, changes.size > 40)
             val copy = PhoneMirror(changes.first())
+            var files = false
             for (change in changes.drop(1)) {
                 assertNull(phone, change.opened)
                 copy.apply(change)
+                files = files || copy.shared.files.values.any { it.rows.isNotEmpty() }
             }
             assertTrue(phone, copy.shared.chats.values.any { it.rows.size > 20 })
-            assertTrue(phone, copy.shared.files.isNotEmpty())
+            assertTrue(phone, files)
             assertLevel(phone, copy, PhoneMirror(end))
         }
     }

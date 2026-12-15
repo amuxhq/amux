@@ -80,7 +80,10 @@ struct PreviewPane: View {
         HStack(spacing: 2) {
             BarButton(symbol: .chevronLeft, help: "Back", disabled: !web.canGoBack) { web.goBack() }
             BarButton(symbol: .chevronRight, help: "Forward", disabled: !web.canGoForward) { web.goForward() }
-            BarButton(symbol: .refreshCw, help: "Reload", size: 14, disabled: page.reload.ready == nil) {
+            BarButton(
+                symbol: .refreshCw, help: page.reload.why.map(ChatWords.why) ?? "Reload", size: 14,
+                disabled: page.reload.ready == nil
+            ) {
                 desk.press(page.reload)
             }
             addressField

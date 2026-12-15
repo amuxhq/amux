@@ -13,7 +13,7 @@ uniffi::setup_scaffolding!("amux_app_phone");
 mod place;
 mod screen;
 
-use app_core::accounts::Holder;
+use app_core::accounts::{AccountsAct, Holder};
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
@@ -100,6 +100,8 @@ pub enum PhonePage {
     Usage,
     NewAgent,
     Settings,
+    /// Buying Pro in the phone's own store, over the tab on show.
+    Pro,
 }
 
 impl PhonePage {
@@ -111,6 +113,7 @@ impl PhonePage {
             }
             PhonePage::DeviceFiles(..)
             | PhonePage::Usage
+            | PhonePage::Pro
             | PhonePage::NewAgent
             | PhonePage::Settings => None,
         }
@@ -200,6 +203,11 @@ impl Shape for Phone {
 
     fn go(place: &mut Place, body: &mut Body, intent: PhoneIntent, cx: &mut Cx<'_>) {
         match intent {
+            // A phone sells Pro in its own store, never on a page of the
+            // web.
+            PhoneIntent::Act(Act::Accounts(AccountsAct::GetPro(_))) => {
+                place.open(body, PhonePage::Pro);
+            }
             PhoneIntent::Act(act) => body.act(act, cx),
             PhoneIntent::Tab(tab) => place.tab(tab),
             PhoneIntent::Open(page) => place.open(body, page),

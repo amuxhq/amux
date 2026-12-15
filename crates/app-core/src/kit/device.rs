@@ -86,6 +86,9 @@ pub struct StorePlan {
     pub yearly: bool,
     /// In the store's words and currency.
     pub price: String,
+    /// What a yearly plan saves over paying monthly, worked out where the
+    /// prices are numbers; none where it saves nothing.
+    pub saving: Option<String>,
 }
 
 /// What the store said.
@@ -121,8 +124,11 @@ pub enum CloudCall {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum CloudWent {
     Done,
-    /// The profile is signed in nowhere, so there is nobody to call as.
+    /// The profile is signed in nowhere, or the service no longer takes
+    /// its sign-in.
     SignedOut,
-    /// In the words of whoever said so.
-    Failed(String),
+    /// The call never got an answer, in the network's words.
+    Unreached(String),
+    /// The service would not, in its words.
+    Refused(String),
 }

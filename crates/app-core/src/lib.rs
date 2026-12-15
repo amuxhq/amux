@@ -15,6 +15,7 @@ pub mod accounts;
 pub mod act;
 pub mod asks;
 pub mod body;
+pub mod buying;
 pub mod card;
 pub mod composer;
 pub mod crashes;

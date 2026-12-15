@@ -6,6 +6,7 @@ use wire::{AgentNameProblem, ByteKey};
 
 use crate::accounts::AccountsAct;
 use crate::asks::{AskField, AsksAct};
+use crate::buying::BuyingAct;
 use crate::card::CardAct;
 use crate::composer::ComposerAct;
 use crate::crashes::CrashesAct;
@@ -55,6 +56,8 @@ pub enum Act {
     Network(NetworkAct),
     /// Whether the phone may notify the person.
     Notifications(NotificationsAct),
+    /// Buying Pro in the phone's own store, for the account in front.
+    Buying(BuyingAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.

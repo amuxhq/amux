@@ -56,7 +56,7 @@ impl Hosted for Installed {
         let request = match call {
             AccountCall::RegisterDevice { host, device } => {
                 let Some(host) = host_name(&host) else {
-                    return std::future::ready(CloudWent::Failed("no such device".into())).boxed();
+                    return std::future::ready(CloudWent::Refused("no such device".into())).boxed();
                 };
                 AccountRequest::RegisterDevice {
                     cloud,
@@ -80,7 +80,13 @@ impl Hosted for Installed {
         async move {
             match account::reply(request).await {
                 AccountReply::Failed(AccountFailure::Unauthenticated) => CloudWent::SignedOut,
-                AccountReply::Failed(failure) => CloudWent::Failed(words(failure)),
+                AccountReply::Failed(AccountFailure::Timeout) => {
+                    CloudWent::Unreached(words(AccountFailure::Timeout))
+                }
+                AccountReply::Failed(AccountFailure::Network { message }) => {
+                    CloudWent::Unreached(message)
+                }
+                AccountReply::Failed(failure) => CloudWent::Refused(words(failure)),
                 _ => CloudWent::Done,
             }
         }
@@ -129,7 +135,7 @@ impl Hosted for Installed {
             .refresh_entitlement(profile)
             .map(|went| match went {
                 Ok(()) => CloudWent::Done,
-                Err(error) => CloudWent::Failed(error.to_string()),
+                Err(error) => CloudWent::Unreached(error.to_string()),
             })
             .boxed()
     }

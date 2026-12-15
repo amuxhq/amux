@@ -25,6 +25,7 @@ use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
 use crate::settings::SettingsPage;
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
+use crate::buying::ProView;
 use crate::network::NetworkView;
 use crate::notifications::NotificationsView;
 use crate::updates::UpdateView;
@@ -40,6 +41,8 @@ pub enum Page {
     Usage,
     Accounts,
     Settings,
+    /// Buying Pro in a phone's own store.
+    Pro,
 }
 
 /// Something of one chat that is on screen beside its words, or over them.
@@ -71,6 +74,7 @@ parts! {
         usage: Usage(Option<UsagePage>),
         accounts: Accounts(Option<AccountsView>),
         settings: Settings(Option<SettingsPage>),
+        pro: Pro(Option<ProView>),
         /// The account in front, and what there is to say about signing in
         /// wherever the person is. Absent until there is a profile.
         account: Account(Option<AccountView>),

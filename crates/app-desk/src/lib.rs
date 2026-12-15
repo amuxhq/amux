@@ -411,8 +411,9 @@ impl Place {
             Page::Settings => (self.settings, self.window) = (true, Window::Settings),
             // Always in the main window, beside the rest.
             Page::Accounts => self.main = true,
-            // Setup takes the window by itself.
-            Page::Setup => {}
+            // Setup takes the window by itself; a computer buys Pro on
+            // the web.
+            Page::Setup | Page::Pro => {}
         }
     }
 

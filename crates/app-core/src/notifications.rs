@@ -137,7 +137,9 @@ impl Notifications {
             if let CloudCall::RegisterDevice(_) = call {
                 match went {
                     CloudWent::Done => one.registered = one.registering.take(),
-                    CloudWent::SignedOut | CloudWent::Failed(_) => one.failed = true,
+                    CloudWent::SignedOut | CloudWent::Unreached(_) | CloudWent::Refused(_) => {
+                        one.failed = true;
+                    }
                 }
             }
         }

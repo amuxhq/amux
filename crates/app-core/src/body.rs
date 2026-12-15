@@ -10,6 +10,7 @@ use wire::{ByteKey, Kind, Lifecycle};
 use crate::accounts::{Accounts, Holder, LastSeen, Standing};
 use crate::act::{Act, FieldId, Gone};
 use crate::asks::{Asks, Questions};
+use crate::buying::Buying;
 use crate::card::{AgentSetting, Card, Cards, Overview};
 use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
 use crate::crashes::Crashes;
@@ -156,6 +157,7 @@ pub struct Body {
     pub reports: Reports,
     pub network: Network,
     pub notifications: Notifications,
+    pub buying: Buying,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     proxies: Proxies,
@@ -319,6 +321,7 @@ impl Body {
             Act::Reports(act) => self.reports.act(act, self.accounts.current(), cx),
             Act::Network(act) => self.network.act(act, cx),
             Act::Notifications(act) => self.notifications.act(act, cx),
+            Act::Buying(act) => self.buying.act(act, self.accounts.current(), cx),
         }
     }
 
@@ -498,6 +501,7 @@ impl Body {
         self.crashes.settle(current, cx);
         self.reports.settle(current, cx);
         self.network.settle(current, cx);
+        self.buying.settle(pages.contains(&Page::Pro), current, cx);
         self.settle_profiles(pages, cx);
         self.settle_seen_in_front(cx);
         self.settle_chats(cx);
@@ -710,6 +714,8 @@ impl Body {
         let current = current.and_then(|id| Some((id, self.profiles.get(id)?)));
         let of = |page| current.filter(|_| pages.contains(&page));
         let has = |page| pages.contains(&page).then_some(());
+        let profile = front.and_then(|id| crate::accounts::profile(id, told));
+        let pro = profile.is_some_and(|one| Standing::of(one) == Standing::Pro);
         Pages {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
             new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
@@ -739,11 +745,8 @@ impl Body {
             export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
             network: self.network.view(facts.local_network),
-            notifications: {
-                let profile = front.and_then(|id| crate::accounts::profile(id, told));
-                let pro = profile.is_some_and(|one| Standing::of(one) == Standing::Pro);
-                self.notifications.view(facts.notifying, pro)
-            },
+            notifications: self.notifications.view(facts.notifying, pro),
+            pro: has(Page::Pro).map(|()| self.buying.view(pro)),
             keys: keys.wanted(),
         }
     }

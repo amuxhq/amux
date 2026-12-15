@@ -1,12 +1,13 @@
 //! What only the phone's platform and its installation do, as the core
 //! decides it.
 
-use app_core::accounts::AccountsAct;
+use app_core::accounts::{AccountsAct, Seller};
+use app_core::buying::{BuyingStage, ProView, Unconfirmed};
 use app_core::kit::{
     CloudCall, CloudWent, Effect, HostNews, LocalNetwork, NotificationKey, Notifying, PushDevice,
-    PushTransport, SystemPage,
+    PushTransport, SignedPurchase, StoreNews, StorePlan, SystemPage,
 };
-use app_core::{Act, Offer};
+use app_core::{Act, Offer, Why};
 use app_core::network::{INSTALL_LINK, NetworkView, Sight};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
 use app_test::TestApp;
@@ -320,5 +321,175 @@ fn the_phone_asks_to_notify_once_and_then_sends_the_person_to_its_settings() {
         p.host(HostNews::Notifying(Notifying::Allowed));
         let view = p.app.screen().pages.notifications.clone().unwrap();
         assert_eq!(view.turn_on, Offer::Hidden);
+    });
+}
+
+fn plans() -> Vec<StorePlan> {
+    let plan = |product: &str, yearly, price: &str| StorePlan {
+        product: product.into(),
+        yearly,
+        price: price.into(),
+        saving: None,
+    };
+    vec![
+        plan("amux_pro_monthly", false, "£7.99"),
+        plan("amux_pro_yearly", true, "£79.99"),
+    ]
+}
+
+fn purchase() -> SignedPurchase {
+    SignedPurchase {
+        store: Seller::AppStore,
+        id: "2000000001".into(),
+        product: "amux_pro_yearly".into(),
+        signed: "eyJhbGciOi.signed.by-the-store".into(),
+    }
+}
+
+fn pro_page(p: &Pocket) -> ProView {
+    let page = p.app.screen().pages.pro.clone();
+    page.expect("the page that sells Pro is on screen")
+}
+
+/// What the store and the account service were asked since this was last
+/// asked.
+fn buying(p: &mut Pocket) -> Vec<Effect> {
+    let effects = p.app.effects().into_iter();
+    effects
+        .filter(|effect| {
+            matches!(
+                effect,
+                Effect::StorePlans
+                    | Effect::Buy { .. }
+                    | Effect::RestorePurchases
+                    | Effect::FinishPurchase { .. }
+                    | Effect::RecordPurchase { .. }
+                    | Effect::RefreshEntitlement { .. }
+                    | Effect::OpenUrl(_)
+            )
+        })
+        .collect()
+}
+
+/// A signed-in phone on the page that sells Pro, its plans read.
+fn at_the_store(config: PhoneConfig) -> Pocket {
+    let mut p = in_pocket(config);
+    p.phone.sign_in(ADA);
+    p.w.settle();
+    p.app.effects();
+    p.go(Act::Accounts(AccountsAct::GetPro(p.profile())));
+    assert_eq!(p.stack().last(), Some(&PhonePage::Pro));
+    assert_eq!(buying(&mut p), [Effect::StorePlans]);
+    p.host(HostNews::Store(StoreNews::Plans(plans())));
+    p
+}
+
+#[test]
+fn a_purchase_is_recorded_before_the_store_finishes_it_and_pro_is_read_at_once() {
+    on_each_phone(|p| {
+        let mut p = at_the_store(p.config);
+        let profile = p.profile().0;
+        let page = pro_page(&p);
+        let chosen: Vec<_> = page.plans.unwrap().into_iter().filter(|line| line.chosen).collect();
+        assert!(chosen[0].plan.yearly, "yearly is chosen first");
+        p.app.press(&page.buy);
+        p.w.settle();
+        let buy = Effect::Buy {
+            product: "amux_pro_yearly".into(),
+        };
+        assert_eq!(buying(&mut p), [buy]);
+        assert_eq!(pro_page(&p).stage, BuyingStage::Buying);
+        assert_eq!(pro_page(&p).buy, Offer::Disabled(Why::Working));
+
+        p.host(HostNews::Store(StoreNews::Bought(purchase())));
+        let record = Effect::RecordPurchase {
+            profile: profile.clone(),
+            purchase: purchase(),
+        };
+        assert_eq!(buying(&mut p), [record]);
+        assert_eq!(pro_page(&p).stage, BuyingStage::Confirming);
+
+        p.w.at_account(ADA, |account| account.pays = true);
+        let recorded = CloudCall::RecordPurchase(profile.clone(), purchase().id);
+        p.host(HostNews::Cloud {
+            call: recorded,
+            went: CloudWent::Done,
+        });
+        let finish = Effect::FinishPurchase { id: purchase().id };
+        let refresh = Effect::RefreshEntitlement {
+            profile: profile.clone(),
+        };
+        assert_eq!(buying(&mut p), [finish, refresh]);
+        p.host(HostNews::Cloud {
+            call: CloudCall::RefreshEntitlement(profile),
+            went: CloudWent::Done,
+        });
+        let page = pro_page(&p);
+        assert_eq!(page.stage, BuyingStage::Pro);
+        assert_eq!((page.buy, page.restore), (Offer::Hidden, Offer::Hidden));
+    });
+}
+
+#[test]
+fn a_purchase_the_service_has_not_taken_is_held_and_offered_again() {
+    on_each_phone(|p| {
+        let mut p = at_the_store(p.config);
+        let profile = p.profile().0;
+        let recorded = CloudCall::RecordPurchase(profile.clone(), purchase().id);
+        // Approved later, as a parent's approval is: nothing pressed.
+        p.host(HostNews::Store(StoreNews::Bought(purchase())));
+        buying(&mut p);
+        p.host(HostNews::Cloud {
+            call: recorded.clone(),
+            went: CloudWent::Unreached("offline".into()),
+        });
+        let page = pro_page(&p);
+        assert_eq!(page.stage, BuyingStage::Unconfirmed(Unconfirmed::Unreachable));
+        assert_eq!(page.buy, Offer::Hidden, "buying again would charge twice");
+        assert_eq!(buying(&mut p), [], "nothing is finished with the store");
+
+        p.app.press(&page.retry);
+        p.w.settle();
+        let record = Effect::RecordPurchase {
+            profile: profile.clone(),
+            purchase: purchase(),
+        };
+        assert_eq!(buying(&mut p), [record]);
+        p.host(HostNews::Cloud {
+            call: recorded,
+            went: CloudWent::Done,
+        });
+        buying(&mut p);
+        // The service took it, and the account has no Pro yet.
+        let refreshed = CloudCall::RefreshEntitlement(profile.clone());
+        p.host(HostNews::Cloud {
+            call: refreshed,
+            went: CloudWent::Done,
+        });
+        let page = pro_page(&p);
+        assert_eq!(page.stage, BuyingStage::Unconfirmed(Unconfirmed::SwitchingOn));
+        p.app.press(&page.retry);
+        p.w.settle();
+        assert_eq!(buying(&mut p), [Effect::RefreshEntitlement { profile }]);
+    });
+}
+
+#[test]
+fn what_the_store_says_of_a_purchase_that_did_not_happen_is_shown() {
+    on_each_phone(|p| {
+        let mut p = at_the_store(p.config);
+        for (news, stage) in [
+            (StoreNews::Cancelled, BuyingStage::Ready),
+            (StoreNews::Pending, BuyingStage::AwaitingApproval),
+            (StoreNews::NothingToRestore, BuyingStage::NothingToRestore),
+            (StoreNews::Failed("no".into()), BuyingStage::Failed("no".into())),
+        ] {
+            let restore = pro_page(&p).restore;
+            p.app.press(&restore);
+            p.w.settle();
+            assert_eq!(buying(&mut p), [Effect::RestorePurchases]);
+            p.host(HostNews::Store(news));
+            assert_eq!(pro_page(&p).stage, stage);
+        }
     });
 }

@@ -155,7 +155,13 @@ pub struct PickerView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MenuView {
     pub new_agent: DeskOffer,
+    /// Searches the tool in front where it has a search, else the agents.
     pub find: DeskOffer,
+    /// A search for a file of the open agent's, over the chat.
+    pub go_to_file: DeskOffer,
+    /// To the next or previous change of the review in front.
+    pub next_change: DeskOffer,
+    pub previous_change: DeskOffer,
     pub sidebar_shown: bool,
     pub sidebar: DeskOffer,
     pub tools_shown: bool,
@@ -186,6 +192,9 @@ impl Default for MenuView {
         Self {
             new_agent: off(),
             find: off(),
+            go_to_file: off(),
+            next_change: off(),
+            previous_change: off(),
             sidebar_shown: false,
             sidebar: off(),
             tools_shown: false,

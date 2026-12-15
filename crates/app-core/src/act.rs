@@ -55,6 +55,8 @@ pub enum Act {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Why {
     NothingWritten,
+    /// No line is among the rows picked.
+    NoLine,
     StillAttaching,
     /// The chat is not current, so nothing can be sent from it.
     NotCurrent(Waiting),
@@ -78,6 +80,8 @@ pub enum Why {
     NoDevice,
     /// The device cannot be reached just now.
     OutOfReach,
+    /// The agent's device does not run terminals.
+    NoTerminals,
     NoFolder,
     /// The device has not said which agents it runs.
     NoAgent,
@@ -144,10 +148,16 @@ pub enum FieldId {
     AgentSearch(ByteKey),
     /// The new name of an agent, in the question that asks for it.
     AgentName(ChatId),
+    /// A comment on an agent's changes.
+    ReviewComment(ChatId),
+    /// What an agent's changes are searched for.
+    ReviewSearch(ChatId),
     /// What files are searched for.
     FindFiles(FilesOf, Finder),
     /// The email of an account, typed to delete it.
     AccountEmail,
+    /// In one profile, by its id: what ssh asked as a machine is added.
+    SshReply(ByteKey),
     /// On the ask this names, which a chat's agent has open.
     Ask(ChatId, String, AskField),
 }
@@ -163,6 +173,9 @@ impl FieldId {
             FieldId::DeviceName => Act::Settings(SettingsAct::NameTyped { words, rev }),
             FieldId::NewRepository => Act::Settings(SettingsAct::RepositoryTyped { words, rev }),
             FieldId::AccountEmail => Act::Accounts(AccountsAct::EmailTyped { words, rev }),
+            FieldId::SshReply(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::ReplyTyped { words, rev })
+            }
             FieldId::ReportNote => Act::Reports(ReportsAct::NoteTyped { words, rev }),
             FieldId::ReportMark(mark) => Act::Reports(ReportsAct::MarkTyped {
                 mark: *mark,
@@ -186,6 +199,12 @@ impl FieldId {
             FieldId::AgentName(agent) => {
                 let profile = ByteKey(agent.profile.clone());
                 Act::Fleet(profile, FleetAct::Name { words, rev })
+            }
+            FieldId::ReviewComment(chat) => {
+                Act::Review(chat.clone(), ReviewAct::Typed { words, rev })
+            }
+            FieldId::ReviewSearch(chat) => {
+                Act::Review(chat.clone(), ReviewAct::Search { words, rev })
             }
             FieldId::FindFiles(of, at) => {
                 let typed = FindAct::Typed { words, rev };

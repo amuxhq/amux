@@ -330,11 +330,12 @@ impl Maker for GitBackend {
 
 impl Holder for GitBackend {
     fn resolve(&self, folder: &Path) -> Option<Resolved> {
-        let git_dir = Self::git_dir(folder)?;
-        if !self.ours(&git_dir) {
+        // Read from the disk rather than asked of git: folders are resolved
+        // each time the host's own entry is worked out.
+        let (root, _) = git_facts::working_tree(folder)?;
+        if !self.ours(&git_facts::private_dir(&root)?) {
             return None;
         }
-        let root = crate::plain_paths::canonical(&super::toplevel(folder)?).ok()?;
         Some(Resolved {
             workspace: Key {
                 kind: Kind::Git,

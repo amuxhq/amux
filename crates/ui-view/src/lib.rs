@@ -119,9 +119,11 @@ pub use preview::{
     typed_address,
 };
 pub use repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};
-pub use review_find::{ReviewFound, ReviewFoundDefinition, ReviewFoundFile, ReviewFoundLine};
+pub use review_find::{
+    ReviewFound, ReviewFoundDefinition, ReviewFoundFile, ReviewFoundLine, find_in_change,
+};
 pub use review_page::*;
-pub use review_rows::lines_to_show;
+pub use review_rows::{comment_code, lines_to_show};
 pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,

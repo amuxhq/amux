@@ -62,6 +62,16 @@ impl Card {
         None
     }
 
+    /// Where the card is pulled in, what stands over the chat and how it is
+    /// put away: a list of settings to pick from, else the card itself.
+    pub fn over_chat(&self) -> Option<CardAct> {
+        match (self.picking, self.open) {
+            (Some(_), _) => Some(CardAct::StopPicking),
+            (None, true) => Some(CardAct::Close),
+            (None, false) => None,
+        }
+    }
+
     /// Opens the list to pick this from.
     pub fn pick_from(&mut self, setting: AgentSetting) {
         self.picking = Some(setting);

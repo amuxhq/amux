@@ -24,12 +24,16 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
-use app_core::files::FilesOf;
+use app_core::files::{FilesAct, FilesNews, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
-use app_core::kit::{Broken, ChatId, Cx, Depth, HostFacts, Interest, Kit, SessionWant, Told};
+use app_core::kit::{
+    Broken, ChatId, Cx, Depth, HostFacts, Interest, KeysTarget, Kit, SessionWant, Told,
+};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
+use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
-use app_core::{Act, Body, ByteKey, Core, News, Page, Screen, Shape, Tool, Wanted};
+use app_core::terminals::{TerminalsAct, TerminalsNews};
+use app_core::{Act, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
@@ -112,6 +116,10 @@ pub enum ToolsAct {
     Close(u64),
     /// Shows the terminal looked at last, or hides the one showing.
     Terminal,
+    /// Searches the folders of the Files tab, with the keys.
+    Find,
+    /// A search for a file of the agent's over the chat, with the keys.
+    GoToFile,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -220,9 +228,24 @@ impl Shape for Desk {
             News::NewAgent(NewAgentNews::NotMade(not_made)) => place.not_made(not_made),
             News::OpenTerminal(chat, terminal) => {
                 place.open(body, chat.clone(), cx.told());
-                place.tools_of(&chat).show(Shows::Terminal(terminal));
-                place.owe(Owed::Front, cx);
+                place.asked = Some((chat, terminal));
             }
+            // A terminal's view has a tab, in front with the keys on it.
+            News::Terminals(chat, TerminalsNews::Shown(view)) => {
+                place.tools_of(&chat).show(Shows::Terminal(view));
+                if place.chat_shown() == Some(&chat) {
+                    place.owe(Owed::Front, cx);
+                }
+            }
+            News::Terminals(chat, TerminalsNews::Gone(view)) => {
+                let tools = place.tools_of(&chat);
+                let tab = tools.last(|it| *it == Shows::Terminal(view));
+                if let Some(id) = tab.map(|tab| tab.id) {
+                    tools.close(id);
+                }
+            }
+            // The chat takes what is sent to it, and the files a path.
+            News::Terminals(_, TerminalsNews::Captured(_) | TerminalsNews::OpenFile { .. }) => {}
             // Its tabs go once it is left, and Back passes over it.
             News::Deleted(chat) => {
                 if let Some(walk) = place.walks.get_mut(&chat.profile)
@@ -233,6 +256,13 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
+            News::Paired { .. } => {}
+            News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
+            // The review goes to the file's changes as it comes up.
+            News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
+                let place = ReviewPlace { path, line };
+                body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
+            }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
         }
     }
@@ -240,6 +270,12 @@ impl Shape for Desk {
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
+        // A shell a notification named shows once its chat is there.
+        let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));
+        if let Some((chat, terminal)) = asked.clone() {
+            body.act(Act::Terminals(chat, TerminalsAct::Show { terminal }), cx);
+        }
+        let moved = moved || asked.is_some();
         place.settle_keys(body, cx);
         resumed || moved
     }
@@ -401,7 +437,19 @@ impl Place {
                 terminal(tools).then_some(Owed::Front)
             }
             ToolsAct::Close(id) => {
-                let file = tools.close(id).and_then(|tab| tab.file());
+                let tab = tools.close(id);
+                // A terminal's tab closes its view as ✕ does, which ends a
+                // shell idle at its prompt.
+                if let Some(Shows::Terminal(view)) = tab.as_ref().map(|tab| &tab.shows) {
+                    let close = TerminalsAct::Close { view: *view };
+                    body.act(Act::Terminals(chat.clone(), close), cx);
+                }
+                // A review closed opens afresh the next time.
+                let review = tab.as_ref().is_some_and(|tab| tab.shows == Shows::Review);
+                if let Some(at) = body.chats.get_mut(&chat).filter(|_| review) {
+                    at.review.close();
+                }
+                let file = tab.and_then(|tab| tab.file());
                 let files = body.files(&FilesOf::Agent(chat.clone()));
                 if let (Some(file), Some(files)) = (file, files) {
                     files.close(file);
@@ -412,13 +460,41 @@ impl Place {
                 tools.shut();
                 None
             }
+            // A review in front is searched in its own field.
+            ToolsAct::Find if tools.front().is_some_and(|tab| tab.shows == Shows::Review) => {
+                if shown {
+                    cx.give_keys(KeysTarget::Field(FieldId::ReviewSearch(chat)));
+                }
+                return;
+            }
+            ToolsAct::Find | ToolsAct::GoToFile => {
+                let finder = match act {
+                    ToolsAct::Find => Finder::In(Listing::Tree),
+                    _ => Finder::Over,
+                };
+                let of = FilesOf::Agent(chat);
+                let find = FilesAct::Find(finder.clone(), FindAct::Open);
+                body.act(Act::Files(of.clone(), find), cx);
+                if shown {
+                    cx.give_keys(KeysTarget::Field(FieldId::FindFiles(of, finder)));
+                }
+                return;
+            }
             ToolsAct::Terminal => {
                 let last = tools.last(|it| matches!(it, Shows::Terminal(_)));
                 let last = last.map(|tab| tab.shows.clone());
-                last.map(|shows| {
-                    tools.show(shows);
-                    Owed::Front
-                })
+                match last {
+                    Some(shows) => {
+                        tools.show(shows);
+                        Some(Owed::Front)
+                    }
+                    // With none, the shell used last comes up in a tab of its
+                    // own, or a new one, as the terminals say.
+                    None => {
+                        body.act(Act::Terminals(chat, TerminalsAct::Open), cx);
+                        return;
+                    }
+                }
             }
         };
         if let Some(owed) = owed.filter(|_| shown) {

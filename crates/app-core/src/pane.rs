@@ -12,7 +12,7 @@ use crate::asks::AsksView;
 use crate::card::CardView;
 use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
-use crate::devices::DevicesView;
+use crate::devices::{DevicesAround, DevicesView};
 use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
@@ -21,10 +21,10 @@ use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
-use crate::review::ReviewView;
+use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
 use crate::settings::SettingsPage;
 use crate::setup::SetupView;
-use crate::terminals::TerminalsView;
+use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
 
@@ -71,6 +71,9 @@ parts! {
         /// The account in front, and what there is to say about signing in
         /// wherever the person is. Absent until there is a profile.
         account: Account(Option<AccountView>),
+        /// Devices asking to pair with any profile here, and whether the
+        /// device list has one not looked at yet, wherever the person is.
+        devices_around: DevicesAround(DevicesAround),
         /// What there is to say about the agents wherever the person is, once
         /// there is a profile.
         agents: Agents(Option<AgentsView>),
@@ -102,7 +105,9 @@ parts! {
         composer: Composer(ComposerView),
         asks: Asks(Option<AsksView>),
         card: Card(Option<CardView>),
-        review: Review(Option<ReviewView>),
+        /// The changes of its agent but their rows, which follow on their own.
+        review: Review(Option<ReviewShown>),
+        review_map: ReviewMap(ReviewMap),
         terminals: Terminals(Option<TerminalsView>),
         previews: Previews(Option<PreviewsView>),
     }
@@ -112,6 +117,10 @@ parts! {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatPane {
     pub rows: FeedRows,
+    /// The lines of the terminal on screen.
+    pub terminal: TerminalLines,
+    /// The rows of its review, while that is on screen.
+    pub review: ReviewRows,
     pub parts: ChatParts,
 }
 
@@ -159,6 +168,8 @@ pub enum SharedMoved {
     Closed(ChatId),
     Chat(ChatId, ChatPart),
     Rows(ChatId, FeedMoved),
+    TerminalLines(ChatId, TerminalLinesMoved),
+    ReviewRows(ChatId, ReviewMoved),
     /// Files come on screen, with no rows yet.
     FilesOpened(FilesOf, FilesParts),
     FilesClosed(FilesOf),
@@ -193,6 +204,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let closed = closed.filter(|chat| !self.chats.contains_key(chat));
         shared.extend(closed.cloned().map(SharedMoved::Closed));
         let nothing = FeedRows::default();
+        let no_lines = TerminalLines::default();
         for (id, now) in &self.chats {
             let was = was.and_then(|was| was.chats.get(id));
             match was {
@@ -207,6 +219,20 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 let moved = rows_moved(rows, &now.rows);
                 if !moved.is_empty() {
                     shared.push(SharedMoved::Rows(id.clone(), moved));
+                }
+            }
+            let lines = was.map_or(&no_lines, |was| &was.terminal);
+            if !lines.is(&now.terminal) {
+                let moved = rows_moved(lines, &now.terminal);
+                if !moved.is_empty() {
+                    shared.push(SharedMoved::TerminalLines(id.clone(), moved));
+                }
+            }
+            let review = was.map(|was| was.review.clone()).unwrap_or_default();
+            if !review.is(&now.review) {
+                let moved = now.review.since(&review);
+                if !moved.is_empty() {
+                    shared.push(SharedMoved::ReviewRows(id.clone(), moved));
                 }
             }
         }
@@ -234,8 +260,14 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     copy.agents = Shared::new(rows);
                 }
                 ScreenMoved::Shared(SharedMoved::Opened(id, parts)) => {
-                    let rows = FeedRows::default();
-                    copy.chats.insert(id, ChatPane { rows, parts });
+                    let (rows, terminal, review) = Default::default();
+                    let pane = ChatPane {
+                        rows,
+                        terminal,
+                        review,
+                        parts,
+                    };
+                    copy.chats.insert(id, pane);
                 }
                 ScreenMoved::Shared(SharedMoved::Closed(id)) => {
                     copy.chats.remove(&id);
@@ -248,6 +280,16 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     let mut rows = (*chat.rows).clone();
                     move_rows(&mut rows, moved);
                     chat.rows = Shared::new(rows);
+                }
+                ScreenMoved::Shared(SharedMoved::TerminalLines(id, moved)) => {
+                    let chat = copy.chats.get_mut(&id)?;
+                    let mut lines = (*chat.terminal).clone();
+                    move_rows(&mut lines, moved);
+                    chat.terminal = Shared::new(lines);
+                }
+                ScreenMoved::Shared(SharedMoved::ReviewRows(id, moved)) => {
+                    let chat = copy.chats.get_mut(&id)?;
+                    chat.review = chat.review.moved(moved);
                 }
                 ScreenMoved::Shared(SharedMoved::FilesOpened(of, parts)) => {
                     let rows = BTreeMap::new();
@@ -282,6 +324,17 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let given = chat.composer.field.clone()?;
             Some((FieldId::Message(id.clone()), given))
         });
+        let review = self.chats.iter().filter_map(|(id, chat)| {
+            let page = chat.parts.review.as_ref()?.page.as_ref()?;
+            let comment = page.writing.as_ref();
+            let comment = comment.map(|writing| {
+                let id = FieldId::ReviewComment(id.clone());
+                (id, writing.field.clone())
+            });
+            let search = (FieldId::ReviewSearch(id.clone()), page.search.clone());
+            Some(std::iter::once(search).chain(comment))
+        });
+        let review = review.flatten();
         let settings = self.pages.settings.as_ref();
         let settings = settings.and_then(|page| page.settings.as_ref());
         let settings = settings.into_iter().flat_map(|lines| {
@@ -296,6 +349,15 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             _ => None,
         });
         let account = account.map(|typed| (FieldId::AccountEmail, typed));
+        let devices = self.pages.devices.as_ref();
+        let adding = devices.and_then(|page| Some((page, page.adding.as_ref()?)));
+        let reply = adding.and_then(|(page, adding)| {
+            let question = adding.question.as_ref()?;
+            Some((
+                FieldId::SshReply(page.profile.clone()),
+                question.reply.clone(),
+            ))
+        });
         let report = match &self.pages.report {
             Some(ReportView::Open(report)) => Some(report),
             Some(ReportView::Offered { .. }) | None => None,
@@ -337,9 +399,14 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);
             asks.fields().into_iter().map(named)
         });
-        let fields = messages.chain(finds).chain(search).chain(name).chain(page);
+        let fields = messages
+            .chain(review)
+            .chain(finds)
+            .chain(search)
+            .chain(name)
+            .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        fields.chain(report).collect()
+        fields.chain(reply).chain(report).collect()
     }
 }
 

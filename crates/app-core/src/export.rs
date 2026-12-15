@@ -3,7 +3,10 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use ui_view::{AskCard, ChatAgents, FilesFound, FolderRow, MarkedLines, Row, UsageView};
+use ui_view::{
+    AskCard, ChatAgents, FilesFound, FolderRow, MarkedLines, ReviewCodeLine, ReviewFound,
+    ReviewRow, Row, UsageView,
+};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
@@ -13,6 +16,8 @@ use crate::feed::{FeedMoved, MessageCard, MessageMark};
 use crate::files::FoldersMoved;
 use crate::fleet::{AgentRow, AgentsMoved};
 use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words, Zone};
+use crate::review::{ReviewCode, ReviewMap, ReviewMapFile, ReviewMoved, SharedFound};
+use crate::terminals::{TerminalLine, TerminalLinesMoved};
 use crate::usage::ActivityPage;
 
 uniffi::custom_newtype!(FileId, u32);
@@ -202,6 +207,34 @@ uniffi::custom_type!(AgentsMoved, AgentsMovedView, {
     }),
 });
 
+/// How the lines of a terminal on screen moved, read as [`FeedMovedView`]
+/// is: a line that did not change is not sent again.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct TerminalLinesMovedView {
+    pub removed: Vec<u32>,
+    pub inserted: Vec<PlacedLine>,
+    pub changed: Vec<PlacedLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PlacedLine {
+    pub at: u32,
+    pub line: TerminalLine,
+}
+
+uniffi::custom_type!(TerminalLinesMoved, TerminalLinesMovedView, {
+    lower: |moved| TerminalLinesMovedView {
+        removed: moved.removed.iter().map(|at| *at as u32).collect(),
+        inserted: placed(moved.inserted, |at, line| PlacedLine { at, line }),
+        changed: placed(moved.changed, |at, line| PlacedLine { at, line }),
+    },
+    try_lift: |view| Ok(RowsMoved {
+        removed: view.removed.iter().map(|at| *at as usize).collect(),
+        inserted: lifted(view.inserted, |one| (one.at, one.line)),
+        changed: lifted(view.changed, |one| (one.at, one.line)),
+    }),
+});
+
 /// How the rows of a folder moved, read as [`FeedMovedView`] is.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FoldersMovedView {
@@ -251,4 +284,46 @@ pub type SharedActivity = Shared<ActivityPage>;
 uniffi::custom_type!(SharedActivity, ActivityPage, {
     lower: |page| (*page).clone(),
     try_lift: |page| Ok(Shared::new(page)),
+});
+
+/// How a review's rows moved, read as [`FeedMovedView`] is.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReviewMovedView {
+    pub removed: Vec<u32>,
+    pub inserted: Vec<PlacedReviewRow>,
+    pub changed: Vec<PlacedReviewRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PlacedReviewRow {
+    pub at: u32,
+    pub row: ReviewRow,
+}
+
+uniffi::custom_type!(ReviewMoved, ReviewMovedView, {
+    lower: |moved| ReviewMovedView {
+        removed: moved.removed.iter().map(|at| *at as u32).collect(),
+        inserted: placed(moved.inserted, |at, row| PlacedReviewRow { at, row }),
+        changed: placed(moved.changed, |at, row| PlacedReviewRow { at, row }),
+    },
+    try_lift: |view| Ok(RowsMoved {
+        removed: view.removed.iter().map(|at| *at as usize).collect(),
+        inserted: lifted(view.inserted, |one| (one.at, one.row)),
+        changed: lifted(view.changed, |one| (one.at, one.row)),
+    }),
+});
+
+uniffi::custom_type!(ReviewMap, Vec<ReviewMapFile>, {
+    lower: |files| (*files).clone(),
+    try_lift: |files| Ok(Shared::new(files)),
+});
+
+uniffi::custom_type!(ReviewCode, Vec<ReviewCodeLine>, {
+    lower: |lines| (*lines).clone(),
+    try_lift: |lines| Ok(Shared::new(lines)),
+});
+
+uniffi::custom_type!(SharedFound, ReviewFound, {
+    lower: |found| (*found).clone(),
+    try_lift: |found| Ok(Shared::new(found)),
 });

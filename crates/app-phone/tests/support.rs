@@ -8,7 +8,7 @@ use app_phone::{
     PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhoneOffer, PhonePage, SheetKind,
 };
 use app_test::TestApp;
-use app_world::{Ask, Machine, Step, Tool, ToolClass, World};
+use app_world::{Machine, World};
 use ui_state::AgentKey;
 use wire::ByteKey;
 
@@ -117,7 +117,7 @@ impl Pocket {
     }
 
     /// Taps a notification about the agent, or about a terminal of its.
-    pub fn tap_notice(&mut self, chat: &ChatId, terminal: Option<u64>) {
+    pub fn tap_notice(&mut self, chat: &ChatId, terminal: Option<&str>) {
         self.go(notice(chat, terminal));
     }
 
@@ -174,23 +174,12 @@ impl Pocket {
     }
 }
 
-/// The agent asks before it runs something.
-pub fn asks_first() -> Step {
-    Step::Ask(Ask::Permission(Tool {
-        name: None,
-        class: ToolClass::Consequential,
-        input: None,
-        outcome: Default::default(),
-        wait_for: None,
-    }))
-}
-
 /// What the phone says as a notification about the agent, or about a
 /// terminal of its, is tapped.
-pub fn notice(chat: &ChatId, terminal: Option<u64>) -> Act {
+pub fn notice(chat: &ChatId, terminal: Option<&str>) -> Act {
     let notice = FleetAct::Notice {
         agent: chat.agent.clone(),
-        terminal: terminal.map(|id| id.to_string()),
+        terminal: terminal.map(str::to_owned),
     };
     Act::Fleet(ByteKey(chat.profile.clone()), notice)
 }

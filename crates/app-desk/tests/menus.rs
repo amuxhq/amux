@@ -1,8 +1,10 @@
 //! What the menus offer, and what an item chosen does.
 
-use app_core::Page;
-use app_core::kit::Offer;
-use app_desk::{DeskIntent, WindowAct};
+use app_core::files::{FilesOf, Finder, Listing};
+use app_core::kit::{KeysTarget, Offer};
+use app_core::review::ReviewAct;
+use app_core::{Act, FieldId, Page};
+use app_desk::{DeskIntent, Shows, SidebarAct, ToolsAct, WindowAct};
 use wire::Filing;
 
 use crate::support::{Desk, at_home, at_the_desk};
@@ -84,4 +86,81 @@ fn code_is_one_size_everywhere_within_bounds_and_stays_so() {
     let mut desk = desk;
     press(&mut desk, |menu| menu.usual_size.clone());
     assert_eq!(size(&desk), app_desk::CODE_USUAL);
+}
+
+#[test]
+fn find_searches_the_files_in_front_and_with_nothing_to_search_the_agents() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    let chat = home.frame().chat.clone().unwrap();
+    let of = FilesOf::Agent(chat.clone());
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Files),
+    ));
+    let find = home.frame().menu.find.clone();
+    home.press_desk(&find);
+    let field = FieldId::FindFiles(of.clone(), Finder::In(Listing::Tree));
+    assert_eq!(home.app.keys(), Some(KeysTarget::Field(field)));
+    assert_eq!(home.app.screen().files[&of].finds.len(), 1);
+    home.go(DeskIntent::Tools(chat, ToolsAct::NewTab));
+    let find = home.frame().menu.find.clone();
+    assert_eq!(find, Offer::Ready(DeskIntent::Sidebar(SidebarAct::Find)));
+}
+
+#[test]
+fn go_to_file_stands_over_the_chat_and_goes_when_another_agent_is_picked() {
+    let mut home = at_home();
+    let first = home.agent("first");
+    let then = home.agent("then");
+    home.open(&first);
+    let of = FilesOf::Agent(home.frame().chat.clone().unwrap());
+    let go_to_file = home.frame().menu.go_to_file.clone();
+    home.press_desk(&go_to_file);
+    let field = FieldId::FindFiles(of.clone(), Finder::Over);
+    assert_eq!(home.app.keys(), Some(KeysTarget::Field(field)));
+    home.open(&then);
+    let files = home.app.screen().files.get(&of);
+    assert!(files.is_none_or(|files| files.finds.is_empty()));
+    home.go(DeskIntent::OpenPage(Page::Devices));
+    assert_eq!(home.frame().menu.go_to_file, Offer::Disabled(()));
+}
+
+#[test]
+fn find_in_a_review_gives_its_search_the_keys() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    let chat = home.frame().chat.clone().unwrap();
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Review),
+    ));
+    let find = home.frame().menu.find.clone();
+    home.press_desk(&find);
+    let field = FieldId::ReviewSearch(chat);
+    assert_eq!(home.app.keys(), Some(KeysTarget::Field(field)));
+}
+
+#[test]
+fn next_and_previous_change_go_through_the_review_in_front_and_are_off_without_one() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    let chat = home.frame().chat.clone().unwrap();
+    assert_eq!(home.frame().menu.next_change, Offer::Disabled(()));
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Review),
+    ));
+    let next = Act::Review(chat.clone(), ReviewAct::NextChange);
+    assert_eq!(
+        home.frame().menu.next_change,
+        Offer::Ready(DeskIntent::Act(next))
+    );
+    home.go(DeskIntent::Tools(chat, ToolsAct::Open(Shows::Files)));
+    assert_eq!(home.frame().menu.previous_change, Offer::Disabled(()));
+    home.go(DeskIntent::OpenPage(Page::Devices));
+    assert_eq!(home.frame().menu.next_change, Offer::Disabled(()));
 }

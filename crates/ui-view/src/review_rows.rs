@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use wire::{
     ReviewComment, ReviewDefinition, ReviewDefinitionKind, ReviewFileDiff, ReviewLine,
@@ -33,7 +34,7 @@ const MOST_WHOLE: u32 = 400;
 
 /// What an open file's body is.
 pub(crate) enum Body<'a> {
-    Diff(&'a ReviewFileDiff),
+    Code(&'a CodeRows),
     Loading,
     NoLines(ReviewNoLines),
     /// Only its comments, each with its snippet: a file the view shown has
@@ -62,6 +63,27 @@ enum Seat {
     Removed(u32),
 }
 
+/// A file's code as the page draws it with nothing written on it: its lines
+/// and the breaks between them. A comment beside them changes none, so they
+/// are worked out once for a body.
+pub(crate) struct CodeRows {
+    rows: Vec<CodeRow>,
+    scopes: Vec<CodeScope>,
+}
+
+struct CodeRow {
+    row: Arc<ReviewRow>,
+    holds: Holds,
+}
+
+/// What a comment finds at a row of code.
+#[derive(Clone, Copy)]
+enum Holds {
+    Line(Seat),
+    /// The snapshot's lines up to this one, left out.
+    Hidden(u32),
+}
+
 /// The comments of one file seated under its lines, and the lines they
 /// cover.
 #[derive(Default)]
@@ -74,20 +96,31 @@ struct Seating<'a> {
 impl Seating<'_> {
     /// Pushes a line, marked when a seated comment covers it, and the
     /// comments seated under it.
-    fn push(&self, place: &Place, rows: &mut Vec<ReviewRow>, mut line: ReviewCodeLine) {
-        let seat = match (line.kind, line.old_line, line.new_line) {
-            (LineKind::Removed, Some(number), _) => Seat::Removed(number),
-            (_, _, number) => Seat::New(number.unwrap_or_default()),
-        };
-        line.commented = match seat {
+    fn push(
+        &self,
+        place: &Place,
+        path: &str,
+        rows: &mut Vec<Arc<ReviewRow>>,
+        row: &Arc<ReviewRow>,
+        seat: Seat,
+    ) {
+        let covered = match seat {
             Seat::New(number) => self.new.contains(&number),
             Seat::Removed(number) => self.old.contains(&number),
         };
-        let path = line.path.clone();
-        rows.push(row(line_key(&line), ReviewRowOf::Line(line)));
+        rows.push(match covered {
+            false => row.clone(),
+            true => {
+                let mut row = ReviewRow::clone(row);
+                if let ReviewRowOf::Line(line) = &mut row.of {
+                    line.commented = true;
+                }
+                Arc::new(row)
+            }
+        });
         for (under, comment, at) in &self.seated {
             if *under == seat {
-                rows.push(place.comment(&path, comment, *at, false));
+                rows.push(place.comment(path, comment, *at, false));
             }
         }
     }
@@ -133,10 +166,10 @@ impl<'a> Code<'a> {
 
     /// The scopes the lines among `rows` sit in, which they name from now on
     /// by their place among these. A file has many that no line shown is in.
-    fn drawn(mut self, rows: &mut [ReviewRow]) -> Vec<CodeScope> {
+    fn drawn(mut self, rows: &mut [(ReviewRow, Holds)]) -> Vec<CodeScope> {
         let mut drawn = Vec::new();
         let mut placed = HashMap::new();
-        for row in rows {
+        for (row, _) in rows {
             if let ReviewRowOf::Line(line) = &mut row.of
                 && let Some(at) = &mut line.scope
             {
@@ -166,30 +199,21 @@ impl<'a> Place<'a> {
             .map(|(_, lines)| lines.as_slice())
     }
 
-    /// A file's rows: its head, saying what its change touches once its body
-    /// is here, and unless it is folded, its body.
+    /// A file's rows: its head, and unless it is folded, its body.
     pub fn section(
         &self,
         mut head: ReviewFileHead,
         comments: &[&'a ReviewComment],
-        body: Body<'a>,
-    ) -> Vec<ReviewRow> {
+        body: Body<'_>,
+    ) -> Vec<Arc<ReviewRow>> {
         let path = head.path.clone();
-        let mut code = None;
-        if let Body::Diff(diff) = body {
-            head.outline = outline(&path, diff);
-            code = Some(Code::of(diff));
-        }
         let folded = head.folded;
+        if !folded && let Body::Code(code) = body {
+            head.scopes = code.scopes.clone();
+        }
         let mut rows = vec![row(format!("f/{path}"), ReviewRowOf::File(head))];
         if !folded {
-            self.body(&mut rows, &path, comments, body, code.as_ref());
-            if let Some(code) = code {
-                let scopes = code.drawn(&mut rows);
-                if let ReviewRowOf::File(head) = &mut rows[0].of {
-                    head.scopes = scopes;
-                }
-            }
+            self.body(&mut rows, &path, comments, body);
         }
         rows
     }
@@ -197,11 +221,10 @@ impl<'a> Place<'a> {
     /// Pushes an open file's rows after its head.
     fn body(
         &self,
-        rows: &mut Vec<ReviewRow>,
+        rows: &mut Vec<Arc<ReviewRow>>,
         path: &str,
         comments: &[&'a ReviewComment],
-        body: Body<'a>,
-        code: Option<&Code<'a>>,
+        body: Body<'_>,
     ) {
         let mut whole = Vec::new();
         let mut on_lines = Vec::new();
@@ -228,54 +251,57 @@ impl<'a> Place<'a> {
             rows.push(self.comment(path, comment, at, true));
         }
         on_lines.sort_by_key(|(end, ..)| *end);
-        let (Body::Diff(diff), Some(code)) = (&body, code) else {
-            match body {
-                Body::Loading => rows.push(row(
-                    format!("w/{path}"),
-                    ReviewRowOf::Loading {
-                        path: path.to_owned(),
-                    },
-                )),
-                Body::NoLines(why) => rows.push(row(
-                    format!("n/{path}"),
-                    ReviewRowOf::NoLines {
-                        path: path.to_owned(),
-                        why,
-                    },
-                )),
-                Body::Diff(_) | Body::CommentsOnly => {}
+        let code = match body {
+            Body::Code(code) => &code.rows[..],
+            Body::Loading => {
+                let path = path.to_owned();
+                rows.push(row(format!("w/{path}"), ReviewRowOf::Loading { path }));
+                &[]
             }
-            for (_, comment, at, _) in on_lines {
-                rows.push(self.comment(path, comment, at, true));
+            Body::NoLines(why) => {
+                let path = path.to_owned();
+                rows.push(row(format!("n/{path}"), ReviewRowOf::NoLines { path, why }));
+                &[]
             }
-            return;
+            Body::CommentsOnly => &[],
         };
-
-        let extra = self.extra_lines(path);
-        let hunk_lines = || diff.hunks.iter().flat_map(|hunk| &hunk.lines);
-        let new_shown: HashSet<u32> = hunk_lines()
-            .map(|line| line.new_line)
-            .chain(extra.keys().copied())
-            .collect();
-        let old_shown: HashSet<u32> = hunk_lines()
-            .filter(|line| line.kind() == ReviewLineKind::Removed)
-            .map(|line| line.old_line)
-            .collect();
         let mut seating = Seating::default();
         let mut unseated = Vec::new();
         for (end, comment, at, (lines, removed)) in on_lines {
-            if removed && old_shown.contains(&end) {
-                seating.old.extend(lines);
-                seating.seated.push((Seat::Removed(end), comment, at));
-            } else if !removed && new_shown.contains(&end) {
-                seating.new.extend(lines);
-                seating.seated.push((Seat::New(end), comment, at));
+            let (seat, covered) = match removed {
+                true => (Seat::Removed(end), &mut seating.old),
+                false => (Seat::New(end), &mut seating.new),
+            };
+            let shown = |row: &CodeRow| matches!(row.holds, Holds::Line(at) if at == seat);
+            if code.iter().any(shown) {
+                covered.extend(lines);
+                seating.seated.push((seat, comment, at));
             } else {
                 unseated.push((end, comment, at));
             }
         }
         let mut unseated = unseated.into_iter().peekable();
+        for CodeRow { row, holds } in code {
+            match holds {
+                Holds::Line(seat) => seating.push(self, path, rows, row, *seat),
+                Holds::Hidden(last) => {
+                    rows.push(row.clone());
+                    while let Some((_, comment, at)) = unseated.next_if(|(line, ..)| line <= last) {
+                        rows.push(self.comment(path, comment, at, true));
+                    }
+                }
+            }
+        }
+        for (_, comment, at) in unseated {
+            rows.push(self.comment(path, comment, at, true));
+        }
+    }
 
+    /// A file's lines, those opened out of its breaks among them, and the
+    /// breaks that are left.
+    pub fn code_rows(&self, path: &str, diff: &ReviewFileDiff) -> CodeRows {
+        let code = Code::of(diff);
+        let extra = self.extra_lines(path);
         // The first line of the snapshot not yet drawn, and how far the
         // compared commit's numbers are from the snapshot's there.
         let (mut next, mut delta) = (1, 0);
@@ -298,6 +324,7 @@ impl<'a> Place<'a> {
         if !diff.hunks.is_empty() {
             stretches.push((next, diff.lines, delta, &[]));
         }
+        let mut rows = Vec::new();
         for (mut at, to, delta, hunk) in stretches {
             while at <= to {
                 if let Some(line) = extra.get(&at) {
@@ -307,15 +334,13 @@ impl<'a> Place<'a> {
                         .filter(|old| *old > 0);
                     drawn.extra = true;
                     drawn.scope = code.scope(at);
-                    seating.push(self, rows, drawn);
+                    rows.push(line_row(drawn));
                     at += 1;
                     continue;
                 }
                 let end = extra.range(at..=to).next().map_or(to, |(next, _)| next - 1);
-                rows.push(self.hidden(path, code, at, end, diff.lines, delta));
-                while let Some((_, comment, at)) = unseated.next_if(|(line, ..)| *line <= end) {
-                    rows.push(self.comment(path, comment, at, true));
-                }
+                let hidden = self.hidden(path, &code, at, end, diff.lines, delta);
+                rows.push((hidden, Holds::Hidden(end)));
                 at = end + 1;
             }
             let texts: Vec<(LineKind, &str)> = hunk
@@ -334,11 +359,17 @@ impl<'a> Place<'a> {
             for ((line, spans), scope) in hunk.iter().zip(changed_words(&texts)).zip(scopes) {
                 let mut drawn = code_line(path, line, &spans);
                 drawn.scope = scope;
-                seating.push(self, rows, drawn);
+                rows.push(line_row(drawn));
             }
         }
-        for (_, comment, at) in unseated {
-            rows.push(self.comment(path, comment, at, true));
+        let scopes = code.drawn(&mut rows);
+        let rows = rows.into_iter().map(|(row, holds)| CodeRow {
+            row: Arc::new(row),
+            holds,
+        });
+        CodeRows {
+            rows: rows.collect(),
+            scopes,
         }
     }
 
@@ -420,7 +451,10 @@ impl<'a> Place<'a> {
                 offered.down = Some(lines(first, end, &above));
             }
         }
-        row(format!("b/{path}/{first}"), ReviewRowOf::Break(offered))
+        ReviewRow {
+            key: format!("b/{path}/{first}"),
+            of: ReviewRowOf::Break(offered),
+        }
     }
 
     /// The snapshot's lines that came for what was asked of one file.
@@ -438,21 +472,10 @@ impl<'a> Place<'a> {
         comment: &ReviewComment,
         at: ReviewCommentAt,
         with_snippet: bool,
-    ) -> ReviewRow {
-        let snippet = if with_snippet {
-            let texts: Vec<(LineKind, &str)> = comment
-                .snippet
-                .iter()
-                .map(|line| (line_kind(line.kind()), line.text.as_str()))
-                .collect();
-            comment
-                .snippet
-                .iter()
-                .zip(changed_words(&texts))
-                .map(|(line, spans)| code_line(path, line, &spans))
-                .collect()
-        } else {
-            Vec::new()
+    ) -> Arc<ReviewRow> {
+        let snippet = match with_snippet {
+            true => comment_code(path, comment),
+            false => Vec::new(),
         };
         row(
             format!("c/{}", hex(&comment.id)),
@@ -476,6 +499,20 @@ impl<'a> Place<'a> {
             }),
         )
     }
+}
+
+/// The code a comment was written on, as stored when it was saved; empty for
+/// one on a whole file.
+pub fn comment_code(path: &str, comment: &ReviewComment) -> Vec<ReviewCodeLine> {
+    let lines = comment.snippet.iter();
+    let texts: Vec<(LineKind, &str)> = lines
+        .clone()
+        .map(|line| (line_kind(line.kind()), line.text.as_str()))
+        .collect();
+    let lines = lines.zip(changed_words(&texts));
+    lines
+        .map(|(line, spans)| code_line(path, line, &spans))
+        .collect()
 }
 
 /// The lines to ask for when `start` to `end` of a file are to be shown, with
@@ -544,7 +581,7 @@ fn whole_of(kind: ReviewDefinitionKind) -> Option<ReviewWholeOf> {
 
 /// What a file's change touches, for the list of the change: the innermost
 /// definitions, each with the row its change starts at.
-fn outline(path: &str, diff: &ReviewFileDiff) -> Vec<ReviewOutlineEntry> {
+pub(crate) fn outline(path: &str, diff: &ReviewFileDiff) -> Vec<ReviewOutlineEntry> {
     let definition = |at: usize| diff.outline.get(at)?.definition.as_ref();
     let around: HashSet<u32> = (0..diff.outline.len())
         .filter_map(|at| definition(at)?.parent)
@@ -745,8 +782,21 @@ fn runs(text: &str, given: &[wire::ReviewRun], spans: &[Range<usize>]) -> Vec<Re
     out
 }
 
-pub(crate) fn row(key: String, of: ReviewRowOf) -> ReviewRow {
-    ReviewRow { key, of }
+fn row(key: String, of: ReviewRowOf) -> Arc<ReviewRow> {
+    Arc::new(ReviewRow { key, of })
+}
+
+/// A line's row, and where a comment on it sits.
+fn line_row(line: ReviewCodeLine) -> (ReviewRow, Holds) {
+    let seat = match (line.kind, line.old_line, line.new_line) {
+        (LineKind::Removed, Some(number), _) => Seat::Removed(number),
+        (_, _, number) => Seat::New(number.unwrap_or_default()),
+    };
+    let row = ReviewRow {
+        key: line_key(&line),
+        of: ReviewRowOf::Line(line),
+    };
+    (row, Holds::Line(seat))
 }
 
 fn line_key(line: &ReviewCodeLine) -> String {

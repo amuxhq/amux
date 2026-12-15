@@ -518,6 +518,11 @@ impl Composer {
         self.message.put_back_message(message);
     }
 
+    /// Puts in an attachment made elsewhere, such as a terminal's output.
+    pub fn add(&mut self, attachment: wire::Attachment) {
+        self.message.add(attachment);
+    }
+
     /// A message waiting here for its agent to be started.
     pub fn parcel(&self, id: &[u8]) -> Option<&Message> {
         let parcel = self.parcels.iter().find(|parcel| parcel.id == id);

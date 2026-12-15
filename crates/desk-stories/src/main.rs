@@ -124,7 +124,10 @@ fn steps(to: &Path) {
     desk.studio.agent_does(&desk.agent, &[Step::TurnEnd]);
     desk.w.settle();
     seen.look(&desk);
-    desk.go(DeskIntent::Tools(chat.clone(), ToolsAct::Open(Shows::Files)));
+    desk.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Files),
+    ));
     seen.look(&desk);
     for n in 0..40 {
         desk.studio

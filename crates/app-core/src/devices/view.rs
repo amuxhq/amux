@@ -1,0 +1,266 @@
+//! What the device list, and pairing, show.
+
+use ui_view::{DeviceLine, DevicePlace, PairEnd};
+use wire::{ByteKey, Platform};
+
+use super::DevicesAct;
+use crate::kit::Given;
+use crate::{Act, NotTaken, Offer};
+
+/// The device list of the profile in front, with what is being done to it.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DevicesView {
+    pub profile: ByteKey,
+    /// In the order every client lists them.
+    pub rows: Vec<DeviceRow>,
+    /// The list is not read yet: nothing can be said to be paired or not.
+    pub loading: bool,
+    pub pairing: Option<PairingView>,
+    pub code: Option<CodeView>,
+    pub show_code: Offer,
+    /// The machines this person reaches over SSH that could be added.
+    pub ssh: Vec<SshOffer>,
+    pub adding: Option<AddingView>,
+    pub unpair: Option<UnpairQuestion>,
+    pub problem: Option<DevicesProblem>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DeviceRow {
+    pub host: ByteKey,
+    pub name: String,
+    pub platform: Platform,
+    pub place: DevicePlace,
+    pub line: DeviceLine,
+    /// When it was last connected, where somebody kept it.
+    pub last_seen_ms: Option<i64>,
+    /// The paired device that introduced it, while it is new.
+    pub introduced_by: Option<String>,
+    /// New on the list, and marked as such until the person leaves it.
+    pub new: bool,
+    /// Asking it to pair, or to pair again once it unpaired this one.
+    pub pair: Offer,
+    pub ignore: Offer,
+    pub restore: Offer,
+    pub unpair: Offer,
+    /// Takes it off the list with no question: it already unpaired this one.
+    pub remove: Offer,
+}
+
+/// A pairing this device has on screen.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PairingView {
+    /// The other device, as it was named when this began.
+    pub name: String,
+    pub stage: PairingStage,
+    pub put_away: Offer,
+}
+
+#[expect(clippy::large_enum_variant, reason = "one on screen at a time")]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum PairingStage {
+    /// Waiting for the other device to answer.
+    Asking,
+    /// Both screens show `number`; a code needs none.
+    Compare {
+        number: Option<String>,
+        others: Others,
+        yes: Offer,
+        no: Offer,
+    },
+    /// This person said they match, and the other has not yet.
+    Waiting,
+    /// The question a device asked here, opened from the list.
+    Asked(AskView),
+    Paired,
+    Ended {
+        why: PairEnd,
+        /// Where a second go could end differently.
+        try_again: Offer,
+        /// Where only the plan stands in the way.
+        get_pro: Offer,
+        /// Where nobody answered, and SSH reaches a machine of its name.
+        add_over_ssh: Offer,
+    },
+}
+
+/// This device's other paired devices, which the new one can be paired with
+/// too.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Others {
+    /// Empty when there is none to offer.
+    pub names: Vec<String>,
+    pub on: bool,
+    pub turn_on: Offer,
+    pub turn_off: Offer,
+}
+
+/// What is said wherever the person is.
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+pub struct DevicesAround {
+    /// Devices asking to pair with any profile here.
+    pub asks: Vec<AskView>,
+    /// A yes to one of them that did not pair.
+    pub failed: Vec<AskFailed>,
+    /// The device list of the profile in front has one not looked at yet.
+    pub new: bool,
+}
+
+/// A device asking to pair with a profile here.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AskView {
+    pub token: ByteKey,
+    pub profile: ByteKey,
+    /// The profile asked, when it is not the one in front.
+    pub other_profile: Option<String>,
+    pub name: String,
+    pub platform: Platform,
+    pub number: String,
+    pub others: Others,
+    /// Somebody here said yes, and the other device has not yet.
+    pub waiting: bool,
+    pub yes: Offer,
+    pub no: Offer,
+    pub ignore: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AskFailed {
+    pub name: String,
+    pub why: PairEnd,
+}
+
+/// A code another device scans to pair, open while it is on screen.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct CodeView {
+    /// What the code shows; absent until the daemon made one.
+    pub link: Option<String>,
+    /// Who holds it and is confirming.
+    pub joining: Option<String>,
+    /// Who paired by it.
+    pub paired: Option<String>,
+    pub others: Others,
+    pub close: Offer,
+}
+
+/// A machine SSH reaches that amux could be put on.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SshOffer {
+    pub target: String,
+    pub name: String,
+    pub user: String,
+    pub platform: Platform,
+    pub on_tailnet: bool,
+    pub add: Offer,
+}
+
+/// A machine being added over SSH.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AddingView {
+    pub name: String,
+    /// Who SSH signs in as there; empty when only SSH knows.
+    pub user: String,
+    pub steps: Vec<AddStepView>,
+    /// The amux found there, and whether it was put there just now.
+    pub found: Option<FoundThere>,
+    /// The account it is signed in to, which is left alone.
+    pub own_account: Option<String>,
+    pub question: Option<SshQuestionView>,
+    pub end: Option<AddEnd>,
+    pub stop: Offer,
+    pub again: Offer,
+    pub put_away: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AddStepView {
+    pub step: AddStep,
+    pub state: ui_view::AddStepState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+pub enum AddStep {
+    Connect,
+    Install,
+    Start,
+    Pair,
+    SignIn,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FoundThere {
+    pub version: String,
+    pub installed: bool,
+}
+
+/// What ssh asks, in its own words.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SshQuestionView {
+    pub text: String,
+    /// Not to be shown as it is typed.
+    pub secret: bool,
+    pub reply: Given,
+    pub send: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum AddEnd {
+    Added {
+        /// For the person to run there, before it starts by itself when the
+        /// machine restarts; empty when it does.
+        run_there: String,
+        /// This device's other devices, which it pairs with too.
+        others: Vec<String>,
+    },
+    Failed {
+        step: AddStep,
+        why: AddFailed,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum AddFailed {
+    /// The amux there is too old to be added.
+    TooOld,
+    ThisDevice,
+    /// What ssh or the machine said.
+    Said(String),
+}
+
+/// Unpairing a device, asked first. It holds the device it asks about.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct UnpairQuestion {
+    pub host: ByteKey,
+    pub name: String,
+    pub platform: Platform,
+    /// The other paired devices that can forget it too.
+    pub others: Vec<String>,
+    pub others_too: bool,
+    pub turn_on: Offer,
+    pub turn_off: Offer,
+    /// Why the last try left it paired.
+    pub failed: Option<NotTaken>,
+    pub unpair: Offer,
+    pub cancel: Offer,
+}
+
+/// Something done to the list that was not done.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DevicesProblem {
+    pub change: ListChange,
+    pub name: String,
+    pub why: NotTaken,
+    pub put_away: Offer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ListChange {
+    Ignore,
+    Restore,
+    /// Taking off the list a device that unpaired this one.
+    Remove,
+}
+
+pub(super) fn offer(act: DevicesAct, profile: &[u8]) -> Offer {
+    Offer::Ready(Act::Devices(ByteKey(profile.to_vec()), act))
+}

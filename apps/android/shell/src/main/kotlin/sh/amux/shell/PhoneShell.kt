@@ -15,8 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.Act
 import sh.amux.appcore.ChatId
@@ -293,14 +295,12 @@ private fun FilesPage(
 @Composable
 private fun DevicesFoot(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, press: (Offer) -> Unit) {
     val devices = mirror.shared.pages.devices.value ?: return
+    val clipboard = LocalClipboardManager.current
     DevicesPage(
         devices = devices,
         nowMs = System.currentTimeMillis(),
         press = press,
-        browse = { row ->
-            val of = FilesOf.Device(devices.profile, row.host)
-            send(PhoneIntent.Open(PhonePage.DeviceFiles(of, Tool.Folder(""))))
-        },
+        copy = { clipboard.setText(AnnotatedString(it)) },
     )
 }
 

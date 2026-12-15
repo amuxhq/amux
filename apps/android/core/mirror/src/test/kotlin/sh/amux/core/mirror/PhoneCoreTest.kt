@@ -12,6 +12,7 @@ import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
 import sh.amux.bridge.FileRead
+import sh.amux.appvalues.Found
 import sh.amux.appvalues.Lifecycle
 import sh.amux.bridge.PhoneAppInterface
 import sh.amux.bridge.ReadFile
@@ -91,5 +92,6 @@ class PhoneCoreTest {
         override fun fileRead(source: ULong, read: FileRead) = Unit
         override fun kept(name: String, bytes: ByteArray?) = Unit
         override fun lifecycle(input: Lifecycle) = Unit
+        override fun discovered(found: List<Found>) = Unit
     }
 }

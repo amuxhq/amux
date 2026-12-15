@@ -48,8 +48,8 @@ import sh.amux.words.OthersWords
 
 /**
  * The Devices tab as the core lists it: the paired devices, those ready to
- * pair and the ignored, each with what the core offers to do with it.
- * Pressing a device lists those; [browse] looks through its files.
+ * pair and the ignored, each with what the core offers to do with it. A
+ * device the core has open is drawn on its own page in place of the list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,12 +57,25 @@ fun DevicesPage(
     devices: DevicesView,
     nowMs: Long,
     press: (Offer) -> Unit,
-    browse: ((DeviceRow) -> Unit)?,
+    copy: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val open = devices.open?.let { host -> devices.rows.firstOrNull { it.host == host } }
+    if (open != null) {
+        CoreDevicePage(row = open, back = devices.addDevice, nowMs = nowMs, press = press, copy = copy, modifier = modifier)
+    } else {
+        DeviceList(devices, nowMs, press, modifier)
+    }
+    devices.pairing?.let { CorePairingSheet(it, press) }
+    devices.unpair?.let { UnpairDialog(it, press) }
+    devices.problem?.let { DevicesProblemDialog(it, press) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeviceList(devices: DevicesView, nowMs: Long, press: (Offer) -> Unit, modifier: Modifier) {
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
-    var pressed by remember { mutableStateOf<DeviceRow?>(null) }
     val paired = devices.rows.filter { it.place == DevicePlace.PAIRED || it.place == DevicePlace.THIS_DEVICE }
     val ready = devices.rows.filter { it.place == DevicePlace.READY }
     val ignored = devices.rows.filter { it.place == DevicePlace.IGNORED }
@@ -90,30 +103,12 @@ fun DevicesPage(
                     ignored = ignored,
                     nowMs = nowMs,
                     press = press,
-                    open = { pressed = it },
                     contentPadding = innerPadding,
                     listState = listState,
                 )
             }
         }
     }
-    pressed?.let { row ->
-        // The row as the list has it now: what it offers moves as it does.
-        val now = devices.rows.firstOrNull { it.host == row.host }
-        if (now == null) {
-            pressed = null
-        } else {
-            DeviceActionSheet(
-                row = now,
-                browse = browse?.takeIf { now.line.connected || now.place == DevicePlace.THIS_DEVICE },
-                press = press,
-                onDismiss = { pressed = null },
-            )
-        }
-    }
-    devices.pairing?.let { CorePairingSheet(it, devices.rows, press) }
-    devices.unpair?.let { UnpairDialog(it, press) }
-    devices.problem?.let { DevicesProblemDialog(it, press) }
 }
 
 @Composable
@@ -139,7 +134,6 @@ private fun DeviceSections(
     ignored: List<DeviceRow>,
     nowMs: Long,
     press: (Offer) -> Unit,
-    open: (DeviceRow) -> Unit,
     contentPadding: PaddingValues,
     listState: androidx.compose.foundation.lazy.LazyListState,
 ) {
@@ -160,7 +154,7 @@ private fun DeviceSections(
             item(key = "hosts-paired") {
                 AmuxRowCard(modifier = card) {
                     CoreDeviceRows(paired) { row ->
-                        DeviceRow(row = row, nowMs = nowMs, end = DeviceRowEnd.Opens(new = row.new), onOpen = { open(row) })
+                        DeviceRow(row = row, nowMs = nowMs, end = DeviceRowEnd.Opens(new = row.new), onOpen = { press(row.open) })
                     }
                 }
             }
@@ -186,7 +180,7 @@ private fun DeviceSections(
                                     end = DeviceRowEnd.Button(stringResource(R.string.device_pair), TestTags.hostsPair(row.host)) {
                                         press(row.pair)
                                     },
-                                    onOpen = { open(row) },
+                                    onOpen = { press(row.open) },
                                     otherActions = listOf(ignore),
                                 )
                             }
@@ -208,7 +202,7 @@ private fun DeviceSections(
                                 end = DeviceRowEnd.Button(stringResource(R.string.device_restore), TestTags.hostsRestore(row.host)) {
                                     press(row.restore)
                                 },
-                                onOpen = { open(row) },
+                                onOpen = { press(row.open) },
                             )
                         }
                     }
@@ -224,39 +218,6 @@ private fun CoreDeviceRows(rows: List<DeviceRow>, row: @Composable (DeviceRow) -
         key(it.host) {
             row(it)
             if (index < rows.lastIndex) AmuxInsetHairline(leadingInset = DeviceRowTextInset)
-        }
-    }
-}
-
-/** What can be done with a device pressed on the list. */
-@Composable
-private fun DeviceActionSheet(row: DeviceRow, browse: ((DeviceRow) -> Unit)?, press: (Offer) -> Unit, onDismiss: () -> Unit) {
-    val then = { offer: Offer ->
-        onDismiss()
-        press(offer)
-    }
-    AmuxSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = Space.xl),
-        ) {
-            AmuxSheetHeader(title = row.name)
-            if (browse != null) {
-                AmuxActionRow(icon = AmuxIcon.Folder, label = FilesWords.BROWSE, onClick = {
-                    onDismiss()
-                    browse(row)
-                })
-            }
-            if (row.pair.shown) AmuxActionRow(AmuxIcon.Link, stringResource(R.string.device_pair), { then(row.pair) })
-            if (row.restore.shown) AmuxActionRow(AmuxIcon.ArchiveRestore, stringResource(R.string.device_restore), { then(row.restore) })
-            if (row.ignore.shown) AmuxActionRow(AmuxIcon.Ban, stringResource(R.string.device_ignore), { then(row.ignore) })
-            if (row.unpair.shown) {
-                AmuxActionRow(AmuxIcon.UserMinus, stringResource(R.string.host_page_revoke), { then(row.unpair) }, destructive = true)
-            }
-            if (row.remove.shown) {
-                AmuxActionRow(AmuxIcon.Trash2, stringResource(R.string.host_page_remove), { then(row.remove) }, destructive = true)
-            }
         }
     }
 }
@@ -330,7 +291,7 @@ fun notTaken(why: NotTaken): String = when (why) {
 
 /** A pairing this phone began, or a device's ask opened from the list, in the sheet pairing has always had. */
 @Composable
-private fun CorePairingSheet(pairing: PairingView, rows: List<DeviceRow>, press: (Offer) -> Unit) {
+private fun CorePairingSheet(pairing: PairingView, press: (Offer) -> Unit) {
     val stage = pairing.stage
     val asked = (stage as? PairingStage.Asked)?.v1
     val phase = when (stage) {
@@ -341,7 +302,7 @@ private fun CorePairingSheet(pairing: PairingView, rows: List<DeviceRow>, press:
         } else {
             PairingPhaseUi.Comparing(stage.v1.number, PairOthers(stage.v1.others.names, stage.v1.others.on))
         }
-        PairingStage.Waiting -> PairingPhaseUi.Waiting(null)
+        is PairingStage.Waiting -> PairingPhaseUi.Waiting(stage.number)
         PairingStage.Paired -> PairingPhaseUi.Paired()
         is PairingStage.Ended -> PairingPhaseUi.Ended(stage.why)
     }
@@ -351,7 +312,7 @@ private fun CorePairingSheet(pairing: PairingView, rows: List<DeviceRow>, press:
             state = PairingSheetState(
                 phase = phase,
                 name = pairing.name,
-                platform = asked?.platform ?: rows.firstOrNull { it.name == pairing.name }?.platform,
+                platform = pairing.platform,
             ),
             onAction = { action ->
                 when (action) {

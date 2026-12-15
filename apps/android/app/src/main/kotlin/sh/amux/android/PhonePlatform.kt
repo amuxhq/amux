@@ -107,8 +107,12 @@ class PhonePlatform(
             is Effect.CopyOut -> copyOut(effect.copy, effect.step)
             Effect.Listen -> listen()
             Effect.StopListening -> dictation.stop()
-            // A phone's app is replaced by its store, never by itself.
-            is Effect.Restart -> Unit
+            // A phone's app is replaced by its store, never by itself, and
+            // the system ends it, not the app.
+            is Effect.Restart, Effect.Quit -> Unit
+            // Asked by a computer once a phone pairs with it: a phone asks
+            // for itself when the person turns notifications on.
+            Effect.AskToNotify -> Unit
             is Effect.SignIn -> signIn(effect.hint)
             is Effect.EndSession -> reading.execute {
                 accountRequest(AccountRequest.SignOut(cloud = effect.service, token = effect.sessionToken))

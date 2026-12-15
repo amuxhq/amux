@@ -89,6 +89,7 @@ impl View {
                 }),
                 appearance: TerminalAppearance::Dark as i32,
                 device: device.into(),
+                again: false,
             })),
         })
         .await

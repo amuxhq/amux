@@ -503,9 +503,7 @@ impl Out<'_> {
         let transcript = self.state.transcript();
         let gap = transcript.running_gap();
         if gap.is_none() && !opened {
-            for held in transcript.range(span) {
-                self.item(held, None);
-            }
+            self.running_items(turn, span, &[]);
             return;
         }
         let record = &turn.record;
@@ -526,8 +524,27 @@ impl Out<'_> {
         }
         self.earlier(turn, *span.start(), open, open && gap.is_some());
         let from = if open { *span.start() } else { newest };
-        for held in transcript.range(from..=*span.end()) {
-            if !record.opened_by.contains(&held.item.key) {
+        self.running_items(turn, from..=*span.end(), &record.opened_by);
+    }
+
+    /// The running turn's items in `range` but those `drawn` already. Most
+    /// are steps a run folds away, passed over by what the run says once
+    /// rather than each looked up on its own: the turn grows by a step
+    /// every moment it streams, and every change builds the feed again.
+    fn running_items(&mut self, turn: &HeldTurn, range: RangeInclusive<u64>, drawn: &[Key]) {
+        let transcript = self.state.transcript();
+        let mut run: Option<crate::run::FoldedRun> = None;
+        for held in transcript.range(range) {
+            let order = held.item.order;
+            if !run.as_ref().is_some_and(|run| run.span.contains(&order)) {
+                run = crate::run::FoldedRun::at(self.state, order, self.open);
+            }
+            // Its own turn is under way, so its run's word is final.
+            let ours = held.item.turn == turn.id();
+            if ours && run.as_ref().is_some_and(|run| run.hides(held)) {
+                continue;
+            }
+            if !drawn.contains(&held.item.key) {
                 self.item(held, None);
             }
         }

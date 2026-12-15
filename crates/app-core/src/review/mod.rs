@@ -36,9 +36,9 @@ use sheet::Sheet;
 use ui_view::{ReviewChip, ReviewFound, ReviewView, SentReviewRef};
 use view::Seat;
 pub use view::{
-    ReviewCode, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView, ReviewPicked, ReviewQuestion,
-    ReviewRoundView, ReviewShown, ReviewTrouble, ReviewWritingView, SeatAt, SharedFound,
-    TextInstead, WrittenOf,
+    ReviewCode, ReviewCommentOffers, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView,
+    ReviewPicked, ReviewQuestion, ReviewRoundView, ReviewShown, ReviewTrouble, ReviewWritingView,
+    SeatAt, SharedFound, TextInstead, WrittenOf,
 };
 use wire::{ByteKey, EditReviewResponse, OpenReviewResponse, ReviewSummary};
 use writing::Writing;

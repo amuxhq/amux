@@ -1303,6 +1303,26 @@ fn changed_words_of_a_comment_sent_meanwhile_become_a_comment_of_their_own() {
 }
 
 #[test]
+fn a_comment_on_the_page_offers_to_change_and_delete_it() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    let id = on.comment_id("say more");
+    let offers = |on: &Reader| {
+        let comments = on.page().comments.iter();
+        let mut of = comments.filter(|offers| offers.id == id);
+        of.next().cloned().expect("the comment has offers")
+    };
+    on.press(&offers(&on).edit);
+    assert_eq!(on.words(), "say more");
+    assert_eq!(offers(&on).edit, Offer::Hidden);
+    on.does(ReviewAct::Cancel);
+    on.press(&offers(&on).delete);
+    assert_eq!(on.notes(), [""; 0]);
+    assert!(on.page().comments.is_empty());
+}
+
+#[test]
 fn a_deleted_comment_goes_from_every_device() {
     let mut on = after_a_round();
     let mut other = on.another();

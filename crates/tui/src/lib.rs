@@ -52,7 +52,7 @@ mod fixtures;
 mod tests;
 
 pub use app::{App, DeskConfig};
-pub use run::{TuiConfig, run};
+pub use run::{Client, Host, TuiConfig, run};
 pub use terminal::{TerminalGuard, query_terminal_colors};
 pub use theme::{ColorMode, TerminalColors, Theme, detect_color_mode};
 pub use update::{Ended, SelfUpdate};

@@ -21,7 +21,8 @@ use tokio::sync::mpsc;
 
 use crate::dotted::DottedBackend;
 use crate::face::{Face, Out};
-use crate::host::{Done, Host};
+pub use crate::host::Host;
+use crate::host::{Clipboard, Done};
 use crate::terminal::TerminalGuard;
 use crate::theme::Theme;
 use crate::update::{Ended, SelfUpdate};
@@ -51,40 +52,16 @@ pub struct TuiConfig {
 /// Runs the terminal client on the daemon behind `installation` until the
 /// person quits, or until it is time to start again as a newer amux.
 pub async fn run(installation: Installation, config: TuiConfig) -> Result<Ended> {
-    let driver = Driver::new(
+    let mut client = Client::start(
         installation,
-        tokio::runtime::Handle::current(),
-        Arc::new(SystemClock),
-        Wake::new(),
-    );
-    let leader = config.term.leader;
-    let runner = Arc::new(Runner::<TermCore>::start(seed()?, config.term.clone(), driver));
-    let (ready, mut readied) = mpsc::unbounded_channel();
-    let pump = {
-        let runner = runner.clone();
-        std::thread::Builder::new()
-            .name("amux-core".into())
-            .spawn(move || {
-                while runner.wait_wake(-1) != Woken::Stopped {
-                    if runner.pump() && ready.send(()).is_err() {
-                        break;
-                    }
-                }
-            })?
-    };
-    let mut face = Face::new(config.theme, leader, false);
-    let mut host = Host::new(config.kept.clone(), config.system_clipboard);
-    let ended = session(&runner, &mut face, &mut host, &mut readied, &config).await;
-    runner.stop();
-    let _ = pump.join();
-    let restart = ended?;
-    Ok(if restart {
-        Ended::Restart {
-            chat: app_term::open_chat(&face.screen).map(|chat| chat.agent.agent.clone()),
-        }
-    } else {
-        Ended::Quit
-    })
+        config.term.clone(),
+        config.theme,
+        Host::new(config.kept.clone(), config.system_clipboard),
+    )?;
+    let ended = session(&mut client, &config).await;
+    let chat = app_term::open_chat(&client.face.screen).map(|chat| chat.agent.agent.clone());
+    client.stop();
+    Ok(if ended? { Ended::Restart { chat } } else { Ended::Quit })
 }
 
 fn seed() -> Result<Seed> {
@@ -104,15 +81,114 @@ pub async fn ready(events: &mut EventStream) -> Option<io::Result<crossterm::eve
         .flatten()
 }
 
-/// Where the loop stands between turns.
-struct Turn<'a> {
-    runner: &'a Runner<TermCore>,
-    face: &'a mut Face,
-    host: &'a mut Host,
+/// The terminal client's core running against the daemon, and its face:
+/// what the event loop drives, and what a benchmark drives in its place.
+pub struct Client {
+    runner: Arc<Runner<TermCore>>,
+    pump: Option<std::thread::JoinHandle<()>>,
+    readied: mpsc::UnboundedReceiver<()>,
+    pub face: Face,
+    host: Host,
     restart: bool,
 }
 
-impl Turn<'_> {
+impl Client {
+    /// Starts the core on a thread of its own, making its calls on the
+    /// runtime this is called from.
+    pub fn start(
+        installation: Installation,
+        term: TermConfig,
+        theme: Theme,
+        host: Host,
+    ) -> Result<Client> {
+        let driver = Driver::new(
+            installation,
+            tokio::runtime::Handle::current(),
+            Arc::new(SystemClock),
+            Wake::new(),
+        );
+        let leader = term.leader;
+        let runner = Arc::new(Runner::<TermCore>::start(seed()?, term, driver));
+        let (ready, readied) = mpsc::unbounded_channel();
+        let pump = {
+            let runner = runner.clone();
+            std::thread::Builder::new()
+                .name("amux-core".into())
+                .spawn(move || {
+                    while runner.wait_wake(-1) != Woken::Stopped {
+                        if runner.pump() && ready.send(()).is_err() {
+                            break;
+                        }
+                    }
+                })?
+        };
+        let mut client = Client {
+            runner,
+            pump: Some(pump),
+            readied,
+            face: Face::new(theme, leader, false),
+            host,
+            restart: false,
+        };
+        let first = client.runner.take();
+        client.level(first);
+        Ok(client)
+    }
+
+    /// Waits for the core to have something new.
+    pub async fn changed(&mut self) {
+        if self.readied.recv().await.is_none() {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// Takes what the core made ready.
+    pub fn take(&mut self) {
+        let changes = self.runner.take();
+        self.level(changes);
+    }
+
+    /// Something the person did at the terminal.
+    pub fn input(&mut self, event: crossterm::event::Event) {
+        let outs = self.face.input(event);
+        self.out(outs);
+    }
+
+    /// Something only this machine knows.
+    pub fn host_news(&mut self, news: HostNews) {
+        let changes = self.runner.host(news);
+        self.level(changes);
+    }
+
+    pub fn send(&mut self, intent: TermIntent) {
+        let changes = self.runner.send(intent);
+        self.level(changes);
+    }
+
+    /// Draws the screen, and tells the core what drawing found.
+    pub fn draw(&mut self, frame: &mut ratatui::Frame<'_>) {
+        let now = jiff::Timestamp::now().as_millisecond();
+        let said = self.face.draw(frame, now);
+        self.out(said);
+    }
+
+    /// Something on screen moves with the clock.
+    pub fn moving(&self) -> bool {
+        self.face.moving()
+    }
+
+    /// The person left, or a newer amux is to take this one's place.
+    pub fn over(&self) -> bool {
+        self.restart || self.face.ended()
+    }
+
+    pub fn stop(mut self) {
+        self.runner.stop();
+        if let Some(pump) = self.pump.take() {
+            let _ = pump.join();
+        }
+    }
+
     fn level(&mut self, changes: Changes<app_core::ScreenMoved<app_term::TermFrame, app_term::TermFrame>>) {
         self.face.level(changes.screen);
         for effect in changes.effects {
@@ -128,38 +204,26 @@ impl Turn<'_> {
 
     fn out(&mut self, outs: Vec<Out>) {
         for out in outs {
-            let changes = match out {
-                Out::Do(intent) => self.runner.send(intent),
-                Out::Host(news) => self.runner.host(news),
+            match out {
+                Out::Do(intent) => self.send(intent),
+                Out::Host(news) => self.host_news(news),
                 Out::Clipboard(field) => match self.host.clipboard() {
-                    crate::host::Clipboard::File(picked) => {
-                        match self.face.attach(&field, picked) {
-                            Some(act) => self.runner.send(TermIntent::Act(act)),
-                            None => continue,
+                    Clipboard::File(picked) => {
+                        if let Some(act) = self.face.attach(&field, picked) {
+                            self.send(TermIntent::Act(act));
                         }
                     }
-                    crate::host::Clipboard::Text(text) => {
-                        let outs = self.face.input(crossterm::event::Event::Paste(text));
-                        self.out(outs);
-                        continue;
-                    }
-                    crate::host::Clipboard::Nothing => continue,
+                    Clipboard::Text(text) => self.input(crossterm::event::Event::Paste(text)),
+                    Clipboard::Nothing => {}
                 },
-            };
-            self.level(changes);
+            }
         }
     }
 }
 
 /// The client on the alternate screen, until the person quits, or until it
 /// is time to restart into a newer amux, when it returns true.
-async fn session(
-    runner: &Runner<TermCore>,
-    face: &mut Face,
-    host: &mut Host,
-    readied: &mut mpsc::UnboundedReceiver<()>,
-    config: &TuiConfig,
-) -> Result<bool> {
+async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
     let guard = TerminalGuard::enter()?;
     let mut terminal = Terminal::new(DottedBackend::new(io::stdout()))?;
     // A fresh terminal's buffers are blank, so a blank screen matches them.
@@ -167,35 +231,19 @@ async fn session(
     // fail if no reply comes in time.
     terminal.backend_mut().clear_region(ClearType::All)?;
     let mut events = EventStream::new();
-    let mut turn = Turn {
-        runner,
-        face,
-        host,
-        restart: false,
-    };
     let size = terminal.size()?;
-    let first = runner.take();
-    turn.level(first);
-    let mut outs = vec![
-        Out::Host(HostNews::Version(config.version.clone())),
-        Out::Host(HostNews::Active(true)),
-    ];
-    outs.extend(turn.face.resize(size.width, size.height));
-    turn.out(outs);
+    client.host_news(HostNews::Version(config.version.clone()));
+    client.host_news(HostNews::Active(true));
+    let outs = client.face.resize(size.width, size.height);
+    client.out(outs);
     let mut update = tokio::time::interval(LOOK_FOR_UPDATE);
     update.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut updated = false;
-    loop {
-        if turn.restart || turn.face.ended() {
-            break;
-        }
+    while !client.over() {
         crate::terminal::write_begin_frame(terminal.backend_mut())?;
-        let now = jiff::Timestamp::now().as_millisecond();
-        let mut said = Vec::new();
-        terminal.draw(|frame| said = turn.face.draw(frame, now))?;
+        terminal.draw(|frame| client.draw(frame))?;
         crate::terminal::write_end_frame(terminal.backend_mut())?;
-        turn.out(said);
-        let ticks = turn.face.moving();
+        let ticks = client.moving();
         tokio::select! {
             event = events.next() => match event {
                 Some(Ok(event)) => {
@@ -203,41 +251,35 @@ async fn session(
                         event,
                         crossterm::event::Event::FocusGained | crossterm::event::Event::FocusLost
                     );
-                    let mut outs = turn.face.input(event);
+                    client.input(event);
                     // Whatever input is already waiting (a trackpad's burst
                     // of wheel events) applies before the one redraw.
                     while let Some(event) = ready(&mut events).await {
-                        outs.extend(turn.face.input(event?));
+                        client.input(event?);
                     }
                     if touched {
-                        outs.push(Out::Host(HostNews::Touched));
+                        client.host_news(HostNews::Touched);
                     }
-                    turn.out(outs);
                 }
                 Some(Err(error)) => return Err(error.into()),
                 None => break,
             },
-            Some(()) = readied.recv() => {
-                let changes = runner.take();
-                turn.level(changes);
-            }
+            () = client.changed() => client.take(),
             _ = update.tick(), if !updated => {
                 if let Some(self_update) = &config.self_update
                     && self_update.replaced()
                 {
                     updated = true;
-                    let version = newer_version(self_update);
-                    let changes = runner.host(HostNews::Update(Some(version)));
-                    turn.level(changes);
+                    client.host_news(HostNews::Update(Some(newer_version(self_update))));
                 }
             }
-            _ = tokio::time::sleep(TICK), if ticks => {}
+            () = tokio::time::sleep(TICK), if ticks => {}
         }
     }
     drop(events);
     drop(terminal);
     guard.restore();
-    Ok(turn.restart)
+    Ok(client.restart)
 }
 
 /// The version of the amux that took this one's place, as it says itself.

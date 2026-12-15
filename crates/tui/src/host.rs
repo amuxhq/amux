@@ -9,7 +9,7 @@ use app_core::kit::{Effect, FileBytes};
 use app_core::message::Picked;
 
 /// The person's machine, as the core asks things of it.
-pub(crate) struct Host {
+pub struct Host {
     /// Where what the core keeps between runs lives, one file a name.
     kept: PathBuf,
     /// Copies go to the system's clipboard too, not only the terminal's.
@@ -38,7 +38,7 @@ pub(crate) enum Done {
 }
 
 impl Host {
-    pub(crate) fn new(kept: PathBuf, system_clipboard: bool) -> Self {
+    pub fn new(kept: PathBuf, system_clipboard: bool) -> Self {
         Self {
             kept,
             system_clipboard,

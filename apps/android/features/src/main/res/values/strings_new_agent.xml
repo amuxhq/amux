@@ -48,4 +48,9 @@
     <string name="new_agent_browse_section_recent">Recent</string>
     <string name="new_agent_browse_pin_add">Keep in Repositories</string>
     <string name="new_agent_browse_pin_remove">Remove from Repositories</string>
+    <string name="new_agent_gave_way">%2$s no longer offers %1$s, so another agent is chosen.</string>
+    <string name="new_agent_device_away">Not reachable</string>
+    <string name="new_agent_lost">The connection broke before the device heard of it.</string>
+    <string name="new_agent_not_attached_large">%1$s is over %2$d MB, the most a device takes.</string>
+    <string name="new_agent_not_attached_images">%1$s is a picture, and this agent takes none.</string>
 </resources>

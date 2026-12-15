@@ -1,10 +1,12 @@
 //! Carries what a core asks for to the daemon, and posts what comes back.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use app_core::kit::{Address, CallId, Effect, Input, Ms, Output, Request};
-use client::{Clock, Installation};
+use app_core::kit::{Address, CallId, Effect, Input, Ms, Output, ProfileId, ProxySaid, Request};
+use client::tunnels::Opened;
+use client::{Clock, Installation, RpcError};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -12,6 +14,7 @@ use tokio::task::AbortHandle;
 use crate::carry::{self, Says};
 use crate::failure;
 use crate::places::Places;
+use crate::proxies::{self, Proxy};
 use crate::wake::Wake;
 
 /// The outside, as one core reaches it: every call on a runtime of its own
@@ -43,6 +46,8 @@ struct Inbox<I> {
 #[derive(Default)]
 struct Flying {
     calls: HashMap<CallId, Call>,
+    /// Previews' proxies, each a task that holds its proxy while it serves.
+    proxies: HashMap<u64, AbortHandle>,
     alarm: Option<AbortHandle>,
     stopped: bool,
 }
@@ -56,6 +61,9 @@ impl Flying {
     fn let_go(&mut self) {
         for (_, call) in self.calls.drain() {
             call.task.abort();
+        }
+        for (_, proxy) in self.proxies.drain() {
+            proxy.abort();
         }
         if let Some(alarm) = self.alarm.take() {
             alarm.abort();
@@ -98,7 +106,8 @@ impl<I: Send + 'static> Driver<I> {
     }
 
     /// Does what the core asked, or hands back what only the platform can
-    /// do. Never waits. Outputs are to be carried in the order the core gave
+    /// do. A preview's proxy is carried here, like a call, since it opens
+    /// its connections over the profile's client. Never waits. Outputs are to be carried in the order the core gave
     /// them: a cancel that overtook its call would leave the call open.
     pub fn carry(&self, output: Output) -> Option<Effect> {
         let mut flying = self.inner.flying();
@@ -130,6 +139,22 @@ impl<I: Send + 'static> Driver<I> {
                 });
                 if let Some(before) = std::mem::replace(&mut flying.alarm, alarm) {
                     before.abort();
+                }
+            }
+            Output::Effect(Effect::OpenProxy {
+                proxy,
+                profile,
+                host,
+            }) => {
+                let task = self.inner.clone().proxy(proxy, profile, host);
+                let task = self.runtime.spawn(task).abort_handle();
+                if let Some(before) = flying.proxies.insert(proxy, task) {
+                    before.abort();
+                }
+            }
+            Output::Effect(Effect::CloseProxy { proxy }) => {
+                if let Some(task) = flying.proxies.remove(&proxy) {
+                    task.abort();
                 }
             }
             Output::Effect(effect) => return Some(effect),
@@ -197,6 +222,60 @@ impl<I> Inner<I> {
             drop(inbox);
             self.wake.ring();
         }
+    }
+
+    /// Opens a preview's proxy to `host` and serves it until the task is
+    /// aborted, which drops the proxy and ends its connections. A connection
+    /// that opens is said only after one failed: the core keeps the last
+    /// failure until then.
+    async fn proxy(self: Arc<Self>, proxy: u64, profile: ProfileId, host: Vec<u8>)
+    where
+        I: Send + 'static,
+    {
+        let said = |said| self.post(Input::Proxy { proxy, said });
+        let opened = async {
+            let client = self
+                .places
+                .profile(&profile)
+                .await
+                .map_err(|why| why.to_string())?;
+            let tunnels = client.tunnels(&host).map_err(|why| why.to_string())?;
+            let (listener, port) = proxies::bind().await.map_err(|why| why.to_string())?;
+            Ok::<_, String>((tunnels, listener, port))
+        };
+        let (tunnels, listener, port) = match opened.await {
+            Ok(opened) => opened,
+            Err(why) => return said(ProxySaid::NotOpened(why)),
+        };
+        said(ProxySaid::Listening(port));
+        let failing = Arc::new(AtomicBool::new(false));
+        let (telling, cutting) = (self.clone(), self.clone());
+        let observe = Arc::new(move |opened: Opened| {
+            let said = match opened.outcome {
+                Ok(()) if failing.swap(false, Ordering::SeqCst) => ProxySaid::Opened,
+                Ok(()) => return,
+                Err(error) => {
+                    failing.store(true, Ordering::SeqCst);
+                    ProxySaid::Failed {
+                        host: opened.host,
+                        port: opened.port,
+                        refused: match error {
+                            RpcError::Refused(why) => Some(why),
+                            _ => None,
+                        },
+                    }
+                }
+            };
+            telling.post(Input::Proxy { proxy, said });
+        });
+        let cut = Arc::new(move || {
+            cutting.post(Input::Proxy {
+                proxy,
+                said: ProxySaid::Cut,
+            });
+        });
+        let _serving = Proxy::serve(listener, port, tunnels, observe, cut);
+        std::future::pending::<()>().await;
     }
 
     async fn make(

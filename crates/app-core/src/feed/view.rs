@@ -36,6 +36,8 @@ pub struct FeedView {
     /// Where the reader left the chat, for a list made anew; nothing for
     /// one that opens at its newest row.
     pub left_at: Option<Spot>,
+    /// The rows whose detail is open, in order.
+    pub expanded: Vec<Key>,
 }
 
 impl Keyed for Row {
@@ -108,6 +110,11 @@ impl Feed {
             not_read: self.messages.not_read.clone(),
             opening: self.opening.clone(),
             left_at: self.at.clone().filter(|_| !state.following()),
+            expanded: {
+                let mut expanded: Vec<Key> = self.fold.expanded.iter().cloned().collect();
+                expanded.sort();
+                expanded
+            },
         })
     }
 }

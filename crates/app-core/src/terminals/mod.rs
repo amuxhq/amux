@@ -330,6 +330,15 @@ pub struct TerminalSelection {
     pub end: TerminalPoint,
 }
 
+/// A long press and what it found: the point it answers lets a press that
+/// found nothing be told from an answer to an earlier one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalHeld {
+    pub at: TerminalPoint,
+    /// The word there, to select; none on a blank.
+    pub word: Option<TerminalSelection>,
+}
+
 /// What goes into the chat.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum TerminalCaptureOf {
@@ -449,8 +458,8 @@ struct View {
     /// Why its shell could not be made.
     failed: Option<TerminalProblem>,
     pasting: Option<String>,
-    /// The word a long press picked.
-    word: Option<TerminalSelection>,
+    /// What the last long press found.
+    held: Option<TerminalHeld>,
     /// End was chosen while a command ran, and waits for them to be sure.
     ending: bool,
     copying: Option<Copying>,

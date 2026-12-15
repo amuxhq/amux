@@ -9,15 +9,17 @@
 use std::path::{Path, PathBuf};
 
 use app_core::accounts::AccountsAct;
+use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
-use app_core::kit::Handed;
+use app_core::kit::{Handed, Input, ProxySaid};
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Tool};
 use app_phone::{
     PhoneChanges, PhoneConfig, PhoneCore, PhoneIntent, PhonePage, PhoneScreen, Tab, UniFfiTag,
 };
 use app_test::TestApp;
-use app_world::{Machine, Step, World};
+use app_world::{Machine, Step, World, experiments};
 use ui_view::FileLink;
 use uniffi::Lower;
 use wire::ByteKey;
@@ -44,11 +46,13 @@ fn bytes(changes: &[PhoneChanges]) -> Vec<u8> {
 
 /// A visit that goes through every part of the phone's frame and of what
 /// it shares with the other apps: the list, a chat as it streams, its
-/// files, a notification, New Agent, the other tab, and the agent deleted.
+/// files, its review, a terminal, a page of its device, a notification, New Agent, the other tab, the accounts, Settings,
+/// Usage, and the agent deleted.
 fn steps(to: &Path, name: &str, config: PhoneConfig) {
     let mut p = Pocket::new(config);
     p.studio.write("code/README.md", "# Code\n");
     p.studio.write("code/src/login.rs", "fn sign_in() {}\n");
+    p.studio.repo("code");
     let agent = p.studio.agent_in("fix-login", "~/code/src");
     let other = p.studio.agent("write-docs");
     p.w.settle();
@@ -103,6 +107,47 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
     seen.look(&p);
     p.back();
     seen.look(&p);
+    // A change of the agent's, reviewed over its chat.
+    p.studio
+        .write("code/src/login.rs", "fn sign_in() {}\nfn sign_out() {}\n");
+    p.go(PhoneIntent::Open(PhonePage::Tool(
+        chat.clone(),
+        Tool::Review,
+    )));
+    seen.look(&p);
+    p.back();
+    seen.look(&p);
+    // A terminal in the agent's folder, on a page over its chat, drawn at
+    // its size.
+    let terminals = |p: &Pocket| p.app.screen().chats[&chat].parts.terminals.clone();
+    let open = terminals(&p).expect("terminals are offered").open;
+    p.app.press(&open);
+    p.w.settle();
+    let screen = terminals(&p).and_then(|it| it.screen);
+    let view = screen.expect("the terminal is on screen").view;
+    let sized = TerminalsAct::Sized {
+        view,
+        cols: 40,
+        rows: 12,
+    };
+    p.go(Act::Terminals(chat.clone(), sized));
+    p.studio.terminals()[0].prints("cargo test\r\n");
+    p.w.settle();
+    p.w.advance(20);
+    seen.look(&p);
+    p.back();
+    seen.look(&p);
+    // A page of the agent's device over its chat, once its proxy listens.
+    let link = FeedAct::Link("http://localhost:5173/".to_owned());
+    p.go(Act::Feed(chat.clone(), link));
+    p.app.step(Input::Proxy {
+        proxy: 1,
+        said: ProxySaid::Listening(49152),
+    });
+    p.w.settle();
+    seen.look(&p);
+    p.back();
+    seen.look(&p);
     let notice = FleetAct::Notice {
         agent: other.clone(),
         terminal: None,
@@ -117,6 +162,17 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
     seen.look(&p);
     p.go(PhoneIntent::Tab(Tab::Agents));
     seen.look(&p);
+    // The account button's sheet, then Settings and Usage, each read in.
+    p.go(PhoneIntent::Accounts);
+    seen.look(&p);
+    p.back();
+    for page in [PhonePage::Settings, PhonePage::Usage] {
+        p.go(PhoneIntent::Open(page));
+        p.w.settle();
+        seen.look(&p);
+        p.back();
+        seen.look(&p);
+    }
     p.studio.delete(&other);
     p.w.settle();
     seen.look(&p);
@@ -154,7 +210,12 @@ struct Pocket {
 impl Pocket {
     fn new(config: PhoneConfig) -> Self {
         let mut w = World::new(1);
-        let studio = w.machine("Studio");
+        let running = [
+            &experiments::TERMINALS,
+            &experiments::WORKSPACES,
+            &experiments::TUNNELS,
+        ];
+        let studio = w.machine_running("Studio", &running);
         let phone = w.phone("Phone");
         w.pair(phone, studio);
         let app = w.attach_with::<PhoneCore>(phone, config);

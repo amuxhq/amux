@@ -130,22 +130,10 @@ impl Seating<'_> {
 /// in.
 struct Code<'a> {
     definitions: &'a [ReviewDefinition],
-    scopes: Vec<CodeScope>,
+    scopes: &'a [CodeScope],
 }
 
 impl<'a> Code<'a> {
-    fn of(diff: &'a ReviewFileDiff) -> Code<'a> {
-        let definitions = diff.definitions.as_slice();
-        Code {
-            definitions,
-            scopes: code_scopes(
-                definitions
-                    .iter()
-                    .map(|def| (def.start_line, def.end_line, def.label.as_str())),
-            ),
-        }
-    }
-
     /// The innermost definition holding `line`. One comes after those around
     /// it.
     fn innermost(&self, line: u32) -> Option<&'a ReviewDefinition> {
@@ -162,24 +150,6 @@ impl<'a> Code<'a> {
             .partition_point(|scope| scope.line <= line)
             .checked_sub(1)?;
         (!self.scopes[at].labels.is_empty()).then_some(at as u32)
-    }
-
-    /// The scopes the lines among `rows` sit in, which they name from now on
-    /// by their place among these. A file has many that no line shown is in.
-    fn drawn(mut self, rows: &mut [(ReviewRow, Holds)]) -> Vec<CodeScope> {
-        let mut drawn = Vec::new();
-        let mut placed = HashMap::new();
-        for (row, _) in rows {
-            if let ReviewRowOf::Line(line) = &mut row.of
-                && let Some(at) = &mut line.scope
-            {
-                *at = *placed.entry(*at).or_insert_with(|| {
-                    drawn.push(std::mem::take(&mut self.scopes[*at as usize]));
-                    drawn.len() as u32 - 1
-                });
-            }
-        }
-        drawn
     }
 }
 
@@ -300,77 +270,9 @@ impl<'a> Place<'a> {
     /// A file's lines, those opened out of its breaks among them, and the
     /// breaks that are left.
     pub fn code_rows(&self, path: &str, diff: &ReviewFileDiff) -> CodeRows {
-        let code = Code::of(diff);
-        let extra = self.extra_lines(path);
-        // The first line of the snapshot not yet drawn, and how far the
-        // compared commit's numbers are from the snapshot's there.
-        let (mut next, mut delta) = (1, 0);
-        let mut stretches: Vec<(u32, u32, i64, &[ReviewLine])> = Vec::new();
-        for hunk in &diff.hunks {
-            let first = first_number(hunk.lines.iter().map(|line| line.new_line));
-            let Some(first) = first else {
-                // No line of the snapshot: the file is empty there.
-                stretches.push((next, 0, delta, &hunk.lines));
-                continue;
-            };
-            let old = first_number(hunk.lines.iter().map(|line| line.old_line));
-            delta = old.map_or(0, |old| i64::from(old) - i64::from(first));
-            stretches.push((next, first - 1, delta, &hunk.lines));
-            let last = |number: fn(&ReviewLine) -> u32| hunk.lines.iter().map(number).max();
-            let (old, new) = (last(|line| line.old_line), last(|line| line.new_line));
-            next = new.unwrap_or(first) + 1;
-            delta = i64::from(old.unwrap_or(0)) - i64::from(next - 1);
-        }
-        if !diff.hunks.is_empty() {
-            stretches.push((next, diff.lines, delta, &[]));
-        }
-        let mut rows = Vec::new();
-        for (mut at, to, delta, hunk) in stretches {
-            while at <= to {
-                if let Some(line) = extra.get(&at) {
-                    let mut drawn = code_line(path, line, &[]);
-                    drawn.old_line = u32::try_from(i64::from(at) + delta)
-                        .ok()
-                        .filter(|old| *old > 0);
-                    drawn.extra = true;
-                    drawn.scope = code.scope(at);
-                    rows.push(line_row(drawn));
-                    at += 1;
-                    continue;
-                }
-                let end = extra.range(at..=to).next().map_or(to, |(next, _)| next - 1);
-                let hidden = self.hidden(path, &code, at, end, diff.lines, delta);
-                rows.push((hidden, Holds::Hidden(end)));
-                at = end + 1;
-            }
-            let texts: Vec<(LineKind, &str)> = hunk
-                .iter()
-                .map(|line| (line_kind(line.kind()), line.text.as_str()))
-                .collect();
-            // A removed line sits where the next line of the snapshot does.
-            let mut scopes = vec![None; hunk.len()];
-            let mut scope = None;
-            for (line, at) in hunk.iter().zip(&mut scopes).rev() {
-                if line.new_line > 0 {
-                    scope = code.scope(line.new_line);
-                }
-                *at = scope;
-            }
-            for ((line, spans), scope) in hunk.iter().zip(changed_words(&texts)).zip(scopes) {
-                let mut drawn = code_line(path, line, &spans);
-                drawn.scope = scope;
-                rows.push(line_row(drawn));
-            }
-        }
-        let scopes = code.drawn(&mut rows);
-        let rows = rows.into_iter().map(|(row, holds)| CodeRow {
-            row: Arc::new(row),
-            holds,
-        });
-        CodeRows {
-            rows: rows.collect(),
-            scopes,
-        }
+        let mut making = CodeMaking::of(diff);
+        making.make(self, path, diff, usize::MAX);
+        making.made()
     }
 
     /// The break hiding the lines from `first` to `last` of a file of `total`
@@ -582,15 +484,76 @@ fn whole_of(kind: ReviewDefinitionKind) -> Option<ReviewWholeOf> {
 /// What a file's change touches, for the list of the change: the innermost
 /// definitions, each with the row its change starts at.
 pub(crate) fn outline(path: &str, diff: &ReviewFileDiff) -> Vec<ReviewOutlineEntry> {
-    let changes = Changes::of(diff);
-    let definition = |at: usize| diff.outline.get(at)?.definition.as_ref();
-    let around: HashSet<u32> = (0..diff.outline.len())
-        .filter_map(|at| definition(at)?.parent)
-        .collect();
-    (0..diff.outline.len())
-        .filter(|at| !around.contains(&(*at as u32)))
-        .filter_map(|at| {
-            let def = definition(at)?;
+    let mut making = OutlineMaking::of(diff);
+    making.make(path, diff, usize::MAX);
+    making.entries
+}
+
+/// A file's outline and code rows, made some at a time: a file of thousands
+/// of lines is made over several steps, each short. Made at once or in
+/// steps, they are the same.
+pub(crate) struct FileMaking {
+    outline: OutlineMaking,
+    code: CodeMaking,
+}
+
+impl FileMaking {
+    pub fn of(diff: &ReviewFileDiff) -> Self {
+        Self {
+            outline: OutlineMaking::of(diff),
+            code: CodeMaking::of(diff),
+        }
+    }
+
+    /// Makes about `room` more definitions and lines, and says how much room
+    /// is left.
+    pub fn make(&mut self, place: &Place, path: &str, diff: &ReviewFileDiff, room: usize) -> usize {
+        let room = self.outline.make(path, diff, room);
+        self.code.make(place, path, diff, room)
+    }
+
+    pub fn done(&self, diff: &ReviewFileDiff) -> bool {
+        self.outline.next == diff.outline.len() && self.code.done()
+    }
+
+    pub fn made(self) -> (Vec<ReviewOutlineEntry>, CodeRows) {
+        (self.outline.entries, self.code.made())
+    }
+}
+
+struct OutlineMaking {
+    changes: Changes,
+    /// The definitions that hold others, which the outline leaves out.
+    around: HashSet<u32>,
+    /// The next of the file's touched definitions to look at.
+    next: usize,
+    entries: Vec<ReviewOutlineEntry>,
+}
+
+impl OutlineMaking {
+    fn of(diff: &ReviewFileDiff) -> Self {
+        let around = diff.outline.iter();
+        let around = around.filter_map(|touched| touched.definition.as_ref()?.parent);
+        Self {
+            changes: Changes::of(diff),
+            around: around.collect(),
+            next: 0,
+            entries: Vec::new(),
+        }
+    }
+
+    fn make(&mut self, path: &str, diff: &ReviewFileDiff, mut room: usize) -> usize {
+        let definition = |at: usize| diff.outline.get(at)?.definition.as_ref();
+        while room > 0 && self.next < diff.outline.len() {
+            let at = self.next;
+            self.next += 1;
+            room -= 1;
+            if self.around.contains(&(at as u32)) {
+                continue;
+            }
+            let Some(def) = definition(at) else {
+                continue;
+            };
             let mut scope = vec![def.label.clone()];
             let mut parent = def.parent;
             while let Some(around) = parent.and_then(|at| definition(at as usize))
@@ -601,41 +564,246 @@ pub(crate) fn outline(path: &str, diff: &ReviewFileDiff) -> Vec<ReviewOutlineEnt
             }
             let (word, name) = def.label.rsplit_once(' ').unwrap_or(("", &def.label));
             let touched = &diff.outline[at];
-            Some(ReviewOutlineEntry {
+            self.entries.push(ReviewOutlineEntry {
                 word: word.to_owned(),
                 name: name.to_owned(),
                 scope,
                 added: touched.added,
                 removed: touched.removed,
                 gone: def.side() == ReviewSide::Compared,
-                target: changes.first(path, def),
-            })
-        })
-        .collect()
+                target: self.changes.first(path, def),
+            });
+        }
+        room
+    }
+}
+
+/// A file's code rows, made a stretch of lines at a time.
+pub(crate) struct CodeMaking {
+    /// Where every line of the snapshot sits among the file's definitions.
+    scopes: Vec<CodeScope>,
+    stretches: Vec<Stretch>,
+    /// The stretch being made.
+    next: usize,
+    /// The scopes the lines made sit in, which they name by their place
+    /// here: a file has many that no line shown is in.
+    drawn: Vec<CodeScope>,
+    placed: HashMap<u32, u32>,
+    rows: Vec<CodeRow>,
+}
+
+/// The snapshot's lines from `at` to `to`, hidden or opened, and then the
+/// lines of a hunk from its `line`th; `delta` turns the snapshot's numbers
+/// before the hunk into the compared commit's.
+struct Stretch {
+    at: u32,
+    to: u32,
+    delta: i64,
+    /// None after the last hunk.
+    hunk: Option<usize>,
+    line: usize,
+}
+
+impl CodeMaking {
+    pub fn of(diff: &ReviewFileDiff) -> Self {
+        let definitions = diff.definitions.iter();
+        let scopes =
+            code_scopes(definitions.map(|def| (def.start_line, def.end_line, &*def.label)));
+        // The first line of the snapshot not yet drawn, and how far the
+        // compared commit's numbers are from the snapshot's there.
+        let (mut next, mut delta) = (1, 0);
+        let mut stretches = Vec::new();
+        let stretch = |at, to, delta, hunk| Stretch {
+            at,
+            to,
+            delta,
+            hunk,
+            line: 0,
+        };
+        for (at, hunk) in diff.hunks.iter().enumerate() {
+            let first = first_number(hunk.lines.iter().map(|line| line.new_line));
+            let Some(first) = first else {
+                // No line of the snapshot: the file is empty there.
+                stretches.push(stretch(next, 0, delta, Some(at)));
+                continue;
+            };
+            let old = first_number(hunk.lines.iter().map(|line| line.old_line));
+            delta = old.map_or(0, |old| i64::from(old) - i64::from(first));
+            stretches.push(stretch(next, first - 1, delta, Some(at)));
+            let last = |number: fn(&ReviewLine) -> u32| hunk.lines.iter().map(number).max();
+            let (old, new) = (last(|line| line.old_line), last(|line| line.new_line));
+            next = new.unwrap_or(first) + 1;
+            delta = i64::from(old.unwrap_or(0)) - i64::from(next - 1);
+        }
+        if !diff.hunks.is_empty() {
+            stretches.push(stretch(next, diff.lines, delta, None));
+        }
+        Self {
+            scopes,
+            stretches,
+            next: 0,
+            drawn: Vec::new(),
+            placed: HashMap::new(),
+            rows: Vec::new(),
+        }
+    }
+
+    pub fn done(&self) -> bool {
+        self.next == self.stretches.len()
+    }
+
+    /// Makes about `room` more rows, and says how much room is left.
+    pub fn make(
+        &mut self,
+        place: &Place,
+        path: &str,
+        diff: &ReviewFileDiff,
+        mut room: usize,
+    ) -> usize {
+        let code = Code {
+            definitions: &diff.definitions,
+            scopes: &self.scopes,
+        };
+        let extra = place.extra_lines(path);
+        let mut made = Vec::new();
+        while room > 0
+            && let Some(stretch) = self.stretches.get_mut(self.next)
+        {
+            while room > 0 && stretch.at <= stretch.to {
+                let at = stretch.at;
+                if let Some(line) = extra.get(&at) {
+                    let mut drawn = code_line(path, line, &[]);
+                    drawn.old_line = u32::try_from(i64::from(at) + stretch.delta)
+                        .ok()
+                        .filter(|old| *old > 0);
+                    drawn.extra = true;
+                    drawn.scope = code.scope(at);
+                    made.push(line_row(drawn));
+                    stretch.at += 1;
+                } else {
+                    let end = extra.range(at..=stretch.to).next();
+                    let end = end.map_or(stretch.to, |(next, _)| next - 1);
+                    let hidden = place.hidden(path, &code, at, end, diff.lines, stretch.delta);
+                    made.push((hidden, Holds::Hidden(end)));
+                    stretch.at = end + 1;
+                }
+                room -= 1;
+            }
+            let lines = stretch.hunk.map_or(&[][..], |at| &diff.hunks[at].lines[..]);
+            if room == 0 && (stretch.at <= stretch.to || stretch.line < lines.len()) {
+                break;
+            }
+            let (start, end) = (stretch.line, cut(lines, stretch.line, room));
+            let chunk = &lines[start..end];
+            let texts: Vec<(LineKind, &str)> = chunk
+                .iter()
+                .map(|line| (line_kind(line.kind()), line.text.as_str()))
+                .collect();
+            // A removed line sits where the next line of the snapshot does.
+            let after = lines[end..].iter().find(|line| line.new_line > 0);
+            let mut scope = after.and_then(|line| code.scope(line.new_line));
+            let mut scopes = vec![None; chunk.len()];
+            for (line, at) in chunk.iter().zip(&mut scopes).rev() {
+                if line.new_line > 0 {
+                    scope = code.scope(line.new_line);
+                }
+                *at = scope;
+            }
+            for ((line, spans), scope) in chunk.iter().zip(changed_words(&texts)).zip(scopes) {
+                let mut drawn = code_line(path, line, &spans);
+                drawn.scope = scope;
+                made.push(line_row(drawn));
+            }
+            room = room.saturating_sub(end - start);
+            stretch.line = end;
+            if end == lines.len() {
+                self.next += 1;
+            }
+        }
+        self.place(made);
+        room
+    }
+
+    /// Takes rows made, each line naming its scope by its place among those
+    /// drawn.
+    fn place(&mut self, made: Vec<(ReviewRow, Holds)>) {
+        for (mut row, holds) in made {
+            if let ReviewRowOf::Line(line) = &mut row.of
+                && let Some(at) = &mut line.scope
+            {
+                *at = *self.placed.entry(*at).or_insert_with(|| {
+                    self.drawn.push(self.scopes[*at as usize].clone());
+                    self.drawn.len() as u32 - 1
+                });
+            }
+            self.rows.push(CodeRow {
+                row: Arc::new(row),
+                holds,
+            });
+        }
+    }
+
+    pub fn made(self) -> CodeRows {
+        CodeRows {
+            rows: self.rows,
+            scopes: self.drawn,
+        }
+    }
+}
+
+/// Where a stretch of a hunk's lines from `start` ends with about `room` of
+/// them: never between the removed and the added lines of one change, which
+/// are read as edits of each other.
+fn cut(lines: &[ReviewLine], start: usize, room: usize) -> usize {
+    let end = start.saturating_add(room).min(lines.len());
+    let kind = |at: usize| line_kind(lines[at].kind());
+    if end == start || end == lines.len() || kind(end - 1) == LineKind::Context {
+        return end;
+    }
+    if kind(end) == LineKind::Context {
+        return end;
+    }
+    // The change goes on past `end`. One that began before `start` was cut
+    // there already, so it is only added or only removed.
+    let first = (start..end)
+        .rev()
+        .take_while(|&at| kind(at) != LineKind::Context);
+    let first = first.last().unwrap_or(end);
+    let rest = (end..lines.len()).find(|&at| kind(at) == LineKind::Context);
+    let last = rest.unwrap_or(lines.len());
+    let has = |wanted| (first..last).any(|at| kind(at) == wanted);
+    match has(LineKind::Removed) && has(LineKind::Added) {
+        true => last,
+        false => end,
+    }
 }
 
 /// The changed lines of a file in order, each where it stands, to find the
 /// first in each definition without reading the file again for each.
-struct Changes<'a> {
+struct Changes {
     /// On the snapshot's side: an added line at twice its number, and a
-    /// removed one just before the snapshot's next line.
-    snapshot: Vec<(i64, &'a ReviewLine)>,
+    /// removed one just before the snapshot's next line; each with its
+    /// numbers.
+    snapshot: Vec<(i64, (u32, u32))>,
     /// Removed lines, by their number in the compared commit.
-    compared: Vec<(i64, &'a ReviewLine)>,
+    compared: Vec<(i64, (u32, u32))>,
 }
 
-impl<'a> Changes<'a> {
-    fn of(diff: &'a ReviewFileDiff) -> Self {
+impl Changes {
+    fn of(diff: &ReviewFileDiff) -> Self {
         let (mut snapshot, mut compared) = (Vec::new(), Vec::new());
         for hunk in &diff.hunks {
             // Where a removed line stood is before the snapshot's next line.
             let mut next = i64::from(hunk.new_start);
             for line in &hunk.lines {
+                let numbers = (line.old_line, line.new_line);
                 match line.kind() {
-                    ReviewLineKind::Added => snapshot.push((2 * i64::from(line.new_line), line)),
+                    ReviewLineKind::Added => {
+                        snapshot.push((2 * i64::from(line.new_line), numbers));
+                    }
                     ReviewLineKind::Removed => {
-                        snapshot.push((2 * next - 1, line));
-                        compared.push((i64::from(line.old_line), line));
+                        snapshot.push((2 * next - 1, numbers));
+                        compared.push((i64::from(line.old_line), numbers));
                     }
                     _ => {}
                 }
@@ -656,7 +824,7 @@ impl<'a> Changes<'a> {
         };
         let at = lines.partition_point(|(stands, _)| *stands < low);
         match lines.get(at).filter(|(stands, _)| *stands <= high) {
-            Some((_, line)) => key(path, line.old_line, line.new_line),
+            Some((_, (old, new))) => key(path, *old, *new),
             None => format!("f/{path}"),
         }
     }
@@ -866,5 +1034,118 @@ fn token_kind(kind: ReviewTokenKind) -> TokenKind {
         ReviewTokenKind::Punctuation => TokenKind::Punctuation,
         ReviewTokenKind::Inserted => TokenKind::Inserted,
         ReviewTokenKind::Deleted => TokenKind::Deleted,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wire::{ReviewHunk, ReviewOutlineEntry as Touched};
+
+    use super::*;
+
+    fn line(kind: ReviewLineKind, old: u32, new: u32, text: String) -> ReviewLine {
+        ReviewLine {
+            kind: kind as i32,
+            old_line: old,
+            new_line: new,
+            text,
+            runs: Vec::new(),
+        }
+    }
+
+    fn context(old: u32, new: u32) -> ReviewLine {
+        line(ReviewLineKind::Context, old, new, format!("line {old}"))
+    }
+
+    fn definition(label: &str, lines: (u32, u32), parent: Option<u32>) -> ReviewDefinition {
+        ReviewDefinition {
+            kind: ReviewDefinitionKind::Function as i32,
+            label: label.into(),
+            start_line: lines.0,
+            end_line: lines.1,
+            parent,
+            ..ReviewDefinition::default()
+        }
+    }
+
+    /// A file of 200 lines with thirty of them edited, which are read as
+    /// edits of each other, and twenty new ones further on.
+    fn changed() -> ReviewFileDiff {
+        let mut edit: Vec<ReviewLine> = (47..50).map(|at| context(at, at)).collect();
+        let was = (50..80).map(|at| line(ReviewLineKind::Removed, at, 0, format!("line {at}")));
+        let now =
+            (50..80).map(|at| line(ReviewLineKind::Added, 0, at, format!("line {at} edited")));
+        edit.extend(was.chain(now).chain((80..83).map(|at| context(at, at))));
+        let mut add: Vec<ReviewLine> = (148..151).map(|at| context(at, at)).collect();
+        add.extend((151..171).map(|at| line(ReviewLineKind::Added, 0, at, format!("new {at}"))));
+        add.extend((151..154).map(|at| context(at, at + 20)));
+        let definitions = vec![
+            definition("impl Store", (41, 220), None),
+            definition("fn open", (45, 100), Some(0)),
+            definition("fn close", (140, 190), Some(0)),
+        ];
+        let touched = |at: usize, added, removed| Touched {
+            definition: Some(definitions[at].clone()),
+            added,
+            removed,
+        };
+        ReviewFileDiff {
+            path: "store.rs".into(),
+            hunks: vec![
+                ReviewHunk {
+                    old_start: 47,
+                    new_start: 47,
+                    lines: edit,
+                },
+                ReviewHunk {
+                    old_start: 148,
+                    new_start: 148,
+                    lines: add,
+                },
+            ],
+            outline: vec![touched(0, 50, 30), touched(1, 30, 30), touched(2, 20, 0)],
+            definitions,
+            lines: 220,
+            ..ReviewFileDiff::default()
+        }
+    }
+
+    #[test]
+    fn a_file_made_in_steps_is_made_as_it_is_at_once() {
+        let diff = changed();
+        let opened = HashSet::new();
+        let place = Place {
+            snapshot: "s",
+            compared: "b",
+            context: &[],
+            asked: &[],
+            opened: &opened,
+        };
+        let whole = place.code_rows("store.rs", &diff);
+        let rows = |code: &CodeRows| -> Vec<ReviewRow> {
+            code.rows
+                .iter()
+                .map(|row| ReviewRow::clone(&row.row))
+                .collect()
+        };
+        let drawn = rows(&whole);
+        let edited = drawn.iter().filter(|row| match &row.of {
+            ReviewRowOf::Line(line) => line.runs.iter().any(|run| run.changed),
+            _ => false,
+        });
+        assert_eq!(edited.count(), 30, "the edits are read as edits");
+        for room in [1, 7, 45] {
+            let mut making = FileMaking::of(&diff);
+            let mut steps = 0;
+            while !making.done(&diff) {
+                making.make(&place, "store.rs", &diff, room);
+                steps += 1;
+            }
+            assert!(steps > 1);
+            let (outline_made, code) = making.made();
+            assert_eq!(outline_made, outline("store.rs", &diff));
+            assert_eq!(rows(&code), drawn, "in steps of {room}");
+            assert_eq!(code.scopes, whole.scopes);
+        }
     }
 }

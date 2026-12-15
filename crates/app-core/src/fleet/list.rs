@@ -44,6 +44,11 @@ pub struct AgentMenu {
     pub rename: Offer,
     /// Only of one that is settled: deleting comes after.
     pub delete: Offer,
+    /// Its folder in the person's own app for folders, or their editor;
+    /// only where the folder is on this device.
+    pub open_folder: Offer,
+    /// Its folder shown where the system keeps files, as Finder does.
+    pub reveal_folder: Offer,
 }
 
 /// The list as it was last built.
@@ -202,6 +207,13 @@ impl Fleet {
             }
         };
         let waits = self.later.contains_key(&at);
+        let here = fleet
+            .here()
+            .is_some_and(|here| here.host_id() == at.host.as_slice());
+        let folder = |act: fn(AgentKey) -> FleetAct| match here && !agent.folder.is_empty() {
+            true => of(act),
+            false => Offer::Hidden,
+        };
         AgentMenu {
             open: match agent.kind() {
                 Kind::Unspecified => Offer::Disabled(Why::NeedsUpdate),
@@ -220,6 +232,8 @@ impl Fleet {
             put_back: offer(Change::PutBack, FleetAct::PutBack),
             rename: offer(Change::Rename, FleetAct::Rename),
             delete: offer(Change::Delete, FleetAct::Delete),
+            open_folder: folder(FleetAct::OpenFolder),
+            reveal_folder: folder(FleetAct::RevealFolder),
         }
     }
 }

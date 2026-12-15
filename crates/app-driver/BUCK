@@ -4,8 +4,10 @@ DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/net-harness:net-harness",
+    "//crates/node:node",
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
+    "//crates/settings:settings",
     "//crates/ui-state:ui-state",
     "//third-party/rust:bytes",
     "//third-party/rust:http-body",

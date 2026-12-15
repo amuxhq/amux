@@ -6,8 +6,8 @@ use ui_view::{Act as KindAct, Slash, act_input};
 use wire::{Input, PromptInput, PromptSubmission, SendQueuedNow, StopJob, WithdrawQueued};
 
 use super::{
-    Around, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated, Dictation, First,
-    Notice, Parcel, Restarting, Withdrawing,
+    Around, Carried, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated,
+    Dictation, First, Notice, Parcel, Restarting, Withdrawing,
 };
 use crate::Why;
 use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, Told, Words};
@@ -241,7 +241,7 @@ impl Composer {
         };
         // Kept as it now stands at once: these words have gone.
         self.draft.save_at = Some(cx.now);
-        self.carried = id.zip(comments);
+        self.carried = carried(chat, id, comments, cx.told());
         news.push(ComposerNews::Sent);
     }
 
@@ -422,7 +422,7 @@ impl Composer {
             _ => send_act(chat, KindAct::Prompt(prompt), cx),
         };
         if comments.is_some() {
-            self.carried = id.zip(comments);
+            self.carried = carried(chat, id, comments, cx.told());
         }
         news.push(ComposerNews::Sent);
     }
@@ -582,7 +582,7 @@ impl Composer {
                 Some(InputState::Settled) => {
                     back.push((one.text.clone(), one.attachments.clone()));
                     let carried = self.carried.as_ref();
-                    if carried.is_some_and(|(carrier, _)| *carrier == one.target) {
+                    if carried.is_some_and(|carried| carried.id == one.target) {
                         self.carried = None;
                     }
                 }
@@ -729,14 +729,27 @@ impl Composer {
     /// Comments that went with a message show again once it is known that
     /// they did not go, or once its host lists others.
     fn hear_comments(&mut self, chat: &ChatId, around: &Around, cx: &Cx<'_>) {
-        let Some((id, comments)) = &self.carried else {
+        let Some(carried) = &self.carried else {
             return;
         };
-        let state = cx.told().session(chat).map(|session| session.state());
-        let hidden = match state.and_then(|state| state.input_state(id)) {
+        let Some(state) = cx.told().session(chat).map(|session| session.state()) else {
+            self.carried = None;
+            return;
+        };
+        let unchanged = around.comments.as_ref() == Some(&carried.comments);
+        let hidden = match state.input_state(&carried.id) {
             Some(InputState::Sent) => true,
-            Some(InputState::Queued | InputState::Settled) => {
-                around.comments.as_ref() == Some(comments)
+            Some(InputState::Queued) => unchanged,
+            // A message that left the queue was taken or taken back, from
+            // here or from another device. Taken, the chat draws it; until
+            // then the agent may be starting the turn it opens, and the
+            // queue empties before the message is drawn. Taken back, the
+            // agent is still on the turn it waited behind, or on none.
+            Some(InputState::Settled) => {
+                let taken = state.holds_input(&carried.id);
+                let turn = state.transcript().running_turn().map(|turn| turn.record.id);
+                let starting = turn.is_some() && turn != carried.turn;
+                unchanged && (taken || starting)
             }
             Some(InputState::Uncertain | InputState::Rejected(_)) | None => false,
         };
@@ -896,6 +909,20 @@ impl Composer {
         self.dictation = why;
         self.dictated = None;
     }
+}
+
+/// The comments that went with a message, and the turn it went during.
+fn carried(
+    chat: &ChatId,
+    id: Option<Vec<u8>>,
+    comments: Option<Comments>,
+    told: &Told,
+) -> Option<Carried> {
+    let session = told.session(chat);
+    let running = session.and_then(|session| session.state().transcript().running_turn());
+    let turn = running.map(|turn| turn.record.id);
+    id.zip(comments)
+        .map(|(id, comments)| Carried { id, comments, turn })
 }
 
 /// Whether the agent exists at its host, rather than being started.

@@ -74,7 +74,6 @@ internal fun ReviewRoute(
     ReviewScreen(
         state = screenState,
         onAction = onAction,
-        place = place,
         // A change can hold tens of thousands of lines to look through.
         find = { words -> withContext(Dispatchers.Default) { live.find(words) } },
     )
@@ -103,6 +102,7 @@ private fun act(session: ReviewSession, agent: AgentKey, router: Router, action:
         is ReviewAction.Comment -> session.comment(action.text)
         is ReviewAction.Reword -> session.reword(action.id, action.text)
         is ReviewAction.Delete -> session.delete(action.id)
-        is ReviewAction.Prioritize -> session.prioritize(action.paths)
+        is ReviewAction.Reading -> session.prioritize(action.files)
+        is ReviewAction.GoTo, is ReviewAction.Answer -> Unit
     }
 }

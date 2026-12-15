@@ -237,7 +237,7 @@ fn a_localhost_link_opens_on_the_agents_device_in_a_tab_in_front() {
     desk.follow("http://localhost:5173/app");
     let effects = desk.app.effects();
     let studio = desk.studio.host_id();
-    let [Effect::OpenProxy { proxy, host }] = &effects[..] else {
+    let [Effect::OpenProxy { proxy, host, .. }] = &effects[..] else {
         panic!("{effects:?}");
     };
     assert_eq!(*host, studio);

@@ -23,8 +23,8 @@ pub use list::{AgentMenu, AgentRow, AgentRows, AgentsMoved};
 use ui_state::{AgentKey, DeleteWarning};
 use ui_view::{FleetOnly, SectionKind};
 pub use view::{
-    AgentListView, AgentQuestion, AgentScope, AgentSection, AgentView, AgentsView, NoAgents,
-    NotDone, NoticesView, TroubleView,
+    AgentListView, AgentParent, AgentQuestion, AgentScope, AgentSection, AgentView, AgentsView,
+    NoAgents, NotDone, NoticesView, TroubleView,
 };
 
 use crate::kit::{Asked, Field, Memo, Outcome, Words};
@@ -82,6 +82,10 @@ pub enum FleetAct {
         section: SectionKind,
         folded: bool,
     },
+    /// Opens its folder, on this device, in the person's app for it.
+    OpenFolder(AgentKey),
+    /// Shows its folder, on this device, where the system keeps files.
+    RevealFolder(AgentKey),
     /// The row the keys act on.
     Highlight(Option<AgentKey>),
     Walk(Walk),

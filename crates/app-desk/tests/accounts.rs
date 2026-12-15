@@ -704,6 +704,15 @@ fn an_account_that_could_not_be_taken_off_says_so_and_stays() {
 // --- deleting an account ------------------------------------------------------------
 
 #[test]
+fn a_computer_offers_no_deletion_of_the_account_its_daemon_holds() {
+    let mut p = at_a_computer();
+    p.here.sign_in(ADA);
+    p.w.settle();
+    assert!(matches!(p.in_front().sign_out, Offer::Ready(_)));
+    assert_eq!(p.in_front().delete, Offer::Hidden);
+}
+
+#[test]
 fn an_account_is_deleted_only_with_its_own_email_typed() {
     let mut p = with_two_accounts();
     p.asks_to_delete(ADA, BOB);

@@ -13,6 +13,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.Act
@@ -40,9 +41,18 @@ import sh.amux.features.AgentQuestionDialog
 import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
 import sh.amux.features.DevicesPage
+import sh.amux.features.NewAgentPage
+import sh.amux.features.SettingsAction
 import sh.amux.features.TestTags
 import sh.amux.features.act
 import sh.amux.appphone.Tab as PhoneTab
+
+/** The web views of the chats' pages, for the life of the shell. */
+@Composable
+fun rememberPageWebs(): PageWebs {
+    val context = LocalContext.current
+    return remember(context) { PageWebs(context) }
+}
 
 /** What pressing it asks of the core, while it is offered and can be done. */
 val PhoneOfferView.intent: PhoneIntent?
@@ -60,12 +70,21 @@ fun PhoneShell(
     blob: (ByteKey) -> ByteArray?,
     file: (ByteKey) -> ReadFile?,
     modifier: Modifier = Modifier,
+    local: PhoneLocal = PhoneLocal(),
+    onLocal: (SettingsAction) -> Unit = {},
+    webs: PageWebs = rememberPageWebs(),
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
     val go = remember(send) { { offer: PhoneOfferView -> offer.intent?.let(send) ?: Unit } }
     val press = remember(send) { { offer: Offer -> offer.act?.let { send(PhoneIntent.Act(it)) } ?: Unit } }
     val act = remember(send) { { act: Act -> send(PhoneIntent.Act(act)) } }
+    SideEffect { webs.act = act }
+    // A page's web view goes once the core no longer lists the page.
+    SideEffect {
+        val listed = mirror.shared.chats.flatMap { (id, chat) -> chat.previews.value?.pages.orEmpty().map { id to it.id } }
+        webs.keep(listed.toSet())
+    }
 
     // Every Back the system hands the app presses the core's: it puts away
     // the sheet, leaves the page on top, or steps back at a tab's foot.
@@ -76,7 +95,7 @@ fun PhoneShell(
     AmuxGround(modifier = modifier.testTag(TestTags.SHELL)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                PhonePages(mirror = mirror, send = send, go = go, press = press, act = act, blob = blob, file = file)
+                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs)
             }
             if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
         }
@@ -85,10 +104,24 @@ fun PhoneShell(
     frame.sheet.value?.let { sheet ->
         AmuxSheet(onDismissRequest = { go(sheet.putAway) }) {
             when (sheet.kind) {
-                SheetKind.NEW_AGENT, SheetKind.SETTINGS, SheetKind.ACCOUNTS -> Unit
+                SheetKind.NEW_AGENT -> pages.newAgent.value?.let { page ->
+                    NewAgentPage(page = page, press = press, act = act, back = { go(sheet.putAway) })
+                }
+                SheetKind.SETTINGS -> Settings(mirror, local, press, back = { go(sheet.putAway) }, onLocal)
+                SheetKind.ACCOUNTS -> pages.accounts.value?.let { accounts ->
+                    val offers = frame.offers.value
+                    CoreAccountsSheet(
+                        accounts = accounts,
+                        press = press,
+                        usage = { send(PhoneIntent.Open(PhonePage.Usage)) },
+                        settings = offers.settings.intent?.let { { go(offers.settings) } },
+                    )
+                }
             }
         }
     }
+
+    pages.accounts.value?.question?.let { LeavingQuestionDialog(it, press, act) }
 
     pages.agents.value?.let { agents ->
         agents.question?.let { question -> AgentQuestionDialog(question, agents.profile, press, act) }
@@ -109,6 +142,9 @@ private fun PhonePages(
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     file: (ByteKey) -> ReadFile?,
+    local: PhoneLocal,
+    onLocal: (SettingsAction) -> Unit,
+    webs: PageWebs,
 ) {
     val frame = mirror.frame
     val goBack = { go(frame.back.value) }
@@ -132,19 +168,33 @@ private fun PhonePages(
             // chat is; the core puts the keys in its field.
             is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
             is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
-            is PhonePage.Tool -> {
+            is PhonePage.Tool -> when (page.v2) {
+                Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
+                    CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
+                }
+                is Tool.Page -> mirror.shared.chats[page.v1]?.let { chat ->
+                    CorePage(chat = chat, id = page.v1, page = (page.v2 as Tool.Page).v1, webs = webs, press = press, back = goBack)
+                }
+                is Tool.Terminal -> mirror.shared.chats[page.v1]?.let { chat ->
+                    CoreTerminal(chat = chat, id = page.v1, view = (page.v2 as Tool.Terminal).v1, press = press, act = act, back = goBack)
+                }
+                else -> {
                 val device = mirror.shared.chats[page.v1]?.agent?.value?.card?.host.orEmpty()
                 FilesPage(mirror, FilesOf.Agent(page.v1), page.v2, device, send, goBack, file)
+                }
             }
             is PhonePage.DeviceFiles -> {
                 val host = (page.v1 as? FilesOf.Device)?.host
                 val device = mirror.shared.pages.devices.value?.rows?.firstOrNull { it.host == host }?.name.orEmpty()
                 FilesPage(mirror, page.v1, page.v2, device, send, goBack, file)
             }
-            PhonePage.Usage,
-            PhonePage.NewAgent,
-            PhonePage.Settings,
-            -> Unit
+            PhonePage.NewAgent -> mirror.shared.pages.newAgent.value?.let { page ->
+                NewAgentPage(page = page, press = press, act = act, back = goBack)
+            }
+            PhonePage.Settings -> Settings(mirror, local, press, back = goBack, onLocal)
+            PhonePage.Usage -> mirror.shared.pages.usage.value?.let { page ->
+                CoreUsage(page, press, goBack)
+            }
         }
     }
 }
@@ -168,6 +218,26 @@ private fun ChatOnTop(
         act = act,
         open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
         blob = blob,
+    )
+}
+
+@Composable
+private fun Settings(
+    mirror: PhoneMirror,
+    local: PhoneLocal,
+    press: (Offer) -> Unit,
+    back: () -> Unit,
+    onLocal: (SettingsAction) -> Unit,
+) {
+    val pages = mirror.shared.pages
+    CoreSettings(
+        accounts = pages.accounts.value,
+        settings = pages.settings.value,
+        export = pages.export.value,
+        local = local,
+        press = press,
+        back = back,
+        onLocal = onLocal,
     )
 }
 

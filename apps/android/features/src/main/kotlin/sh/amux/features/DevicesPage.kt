@@ -320,9 +320,9 @@ private fun DevicesProblemDialog(problem: DevicesProblem, press: (Offer) -> Unit
     )
 }
 
-/** Why the core's device list was not changed as asked. */
+/** Why something asked of the core's device was not done. */
 @Composable
-private fun notTaken(why: NotTaken): String = when (why) {
+fun notTaken(why: NotTaken): String = when (why) {
     NotTaken.NotRunning -> stringResource(R.string.agent_not_done_unreachable)
     NotTaken.Lost -> stringResource(R.string.agent_not_done_unsure)
     is NotTaken.Said -> why.v1

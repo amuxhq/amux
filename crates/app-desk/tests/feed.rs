@@ -540,3 +540,21 @@ fn what_was_being_written_is_there_once_its_device_is_paired_again() {
     desk.open(&chat);
     assert_eq!(desk.written(), "half a message");
 }
+
+#[test]
+fn a_rows_detail_opened_is_said_to_be_open_until_it_is_folded_again() {
+    let mut desk = at_the_desk();
+    desk.say("look into the crash");
+    desk.agent_does(&[tool()]);
+    let step = desk
+        .pane()
+        .rows
+        .iter()
+        .find(|row| matches!(row.kind, RowKind::ToolCall { .. }));
+    let id = step.expect("the step is a row").id.clone();
+    assert!(desk.pane().feed.expanded.is_empty());
+    desk.feed(FeedAct::Detail(id.clone()));
+    assert_eq!(desk.pane().feed.expanded, std::slice::from_ref(&id));
+    desk.feed(FeedAct::Detail(id));
+    assert!(desk.pane().feed.expanded.is_empty());
+}

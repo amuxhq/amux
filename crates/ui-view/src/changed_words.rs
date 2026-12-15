@@ -57,7 +57,13 @@ pub fn changed_words(lines: &[(LineKind, &str)]) -> Vec<Vec<Range<usize>>> {
         let added: Vec<usize> = (at..end)
             .filter(|&i| lines[i].0 == LineKind::Added)
             .collect();
-        for (old, new) in pairs(lines, &removed, &added) {
+        // A run only added, or only removed, has nothing to pair.
+        let both = !removed.is_empty() && !added.is_empty();
+        for (old, new) in both
+            .then(|| pairs(lines, &removed, &added))
+            .into_iter()
+            .flatten()
+        {
             let (old_spans, new_spans) = word_changes(lines[old].1, lines[new].1);
             out[old] = old_spans;
             out[new] = new_spans;

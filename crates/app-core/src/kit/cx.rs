@@ -8,7 +8,8 @@ use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
 use wire::{ByteKey, Input as AgentInput};
 
 use super::app::{
-    Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed, Zone,
+    Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, ProxySaid, Seed,
+    Zone,
 };
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
@@ -81,6 +82,7 @@ pub struct Kit {
     kept: BTreeMap<String, Option<Vec<u8>>>,
     hearing: Vec<Hearing>,
     copied: Vec<(ByteKey, CopySaid)>,
+    proxied: Vec<(u64, ProxySaid)>,
     accounts: Vec<AccountNews>,
     crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
@@ -108,6 +110,7 @@ impl Kit {
             kept: BTreeMap::new(),
             hearing: Vec::new(),
             copied: Vec::new(),
+            proxied: Vec::new(),
             accounts: Vec::new(),
             crashed: Vec::new(),
             armed: None,
@@ -167,6 +170,7 @@ impl Kit {
             Input::Kept { name, bytes } => {
                 self.kept.insert(name, bytes);
             }
+            Input::Proxy { proxy, said } => self.proxied.push((proxy, said)),
         }
         self.told.hear(now, &mut self.flight);
         for (then, landed) in self.flight.take_handed_over() {
@@ -218,6 +222,7 @@ impl Kit {
         self.kept.clear();
         self.hearing.clear();
         self.copied.clear();
+        self.proxied.clear();
         out.extend(self.flight.drain());
     }
 
@@ -430,6 +435,13 @@ impl Cx<'_> {
         let copied = &mut self.kit.copied;
         let at = copied.iter().position(|(one, _)| one == copy)?;
         Some(copied.remove(at).1)
+    }
+
+    /// What a preview's proxy said since this was last asked, oldest first.
+    pub fn proxied(&mut self, proxy: u64) -> Option<ProxySaid> {
+        let proxied = &mut self.kit.proxied;
+        let at = proxied.iter().position(|(one, _)| *one == proxy)?;
+        Some(proxied.remove(at).1)
     }
 
     /// What the platform said of signing in and of deleting an account since

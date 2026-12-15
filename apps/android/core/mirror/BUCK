@@ -1,0 +1,33 @@
+load("//build:android.bzl", "LINUX_EXEC", "PLATFORM", "amux_android_library")
+
+# The phone's copy of the screen its Rust core decides, kept level by what
+# the core hands over: each part a piece of Compose state, so a view is drawn
+# again when a part it read moves, and for no other. It never links the
+# bridge, so it is tested from the screens the core wrote as it was built.
+amux_android_library(
+    name = "mirror",
+    package = "sh.amux.core.mirror",
+    compose = True,
+    deps = [
+        "//apps/android/core/values:values",
+        "//third-party/android:androidx.compose.runtime_runtime-android",
+    ],
+    # Every hand-over of a long visit on each phone (crates/phone-stories).
+    test_env = {"AMUX_PHONE_SCREENS": "$(location :phone-screens)"},
+)
+
+# The phone's core, run in front of devices that live in memory, writes what
+# it handed over through one long visit (crates/phone-stories).
+configured_alias(
+    name = "phone-stories",
+    actual = "//crates/phone-stories:phone-stories",
+    platform = "root//build/platforms:linux-testing-dev",
+)
+
+genrule(
+    name = "phone-screens",
+    out = "phone-screens",
+    cmd = "$(exe :phone-stories) $OUT",
+    default_target_platform = PLATFORM,
+    exec_compatible_with = LINUX_EXEC,
+)

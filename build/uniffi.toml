@@ -71,6 +71,13 @@ ffi_module_filename = "AmuxAppDeskFFI"
 [crates.app_desk.bindings.kotlin]
 package_name = "sh.amux.appdesk"
 
+[crates.app_phone.bindings.swift]
+module_name = "AmuxAppPhone"
+ffi_module_filename = "AmuxAppPhoneFFI"
+
+[crates.app_phone.bindings.kotlin]
+package_name = "sh.amux.appphone"
+
 [crates.app_bridge.bindings.swift]
 module_name = "AmuxBridge"
 ffi_module_filename = "AmuxBridgeFFI"

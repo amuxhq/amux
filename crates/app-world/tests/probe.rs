@@ -78,7 +78,8 @@ impl App for Probe {
             | Input::Due
             | Input::Host(_)
             | Input::FileRead { .. }
-            | Input::Kept { .. } => {}
+            | Input::Kept { .. }
+            | Input::Proxy { .. } => {}
         }
     }
 

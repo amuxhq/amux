@@ -489,7 +489,7 @@ impl View {
                 });
             }
             TerminalsAct::OpenLink { link, .. } => match link.kind {
-                TerminalLinkKind::Url => cx.effect(Effect::OpenUrl(link.target)),
+                TerminalLinkKind::Url => return Some(TerminalsNews::Link(link.target)),
                 TerminalLinkKind::Path => {
                     let path = link.target;
                     return Some(TerminalsNews::OpenFile {

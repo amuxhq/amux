@@ -256,6 +256,7 @@ dependencies = [
  "app-desk",
  "app-driver",
  "app-embedded",
+ "app-phone",
  "app-runtime",
  "app-values",
  "aws-lc-rs",
@@ -428,6 +429,7 @@ name = "app-values"
 version = "0.1.0"
 dependencies = [
  "app-desk",
+ "app-phone",
  "serde",
  "sha2",
  "thiserror 2.0.20",
@@ -3138,6 +3140,20 @@ dependencies = [
  "fixedbitset",
  "hashbrown 0.15.5",
  "indexmap",
+]
+
+[[package]]
+name = "phone-stories"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-phone",
+ "app-test",
+ "app-world",
+ "ui-state",
+ "ui-view",
+ "uniffi",
+ "wire",
 ]
 
 [[package]]

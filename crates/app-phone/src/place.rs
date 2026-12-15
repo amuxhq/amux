@@ -10,10 +10,13 @@ use app_core::kit::{
     Broken, ChatId, Depth, HostFacts, Interest, Offer, ProfileId, SessionWant, Told,
 };
 use app_core::new_agent::NotMade;
+use app_core::previews::PreviewsAct;
 use app_core::reports::ReportView;
 use app_core::{Act, Body, FieldId, Gone, Page, Tool, Wanted};
 
-use crate::screen::{GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, SheetView, TabView};
+use crate::screen::{
+    GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, PhoneTabView, SheetView,
+};
 use crate::{PhoneConfig, PhoneIntent, PhonePage, SheetKind, Showing, Tab};
 
 /// A page on a stack, by an id of its own: two pages of the same thing are
@@ -56,6 +59,9 @@ pub struct Place {
     files: Vec<(FilesOf, u64)>,
     /// A shell a notification named, for its chat once that is there.
     asked: Option<(ChatId, String)>,
+    /// The pages open on a page of the stack, each closed once its page has
+    /// gone.
+    browsed: Vec<(ChatId, u64)>,
     ids: u64,
 }
 
@@ -74,6 +80,7 @@ impl Place {
             offered: false,
             files: Vec::new(),
             asked: None,
+            browsed: Vec::new(),
             ids: 0,
         }
     }
@@ -222,9 +229,8 @@ impl Place {
                     self.stack_mut(tab).retain(|at| at.page != closed);
                 }
             }
-            FilesNews::Page(_) => {
-                self.go_to(body, &of, page(Tool::Previews));
-            }
+            // Its page is shown once it is opened.
+            FilesNews::Page(_) => {}
             FilesNews::Change { .. } => {
                 self.go_to(body, &of, page(Tool::Review));
             }
@@ -307,6 +313,36 @@ impl Place {
     /// The shell a notification named, once its chat is there to show it.
     pub(crate) fn asked_terminal(&mut self, body: &Body) -> Option<(ChatId, String)> {
         (self.asked).take_if(|(chat, _)| body.chats.contains_key(chat))
+    }
+
+    /// A page opened from the chat, or from a page over it, goes over them.
+    /// What comes once the person has gone elsewhere is closed again.
+    pub(crate) fn browse(&mut self, chat: ChatId, page: u64) -> Option<Act> {
+        let over = self.top().and_then(|top| top.page.chat()) == Some(&chat);
+        if self.tab != Tab::Agents || !over {
+            return Some(Act::Previews(chat, PreviewsAct::Close { page }));
+        }
+        self.push(Tab::Agents, PhonePage::Tool(chat.clone(), Tool::Page(page)));
+        self.browsed.push((chat, page));
+        None
+    }
+
+    /// The pages whose page has gone from every stack, to close: one is
+    /// kept while it is beneath another, to come back to where it was.
+    pub(crate) fn browsed_gone(&mut self) -> Vec<Act> {
+        let mut gone = Vec::new();
+        let mut browsed = std::mem::take(&mut self.browsed);
+        browsed.retain(|(chat, page)| {
+            let shown = PhonePage::Tool(chat.clone(), Tool::Page(*page));
+            let there = self.pages().any(|at| at.page == shown);
+            if !there {
+                let close = PreviewsAct::Close { page: *page };
+                gone.push(Act::Previews(chat.clone(), close));
+            }
+            there
+        });
+        self.browsed = browsed;
+        gone
     }
 
     /// A page whose view went, wherever it is.
@@ -561,7 +597,7 @@ impl Place {
             tab: self.tab,
             tabs: [Tab::Agents, Tab::Devices]
                 .into_iter()
-                .map(|tab| TabView {
+                .map(|tab| PhoneTabView {
                     tab,
                     on: tab == self.tab,
                     select: Offer::Ready(PhoneIntent::Tab(tab)),

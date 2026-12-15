@@ -13,6 +13,11 @@ public struct NewAgentPart: View {
     }
 
     public var body: some View {
-        Text("New Agent").frame(maxWidth: .infinity, maxHeight: .infinity)
+        let pages = mirror.shared.pages
+        if let page = pages.newAgent {
+            NewAgentPage(page: page, pages: pages)
+        } else {
+            Color.clear
+        }
     }
 }

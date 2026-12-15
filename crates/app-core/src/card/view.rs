@@ -90,6 +90,11 @@ pub struct RunsOn {
     pub next: Offer,
     /// Opens the first of the lists with anything in it, or closes it.
     pub settings: Offer,
+    /// Opens each list, or closes it; hidden while it has nothing in it.
+    pub open_models: Offer,
+    pub open_efforts: Offer,
+    pub open_permissions: Offer,
+    pub open_modes: Offer,
 }
 
 /// `pick` is there for what would change something.
@@ -341,30 +346,36 @@ impl Card {
             let permissions = view.permissions.iter();
             let permissions = permissions.filter(|one| one.settable || one.current);
             let next = ui_view::next_setting(state).filter(|_| running);
-            let mut runs_on = RunsOn {
-                models: view.models.iter().map(model).collect(),
-                efforts: view.efforts.iter().map(effort).collect(),
-                permissions: permissions.map(permission).collect(),
-                modes: view.modes.iter().map(mode).collect(),
+            let models: Vec<_> = view.models.iter().map(model).collect();
+            let efforts: Vec<_> = view.efforts.iter().map(effort).collect();
+            let permissions: Vec<_> = permissions.map(permission).collect();
+            let modes: Vec<_> = view.modes.iter().map(mode).collect();
+            let open = |setting: AgentSetting, empty: bool| match empty {
+                true => Offer::Hidden,
+                false => Offer::Ready(Act::Card(chat.clone(), CardAct::PickFrom(setting))),
+            };
+            let open_models = open(AgentSetting::Model, models.is_empty());
+            let open_efforts = open(AgentSetting::Effort, efforts.is_empty());
+            let open_permissions = open(AgentSetting::Permission, permissions.is_empty());
+            let open_modes = open(AgentSetting::Mode, modes.is_empty());
+            let lists = [&open_models, &open_efforts, &open_permissions, &open_modes];
+            let first = lists.into_iter().find(|open| open.ready().is_some());
+            RunsOn {
+                models,
+                efforts,
+                permissions,
+                modes,
                 controls: ui_view::controls(state),
                 next: match next {
                     Some(_) => Offer::Ready(Act::Card(chat.clone(), CardAct::NextSetting)),
                     None => Offer::Hidden,
                 },
-                settings: Offer::Hidden,
-            };
-            let first = [
-                (AgentSetting::Model, runs_on.models.is_empty()),
-                (AgentSetting::Effort, runs_on.efforts.is_empty()),
-                (AgentSetting::Permission, runs_on.permissions.is_empty()),
-                (AgentSetting::Mode, runs_on.modes.is_empty()),
-            ];
-            let first = first.into_iter().find(|(_, empty)| !empty);
-            if let Some((setting, _)) = first {
-                runs_on.settings =
-                    Offer::Ready(Act::Card(chat.clone(), CardAct::PickFrom(setting)));
+                settings: first.cloned().unwrap_or(Offer::Hidden),
+                open_models,
+                open_efforts,
+                open_permissions,
+                open_modes,
             }
-            runs_on
         })
     }
 

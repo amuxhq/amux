@@ -1,4 +1,4 @@
-package sh.amux.core.runtime
+package sh.amux.core.mirror
 
 import java.util.concurrent.atomic.AtomicBoolean
 import sh.amux.appcore.Effect
@@ -6,10 +6,9 @@ import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
 import sh.amux.bridge.FileRead
-import sh.amux.bridge.PhoneApp
+import sh.amux.bridge.PhoneAppInterface
 import sh.amux.bridge.ReadFile
 import sh.amux.bridge.Woken
-import sh.amux.core.mirror.PhoneMirror
 import sh.amux.wire.ByteKey
 
 /**
@@ -23,8 +22,8 @@ import sh.amux.wire.ByteKey
  * [post] runs a block on the main thread; [run] does, on the main thread,
  * what only the platform can.
  */
-class Phone(
-    private val app: PhoneApp,
+class PhoneCore(
+    private val app: PhoneAppInterface,
     private val post: (() -> Unit) -> Unit,
     private val run: (Effect) -> Unit,
 ) {

@@ -37,6 +37,7 @@ import sh.amux.appcore.Dictation
 import sh.amux.appcore.MessageAct
 import sh.amux.appcore.Offer
 import sh.amux.appcore.OfferView
+import sh.amux.appcore.Picked
 import sh.amux.appcore.SendOrStop
 import sh.amux.appcore.Tool
 import sh.amux.core.mirror.ChatMirror
@@ -59,8 +60,8 @@ import sh.amux.words.signInDetail
 
 /** What only the app around the chat can do for its composer. */
 class ComposerPlatform(
-    /** Picks a photo or a file for the message, at a place among its words or after them all. */
-    val attach: (AttachChoice, at: UInt?) -> Unit = { _, _ -> },
+    /** Has the person pick photos or files, and hands over what they picked. */
+    val pick: (AttachChoice, picked: (List<Picked>) -> Unit) -> Unit = { _, _ -> },
     /** The system's settings for this app, where the microphone is allowed again. */
     val dictationSettings: () -> Unit = {},
 )
@@ -356,7 +357,13 @@ private fun Writing(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ComposerGap),
             ) {
-                AttachButton(onPick = { platform.attach(it, caret()) })
+                AttachButton(
+                    onPick = { choice ->
+                        // Where the caret was as they asked, not where it is once they come back.
+                        val at = caret()
+                        platform.pick(choice) { files -> if (files.isNotEmpty()) write(MessageAct.Attach(files, at)) }
+                    },
+                )
                 // The chip may take all the room between the plus and the
                 // controls at the end, and shortens only when that runs out.
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {

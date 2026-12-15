@@ -1,5 +1,7 @@
 //! Pages, tabs, sheets and Back.
 
+use app_core::accounts::SignInOfferView;
+use app_core::card::{AgentSetting, CardAct};
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::Offer;
 use app_core::{Act, FieldId, Gone, Tool};
@@ -232,7 +234,7 @@ fn an_agent_deleted_elsewhere_takes_its_pages_and_the_person_is_told() {
 }
 
 #[test]
-fn a_picker_raised_over_a_chat_goes_with_it() {
+fn a_picker_or_the_card_over_the_chat_covers_it_and_back_puts_it_away_first() {
     on_each_phone(|mut p| {
         let agent = p.agent("fix-login");
         let model = |value: &str| wire::OfferedModel {
@@ -253,14 +255,24 @@ fn a_picker_raised_over_a_chat_goes_with_it() {
         let send = p.app.screen().chats[&p.chat(&agent)].composer.send.clone();
         p.app.press(&send);
         p.w.settle();
-        let Some(SheetKind::Pick(chat, _)) = p.sheet() else {
-            panic!("the picker is up: {:?}", p.sheet());
-        };
-        assert_eq!(chat, p.chat(&agent));
+        let chat = p.chat(&agent);
+        let card = |p: &Pocket| p.app.screen().chats[&chat].parts.card.clone();
+        assert_eq!(
+            card(&p).and_then(|card| card.picking),
+            Some(AgentSetting::Model)
+        );
         assert_eq!(p.reading(), None, "the chat is covered");
-        p.studio.delete(&agent);
-        p.w.settle();
-        assert_eq!((p.sheet(), p.stack()), (None, vec![]));
+        p.back();
+        assert_eq!(card(&p).and_then(|card| card.picking), None);
+        assert_eq!(p.stack(), [PhonePage::Chat(chat.clone())]);
+        assert_eq!(p.reading(), Some(chat.clone()));
+
+        p.go(Act::Card(chat.clone(), CardAct::Open));
+        assert!(card(&p).is_some_and(|card| card.open));
+        assert_eq!(p.reading(), None, "the chat is covered");
+        p.back();
+        assert!(card(&p).is_some_and(|card| !card.open));
+        assert_eq!(p.stack(), [PhonePage::Chat(chat.clone())]);
     });
 }
 
@@ -313,21 +325,50 @@ fn switching_account_takes_every_page_of_the_old_one_and_keeps_settings() {
 }
 
 #[test]
-fn the_list_of_accounts_says_how_many_agents_wait_in_each() {
+fn the_list_of_accounts_is_a_sheet_over_where_they_are() {
     on_each_phone(|mut p| {
         let agent = p.agent("fix-login");
-        p.studio.say(&agent, "go on");
-        p.studio.agent_does(&agent, &[crate::support::asks_first()]);
-        p.w.settle();
+        p.open(&agent);
         p.go(PhoneIntent::Accounts);
         assert_eq!(p.sheet(), Some(SheetKind::Accounts));
         assert!(p.app.screen().pages.accounts.is_some());
-        let needs = p.frame().need_you.clone();
-        assert_eq!(needs.len(), 1);
+        p.back();
         assert_eq!(
-            (needs[0].profile.clone(), needs[0].need_you),
-            (p.phone.profile(), 1)
+            (p.stack(), p.sheet()),
+            (vec![PhonePage::Chat(p.chat(&agent))], None)
         );
+    });
+}
+
+#[test]
+fn an_account_offer_waits_for_new_agent_and_only_its_buttons_answer_it() {
+    on_each_phone(|mut p| {
+        let agent = p.agent("fix-login");
+        p.open(&agent);
+        p.new_agent();
+        p.studio.sign_in("ada@example.com");
+        p.studio.offers_its_account_to(p.phone);
+        p.w.settle();
+        let account = p.app.screen().pages.account.as_ref();
+        let offer = account.and_then(|account| account.offer.clone());
+        let Some(SignInOfferView::Received { decline, .. }) = offer else {
+            panic!("the studio's account is offered: {offer:?}");
+        };
+        assert!(!p.frame().offer);
+
+        p.back();
+        assert_eq!(
+            (p.stack(), p.sheet()),
+            (vec![PhonePage::Chat(p.chat(&agent))], None)
+        );
+        assert!(p.frame().offer);
+        assert_eq!(p.frame().back, Offer::Disabled(()));
+        assert_eq!(p.reading(), None);
+
+        p.app.press(&decline);
+        p.w.settle();
+        assert!(!p.frame().offer);
+        assert_eq!(p.reading(), Some(p.chat(&agent)));
     });
 }
 

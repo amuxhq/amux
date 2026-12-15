@@ -477,7 +477,6 @@ final class KeyRouting: XCTestCase {
         func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
             StillFiles.take(data, name: name, mime: mime, image: image, into: &files)
         }
-        func pastesAsAttachment(_ words: String) -> Bool { StillFiles.pastesAsAttachment(words) }
         func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
     }
 

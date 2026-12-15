@@ -21,7 +21,7 @@ pub(crate) use rules::{accepted, show_prompt};
 use ui_state::InputId;
 pub use ui_view::ClientCommand;
 use ui_view::ReviewChip;
-pub use view::{ComposerView, QueuedView, UnderwayView};
+pub use view::{ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
 use wire::{Attachment, ByteKey, PromptInput};
 
 use crate::act::Gone;
@@ -50,6 +50,8 @@ pub enum ComposerAct {
     /// Ends the turn under way, and the agent stays; in the chat of a
     /// subagent its parent runs, stops the subagent.
     Stop,
+    /// The arrows went to this one of the commands offered.
+    Light(String),
     /// Writes the chat's last message again, to send or change.
     Recall,
     Dictate,
@@ -151,6 +153,8 @@ pub struct Composer {
     /// While the person speaks.
     dictated: Option<Dictated>,
     notice: Option<Notice>,
+    /// The command the arrows went to last, for as long as it is offered.
+    lit: Option<String>,
     lists: Memo<view::From, view::Lists>,
 }
 

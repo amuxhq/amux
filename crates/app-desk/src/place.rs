@@ -56,6 +56,9 @@ pub struct Place {
     pub(crate) device: Option<DeviceFiles>,
     /// A shell a notification named, for its chat once that is there.
     pub(crate) asked: Option<(ChatId, String)>,
+    /// The agent of the chat on screen waited for the person, as last
+    /// settled.
+    waited: bool,
 }
 
 impl Default for Place {
@@ -76,6 +79,7 @@ impl Default for Place {
             picker: None,
             device: None,
             asked: None,
+            waited: false,
         }
     }
 }
@@ -240,6 +244,16 @@ impl Place {
         }
         self.listed = listed;
         let shown = self.chat_shown().cloned();
+        // An agent that comes to wait for the person is never hidden by its
+        // chat's tools.
+        let waits_now = shown.as_ref().is_some_and(|chat| waits(chat, cx.told()));
+        if waits_now && !self.waited && self.covered() {
+            if let Some(chat) = &shown {
+                self.tools_of(chat).widen(false);
+            }
+            moved = true;
+        }
+        self.waited = waits_now;
         let gone: Vec<ChatId> = (self.tools.keys())
             .filter(|chat| Some(*chat) != shown.as_ref() && put_away(chat, cx.told()))
             .cloned()

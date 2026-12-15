@@ -92,7 +92,7 @@ public struct ListedStory: Decodable, Sendable {
 public enum Stories {
     /// Every story, in the list's order.
     public static let all: [Story] = [
-        launch, setup, fleet, hosts, adding, usage, pairing, newAgent, chat, cards, turns, reviews, files, fileLists,
+        launch, setup, fleet, hosts, adding, usage, pairing, newAgent, chat, cards, turns, composer, reviews, files, fileLists,
         tools, wideTools, terminals, settings,
     ].flatMap { $0 }
 

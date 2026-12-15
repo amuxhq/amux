@@ -1,6 +1,6 @@
 //! `testnet journey bench-mac`: the Mac's chat benchmarks. The served host is
-//! built once; each run is the bench bundle's `ChatBench` in a test runner
-//! of its own, with the app's model attached to the host as the Mac app
+//! built once; each run is the bench bundle's `ChatBench`, then its
+//! `TypingBench`, each in a test runner of its own, with the app attached to the host as the Mac app
 //! attaches to its daemon (`AMUX_CONFIG`), and its window drawn past the edge
 //! of every display. Nothing reaches the desktop.
 
@@ -28,8 +28,12 @@ const SCRATCH: &str = "/tmp/amux-bench-mac";
 /// The longest one run may take.
 const RUN_LIMIT: Duration = Duration::from_secs(20 * 60);
 
-pub(crate) fn run(runs: usize) -> ExitCode {
-    match measure(runs) {
+pub(crate) fn run(runs: usize, typing: bool) -> ExitCode {
+    let benches: &[&str] = match typing {
+        true => &["TypingBench"],
+        false => &["ChatBench", "TypingBench"],
+    };
+    match measure(runs, benches) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("bench-mac: {error}");
@@ -38,7 +42,7 @@ pub(crate) fn run(runs: usize) -> ExitCode {
     }
 }
 
-fn measure(runs: usize) -> Result<(), String> {
+fn measure(runs: usize, benches: &[&str]) -> Result<(), String> {
     let root = root();
     let bundle = root.join(BUNDLE);
     if !bundle.is_dir() {
@@ -48,7 +52,7 @@ fn measure(runs: usize) -> Result<(), String> {
         ));
     }
     let output = Output::new("mac")?;
-    let topology = write_topology(&output.work, runs)?;
+    let topology = write_topology(&output.work, runs * benches.len())?;
     let mut served = Served::start(&topology, &output.client)?;
     let mut recorder = Recorder::new("mac");
     let measured = (|| {
@@ -69,8 +73,10 @@ fn measure(runs: usize) -> Result<(), String> {
             .map(|host| host.config.clone())
             .ok_or("the served net has no host")?;
         for run in 1..=runs {
-            let samples = one_run(run, &bundle, &config, &served.ready, &output.client)?;
-            record(&mut recorder, &samples);
+            for bench in benches {
+                let samples = one_run(run, bench, &bundle, &config, &served.ready, &output.client)?;
+                record(&mut recorder, &samples);
+            }
         }
         Ok::<_, String>(())
     })();
@@ -94,16 +100,18 @@ fn measure(runs: usize) -> Result<(), String> {
 /// next run starts.
 fn one_run(
     run: usize,
+    bench: &str,
     bundle: &Path,
     config: &Path,
     ready: &Readiness,
     output: &Path,
 ) -> Result<Vec<Sample>, String> {
-    let dir = output.join(format!("run-{run}"));
+    let dir = output.join(format!("{bench}-{run}"));
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let log = File::create(dir.join("xctest.log")).map_err(|error| error.to_string())?;
     let mut child = Command::new("xcrun")
-        .args(["xctest", "-XCTest", "AmuxMacBench.ChatBench"])
+        .args(["xctest", "-XCTest"])
+        .arg(format!("AmuxMacBench.{bench}"))
         .arg(bundle)
         .env("AMUX_CONFIG", config)
         .env("AMUX_BENCH_MAC", &dir)
@@ -146,7 +154,7 @@ fn one_run(
     let samples =
         serde_json::from_str(&text).map_err(|error| format!("{}: {error}", samples.display()))?;
     println!(
-        "bench-mac: run {run} took {:.0} s",
+        "bench-mac: {bench}, run {run}, took {:.0} s",
         began.elapsed().as_secs_f64()
     );
     Ok(samples)

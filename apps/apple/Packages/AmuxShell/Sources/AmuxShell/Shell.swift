@@ -2,6 +2,7 @@ import AmuxCore
 import AmuxPreview
 import AmuxDesign
 import AmuxFeatures
+import AmuxMirror
 import AmuxTerminal
 import AmuxWords
 import PhotosUI
@@ -263,7 +264,7 @@ public struct Shell: View {
 
     public var body: some View {
         @Bindable var router = router
-        PageStack(
+        CoreStack(
             place: router.beneath,
             title: router.beneath.title,
             path: Binding(

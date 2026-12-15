@@ -3,7 +3,7 @@ use app_core::fleet::AgentMenu;
 use app_core::kit::{ChatId, Effect, Offer, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
-use app_core::{AgentKey, ScreenMoved, SharedMoved, parts};
+use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, parts};
 
 use crate::DeskIntent;
 use crate::place::Rail;
@@ -155,7 +155,10 @@ pub struct PickerView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MenuView {
     pub new_agent: DeskOffer,
+    /// Searches the tool in front where it has a search, else the agents.
     pub find: DeskOffer,
+    /// A search for a file of the open agent's, over the chat.
+    pub go_to_file: DeskOffer,
     pub sidebar_shown: bool,
     pub sidebar: DeskOffer,
     pub tools_shown: bool,
@@ -186,6 +189,7 @@ impl Default for MenuView {
         Self {
             new_agent: off(),
             find: off(),
+            go_to_file: off(),
             sidebar_shown: false,
             sidebar: off(),
             tools_shown: false,
@@ -210,22 +214,40 @@ impl Default for MenuView {
     }
 }
 
+/// The window when it opens, its chats following on their own.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DeskOpened {
+    pub frame: DeskFrame,
+    pub pages: Pages,
+}
+
 /// Everything the native window does to be level with the core: first its
 /// copy of the screen, then what only the platform can do, in order.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct DeskChanges {
+    /// In the first alone, which starts the copy.
+    pub opened: Option<DeskOpened>,
+    /// These and what moved in `shared` never speak of each other.
     pub frame: Vec<DeskPart>,
     pub shared: Vec<SharedMoved>,
     pub effects: Vec<Effect>,
 }
 
 impl DeskChanges {
-    pub fn new(moved: Vec<ScreenMoved<DeskPart>>, effects: Vec<Effect>) -> Self {
-        let (frame, shared) = ScreenMoved::split(moved);
-        Self {
-            frame,
-            shared,
+    pub fn new(moved: Vec<ScreenMoved<DeskFrame, DeskPart>>, effects: Vec<Effect>) -> Self {
+        let mut changes = Self {
             effects,
+            ..Self::default()
+        };
+        for one in moved {
+            match one {
+                ScreenMoved::Whole(frame, pages) => {
+                    changes.opened = Some(DeskOpened { frame, pages });
+                }
+                ScreenMoved::Frame(part) => changes.frame.push(part),
+                ScreenMoved::Shared(moved) => changes.shared.push(moved),
+            }
         }
+        changes
     }
 }

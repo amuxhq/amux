@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use app_bridge::{
     AmuxChat, AmuxProfile, AmuxRuntime, EdgeOverrides, ProfileId, StartConfig, Surface,
     agent_name_problem, attachment_limit, command_matches, form_problems, new_agent_pick,
-    new_agent_settings, onboarding_next, pastes_as_attachment, runtime_start, version,
+    new_agent_settings, onboarding_next, runtime_start, version,
 };
 use app_values::{
     AccountBinding, ActOutcome, ActResult, AddMachine, AddProgress, AgentAct, AskAnswer,
@@ -1493,8 +1493,6 @@ fn the_composers_rules_come_from_the_shared_view() {
     let matches = command_matches(commands, "please use $auto".into());
     assert_eq!(matches[0].command.name, "autopilot");
     assert_eq!(matches[0].picked, "please use $autopilot ");
-    assert!(pastes_as_attachment("line\n".repeat(8)));
-    assert!(!pastes_as_attachment("two\nlines".into()));
     assert_eq!(attachment_limit(), wire::ATTACHMENT_SIZE_LIMIT as u64);
 }
 

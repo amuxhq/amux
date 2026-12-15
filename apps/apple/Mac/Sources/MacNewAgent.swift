@@ -123,7 +123,6 @@ final class MacNewAgent: NewAgentSurface {
         return image ? .image(blob) : .file(blob)
     }
 
-    func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
     func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
 
     /// Asked for again: its field takes the keys.

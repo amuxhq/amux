@@ -461,6 +461,10 @@ struct World {
     /// ([`Net::go_on`]) had played when its last process ended: its next
     /// one goes on from there, where a scripted agent's begins again.
     told: BTreeMap<AgentId, usize>,
+    /// What each host announces of itself as a link to it comes up, as its
+    /// driver's handshake does: only for the hosts whose own entry was fed
+    /// from outside, so a net that never feeds one runs as it did.
+    announced: BTreeMap<usize, wire::Host>,
     failure: Option<Failure>,
 }
 
@@ -804,6 +808,7 @@ impl<C: Cores> Net<C> {
                 clients: BTreeMap::new(),
                 unlocking: Vec::new(),
                 gates: BTreeSet::new(),
+                announced: BTreeMap::new(),
                 failure: None,
             },
             trace: Vec::new(),
@@ -1243,6 +1248,11 @@ impl<C: Cores> Net<C> {
 
     /// Steps the host's core with one input from its shell.
     pub fn feed(&mut self, h: usize, input: Input) {
+        if let Input::OwnHost(entry) = &input
+            && let Some(host) = &entry.host
+        {
+            self.w.announced.insert(h, host.clone());
+        }
         self.transition(|t| t.feed(h, input));
     }
 
@@ -1869,6 +1879,25 @@ impl<C: Cores> Transition<'_, C> {
                     },
                 ),
             );
+            if let Some(said) = self.w.announced.get(&far) {
+                // The driver's own host always says whether it is signed
+                // in: one with no account says it is not.
+                let said = wire::Host {
+                    account_signed_in: Some(said.account_signed_in == Some(true)),
+                    ..said.clone()
+                };
+                let hello = wire::Hello {
+                    host: Some(said),
+                    ..wire::Hello::default()
+                };
+                let frame = wire::LinkMessage {
+                    body: Some(wire::link_message::Body::Hello(hello)),
+                };
+                self.push(
+                    Lane::Link(near, far),
+                    host(near, Input::LinkControl { link, frame }),
+                );
+            }
         }
     }
 

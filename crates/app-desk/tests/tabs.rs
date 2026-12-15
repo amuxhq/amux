@@ -1,11 +1,13 @@
 //! The tool window beside each chat: its tabs, which one is in front, and
 //! whether it has the whole window.
 
-use app_core::Page;
+use app_core::files::{FileAct, FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
-use app_core::kit::{KeysTarget, Offer};
+use app_core::kit::{KeysTarget, Kind, Offer};
+use app_core::{Act, FieldId, Page};
 use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
 use ui_state::AgentKey;
+use ui_view::FileLink;
 use wire::ByteKey;
 
 use crate::support::{Home, at_home, home_from_afar, row};
@@ -308,4 +310,60 @@ fn tabs_wait_in_a_profile_while_another_is_in_front() {
     home.w.settle();
     home.open(&agent);
     assert_eq!(home.tabs().1, Some(Shows::Review));
+}
+
+#[test]
+fn a_page_that_comes_after_the_person_went_to_another_chat_opens_beside_its_own() {
+    let mut home = at_home();
+    home.studio.write("code/demo.html", "<p>Hello</p>\n");
+    let first = home.studio.agent_in("first", "~/code");
+    let then = home.agent("then");
+    home.open(&first);
+    let chat = home.frame().chat.clone().unwrap();
+    let held = home.w.hold_reply(&home.app, Kind::ReadFile, home.studio);
+    let link = FileLink::whole("demo.html");
+    let open = FilesAct::Open { link, aside: false };
+    home.go(DeskIntent::Act(Act::Files(FilesOf::Agent(chat), open)));
+    home.w.until_held(&held);
+    home.open(&then);
+    home.w.release(held);
+    home.w.settle();
+    assert_eq!(home.centre(), Some(then));
+    assert!(!home.tools().open);
+    home.open(&first);
+    assert_eq!(home.tabs(), (vec![Shows::Previews], Some(Shows::Previews)));
+}
+
+#[test]
+fn lines_named_in_the_message_from_full_width_bring_the_chat_back_with_the_keys() {
+    let mut home = at_home();
+    home.studio.write("code/login.rs", "fn login() {}\n");
+    let agent = home.studio.agent_in("fix-login", "~/code");
+    home.w.settle();
+    home.open(&agent);
+    let chat = home.frame().chat.clone().unwrap();
+    let of = FilesOf::Agent(chat.clone());
+    let link = FileLink::whole("login.rs");
+    let open = FilesAct::Open { link, aside: false };
+    home.go(DeskIntent::Act(Act::Files(of.clone(), open)));
+    home.tool(ToolsAct::Wide(true));
+    let id = home.app.screen().files[&of].open[0].id;
+    let refer = FilesAct::File(id, FileAct::Refer { at: None });
+    home.go(DeskIntent::Act(Act::Files(of, refer)));
+    assert!(home.tools().open && !home.tools().wide);
+    let message = KeysTarget::Field(FieldId::Message(chat));
+    assert_eq!(home.app.keys(), Some(message));
+}
+
+#[test]
+fn an_agent_that_asks_while_its_tools_have_the_window_brings_its_chat_back() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    home.tool(ToolsAct::Wide(true));
+    home.asks(&agent);
+    assert!(home.tools().open && !home.tools().wide);
+    home.tool(ToolsAct::Wide(true));
+    assert!(home.tools().wide, "the person may cover it again");
 }

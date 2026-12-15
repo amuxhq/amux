@@ -967,6 +967,12 @@
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
+      "name": "composer.states",
+      "shows": "The composer alone in each state that changes how it is drawn: empty, written in, with files, offering commands, after a refusal, while the agent works, with messages waiting, for an agent that exited and one out of reach.",
+      "clients": ["mac"],
+      "why": "The Mac is the first client drawn from the app core these are made by."
+    },
+    {
       "name": "review.page",
       "shows": "The review page over a diff of several files, with a comment written.",
       "clients": ["phone", "terminal", "mac"]

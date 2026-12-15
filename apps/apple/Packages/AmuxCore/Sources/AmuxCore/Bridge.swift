@@ -60,7 +60,7 @@ extension Bridge {
     }
 
     public static func pastesAsAttachment(_ pasted: String) -> Bool {
-        AmuxCore.pastesAsAttachment(pasted: pasted)
+        AmuxValues.pastesAsAttachment(pasted: pasted)
     }
 
     /// `draft` with `words` quoted at its end, as every client quotes a

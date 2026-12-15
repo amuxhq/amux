@@ -200,3 +200,13 @@ fn the_chat_shown_again_from_full_width_gives_its_message_the_keys() {
     home.tools_of(&agent, ToolsAct::Wide(false));
     assert_eq!(home.app.keys(), Some(home.message(&agent)));
 }
+
+#[test]
+fn a_chat_opened_while_its_agent_asks_gives_the_question_the_keys() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.asks_to_run(&agent);
+    home.open(&agent);
+    let ask = KeysTarget::Ask(home.here.chat(&agent));
+    assert_eq!(home.app.keys(), Some(ask));
+}

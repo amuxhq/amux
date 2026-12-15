@@ -12,7 +12,7 @@ use crate::asks::AsksView;
 use crate::card::CardView;
 use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
-use crate::devices::DevicesView;
+use crate::devices::{DevicesAround, DevicesView};
 use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
@@ -21,7 +21,7 @@ use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
-use crate::review::ReviewView;
+use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
 use crate::settings::SettingsPage;
 use crate::setup::SetupView;
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
@@ -71,6 +71,9 @@ parts! {
         /// The account in front, and what there is to say about signing in
         /// wherever the person is. Absent until there is a profile.
         account: Account(Option<AccountView>),
+        /// Devices asking to pair with any profile here, and whether the
+        /// device list has one not looked at yet, wherever the person is.
+        devices_around: DevicesAround(DevicesAround),
         /// What there is to say about the agents wherever the person is, once
         /// there is a profile.
         agents: Agents(Option<AgentsView>),
@@ -102,7 +105,9 @@ parts! {
         composer: Composer(ComposerView),
         asks: Asks(Option<AsksView>),
         card: Card(Option<CardView>),
-        review: Review(Option<ReviewView>),
+        /// The changes of its agent but their rows, which follow on their own.
+        review: Review(Option<ReviewShown>),
+        review_map: ReviewMap(ReviewMap),
         terminals: Terminals(Option<TerminalsView>),
         previews: Previews(Option<PreviewsView>),
     }
@@ -114,6 +119,8 @@ pub struct ChatPane {
     pub rows: FeedRows,
     /// The lines of the terminal on screen.
     pub terminal: TerminalLines,
+    /// The rows of its review, while that is on screen.
+    pub review: ReviewRows,
     pub parts: ChatParts,
 }
 
@@ -142,24 +149,12 @@ pub struct Screen<F> {
 /// handed, applied in order.
 #[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
 #[derive(Clone, Debug, PartialEq)]
-pub enum ScreenMoved<P> {
+pub enum ScreenMoved<F, P> {
+    /// The whole screen but its chats, for a copy that holds nothing: a
+    /// native app has no empty frame of its own to bring level.
+    Whole(F, Pages),
     Frame(P),
     Shared(SharedMoved),
-}
-
-impl<P> ScreenMoved<P> {
-    /// What moved of the app's own frame, and of what every app shows. They
-    /// never speak of each other, so each may be applied on its own.
-    pub fn split(moved: Vec<Self>) -> (Vec<P>, Vec<SharedMoved>) {
-        let (mut frame, mut shared) = (Vec::new(), Vec::new());
-        for one in moved {
-            match one {
-                ScreenMoved::Frame(part) => frame.push(part),
-                ScreenMoved::Shared(moved) => shared.push(moved),
-            }
-        }
-        (frame, shared)
-    }
 }
 
 /// What moved of what every app shows.
@@ -174,6 +169,7 @@ pub enum SharedMoved {
     Chat(ChatId, ChatPart),
     Rows(ChatId, FeedMoved),
     TerminalLines(ChatId, TerminalLinesMoved),
+    ReviewRows(ChatId, ReviewMoved),
     /// Files come on screen, with no rows yet.
     FilesOpened(FilesOf, FilesParts),
     FilesClosed(FilesOf),
@@ -183,15 +179,19 @@ pub enum SharedMoved {
 }
 
 impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
-    type Change = ScreenMoved<F::Part>;
+    type Change = ScreenMoved<F, F::Part>;
 
     fn since(&self, was: Option<&Self>) -> Vec<Self::Change> {
         let mut moved = Vec::new();
-        let frame = self.frame.moved(was.map(|was| &was.frame));
-        moved.extend(frame.into_iter().map(ScreenMoved::Frame));
         let mut shared = Vec::new();
-        let pages = self.pages.moved(was.map(|was| &was.pages));
-        shared.extend(pages.into_iter().map(SharedMoved::Page));
+        if let Some(was) = was {
+            let frame = self.frame.moved(&was.frame).into_iter();
+            moved.extend(frame.map(ScreenMoved::Frame));
+            let pages = self.pages.moved(&was.pages).into_iter();
+            shared.extend(pages.map(SharedMoved::Page));
+        } else {
+            moved.push(ScreenMoved::Whole(self.frame.clone(), self.pages.clone()));
+        }
         let nobody = AgentRows::default();
         let were = was.map_or(&nobody, |was| &was.agents);
         if !were.is(&self.agents) {
@@ -210,7 +210,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             match was {
                 None => shared.push(SharedMoved::Opened(id.clone(), now.parts.clone())),
                 Some(was) => {
-                    let parts = now.parts.moved(Some(&was.parts)).into_iter();
+                    let parts = now.parts.moved(&was.parts).into_iter();
                     shared.extend(parts.map(|part| SharedMoved::Chat(id.clone(), part)));
                 }
             }
@@ -228,6 +228,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     shared.push(SharedMoved::TerminalLines(id.clone(), moved));
                 }
             }
+            let review = was.map(|was| was.review.clone()).unwrap_or_default();
+            if !review.is(&now.review) {
+                let moved = now.review.since(&review);
+                if !moved.is_empty() {
+                    shared.push(SharedMoved::ReviewRows(id.clone(), moved));
+                }
+            }
         }
         files_since(&self.files, was.map(|was| &was.files), &mut shared);
         moved.extend(shared.into_iter().map(ScreenMoved::Shared));
@@ -238,6 +245,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let mut copy = copy.unwrap_or_default();
         for change in changes {
             match change {
+                ScreenMoved::Whole(frame, pages) => {
+                    copy = Self {
+                        frame,
+                        pages,
+                        ..Self::default()
+                    }
+                }
                 ScreenMoved::Frame(part) => copy.frame.set(part),
                 ScreenMoved::Shared(SharedMoved::Page(part)) => copy.pages.set(part),
                 ScreenMoved::Shared(SharedMoved::Agents(moved)) => {
@@ -246,10 +260,11 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     copy.agents = Shared::new(rows);
                 }
                 ScreenMoved::Shared(SharedMoved::Opened(id, parts)) => {
-                    let (rows, terminal) = Default::default();
+                    let (rows, terminal, review) = Default::default();
                     let pane = ChatPane {
                         rows,
                         terminal,
+                        review,
                         parts,
                     };
                     copy.chats.insert(id, pane);
@@ -271,6 +286,10 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     let mut lines = (*chat.terminal).clone();
                     move_rows(&mut lines, moved);
                     chat.terminal = Shared::new(lines);
+                }
+                ScreenMoved::Shared(SharedMoved::ReviewRows(id, moved)) => {
+                    let chat = copy.chats.get_mut(&id)?;
+                    chat.review = chat.review.moved(moved);
                 }
                 ScreenMoved::Shared(SharedMoved::FilesOpened(of, parts)) => {
                     let rows = BTreeMap::new();
@@ -305,6 +324,17 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let given = chat.composer.field.clone()?;
             Some((FieldId::Message(id.clone()), given))
         });
+        let review = self.chats.iter().filter_map(|(id, chat)| {
+            let page = chat.parts.review.as_ref()?.page.as_ref()?;
+            let comment = page.writing.as_ref();
+            let comment = comment.map(|writing| {
+                let id = FieldId::ReviewComment(id.clone());
+                (id, writing.field.clone())
+            });
+            let search = (FieldId::ReviewSearch(id.clone()), page.search.clone());
+            Some(std::iter::once(search).chain(comment))
+        });
+        let review = review.flatten();
         let settings = self.pages.settings.as_ref();
         let settings = settings.and_then(|page| page.settings.as_ref());
         let settings = settings.into_iter().flat_map(|lines| {
@@ -319,6 +349,15 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             _ => None,
         });
         let account = account.map(|typed| (FieldId::AccountEmail, typed));
+        let devices = self.pages.devices.as_ref();
+        let adding = devices.and_then(|page| Some((page, page.adding.as_ref()?)));
+        let reply = adding.and_then(|(page, adding)| {
+            let question = adding.question.as_ref()?;
+            Some((
+                FieldId::SshReply(page.profile.clone()),
+                question.reply.clone(),
+            ))
+        });
         let report = match &self.pages.report {
             Some(ReportView::Open(report)) => Some(report),
             Some(ReportView::Offered { .. }) | None => None,
@@ -360,9 +399,14 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);
             asks.fields().into_iter().map(named)
         });
-        let fields = messages.chain(finds).chain(search).chain(name).chain(page);
+        let fields = messages
+            .chain(review)
+            .chain(finds)
+            .chain(search)
+            .chain(name)
+            .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        fields.chain(report).collect()
+        fields.chain(reply).chain(report).collect()
     }
 }
 
@@ -381,7 +425,7 @@ fn files_since(
         match was {
             None => moved.push(SharedMoved::FilesOpened(of.clone(), now.parts.clone())),
             Some(was) => {
-                let parts = now.parts.moved(Some(&was.parts)).into_iter();
+                let parts = now.parts.moved(&was.parts).into_iter();
                 moved.extend(parts.map(|part| SharedMoved::Files(of.clone(), part)));
             }
         }

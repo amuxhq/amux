@@ -253,6 +253,11 @@ impl Shape for Phone {
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
             News::Files(of, news) => place.heard_of(body, of, news),
+            News::OpenFiles(of) => {
+                let root = PhonePage::DeviceFiles(of, Tool::Folder(String::new()));
+                place.open(body, root);
+            }
+            News::NewAgentOn { .. } => place.open(body, PhonePage::NewAgent),
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             // Settling follows the account in front, wherever it changed.

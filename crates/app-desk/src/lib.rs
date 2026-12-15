@@ -76,11 +76,6 @@ pub enum DeskIntent {
     PutAwayPicker,
     /// Puts away the word of an agent that was not started.
     PutAwayNotMade,
-    /// Looks through a device's own files, over the Devices part.
-    OpenFilesOf {
-        profile: ByteKey,
-        host: ByteKey,
-    },
     CloseFiles,
 }
 
@@ -206,9 +201,6 @@ impl Shape for Desk {
                     walk.not_made = None;
                 }
             }
-            DeskIntent::OpenFilesOf { profile, host } => {
-                place.device_files(FilesOf::Device { profile, host });
-            }
             DeskIntent::CloseFiles => place.device = None,
         }
     }
@@ -294,6 +286,8 @@ impl Shape for Desk {
                 body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
             }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
+            News::OpenFiles(of) => place.device_files(of),
+            News::NewAgentOn { .. } => place.open_new_agent(body),
         }
     }
 

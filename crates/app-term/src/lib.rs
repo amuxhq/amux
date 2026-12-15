@@ -187,7 +187,9 @@ impl Shape for Term {
             News::Settled(chat) | News::Deleted(chat) => place.left(&chat),
             // The terminal has no file tools, and offers no shells: the
             // person is in one already.
-            News::Files(..) | News::Terminals(..) | News::Previews(..) => {}
+            News::Files(..) | News::OpenFiles(_) | News::Terminals(..) | News::Previews(..) => {}
+            // It lists no devices to start one from.
+            News::NewAgentOn { .. } => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             // Nor a review yet.

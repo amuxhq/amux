@@ -1,6 +1,6 @@
 //! What the device list, and pairing, show.
 
-use ui_view::{DeviceLine, DevicePlace, PairEnd};
+use ui_view::{DeviceLine, DevicePlace, PairEnd, Reach};
 use wire::{ByteKey, Platform};
 
 use super::DevicesAct;
@@ -13,6 +13,11 @@ pub struct DevicesView {
     pub profile: ByteKey,
     /// In the order every client lists them.
     pub rows: Vec<DeviceRow>,
+    /// The device whose page is open, by its id; none is the way to add
+    /// one.
+    pub open: Option<ByteKey>,
+    /// Puts the way to add a device in the device page's place.
+    pub add_device: Offer,
     /// The list is not read yet: nothing can be said to be paired or not.
     pub loading: bool,
     pub pairing: Option<PairingView>,
@@ -38,6 +43,26 @@ pub struct DeviceRow {
     pub introduced_by: Option<String>,
     /// New on the list, and marked as such until the person leaves it.
     pub new: bool,
+    /// The amux it runs, as it said.
+    pub version: Option<String>,
+    /// Whether it is signed in to an amux account; None until it said.
+    pub signed_in: Option<bool>,
+    /// When this device paired with it, where that was kept.
+    pub paired_at_ms: Option<i64>,
+    pub reach: Reach,
+    /// Why the last try to reach it failed, while it cannot be reached.
+    pub last_error: Option<String>,
+    /// Where it was found nearby; what pairing dials.
+    pub addresses: Vec<String>,
+    /// The coding tools it has that said whether they are signed in; with
+    /// none there, the ones to install.
+    pub tools: Vec<DeviceTool>,
+    /// Opens its page.
+    pub open: Offer,
+    /// Looks through its own files.
+    pub files: Offer,
+    /// Opens New Agent to start one there.
+    pub new_agent: Offer,
     /// Asking it to pair, or to pair again once it unpaired this one.
     pub pair: Offer,
     pub ignore: Offer,
@@ -45,6 +70,29 @@ pub struct DeviceRow {
     pub unpair: Offer,
     /// Takes it off the list with no question: it already unpaired this one.
     pub remove: Offer,
+}
+
+/// A coding tool on a device.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DeviceTool {
+    /// Which program it is: "claude", "codex".
+    pub provider: String,
+    pub name: String,
+    pub state: ToolState,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ToolState {
+    SignedIn,
+    /// With the command that signs in to it there; empty where amux knows
+    /// none.
+    SignedOut {
+        command: String,
+    },
+    /// Where its makers say how to get it.
+    NotInstalled {
+        url: String,
+    },
 }
 
 /// A pairing this device has on screen.

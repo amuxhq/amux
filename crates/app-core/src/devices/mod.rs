@@ -15,11 +15,11 @@ use asked::Asked;
 use asking::{Asking, Pairing};
 use code::Code;
 use ssh::Ssh;
-use ui_view::{Device, DeviceLine, DevicePlace, PairEnd};
+use ui_view::{Device, DeviceLine, DevicePlace, PairEnd, Reach};
 pub use view::{
     AddEnd, AddFailed, AddStep, AddStepView, AddingView, AskFailed, AskView, CodeView, DeviceRow,
-    DevicesAround, DevicesProblem, DevicesView, FoundThere, ListChange, Others, PairingStage,
-    PairingView, SshOffer, SshQuestionView, UnpairQuestion,
+    DeviceTool, DevicesAround, DevicesProblem, DevicesView, FoundThere, ListChange, Others,
+    PairingStage, PairingView, SshOffer, SshQuestionView, ToolState, UnpairQuestion,
 };
 use wire::ask_to_pair_request::Of;
 use wire::{ByteKey, HostEntry, answer_ask_request};
@@ -31,6 +31,14 @@ use crate::{NotTaken, Offer, Why};
 /// What a person does to the device list, or with a device on it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DevicesAct {
+    /// Opens a device's page.
+    Open(ByteKey),
+    /// Opens the way to add a device in its place.
+    AddDevice,
+    /// Looks through a device's own files.
+    Files(ByteKey),
+    /// Opens New Agent to start one on this device.
+    NewAgent(ByteKey),
     /// Asks a device on the list to pair, or opens the question it already
     /// asked this profile.
     Pair(ByteKey),
@@ -83,6 +91,8 @@ pub enum DevicesAct {
 
 #[derive(Debug, Default)]
 pub struct Devices {
+    /// The device whose page is open; none is the way to add one.
+    open: Option<Vec<u8>>,
     pairing: Option<Pairing>,
     asked: Asked,
     code: Option<Code>,
@@ -122,8 +132,35 @@ enum Call {
 }
 
 impl Devices {
-    pub fn act(&mut self, profile: &ProfileId, act: DevicesAct, cx: &mut Cx<'_>) {
+    pub fn act(&mut self, profile: &ProfileId, act: DevicesAct, cx: &mut Cx<'_>) -> Option<News> {
         match act {
+            DevicesAct::Open(host) => {
+                if listed(profile, &host.0, cx.told()).is_some() {
+                    // The code is on the way to add a device, which this
+                    // takes the place of.
+                    self.code = None;
+                    self.open = Some(host.0);
+                }
+            }
+            DevicesAct::AddDevice => self.open = None,
+            DevicesAct::Files(host) => {
+                let entry = listed(profile, &host.0, cx.told())?;
+                if runs_agents(entry) {
+                    return Some(News::OpenFiles(crate::files::FilesOf::Device {
+                        profile: ByteKey(profile.clone()),
+                        host,
+                    }));
+                }
+            }
+            DevicesAct::NewAgent(host) => {
+                let fleet = cx.told().fleet(profile).newest()?;
+                if starts_there(fleet, &host.0) {
+                    return Some(News::NewAgentOn {
+                        profile: profile.clone(),
+                        host: host.0,
+                    });
+                }
+            }
             DevicesAct::Pair(host) => self.pair(profile, host.0, cx),
             DevicesAct::PairByLink(link) => {
                 let asking = Asking::new(profile, Of::Link(link), String::new(), cx);
@@ -165,6 +202,7 @@ impl Devices {
             }
             DevicesAct::PutAwayAskFailed => self.asked.put_away_failed(),
             DevicesAct::ShowCode => {
+                self.open = None;
                 if self.code.is_none() {
                     let introduce = true;
                     self.code = Some(Code::new(profile, introduce, cx));
@@ -197,9 +235,7 @@ impl Devices {
             }
             DevicesAct::ConfirmUnpair => {
                 let unpairing = self.unpairing.as_mut();
-                let Some(unpairing) = unpairing.filter(|unpairing| unpairing.call.is_none()) else {
-                    return;
-                };
+                let unpairing = unpairing.filter(|unpairing| unpairing.call.is_none())?;
                 let others = unpair_others(profile, &unpairing.host, cx.told());
                 let request = wire::UnpairRequest {
                     host_id: unpairing.host.clone(),
@@ -212,9 +248,7 @@ impl Devices {
                 self.unpairing.take_if(|unpairing| unpairing.call.is_none());
             }
             DevicesAct::Remove(host) => {
-                let Some(name) = unpaired_here(profile, &host.0, cx.told()) else {
-                    return;
-                };
+                let name = unpaired_here(profile, &host.0, cx.told())?;
                 let request = wire::UnpairRequest {
                     host_id: host.0.clone(),
                     others_too: false,
@@ -236,6 +270,7 @@ impl Devices {
             DevicesAct::AddAgain => self.ssh.again(profile, cx),
             DevicesAct::PutAwayProblem => self.problem = None,
         }
+        None
     }
 
     /// A device whose own ask waits here is answered rather than asked
@@ -320,6 +355,10 @@ impl Devices {
             news.extend(code.settle(profile, cx));
         }
         self.settle_unpairing(profile, cx);
+        // A page goes with its device.
+        if let crate::kit::Have::Have(fleet) = cx.told().fleet(profile) {
+            self.open.take_if(|host| fleet.host(host).is_none());
+        }
         if shown {
             self.settle_seen(profile, cx);
         }
@@ -411,6 +450,17 @@ impl Devices {
             };
             let pairs =
                 matches!(device.place, DevicePlace::Ready) || device.line == DeviceLine::Unpaired;
+            let paired = (device.place == DevicePlace::Paired)
+                .then_some(trusted)
+                .flatten();
+            // Every row is of the fleet read.
+            let reach = fleet.map_or(Reach::Offline(ui_view::Offline::Plain), |fleet| {
+                ui_view::reach(fleet, here, host)
+            });
+            let can = |may: bool, act: DevicesAct| match may {
+                true => ready(act),
+                false => Offer::Hidden,
+            };
             DeviceRow {
                 host: key(),
                 name: entry.name().to_owned(),
@@ -424,6 +474,29 @@ impl Devices {
                     .map(|trusted| trusted.introduced_by.clone())
                     .filter(|name| !name.is_empty()),
                 new: entry.fresh || self.marked.contains(host),
+                version: entry.version().map(str::to_owned),
+                signed_in: entry.account_signed_in(),
+                paired_at_ms: paired
+                    .map(|trusted| trusted.paired_at_ms)
+                    .filter(|at| *at > 0),
+                last_error: (!matches!(reach, Reach::Online(_))
+                    && device.place == DevicePlace::Paired
+                    && device.line != DeviceLine::Unpaired)
+                    .then(|| entry.offline()?.last_dial_error.clone())
+                    .flatten()
+                    .filter(|error| !error.is_empty()),
+                reach,
+                addresses: entry
+                    .candidate()
+                    .map(|candidate| candidate.addrs.clone())
+                    .unwrap_or_default(),
+                tools: tools(entry),
+                open: ready(DevicesAct::Open(key())),
+                files: can(runs_agents(entry), DevicesAct::Files(key())),
+                new_agent: can(
+                    fleet.is_some_and(|fleet| starts_there(fleet, host)),
+                    DevicesAct::NewAgent(key()),
+                ),
                 pair: match (pairs, asking) {
                     (false, _) => Offer::Hidden,
                     (true, Some(_)) => Offer::Disabled(Why::Working),
@@ -450,6 +523,11 @@ impl Devices {
         DevicesView {
             profile: ByteKey(profile.clone()),
             rows: rows.collect(),
+            open: self.open.clone().map(ByteKey),
+            add_device: match self.open {
+                Some(_) => ready(DevicesAct::AddDevice),
+                None => Offer::Hidden,
+            },
             loading,
             pairing: self.pairing_view(profile, told),
             code: self.code.as_ref().map(|code| code.view(profile)),
@@ -576,6 +654,70 @@ impl Devices {
         let mut hosts = fleet.into_iter().flat_map(|fleet| fleet.hosts());
         hosts.any(|host| host.fresh && !self.marked.contains(host.host_id()))
     }
+}
+
+/// A device on the list, as the fleet has it now.
+fn listed<'a>(profile: &ProfileId, host: &[u8], told: &'a Told) -> Option<&'a HostEntry> {
+    told.fleet(profile).newest()?.host(host)
+}
+
+/// A phone has no files to look through and runs no agents.
+fn runs_agents(entry: &HostEntry) -> bool {
+    !entry.platform().is_phone()
+}
+
+/// Whether New Agent is offered on another device: one in reach with a
+/// coding tool on it. This one's is the page itself.
+fn starts_there(fleet: &ui_state::FleetState, host: &[u8]) -> bool {
+    let Some(entry) = fleet.host(host) else {
+        return false;
+    };
+    let here = fleet.here().map_or(&[][..], HostEntry::host_id);
+    let online = matches!(ui_view::reach(fleet, here, host), Reach::Online(_));
+    !entry.here()
+        && online
+        && runs_agents(entry)
+        && entry.providers.iter().any(|provider| provider.installed)
+}
+
+/// The coding tools a device has that said whether they are signed in;
+/// with none there, the ones most people start with, to install.
+fn tools(entry: &HostEntry) -> Vec<DeviceTool> {
+    if !runs_agents(entry) {
+        return Vec::new();
+    }
+    let named = entry.providers.iter();
+    let named = named.filter(|provider| !provider.provider.is_empty());
+    let installed: Vec<_> = named
+        .clone()
+        .filter(|provider| provider.installed)
+        .collect();
+    let shown: Vec<_> = match installed.is_empty() {
+        true => named
+            .filter(|provider| !provider.install_url.is_empty())
+            .collect(),
+        false => installed
+            .into_iter()
+            .filter(|provider| provider.signed_in.is_some())
+            .collect(),
+    };
+    shown
+        .into_iter()
+        .map(|provider| DeviceTool {
+            provider: provider.provider.clone(),
+            name: provider.name().to_owned(),
+            state: match provider.signed_in {
+                _ if !provider.installed => ToolState::NotInstalled {
+                    url: provider.install_url.clone(),
+                },
+                Some(true) => ToolState::SignedIn,
+                _ => ToolState::SignedOut {
+                    command: wire::agents::provider(&provider.provider)
+                        .map_or_else(String::new, |known| known.sign_in_command.to_owned()),
+                },
+            },
+        })
+        .collect()
 }
 
 /// Why a pairing came to nothing, from how its call failed.

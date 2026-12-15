@@ -3,6 +3,7 @@
 //! window itself.
 
 use app_core::accounts::AccountsAct;
+use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::Offer;
 use app_core::{Act, FieldId, Page};
@@ -260,7 +261,10 @@ fn a_devices_files_stand_over_its_page_until_they_are_closed() {
     let agent = home.agent("fix-login");
     home.open(&agent);
     let (profile, host) = (ByteKey(home.here.profile()), ByteKey(home.studio.host_id()));
-    home.go(DeskIntent::OpenFilesOf { profile, host });
+    home.go(DeskIntent::Act(Act::Devices(
+        profile,
+        DevicesAct::Files(host),
+    )));
     assert_eq!(home.frame().rail, Rail::Devices);
     let device = home
         .frame()

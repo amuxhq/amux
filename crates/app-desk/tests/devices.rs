@@ -213,6 +213,136 @@ fn the_list_waits_rather_than_say_nothing_is_paired_before_it_is_read() {
 }
 
 #[test]
+fn a_device_opened_from_the_list_has_the_page_and_adding_one_has_it_otherwise() {
+    let mut two = paired();
+    assert_eq!(page(&two.here).open, None);
+    assert_eq!(page(&two.here).add_device, Offer::Hidden);
+    let open = row(&two.here, "studio").open.clone();
+    two.press_here(&open);
+    let studio = ByteKey(two.studio.host_id());
+    assert_eq!(page(&two.here).open, Some(studio));
+    // It stays open while the person is elsewhere.
+    two.go_here(DeskIntent::OpenPage(Page::Fleet));
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    assert!(page(&two.here).open.is_some());
+    let add = page(&two.here).add_device.clone();
+    two.press_here(&add);
+    assert_eq!(page(&two.here).open, None);
+}
+
+#[test]
+fn a_code_stops_once_a_device_page_takes_the_place_of_adding_one() {
+    let mut two = paired();
+    let show = page(&two.here).show_code.clone();
+    two.press_here(&show);
+    assert!(page(&two.here).code.is_some());
+    let open = row(&two.here, "laptop").open.clone();
+    two.press_here(&open);
+    // As closing it does: one that stopped is never shown again.
+    assert!(page(&two.here).code.is_none());
+}
+
+#[test]
+fn a_device_page_goes_with_its_device() {
+    // Paired from afar: once forgotten, nothing lists it nearby.
+    let mut w = World::new(1);
+    let (laptop, studio) = (w.machine("laptop"), w.machine("studio"));
+    w.pair(laptop, studio);
+    let (here, there) = (w.attach::<DeskCore>(laptop), w.attach::<DeskCore>(studio));
+    let mut two = Two {
+        w,
+        laptop,
+        studio,
+        here,
+        there,
+    };
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    two.go_there(DeskIntent::OpenPage(Page::Devices));
+    let open = row(&two.here, "studio").open.clone();
+    two.press_here(&open);
+    let unpair = row(&two.there, "laptop").unpair.clone();
+    two.press_there(&unpair);
+    let confirm = page(&two.there).unpair.clone().unwrap().unpair;
+    two.press_there(&confirm);
+    let remove = row(&two.here, "studio").remove.clone();
+    two.press_here(&remove);
+    assert_eq!(listed(&two.here, "studio"), None);
+    assert_eq!(page(&two.here).open, None);
+}
+
+#[test]
+fn a_paired_device_says_its_amux_its_account_its_coding_tools_and_when_it_paired() {
+    let two = paired();
+    let studio = row(&two.here, "studio");
+    assert!(studio.version.is_some());
+    assert_eq!(studio.signed_in, Some(false));
+    assert!(studio.paired_at_ms.is_some());
+    assert!(matches!(studio.reach, ui_view::Reach::Online(_)));
+    assert_eq!(studio.last_error, None);
+    assert!(studio.addresses.is_empty());
+    let tools: Vec<&str> = studio.tools.iter().map(|tool| tool.name.as_str()).collect();
+    assert!(tools.contains(&"Claude"), "{tools:?}");
+}
+
+#[test]
+fn a_device_nearby_says_where_it_was_found_and_a_phone_has_no_coding_tools() {
+    let mut two = two();
+    let pixel = two.w.phone("pixel");
+    two.w.nearby(two.laptop, pixel);
+    let studio = row(&two.here, "studio");
+    assert!(!studio.addresses.is_empty());
+    assert_eq!(studio.paired_at_ms, None);
+    assert!(row(&two.here, "pixel").tools.is_empty());
+}
+
+#[test]
+fn a_device_offers_its_files_and_a_new_agent_there_where_it_can_have_them() {
+    let mut two = paired();
+    let pixel = two.w.phone("pixel");
+    two.w.pair(two.laptop, pixel);
+    let (laptop, pixel) = (row(&two.here, "laptop"), row(&two.here, "pixel"));
+    assert!(matches!(laptop.files, Offer::Ready(_)));
+    // There is no need to go anywhere to start one here.
+    assert_eq!(laptop.new_agent, Offer::Hidden);
+    assert_eq!(
+        (&pixel.files, &pixel.new_agent),
+        (&Offer::Hidden, &Offer::Hidden)
+    );
+
+    let files = row(&two.here, "studio").files.clone();
+    two.press_here(&files);
+    let device = two
+        .here
+        .screen()
+        .frame
+        .device
+        .clone()
+        .expect("its files are up");
+    assert_eq!(
+        device.of,
+        app_core::files::FilesOf::Device {
+            profile: ByteKey(two.laptop.profile()),
+            host: ByteKey(two.studio.host_id()),
+        }
+    );
+    let new_agent = row(&two.here, "studio").new_agent.clone();
+    two.press_here(&new_agent);
+    let page = two
+        .here
+        .screen()
+        .pages
+        .new_agent
+        .clone()
+        .expect("New Agent is up");
+    let chosen = page.devices.iter().find(|device| device.chosen);
+    assert_eq!(chosen.map(|device| device.name.as_str()), Some("studio"));
+
+    two.w.cut(two.laptop, two.studio);
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    assert_eq!(row(&two.here, "studio").new_agent, Offer::Hidden);
+}
+
+#[test]
 fn both_devices_show_one_number_and_nothing_pairs_until_both_say_it_matches() {
     let mut two = two();
     two.asks_the_studio();

@@ -2,29 +2,6 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// One line across the top of the centre, about something that happened.
-struct Notice: View {
-    let text: String
-    let symbol: AmuxIcon
-    let tint: Color
-    var dismiss: (@MainActor () -> Void)?
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Icon(symbol, size: 14).foregroundStyle(tint)
-            Text(text).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
-            Spacer()
-            if let dismiss {
-                BarButton(symbol: .x, help: "Dismiss", size: 12) { dismiss() }
-            }
-        }
-        .font(.ui(.body))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Palette.hover)
-    }
-}
-
 /// Its content at the width it asks for, up to `width`.
 struct AtMost: Layout {
     let width: CGFloat

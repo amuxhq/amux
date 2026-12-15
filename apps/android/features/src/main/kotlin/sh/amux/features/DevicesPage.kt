@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import sh.amux.appcore.DeviceRow
 import sh.amux.appcore.DevicesProblem
 import sh.amux.appcore.DevicesView
+import sh.amux.appcore.NetworkView
 import sh.amux.appcore.NotTaken
 import sh.amux.appcore.Offer
 import sh.amux.appcore.PairingStage
@@ -55,6 +56,7 @@ import sh.amux.words.OthersWords
 @Composable
 fun DevicesPage(
     devices: DevicesView,
+    network: NetworkView?,
     nowMs: Long,
     press: (Offer) -> Unit,
     copy: (String) -> Unit,
@@ -64,7 +66,7 @@ fun DevicesPage(
     if (open != null) {
         CoreDevicePage(row = open, back = devices.addDevice, nowMs = nowMs, press = press, copy = copy, modifier = modifier)
     } else {
-        DeviceList(devices, nowMs, press, modifier)
+        DeviceList(devices, network, nowMs, press, modifier)
     }
     devices.pairing?.let { CorePairingSheet(it, press) }
     devices.unpair?.let { UnpairDialog(it, press) }
@@ -73,7 +75,7 @@ fun DevicesPage(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DeviceList(devices: DevicesView, nowMs: Long, press: (Offer) -> Unit, modifier: Modifier) {
+private fun DeviceList(devices: DevicesView, network: NetworkView?, nowMs: Long, press: (Offer) -> Unit, modifier: Modifier) {
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
     val paired = devices.rows.filter { it.place == DevicePlace.PAIRED || it.place == DevicePlace.THIS_DEVICE }
@@ -94,19 +96,17 @@ private fun DeviceList(devices: DevicesView, nowMs: Long, press: (Offer) -> Unit
                 )
             },
         ) { innerPadding ->
-            if (devices.rows.isEmpty() && !devices.loading) {
-                HostsEmptyContent(contentPadding = innerPadding)
-            } else {
-                DeviceSections(
-                    paired = paired,
-                    ready = ready,
-                    ignored = ignored,
-                    nowMs = nowMs,
-                    press = press,
-                    contentPadding = innerPadding,
-                    listState = listState,
-                )
-            }
+            DeviceSections(
+                paired = paired,
+                ready = ready,
+                ignored = ignored,
+                empty = devices.rows.isEmpty() && !devices.loading,
+                network = network,
+                nowMs = nowMs,
+                press = press,
+                contentPadding = innerPadding,
+                listState = listState,
+            )
         }
     }
 }
@@ -132,6 +132,8 @@ private fun DeviceSections(
     paired: List<DeviceRow>,
     ready: List<DeviceRow>,
     ignored: List<DeviceRow>,
+    empty: Boolean,
+    network: NetworkView?,
     nowMs: Long,
     press: (Offer) -> Unit,
     contentPadding: PaddingValues,
@@ -150,6 +152,19 @@ private fun DeviceSections(
         ),
         verticalArrangement = Arrangement.spacedBy(Space.l),
     ) {
+        if (empty) {
+            item(key = "hosts-empty") {
+                Column(modifier = card, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text(
+                        text = stringResource(R.string.hosts_empty_title),
+                        style = AmuxTheme.typography.screenTitle,
+                        color = AmuxTheme.colors.ink,
+                        modifier = Modifier.testTag(TestTags.HOSTS_EMPTY),
+                    )
+                    Text(text = stringResource(R.string.hosts_empty_detail), style = AmuxTheme.typography.detail, color = AmuxTheme.colors.inkMuted)
+                }
+            }
+        }
         if (paired.isNotEmpty()) {
             item(key = "hosts-paired") {
                 AmuxRowCard(modifier = card) {
@@ -208,6 +223,9 @@ private fun DeviceSections(
                     }
                 }
             }
+        }
+        network?.let { network ->
+            item(key = "hosts-network") { CoreNetwork(network, press, card) }
         }
     }
 }

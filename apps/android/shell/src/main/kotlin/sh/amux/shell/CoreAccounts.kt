@@ -5,6 +5,10 @@ import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.AccountsAct
 import sh.amux.appcore.Act
 import sh.amux.appcore.AccountsView
+import sh.amux.appcore.Appearance
+import sh.amux.appcore.AppearanceView
+import sh.amux.appcore.NotificationsView
+import sh.amux.appcore.Notifying
 import sh.amux.appcore.DeletionFailure
 import sh.amux.appcore.ExportView
 import sh.amux.appcore.LeavingQuestion
@@ -33,14 +37,8 @@ import sh.amux.features.SettingsScreenState
 import sh.amux.features.act
 import sh.amux.features.notTaken
 
-/**
- * What Settings shows that is the phone's own rather than its core's: how
- * the app looks, whether it may notify, and what it is.
- */
+/** What Settings shows that is the phone's own rather than its core's: what it is. */
 data class PhoneLocal(
-    val appearance: SettingsAppearance = SettingsAppearance.System,
-    val notifications: SettingsNotificationStatus = SettingsNotificationStatus.NotAsked,
-    val pushDeliveryComingSoon: Boolean = true,
     val appVersion: String = "",
     val diagnostics: DiagnosticsExportState = DiagnosticsExportState.Idle,
 )
@@ -61,6 +59,8 @@ internal fun CoreSettings(
     accounts: AccountsView?,
     settings: SettingsPage?,
     export: ExportView?,
+    appearance: AppearanceView?,
+    notifications: NotificationsView?,
     local: PhoneLocal,
     press: (Offer) -> Unit,
     back: () -> Unit,
@@ -72,9 +72,14 @@ internal fun CoreSettings(
     SettingsScreen(
         state = SettingsScreenState(
             accounts = lines.map { it.settingsItem() },
-            appearance = local.appearance,
-            notificationStatus = local.notifications,
-            pushDeliveryComingSoon = local.pushDeliveryComingSoon,
+            appearance = appearance?.wearing?.settings() ?: SettingsAppearance.System,
+            notificationStatus = when (notifications?.notifying) {
+                Notifying.ALLOWED -> SettingsNotificationStatus.Enabled
+                Notifying.DENIED -> SettingsNotificationStatus.Off
+                Notifying.NOT_ASKED, null -> SettingsNotificationStatus.NotAsked
+            },
+            // Only a phone that says whether it may notify has the row.
+            pushDeliveryComingSoon = notifications == null,
             shareUsage = switches?.telemetry?.on ?: false,
             autoReports = switches?.autoReports?.on ?: false,
             diagnosticsExport = export?.failed?.let { DiagnosticsExportState.Failed(notTaken(it)) } ?: local.diagnostics,
@@ -94,11 +99,20 @@ internal fun CoreSettings(
                 is SettingsAction.DeleteAccount -> line(action.accountId)?.let { press(it.delete) }
                 is SettingsAction.SetShareUsage -> switches?.let { press(it.telemetry.flip) }
                 is SettingsAction.SetAutoReports -> switches?.let { press(it.autoReports.flip) }
+                is SettingsAction.SetAppearance ->
+                    appearance?.choices?.firstOrNull { it.appearance.settings() == action.appearance }?.let { press(it.choose) }
+                SettingsAction.EnableNotifications, SettingsAction.OpenNotificationSettings -> notifications?.let { press(it.turnOn) }
                 SettingsAction.ExportDiagnostics -> export?.let { press(it.export) } ?: onLocal(action)
                 else -> onLocal(action)
             }
         },
     )
+}
+
+private fun Appearance.settings(): SettingsAppearance = when (this) {
+    Appearance.SYSTEM -> SettingsAppearance.System
+    Appearance.LIGHT -> SettingsAppearance.Light
+    Appearance.DARK -> SettingsAppearance.Dark
 }
 
 private fun ProfileLine.settingsItem() = SettingsAccountItem(

@@ -1,6 +1,10 @@
 package sh.amux.android
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -9,10 +13,13 @@ import android.graphics.Paint
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import java.nio.ByteBuffer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -24,15 +31,23 @@ import sh.amux.appcore.CopyStep
 import sh.amux.appcore.Effect
 import sh.amux.appcore.Hearing
 import sh.amux.appcore.HostNews
+import sh.amux.appcore.NotificationKey
+import sh.amux.appcore.Notifying
+import sh.amux.appcore.PushDevice
+import sh.amux.appcore.PushTransport
 import sh.amux.appcore.SignInWent
 import sh.amux.appcore.SignedIn
+import sh.amux.appcore.SystemPage
 import sh.amux.appvalues.AccountReply
 import sh.amux.appvalues.AccountRequest
 import sh.amux.bridge.FileRead
 import sh.amux.bridge.PhoneAppInterface
 import sh.amux.bridge.accountRequest
 import sh.amux.core.mirror.PhoneCore
+import sh.amux.core.runtime.DiscoverySource
+import sh.amux.push.PushKeyFailure
 import sh.amux.shell.DictationController
+import sh.amux.shell.NotificationChannels
 import sh.amux.shell.OAuthBrowser
 import sh.amux.shell.PageWebs
 import sh.amux.shell.ShellPlatform
@@ -49,12 +64,16 @@ interface PhoneScreen {
 
     /** Whether the person lets the app listen. */
     fun askMicrophone(then: (Boolean) -> Unit)
+
+    /** Whether the person lets the app notify them. */
+    fun askToNotify(then: () -> Unit)
 }
 
 /**
  * What only Android can do for the phone's core: keep things between runs,
  * read what the person picked, open links and files, write what is copied
- * off a device, listen, and sign in in the system's browser.
+ * off a device, listen, sign in in the system's browser, look round the
+ * local network, notify, and buy in Google Play.
  *
  * Every effect is done as the core says, and every answer goes back to it;
  * nothing here decides what the app does.
@@ -68,6 +87,8 @@ class PhonePlatform(
     val webs: PageWebs,
     private val dictation: DictationController,
     val oauth: OAuthBrowser,
+    /** What looks round the local network; none where a test says what is there instead. */
+    private val discovery: DiscoverySource?,
 ) {
     /**
      * The core, for what it is told on the main thread. What is answered off
@@ -92,6 +113,10 @@ class PhonePlatform(
 
     private class Copy(val part: File, var to: Uri? = null)
 
+    val store = PhoneStore(context, activity = { screen as? Activity }, tell = { core?.host(HostNews.Store(it)) })
+    private val keys = AndroidPushKeyStore(context)
+    private val prefs = context.getSharedPreferences("amux-phone", Context.MODE_PRIVATE)
+
     fun run(effect: Effect) {
         when (effect) {
             is Effect.OpenUrl -> ShellPlatform.openExternalUrl(context, effect.v1)
@@ -110,17 +135,24 @@ class PhonePlatform(
             // A phone's app is replaced by its store, never by itself, and
             // the system ends it, not the app.
             is Effect.Restart, Effect.Quit -> Unit
-            // Asked by a computer once a phone pairs with it: a phone asks
-            // for itself when the person turns notifications on.
-            Effect.AskToNotify -> Unit
             is Effect.SignIn -> signIn(effect.hint)
-            is Effect.EndSession -> reading.execute {
-                accountRequest(AccountRequest.SignOut(cloud = effect.service, token = effect.sessionToken))
+            is Effect.Browse -> if (effect.v1) discovery?.start() else discovery?.stop()
+            is Effect.OpenSettings -> openSettings(effect.v1)
+            is Effect.ShareText -> open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, effect.v1), null))
+            Effect.AskToNotify -> askToNotify()
+            Effect.ReadPushToken -> readPushToken()
+            is Effect.NotificationKey -> notificationKey(effect.host, effect.make)
+            is Effect.ForgetNotificationKey -> keeping.execute {
+                runCatching { keys.removeKey(hostName(effect.host)) }.onFailure { Log.w(TAG, "could not forget a notification key", it) }
             }
-            // Stand-in until the core can lend this phone the account's
-            // session: without it the service cannot be asked to delete
-            // the account, so nothing is done and nothing is answered.
-            is Effect.DeleteAccount -> Log.w(TAG, "deleting an account is not carried yet")
+            Effect.StorePlans -> store.plans()
+            is Effect.Buy -> store.buy(effect.product)
+            Effect.RestorePurchases -> store.restore()
+            is Effect.FinishPurchase -> store.finish(effect.id)
+            // The core's driver carries these with the profile's own sign-in.
+            is Effect.EndSession, is Effect.DeleteAccount, is Effect.Sharing, is Effect.WantNotifications,
+            is Effect.RegisterDevice, is Effect.RemoveDevice, is Effect.RecordPurchase, is Effect.RefreshEntitlement,
+            -> Unit
             is Effect.Keep -> keep(effect.name, effect.bytes)
             is Effect.ReadKept -> {
                 val name = effect.name
@@ -133,6 +165,77 @@ class PhonePlatform(
             is Effect.OpenProxy, is Effect.CloseProxy -> Unit
             is Effect.PageFile -> webs.answer(effect.request, effect.answer)
             is Effect.KeepPreviewData -> webs.keepData(ByteKey(effect.profile).toString(), effect.workspaces)
+        }
+    }
+
+    // --- the system's settings and sheets -----------------------------------
+
+    private fun openSettings(page: SystemPage) {
+        open(
+            when (page) {
+                SystemPage.APP -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                SystemPage.NOTIFICATIONS -> NotificationChannels.appNotificationSettingsIntent(context)
+                SystemPage.WI_FI -> Intent(Settings.ACTION_WIFI_SETTINGS)
+            },
+        )
+    }
+
+    /** Over the activity on screen, or as a task of its own with none. */
+    private fun open(intent: Intent) {
+        val from = screen as? Activity
+        if (from == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { (from ?: context).startActivity(intent) }.onFailure { Log.w(TAG, "nothing opens ${intent.action}", it) }
+    }
+
+    // --- notifications --------------------------------------------------------
+
+    /**
+     * Whether the app may notify. Android shows its question only until the
+     * person has answered it, so once asked, anything short of allowed is
+     * theirs to change in the system's settings.
+     */
+    fun notifying(): Notifying = when {
+        NotificationChannels.queryStatus(context).permitted -> Notifying.ALLOWED
+        prefs.getBoolean(ASKED_TO_NOTIFY, false) ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        -> Notifying.DENIED
+        else -> Notifying.NOT_ASKED
+    }
+
+    private fun askToNotify() {
+        val screen = screen
+        if (screen == null) {
+            core?.host(HostNews.Notifying(notifying()))
+            return
+        }
+        screen.askToNotify {
+            prefs.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
+            core?.host(HostNews.Notifying(notifying()))
+        }
+    }
+
+    /** Builds without Firebase's settings reach no push service, and say nothing. */
+    private fun readPushToken() {
+        reading.execute {
+            if (!FirebasePushBridge.isAvailable(context)) return@execute
+            FirebasePushBridge.fetchToken { token -> main.post { pushToken(token) } }
+        }
+    }
+
+    fun pushToken(token: String) {
+        core?.host(HostNews.PushToken(PushDevice(transport = PushTransport.FCM, sandbox = false, token = token)))
+    }
+
+    private fun notificationKey(host: ByteArray, make: Boolean) {
+        keeping.execute {
+            val name = hostName(host)
+            val key = try {
+                val held = keys.key(name) ?: if (make) keys.makeKey(name) else null
+                held?.let { NotificationKey.Held(it.publicKey) } ?: NotificationKey.None
+            } catch (_: PushKeyFailure) {
+                NotificationKey.Unreadable
+            }
+            main.post { core?.host(HostNews.NotificationKey(host = host, key = key)) }
         }
     }
 
@@ -313,6 +416,10 @@ class PhonePlatform(
 
     private companion object {
         const val TAG = "amux-platform"
+        const val ASKED_TO_NOTIFY = "asked-to-notify"
+
+        /** A host as the keys for its notifications are filed, and as its pushes name it. */
+        fun hostName(host: ByteArray): String = ByteBuffer.wrap(host).let { UUID(it.long, it.long) }.toString()
 
         /** A picture with the parts the person hid painted over, in the frame's own unit scaled to its pixels. */
         fun blackedOut(png: ByteArray, hidden: List<Area>): ByteArray {

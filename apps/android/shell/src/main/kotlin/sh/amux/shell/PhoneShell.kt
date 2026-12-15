@@ -43,6 +43,8 @@ import sh.amux.wire.ByteKey
 import sh.amux.features.AccountUi
 import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
+import sh.amux.features.CoreFirstRun
+import sh.amux.features.CorePro
 import sh.amux.features.CoreSignInOfferSheet
 import sh.amux.features.CoreReport
 import sh.amux.features.NoticeDialog
@@ -233,10 +235,9 @@ private fun PhonePages(
             PhonePage.Usage -> mirror.shared.pages.usage.value?.let { page ->
                 CoreUsage(page, press, goBack)
             }
-            // TODO: draw PaywallScreen from mirror.shared.pages.pro, and run
-            // the store's effects (StorePlans, Buy, RestorePurchases,
-            // FinishPurchase) with Play Billing.
-            PhonePage.Pro -> {}
+            PhonePage.Pro -> mirror.shared.pages.pro.value?.let { pro ->
+                CorePro(pro = pro, email = mirror.shared.pages.account.value?.account?.email, press = press, back = goBack)
+            }
         }
     }
 }
@@ -278,6 +279,8 @@ private fun Settings(
         accounts = pages.accounts.value,
         settings = pages.settings.value,
         export = pages.export.value,
+        appearance = pages.appearance.value,
+        notifications = pages.notifications.value,
         local = local,
         press = press,
         back = back,
@@ -310,6 +313,7 @@ private fun DevicesFoot(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, press:
     val clipboard = LocalClipboardManager.current
     DevicesPage(
         devices = devices,
+        network = mirror.shared.pages.network.value,
         nowMs = System.currentTimeMillis(),
         press = press,
         copy = { clipboard.setText(AnnotatedString(it)) },
@@ -334,6 +338,17 @@ private fun AgentsFoot(
         newAgent = offers.newAgent.intent?.let { { go(offers.newAgent) } },
         accounts = offers.accounts.intent?.let { { go(offers.accounts) } },
         account = pages.account.value?.account?.let(::accountUi),
+        notifications = pages.notifications.value,
+        firstRun = { padding ->
+            CoreFirstRun(
+                devices = pages.devices.value?.rows.orEmpty(),
+                network = pages.network.value,
+                account = pages.account.value,
+                nowMs = System.currentTimeMillis(),
+                press = press,
+                contentPadding = padding,
+            )
+        },
     )
 }
 

@@ -22,6 +22,7 @@ class AmuxMessagingService : FirebaseMessagingService() {
     @Suppress("DEPRECATION")
     override fun onNewToken(token: String) {
         if (token.isBlank()) return
+        (application as? AmuxApplication)?.phone?.pushToken(token)
         val comp = (application as? AmuxApplication)?.compositionOrNull ?: return
         comp.pushRegistrar.updateToken(token.toByteArray(Charsets.UTF_8))
     }

@@ -39,6 +39,7 @@ import sh.amux.appcore.AgentRow
 import sh.amux.appcore.AgentScope
 import sh.amux.appcore.FleetAct
 import sh.amux.appcore.NoAgents
+import sh.amux.appcore.NotificationsView
 import sh.amux.appcore.Offer
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxIcon
@@ -55,6 +56,7 @@ import sh.amux.words.PlaceNames
  * follow on their own. Every button presses one of the core's offers;
  * [newAgent] and [accounts] are the phone's own ways to start an agent and to
  * switch accounts, and [account] the account in front, drawn on its button.
+ * [firstRun] stands in for the list while no device is paired.
  */
 @Composable
 fun AgentList(
@@ -66,6 +68,8 @@ fun AgentList(
     accounts: (() -> Unit)?,
     account: AccountUi?,
     modifier: Modifier = Modifier,
+    notifications: NotificationsView? = null,
+    firstRun: (@Composable (PaddingValues) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = AmuxTheme.colors
@@ -152,14 +156,20 @@ fun AgentList(
                 }
             },
         ) { padding ->
-            AgentRows(
-                list = list,
-                rows = rows,
-                listState = listState,
-                contentPadding = padding,
-                press = press,
-                openMenu = { menuOf = it },
-            )
+            val nothing = list.nothing
+            if (firstRun != null && nothing is NoAgents.None && !nothing.paired) {
+                firstRun(padding)
+            } else {
+                AgentRows(
+                    list = list,
+                    rows = rows,
+                    notifications = notifications?.takeIf { it.offer },
+                    listState = listState,
+                    contentPadding = padding,
+                    press = press,
+                    openMenu = { menuOf = it },
+                )
+            }
         }
     }
 
@@ -186,6 +196,7 @@ fun AgentList(
 private fun AgentRows(
     list: AgentListView,
     rows: List<AgentRow>,
+    notifications: NotificationsView?,
     listState: LazyListState,
     contentPadding: PaddingValues,
     press: (Offer) -> Unit,
@@ -200,6 +211,11 @@ private fun AgentRows(
             bottom = contentPadding.calculateBottomPadding() + 96.dp,
         ),
     ) {
+        notifications?.let { offer ->
+            item(key = "notifications") {
+                NotificationsOffer(offer, press, Modifier.padding(horizontal = Space.margin, vertical = Space.s))
+            }
+        }
         list.nothing?.let { nothing ->
             item(key = "nothing") { NoAgentsListed(nothing) }
         }
@@ -345,7 +361,7 @@ private fun NoAgentsListed(nothing: NoAgents) {
     val (title, detail) = when (nothing) {
         NoAgents.Unknown -> return
         NoAgents.NoneFound -> R.string.home_no_matches_title to R.string.home_no_matches_detail
-        // With no device paired the setup page is drawn in its place.
+        // With no device paired the first run is drawn in its place.
         is NoAgents.None -> R.string.home_no_agents_title to R.string.home_no_agents_detail
     }
     Column(

@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import sh.amux.appcore.Act
+import sh.amux.appcore.Appearance
 import sh.amux.appcore.DevicesAct
 import sh.amux.appcore.FrameSize
 import sh.amux.appcore.Frozen
@@ -40,7 +41,6 @@ import sh.amux.features.AttachChoice
 import sh.amux.features.ComposerPlatform
 import sh.amux.features.LocalCodeHighlighting
 import sh.amux.features.SettingsAction
-import sh.amux.features.SettingsAppearance
 import sh.amux.features.ShownPictureDialog
 import sh.amux.features.StoreFailureScreen
 import sh.amux.shell.BridgeCodeHighlighting
@@ -76,6 +76,12 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
         microphone = null
     }
 
+    private var notify: (() -> Unit)? = null
+    private val askToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notify?.invoke()
+        notify = null
+    }
+
     private val screenCaptured = Activity.ScreenCaptureCallback { report(offer = true) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,7 +101,12 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
             dictationSettings = { openAppSettings() },
         )
         setContent {
-            val dark = when (host.appearance) {
+            val appearance = when ((host.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.appearance?.value?.wearing) {
+                Appearance.LIGHT -> AppearanceMode.Light
+                Appearance.DARK -> AppearanceMode.Dark
+                Appearance.SYSTEM, null -> AppearanceMode.System
+            }
+            val dark = when (appearance) {
                 AppearanceMode.Dark -> true
                 AppearanceMode.Light -> false
                 AppearanceMode.System -> isSystemInDarkTheme()
@@ -105,7 +116,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             DebugHooks.ContentWrapper {
-            AmuxTheme(appearanceMode = host.appearance) {
+            AmuxTheme(appearanceMode = appearance) {
                 CompositionLocalProvider(LocalCodeHighlighting provides BridgeCodeHighlighting) {
                     when (val state = host.state) {
                         PhoneHost.State.Starting -> AmuxGround(Modifier.fillMaxSize()) {}
@@ -117,7 +128,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
                                 send = state.core::send,
                                 blob = state.core::blob,
                                 file = state.core::file,
-                                local = PhoneLocal(appearance = host.appearance.settings(), appVersion = BuildConfig.VERSION_NAME),
+                                local = PhoneLocal(appVersion = BuildConfig.VERSION_NAME),
                                 onLocal = ::local,
                                 webs = host.platform.webs,
                                 composer = composer,
@@ -186,6 +197,11 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
         askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    override fun askToNotify(then: () -> Unit) {
+        notify = then
+        askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     private fun running(): PhoneCore? = (host.state as? PhoneHost.State.Running)?.core
 
     private fun hand(uris: List<Uri>) {
@@ -211,13 +227,9 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
     /** What Settings leaves to the app. */
     private fun local(action: SettingsAction) {
         when (action) {
-            is SettingsAction.SetAppearance -> host.lookAs(action.appearance.mode())
             SettingsAction.ReportProblem -> report(offer = false)
             SettingsAction.ContactSupport -> ShellPlatform.openExternalUrl(this, SUPPORT)
             is SettingsAction.CopyFingerprint -> ShellPlatform.copyToClipboard(this, action.fingerprint)
-            // Stand-in until the core asks for notifications: Android's own
-            // settings for the app are where they are turned on.
-            SettingsAction.EnableNotifications, SettingsAction.OpenNotificationSettings -> openNotificationSettings()
             else -> Unit
         }
     }
@@ -251,23 +263,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
-    private fun openNotificationSettings() {
-        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-    }
-
     private companion object {
         const val SUPPORT = "https://amux.sh/support"
     }
-}
-
-private fun AppearanceMode.settings(): SettingsAppearance = when (this) {
-    AppearanceMode.System -> SettingsAppearance.System
-    AppearanceMode.Light -> SettingsAppearance.Light
-    AppearanceMode.Dark -> SettingsAppearance.Dark
-}
-
-private fun SettingsAppearance.mode(): AppearanceMode = when (this) {
-    SettingsAppearance.System -> AppearanceMode.System
-    SettingsAppearance.Light -> AppearanceMode.Light
-    SettingsAppearance.Dark -> AppearanceMode.Dark
 }

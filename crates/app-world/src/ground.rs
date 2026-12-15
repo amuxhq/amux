@@ -102,6 +102,12 @@ impl Ground for Files {
         done_here(agent::git::read(folder, spec.base_branch.as_deref()))
     }
 
+    fn turn_ended(&mut self, host: HostId) {
+        let shell = self.shell_of(host);
+        let mut ended = shell.install.turn_ended.borrow_mut();
+        ended.insert(Uuid::from_bytes(host.0));
+    }
+
     fn shell(&mut self, host: HostId, work: ShellWork) {
         if let ShellWork::RecentDirectory = work {
             self.shell_of(host).moved.set(true);

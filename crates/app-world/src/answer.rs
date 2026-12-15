@@ -231,6 +231,25 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             let deleted = install::delete(&here, &request)?;
             Ok(Response::DeleteProfile(Box::new(deleted)))
         }),
+        Request::BindProfile(request) => carried!(BindProfile, here.bind(*request)),
+        Request::SignIn(request) => Box::pin(here.sign_in(*request)),
+        Request::AnswerSignIn(request) => one(async move {
+            here.shell.install.asking.answer(&request)?;
+            let answered = wire::AnswerSignInResponse {};
+            Ok(Response::AnswerSignIn(Box::new(answered)))
+        }),
+        Request::WebSignInLink(request) => {
+            carried!(WebSignInLink, here.web_sign_in_link(*request))
+        }
+        Request::SignOut(_) => carried!(SignOut, here.sign_out()),
+        Request::RedeemSignIn(request) => {
+            carried!(RedeemSignIn, here.redeem_sign_in(*request))
+        }
+        Request::OfferSignIn(request) => carried!(OfferSignIn, here.offer_sign_in(*request)),
+        Request::SignInOffers(_) => Box::pin(here.sign_in_offers()),
+        Request::AnswerSignInOffer(request) => {
+            carried!(AnswerSignInOffer, here.answer_sign_in_offer(*request))
+        }
         Request::Setup(request) => Box::pin(install::setup(here, &request)),
         Request::AnswerSetup(request) => one(async move {
             let answered = install::answer_setup(&here, &request)?;
@@ -299,21 +318,19 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             Ok(Response::SendCrash(Box::new(sent)))
         }),
 
+        Request::Shutdown(_) => one(async move {
+            let heard = wire::ShutdownResponse {};
+            // Let go of outside the world, as they tell it.
+            let lost = here.act(|inside| inside.shut_down(&here.shell.install));
+            drop(lost);
+            Ok(Response::Shutdown(Box::new(heard)))
+        }),
+
         request @ (Request::Terminals(_)
         | Request::CreateTerminal(_)
         | Request::RenameTerminal(_)
         | Request::CaptureTerminal(_)
-        | Request::AttachTerminal(_)
-        | Request::SignInOffers(_)
-        | Request::SignOut(_)
-        | Request::RedeemSignIn(_)
-        | Request::OfferSignIn(_)
-        | Request::AnswerSignInOffer(_)
-        | Request::SignIn(_)
-        | Request::WebSignInLink(_)
-        | Request::Shutdown(_)
-        | Request::BindProfile(_)
-        | Request::AnswerSignIn(_)) => {
+        | Request::AttachTerminal(_)) => {
             panic!("a world does not carry {:?} yet", request.kind())
         }
     }

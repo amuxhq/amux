@@ -391,6 +391,7 @@ CRATES = {
             "//crates/node:node",
             "//crates/settings:settings",
             "//crates/store:store",
+            "//crates/terminal-core:terminal-core",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:futures-util",

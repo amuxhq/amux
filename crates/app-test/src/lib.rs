@@ -77,6 +77,13 @@ struct Inside<A: App> {
     /// The native side takes what changed only when the test says, as a
     /// busy main thread does.
     takes_held: bool,
+    /// Takes that changed something are compared with a screen built from
+    /// nothing one in this many.
+    check_every: u64,
+    /// Takes that changed something, as counted for `check_every`.
+    takes: u64,
+    /// The next take is compared whatever `check_every` says.
+    check_next: bool,
     /// What was handed over since the test last asked.
     handed: Tally,
 }
@@ -134,6 +141,9 @@ where
                 story,
                 unchecked: None,
                 takes_held: false,
+                check_every: 1,
+                takes: 0,
+                check_next: false,
                 handed: Tally::default(),
             })),
             screens: Kept::default(),
@@ -298,6 +308,24 @@ where
         self
     }
 
+    /// From now on only one take in `every` that changed something is
+    /// compared with a screen built from nothing, and the rest when
+    /// [`Self::check_next_take`] says. Building it costs as much as the screen
+    /// itself; for a long seeded run, where a memo that kept a part it should
+    /// not have goes on showing it until its key moves, a sample and a last
+    /// look find it as surely at a fraction of the cost.
+    pub fn check_one_take_in(&mut self, every: u64) -> &mut Self {
+        self.inside().check_every = every.max(1);
+        self
+    }
+
+    /// The next take is compared with a screen built from nothing, however
+    /// many went by unchecked and whether or not it changes anything.
+    pub fn check_next_take(&mut self) -> &mut Self {
+        self.inside().check_next = true;
+        self
+    }
+
     /// From now on the native side takes what changed only at [`Self::take`],
     /// and its copy of the screen stays as it was between.
     pub fn hold_takes(&mut self) -> &mut Self {
@@ -383,9 +411,14 @@ where
         self.handed += tally;
         let copy = self.copy.take().map(Rc::unwrap_or_clone);
         self.copy = A::Screen::apply(copy, changes).map(Rc::new);
-        match tally.changes {
-            0 => self.unchecked = Some(Self::check_copy),
-            _ => {
+        let sampled = tally.changes > 0 && {
+            self.takes += 1;
+            self.takes.is_multiple_of(self.check_every)
+        };
+        let checked = std::mem::take(&mut self.check_next) || sampled;
+        match checked {
+            false => self.unchecked = Some(Self::check_copy),
+            true => {
                 self.unchecked = None;
                 self.check_copy();
             }

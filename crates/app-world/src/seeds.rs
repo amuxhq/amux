@@ -34,6 +34,11 @@ use crate::{Ask, Held, Machine, Step, Tool, ToolClass, World};
 pub const SEED_ENV: &str = "APP_SEED";
 /// How many seeds share a world.
 pub const BLOCK: u64 = 25;
+/// Of the takes that changed something, those compared with a screen built
+/// from nothing. A memo that kept a part it should not have shows it until
+/// its key moves, over many takes, so sampling finds it; a seed's last take
+/// is compared too.
+const CHECK_ONE_TAKE_IN: u64 = 16;
 
 /// How an app is walked: on a phone or not, made how, and what it does
 /// that other apps do not.
@@ -151,8 +156,10 @@ where
         w.settle();
         let mut app = w.attach_with::<A>(here, config.clone());
         // The native side takes what changed only when the seed says, as
-        // a busy main thread does.
-        app.hold_takes();
+        // a busy main thread does. Its copy is compared with a screen built
+        // from nothing on a sample of takes and at the end: every take
+        // would build each screen twice.
+        app.hold_takes().check_one_take_in(CHECK_ONE_TAKE_IN);
         w.settle();
         Self {
             w,
@@ -184,7 +191,7 @@ where
             self.w.mend(self.here, self.far);
         }
         self.w.settle();
-        self.app.take();
+        self.app.check_next_take().take();
     }
 
     fn one(&mut self, own: &impl Fn(&mut Self) -> Option<A::Intent>) {
@@ -241,7 +248,7 @@ where
                 let handle = self.app.handle();
                 let app = std::mem::replace(&mut self.app, handle);
                 self.app = self.w.relaunch_with(app, self.config.clone());
-                self.app.hold_takes();
+                self.app.hold_takes().check_one_take_in(CHECK_ONE_TAKE_IN);
             }
             _ => {}
         }

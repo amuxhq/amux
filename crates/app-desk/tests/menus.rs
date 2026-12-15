@@ -4,10 +4,11 @@ use app_core::files::{FilesOf, Finder, Listing};
 use app_core::kit::{KeysTarget, Offer};
 use app_core::review::ReviewAct;
 use app_core::{Act, FieldId, Page};
-use app_desk::{DeskIntent, Shows, SidebarAct, ToolsAct, WindowAct};
+use app_desk::{DeskCore, DeskIntent, Shows, SidebarAct, ToolsAct, WindowAct};
+use app_world::World;
 use wire::Filing;
 
-use crate::support::{Desk, at_home, at_the_desk};
+use crate::support::{Desk, Home, at_home, at_the_desk};
 
 #[test]
 fn the_agent_menu_is_the_same_from_the_menu_bar_the_row_and_the_title() {
@@ -163,4 +164,59 @@ fn next_and_previous_change_go_through_the_review_in_front_and_are_off_without_o
     assert_eq!(home.frame().menu.previous_change, Offer::Disabled(()));
     home.go(DeskIntent::OpenPage(Page::Devices));
     assert_eq!(home.frame().menu.next_change, Offer::Disabled(()));
+}
+
+#[test]
+fn with_a_page_in_front_only_that_page_changes_size() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    let chat = home.frame().chat.clone().unwrap();
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Page(1)),
+    ));
+    let larger = home.frame().menu.larger.clone();
+    home.press_desk(&larger);
+    home.press_desk(&larger);
+    let zoom = |home: &Home, shows: Shows| {
+        let tabs = &home.frame().tools.as_ref().unwrap().tabs;
+        tabs.iter().find(|tab| tab.shows == shows).unwrap().zoom
+    };
+    assert_eq!(zoom(&home, Shows::Page(1)), 120);
+    assert_eq!(home.frame().code_size, app_desk::CODE_USUAL);
+    home.go(DeskIntent::Tools(chat, ToolsAct::Open(Shows::Review)));
+    home.press_desk(&larger);
+    assert_eq!(home.frame().code_size, app_desk::CODE_USUAL + 1);
+    assert_eq!(zoom(&home, Shows::Page(1)), 120, "the page keeps its own");
+}
+
+#[test]
+fn while_setting_up_has_the_window_only_settings_can_be_reached() {
+    let mut w = World::new(1);
+    let laptop = w.machine("laptop");
+    laptop.first_run();
+    let app = w.attach::<DeskCore>(laptop);
+    w.settle();
+    let menu = &app.screen().frame.menu;
+    let off = Offer::Disabled(());
+    for item in [
+        &menu.new_agent,
+        &menu.find,
+        &menu.go_to_file,
+        &menu.sidebar,
+        &menu.tools,
+        &menu.terminal,
+        &menu.larger,
+        &menu.agents,
+        &menu.devices,
+        &menu.usage,
+        &menu.back,
+        &menu.forward,
+        &menu.next_agent,
+    ] {
+        assert_eq!(item, &off);
+    }
+    assert!(matches!(menu.settings, Offer::Ready(_)));
+    assert_eq!(menu.agent, None);
 }

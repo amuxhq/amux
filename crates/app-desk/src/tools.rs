@@ -9,6 +9,8 @@ use app_core::previews::PreviewsAct;
 use app_core::terminals::TerminalsAct;
 use app_core::{Act, Tool};
 
+use crate::start::CodeStep;
+
 /// What a tab shows.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Shows {
@@ -38,12 +40,21 @@ impl Shows {
     }
 }
 
+/// A page's own text size, in percent, and its bounds and steps, as
+/// browsers have them.
+const PAGE_USUAL: u32 = 100;
+const PAGE_LEAST: u32 = 50;
+const PAGE_MOST: u32 = 300;
+const PAGE_STEP: u32 = 10;
+
 #[derive(Debug)]
 pub(crate) struct Tab {
     pub id: u64,
     pub shows: Shows,
     /// The file open beside the folders, in a tab of files.
     pub file: Option<u64>,
+    /// A page's own text size, in percent.
+    pub zoom: u32,
     /// When it was last shown, counted in shows: the one in front is the
     /// one shown last.
     looked: u64,
@@ -147,6 +158,7 @@ impl Tools {
             id: self.made,
             shows,
             file: None,
+            zoom: PAGE_USUAL,
             looked: 0,
         });
         self.look(self.tabs.len() - 1);
@@ -210,6 +222,22 @@ impl Tools {
         } else {
             self.open = true;
         }
+    }
+
+    /// Steps the size of the page in front, if a page is: only it changes.
+    /// Says whether one was.
+    pub fn zoom(&mut self, step: CodeStep) -> bool {
+        let front = self.tabs.iter_mut().max_by_key(|tab| tab.looked);
+        let Some(tab) = front.filter(|tab| self.open && matches!(tab.shows, Shows::Page(_))) else {
+            return false;
+        };
+        tab.zoom = match step {
+            CodeStep::Larger => tab.zoom + PAGE_STEP,
+            CodeStep::Smaller => tab.zoom.saturating_sub(PAGE_STEP),
+            CodeStep::Usual => PAGE_USUAL,
+        }
+        .clamp(PAGE_LEAST, PAGE_MOST);
+        true
     }
 
     pub fn shut(&mut self) {

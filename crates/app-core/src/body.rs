@@ -79,6 +79,12 @@ pub trait Shape {
     fn wanted(nav: &Self::Nav, body: &Body, facts: &HostFacts) -> Wanted;
 
     fn frame(nav: &Self::Nav, body: &Body, told: &Told) -> Self::Frame;
+
+    /// What is true of where the person is after every step, as
+    /// [`App::check`] says.
+    fn check(_nav: &Self::Nav, _body: &Body, _facts: &HostFacts) -> Result<(), Broken> {
+        Ok(())
+    }
 }
 
 /// What an app wants of everything.
@@ -620,6 +626,7 @@ impl<S: Shape> App for Core<S> {
     }
 
     fn check(&self) -> Result<(), Broken> {
-        self.kit.check()
+        self.kit.check()?;
+        S::check(&self.nav, &self.body, self.kit.facts())
     }
 }

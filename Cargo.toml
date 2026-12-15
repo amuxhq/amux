@@ -10,6 +10,7 @@ members = [
     "crates/app-desk",
     "crates/app-driver",
     "crates/app-embedded",
+    "crates/app-phone",
     "crates/app-runtime",
     "crates/app-test",
     "crates/app-world",
@@ -104,6 +105,7 @@ app-desk = { path = "crates/app-desk" }
 app-bridge = { path = "crates/app-bridge" }
 app-driver = { path = "crates/app-driver" }
 app-embedded = { path = "crates/app-embedded" }
+app-phone = { path = "crates/app-phone" }
 app-runtime = { path = "crates/app-runtime" }
 app-test = { path = "crates/app-test" }
 app-values = { path = "crates/app-values" }

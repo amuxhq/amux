@@ -133,18 +133,6 @@ public protocol ChatSurface: DraftSurface {
     func withdraw(_ queued: QueuedRow)
     func sendNow(_ queued: QueuedRow)
 
-    // MARK: Asks
-
-    func answer(choice: Int, note: String?)
-    func answer(responses: [QuestionResponse])
-    func replyInstead(_ text: String, soFar: [QuestionResponse])
-    func submit(form values: [FormValue])
-    /// Initializes or restores the shared Rust reducer state for `card`.
-    func askTransition(for card: AskCard) -> AskTransition
-    /// Applies one `AskEvent` through the shared Rust reducer and submits
-    /// automatically when the transition produces an `AskSubmit`.
-    func reduceAsk(for card: AskCard, event: AskEvent) -> AskTransition
-
     // MARK: Changes
 
     /// The header's change totals, counted as the review counts them.

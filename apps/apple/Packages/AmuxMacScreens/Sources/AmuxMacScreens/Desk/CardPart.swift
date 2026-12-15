@@ -4,7 +4,8 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// What goes on around the chat, beside it where there is room.
+/// What goes on around the chat, beside it where there is room: drawn to
+/// fit the room it is given.
 public struct CardPart: View {
     let chat: ChatMirror
 
@@ -13,7 +14,9 @@ public struct CardPart: View {
     }
 
     public var body: some View {
-        EmptyView()
+        if let card = chat.parts.card {
+            ChatCardView(chat: chat.id, card: card)
+        }
     }
 }
 
@@ -28,6 +31,6 @@ public struct AsksPart: View {
     }
 
     public var body: some View {
-        EmptyView()
+        AskCardView(chat: chat.id, asks: asks, stop: chat.parts.composer.stop)
     }
 }

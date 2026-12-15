@@ -1,41 +1,4 @@
-import AmuxValues
-import AmuxWords
 import Foundation
-
-extension ChatCard {
-    /// The agent's folder to open in an editor; nil for an agent on another
-    /// device.
-    var editable: String? { here && !folder.isEmpty ? folder : nil }
-
-    /// The card when there is enough to stand one beside the chat for. A
-    /// folder's name with nothing to open says nothing the title row doesn't.
-    public var worthShowing: ChatCard? {
-        if case .branch = head { return self }
-        return editable != nil || parent != nil || !sections.isEmpty ? self : nil
-    }
-}
-
-/// The card's sections the person folded: theirs, the same in every chat,
-/// and kept across launches. Nothing but the person folds or opens one.
-struct CardFolds: RawRepresentable, Equatable {
-    private(set) var folded: Set<ChatCard.Section> = []
-
-    init() {}
-
-    init(rawValue: String) {
-        folded = Set(rawValue.split(separator: ",").compactMap { ChatCard.Section(rawValue: String($0)) })
-    }
-
-    var rawValue: String {
-        ChatCard.Section.allCases.filter(folded.contains).map(\.rawValue).joined(separator: ",")
-    }
-
-    func contains(_ section: ChatCard.Section) -> Bool { folded.contains(section) }
-
-    mutating func toggle(_ section: ChatCard.Section) {
-        if folded.remove(section) == nil { folded.insert(section) }
-    }
-}
 
 /// Where a chat's column stands in the room it has, and whether the card
 /// fits beside it.

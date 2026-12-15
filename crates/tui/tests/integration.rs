@@ -2,5 +2,9 @@
 //! at a terminal in memory (`tui::seen`), drives it with keys and clicks
 //! as a terminal would, and reads what is drawn.
 
-mod home;
 mod asks;
+mod chat;
+mod home;
+mod pages;
+mod report;
+mod setup;

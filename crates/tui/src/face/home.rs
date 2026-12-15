@@ -1108,7 +1108,7 @@ mod tests {
     #[test]
     fn a_folder_gives_way_at_the_separators_it_was_written_with() {
         assert_eq!(
-            where_it_runs("Claude", "C:\\Users\\me\\src\\amux", None, 22),
+            where_it_runs("Claude", "C:\\Users\\me\\src\\amux", None, 21),
             "Claude · …\\src\\amux"
         );
         assert_eq!(

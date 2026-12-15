@@ -478,6 +478,11 @@ impl Face {
                 Code::Enter if !key.ctrl && !key.alt => {
                     return Some(enter.iter().cloned().map(Out::from).collect());
                 }
+                // Setting up starts in a field, where Esc still goes on
+                // or puts the step off.
+                Code::Esc if self.page.as_ref().is_some_and(|page| page.of == PageOf::Setup) => {
+                    return None;
+                }
                 Code::Esc => {
                     if let Some(page) = &mut self.page {
                         page.walk = None;
@@ -935,7 +940,8 @@ impl Face {
     ) -> Vec<Spot> {
         let theme = self.theme;
         let width = usize::from(area.width);
-        if self.page.as_ref().map(|page| &page.of) != Some(&of) {
+        let fresh = self.page.as_ref().map(|page| &page.of) != Some(&of);
+        if fresh {
             self.page = Some(PageAt {
                 of: of.clone(),
                 stops: Vec::new(),
@@ -976,13 +982,23 @@ impl Face {
             PageOf::Setup => {
                 let setup = pages.setup.as_ref();
                 if let Some((setup, step)) = setup.and_then(|setup| Some((setup, setup.step.as_ref()?))) {
-                    setup::draw(&mut doc, &setup.profile, step, pages.account.as_ref(), &fields);
+                    // The rows the page has, under nothing but the keys.
+                    let rows = usize::from(area.height).saturating_sub(2);
+                    setup::draw(&mut doc, &setup.profile, step, pages.account.as_ref(), &fields, rows);
                 }
             }
             PageOf::Ask(..) => {}
         }
         let page = self.page.as_mut().expect("made above");
         page.stops = doc.stops();
+        // Setting up starts in its first field, the device's name, as a
+        // form does.
+        if fresh
+            && of == PageOf::Setup
+            && let Some(doc::Stop::Field(..)) = page.stops.first()
+        {
+            page.walk = Some(0);
+        }
         page.walk = page
             .walk
             .filter(|_| !page.stops.is_empty())

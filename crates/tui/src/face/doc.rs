@@ -60,6 +60,41 @@ impl Doc {
         self
     }
 
+    /// `left`'s lines with `side`'s beside them from `column`, what can be
+    /// pressed in `side` kept where it is drawn. `side`'s lines start at
+    /// its own margin, which `column` already stands for.
+    pub(crate) fn beside(&mut self, left: Vec<Line<'static>>, side: Doc, column: usize) {
+        let first = self.lines.len();
+        let shift = column - MARGIN;
+        for at in 0..left.len().max(side.lines.len()) {
+            let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+            if let Some(left) = left.get(at) {
+                line.spans.extend(left.spans.iter().cloned());
+            }
+            if let Some(words) = side.lines.get(at).filter(|words| !words.spans.is_empty()) {
+                text::pad_to(&mut line, column);
+                let mut spans = words.spans.clone();
+                if let Some(lead) = spans.first_mut()
+                    && lead.content.chars().all(|c| c == ' ')
+                {
+                    let rest = lead.content.len().saturating_sub(MARGIN);
+                    *lead = Span::raw(" ".repeat(rest));
+                }
+                line.spans.extend(spans);
+            }
+            self.lines.push(line);
+        }
+        let moved = |(row, (from, to), click): (usize, (usize, usize), Click)| {
+            (first + row, (from + shift, to + shift), click)
+        };
+        self.spots.extend(side.spots.into_iter().map(moved));
+        self.stops
+            .extend(side.stops.into_iter().map(|(row, stop)| (first + row, stop)));
+        if let Some((row, col)) = side.caret {
+            self.caret = Some((first + row, col + shift));
+        }
+    }
+
     /// A new line from the first column, for what draws inside a box.
     pub(crate) fn bare(&mut self) -> &mut Self {
         self.lines.push(Line::default());

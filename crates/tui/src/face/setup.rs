@@ -26,6 +26,7 @@ pub(super) fn draw(
     step: &SetupStepView,
     account: Option<&AccountView>,
     fields: &Fields<'_>,
+    rows: usize,
 ) {
     let theme = doc.theme;
     doc.blank();
@@ -36,9 +37,9 @@ pub(super) fn draw(
             let next = step.next.ready().map(|act| TermIntent::Act(act.clone()));
             self::welcome(doc, profile, welcome, fields, next);
         }
-        SetupScreen::PairPhone(pairing) => self::pairing(doc, pairing),
+        SetupScreen::PairPhone(pairing) => self::pairing(doc, pairing, rows),
         SetupScreen::KeepReachable(reachable) => keep(doc, step.paired.as_deref(), reachable),
-        SetupScreen::SignIn(sign_in) => self::sign_in(doc, step, sign_in, account),
+        SetupScreen::SignIn(sign_in) => self::sign_in(doc, step, sign_in, account, rows),
         SetupScreen::Repositories(repositories) => self::repositories(doc, repositories),
     }
     if let Some(problem) = &step.problem {
@@ -182,19 +183,60 @@ fn welcome(
     );
 }
 
-fn qr(doc: &mut Doc, link: &str) {
-    let theme = doc.theme;
-    if let Some(qr) = crate::qr::Code::encode(link) {
-        let dark = crate::theme::luminance(theme.tokens.background.rgb) < 0.18;
-        for line in qr.lines(dark, theme.text()) {
-            let mut indented = Line::from(Span::raw(" ".repeat(MARGIN)));
-            indented.spans.extend(line.spans);
-            doc.lines.push(indented);
-        }
+/// Columns between a QR code and the words beside it.
+const GAP: usize = 4;
+/// The narrowest the words beside a code are worth drawing.
+const TEXT_LEAST: usize = 34;
+/// The rows drawn under a code: the step's own offers, and the blank
+/// above them.
+const UNDER: usize = 2;
+
+/// A QR code with words to its right, when the window has room for both;
+/// false, with nothing drawn, when it has not.
+fn beside(doc: &mut Doc, link: &str, rows: usize, words: impl Fn(&mut Doc)) -> bool {
+    let Some(code) = crate::qr::Code::encode(link) else {
+        return false;
+    };
+    let (columns, height) = code.cells();
+    let room = doc.width.saturating_sub(2 * MARGIN);
+    let left = rows.saturating_sub(doc.lines.len() + UNDER);
+    if room < columns + GAP + TEXT_LEAST || left < height {
+        return false;
     }
+    let theme = doc.theme;
+    let mut side = Doc::new(room - columns - GAP + 2 * MARGIN, theme);
+    words(&mut side);
+    let dark = crate::theme::luminance(theme.tokens.background.rgb) < 0.18;
+    doc.beside(code.lines(dark, theme.text()), side, MARGIN + columns + GAP);
+    true
 }
 
-fn pairing(doc: &mut Doc, pairing: &SetupPairing) {
+/// How large the window has to be for the code of `link` to show beside
+/// its words.
+fn room_for(doc: &mut Doc, link: &str, what: &str) {
+    let Some(code) = crate::qr::Code::encode(link) else {
+        return;
+    };
+    let (columns, height) = code.cells();
+    let columns = columns + GAP + TEXT_LEAST + 2 * MARGIN;
+    // The steps' names, the title and its sentence, their gaps and the
+    // keys.
+    let rows = height + 10;
+    let theme = doc.theme;
+    doc.para(
+        &format!("Make this window at least {columns} columns wide and {rows} rows tall {what}."),
+        MARGIN,
+        theme.muted(),
+    );
+}
+
+/// The page a pairing link opens, with no code in it: scanning it only
+/// gets the app, which then asks.
+fn page_of(link: &str) -> Option<&str> {
+    link.split_once('#').map(|(page, _)| page)
+}
+
+fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
     let theme = doc.theme;
     if let Some(ask) = &pairing.ask {
         title(
@@ -245,53 +287,98 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing) {
                 "Connect your phone",
                 "Pair once, and only your own phone: it can run agents on this computer as you.",
             );
+            // What it waits for, what usually keeps a phone from finding
+            // this computer, and the ways round: beside the code where it
+            // shows, so the code has the rows it needs.
+            let waiting = |side: &mut Doc| {
+                let theme = side.theme;
+                if let Some(joining) = &pairing.joining {
+                    side.para(&format!("{joining} is pairing…"), MARGIN, theme.muted());
+                } else if pairing.code.is_some() {
+                    side.para("Waiting for your phone…", MARGIN, theme.faint());
+                }
+                if pairing.way_round {
+                    side.blank();
+                    side.line().put("Phone can't find this computer?", theme.emphasis());
+                    side.para(
+                        "They need to be on the same network. Guest or office Wi-Fi, or a VPN, can keep them apart.",
+                        MARGIN,
+                        theme.muted(),
+                    );
+                    side.para(
+                        "Or pair through your account, from any network. That needs Pro.",
+                        MARGIN,
+                        theme.muted(),
+                    );
+                }
+                side.blank();
+                side.line();
+                side.offer("pair through my account", &pairing.through_account);
+                let way_round = match pairing.way_round {
+                    true => "hide this",
+                    false => "phone can't find it?",
+                };
+                side.offer(way_round, &pairing.show_way_round);
+            };
+            let asks = |side: &mut Doc| {
+                let theme = side.theme;
+                side.blank();
+                side.line().put("Pair from the app", theme.emphasis());
+                side.para("Open it and press Pair next to this computer.", MARGIN, theme.muted());
+                side.blank();
+                waiting(side);
+            };
             match &pairing.code {
                 Some(link) => {
-                    doc.line().put("Scan the QR code", theme.emphasis());
-                    doc.para(
-                        "With your phone's camera. No app yet? It opens the App Store or Google Play.",
-                        MARGIN,
-                        theme.muted(),
-                    );
-                    qr(doc, link);
-                    doc.line().put("Or ask from the app", theme.emphasis());
-                    doc.para(
-                        "Press Pair next to this computer.",
-                        MARGIN,
-                        theme.muted(),
-                    );
+                    let whole = |side: &mut Doc| {
+                        let theme = side.theme;
+                        side.line().put("Scan the QR code", theme.emphasis());
+                        side.para(
+                            "With your phone's camera. No app yet? It opens the App Store or Google Play.",
+                            MARGIN,
+                            theme.muted(),
+                        );
+                        side.blank().blank();
+                        side.line().put("Or ask from the app", theme.emphasis());
+                        side.para("Press Pair next to this computer.", MARGIN, theme.muted());
+                        side.blank();
+                        waiting(side);
+                    };
+                    let page = page_of(link);
+                    let drawn = beside(doc, link, rows, whole)
+                        || page.is_some_and(|page| {
+                            beside(doc, page, rows, |side| {
+                                let theme = side.theme;
+                                side.line().put("Get the app", theme.emphasis());
+                                side.para(
+                                    "Scan the QR code, or search the App Store or Google Play.",
+                                    MARGIN,
+                                    theme.muted(),
+                                );
+                                asks(side);
+                            })
+                        });
+                    if !drawn {
+                        // Too small for any code: the words, and how to make
+                        // room.
+                        doc.line().put("Get the app", theme.emphasis());
+                        doc.para(
+                            "Search for amux in the App Store or Google Play.",
+                            MARGIN,
+                            theme.muted(),
+                        );
+                        asks(doc);
+                        if let Some(page) = page {
+                            doc.blank();
+                            room_for(doc, page, "to show a QR code");
+                        }
+                    }
                 }
                 None => {
                     doc.para("Making a code…", MARGIN, theme.faint());
+                    waiting(doc);
                 }
             }
-            if let Some(joining) = &pairing.joining {
-                doc.para(&format!("{joining} is pairing…"), MARGIN, theme.muted());
-            } else if pairing.code.is_some() {
-                doc.para("Waiting for your phone…", MARGIN, theme.faint());
-            }
-            if pairing.way_round {
-                doc.blank();
-                doc.line().put("Phone can't find this computer?", theme.emphasis());
-                doc.para(
-                    "They need to be on the same network. Guest or office Wi-Fi, or a VPN, can keep them apart.",
-                    MARGIN,
-                    theme.muted(),
-                );
-                doc.para(
-                    "Or pair through your account, from any network. That needs Pro.",
-                    MARGIN,
-                    theme.muted(),
-                );
-            }
-            doc.blank();
-            doc.line();
-            doc.offer("pair through my account", &pairing.through_account);
-            let way_round = match pairing.way_round {
-                true => "hide this",
-                false => "phone can't find it?",
-            };
-            doc.offer(way_round, &pairing.show_way_round);
         }
     }
     if let Some(other) = &pairing.other_paired {
@@ -360,6 +447,7 @@ fn sign_in(
     step: &SetupStepView,
     sign_in: &SetupSignIn,
     account: Option<&AccountView>,
+    rows: usize,
 ) {
     let theme = doc.theme;
     // The sign-in under way: approved in a browser, with the code to check.
@@ -373,9 +461,19 @@ fn sign_in(
                 );
                 doc.line().put(&code.code, theme.emphasis());
                 doc.blank();
-                doc.line().put("Scan the QR code, or go to", theme.muted());
-                doc.line().put(&code.page, theme.code());
-                qr(doc, &code.page);
+                let drawn = beside(doc, &code.page, rows, |side| {
+                    let theme = side.theme;
+                    side.line().put("Scan the QR code", theme.emphasis());
+                    side.para("With your phone's camera.", MARGIN, theme.muted());
+                    side.blank();
+                    side.line().put("Or go to", theme.muted());
+                    side.line().put(&code.page, theme.code());
+                });
+                if !drawn {
+                    doc.line().put("Go to", theme.muted());
+                    doc.line().put(&code.page, theme.code());
+                }
+                doc.blank();
                 doc.para("Waiting for you to sign in…", MARGIN, theme.faint());
             }
             None => {

@@ -795,6 +795,18 @@ fn prose_opens_as_it_reads_unless_a_line_is_named_with_its_source_one_press_away
 }
 
 #[test]
+fn finding_in_prose_turns_it_to_its_source_where_every_match_can_be_lit() {
+    let mut desk = reading();
+    desk.open_file("../docs/notes.md");
+    assert!(matches!(desk.file().shows, FileShows::Prose(_)));
+    let find = desk.file().find.clone();
+    desk.app.press(&find);
+    desk.w.settle();
+    assert!(desk.file().search.is_some());
+    assert!(matches!(desk.file().shows, FileShows::Lines(_)));
+}
+
+#[test]
 fn an_html_file_opens_as_a_page_unless_a_line_is_named_or_it_cannot_be_read() {
     let mut desk = reading();
     desk.studio.write("code/src/demo.html", "<p>Hello</p>\n");

@@ -37,6 +37,7 @@ pub mod updates;
 pub mod usage;
 
 mod export;
+mod web_page;
 
 pub use act::{Act, Control, FieldId, Gone, NotTaken, Offer, Why};
 pub use body::{Body, Chat, Core, News, Profile, Shape, Wanted};

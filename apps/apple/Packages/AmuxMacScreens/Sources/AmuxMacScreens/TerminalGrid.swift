@@ -104,9 +104,9 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
             self.dark = nil
             measure()
         }
-        if askedWord, let word = screen?.word, word != self.screen?.word {
+        if askedWord, let held = screen?.held, held != self.screen?.held {
             askedWord = false
-            selection = PaintedSelection(start: painted(word.start), end: painted(word.end))
+            if let word = held.word { selection = PaintedSelection(start: painted(word.start), end: painted(word.end)) }
         }
         self.screen = screen
         self.lines = lines

@@ -111,7 +111,7 @@ final class PageWeb {
         done = go.number
         switch go.to {
         case .address(let url): if let url = URL(string: url) { webView.load(URLRequest(url: url)) }
-        case .file(let path): if let url = URL(string: PageFiles.url(path)) { webView.load(URLRequest(url: url)) }
+        case .file(let path): if let url = URL(string: pageUrl(base: PageFiles.base, path: path)) { webView.load(URLRequest(url: url)) }
         case .again: webView.reload()
         }
     }
@@ -228,27 +228,9 @@ final class PageWeb {
         guard let url = action.request.url, action.targetFrame?.isMainFrame ?? true,
               url.scheme?.lowercased() != PageFiles.scheme
         else { return .allow }
-        if Self.mayGo(url) { return .allow }
+        if pageMayGo(url: url.absoluteString) { return .allow }
         act(.went(page: page, url: url.absoluteString, post: action.navigationType == .formSubmitted))
         return .cancel
-    }
-
-    /// Whether a page may go to `url` by itself: a link followed, a
-    /// redirect, a form sent. This is the core's `page_may_go`, which the
-    /// web view must answer at once and the bridge does not export: a
-    /// literal loopback address would mean this Mac, and only web
-    /// addresses stay in the page.
-    private static func mayGo(_ url: URL) -> Bool {
-        switch url.scheme?.lowercased() {
-        case "about", "blob", "data": return true
-        case "http", "https":
-            let host = (url.host() ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            let loopback = host == "localhost" || host == "::1" || host == "0.0.0.0"
-                || (host.hasPrefix("127.") && host.split(separator: ".").count == 4
-                    && host.split(separator: ".").allSatisfy { UInt8($0) != nil })
-            return !loopback
-        default: return false
-        }
     }
 
     fileprivate func failed(_ error: any Error) {
@@ -361,29 +343,10 @@ private final class PageFiles: NSObject, WKURLSchemeHandler {
 
     init(web: PageWeb) { self.web = web }
 
-    /// The address `path`, an absolute path on the agent's device, opens
-    /// at. Windows paths become `/C:/Users/...`.
-    static func url(_ path: String) -> String {
-        let forward = path.replacingOccurrences(of: "\\", with: "/")
-        let rooted = forward.hasPrefix("/") ? forward : "/" + forward
-        let kept = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-._~:@!$&'()*+,;=")
-        return base + (rooted.addingPercentEncoding(withAllowedCharacters: kept) ?? rooted)
-    }
-
-    /// The absolute path on the agent's device a request's URL path names.
-    static func path(_ urlPath: String) -> String? {
-        guard let path = urlPath.removingPercentEncoding else { return nil }
-        let bytes = Array(path.utf8)
-        let windows = bytes.count >= 3 && bytes[0] == UInt8(ascii: "/")
-            && (bytes[1] | 0x20) >= UInt8(ascii: "a") && (bytes[1] | 0x20) <= UInt8(ascii: "z")
-            && bytes[2] == UInt8(ascii: ":")
-        return windows ? String(path.dropFirst()).replacingOccurrences(of: "/", with: "\\") : path
-    }
-
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let web, let url = task.request.url,
               let encoded = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-              let path = Self.path(encoded)
+              let path = pagePath(urlPath: encoded)
         else {
             task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorBadURL))
             return

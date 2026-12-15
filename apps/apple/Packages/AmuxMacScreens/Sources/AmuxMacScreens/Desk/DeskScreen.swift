@@ -51,6 +51,9 @@ public struct DeskScreen<Sidebar: View, Detail: View, Inspector: View>: View {
                     .clipped()
                 HStack(spacing: 0) {
                     DeskRail(mirror: mirror).frame(width: Metrics.rail)
+                        // The usage glance is drawn out beside the rail, over the
+                        // workspace drawn after it.
+                        .zIndex(1)
                     // One rounded window on the frame: the list, the chat and
                     // the tools, hairlines between them.
                     workspace(layout, sidebar: wanted && layout.showsSidebar)
@@ -234,7 +237,7 @@ private struct TitleName: View {
         switch frame.rail {
         case .agents:
             if let chat = mirror.chat {
-                agent(chat.parts.agent)
+                agent(chat.parts.agent, in: chat.id)
             } else {
                 Text("New Agent").font(.ui(.row, weight: .medium))
             }
@@ -245,7 +248,7 @@ private struct TitleName: View {
         }
     }
 
-    @ViewBuilder private func agent(_ agent: AgentView) -> some View {
+    @ViewBuilder private func agent(_ agent: AgentView, in chat: ChatId) -> some View {
         let card = agent.card
         let waits = hidden && card?.state == .needsYou
         HStack(spacing: 6) {
@@ -255,6 +258,17 @@ private struct TitleName: View {
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
                     .layoutPriority(-1)
+                Text("/").foregroundStyle(Palette.textQuaternary)
+            }
+            if let parent = agent.parent {
+                Button(parent.name.isEmpty ? String(localized: "New agent") : parent.name) {
+                    desk.send(.openChat(ChatId(profile: chat.profile, agent: parent.agent)))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+                .layoutPriority(-1)
+                .help("Open the agent that started it")
                 Text("/").foregroundStyle(Palette.textQuaternary)
             }
             Menu {

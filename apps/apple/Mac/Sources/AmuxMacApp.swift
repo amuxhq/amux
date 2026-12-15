@@ -54,12 +54,6 @@ struct AmuxMacApp: App {
     }
 }
 
-/// How the app opens its windows, which only its scenes can.
-struct Opening {
-    let main: @MainActor () -> Void
-    let settings: OpenSettingsAction
-}
-
 /// Brings the window back from the Dock, and puts a newer app in place as
 /// the app quits.
 final class AppDelegate: NSObject, NSApplicationDelegate {

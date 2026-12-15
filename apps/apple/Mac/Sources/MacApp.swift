@@ -6,6 +6,7 @@ import AmuxMirror
 import AmuxValues
 import AppKit
 import Observation
+import SwiftUI
 import os
 
 /// The Mac app as it runs: amux installing or being reached, then the desk's
@@ -121,7 +122,11 @@ final class MacApp {
             (NSApplication.didBecomeActiveNotification, true), (NSApplication.didResignActiveNotification, false),
         ] {
             _ = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.desk?.host(.active(active)) }
+                MainActor.assumeIsolated {
+                    // An editor may have come or gone while the app was away.
+                    if active { FolderAppChoice.shared.lookAgain() }
+                    self?.desk?.host(.active(active))
+                }
             }
         }
         _ = center.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -310,4 +315,10 @@ extension FileText {
             text: { read.text() }, bytes: { read.bytes() }, code: { read.code() }, prose: { read.prose() },
             scopes: { read.scopes() })
     }
+}
+
+/// How the app opens its windows, which only its scenes can.
+struct Opening {
+    let main: @MainActor () -> Void
+    let settings: OpenSettingsAction
 }

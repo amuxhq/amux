@@ -14,9 +14,6 @@ import Observation
 public final class CoreChat: ChatSurface {
     public let chat: ChatMirror
     @ObservationIgnored private let desk: DeskDoing
-    /// The rows opened to their detail, as asked of the core, which keeps
-    /// them too but does not hand them back.
-    private var expanded: Set<String> = []
     /// The turn line last opened or closed, held where it is on screen until
     /// the reader moves the list.
     @ObservationIgnored public private(set) var heldRow: String?
@@ -63,12 +60,13 @@ public final class CoreChat: ChatSurface {
         chat.parts.bytes.count { $0.status == .ready }
     }
 
-    public func isExpanded(_ id: String) -> Bool { expanded.contains(id) }
+    public func isExpanded(_ id: String) -> Bool { feed.expanded.contains(id) }
 
+    /// The row is drawn anew once the core has it open or shut: its own
+    /// contents did not change, so nothing else would.
     public func toggle(_ id: String) {
-        if expanded.remove(id) == nil { expanded.insert(id) }
-        chat.restamp(id)
         send(.detail(id))
+        chat.restamp(id)
     }
 
     public func toggleRun(_ run: Run) { send(.run(run.last)) }

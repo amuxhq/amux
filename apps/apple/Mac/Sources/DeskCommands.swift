@@ -68,7 +68,7 @@ struct DeskCommands: Commands {
         }
         CommandMenu("Agent") {
             if let agent = menu.agent {
-                AgentMenuItems(agent).environment(\.desk, doing)
+                AgentMenuItems(agent, menuBar: true).environment(\.desk, doing)
             } else {
                 Button("Settle") {}.disabled(true)
             }

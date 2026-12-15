@@ -44,11 +44,12 @@ private struct MainWindow: View {
             }
         }
         .environment(\.keys, keys)
+        .environment(\.codeSize, Double(mirror.frame.codeSize))
         .onChange(of: pages.keys, initial: true) { _, wanted in
             if let wanted { keys.follow(wanted.target, request: wanted.asked) }
         }
         .modifier(OverEverything(pages: pages, frame: mirror.frame))
-        .modifier(AskNotices(pages: pages))
+        .modifier(AskNotices(pages: pages, frame: mirror.frame))
     }
 
     @ViewBuilder private var sidebar: some View {

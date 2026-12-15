@@ -169,8 +169,15 @@ final class MacPlatform: DeskPlatform {
         }
     }
 
-    /// In the app the person edits text in, never in one that would run it.
+    /// A folder in the app the person picked for folders; a file in that
+    /// app when it is an editor, else in the app the person edits text in,
+    /// never in one that would run it.
     private func edit(_ file: URL) {
+        let apps = FolderAppChoice.shared.apps
+        if (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            return FolderAppChoice.open(file, in: apps.chosen)
+        }
+        if let editor = apps.editor { return FolderAppChoice.open(file, in: editor) }
         let workspace = NSWorkspace.shared
         let editors = workspace.urlsForApplications(toOpen: .plainText)
         let own = workspace.urlForApplication(toOpen: file).flatMap { editors.contains($0) ? $0 : nil }

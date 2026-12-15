@@ -15,7 +15,7 @@ public struct CardPart: View {
 
     public var body: some View {
         if let card = chat.parts.card {
-            ChatCardView(chat: chat.id, card: card)
+            ChatCardView(chat: chat.id, card: card, openFolder: chat.parts.agent.menu?.openFolder ?? .hidden)
         }
     }
 }

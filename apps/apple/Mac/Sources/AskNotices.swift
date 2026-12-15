@@ -14,7 +14,7 @@ import UserNotifications
 struct AskNotices: ViewModifier {
     let pages: Parts<Pages>
     /// Where Devices is opened from when a notice is clicked.
-    var frame: Parts<DeskFrame>?
+    let frame: Parts<DeskFrame>
     @Environment(\.desk) private var desk
     @State private var notices = SystemNotices()
 
@@ -24,7 +24,7 @@ struct AskNotices: ViewModifier {
                 notices.listen { [desk, frame] in
                     NSApplication.shared.activate()
                     desk.send(.window(.show))
-                    if let frame { desk.press(frame.menu.devices) }
+                    desk.press(frame.menu.devices)
                 }
             }
             .onChange(of: pages.devicesAround.asks, initial: true) { _, asks in notices.moved(asks) }

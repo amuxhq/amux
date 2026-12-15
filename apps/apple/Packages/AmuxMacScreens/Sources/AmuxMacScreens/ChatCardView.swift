@@ -10,6 +10,9 @@ import SwiftUI
 struct ChatCardView: View {
     let chat: ChatId
     let card: CardView
+    /// The agent's offer to open its folder in the person's app, hidden
+    /// where the folder is not on this Mac.
+    var openFolder: Offer = .hidden
     @Environment(\.desk) private var desk
 
     var body: some View {
@@ -118,6 +121,9 @@ struct ChatCardView: View {
                     .help(card.worksIn.folder)
             }
             Spacer(minLength: 4)
+            if openFolder.shown {
+                EditorButton(folder: card.worksIn.folder, branch: card.worksIn.branch, open: openFolder)
+            }
         }
         .padding(.horizontal, 8)
         .frame(height: CardRow<EmptyView>.height)

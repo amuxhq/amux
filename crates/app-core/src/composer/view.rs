@@ -1,6 +1,7 @@
 use ui_state::{Composer as Mode, InputId};
 use ui_view::{
-    CommandMatch, LimitReached, ProsePart, QueuedRow, ReviewChip, SentPrompt, SignInView, Underway,
+    CommandMatch, ComposerWait, LimitReached, ProsePart, QueuedRow, ReviewChip, SentPrompt,
+    SignInView, Underway,
 };
 
 use super::{Around, Composer, ComposerAct, Dictation, Notice, rules};
@@ -17,6 +18,10 @@ const COMMANDS: usize = 5;
 pub struct ComposerView {
     /// What stands here, as the agent is: a field, or why there is none.
     pub mode: Mode,
+    /// Why nothing sends yet, the words written being kept meanwhile: the
+    /// agent's device out of reach and why, as the chat's problem says, or
+    /// the chat reconnecting or catching up.
+    pub wait: Option<ComposerWait>,
     pub activity: Option<ui_state::Activity>,
     pub sign_in: Option<SignInView>,
     /// The usage limit that stopped the last turn. The composer still
@@ -172,7 +177,11 @@ impl Composer {
             true => Offer::Ready(of(ComposerAct::Recall)),
             false => Offer::Hidden,
         };
+        let reach = crate::feed::reach(chat, told);
+        let reach = reach.unwrap_or(ui_view::Reach::Offline(ui_view::Offline::Plain));
+        let host = state.host().map(wire::HostEntry::name);
         Some(ComposerView {
+            wait: ui_view::composer_wait(&mode, reach, host),
             activity: shown.activity,
             sign_in: ui_view::sign_in(state),
             limit: ui_view::limit_reached(state),

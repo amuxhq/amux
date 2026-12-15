@@ -704,16 +704,13 @@ pub(super) fn draw(
     let mut pictures = None;
     let mut feed_spots = Vec::new();
     if chat_face.rows.rows.is_empty() && tail.is_empty() {
-        // Caught up and still empty, with nothing on its way: the chat says
-        // so rather than standing blank.
+        // Caught up and still empty, or still loading: the chat says so
+        // rather than standing blank. A message on its way is something.
         let composer = &pane.composer;
-        let blank = composer.mode == Composer::Send
-            && composer.activity.is_none()
-            && composer.queue.is_empty()
-            && composer.underway.is_empty();
+        let on_its_way = !composer.queue.is_empty() || !composer.underway.is_empty();
         let words = if pane.feed.loading {
             "Loading…"
-        } else if blank {
+        } else if pane.feed.nothing_yet && !on_its_way {
             "Nothing here yet. Write to the agent below to start."
         } else {
             ""
@@ -1566,6 +1563,11 @@ fn draw_ask(
                 .into_iter()
                 .find_map(|lead| walk_to(&stops, lead))
                 .or((!stops.is_empty()).then_some(0));
+            // A field started on is drawn again, with its caret.
+            if let Some(super::doc::Stop::Field(..)) = page.walk.and_then(|at| stops.get(at)) {
+                was = page.walk.and_then(|at| stops.get(at)).cloned();
+                continue;
+            }
         }
         if let Some(at) = opened {
             was = None;

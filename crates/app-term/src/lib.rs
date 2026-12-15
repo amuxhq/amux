@@ -19,7 +19,7 @@ use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::files::{FilesNews, FilesOf};
 use app_core::kit::{
-    ChatId, Cx, Depth, Effect, HostFacts, Interest, Ms, ProfileId, SessionWant, Told,
+    ChatId, Cx, Depth, Effect, HostFacts, Interest, Keyboard, Ms, ProfileId, SessionWant, Told,
 };
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::review::{ReviewAct, ReviewPlace};
@@ -268,7 +268,7 @@ impl Shape for Term {
         }
     }
 
-    fn frame(place: &Place, body: &Body, told: &Told) -> TermFrame {
+    fn frame(place: &Place, body: &Body, told: &Told, _: &Keyboard) -> TermFrame {
         place.frame(body, told)
     }
 }

@@ -29,6 +29,9 @@ pub struct FeedView {
     pub older: Older,
     /// Nothing to show yet, for long enough to say so.
     pub loading: bool,
+    /// The chat has caught up with its device and holds nothing at all:
+    /// nothing said and nothing at work.
+    pub nothing_yet: bool,
     /// The reader is kept at the newest row as rows arrive.
     pub following: bool,
     /// Rows came that a reader in the chat's history has not seen.
@@ -84,6 +87,14 @@ impl Built {
     }
 }
 
+/// How this device reaches the chat's agent's, once the fleet has said
+/// anything: what the chat's problem and its composer's wait are told from.
+pub(crate) fn reach(chat: &ChatId, told: &Told) -> Option<ui_view::Reach> {
+    let fleet = told.fleet_so_far(&chat.profile)?;
+    let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
+    Some(ui_view::reach(fleet, here, &chat.agent.host))
+}
+
 impl Feed {
     /// The same list as before while no row of it changed.
     pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
@@ -103,8 +114,7 @@ impl Feed {
         let session = told.session(chat)?;
         let state = session.state();
         let fleet = told.fleet_so_far(&chat.profile)?;
-        let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
-        let reach = ui_view::reach(fleet, here, &chat.agent.host);
+        let reach = reach(chat, told)?;
         let host = state.host().map(wire::HostEntry::name);
         let agents = self.agents.get(
             (state.revision(), told.fleet_revision(&chat.profile)),
@@ -118,9 +128,11 @@ impl Feed {
         // As the composer has it: none while the device is out of reach, as
         // the last phase heard may be over.
         let working = ui_view::composer(state).activity;
+        let live = ui_view::live_row(working.as_ref(), newest, &agents.live);
         Some(FeedView {
             problem: ui_view::chat_problem(state, reach, host),
-            live: ui_view::live_row(working.as_ref(), newest, &agents.live),
+            nothing_yet: state.caught_up() && rows.is_empty() && live.is_none(),
+            live,
             activity: activity.map(|activity| ui_view::activity_notice(&activity, &agents.live)),
             go_to: (agents.agents.iter())
                 .map(|opened| AgentGo {

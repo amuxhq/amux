@@ -99,7 +99,7 @@ pub trait Shape {
     /// What is on screen and what else is needed, from where the person is.
     fn wanted(nav: &Self::Nav, body: &Body, facts: &HostFacts) -> Wanted;
 
-    fn frame(nav: &Self::Nav, body: &Body, told: &Told) -> Self::Frame;
+    fn frame(nav: &Self::Nav, body: &Body, told: &Told, keys: &Keyboard) -> Self::Frame;
 
     /// The app is about to start again as a newer amux: what it should come
     /// back to is kept now.
@@ -1027,7 +1027,7 @@ impl<S: Shape> App for Core<S> {
             .filter(|(_, interest)| interest.session.open);
         let panes = open.filter_map(|(id, _)| Some((id.clone(), body.pane(id, told)?)));
         Screen {
-            frame: S::frame(nav, body, told),
+            frame: S::frame(nav, body, told, kit.keys()),
             pages: body.pages(&wanted, told, kit.facts(), kit.keys()),
             agents: body.agents(&wanted.pages, told),
             chats: panes.collect(),

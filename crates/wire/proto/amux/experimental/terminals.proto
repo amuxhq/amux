@@ -184,6 +184,10 @@ message TerminalOpen {
   TerminalAppearance appearance = 4;
   // The device the view is on, as other views name it ("Sized for iPhone").
   string device = 5;
+  // The view connects again by itself after its connection broke, rather
+  // than being opened by the person: it goes in below the views there, so
+  // it takes the size from nobody.
+  bool again = 6;
 }
 
 enum TerminalAppearance {

@@ -222,7 +222,9 @@ fn nothing_of_the_profile_left_behind_stays_on_screen() {
     p.act(AccountsAct::Switch(ByteKey(work.profile())));
     let screen = p.app.screen();
     assert_eq!(screen.frame.chat, None);
-    assert!(screen.pages.new_agent.is_none() && screen.chats.is_empty());
+    let page = screen.pages.new_agent.as_ref();
+    assert!(page.is_none_or(|page| page.profile.0 == work.profile()));
+    assert!(screen.chats.keys().all(|chat| chat.profile != first));
 
     p.act(AccountsAct::Switch(ByteKey(first)));
     p.go(DeskIntent::OpenPage(Page::NewAgent));

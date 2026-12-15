@@ -235,8 +235,11 @@ impl Inside {
             busy: false,
             over: false,
         };
-        if !self.terminals.silent.contains(&at) {
-            shell.step(now, In::Bytes(PROMPT.into()));
+        // A shell that has not shown its prompt is still starting: it is
+        // not waiting for a command.
+        match self.terminals.silent.contains(&at) {
+            true => shell.busy = true,
+            false => shell.step(now, In::Bytes(PROMPT.into())),
         }
         shell.dialled(now);
         self.terminals.all.push(shell);
@@ -545,6 +548,7 @@ impl Terminal {
 
     /// The shell shows its prompt, after whatever it last printed.
     pub fn prompt(&self) {
+        self.with(|_, shell| shell.busy = false);
         self.prints(PROMPT);
     }
 

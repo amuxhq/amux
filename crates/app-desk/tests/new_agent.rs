@@ -9,7 +9,7 @@ use app_core::new_agent::{
     NewAgentView, Offered, PlaceRow, UnsureStart, WhyNot,
 };
 use app_core::{Act, ChatPane, FieldId, Offer, Page, Why};
-use app_desk::{DeskConfig, DeskCore, DeskIntent};
+use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
@@ -72,10 +72,9 @@ impl Desk {
         self.go(DeskIntent::OpenPage(Page::NewAgent));
     }
 
-    /// Back to nothing but the list.
+    /// Away from the page, to another part of the window.
     fn leave(&mut self) {
-        self.go(DeskIntent::CloseChat);
-        self.go(DeskIntent::ClosePage(Page::NewAgent));
+        self.go(DeskIntent::OpenPage(Page::Devices));
     }
 
     fn page(&self) -> &NewAgentView {
@@ -273,7 +272,8 @@ impl Desk {
 
     /// The chat in front.
     fn chat(&self) -> Option<ChatId> {
-        self.app.screen().frame.chat.clone()
+        let frame = &self.app.screen().frame;
+        frame.chat.clone().filter(|_| frame.rail == Rail::Agents)
     }
 
     fn pane(&self) -> &ChatPane {

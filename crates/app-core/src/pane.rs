@@ -16,7 +16,7 @@ use crate::devices::DevicesView;
 use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
-use crate::kit::{ChatId, Given, Handed, Parts, Shared, move_rows, rows_moved};
+use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, move_rows, rows_moved};
 use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::parts;
 use crate::previews::PreviewsView;
@@ -84,6 +84,8 @@ parts! {
         export: Export(Option<ExportView>),
         /// On screen whenever another amux is in place of this one.
         update: Update(Option<UpdateView>),
+        /// What should take the keyboard once it is on screen.
+        keys: Keys(Option<KeysWanted>),
     }
 }
 
@@ -291,6 +293,10 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             }
         }
         Some(copy)
+    }
+
+    fn keys(&self) -> Option<KeysWanted> {
+        self.pages.keys.clone()
     }
 
     /// Every text field on screen.

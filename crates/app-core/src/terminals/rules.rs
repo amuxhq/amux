@@ -220,30 +220,34 @@ impl Terminals {
     ) -> Option<TerminalsNews> {
         let view = self.views.remove(&id)?;
         let lives = view.lives();
-        match view.link {
-            Link::Making(making) => making.close_when_made(chat, cx),
+        // Another chat's tab of the same shell keeps it: closing this one
+        // only lets go of it.
+        let shell = view
+            .terminal
+            .filter(|shell| lives && !others.contains(shell));
+        match (view.link, shell) {
+            (Link::Making(making), _) => making.close_when_made(chat, cx),
             // Said on the view itself, so the device hears it after
             // everything typed there, and from the view that is leaving.
-            Link::Attached {
-                mut stream,
-                open: true,
-            } => {
+            (
+                Link::Attached {
+                    mut stream,
+                    open: true,
+                },
+                Some(_),
+            ) => {
                 cx.say(&mut stream, says(Says::Close(true)));
                 self.leaving.push(stream);
             }
-            _ => {
-                if let Some(terminal) = view
-                    .terminal
-                    .filter(|shell| lives && !others.contains(shell))
-                {
-                    let close = TerminalCloseRequest {
-                        terminal_id: terminal,
-                        ..TerminalCloseRequest::default()
-                    };
-                    self.doing
-                        .push(Doing::Close(Patient::start(chat, close, cx)));
-                }
+            (_, Some(terminal)) => {
+                let close = TerminalCloseRequest {
+                    terminal_id: terminal,
+                    ..TerminalCloseRequest::default()
+                };
+                self.doing
+                    .push(Doing::Close(Patient::start(chat, close, cx)));
             }
+            (_, None) => {}
         }
         Some(TerminalsNews::Gone(id))
     }

@@ -8,18 +8,18 @@ use std::sync::Arc;
 use wire::{ByteKey, Kind, Lifecycle};
 
 use crate::accounts::{Accounts, Holder, LastSeen};
-use crate::act::{Act, Gone};
+use crate::act::{Act, FieldId, Gone};
 use crate::asks::{Asks, Questions};
-use crate::card::Card;
+use crate::card::{AgentSetting, Card, Cards, Overview};
 use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
 use crate::crashes::Crashes;
 use crate::devices::Devices;
 use crate::feed::Feed;
-use crate::files::{AroundFiles, FileContent, Files, FilesNews, FilesOf, FilesPane};
+use crate::files::{AroundFiles, FileContent, Files, FilesAct, FilesNews, FilesOf, FilesPane};
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
-    App, Broken, ChatId, Cx, Depth, Follow, Have, HostFacts, Input, Interest, Kit, Ms, Output,
-    Parts, ProfileId, Seed, Told,
+    App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest, Keyboard,
+    KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
 };
 use crate::message::MessageAct;
 use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
@@ -53,6 +53,8 @@ pub trait Shape {
 
     const QUESTIONS: Questions;
 
+    const OVERVIEW: Overview;
+
     /// Whether an update may restart the app in front of the person, once
     /// they have left it alone: a terminal comes back in place.
     const RESTARTS_IN_FRONT: bool;
@@ -81,9 +83,13 @@ pub trait Shape {
 
     fn frame(nav: &Self::Nav, body: &Body, told: &Told) -> Self::Frame;
 
+    /// The app is about to start again as a newer amux: what it should come
+    /// back to is kept now.
+    fn leaving(_nav: &Self::Nav, _body: &Body, _cx: &mut Cx<'_>) {}
+
     /// What is true of where the person is after every step, as
     /// [`App::check`] says.
-    fn check(_nav: &Self::Nav, _body: &Body, _facts: &HostFacts) -> Result<(), Broken> {
+    fn check(_nav: &Self::Nav, _body: &Body, _kit: &Kit) -> Result<(), Broken> {
         Ok(())
     }
 }
@@ -130,6 +136,7 @@ pub struct Body {
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     questions: Questions,
+    cards: Cards,
     manner: Manner,
     holder: Holder,
     news: Vec<News>,
@@ -170,6 +177,22 @@ impl Chat {
         self.around.gone
     }
 
+    /// What in the chat is typed in: the question its agent asks, which
+    /// takes the place of the message, else the message, while there is
+    /// either.
+    pub fn typed_in(&self, id: &ChatId, told: &Told) -> Option<KeysTarget> {
+        // Nothing of a chat is on screen before its profile's list is.
+        told.fleet_so_far(&id.profile)?;
+        if self.around.gone.is_some() {
+            return None;
+        }
+        if self.asks.covers(id, told) {
+            return Some(KeysTarget::Ask(id.clone()));
+        }
+        let field = FieldId::Message(id.clone());
+        (self.composer.takes_words(id, told)).then_some(KeysTarget::Field(field))
+    }
+
     /// Nothing written to it reaches another agent, or comes back later.
     fn lose(&mut self, gone: Gone, cx: &mut Cx<'_>) {
         self.around.gone = Some(gone);
@@ -200,7 +223,13 @@ impl Body {
                     }
                 });
             }
-            Act::Card(id, act) => self.in_chat(&id, |chat| chat.card.act(&id, act, cx)),
+            Act::Card(id, act) => {
+                let chat = self.chats.get_mut(&id);
+                if let Some(chat) = chat.filter(|chat| chat.around.gone.is_none()) {
+                    let news = chat.card.act(&id, act, &mut self.cards, cx);
+                    self.news.extend(news);
+                }
+            }
             Act::Review(id, act) => self.in_chat(&id, |chat| chat.review.act(&id, act, cx)),
             Act::Terminals(id, act) => {
                 let others = self.shells_elsewhere(&id);
@@ -249,6 +278,20 @@ impl Body {
             News::Terminals(id, TerminalsNews::Captured(attachment)) => {
                 let attachment = attachment.clone();
                 self.in_chat(id, |chat| chat.composer.add(attachment));
+            }
+            // A path the shell printed opens as one in the chat does.
+            News::Terminals(id, TerminalsNews::OpenFile { path, line }) => {
+                let link = ui_view::FileLink {
+                    line: *line,
+                    ..ui_view::FileLink::whole(path)
+                };
+                let open = FilesAct::Open { link, aside: false };
+                self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);
+            }
+            News::Composer(chat, ComposerNews::Pick(command)) => {
+                if let Some(setting) = AgentSetting::named(*command) {
+                    self.in_chat(chat, |chat| chat.card.pick_from(setting));
+                }
             }
             News::Files(FilesOf::Agent(chat), FilesNews::File { .. }) => {
                 self.in_chat(chat, |chat| chat.feed.stop_opening());
@@ -339,7 +382,7 @@ impl Body {
             chat.feed = Feed::default();
             let starting = (self.profiles.get(&id.profile))
                 .is_some_and(|profile| profile.new_agent.is_starting(&id.agent));
-            if starting || chat.asks.holds() || told.session(id).is_some_and(undecided) {
+            if starting || chat.asks.half_written() || told.session(id).is_some_and(undecided) {
                 // A half-written answer waits while its ask is open, and a
                 // message or an answer that may not have arrived for the
                 // person to decide: the chat goes on hearing of them.
@@ -390,7 +433,7 @@ impl Body {
         let mut chats = self.chats.values();
         self.settings.half_written()
             || self.reports.half_written()
-            || chats.any(|chat| chat.composer.half_written() || chat.asks.holds())
+            || chats.any(|chat| chat.composer.half_written() || chat.asks.half_written())
             || front.is_some_and(|at| {
                 at.fleet.half_written()
                     || (pages.contains(&Page::NewAgent) && at.new_agent.half_written())
@@ -458,6 +501,7 @@ impl Body {
     }
 
     fn settle_chats(&mut self, cx: &mut Cx<'_>) {
+        self.cards.settle(cx);
         let mut gone = Vec::new();
         for (id, chat) in &mut self.chats {
             cx.follow(Follow::Inventory(id.profile.clone()));
@@ -483,7 +527,8 @@ impl Body {
             if let Some(why) = chat.asks.settle(id, self.questions, chat.around.open, cx) {
                 chat.composer.turned_away(why);
             }
-            chat.card.settle(id, tools, cx);
+            let open = chat.around.open;
+            chat.card.settle(id, open, &mut self.cards, cx);
             chat.review.settle(id, tools, cx);
             let files = FilesOf::Agent(id.clone());
             let shown = chat.around.open.then_some(tools);
@@ -545,7 +590,7 @@ impl Body {
     }
 
     /// The pages on screen, and what is said wherever the person is.
-    fn pages(&self, wanted: &Wanted, told: &Told, facts: &HostFacts) -> Pages {
+    fn pages(&self, wanted: &Wanted, told: &Told, facts: &HostFacts, keys: &Keyboard) -> Pages {
         let pages = &wanted.pages;
         let mut chats = wanted.chats.iter();
         let in_front = chats.find(|(_, interest)| interest.in_front);
@@ -570,6 +615,7 @@ impl Body {
             report: self.reports.view(front),
             export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
+            keys: keys.wanted(),
         }
     }
 
@@ -632,7 +678,7 @@ impl Body {
                     None => chat.asks.view(id, self.questions, told),
                     Some(_) => None,
                 },
-                card: chat.card.view(id, told),
+                card: chat.card.view(id, &self.cards, told),
                 review: chat.review.view(id, told),
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, told),
@@ -713,6 +759,7 @@ impl<S: Shape> App for Core<S> {
                 manner: S::manner(&config),
                 holder: S::holder(&config),
                 questions: S::QUESTIONS,
+                cards: Cards::new(S::OVERVIEW),
                 ..Body::default()
             },
             nav: S::new(config),
@@ -749,6 +796,11 @@ impl<S: Shape> App for Core<S> {
                 S::said(nav, body, one, &mut cx);
             }
         }
+        if let Some(quietly) = body.updates.due() {
+            let mut cx = kit.cx(now);
+            S::leaving(nav, body, &mut cx);
+            cx.effect(Effect::Restart { quietly });
+        }
         kit.finish(now, out);
     }
 
@@ -763,7 +815,7 @@ impl<S: Shape> App for Core<S> {
         let panes = open.filter_map(|(id, _)| Some((id.clone(), body.pane(id, told)?)));
         Screen {
             frame: S::frame(nav, body, told),
-            pages: body.pages(&wanted, told, kit.facts()),
+            pages: body.pages(&wanted, told, kit.facts(), kit.keys()),
             agents: body.agents(&wanted.pages, told),
             chats: panes.collect(),
             files: body.files_on_screen(&wanted, told),
@@ -772,6 +824,6 @@ impl<S: Shape> App for Core<S> {
 
     fn check(&self) -> Result<(), Broken> {
         self.kit.check()?;
-        S::check(&self.nav, &self.body, self.kit.facts())
+        S::check(&self.nav, &self.body, &self.kit)
     }
 }

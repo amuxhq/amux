@@ -4,7 +4,7 @@ use app_core::accounts::AccountsAct;
 use app_core::fleet::{FleetAct, NoAgents, Walk};
 use app_core::kit::HostNews;
 use app_core::{Act, FieldId, Offer, Page, Why};
-use app_desk::DeskIntent;
+use app_desk::{DeskIntent, SidebarAct};
 use app_world::{Step, World};
 use ui_state::{AgentKey, ExitCause};
 use ui_view::{FleetOnly, RowState, SecondLine, SectionKind};
@@ -210,7 +210,7 @@ fn the_list_is_as_they_left_it_after_a_chat() {
     home.search("e");
     let was = home.names();
     home.open(&idle);
-    home.app.press_stale(DeskIntent::CloseChat);
+    home.app.press_stale(DeskIntent::OpenPage(Page::NewAgent));
     home.w.settle();
     assert_eq!(home.names(), was);
     let field = FieldId::AgentSearch(ByteKey(home.here.profile()));
@@ -517,7 +517,8 @@ fn a_mark_says_somebody_waits_from_everywhere_and_goes_when_nobody_does() {
     let mut home = home_from_afar();
     let asks = home.agent("asks");
     home.asks(&asks);
-    home.app.press_stale(DeskIntent::ClosePage(Page::Fleet));
+    home.app
+        .press_stale(DeskIntent::Sidebar(SidebarAct::Toggle));
     home.app.press_stale(DeskIntent::OpenPage(Page::Settings));
     assert_eq!(home.around().need_you, 1);
     let mut elsewhere = home.another(home.studio);

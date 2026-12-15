@@ -1,0 +1,311 @@
+//! The tool window beside each chat: its tabs, which one is in front, and
+//! whether it has the whole window.
+
+use app_core::Page;
+use app_core::fleet::FleetAct;
+use app_core::kit::{KeysTarget, Offer};
+use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
+use ui_state::AgentKey;
+use wire::ByteKey;
+
+use crate::support::{Home, at_home, home_from_afar, row};
+
+impl Home {
+    /// Does something to the tool window of the chat on screen.
+    fn tool(&mut self, act: ToolsAct) {
+        let chat = self.frame().chat.clone().expect("a chat is open");
+        self.go(DeskIntent::Tools(chat, act));
+    }
+
+    fn tools(&self) -> &ToolsView {
+        self.frame().tools.as_ref().expect("a chat is on screen")
+    }
+
+    /// The tabs, in order, and the one in front.
+    fn tabs(&self) -> (Vec<Shows>, Option<Shows>) {
+        let tabs = &self.tools().tabs;
+        let front = tabs
+            .iter()
+            .find(|tab| tab.front)
+            .map(|tab| tab.shows.clone());
+        (tabs.iter().map(|tab| tab.shows.clone()).collect(), front)
+    }
+
+    fn close_tab(&mut self, shows: Shows) {
+        let tab = self.tools().tabs.iter().find(|tab| tab.shows == shows);
+        let close = tab.expect("the tab is open").close.clone();
+        self.press_desk(&close);
+    }
+
+    /// A notification about a terminal of the agent's, clicked.
+    /// The view of the shell that comes in front.
+    fn notice(&mut self, agent: &AgentKey, shell: &str) -> u64 {
+        let notice = FleetAct::Notice {
+            agent: agent.clone(),
+            terminal: Some(shell.to_owned()),
+        };
+        self.act(notice);
+        let Some(Shows::Terminal(view)) = self.tabs().1 else {
+            panic!("a terminal in front: {:?}", self.tabs());
+        };
+        view
+    }
+}
+
+#[test]
+fn each_chat_keeps_its_own_tabs_as_they_were_left() {
+    let mut home = at_home();
+    let one = home.agent("one");
+    let two = home.agent("two");
+    home.open(&one);
+    home.tool(ToolsAct::Open(Shows::Review));
+    home.tool(ToolsAct::Open(Shows::Files));
+    home.tool(ToolsAct::Wide(true));
+    home.open(&two);
+    assert_eq!(home.tabs(), (vec![], None));
+    assert!(!home.tools().open);
+    home.open(&one);
+    let tabs = vec![Shows::Review, Shows::Files];
+    assert_eq!(home.tabs(), (tabs, Some(Shows::Files)));
+    assert!(home.tools().wide);
+}
+
+#[test]
+fn the_tools_open_on_what_can_be_opened_not_on_a_review() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    home.tool(ToolsAct::Toggle);
+    assert_eq!(home.tabs(), (vec![Shows::Choosing], Some(Shows::Choosing)));
+}
+
+#[test]
+fn a_tool_picked_in_a_new_tab_takes_its_place_and_one_already_open_shows_its_own() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    home.tool(ToolsAct::Toggle);
+    let review = home.tools().review.clone();
+    home.press_desk(&review);
+    assert_eq!(home.tabs(), (vec![Shows::Review], Some(Shows::Review)));
+    home.tool(ToolsAct::NewTab);
+    home.tool(ToolsAct::Open(Shows::Files));
+    home.tool(ToolsAct::NewTab);
+    home.tool(ToolsAct::Open(Shows::Review));
+    let tabs = vec![Shows::Review, Shows::Files];
+    assert_eq!(home.tabs(), (tabs, Some(Shows::Review)), "never a second");
+}
+
+#[test]
+fn closing_the_tab_in_front_shows_the_next_else_the_one_before_and_the_last_shuts_the_window() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    for shows in [Shows::Review, Shows::Files, Shows::Previews] {
+        home.tool(ToolsAct::Open(shows));
+    }
+    home.tool(ToolsAct::Open(Shows::Files));
+    home.close_tab(Shows::Files);
+    assert_eq!(home.tabs().1, Some(Shows::Previews));
+    home.close_tab(Shows::Previews);
+    assert_eq!(home.tabs().1, Some(Shows::Review));
+    home.tool(ToolsAct::Wide(true));
+    home.close_tab(Shows::Review);
+    assert!(!home.tools().open);
+    home.tool(ToolsAct::Toggle);
+    assert!(!home.tools().wide, "it opens beside the chat again");
+}
+
+#[test]
+fn full_width_is_each_chats_own_and_ends_when_the_tools_shut() {
+    let mut home = at_home();
+    let one = home.agent("one");
+    let two = home.agent("two");
+    home.open(&one);
+    home.tool(ToolsAct::Open(Shows::Review));
+    home.tool(ToolsAct::Wide(true));
+    home.open(&two);
+    home.tool(ToolsAct::Open(Shows::Review));
+    assert!(!home.tools().wide);
+    home.tool(ToolsAct::Wide(true));
+    home.tool(ToolsAct::Toggle);
+    home.tool(ToolsAct::Toggle);
+    assert!(!home.tools().wide);
+    home.open(&one);
+    assert!(home.tools().wide);
+}
+
+#[test]
+fn a_chat_covered_by_its_tools_is_not_read_until_it_is_back() {
+    let mut home = home_from_afar();
+    let agent = home.agent("fix-login");
+    home.finishes(&agent, "done");
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    home.tool(ToolsAct::Wide(true));
+    let there = home.another(home.studio);
+    home.w.advance(10_000);
+    assert!(
+        row(&home.app, &agent).row.card.unseen,
+        "covered is not read"
+    );
+    home.tool(ToolsAct::Wide(false));
+    home.w.advance(1_000);
+    assert!(
+        !row(&there, &agent).row.card.unseen,
+        "read here is read everywhere"
+    );
+}
+
+#[test]
+fn opening_a_chat_whose_agent_waits_shows_it_over_its_tools() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    let other = home.agent("other");
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    home.tool(ToolsAct::Wide(true));
+    home.open(&other);
+    home.asks(&agent);
+    home.open(&agent);
+    assert!(!home.tools().wide);
+    assert_eq!(
+        home.tabs().1,
+        Some(Shows::Review),
+        "the tools stay beside it"
+    );
+}
+
+#[test]
+fn a_settled_agents_tabs_go_once_it_is_left() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    let other = home.agent("other");
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    home.act(FleetAct::Settle(agent.clone()));
+    assert_eq!(
+        home.tabs().1,
+        Some(Shows::Review),
+        "not while it is in front"
+    );
+    home.open(&other);
+    home.go(DeskIntent::OpenChat(home.here.chat(&agent)));
+    assert_eq!(home.tabs(), (vec![], None));
+}
+
+#[test]
+fn an_agent_put_back_before_it_is_left_keeps_its_tabs() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    let other = home.agent("other");
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    home.act(FleetAct::Settle(agent.clone()));
+    home.act(FleetAct::PutBack(agent.clone()));
+    home.open(&other);
+    home.open(&agent);
+    assert_eq!(home.tabs().1, Some(Shows::Review));
+}
+
+#[test]
+fn a_notice_about_a_terminal_opens_its_chat_with_the_terminal_in_front_and_the_keys() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    let other = home.agent("other");
+    home.open(&other);
+    home.go(DeskIntent::OpenPage(Page::Devices));
+    let view = home.notice(&agent, "8a770919e867");
+    assert_eq!(home.centre(), Some(agent.clone()));
+    assert_eq!(
+        home.tabs(),
+        (vec![Shows::Terminal(view)], Some(Shows::Terminal(view)))
+    );
+    let chat = home.here.chat(&agent);
+    assert_eq!(home.app.keys(), Some(KeysTarget::Terminal(chat, view)));
+}
+
+#[test]
+fn the_terminal_key_shows_the_terminal_looked_at_last_and_hides_one_showing() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    let four = home.notice(&agent, "0f3e2a6b1c94");
+    home.notice(&agent, "8a770919e867");
+    home.tool(ToolsAct::Open(Shows::Review));
+    let tab = |home: &Home, shows| {
+        let tab = home.tools().tabs.iter().find(|tab| tab.shows == shows);
+        tab.unwrap().show.clone()
+    };
+    let tab_four = tab(&home, Shows::Terminal(four));
+    home.press_desk(&tab_four);
+    let review = tab(&home, Shows::Review);
+    home.press_desk(&review);
+    let terminal = home.frame().menu.terminal.clone();
+    home.press_desk(&terminal);
+    assert_eq!(
+        home.tabs().1,
+        Some(Shows::Terminal(four)),
+        "not the last in the row"
+    );
+    let terminal = home.frame().menu.terminal.clone();
+    home.press_desk(&terminal);
+    assert!(!home.tools().open);
+}
+
+#[test]
+fn the_terminal_key_does_nothing_where_no_chat_is_on_screen() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.notice(&agent, "0f3e2a6b1c94");
+    home.tool(ToolsAct::Toggle);
+    for page in [Page::Devices, Page::Usage, Page::NewAgent] {
+        home.go(DeskIntent::OpenPage(page));
+        assert_eq!(home.frame().menu.terminal, Offer::Disabled(()));
+        assert_eq!(home.frame().menu.tools, Offer::Disabled(()));
+    }
+    home.open(&agent);
+    assert!(!home.tools().open, "nothing opened out of sight");
+}
+
+#[test]
+fn a_provider_subagent_offers_neither_review_nor_files() {
+    let mut home = at_home();
+    let top = home.agent("top");
+    home.works(&top);
+    home.does(&top, &[crate::support::provider_subagent()]);
+    let native = home
+        .studio
+        .agents()
+        .into_iter()
+        .find(|agent| *agent != top)
+        .unwrap();
+    home.go(DeskIntent::OpenChat(home.here.chat(&native)));
+    assert_eq!(
+        (&home.tools().review, &home.tools().files),
+        (&Offer::Hidden, &Offer::Hidden)
+    );
+    assert_eq!(
+        home.frame().menu.tools,
+        Offer::Disabled(()),
+        "nothing to show yet"
+    );
+    home.open(&top);
+    assert!(matches!(home.tools().review, Offer::Ready(_)));
+}
+
+#[test]
+fn tabs_wait_in_a_profile_while_another_is_in_front() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    home.tool(ToolsAct::Open(Shows::Review));
+    let work = home.here.add_profile("work");
+    let switch =
+        |to: Vec<u8>| app_core::Act::Accounts(app_core::accounts::AccountsAct::Switch(ByteKey(to)));
+    home.app.press_stale(switch(work.profile()));
+    home.w.settle();
+    home.app.press_stale(switch(home.here.profile()));
+    home.w.settle();
+    home.open(&agent);
+    assert_eq!(home.tabs().1, Some(Shows::Review));
+}

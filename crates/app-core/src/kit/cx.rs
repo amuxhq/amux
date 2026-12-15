@@ -13,6 +13,7 @@ use super::app::{
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
+use super::keys::{Keyboard, KeysTarget};
 use super::session::{Depth, SessionWant};
 use super::told::{Follow, Told};
 use super::{ChatId, ProfileId};
@@ -43,6 +44,9 @@ pub struct HostFacts {
     /// When the person last did anything in the app, or it came to them or
     /// went from them.
     pub touched: Ms,
+    /// When the person last pressed, clicked or scrolled in it since it
+    /// started.
+    pub pressed: Option<Ms>,
     /// This build's.
     pub version: String,
     /// What there is to restart into.
@@ -57,6 +61,7 @@ impl Default for HostFacts {
             foreground: true,
             zone: Zone(jiff::tz::TimeZone::UTC),
             touched: 0,
+            pressed: None,
             version: String::new(),
             update: None,
         }
@@ -79,6 +84,7 @@ pub struct Kit {
     accounts: Vec<AccountNews>,
     crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
+    keys: Keyboard,
     wants: Wants,
 }
 
@@ -105,6 +111,7 @@ impl Kit {
             accounts: Vec::new(),
             crashed: Vec::new(),
             armed: None,
+            keys: Keyboard::default(),
             wants: Wants::default(),
         }
     }
@@ -115,6 +122,10 @@ impl Kit {
 
     pub fn facts(&self) -> &HostFacts {
         &self.facts
+    }
+
+    pub fn keys(&self) -> &Keyboard {
+        &self.keys
     }
 
     /// Files what came in, and hands back what the person did for the app
@@ -138,7 +149,10 @@ impl Kit {
             Input::Host(HostNews::Locked(locked)) => {
                 (self.facts.locked, self.facts.touched) = (locked, now);
             }
-            Input::Host(HostNews::Touched) => self.facts.touched = now,
+            Input::Host(HostNews::Touched) => {
+                (self.facts.touched, self.facts.pressed) = (now, Some(now));
+            }
+            Input::Host(HostNews::Keys { at, asked }) => self.keys.took(at, asked),
             Input::Host(HostNews::Version(version)) => self.facts.version = version,
             Input::Host(HostNews::Update(version)) => self.facts.update = version,
             Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
@@ -248,6 +262,27 @@ impl Cx<'_> {
 
     pub fn facts(&self) -> &HostFacts {
         &self.kit.facts
+    }
+
+    pub fn keys(&self) -> &Keyboard {
+        &self.kit.keys
+    }
+
+    /// Asks the platform to give `target` the keyboard once it is on
+    /// screen, in place of whatever was asked before.
+    pub fn give_keys(&mut self, target: KeysTarget) {
+        self.kit.keys.ask(target);
+    }
+
+    /// What was asked to take the keyboard is no longer on screen.
+    pub fn withdraw_keys(&mut self) {
+        self.kit.keys.withdraw();
+    }
+
+    /// What had the keyboard is no longer on screen, as the platform is
+    /// about to say.
+    pub fn keys_lost(&mut self) {
+        self.kit.keys.lost();
     }
 
     fn at<Place>(&mut self, to: Address) -> AtPlace<'_, Place> {

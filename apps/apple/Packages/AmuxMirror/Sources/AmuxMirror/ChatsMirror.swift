@@ -34,6 +34,7 @@ public final class ChatMirror: Identifiable {
         case .reviewMap(let now): parts.set(\.reviewMap, now)
         case .terminals(let now): parts.set(\.terminals, now)
         case .previews(let now): parts.set(\.previews, now)
+        case .bytes(let now): parts.set(\.bytes, now)
         }
     }
 

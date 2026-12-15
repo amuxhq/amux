@@ -325,6 +325,22 @@ impl Machine {
         );
     }
 
+    /// The same, for an agent that may not take it: whether it did.
+    pub(crate) fn may_say(&self, agent: &AgentKey, text: &str) -> bool {
+        let here = self.here();
+        let id = here.new_id().as_bytes().to_vec();
+        let request = wire::SendInputRequest {
+            agent_id: agent.agent.clone(),
+            input: Some(models::net::prompt(&id, text)),
+        };
+        let verdict = self
+            .place
+            .finish(relay::send_input(&here, &person(), &request));
+        verdict.is_ok_and(|verdict| {
+            matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_)))
+        })
+    }
+
     /// Somebody at this device deletes the agent, and whatever it had not
     /// committed with it.
     pub fn delete(&self, agent: &AgentKey) {

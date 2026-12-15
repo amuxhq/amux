@@ -18,8 +18,8 @@ use crate::feed::{Feed, FeedAct};
 use crate::files::{AroundFiles, FileContent, Files, FilesAct, FilesNews, FilesOf, FilesPane};
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
-    App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest, Keyboard,
-    KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
+    self, App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest,
+    Keyboard, KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
 };
 use crate::message::MessageAct;
 use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
@@ -818,6 +818,7 @@ impl Body {
                 review_map: chat.review.map(),
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, &self.proxies, told),
+                bytes: crate::feed::bytes(id, told),
             },
         })
     }
@@ -865,6 +866,8 @@ pub struct Core<S: Shape> {
     nav: S::Nav,
     body: Body,
     kit: Kit,
+    /// How many text fields it has made, which each new one counts past.
+    fields: u64,
 }
 
 impl<S: Shape> Core<S> {
@@ -884,28 +887,10 @@ impl<S: Shape> Core<S> {
     }
 }
 
-impl<S: Shape> App for Core<S> {
-    type Config = S::Config;
-    type Intent = S::Intent;
-    type Screen = Screen<S::Frame>;
-
-    fn new(seed: Seed, config: S::Config) -> Self {
-        Self {
-            body: Body {
-                manner: S::manner(&config),
-                holder: S::holder(&config),
-                questions: S::QUESTIONS,
-                pages: S::PAGES,
-                cards: Cards::new(S::OVERVIEW),
-                ..Body::default()
-            },
-            nav: S::new(config),
-            kit: Kit::new(seed),
-        }
-    }
-
-    fn step(&mut self, now: Ms, input: Input<S::Intent>, out: &mut Vec<Output>) {
-        let Self { nav, body, kit } = self;
+impl<S: Shape> Core<S> {
+    /// One step, with the fields it makes counted by [`kit::making`].
+    fn stepped(&mut self, now: Ms, input: Input<S::Intent>, out: &mut Vec<Output>) {
+        let Self { nav, body, kit, .. } = self;
         if let Some(intent) = kit.hear(now, input) {
             S::go(nav, body, intent, &mut kit.cx(now));
         }
@@ -940,9 +925,42 @@ impl<S: Shape> App for Core<S> {
         }
         kit.finish(now, out);
     }
+}
+
+impl<S: Shape> App for Core<S> {
+    type Config = S::Config;
+    type Intent = S::Intent;
+    type Screen = Screen<S::Frame>;
+
+    fn new(seed: Seed, config: S::Config) -> Self {
+        let mut fields = 0;
+        let (body, nav) = kit::making(&mut fields, || {
+            let body = Body {
+                manner: S::manner(&config),
+                holder: S::holder(&config),
+                questions: S::QUESTIONS,
+                pages: S::PAGES,
+                cards: Cards::new(S::OVERVIEW),
+                ..Body::default()
+            };
+            (body, S::new(config))
+        });
+        Self {
+            body,
+            nav,
+            kit: Kit::new(seed),
+            fields,
+        }
+    }
+
+    fn step(&mut self, now: Ms, input: Input<S::Intent>, out: &mut Vec<Output>) {
+        let mut fields = self.fields;
+        kit::making(&mut fields, || self.stepped(now, input, out));
+        self.fields = fields;
+    }
 
     fn screen(&self) -> Screen<S::Frame> {
-        let Self { nav, body, kit } = self;
+        let Self { nav, body, kit, .. } = self;
         let told = kit.told();
         let wanted = S::wanted(nav, body, kit.facts());
         let open = wanted
@@ -961,6 +979,9 @@ impl<S: Shape> App for Core<S> {
 
     fn check(&self) -> Result<(), Broken> {
         self.kit.check()?;
+        for chat in self.body.chats.values() {
+            chat.terminals.check()?;
+        }
         S::check(&self.nav, &self.body, &self.kit)
     }
 }

@@ -115,7 +115,10 @@ impl Place {
             new_tab: ready(of(ToolsAct::NewTab)),
             review: own(of(ToolsAct::Open(Shows::Review))),
             files: own(of(ToolsAct::Open(Shows::Files))),
-            previews: ready(of(ToolsAct::Open(Shows::Previews))),
+            previews: match app_core::previews::target(chat, told).is_some() {
+                true => ready(of(ToolsAct::Browser)),
+                false => Offer::Disabled(()),
+            },
         })
     }
 

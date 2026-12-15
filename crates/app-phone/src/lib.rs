@@ -20,6 +20,7 @@ use app_core::composer::ComposerNews;
 use app_core::files::FilesOf;
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
+use app_core::previews::PreviewsNews;
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
@@ -234,7 +235,17 @@ impl Shape for Phone {
                 place.drop_page(&PhonePage::Tool(chat, Tool::Terminal(view)));
             }
             // Where each of these goes is built with the pages.
-            News::Terminals(_, TerminalsNews::Captured(_) | TerminalsNews::OpenFile { .. }) => {}
+            News::Terminals(
+                _,
+                TerminalsNews::Captured(_)
+                | TerminalsNews::OpenFile { .. }
+                | TerminalsNews::Link(_),
+            ) => {}
+            News::Previews(chat, PreviewsNews::Shown(page)) => {
+                if let Some(close) = place.browse(chat, page) {
+                    body.act(close, cx);
+                }
+            }
             News::OpenReview(chat) => {
                 place.open_chat(body, chat.clone());
                 place.over_chat(&chat, PhonePage::Tool(chat.clone(), Tool::Review));
@@ -254,7 +265,13 @@ impl Shape for Phone {
         if let Some((chat, terminal)) = asked.clone() {
             body.act(Act::Terminals(chat, TerminalsAct::Show { terminal }), cx);
         }
-        place.settle(body, cx.told()) || asked.is_some()
+        // The proxy of a page closed here closes as the body settles again.
+        let closed = place.browsed_gone();
+        let closing = !closed.is_empty();
+        for close in closed {
+            body.act(close, cx);
+        }
+        place.settle(body, cx.told()) || asked.is_some() || closing
     }
 
     fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {

@@ -24,8 +24,8 @@ mod told;
 mod trace;
 
 pub use app::{
-    App, Broken, CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed,
-    Zone,
+    App, Broken, CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output,
+    PageFile, ProxySaid, Seed, Zone,
 };
 pub use calls::{Kind, Request, Response};
 pub use cx::{AtAgent, AtPlace, Cx, HostFacts, Interest, Kit};

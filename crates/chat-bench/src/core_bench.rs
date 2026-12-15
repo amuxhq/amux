@@ -90,6 +90,7 @@ impl App for Timed {
             Input::Host(news) => Input::Host(news),
             Input::FileRead { source, read } => Input::FileRead { source, read },
             Input::Kept { name, bytes } => Input::Kept { name, bytes },
+            Input::Proxy { proxy, said } => Input::Proxy { proxy, said },
         };
         let ran = cpu();
         self.core.step(now, input, out);

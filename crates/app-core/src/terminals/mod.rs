@@ -175,6 +175,8 @@ pub enum TerminalsNews {
     Captured(wire::Attachment),
     /// A path the shell printed, to read where files are read.
     OpenFile { path: String, line: Option<u32> },
+    /// An address the shell printed, to open as one in the chat does.
+    Link(String),
 }
 
 /// A line of the screen, or of the history read back.

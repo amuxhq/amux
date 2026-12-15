@@ -430,6 +430,7 @@ where
             Input::Intent(_) | Input::Host(_) | Input::FileRead { .. } | Input::Kept { .. } => {
                 Who::Person
             }
+            Input::Proxy { .. } => Who::World,
             Input::Start | Input::Due => Who::App,
             Input::Answer { .. } | Input::Event { .. } | Input::Ended { .. } => Who::Host,
         };

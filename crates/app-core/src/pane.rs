@@ -352,7 +352,7 @@ fn files_since(
         match was {
             None => moved.push(SharedMoved::FilesOpened(of.clone(), now.parts.clone())),
             Some(was) => {
-                let parts = now.parts.moved(Some(&was.parts)).into_iter();
+                let parts = now.parts.moved(&was.parts).into_iter();
                 moved.extend(parts.map(|part| SharedMoved::Files(of.clone(), part)));
             }
         }

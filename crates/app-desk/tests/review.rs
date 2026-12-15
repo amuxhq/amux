@@ -1390,6 +1390,25 @@ fn a_message_carries_every_comment_once_and_then_they_are_sent() {
 }
 
 #[test]
+fn comments_sent_alone_to_a_busy_agent_and_taken_back_on_another_device_wait_again() {
+    let mut on = at_the_desk();
+    on.say("start");
+    on.opens();
+    on.comments("+new", "say more");
+    on.press_send();
+    on.w.settle();
+    assert_eq!(on.chip(), None);
+    let mut other = on.another();
+    let there = &other.screen().chats[&on.chat].composer;
+    let back = there.queue[0].withdraw.clone();
+    other.press(&back);
+    on.w.settle();
+    assert_eq!(on.chip(), Some(1));
+    assert_eq!(on.notes(), ["\"say more\""]);
+    drop(other.effects());
+}
+
+#[test]
 fn a_comment_changed_before_the_agent_took_it_waits_for_the_next_message() {
     let mut on = at_the_desk();
     on.say("start");

@@ -509,6 +509,12 @@ impl SessionState {
         self.inputs.get(id).map(|sent| sent.state.clone())
     }
 
+    /// Whether the item an input became is held, in the window or among
+    /// the rows arrived above it.
+    pub fn holds_input(&self, id: &[u8]) -> bool {
+        self.transcript.key_for_input(id).is_some() || self.arrivals.key_for_input(id)
+    }
+
     fn exited(&self) -> bool {
         self.agent.lifecycle() == wire::Lifecycle::Exited || self.exited_under.is_some()
     }

@@ -26,12 +26,6 @@
     <string name="shell_terminal_not_offered">Terminals are off on this agent’s device.</string>
     <string name="shell_terminal_ended">The device no longer has this terminal.</string>
     <string name="shell_terminal_unreadable">The text didn’t all arrive in time.</string>
-    <string name="shell_terminal_paste">Paste</string>
-    <string name="shell_terminal_keep">Don’t Paste</string>
-    <plurals name="shell_terminal_paste_lines">
-        <item quantity="one">Paste %1$d line? It runs as soon as it arrives.</item>
-        <item quantity="other">Paste %1$d lines? Each runs as soon as it arrives.</item>
-    </plurals>
     <string name="shell_page_nothing_listening">Nothing is running on port %1$d</string>
     <string name="shell_page_nothing_listening_detail">Nothing on %1$s is listening on localhost:%2$d. Start the server there, or ask the agent to, then reload.</string>
     <string name="shell_page_plan_lapsed">%1$s is reachable only through the relay</string>
@@ -43,4 +37,5 @@
     <string name="shell_page_unreachable">%1$s can’t be reached</string>
     <string name="shell_page_unreachable_detail">The preview loads again once %1$s is back online.</string>
     <string name="shell_page_refused">%1$s didn’t load</string>
+    <string name="shell_redeem_may_have">No answer came, so the reset may have been redeemed. Check what is left before trying again.</string>
 </resources>

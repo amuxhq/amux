@@ -17,11 +17,13 @@ import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Offer
 import sh.amux.appcore.ReviewAct
 import sh.amux.appcore.ReviewPageView
+import sh.amux.appcore.ReviewQuestion
 import sh.amux.appcore.ReviewRoundView
 import sh.amux.appcore.TextInstead
 import sh.amux.appcore.Words
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.features.ReviewAction
+import sh.amux.features.ReviewAsking
 import sh.amux.features.ReviewPlaceholderScreen
 import sh.amux.features.ReviewRoundContent
 import sh.amux.features.ReviewScreen
@@ -58,7 +60,9 @@ internal fun CoreReview(
     val page = shown?.page
     when {
         round != null -> CoreRound(round, rows, press, back)
-        page != null -> CoreReviewPage(chat, id, page, rows, shown.trouble?.let { notDone(it.why) }, press, act, back)
+        page != null -> CoreReviewPage(
+            chat, id, page, rows, shown.trouble?.let { notDone(it.why) }, shown.question, shown.discard, press, act, back,
+        )
         else -> ReviewPlaceholderScreen(failure = shown?.trouble?.let { notDone(it.why) }, onBack = back)
     }
 }
@@ -70,12 +74,13 @@ private fun CoreReviewPage(
     view: ReviewPageView,
     rows: List<ReviewRow>,
     notice: String?,
+    question: ReviewQuestion?,
+    discard: Offer,
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
     back: () -> Unit,
 ) {
     val review = { it: ReviewAct -> act(Act.Review(id, it)) }
-    val loading = remember(rows) { rows.mapNotNull { (it.of as? ReviewRowOf.Loading)?.path }.distinct() }
     val picked = view.picked
     val selected = remember(rows, picked) {
         picked?.let { ends ->
@@ -90,12 +95,18 @@ private fun CoreReviewPage(
             banners = view.banners,
             rows = rows,
             empty = view.empty,
-            toFetch = loading,
+            toFetch = emptyList(),
             opening = view.opening,
         ),
         selected = selected,
         anchor = selected?.takeIf { picked?.comment?.act != null }?.let { anchor(rows, it) },
         notice = notice,
+        asking = when (val question = question) {
+            is ReviewQuestion.Discard -> ReviewAsking.Discard(question.comments.toInt())
+            is ReviewQuestion.StartOver -> ReviewAsking.StartOver
+            null -> null
+        },
+        jump = view.jump,
     )
     // The screen writes a comment in its own sheet and hands over the words
     // once saved; the core is told to begin one, and the words go into it
@@ -117,15 +128,15 @@ private fun CoreReviewPage(
                 ReviewAction.Back -> back()
                 ReviewAction.WriteMessage -> press(view.toMessage)
                 ReviewAction.Refresh, ReviewAction.Reopen -> press(view.refresh)
-                // The screen has asked already.
-                ReviewAction.DiscardDrafts -> {
-                    review(ReviewAct.AskDiscard)
-                    review(ReviewAct.GoAhead)
+                ReviewAction.DiscardDrafts -> press(discard)
+                ReviewAction.StartOver -> press(view.startOver)
+                is ReviewAction.Answer -> when (val question = question) {
+                    is ReviewQuestion.Discard -> press(if (action.yes) question.confirm else question.cancel)
+                    is ReviewQuestion.StartOver -> press(if (action.yes) question.confirm else question.cancel)
+                    null -> Unit
                 }
-                ReviewAction.StartOver -> {
-                    review(ReviewAct.AskStartOver)
-                    review(ReviewAct.GoAhead)
-                }
+                is ReviewAction.GoTo -> review(ReviewAct.GoTo(action.path, action.key))
+                is ReviewAction.Reading -> review(ReviewAct.Reading(action.at, action.files, action.jump))
                 is ReviewAction.Show -> review(ReviewAct.View(action.view))
                 is ReviewAction.Fold -> review(ReviewAct.Fold(action.path, action.folded))
                 is ReviewAction.MarkRead -> review(ReviewAct.Read(action.path, action.read))
@@ -148,8 +159,6 @@ private fun CoreReviewPage(
                     saving = action.text
                 }
                 is ReviewAction.Delete -> review(ReviewAct.Delete(action.id))
-                is ReviewAction.Prioritize ->
-                    review(ReviewAct.Reading(at = null, files = action.paths, jump = view.jump?.n ?: 0uL))
             }
         },
         find = { words ->

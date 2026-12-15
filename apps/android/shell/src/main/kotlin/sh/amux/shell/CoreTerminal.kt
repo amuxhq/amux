@@ -1,12 +1,8 @@
 package sh.amux.shell
 
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.Act
 import sh.amux.appcore.ChatId
@@ -20,7 +16,9 @@ import sh.amux.appvalues.TerminalHeader
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
+import sh.amux.features.TerminalAsking
 import sh.amux.features.TerminalCallbacks
+import sh.amux.features.TerminalHold
 import sh.amux.features.TerminalScreen
 import sh.amux.features.TerminalScreenState
 import sh.amux.appcore.TerminalCaptureOf as CoreCaptureOf
@@ -83,6 +81,9 @@ internal fun CoreTerminal(
             unsent = screen?.unsent == true,
             failure = (screen?.state as? TerminalState.Failed)?.let { problem(it.why) },
             notice = terminals?.problem?.let { problem(it.why) },
+            asking = screen?.paste?.let { TerminalAsking.Paste(it.lines.toInt()) }
+                ?: screen?.ending?.let { TerminalAsking.End(it.command) },
+            held = screen?.held?.let { TerminalHold(it.at.old(), it.word?.old()) },
         ),
         callbacks = TerminalCallbacks(
             onBack = back,
@@ -96,11 +97,7 @@ internal fun CoreTerminal(
             onFocus = { terminal(TerminalsAct.Focus(view, it)) },
             onUseThisPhone = { terminal(TerminalsAct.Raise(view)) },
             onLookBack = { first, count -> terminal(TerminalsAct.Read(view, first.toULong(), count.toULong())) },
-            // The word comes back with the screen; a second hold picks it.
-            wordAt = { at ->
-                terminal(TerminalsAct.Hold(view, at.core()))
-                screen?.word?.old()
-            },
+            onHold = { terminal(TerminalsAct.Hold(view, it.core())) },
             onCopySelection = { terminal(TerminalsAct.Copy(view, CoreCopyOf.Selection(it.core()))) },
             onCopyText = { ShellPlatform.copyToClipboard(context, it) },
             onCopyOutput = { mark -> terminal(TerminalsAct.Copy(view, CoreCopyOf.Output(mark.row))) },
@@ -109,23 +106,15 @@ internal fun CoreTerminal(
             onOpenTerminal = { shell -> terminals?.shells?.firstOrNull { it.id == shell }?.let { press(it.show) } },
             onNewTerminal = { terminals?.new?.let(press) },
             onClose = { screen?.close?.let(press) },
-            // The screen has asked already over a command that runs.
-            onEnd = {
-                terminal(TerminalsAct.End(view))
-                terminal(TerminalsAct.EndAnyway(view))
-            },
+            onEnd = { terminal(TerminalsAct.End(view)) },
             onTryAgain = { screen?.tryAgain?.let(press) },
             clipboard = { ShellPlatform.clipboardText(context) },
+            onAnswer = { yes ->
+                screen?.paste?.let { press(if (yes) it.paste else it.keep) }
+                    ?: screen?.ending?.let { press(if (yes) it.end else it.keep) }
+            },
         ),
     )
-    screen?.paste?.let { ask ->
-        AlertDialog(
-            onDismissRequest = { press(ask.keep) },
-            text = { Text(pluralStringResource(R.plurals.shell_terminal_paste_lines, ask.lines.toInt(), ask.lines.toInt())) },
-            confirmButton = { TextButton(onClick = { press(ask.paste) }) { Text(stringResource(R.string.shell_terminal_paste)) } },
-            dismissButton = { TextButton(onClick = { press(ask.keep) }) { Text(stringResource(R.string.shell_terminal_keep)) } },
-        )
-    }
 }
 
 private fun header(screen: TerminalScreenView, shell: CoreItem?): TerminalHeader {
@@ -140,7 +129,6 @@ private fun header(screen: TerminalScreenView, shell: CoreItem?): TerminalHeader
         altScreen = screen.altScreen,
         mouse = screen.mouse,
         password = screen.password,
-        // The core asks before a paste of many lines itself.
         bracketedPaste = true,
         sizedHere = screen.sized is TerminalSized.Here,
         sizedFor = (screen.sized as? TerminalSized.For)?.device.orEmpty(),
@@ -180,7 +168,9 @@ private fun CoreItem.old() = TerminalItem(
     id, name, TerminalRunState.valueOf(state.name), command, exitCode, lastLine, cwd, views, runningSinceMs, usedAtMs,
 )
 
-private fun CoreSelection.old() = TerminalSelection(TerminalPoint(start.row, start.column), TerminalPoint(end.row, end.column))
+private fun CoreSelection.old() = TerminalSelection(start.old(), end.old())
+
+private fun CorePoint.old() = TerminalPoint(row, column)
 
 private fun TerminalPoint.core() = CorePoint(row, column)
 

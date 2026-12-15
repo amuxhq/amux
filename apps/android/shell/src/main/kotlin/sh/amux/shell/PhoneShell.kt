@@ -193,7 +193,7 @@ private fun PhonePages(
             }
             PhonePage.Settings -> Settings(mirror, local, press, back = goBack, onLocal)
             PhonePage.Usage -> mirror.shared.pages.usage.value?.let { page ->
-                CoreUsage(page, press, goBack, question = { mirror.shared.pages.usage.value?.question })
+                CoreUsage(page, press, goBack)
             }
         }
     }

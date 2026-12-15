@@ -2,7 +2,6 @@ package sh.amux.shell
 
 import androidx.compose.runtime.Composable
 import sh.amux.appcore.Offer
-import sh.amux.appcore.RedeemQuestion
 import sh.amux.appcore.RedeemStanding
 import sh.amux.features.UsageAction
 import sh.amux.features.UsageScreen
@@ -13,6 +12,8 @@ import sh.amux.uiview.ActivitySummary
 import sh.amux.uiview.ActivityView
 import sh.amux.uiview.UsageView
 import sh.amux.words.UsagePage
+import sh.amux.words.UsageWords
+import androidx.compose.ui.res.stringResource
 
 /**
  * The Usage page as the core has it: what is left of each account, and what
@@ -23,7 +24,6 @@ internal fun CoreUsage(
     page: sh.amux.appcore.UsagePage,
     press: (Offer) -> Unit,
     back: () -> Unit,
-    question: () -> RedeemQuestion?,
 ) {
     val open = page.open
     val activity = page.activity?.let { used ->
@@ -53,12 +53,14 @@ internal fun CoreUsage(
         ),
         account = open?.account?.key,
         opens = { agent -> page.activity?.agents?.firstOrNull { it.used.agent == agent }?.open?.act != null },
-        // The page asks before it redeems; the core asks too, and is
-        // answered with what the person already said.
-        redeem = { reset, _ ->
-            open?.resets?.firstOrNull { it.reset.id == reset.id }?.let { press(it.redeem) }
-            question()?.let { press(it.yes) }
-            ""
+        onRedeem = { reset -> open?.resets?.firstOrNull { it.reset.id == reset.id }?.let { press(it.redeem) } },
+        asking = page.question?.account,
+        onAnswer = { yes -> page.question?.let { press(if (yes) it.yes else it.no) } },
+        outcome = when (val redeem = open?.redeem) {
+            is RedeemStanding.Came -> UsageWords.redeemed(redeem.v1)
+            RedeemStanding.MayHave -> stringResource(R.string.shell_redeem_may_have)
+            is RedeemStanding.Failed -> redeem.v1
+            RedeemStanding.UnderWay, null -> null
         },
         onAction = { action ->
             when (action) {

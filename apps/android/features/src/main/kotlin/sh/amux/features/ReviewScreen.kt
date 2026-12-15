@@ -88,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import sh.amux.design.AmuxChrome
@@ -96,6 +97,8 @@ import sh.amux.design.AmuxShapes
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
+import sh.amux.appcore.ReviewJump
+import sh.amux.appcore.ReviewSpot
 import sh.amux.uiview.ReviewAnchor
 import sh.amux.uiview.ReviewBanner
 import sh.amux.uiview.ReviewCommentRow
@@ -123,11 +126,24 @@ data class ReviewScreenState(
     /** Why the last act came to nothing, when the page does not say it itself. */
     val notice: String? = null,
     val closed: Boolean = false,
+    /** What the review asks before it deletes comments, answered with [ReviewAction.Answer]. */
+    val asking: ReviewAsking? = null,
+    /** Where the review goes: to this row, once for each number. */
+    val jump: ReviewJump? = null,
 ) {
     val canComment: Boolean
         get() = anchor != null && !closed
 
     fun isSelected(row: Int): Boolean = selected?.contains(row) == true
+}
+
+/** A question the review asks before it deletes comments, which cannot be had back. */
+sealed interface ReviewAsking {
+    /** The comments not sent yet. */
+    data class Discard(val comments: Int) : ReviewAsking
+
+    /** The whole review, sent comments too. */
+    data object StartOver : ReviewAsking
 }
 
 /** What the person does on the review page. */
@@ -142,8 +158,14 @@ sealed interface ReviewAction {
 
     /** Opens the review again: tries a snapshot that failed once more. */
     data object Reopen : ReviewAction
+    /** Asks to delete the comments not sent. */
     data object DiscardDrafts : ReviewAction
+
+    /** Asks to delete the whole review. */
     data object StartOver : ReviewAction
+
+    /** Yes, or no, to what the review asks. */
+    data class Answer(val yes: Boolean) : ReviewAction
     data class Show(val view: ReviewView) : ReviewAction
     data class Fold(val path: String, val folded: Boolean) : ReviewAction
     data class MarkRead(val path: String, val read: Boolean) : ReviewAction
@@ -165,24 +187,19 @@ sealed interface ReviewAction {
     data class Comment(val text: String) : ReviewAction
     data class Reword(val id: ByteKey, val text: String) : ReviewAction
     data class Delete(val id: ByteKey) : ReviewAction
-    /** Prioritize streaming bodies for files currently in or near the viewport. */
-    data class Prioritize(val paths: List<String>) : ReviewAction
+    /** A file of the change, or a row of it, as the map names it. */
+    data class GoTo(val path: String, val key: String?) : ReviewAction
+
+    /**
+     * Where the list came to rest: the row at its top and how far below the
+     * top it stands, the files on screen, and the last jump it went to.
+     */
+    data class Reading(val at: ReviewSpot?, val files: List<String>, val jump: ULong) : ReviewAction
 }
 
 /** A line of a file the review opens on, as from the same line of the whole file. */
 @Immutable
 data class ReviewPlace(val path: String, val line: Int?)
-
-/** Where the page is on its way to: a file's head, or the row with [key] or of [line] in it. */
-private data class Goal(val path: String, val key: String? = null, val line: Int? = null)
-
-private val GoalSaver = listSaver<Goal?, String>(
-    save = { goal -> goal?.let { listOf(it.path, it.key.orEmpty(), it.line?.toString().orEmpty()) } ?: emptyList() },
-    restore = { if (it.isEmpty()) null else Goal(it[0], it[1].ifEmpty { null }, it[2].toIntOrNull()) },
-)
-
-/** What the person is asked to confirm before it happens. */
-private enum class Asking { DiscardDrafts, StartOver }
 
 /**
  * The agent's review, read and commented on with a thumb.
@@ -211,8 +228,6 @@ fun ReviewScreen(
     state: ReviewScreenState,
     onAction: (ReviewAction) -> Unit,
     modifier: Modifier = Modifier,
-    /** Where the page opens, when not at its top. */
-    place: ReviewPlace? = null,
     /** Searches the changes by file, function and line. */
     find: suspend (String) -> ReviewFound? = { null },
 ) {
@@ -233,20 +248,9 @@ fun ReviewScreen(
     // back over the same lines once the page does.
     var writingFrom by rememberSaveable { mutableStateOf<String?>(null) }
     var writingTo by rememberSaveable { mutableStateOf<String?>(null) }
-    var asking by remember { mutableStateOf<Asking?>(null) }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     var mapOpen by rememberSaveable { mutableStateOf(false) }
-    var goal by rememberSaveable(stateSaver = GoalSaver) {
-        mutableStateOf(place?.let { Goal(it.path, line = it.line) })
-    }
-    // Where a whole file was opened from. The page opens anew on the way back
-    // from it, with none of its files' lines there yet to scroll to.
-    var leftAt by rememberSaveable(stateSaver = GoalSaver) { mutableStateOf(null) }
-    LaunchedEffect(Unit) {
-        leftAt?.let { goal = it }
-        leftAt = null
-    }
     val opening = remember { ReviewOpening() }
 
     val sections = remember(page.rows) { ReviewSectionIndex(page.rows) }
@@ -261,10 +265,7 @@ fun ReviewScreen(
     // A finger on the page has it: nothing on its way moves it any more.
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) {
-                goal = null
-                opening.hold = null
-            }
+            if (it is DragInteraction.Start) opening.hold = null
         }
     }
     // Lines opened out of a break push the rest of the file along, except for
@@ -273,53 +274,31 @@ fun ReviewScreen(
     SideEffect { opening.place(page.rows, sections, listState) }
     LaunchedEffect(page.rows) { opening.fade(page.rows) }
 
-    // A file come to from outside that has not changed since the last review
-    // is among all the changes.
-    var coming by rememberSaveable { mutableStateOf(place?.path) }
-    LaunchedEffect(page.header != null) {
-        val path = coming ?: return@LaunchedEffect
-        val header = page.header ?: return@LaunchedEffect
-        coming = null
-        val changed = sections.section(path)?.head?.changedSinceLast == true
-        if (header.view == ReviewView.SINCE_LAST && !changed) currentAction(ReviewAction.Show(ReviewView.ALL))
-    }
-
-    val headHeight = with(density) { HeadHeight.roundToPx() }
-    LaunchedEffect(goal, page.rows) {
-        val to = goal ?: return@LaunchedEffect
+    // The review decides where it goes; the list goes there once its row is
+    // here, and says where it came to rest, with the jump it last went to.
+    var jumped by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(state.jump, page.rows) {
+        val jump = state.jump ?: return@LaunchedEffect
+        if (jump.n.toLong() <= jumped) return@LaunchedEffect
+        val row = page.rows.indexOfFirst { it.key == jump.row }
+        if (row < 0) return@LaunchedEffect
         opening.hold = null
-        val section = sections.section(to.path) ?: return@LaunchedEffect
-        // Ahead of the files on the way to it.
-        if (to.path in page.toFetch) currentAction(ReviewAction.Prioritize(listOf(to.path)))
-        if (to.key == null && to.line == null) {
-            listState.scrollToItem(section.listStartIndex)
-            goal = null
-            return@LaunchedEffect
-        }
-        if (section.head.folded) {
-            currentAction(ReviewAction.Fold(to.path, folded = false))
-            return@LaunchedEffect
-        }
-        val row = if (to.key != null) sections.rowOfKey(section, to.key) else sections.rowOfLine(section, to.line ?: 0)
-        if (row != null) {
-            listState.scrollToItem(row + 1, -headHeight)
-            goal = null
-        } else {
-            // Its lines are on their way; the head says so under it.
-            listState.scrollToItem(section.listStartIndex)
-        }
+        listState.scrollToItem(row + 1, -with(density) { jump.below.dp.roundToPx() })
+        jumped = jump.n.toLong()
     }
-
-    // Prioritize streaming unfetched files that enter the viewport while scrolling.
-    LaunchedEffect(listState, sections, page.toFetch) {
-        if (page.toFetch.isEmpty()) return@LaunchedEffect
-        val wanted = page.toFetch.toHashSet()
-        snapshotFlow { listState.firstVisibleItemIndex }.collect { firstIdx ->
-            val paths = sections.visiblePathsFrom(firstIdx, count = 5).filter { it in wanted }
-            if (paths.isNotEmpty()) {
-                currentAction(ReviewAction.Prioritize(paths))
+    val index by rememberUpdatedState(sections)
+    LaunchedEffect(listState) {
+        // Not where it opens, which the review chose.
+        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
+            .drop(1)
+            .collect { (moving, first) ->
+                if (moving) return@collect
+                val at = index.keyAt(first)?.let { key ->
+                    ReviewSpot(row = key, below = -with(density) { listState.firstVisibleItemScrollOffset.toDp().value.toInt() })
+                }
+                val files = listState.layoutInfo.visibleItemsInfo.mapNotNull { index.fileAt(it.index) }.distinct()
+                currentAction(ReviewAction.Reading(at, files, jumped.toULong()))
             }
-        }
     }
 
     BackHandler(enabled = mapOpen) { mapOpen = false }
@@ -365,7 +344,6 @@ fun ReviewScreen(
     // Marked read, a file is done with: the next one not read comes up under the bar.
     fun markRead(path: String, read: Boolean) {
         onAction(ReviewAction.MarkRead(path, read))
-        if (read) sections.nextUnread(path)?.let { goal = Goal(it) }
     }
 
     if (mapOpen && header != null) {
@@ -375,7 +353,7 @@ fun ReviewScreen(
             reading = reading,
             find = find,
             onGoTo = { path, key ->
-                goal = Goal(path, key)
+                onAction(ReviewAction.GoTo(path, key))
                 mapOpen = false
             },
             onClose = { mapOpen = false },
@@ -407,8 +385,8 @@ fun ReviewScreen(
                     onBack = { onAction(ReviewAction.Back) },
                     onMap = { mapOpen = true },
                     onRefresh = { onAction(ReviewAction.Refresh) },
-                    onDiscard = { asking = Asking.DiscardDrafts },
-                    onStartOver = { asking = Asking.StartOver },
+                    onDiscard = { onAction(ReviewAction.DiscardDrafts) },
+                    onStartOver = { onAction(ReviewAction.StartOver) },
                 )
             },
         ) { innerPadding ->
@@ -439,10 +417,7 @@ fun ReviewScreen(
                                 listState = listState,
                                 opening = opening,
                                 contentPadding = PaddingValues(bottom = Space.l),
-                                onAction = { action ->
-                                    if (action is ReviewAction.OpenFile) leftAt = Goal(action.path, line = action.line)
-                                    onAction(action)
-                                },
+                                onAction = onAction,
                                 onMarkRead = ::markRead,
                                 onCommentOnFile = { index -> write(index..index) },
                                 onEdit = { comment ->
@@ -508,28 +483,22 @@ fun ReviewScreen(
         )
     }
 
-    when (asking) {
-        Asking.DiscardDrafts -> ReviewConfirm(
-            question = ChatWords.discardDrafts(header?.drafts?.toInt() ?: 0),
+    when (val asking = state.asking) {
+        is ReviewAsking.Discard -> ReviewConfirm(
+            question = ChatWords.discardDrafts(asking.comments),
             detail = ChatWords.DISCARD_DRAFTS_DETAIL,
             confirm = stringResource(R.string.review_discard_drafts),
             confirmTag = ReviewTags.DISCARD_CONFIRM,
-            onConfirm = {
-                asking = null
-                onAction(ReviewAction.DiscardDrafts)
-            },
-            onDismiss = { asking = null },
+            onConfirm = { onAction(ReviewAction.Answer(true)) },
+            onDismiss = { onAction(ReviewAction.Answer(false)) },
         )
-        Asking.StartOver -> ReviewConfirm(
+        ReviewAsking.StartOver -> ReviewConfirm(
             question = ChatWords.START_OVER_QUESTION,
             detail = ChatWords.START_OVER_DETAIL,
             confirm = stringResource(R.string.review_start_over),
             confirmTag = ReviewTags.START_OVER_CONFIRM,
-            onConfirm = {
-                asking = null
-                onAction(ReviewAction.StartOver)
-            },
-            onDismiss = { asking = null },
+            onConfirm = { onAction(ReviewAction.Answer(true)) },
+            onDismiss = { onAction(ReviewAction.Answer(false)) },
         )
         null -> Unit
     }
@@ -802,26 +771,6 @@ internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
     /** The key of the row at [listIndex] of the list. */
     fun keyAt(listIndex: Int): String? = rowIndexAt(listIndex)?.let { rows[it].key }
 
-    fun rowOfKey(section: Section, key: String): Int? =
-        (section.bodyStartRow until section.rowEndExclusive).firstOrNull { rows[it].key == key }
-
-    /** The row of [line] of the file as it is now, or of the next after it that is shown. */
-    fun rowOfLine(section: Section, line: Int): Int? {
-        var last: Int? = null
-        for (row in section.bodyStartRow until section.rowEndExclusive) {
-            val number = (rows[row].of as? ReviewRowOf.Line)?.v1?.newLine?.toInt() ?: continue
-            last = row
-            if (number >= line) return row
-        }
-        return last
-    }
-
-    /** The next file after [path] not read yet. */
-    fun nextUnread(path: String): String? {
-        val at = heads.indexOfFirst { it.path == path }
-        return heads.drop(at + 1).firstOrNull { !it.read && it.inChange }?.path
-    }
-
     /** The line of [section]'s file at the top of what is on screen, as the file is now; none when it starts below. */
     fun lineRead(section: Section, listState: LazyListState): Int? {
         val under = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == section.listStartIndex }
@@ -883,16 +832,6 @@ internal class ReviewSectionIndex(private val rows: List<ReviewRow>) {
     fun fileAt(listIndex: Int): String? {
         val idx = sectionIndexForListIndex(listIndex) ?: return null
         return sections[idx].path
-    }
-
-    /** Returns up to [count] file paths starting from the section at [listIndex] (for viewport prioritization). */
-    fun visiblePathsFrom(listIndex: Int, count: Int): List<String> {
-        if (sections.isEmpty()) return emptyList()
-        val start = sectionIndexForListIndex(listIndex) ?: 0
-        val end = min(sections.size, start + count)
-        val out = ArrayList<String>(end - start)
-        for (i in start until end) out.add(sections[i].path)
-        return out
     }
 
     /** O(log F) section index containing row [rowIndex] in [rows]. */

@@ -20,6 +20,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.UsageFixtures
 import sh.amux.uiview.ActivityRange
+import sh.amux.uiview.UsageAccount
 import sh.amux.wire.ByteKey
 import sh.amux.words.UsagePage
 
@@ -31,20 +32,21 @@ class UsageScreenTest {
 
     private val actions = mutableListOf<UsageAction>()
     private val redeemed = mutableListOf<String>()
+    private val answers = mutableListOf<Boolean>()
 
     private fun show(
         page: UsagePage = UsageFixtures.page(UsageFixtures.nearlyOut, missing = listOf("garage-pi")),
         account: ByteKey? = null,
+        asking: UsageAccount? = null,
     ) = composeRule.setContent {
         AmuxTheme(appearance = Appearance.Light, photographed = true) {
             UsageScreen(
                 page = page,
                 account = account,
                 onAction = { actions += it },
-                redeem = { reset, _ ->
-                    redeemed += reset.id
-                    "Your limits were reset."
-                },
+                onRedeem = { redeemed += it.id },
+                asking = asking,
+                onAnswer = { answers += it },
             )
         }
     }
@@ -64,19 +66,20 @@ class UsageScreenTest {
     }
 
     @Test
-    fun aResetIsRedeemedOnlyOnceConfirmed() {
+    fun aResetIsAskedToBeRedeemed() {
         show(account = UsageFixtures.CODEX)
         composeRule.onAllNodesWithTag(UsageTags.REDEEM).onFirst().performScrollTo().performClick()
-        composeRule.onNodeWithTag(UsageTags.REDEEM_DIALOG).assertIsDisplayed()
-        composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.onNodeWithTag(UsageTags.REDEEM_DIALOG).assertDoesNotExist()
-        assertTrue(redeemed.isEmpty())
-
-        composeRule.onAllNodesWithTag(UsageTags.REDEEM).onFirst().performClick()
-        composeRule.onNodeWithTag(UsageTags.REDEEM_CONFIRM).performClick()
-        composeRule.waitForIdle()
         assertEquals(listOf("first"), redeemed)
-        composeRule.onNodeWithText("Your limits were reset.").assertExists()
+        composeRule.onNodeWithTag(UsageTags.REDEEM_DIALOG).assertDoesNotExist()
+    }
+
+    @Test
+    fun theRedeemQuestionIsDrawnAndAnswered() {
+        val codex = UsageFixtures.nearlyOut.accounts.first { it.key == UsageFixtures.CODEX }
+        show(account = UsageFixtures.CODEX, asking = codex)
+        composeRule.onNodeWithTag(UsageTags.REDEEM_DIALOG).assertIsDisplayed()
+        composeRule.onNodeWithTag(UsageTags.REDEEM_CONFIRM).performClick()
+        assertEquals(listOf(true), answers)
     }
 
     @Test

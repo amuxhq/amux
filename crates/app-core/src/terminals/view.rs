@@ -3,8 +3,8 @@ use wire::experimental::{TerminalState as Running, TerminalSummary};
 use super::keys::KeyRow;
 use super::rules::offered;
 use super::{
-    Link, TerminalControlKey, TerminalCursorView, TerminalLine, TerminalLines, TerminalProblem,
-    TerminalRowKey, TerminalSelection, Terminals, TerminalsAct, TerminalsProblem, View,
+    Link, TerminalControlKey, TerminalCursorView, TerminalHeld, TerminalLine, TerminalLines,
+    TerminalProblem, TerminalRowKey, Terminals, TerminalsAct, TerminalsProblem, View,
 };
 use crate::act::{Act, Offer, Why};
 use crate::kit::{ChatId, Have, Told};
@@ -118,8 +118,8 @@ pub struct TerminalScreenView {
     /// running, which is there to be watched.
     pub keyboard: bool,
     pub paste: Option<PasteAsk>,
-    /// The word a long press picked, to select.
-    pub word: Option<TerminalSelection>,
+    /// What the last long press found.
+    pub held: Option<TerminalHeld>,
     pub end: Offer,
     pub ending: Option<EndAsk>,
     pub rename: Offer,
@@ -318,7 +318,7 @@ impl View {
                 paste: of.ready(TerminalsAct::PasteAnyway { view }),
                 keep: of.ready(TerminalsAct::KeepPaste { view }),
             }),
-            word: self.word,
+            held: self.held,
             end: of.when(of.lives, TerminalsAct::End { view }),
             ending: self.ending.then(|| EndAsk {
                 command: screen.summary.command.clone(),

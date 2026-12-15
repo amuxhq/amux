@@ -1,13 +1,18 @@
 package sh.amux.features
 
 import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,8 +30,10 @@ import sh.amux.appvalues.TerminalKeyPress
 import sh.amux.appvalues.TerminalLine
 import sh.amux.appvalues.TerminalMarkView
 import sh.amux.appvalues.TerminalNamedKey
+import sh.amux.appvalues.TerminalPoint
 import sh.amux.appvalues.TerminalRowKey
 import sh.amux.appvalues.TerminalRunState
+import sh.amux.appvalues.TerminalSelection
 import sh.amux.design.AmuxTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -95,24 +102,49 @@ class TerminalScreenTest {
     }
 
     @Test
-    fun severalLinesAreAskedAboutBeforeAProgramThatWouldRunThem() {
-        val pasted = mutableListOf<String>()
-        show(header.copy(bracketedPaste = false), TerminalCallbacks(onPaste = { pasted += it }, clipboard = { "make\nmake install" }))
+    fun oneHoldPicksTheWordTheTerminalFindsThere() {
+        val holds = mutableListOf<TerminalPoint>()
+        val copied = mutableListOf<TerminalSelection>()
+        var held by mutableStateOf<TerminalHold?>(null)
+        compose.setContent {
+            AmuxTheme {
+                TerminalScreen(
+                    state = TerminalScreenState(header = header, held = held),
+                    callbacks = TerminalCallbacks(onHold = { holds += it }, onCopySelection = { copied += it }),
+                    keyboardShown = false,
+                )
+            }
+        }
 
-        menu(TerminalTags.MENU_PASTE)
-        assertEquals(emptyList<String>(), pasted)
-        compose.onNodeWithText("Paste several lines?").assertIsDisplayed()
-        compose.onNodeWithTag(TerminalTags.CONFIRM).performClick()
-        assertEquals(listOf("make\nmake install"), pasted)
+        compose.onNodeWithTag(TerminalTags.GRID).performTouchInput { longClick(center) }
+        assertEquals(1, holds.size)
+        compose.onNodeWithTag(TerminalTags.COPY).assertDoesNotExist()
+
+        // The answer comes after the finger has lifted.
+        val at = holds[0]
+        val word = TerminalSelection(at.copy(column = at.column - 2u), at.copy(column = at.column + 2u))
+        held = TerminalHold(holds[0], word)
+        compose.onNodeWithTag(TerminalTags.COPY).performClick()
+        assertEquals(listOf(word), copied)
     }
 
     @Test
-    fun aShellThatTakesPastesWholeIsNotAskedAbout() {
+    fun aPasteGoesAsItIsForTheTerminalToAskAbout() {
         val pasted = mutableListOf<String>()
         show(header, TerminalCallbacks(onPaste = { pasted += it }, clipboard = { "make\nmake install" }))
 
         menu(TerminalTags.MENU_PASTE)
         assertEquals(listOf("make\nmake install"), pasted)
+    }
+
+    @Test
+    fun whatTheTerminalAsksAboutAPasteIsDrawnAndAnswered() {
+        val answers = mutableListOf<Boolean>()
+        show(header, TerminalCallbacks(onAnswer = { answers += it }), TerminalScreenState(asking = TerminalAsking.Paste(lines = 2)))
+
+        compose.onNodeWithText("Paste several lines?").assertIsDisplayed()
+        compose.onNodeWithTag(TerminalTags.CONFIRM).performClick()
+        assertEquals(listOf(true), answers)
     }
 
     @Test
@@ -141,24 +173,22 @@ class TerminalScreenTest {
     }
 
     @Test
-    fun endingAsksOnlyWhileACommandRuns() {
+    fun endingIsAskedOfTheTerminal() {
         val ended = mutableListOf<String>()
-        val running = header.copy(item = item.copy(state = TerminalRunState.RUNNING, command = "npm run dev"))
-        show(running, TerminalCallbacks(onEnd = { ended += it }))
+        show(header.copy(item = item.copy(state = TerminalRunState.RUNNING)), TerminalCallbacks(onEnd = { ended += it }))
 
         menu(TerminalTags.MENU_END)
-        assertEquals(emptyList<String>(), ended)
-        compose.onNodeWithText("npm run dev is still running and will be stopped.").assertIsDisplayed()
-        compose.onNodeWithTag(TerminalTags.CONFIRM).performClick()
         assertEquals(listOf("a1"), ended)
     }
 
     @Test
-    fun endingAWaitingShellAsksNothing() {
-        val ended = mutableListOf<String>()
-        show(header, TerminalCallbacks(onEnd = { ended += it }))
-        menu(TerminalTags.MENU_END)
-        assertEquals(listOf("a1"), ended)
+    fun whatTheTerminalAsksAboutEndingIsDrawnAndAnswered() {
+        val answers = mutableListOf<Boolean>()
+        show(header, TerminalCallbacks(onAnswer = { answers += it }), TerminalScreenState(asking = TerminalAsking.End("npm run dev")))
+
+        compose.onNodeWithText("npm run dev is still running and will be stopped.").assertIsDisplayed()
+        compose.onNodeWithTag(TerminalTags.CONFIRM).performClick()
+        assertEquals(listOf(true), answers)
     }
 
     @Test

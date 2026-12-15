@@ -52,24 +52,24 @@ pub(super) fn edit(
 }
 
 /// What an agent's row says of its review.
+#[derive(Default)]
 struct Row {
+    /// Its parent runs it: what it changes is in its parent's review.
+    native: bool,
     mark: Option<Mark>,
     chip: Option<ReviewChip>,
     online: bool,
 }
 
 impl Row {
-    /// None while the agent is not known, and for one its parent runs: what
-    /// that one changes is in its parent's review.
+    /// None while the agent is not known.
     fn of(chat: &ChatId, told: &Told) -> Option<Self> {
         let fleet = told.fleet_so_far(&chat.profile)?;
         let agent = fleet.agent(&chat.agent)?;
-        if agent.native.is_some() {
-            return None;
-        }
         let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
         let entry = agent.review.as_ref();
         Some(Self {
+            native: agent.native.is_some(),
             mark: entry.map(|entry| Mark {
                 version: (entry.review_id.clone(), entry.counter),
                 moved: entry.moved,
@@ -261,9 +261,11 @@ impl Review {
             }
             return news;
         }
-        let Some(row) = Row::of(chat, cx.told()) else {
+        // A chat may be asked for its review before its agent is known.
+        let row = Row::of(chat, cx.told()).unwrap_or_default();
+        if row.native {
             return news;
-        };
+        }
         let reading = matches!(act, ReviewAct::Reading { .. } | ReviewAct::Search { .. });
         if !reading {
             self.trouble = None;
@@ -821,7 +823,8 @@ impl Review {
 
 impl Review {
     pub fn settle(&mut self, chat: &ChatId, tools: &BTreeSet<Tool>, open: bool, cx: &mut Cx<'_>) {
-        let Some(row) = Row::of(chat, cx.told()) else {
+        let row = Row::of(chat, cx.told()).filter(|row| !row.native);
+        let Some(row) = row else {
             return;
         };
         self.hear_link(chat, &row, cx);
@@ -1068,6 +1071,8 @@ impl Review {
 
     /// Makes the rows of the page, and goes to where the person is going.
     fn draw(&mut self, cx: &mut Cx<'_>) {
+        // Without a comparison there is nothing to draw until one comes.
+        self.page.stale &= self.page.sheet.is_some();
         loop {
             if self.page.stale
                 && let Some(mut sheet) = self.page.sheet.take()

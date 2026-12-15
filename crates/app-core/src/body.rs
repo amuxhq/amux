@@ -25,7 +25,7 @@ use crate::new_agent::{Manner, NewAgent, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
 use crate::previews::Previews;
 use crate::reports::Reports;
-use crate::review::Review;
+use crate::review::{Review, ReviewAct};
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::Setup;
@@ -187,7 +187,11 @@ impl Body {
                 let Some(chat) = self.chats.get_mut(&id) else {
                     return;
                 };
-                self.news.extend(chat.review.act(&id, act, cx));
+                // Of one that is gone, what was written can still be copied.
+                let typing = matches!(act, ReviewAct::Typed { .. });
+                if chat.around.gone.is_none() || typing {
+                    self.news.extend(chat.review.act(&id, act, cx));
+                }
             }
             Act::Files(id, act) => self.in_chat(&id, |chat| chat.files.act(&id, act, cx)),
             Act::Terminals(id, act) => self.in_chat(&id, |chat| chat.terminals.act(&id, act, cx)),

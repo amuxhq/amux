@@ -906,6 +906,9 @@ impl<S: Shape> App for Core<S> {
 
     fn check(&self) -> Result<(), Broken> {
         self.kit.check()?;
+        for chat in self.body.chats.values() {
+            chat.terminals.check()?;
+        }
         S::check(&self.nav, &self.body, &self.kit)
     }
 }

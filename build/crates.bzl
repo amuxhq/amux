@@ -441,6 +441,8 @@ CRATES = {
         "optional": {},
         "dev": [
             "//crates/app-desk:app-desk",
+            "//crates/app-phone:app-phone",
+            "//crates/app-term:app-term",
             "//crates/ui-view:ui-view"
         ]
     },

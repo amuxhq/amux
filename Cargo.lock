@@ -447,6 +447,8 @@ dependencies = [
  "app-core",
  "app-desk",
  "app-driver",
+ "app-phone",
+ "app-term",
  "app-test",
  "daemon-core",
  "futures-util",

@@ -38,7 +38,8 @@ impl Screens {
         let screen = app.screen();
         let whole = [handed(None, screen)];
         std::fs::write(self.to.join(name), bytes(&whole)).expect("the screen is written");
-        std::fs::write(self.to.join(format!("{name}.held")), held(app)).expect("what it holds is written");
+        std::fs::write(self.to.join(format!("{name}.held")), held(app))
+            .expect("what it holds is written");
     }
 }
 
@@ -76,7 +77,10 @@ fn held(app: &TestApp<DeskCore>) -> Vec<u8> {
     }
     let mut pictures: Vec<Vec<u8>> = Vec::new();
     let page = screen.pages.new_agent.iter().flat_map(|page| &page.chips);
-    let composers = screen.chats.values().flat_map(|chat| &chat.parts.composer.chips);
+    let composers = screen
+        .chats
+        .values()
+        .flat_map(|chat| &chat.parts.composer.chips);
     let chips = page.chain(composers).filter_map(|chip| match &chip.view {
         AttachmentView::Image(blob) | AttachmentView::File(blob) | AttachmentView::Video(blob) => {
             Some(blob.hash.clone())
@@ -84,7 +88,9 @@ fn held(app: &TestApp<DeskCore>) -> Vec<u8> {
         _ => None,
     });
     let chats = screen.chats.values().flat_map(|chat| &chat.parts.bytes);
-    let asked = chats.filter(|bytes| bytes.status == BlobStatus::Ready).map(|bytes| bytes.key.0.clone());
+    let asked = chats
+        .filter(|bytes| bytes.status == BlobStatus::Ready)
+        .map(|bytes| bytes.key.0.clone());
     for hash in asked.chain(chips) {
         if !pictures.contains(&hash) {
             pictures.push(hash);
@@ -111,7 +117,10 @@ fn held(app: &TestApp<DeskCore>) -> Vec<u8> {
     }
     let found: Vec<_> = pictures
         .into_iter()
-        .filter_map(|hash| app.beside(|core| core.blob(&hash)).map(|bytes| (hash, bytes)))
+        .filter_map(|hash| {
+            app.beside(|core| core.blob(&hash))
+                .map(|bytes| (hash, bytes))
+        })
         .collect();
     out.extend((found.len() as u32).to_be_bytes());
     for (hash, bytes) in found {

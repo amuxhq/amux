@@ -25,9 +25,10 @@ pub use view::{
 use wire::ask_to_pair_request::Of;
 use wire::{ByteKey, HostEntry, answer_ask_request};
 
+use crate::accounts::AccountsAct;
 use crate::body::News;
 use crate::kit::{Cx, Failure, Follow, Outcome, ProfileId, Told, Words};
-use crate::{NotTaken, Offer, Why};
+use crate::{Act, NotTaken, Offer, Why};
 
 /// What a person does to the device list, or with a device on it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -554,6 +555,12 @@ impl Devices {
                     fleet.is_some_and(|fleet| starts_there(fleet, host)),
                     DevicesAct::NewAgent(key()),
                 ),
+                get_pro: match reach {
+                    Reach::Away => {
+                        Offer::Ready(Act::Accounts(AccountsAct::GetPro(ByteKey(profile.clone()))))
+                    }
+                    _ => Offer::Hidden,
+                },
                 pair: match (pairs, asking) {
                     (false, _) => Offer::Hidden,
                     (true, Some(_)) => Offer::Disabled(Why::Working),

@@ -1,62 +1,165 @@
-//! The event loop: wait for a key, a driver's change signal, a finished
-//! task or the next tick, then draw once. It redraws on change and never
-//! on a clock, except while something on screen moves with time.
+//! The event loop. The core runs on a thread of its own against the
+//! daemon; this one waits for a key, for the core to have something new,
+//! or for the clock while something on screen moves with it, then draws
+//! once.
 
 use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
-use client::{Client, SystemClock};
+use app_core::kit::{HostNews, Seed};
+use app_driver::{Changes, Driver, Runner, Wake, Woken};
+use app_term::{TermConfig, TermCore, TermIntent};
+use client::{Installation, SystemClock};
 use crossterm::event::EventStream;
 use futures_util::StreamExt as _;
 use ratatui::Terminal;
 use ratatui::backend::{Backend as _, ClearType};
-use tokio::sync::watch;
-use ui_runtime::Fleet;
+use tokio::sync::mpsc;
 
-use crate::app::{App, Flow, TuiConfig};
 use crate::dotted::DottedBackend;
+use crate::face::{Face, Out};
+use crate::host::{Done, Host};
 use crate::terminal::TerminalGuard;
-use crate::update::Ended;
+use crate::theme::Theme;
+use crate::update::{Ended, SelfUpdate};
 
-/// Runs the terminal client on `client`'s node until the person quits, or
-/// until it falls idle with a newer amux installed. With the installation's
-/// front door, it also runs onboarding and the settings screen.
-pub async fn run(
-    client: Client,
-    config: TuiConfig,
-    desk: Option<crate::app::DeskConfig>,
-) -> Result<Ended> {
-    let fleet = Fleet::connect(client.clone(), SystemClock).await?;
-    let mut app = App::new(client, fleet, config);
-    if let Some(desk) = desk {
-        app = app.with_desk(desk);
-    }
-    let ended = if session(&mut app).await? {
+/// How often the client looks for a newer amux in place of its own.
+const LOOK_FOR_UPDATE: Duration = Duration::from_secs(30);
+
+/// How long a moving thing on screen waits before it is drawn again.
+const TICK: Duration = Duration::from_secs(1);
+
+/// How the terminal client runs.
+pub struct TuiConfig {
+    pub theme: Theme,
+    pub term: TermConfig,
+    /// This build's version.
+    pub version: String,
+    /// Where what the client keeps between runs lives.
+    pub kept: PathBuf,
+    /// Copies go to the system's clipboard too. Over SSH that clipboard is
+    /// another machine's, and only the terminal's own reaches the person.
+    pub system_clipboard: bool,
+    /// The binary to start again once a newer amux replaced it; none for a
+    /// client that never restarts.
+    pub self_update: Option<SelfUpdate>,
+}
+
+/// Runs the terminal client on the daemon behind `installation` until the
+/// person quits, or until it is time to start again as a newer amux.
+pub async fn run(installation: Installation, config: TuiConfig) -> Result<Ended> {
+    let driver = Driver::new(
+        installation,
+        tokio::runtime::Handle::current(),
+        Arc::new(SystemClock),
+        Wake::new(),
+    );
+    let leader = config.term.leader;
+    let runner = Arc::new(Runner::<TermCore>::start(seed()?, config.term.clone(), driver));
+    let (ready, mut readied) = mpsc::unbounded_channel();
+    let pump = {
+        let runner = runner.clone();
+        std::thread::Builder::new()
+            .name("amux-core".into())
+            .spawn(move || {
+                while runner.wait_wake(-1) != Woken::Stopped {
+                    if runner.pump() && ready.send(()).is_err() {
+                        break;
+                    }
+                }
+            })?
+    };
+    let mut face = Face::new(config.theme, leader, false);
+    let mut host = Host::new(config.kept.clone(), config.system_clipboard);
+    let ended = session(&runner, &mut face, &mut host, &mut readied, &config).await;
+    runner.stop();
+    let _ = pump.join();
+    let restart = ended?;
+    Ok(if restart {
         Ended::Restart {
-            chat: app.chat.as_ref().map(|chat| chat.view.agent_id.clone()),
+            chat: app_term::open_chat(&face.screen).map(|chat| chat.agent.agent.clone()),
         }
     } else {
         Ended::Quit
-    };
-    // A restart ends as a quit does: the new client finds every draft.
-    app.desk_closing();
-    app.keep_drafts().await;
-    Ok(ended)
+    })
+}
+
+fn seed() -> Result<Seed> {
+    let mut seed = Seed::default();
+    aws_lc_rs::rand::fill(&mut seed)
+        .map_err(|_| anyhow::anyhow!("this machine gives no random numbers"))?;
+    Ok(seed)
 }
 
 /// The next input event if one is already waiting, without waiting for
 /// one. A zero timeout still polls the stream once, with this task's own
 /// waker, so nothing is lost when none is ready.
 pub async fn ready(events: &mut EventStream) -> Option<io::Result<crossterm::event::Event>> {
-    tokio::time::timeout(std::time::Duration::ZERO, events.next())
+    tokio::time::timeout(Duration::ZERO, events.next())
         .await
         .ok()
         .flatten()
 }
 
+/// Where the loop stands between turns.
+struct Turn<'a> {
+    runner: &'a Runner<TermCore>,
+    face: &'a mut Face,
+    host: &'a mut Host,
+    restart: bool,
+}
+
+impl Turn<'_> {
+    fn level(&mut self, changes: Changes<app_core::ScreenMoved<app_term::TermFrame>>) {
+        self.face.level(changes.screen);
+        for effect in changes.effects {
+            match self.host.effect(effect) {
+                Done::Nothing => {}
+                Done::Kept(name, bytes) => self.runner.kept(name, bytes),
+                Done::FileRead(source, read) => self.runner.file_read(source, read),
+                Done::Restart => self.restart = true,
+                Done::Notice(words) => self.face.notice(words),
+            }
+        }
+    }
+
+    fn out(&mut self, outs: Vec<Out>) {
+        for out in outs {
+            let changes = match out {
+                Out::Do(intent) => self.runner.send(intent),
+                Out::Host(news) => self.runner.host(news),
+                Out::Clipboard(field) => match self.host.clipboard() {
+                    crate::host::Clipboard::File(picked) => {
+                        match self.face.attach(&field, picked) {
+                            Some(act) => self.runner.send(TermIntent::Act(act)),
+                            None => continue,
+                        }
+                    }
+                    crate::host::Clipboard::Text(text) => {
+                        let outs = self.face.input(crossterm::event::Event::Paste(text));
+                        self.out(outs);
+                        continue;
+                    }
+                    crate::host::Clipboard::Nothing => continue,
+                },
+            };
+            self.level(changes);
+        }
+    }
+}
+
 /// The client on the alternate screen, until the person quits, or until it
 /// is time to restart into a newer amux, when it returns true.
-async fn session(app: &mut App) -> Result<bool> {
+async fn session(
+    runner: &Runner<TermCore>,
+    face: &mut Face,
+    host: &mut Host,
+    readied: &mut mpsc::UnboundedReceiver<()>,
+    config: &TuiConfig,
+) -> Result<bool> {
     let guard = TerminalGuard::enter()?;
     let mut terminal = Terminal::new(DottedBackend::new(io::stdout()))?;
     // A fresh terminal's buffers are blank, so a blank screen matches them.
@@ -64,88 +167,88 @@ async fn session(app: &mut App) -> Result<bool> {
     // fail if no reply comes in time.
     terminal.backend_mut().clear_region(ClearType::All)?;
     let mut events = EventStream::new();
-    let mut fleet_changed = app.fleet.changed();
-    // The receiver sees only changes after it: a first chat whose row
-    // arrived before the client began opens from what is already there.
-    app.fleet_changed();
-    let mut chat: Option<(Vec<u8>, watch::Receiver<()>)> = None;
-    let mut restart = false;
+    let mut turn = Turn {
+        runner,
+        face,
+        host,
+        restart: false,
+    };
+    let size = terminal.size()?;
+    let first = runner.take();
+    turn.level(first);
+    let mut outs = vec![
+        Out::Host(HostNews::Version(config.version.clone())),
+        Out::Host(HostNews::Active(true)),
+    ];
+    outs.extend(turn.face.resize(size.width, size.height));
+    turn.out(outs);
+    let mut update = tokio::time::interval(LOOK_FOR_UPDATE);
+    update.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut updated = false;
     loop {
-        app.housekeep();
-        app.show_front();
-        let open = app.chat.as_ref().map(|chat| chat.view.agent_id.clone());
-        if chat.as_ref().map(|(id, _)| id) != open.as_ref() {
-            chat = app
-                .chat
-                .as_ref()
-                .map(|open| (open.view.agent_id.clone(), open.session.changed()));
+        if turn.restart || turn.face.ended() {
+            break;
         }
         crate::terminal::write_begin_frame(terminal.backend_mut())?;
-        terminal.draw(|frame| app.draw(frame))?;
-        app.fetch_thumbnails();
+        let now = jiff::Timestamp::now().as_millisecond();
+        let mut said = Vec::new();
+        terminal.draw(|frame| said = turn.face.draw(frame, now))?;
         crate::terminal::write_end_frame(terminal.backend_mut())?;
-        let tick = app.next_tick();
-        let restart_at = app.restart_at();
-        let flow = tokio::select! {
+        turn.out(said);
+        let ticks = turn.face.moving();
+        tokio::select! {
             event = events.next() => match event {
                 Some(Ok(event)) => {
-                    let mut flow = app.input(event);
+                    let touched = !matches!(
+                        event,
+                        crossterm::event::Event::FocusGained | crossterm::event::Event::FocusLost
+                    );
+                    let mut outs = turn.face.input(event);
                     // Whatever input is already waiting (a trackpad's burst
                     // of wheel events) applies before the one redraw.
-                    while matches!(flow, Flow::Continue)
-                        && let Some(event) = ready(&mut events).await
-                    {
-                        flow = app.input(event?);
+                    while let Some(event) = ready(&mut events).await {
+                        outs.extend(turn.face.input(event?));
                     }
-                    flow
+                    if touched {
+                        outs.push(Out::Host(HostNews::Touched));
+                    }
+                    turn.out(outs);
                 }
                 Some(Err(error)) => return Err(error.into()),
-                None => Flow::Quit,
+                None => break,
             },
-            changed = fleet_changed.changed() => {
-                if changed.is_err() {
-                    Flow::Quit
-                } else {
-                    app.fleet_changed();
-                    Flow::Continue
+            Some(()) = readied.recv() => {
+                let changes = runner.take();
+                turn.level(changes);
+            }
+            _ = update.tick(), if !updated => {
+                if let Some(self_update) = &config.self_update
+                    && self_update.replaced()
+                {
+                    updated = true;
+                    let version = newer_version(self_update);
+                    let changes = runner.host(HostNews::Update(Some(version)));
+                    turn.level(changes);
                 }
             }
-            _ = async {
-                match chat.as_mut() {
-                    Some((_, changed)) => { let _ = changed.changed().await; }
-                    None => std::future::pending::<()>().await,
-                }
-            } => Flow::Continue,
-            Some(event) = app.receiver.recv() => app.event(event),
-            _ = async {
-                match tick {
-                    Some(at) => tokio::time::sleep_until(at.into()).await,
-                    None => std::future::pending::<()>().await,
-                }
-            } => {
-                app.tick();
-                Flow::Continue
-            }
-            _ = async {
-                match restart_at {
-                    Some(at) => tokio::time::sleep_until(at.into()).await,
-                    None => std::future::pending::<()>().await,
-                }
-            } => {
-                if app.restart_due() {
-                    restart = true;
-                    Flow::Quit
-                } else {
-                    Flow::Continue
-                }
-            }
-        };
-        if let Flow::Quit = flow {
-            break;
+            _ = tokio::time::sleep(TICK), if ticks => {}
         }
     }
     drop(events);
     drop(terminal);
     guard.restore();
-    Ok(restart)
+    Ok(turn.restart)
+}
+
+/// The version of the amux that took this one's place, as it says itself.
+fn newer_version(update: &SelfUpdate) -> String {
+    let said = std::process::Command::new(update.binary())
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    said.ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|words| words.split_whitespace().last().map(str::to_owned))
+        .unwrap_or_else(|| "a newer amux".to_owned())
 }

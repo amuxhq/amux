@@ -351,6 +351,10 @@ pub fn boxed(card: &AskCard) -> bool {
 /// agent's list, so Esc never turns down future requests as well. Stopping
 /// is Ctrl+X's, so "deny and stop" is not offered where denying lets the
 /// agent carry on.
+pub(crate) fn choice_order(card: &AskCard) -> Vec<usize> {
+    box_choices(card)
+}
+
 fn box_choices(card: &AskCard) -> Vec<usize> {
     let mut list = Vec::new();
     let mut refusals = Vec::new();

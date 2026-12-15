@@ -1,0 +1,1031 @@
+//! One open chat as the core hands it: a top line naming the agent and
+//! where it stands, its rows laid out from where the reader is, and the
+//! composer boxed with the model and mode on its bottom edge, or the
+//! question the agent asks in its place.
+//!
+//! Where the reader is in the rows is the face's to keep, since it is a
+//! matter of lines; the core hears where that is, and moves it only to the
+//! newest row or to a row it was asked to go to.
+
+use std::collections::HashSet;
+
+use app_core::asks::AsksView;
+use app_core::composer::ComposerView;
+use app_core::feed::{FeedAct, FeedRows, Spot as Reading};
+use app_core::kit::ChatId;
+use app_core::{Act, ChatPane, FieldId, Tool};
+use app_term::{ChatAt, Code, Go, Key, Keys, TermIntent, TermScreen};
+use ratatui::Frame as Paint;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Clear, Paragraph};
+use ui_state::Composer;
+use ui_view::{ChatProblem, ControlsSummary, Lands, RowState, Underway};
+
+use super::layout::{Anchor, Block, Frame, Laid, Rows};
+use super::{Click, Face, Out, Spot};
+use crate::chat::ask::AskUi;
+use crate::chat::composer::QueueEntry;
+use crate::chat::draw::{ROUNDED, framed, marked_edge_in};
+use crate::chat::feed::{self, FeedHit};
+use crate::chat::words;
+use crate::text::{self, push};
+use crate::theme::Theme;
+
+/// The overview beside the chat: about a third of the terminal, within
+/// these widths.
+const PANE_MIN: usize = 36;
+const PANE_MAX: usize = 56;
+/// The narrowest a tool opens beside the chat.
+const TOOL_MIN: usize = 50;
+/// The narrowest the chat gets beside the pane; narrower, the pane lies
+/// over the feed instead.
+const CHAT_MIN: usize = 60;
+/// Prompts queued behind the running turn shown above the composer.
+const QUEUED_SHOWN: usize = 3;
+const MARGIN: usize = 2;
+
+/// Where the reader is in one chat, and what was laid out last.
+#[derive(Debug, Default)]
+pub struct ChatFace {
+    anchor: Anchor,
+    anchor_order: Option<u64>,
+    rows: Rows,
+    rows_from: Option<FeedRows>,
+    expanded: HashSet<ui_state::Key>,
+    prev: Vec<Block>,
+    /// Lines to move by at the next layout: the wheel and paging arrive
+    /// between frames.
+    scroll: isize,
+    /// The core's marks last acted on.
+    to_newest: u64,
+    jump: u64,
+    /// What the core last heard of where the reader is.
+    told: Option<(bool, Option<Reading>)>,
+    /// Asked for older rows, until more arrive.
+    asked_older: bool,
+    /// The ask's own drawing, which keeps nothing the core decides.
+    ask: AskUi,
+}
+
+impl ChatFace {
+    /// Back to the newest row, following it.
+    pub(crate) fn to_newest(&mut self, chat: &ChatId, _pane: &ChatPane) -> Vec<Out> {
+        self.anchor = Anchor::Bottom;
+        self.scroll = 0;
+        vec![Act::Feed(chat.clone(), FeedAct::ToNewest).into()]
+    }
+
+    pub(crate) fn scroll(&mut self, _chat: &ChatId, delta: isize) -> Vec<Out> {
+        self.scroll += delta;
+        Vec::new()
+    }
+
+    /// Level with the core's rows and marks.
+    fn level(&mut self, pane: &ChatPane) {
+        if self.rows_from.as_ref().is_none_or(|from| !from.is(&pane.rows)) {
+            if self.rows.rows.len() != pane.rows.len() {
+                self.asked_older = false;
+            }
+            self.rows = Rows::new(&pane.rows);
+            self.rows_from = Some(pane.rows.clone());
+        }
+        if pane.feed.opened.len() != self.expanded.len()
+            || pane.feed.opened.iter().any(|key| !self.expanded.contains(key))
+        {
+            self.expanded = pane.feed.opened.iter().cloned().collect();
+        }
+        if pane.feed.to_newest != self.to_newest {
+            self.to_newest = pane.feed.to_newest;
+            self.anchor = Anchor::Bottom;
+            self.scroll = 0;
+        }
+        if let Some(jump) = &pane.feed.jump
+            && jump.number != self.jump
+        {
+            self.jump = jump.number;
+            self.anchor = Anchor::Top {
+                key: jump.row.clone(),
+                offset: 0,
+            };
+            self.scroll = 0;
+        }
+        // A chat opened again goes back to where its reader left it.
+        if self.told.is_none()
+            && let Some(left) = &pane.feed.left_at
+            && self.rows.index(&left.row).is_some()
+        {
+            self.anchor = Anchor::Top {
+                key: left.row.clone(),
+                offset: usize::try_from(-left.below).unwrap_or(0),
+            };
+        }
+    }
+}
+
+pub(super) fn open(screen: &TermScreen) -> Option<ChatId> {
+    app_term::open_chat(screen).cloned()
+}
+
+fn feed_act(chat: &ChatId, hit: &FeedHit) -> Option<TermIntent> {
+    let act = match hit {
+        FeedHit::Run(key) => FeedAct::Run(key.clone()),
+        FeedHit::Step(key) => FeedAct::Detail(key.clone()),
+        FeedHit::Group(key) => FeedAct::Group(key.clone()),
+        FeedHit::Turn(turn) => FeedAct::Turn(*turn),
+        FeedHit::Link(url) => FeedAct::Link(url.clone()),
+        FeedHit::Attachment(blob) | FeedHit::Thumbnail { blob, .. } => FeedAct::Open(blob.clone()),
+        FeedHit::Agent(agent) => {
+            let profile = wire::ByteKey::from(chat.profile.clone());
+            let open = app_core::fleet::FleetAct::Open(agent.clone());
+            return Some(TermIntent::Act(Act::Fleet(profile, open)));
+        }
+        // The terminal opens no files of the agent's.
+        FeedHit::File(_) | FeedHit::Round { .. } => return None,
+    };
+    Some(TermIntent::Act(Act::Feed(chat.clone(), act)))
+}
+
+/// What the model, effort, permission and mode are, as the composer's
+/// bottom edge says them.
+fn controls(pane: &ChatPane) -> ControlsSummary {
+    let Some(card) = &pane.card else {
+        return ControlsSummary::default();
+    };
+    let runs = &card.runs_on;
+    ControlsSummary {
+        model: runs
+            .models
+            .iter()
+            .find(|line| line.choice.current)
+            .map(|line| line.choice.display_name.clone()),
+        effort: runs
+            .efforts
+            .iter()
+            .find(|line| line.choice.current)
+            .map(|line| line.choice.value.clone()),
+        permission: runs
+            .permissions
+            .iter()
+            .find(|line| line.choice.current && !line.choice.normal)
+            .map(|line| line.choice.clone()),
+        mode: runs
+            .modes
+            .iter()
+            .find(|line| line.choice.current && !line.choice.normal)
+            .map(|line| line.choice.clone()),
+    }
+}
+
+fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
+    let away = |host: Option<&str>, away: ui_view::AwayReason| {
+        let host = host.unwrap_or("its device");
+        match away {
+            ui_view::AwayReason::DeviceSignedOut => {
+                format!("{host} away · this device is signed out")
+            }
+            ui_view::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
+            ui_view::AwayReason::RelayNeedsPro => {
+                format!("{host} away · {}", ui_view::FREE_PLAN_AWAY)
+            }
+            ui_view::AwayReason::Offline => format!("{host} away · not current"),
+        }
+    };
+    let ended = |exit: &ui_view::AgentExit| match exit {
+        ui_view::AgentExit::Failed { detail } => detail.clone(),
+        ui_view::AgentExit::Settled => "settled".to_owned(),
+        ui_view::AgentExit::Finished => "finished".to_owned(),
+        ui_view::AgentExit::Stopped => "stopped".to_owned(),
+    };
+    match problem {
+        ChatProblem::ExitedAway {
+            exit,
+            host,
+            away: why,
+        } => {
+            let word = match exit {
+                ui_view::AgentExit::Failed { .. } => "ended".to_owned(),
+                exit => ended(exit),
+            };
+            (
+                format!("{word} · {}", away(host.as_deref(), *why)),
+                theme.warning(),
+            )
+        }
+        ChatProblem::Exited(exit) => (ended(exit), theme.faint()),
+        ChatProblem::HostAway { host, away: why } => (away(host.as_deref(), *why), theme.warning()),
+        ChatProblem::Detached { host } => (
+            away(host.as_deref(), ui_view::AwayReason::Offline),
+            theme.warning(),
+        ),
+        ChatProblem::Reconnecting => ("reconnecting".to_owned(), theme.warning()),
+        ChatProblem::CatchingUp => ("catching up".to_owned(), theme.faint()),
+        ChatProblem::Refreshing => ("refreshing".to_owned(), theme.faint()),
+    }
+}
+
+/// Lines laid out, with what clicking along each does, by line.
+#[derive(Default)]
+struct Lines {
+    lines: Vec<Line<'static>>,
+    spots: Vec<(usize, Option<(usize, usize)>, Click)>,
+}
+
+impl Lines {
+    fn push(&mut self, line: Line<'static>) {
+        self.lines.push(line);
+    }
+
+    fn spot(&mut self, columns: Option<(usize, usize)>, click: Click) {
+        let row = self.lines.len().saturating_sub(1);
+        self.spots.push((row, columns, click));
+    }
+
+    fn len(&self) -> usize {
+        self.lines.len()
+    }
+}
+
+/// Everything a layout of the rows reads, but where the reader is.
+struct Env<'a> {
+    rows: &'a Rows,
+    expanded: &'a HashSet<ui_state::Key>,
+    prev: &'a [Block],
+    anchor_order: Option<u64>,
+    width: usize,
+    height: usize,
+    theme: Theme,
+    leader: char,
+    asking: Option<&'a ui_state::Key>,
+    tail: &'a [Line<'static>],
+    live: Option<&'a ui_state::Key>,
+    live_time: Option<&'a str>,
+    thumbnails: bool,
+    agents: &'a ui_view::ChatAgents,
+    host: &'a str,
+}
+
+impl Env<'_> {
+    fn frame<'a>(&'a self, anchor: &'a Anchor) -> Frame<'a> {
+        Frame {
+            anchor,
+            expanded: self.expanded,
+            width: self.width,
+            height: self.height,
+            theme: self.theme,
+            leader: self.leader,
+            rows: self.rows,
+            asking: self.asking,
+            tail: self.tail,
+            live: self.live,
+            live_time: self.live_time,
+            thumbnails: self.thumbnails,
+            agents: self.agents,
+            host: Some(self.host),
+            prev: self.prev,
+            anchor_order: self.anchor_order,
+        }
+    }
+}
+
+pub(super) fn draw(
+    face: &mut Face,
+    at: &ChatAt,
+    paint: &mut Paint<'_>,
+    area: Rect,
+    footer: Option<Line<'static>>,
+    now_ms: i64,
+) -> (Vec<Spot>, Vec<Out>) {
+    let theme = face.theme();
+    let leader = face.leader();
+    let thumbnails = face.thumbnails;
+    let chat = &at.chat;
+    let Some(pane) = face.screen.chats.get(chat).cloned() else {
+        let line = Line::from(Span::styled("  Opening…", theme.muted()));
+        paint.render_widget(Paragraph::new(vec![Line::default(), line]), area);
+        return (Vec::new(), Vec::new());
+    };
+    let full = usize::from(area.width);
+    let height = usize::from(area.height);
+    if full < 2 * MARGIN + 8 || height < 4 {
+        return (Vec::new(), Vec::new());
+    }
+    let side = at.overview || at.tool.is_some();
+    let pane_width = match &at.tool {
+        None => (full / 3).clamp(PANE_MIN, PANE_MAX).min(full),
+        Some(tool) if tool.full => full,
+        Some(_) => TOOL_MIN.max(full / 2).min(full),
+    };
+    let beside = side && full.saturating_sub(pane_width) >= CHAT_MIN;
+    let width = if beside { full - pane_width } else { full };
+    let feed_width = if side && pane_width < full {
+        full - pane_width
+    } else {
+        full
+    };
+    let card = pane.agent.card.as_ref();
+    let name = Some(pane.agent.name.as_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("new agent")
+        .to_owned();
+    let host = card
+        .map(|card| card.host.clone())
+        .filter(|host| !host.is_empty())
+        .unwrap_or_else(|| "its device".to_owned());
+    let summary = controls(&pane);
+
+    // The top: a blank line keeps the header off the terminal's edge.
+    let mut top = Lines::default();
+    top.push(Line::default());
+    header(&mut top, &pane, &name, width, theme);
+    top.push(Line::default());
+
+    // The bottom, from the top down; its height decides the feed's.
+    let mut bottom = Lines::default();
+    let composer = &pane.composer;
+    let mode = composer.mode.clone();
+    if let Some(sign_in) = &composer.sign_in
+        && !matches!(mode, Composer::Native { .. } | Composer::Ended)
+    {
+        for line in words::sign_in_notice(&host, sign_in, width, theme) {
+            bottom.push(line);
+        }
+        bottom.push(Line::default());
+    }
+    if pane.start.is_some() {
+        for line in words::start_unknown_notice(&host, width, theme) {
+            bottom.push(line);
+        }
+        bottom.push(Line::default());
+    }
+    queue(&mut bottom, composer, &host, width, theme);
+    let mut cursor = None;
+    let field = face.screen.frame.field.clone();
+    let keys = face.screen.frame.keys.clone();
+    let hint: Vec<(String, String)>;
+    let ask_shown = pane
+        .asks
+        .as_ref()
+        .filter(|asks| crate::chat::ask::boxed(&asks.card));
+    if let Some(asks) = ask_shown {
+        let chat_face = face.chats.entry(chat.clone()).or_default();
+        let above = bottom.len();
+        let (lines, at_cursor) =
+            ask_box(&mut chat_face.ask, asks, &summary, height, above, width, theme);
+        cursor = at_cursor;
+        for (line, spots) in lines {
+            bottom.push(line);
+            for (columns, click) in spots {
+                bottom.spot(Some(columns), click);
+            }
+        }
+        let mut pairs = Vec::new();
+        if asks.by_return.ready().is_some() {
+            pairs.push(("enter", "choose"));
+        }
+        if asks.by_escape.ready().is_some() {
+            pairs.push(("esc", "back"));
+        }
+        if composer.stop.ready().is_some() {
+            pairs.push(("ctrl+x", "interrupt"));
+        }
+        hint = more(&pairs, leader);
+    } else if let Composer::Native { stop } = &mode {
+        let who = card.map(|card| card.provider_name.clone()).unwrap_or_default();
+        for line in words::native_box(&who, stop, &summary, width, theme) {
+            bottom.push(line);
+        }
+        let stops: &[(&str, &str)] = if composer.stop.ready().is_some() {
+            &[("ctrl+x", "stop")]
+        } else {
+            &[]
+        };
+        hint = more(stops, leader);
+    } else if mode == Composer::Ended {
+        let who = card.map(|card| card.provider_name.clone()).unwrap_or_default();
+        for line in words::ended_box(&who, &summary, width, theme) {
+            bottom.push(line);
+        }
+        hint = more(&[], leader);
+    } else {
+        commands(&mut bottom, composer, width, theme);
+        let id = FieldId::Message(chat.clone());
+        let empty = super::field::Editor::default();
+        let editor = face.editor(&id).unwrap_or(&empty);
+        let has_keys = field.as_ref() == Some(&id);
+        let focused = has_keys || matches!(keys, Keys::Chat(_));
+        let (mut body, (row, col)) = super::compose::editor_lines(
+            editor,
+            &composer.chips,
+            &format!("Message {name}"),
+            width.saturating_sub(2 * MARGIN + 4).max(1),
+            theme,
+        );
+        // The box already says where to type, so the edge mark becomes a
+        // prompt.
+        for (i, line) in body.iter_mut().enumerate() {
+            if let Some(first) = line.spans.first_mut() {
+                *first = Span::styled(if i == 0 { "› " } else { "  " }, theme.muted());
+            }
+        }
+        let skip = (row + 1).saturating_sub(super::compose::COMPOSER_LINES);
+        let body = body
+            .into_iter()
+            .skip(skip)
+            .take(super::compose::COMPOSER_LINES)
+            .collect();
+        let unguarded = summary
+            .permission
+            .as_ref()
+            .is_some_and(|permission| permission.never_asks);
+        // Holding the keys, the box's edge is grey; otherwise it recedes
+        // to a hairline. An agent that acts without asking keeps it in the
+        // warning ink either way.
+        let edge = if unguarded {
+            theme.warning()
+        } else if focused {
+            theme.muted()
+        } else {
+            theme.hairline()
+        };
+        let glyphs = crate::chat::draw::box_glyphs(&summary);
+        let (mut lines, _, _) = framed(body, edge, glyphs, &summary, width, theme);
+        if let Some((words, ink)) = edge_title(composer, &mode, &host, card, now_ms, theme)
+            && let Some(first) = lines.first_mut()
+        {
+            *first = marked_edge_in(&words, ink, edge, glyphs, width);
+        }
+        if has_keys {
+            cursor = Some((bottom.len() + 1 + row - skip, MARGIN + 2 + col));
+        }
+        for line in lines {
+            bottom.push(line);
+        }
+        hint = composer_hint(composer, &mode, editor.is_empty(), &pane, leader);
+    }
+    // A blank line lets the box breathe above the keys.
+    bottom.push(Line::default());
+    match footer {
+        Some(footer) => bottom.push(footer),
+        None => {
+            let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+            let pairs: Vec<(&str, &str)> = hint
+                .iter()
+                .map(|(key, word)| (key.as_str(), word.as_str()))
+                .collect();
+            let room = width.saturating_sub(MARGIN);
+            let drawn = text::push_hints(&mut line, &pairs, room, theme);
+            bottom.push(line);
+            for (at, columns) in drawn {
+                if let Some(key) = hint_key(pairs[at].0) {
+                    bottom.spot(Some(columns), Click::Key(key));
+                }
+            }
+        }
+    }
+
+    // The rows between them, laid out from where the reader is.
+    let feed_top = top.len();
+    let feed_height = height.saturating_sub(top.len() + bottom.len());
+    let chat_face = face.chats.entry(chat.clone()).or_default();
+    chat_face.level(&pane);
+    let mut tail = tail(&pane, &host, feed_width, theme);
+    let asked = ask_shown.map(|asks| asks.card.item_key.clone());
+    let newest = ui_view::newest_row(&chat_face.rows.rows, asked.as_deref(), false);
+    let live = ui_view::live_row(composer.activity.as_ref(), newest, &pane.feed.agents.live)
+        .filter(|live| {
+            chat_face
+                .rows
+                .index(&live.row)
+                .is_some_and(|at| feed::is_step(&chat_face.rows.rows[at]))
+        });
+    let live_time = live.as_ref().and_then(|live| {
+        let activity = composer.activity.as_ref().filter(|_| live.timed)?;
+        let ms = (now_ms - activity.since_ms).max(0);
+        (ms >= 1_000).then(|| text::duration(ms - ms % 1_000))
+    });
+    if live.is_none()
+        && let Some(activity) = &composer.activity
+    {
+        tail.push(words::quiet_activity(
+            activity,
+            &pane.feed.agents.live,
+            now_ms,
+            feed_width,
+            theme,
+        ));
+        tail.push(Line::default());
+    }
+    // A plan stays in the feed, as the agent's text, while the box asks.
+    let asking = ask_shown
+        .filter(|asks| !matches!(asks.card.body, ui_view::AskBody::Plan { .. }))
+        .map(|asks| asks.card.item_key.clone());
+    let mut outs = Vec::new();
+    let mut feed_lines: Vec<Line<'static>>;
+    let mut feed_spots = Vec::new();
+    if chat_face.rows.rows.is_empty() && tail.is_empty() {
+        let words = if pane.feed.loading { "Loading…" } else { "" };
+        feed_lines = vec![Line::from(Span::styled(format!("  {words}"), theme.muted()))];
+    } else {
+        let scroll = std::mem::take(&mut chat_face.scroll);
+        let env = Env {
+            rows: &chat_face.rows,
+            expanded: &chat_face.expanded,
+            prev: &chat_face.prev,
+            anchor_order: chat_face.anchor_order,
+            width: feed_width,
+            height: feed_height,
+            theme,
+            leader,
+            asking: asking.as_ref(),
+            tail: &tail,
+            live: live.as_ref().map(|live| &live.row),
+            live_time: live_time.as_deref(),
+            thumbnails,
+            agents: &pane.feed.agents,
+            host: &host,
+        };
+        let mut anchor = chat_face.anchor.clone();
+        let mut laid = env.frame(&anchor).layout();
+        if scroll != 0 {
+            anchor = env.frame(&anchor).scrolled(&laid, scroll);
+            laid = env.frame(&anchor).layout();
+        }
+        let loading = env.rows.loading();
+        chat_face.anchor = anchor;
+        if laid.at_bottom && !loading {
+            chat_face.anchor = Anchor::Bottom;
+        }
+        chat_face.anchor_order = laid
+            .blocks
+            .first()
+            .map(|block| block.row.order)
+            .filter(|_| chat_face.anchor != Anchor::Bottom);
+        outs.extend(reading(chat_face, chat, &laid, &pane));
+        feed_lines = laid.lines.clone();
+        text::drop_cut_padding(&mut feed_lines);
+        for (row, hits) in laid.hits.iter().enumerate().take(feed_lines.len()) {
+            for (columns, hit) in hits {
+                if let Some(intent) = feed_act(chat, hit) {
+                    feed_spots.push((row, *columns, Click::Do(intent)));
+                }
+            }
+        }
+        if chat_face.anchor != Anchor::Bottom
+            && let Some(last) = feed_lines.len().checked_sub(1)
+        {
+            // The way back to the newest row sits in the blank line under
+            // the feed, never over history.
+            let words = if pane.feed.new_activity {
+                "↓ new activity · ctrl+end"
+            } else {
+                "↓ newest · ctrl+end"
+            };
+            let control = Line::from(Span::styled(words.to_owned(), theme.muted()));
+            let control_width = text::line_width(&control);
+            let from = feed_width.saturating_sub(control_width + MARGIN);
+            feed_lines[last] = text::overlay(&Line::default(), from, control, feed_width);
+            feed_spots.retain(|(row, _, _)| *row != last);
+            let back = Act::Feed(chat.clone(), FeedAct::ToNewest);
+            feed_spots.push((
+                last,
+                Some((from, from + control_width)),
+                Click::Do(TermIntent::Act(back)),
+            ));
+        }
+        chat_face.prev = laid.blocks;
+    }
+    feed_lines.truncate(feed_height);
+    feed_lines.resize_with(feed_height, Line::default);
+
+    // Everything down the screen, then the places on it a click lands on.
+    let bottom_top = feed_top + feed_height;
+    let mut spots = Vec::new();
+    let mut place = |offset: usize, (row, columns, click): (usize, Option<(usize, usize)>, Click), wide: usize| {
+        let (from, to) = columns.unwrap_or((0, wide));
+        let to = to.min(wide);
+        spots.push(Spot {
+            area: Rect::new(
+                area.x + from as u16,
+                area.y + (offset + row) as u16,
+                to.saturating_sub(from) as u16,
+                1,
+            ),
+            click,
+        });
+    };
+    for spot in top.spots {
+        place(0, spot, width);
+    }
+    for spot in feed_spots {
+        place(feed_top, spot, feed_width);
+    }
+    for spot in bottom.spots {
+        place(bottom_top, spot, width);
+    }
+    let mut lines = top.lines;
+    lines.extend(feed_lines);
+    lines.extend(bottom.lines);
+    paint.render_widget(Paragraph::new(lines), area);
+    if let Some((row, col)) = cursor {
+        paint.set_cursor_position(ratatui::layout::Position::new(
+            area.x + col.min(width.saturating_sub(1)) as u16,
+            area.y + (bottom_top + row) as u16,
+        ));
+    }
+    if side {
+        // Beside the chat from the feed's first line down to the line above
+        // the keys; over the feed alone when it lies on top.
+        let x = area.x + (full - pane_width) as u16;
+        let y = area.y + feed_top as u16;
+        let bottom_edge = if beside {
+            area.y + area.height.saturating_sub(1)
+        } else {
+            y + feed_height as u16
+        };
+        let rect = Rect::new(x, y, pane_width as u16, bottom_edge.saturating_sub(y));
+        paint.render_widget(Clear, rect);
+        let mut over = match &at.tool {
+            Some(tool) => super::tools::draw(face, chat, &tool.tool, paint, rect, now_ms),
+            None => super::card::draw(face, chat, paint, rect, now_ms),
+        };
+        // What lies over the feed is found before the feed under it.
+        over.extend(spots);
+        spots = over;
+    }
+    (spots, outs)
+}
+
+/// The agent's name, where it works, how the chat stands, and the ways
+/// to its changes and home.
+fn header(top: &mut Lines, pane: &ChatPane, name: &str, width: usize, theme: Theme) {
+    let card = pane.agent.card.as_ref();
+    let bar = || Span::styled(" │ ", theme.faint());
+    let mut right: Vec<(Vec<Span<'static>>, Option<Click>)> = Vec::new();
+    if let Some(problem) = &pane.feed.problem {
+        let (words, style) = problem_words(problem, theme);
+        right.push((vec![Span::styled(words, style)], None));
+    }
+    let works = pane.card.as_ref().map(|card| &card.works_in);
+    if works.is_some_and(|works| works.reviews) {
+        let control = theme.muted();
+        let mut spans = vec![Span::styled("[Diff", control)];
+        if let Some(totals) = works.and_then(|works| works.changes.as_ref()) {
+            let ink = |changed: u32, ink: Style| if changed > 0 { ink } else { theme.faint() };
+            spans.push(Span::styled(
+                format!(" +{}", totals.added),
+                ink(totals.added, theme.ok()),
+            ));
+            spans.push(Span::styled(
+                format!(" −{}", totals.removed),
+                ink(totals.removed, theme.error()),
+            ));
+        }
+        spans.push(Span::styled("]", control));
+        right.push((spans, Some(Face::go(Go::Tool(Tool::Review)))));
+    }
+    right.push((
+        vec![Span::styled("[Home]", theme.muted())],
+        Some(Face::go(Go::Home)),
+    ));
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut places = Vec::new();
+    for (words, click) in right {
+        if !spans.is_empty() {
+            spans.push(bar());
+        }
+        let from: usize = spans.iter().map(|span| text::str_width(&span.content)).sum();
+        let columns: usize = words.iter().map(|span| text::str_width(&span.content)).sum();
+        if let Some(click) = click {
+            places.push((from, from + columns, click));
+        }
+        spans.extend(words);
+    }
+    let right_width: usize = spans.iter().map(|span| text::str_width(&span.content)).sum();
+    let end = width.saturating_sub(MARGIN);
+    let right_at = end.saturating_sub(right_width);
+    let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+    let room = right_at.saturating_sub(MARGIN);
+    push(&mut line, name, theme.bright(), room);
+    if let Some(card) = card {
+        // Where it works: its branch and its path as the person would
+        // write it, and its device when that is not this one.
+        let local = pane.card.as_ref().is_some_and(|card| card.works_in.here);
+        let mut place = if local {
+            text::tilde(&card.folder)
+        } else {
+            card.folder.clone()
+        };
+        if let Some(branch) = &card.branch {
+            place = format!("{branch} {place}");
+        }
+        if !local && !card.host.is_empty() {
+            place = format!("{place} · {}", card.host);
+        }
+        if !place.trim().is_empty() && text::line_width(&line) + 6 < room {
+            line.spans.push(bar());
+            push(&mut line, place, theme.faint(), room);
+        }
+    }
+    let mut clicks = Vec::new();
+    if text::line_width(&line) + 2 <= right_at {
+        text::pad_to(&mut line, right_at);
+        line.spans.extend(spans);
+        for (from, to, click) in places {
+            clicks.push((right_at + from, right_at + to, click));
+        }
+    }
+    top.push(line);
+    for (from, to, click) in clicks {
+        top.spot(Some((from, to)), click);
+    }
+}
+
+/// The running turn's live end, scrolled with the rows: a message on its
+/// way while the agent was idle, and how an exited agent ended.
+fn tail(pane: &ChatPane, host: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    let mut tail = Vec::new();
+    for underway in pane.composer.underway.iter() {
+        let prompt = &underway.prompt;
+        if prompt.lands != Lands::Feed {
+            continue;
+        }
+        let Underway::Sending { waiting } = prompt.underway else {
+            continue;
+        };
+        let when = if waiting {
+            format!("waiting for {host}…")
+        } else {
+            "sending…".to_owned()
+        };
+        tail.extend(feed::pending_prompt(&prompt.text, &when, width, theme));
+    }
+    if let Some(card) = &pane.agent.card
+        && let Some(cause) = &card.exit_cause
+    {
+        let words = words::exit_words(cause, card.state == RowState::Settled);
+        let rows: Vec<ui_view::Row> = pane
+            .rows
+            .iter()
+            .map(|row| ui_view::Row::clone(row))
+            .collect();
+        if !words::ends_with_exit(&rows, &words) {
+            tail.push(crate::chat::rows::rule(&words, width, theme));
+            tail.push(Line::default());
+        }
+    }
+    tail
+}
+
+/// Says where the reader is when that moved, and asks for older rows near
+/// the oldest.
+fn reading(face: &mut ChatFace, chat: &ChatId, laid: &Laid, pane: &ChatPane) -> Vec<Out> {
+    let mut outs = Vec::new();
+    let newest = face.anchor == Anchor::Bottom;
+    let at = laid.blocks.first().map(|block| Reading {
+        row: block.key.clone(),
+        below: -i32::try_from(laid.top_offset).unwrap_or(0),
+    });
+    let now = (newest, at);
+    if face.told.as_ref() != Some(&now) {
+        face.told = Some(now.clone());
+        let (newest, at) = now;
+        outs.push(Act::Feed(chat.clone(), FeedAct::Reading { newest, at }).into());
+    }
+    if laid.page && !face.asked_older && pane.feed.older == app_core::kit::Older::Idle {
+        face.asked_older = true;
+        outs.push(Act::Feed(chat.clone(), FeedAct::Older).into());
+    }
+    outs
+}
+
+/// Messages waiting behind the running turn, and this client's that may
+/// not have arrived, one line each with what can be done with them.
+fn queue(bottom: &mut Lines, composer: &ComposerView, host: &str, width: usize, theme: Theme) {
+    let mut entries: Vec<(QueueEntry, Vec<app_core::Offer>)> = Vec::new();
+    for queued in composer.queue.iter() {
+        let offers = vec![queued.send_now.clone(), queued.withdraw.clone()];
+        entries.push((QueueEntry::Queued(queued.row.clone()), offers));
+    }
+    for underway in composer.underway.iter() {
+        let prompt = &underway.prompt;
+        let text = crate::chat::rows::segments_of(&prompt.text);
+        match prompt.underway {
+            Underway::MayNotHaveArrived => {
+                let offers = vec![underway.resend.clone(), underway.discard.clone()];
+                let input_id = prompt.input_id.0.clone();
+                entries.push((QueueEntry::Unconfirmed { input_id, text }, offers));
+            }
+            Underway::Sending { waiting } if prompt.lands == Lands::Queue => {
+                let input_id = prompt.input_id.0.clone();
+                let waiting = waiting.then(|| host.to_owned());
+                let entry = QueueEntry::Sending {
+                    input_id,
+                    text,
+                    waiting,
+                };
+                entries.push((entry, Vec::new()));
+            }
+            Underway::Sending { .. } => {}
+        }
+    }
+    if entries.is_empty() {
+        return;
+    }
+    let more = entries.len().saturating_sub(QUEUED_SHOWN);
+    for (entry, offers) in entries.iter().skip(more) {
+        let drawn = feed::queued_line(entry, true, width, theme);
+        bottom.push(drawn.line.clone());
+        let shown = offers.iter().filter(|offer| offer.ready().is_some());
+        for (columns, offer) in drawn.controls.iter().zip(shown) {
+            if let Some(act) = offer.ready() {
+                bottom.spot(Some(*columns), Click::Do(TermIntent::Act(act.clone())));
+            }
+        }
+    }
+    if more > 0 {
+        bottom.push(Line::from(Span::styled(
+            format!("{}+{more} more queued", " ".repeat(feed::WORDS)),
+            theme.faint(),
+        )));
+    }
+}
+
+/// The agent's commands that match what is being written, each a line to
+/// click.
+fn commands(bottom: &mut Lines, composer: &ComposerView, width: usize, theme: Theme) {
+    for offer in composer.commands.iter() {
+        let command = &offer.command;
+        let mut line = Line::from(Span::raw(" ".repeat(MARGIN + 2)));
+        push(&mut line, format!("/{}", command.name), theme.text(), width);
+        if !command.description.is_empty() {
+            push(&mut line, "  ", theme.faint(), width);
+            let room = width.saturating_sub(text::line_width(&line) + MARGIN);
+            push(
+                &mut line,
+                text::ellipsize(text::first_line(&command.description), room),
+                theme.faint(),
+                width,
+            );
+        }
+        bottom.push(line);
+        if let Some(act) = offer.pick.ready() {
+            bottom.spot(None, Click::Do(TermIntent::Act(act.clone())));
+        }
+    }
+    if !composer.commands.is_empty() {
+        bottom.push(Line::default());
+    }
+}
+
+/// What the composer's top edge says stands in the way of sending, most
+/// pressing first.
+fn edge_title(
+    composer: &ComposerView,
+    mode: &Composer,
+    host: &str,
+    card: Option<&ui_view::FleetCard>,
+    now_ms: i64,
+    theme: Theme,
+) -> Option<(String, Style)> {
+    if let Some(notice) = &composer.notice {
+        return Some((notice_words(notice), theme.error()));
+    }
+    if let Some(card) = card
+        && let Some(words) = words::waiting_words(mode, host, card.host_reach)
+    {
+        return Some((words, theme.faint()));
+    }
+    if *mode == Composer::Resume {
+        return Some(("Enter resumes".to_owned(), theme.muted()));
+    }
+    let limit = composer.limit.as_ref()?;
+    let mut words = "usage limit reached".to_owned();
+    if let Some(at) = limit.resets_at_ms.filter(|at| *at > now_ms) {
+        words.push_str(&format!(" · resets {}", crate::chat::resets(at, now_ms)));
+    }
+    Some((words, theme.warning()))
+}
+
+fn notice_words(notice: &app_core::composer::Notice) -> String {
+    format!("{notice:?}")
+}
+
+/// The keys under the composer, few enough to read at a glance and ending
+/// with the way to more.
+fn composer_hint(
+    composer: &ComposerView,
+    mode: &Composer,
+    empty: bool,
+    pane: &ChatPane,
+    leader: char,
+) -> Vec<(String, String)> {
+    let working = composer.activity.is_some();
+    let mut pairs: Vec<(&str, &str)> = Vec::new();
+    match mode {
+        Composer::Send => {
+            if working {
+                pairs.push(("enter", "queue"));
+                pairs.push(("ctrl+x", "interrupt"));
+            } else if !empty && !crate::terminal::shift_enter_reported() {
+                // Shift+Enter is the newline everyone expects; where the
+                // terminal cannot tell it from Enter, say the key that
+                // works.
+                pairs.push(("ctrl+j", "newline"));
+            }
+            if pane
+                .card
+                .as_ref()
+                .is_some_and(|card| card.runs_on.next.ready().is_some())
+            {
+                pairs.push(("shift+tab", "permission"));
+            }
+        }
+        Composer::Resume => pairs.push(("enter", "resume")),
+        Composer::Waiting(_) => {
+            return vec![("enter".to_owned(), "can't send yet".to_owned())];
+        }
+        Composer::Native { .. } | Composer::Ended => {}
+    }
+    more(&pairs, leader)
+}
+
+fn more(pairs: &[(&str, &str)], leader: char) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(key, word)| ((*key).to_owned(), (*word).to_owned()))
+        .collect();
+    out.push((format!("ctrl+{leader}"), "more".to_owned()));
+    out
+}
+
+/// The key a hint names, as a click presses it.
+fn hint_key(name: &str) -> Option<Key> {
+    let (ctrl, name) = match name.split_once('+') {
+        Some(("ctrl", name)) => (true, name),
+        Some(("shift", "tab")) => return Some(Key::plain(Code::BackTab)),
+        Some(_) => return None,
+        None => (false, name),
+    };
+    let code = match name {
+        "enter" => Code::Enter,
+        "esc" => Code::Esc,
+        "end" => Code::End,
+        name if name.chars().count() == 1 => Code::Char(name.chars().next()?),
+        _ => return None,
+    };
+    Some(Key {
+        code,
+        ctrl,
+        alt: false,
+    })
+}
+
+type AskLines = Vec<(Line<'static>, Vec<((usize, usize), Click)>)>;
+
+/// The question in the composer's box, its edge in the attention ink, and
+/// where the caret is when it has a field.
+fn ask_box(
+    ui: &mut AskUi,
+    asks: &AsksView,
+    summary: &ControlsSummary,
+    rows: usize,
+    above: usize,
+    width: usize,
+    theme: Theme,
+) -> (AskLines, Option<(usize, usize)>) {
+    let card = &asks.card;
+    ui.sync(card);
+    ui.set_room(rows);
+    let inner = width.saturating_sub(2 * MARGIN + 4).max(1);
+    let drawn = ui.box_lines(card, inner, theme);
+    let (lines, _, _) = framed(drawn.lines, theme.attention(), &ROUNDED, summary, width, theme);
+    let choices = crate::chat::ask::choice_order(card);
+    let offers: Vec<&app_core::asks::AnswerOffer> = asks
+        .main
+        .iter()
+        .chain(asks.others.iter())
+        .chain(asks.refusals.iter())
+        .collect();
+    let mut out: AskLines = lines.into_iter().map(|line| (line, Vec::new())).collect();
+    for (row, (from, to), spot) in drawn.spots {
+        let crate::chat::ask::BoxSpot::Choice(at) = spot else {
+            continue;
+        };
+        let Some(choice) = choices.get(at).and_then(|i| card.choices.get(*i)) else {
+            continue;
+        };
+        let offer = offers.iter().find(|offer| offer.outcome == choice.outcome);
+        if let Some(act) = offer.and_then(|offer| offer.press.ready())
+            && let Some((_, spots)) = out.get_mut(row + 1)
+        {
+            let columns = (MARGIN + 2 + from, MARGIN + 2 + to);
+            spots.push((columns, Click::Do(TermIntent::Act(act.clone()))));
+        }
+    }
+    let cursor = drawn
+        .cursor
+        .map(|(row, col)| (above + 1 + row, MARGIN + 2 + col));
+    (out, cursor)
+}

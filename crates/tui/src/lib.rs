@@ -15,6 +15,8 @@ pub(crate) mod code;
 pub mod devices;
 pub mod dotted;
 pub mod editor;
+pub mod face;
+mod host;
 pub mod home;
 pub(crate) mod markdown;
 pub mod onboarding;
@@ -49,8 +51,8 @@ mod fixtures;
 #[cfg(test)]
 mod tests;
 
-pub use app::{App, DeskConfig, TuiConfig};
-pub use run::run;
+pub use app::{App, DeskConfig};
+pub use run::{TuiConfig, run};
 pub use terminal::{TerminalGuard, query_terminal_colors};
 pub use theme::{ColorMode, TerminalColors, Theme, detect_color_mode};
 pub use update::{Ended, SelfUpdate};

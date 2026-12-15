@@ -1,0 +1,601 @@
+//! The terminal client's face: it draws what the core's screen holds and
+//! hands back what the person did.
+//!
+//! What it keeps is only what the core leaves to the platform: the words
+//! being typed into each field and their caret, where each list is
+//! scrolled, what the mouse is over and where it was pressed, and the
+//! places on the last frame a click can land on. Who has the keys, what a
+//! key means and where the person goes are the core's
+//! ([`app_term`]); a key the face does not consume is handed over as a
+//! [`Key`].
+
+mod card;
+mod chat;
+mod compose;
+pub(crate) mod field;
+mod home;
+pub(crate) mod layout;
+mod pages;
+mod tools;
+
+use std::collections::BTreeMap;
+
+use app_core::kit::{ChatId, Handed as _, HostNews};
+use app_core::{Act, FieldId, ScreenMoved};
+use app_term::{Code, Go, Key, Keys, Leader, TermFrame, TermIntent, TermScreen};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::Frame as Paint;
+use ratatui::layout::Rect;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+pub use self::chat::ChatFace;
+use self::field::Editor;
+use crate::text::push;
+use crate::theme::Theme;
+
+/// What the face asks of the core, or tells it of the terminal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    Do(TermIntent),
+    Host(HostNews),
+    /// Ctrl+V in this field: what the clipboard holds goes into it, a
+    /// picture or a copied file as an attachment.
+    Clipboard(FieldId),
+}
+
+impl From<TermIntent> for Out {
+    fn from(intent: TermIntent) -> Self {
+        Out::Do(intent)
+    }
+}
+
+impl From<Act> for Out {
+    fn from(act: Act) -> Self {
+        Out::Do(TermIntent::Act(act))
+    }
+}
+
+/// What a click lands on.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Click {
+    /// Hand this over, on the release.
+    Do(TermIntent),
+    /// A key, as a hint names it.
+    Key(Key),
+    /// An agent's row: the pointer over it highlights it, and a click opens
+    /// it.
+    Row(app_core::AgentKey),
+}
+
+/// A place on the last frame a click lands on.
+#[derive(Clone, Debug)]
+pub(crate) struct Spot {
+    pub(crate) area: Rect,
+    pub(crate) click: Click,
+}
+
+/// One text field's words as they are being typed, and the last words the
+/// core gave it.
+#[derive(Debug)]
+struct Held {
+    editor: Editor,
+    rev: u64,
+}
+
+pub struct Face {
+    pub screen: TermScreen,
+    theme: Theme,
+    leader: char,
+    /// The terminal draws pictures, so a picture keeps a box for one.
+    pub(crate) thumbnails: bool,
+    fields: BTreeMap<FieldId, Held>,
+    pub(crate) chats: BTreeMap<ChatId, ChatFace>,
+    pub(crate) home: home::HomeFace,
+    help_scroll: usize,
+    size: (u16, u16),
+    spots: Vec<Spot>,
+    /// Where the button went down, to act on its release.
+    press: Option<(u16, u16)>,
+    /// What this machine has to say, such as a copy cut short, until the
+    /// next key.
+    said: Option<String>,
+}
+
+impl Face {
+    pub fn new(theme: Theme, leader: char, thumbnails: bool) -> Self {
+        Self {
+            screen: TermScreen::default(),
+            theme,
+            leader,
+            thumbnails,
+            fields: BTreeMap::new(),
+            chats: BTreeMap::new(),
+            home: home::HomeFace::default(),
+            help_scroll: 0,
+            size: (0, 0),
+            spots: Vec::new(),
+            press: None,
+            said: None,
+        }
+    }
+
+    /// Something this machine has to say, in the footer until the next key.
+    pub fn notice(&mut self, words: String) {
+        self.said = Some(words);
+    }
+
+    /// Files from the clipboard, into the field they were pasted in.
+    pub fn attach(&self, id: &FieldId, picked: app_core::message::Picked) -> Option<Act> {
+        use app_core::composer::ComposerAct;
+        use app_core::message::MessageAct;
+        use app_core::new_agent::NewAgentAct;
+        let at = self.fields.get(id).map(|held| held.editor.caret());
+        let write = MessageAct::Attach {
+            files: vec![picked],
+            at,
+        };
+        match id {
+            FieldId::Message(chat) => Some(Act::Composer(chat.clone(), ComposerAct::Write(write))),
+            FieldId::NewAgent(profile) => {
+                Some(Act::NewAgent(profile.clone(), NewAgentAct::Write(write)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Something on screen moves with the clock: an agent at work, or a
+    /// notice waiting to go.
+    pub fn moving(&self) -> bool {
+        let working = self.screen.pages.fleet.as_ref().is_some_and(|list| list.working > 0);
+        let chat = chat::open(&self.screen)
+            .and_then(|chat| self.screen.chats.get(&chat))
+            .is_some_and(|pane| pane.composer.activity.is_some());
+        working || chat || self.screen.frame.notice.is_some() || self.screen.frame.quitting
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    pub fn frame(&self) -> &TermFrame {
+        &self.screen.frame
+    }
+
+    /// The person left amux.
+    pub fn ended(&self) -> bool {
+        self.screen.frame.ended
+    }
+
+    /// Brings the copy of the screen level with the core's, and each field
+    /// with the words the core gave it.
+    pub fn level(&mut self, moved: Vec<ScreenMoved<TermFrame>>) {
+        if moved.is_empty() {
+            return;
+        }
+        let screen = std::mem::take(&mut self.screen);
+        self.screen = TermScreen::apply(Some(screen), moved).unwrap_or_default();
+        let given = self.screen.fields();
+        self.fields
+            .retain(|id, _| given.iter().any(|(shown, _)| shown == id));
+        for (id, given) in given {
+            match self.fields.get_mut(&id) {
+                Some(held) if held.rev == given.rev => {}
+                Some(held) => {
+                    held.editor.give(&given.words);
+                    held.rev = given.rev;
+                }
+                None => {
+                    let mut editor = Editor::default();
+                    editor.give(&given.words);
+                    self.fields.insert(
+                        id,
+                        Held {
+                            editor,
+                            rev: given.rev,
+                        },
+                    );
+                }
+            }
+        }
+        self.chats
+            .retain(|chat, _| self.screen.chats.contains_key(chat));
+        for chat in self.screen.chats.keys() {
+            self.chats.entry(chat.clone()).or_default();
+        }
+    }
+
+    /// The field's editor, where it is on screen.
+    pub(crate) fn editor(&self, id: &FieldId) -> Option<&Editor> {
+        self.fields.get(id).map(|held| &held.editor)
+    }
+
+    // --- what the person did -------------------------------------------------
+
+    pub fn input(&mut self, event: Event) -> Vec<Out> {
+        match event {
+            Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key),
+            Event::Key(_) => Vec::new(),
+            Event::Paste(text) => self.paste(text),
+            Event::Mouse(mouse) => self.mouse(mouse),
+            Event::Resize(cols, rows) => self.resize(cols, rows),
+            Event::FocusGained => vec![Out::Host(HostNews::Active(true))],
+            Event::FocusLost => vec![Out::Host(HostNews::Active(false))],
+        }
+    }
+
+    /// The terminal's size, as it starts and as it changes.
+    pub fn resize(&mut self, cols: u16, rows: u16) -> Vec<Out> {
+        if self.size == (cols, rows) {
+            return Vec::new();
+        }
+        self.size = (cols, rows);
+        vec![TermIntent::Size { cols, rows }.into()]
+    }
+
+    fn key(&mut self, event: KeyEvent) -> Vec<Out> {
+        let Some(key) = key_of(event) else {
+            return Vec::new();
+        };
+        self.said = None;
+        let frame = self.screen.frame.clone();
+        if key == Key::ctrl('v')
+            && frame.leader == Leader::Off
+            && let Keys::Field(id @ (FieldId::Message(_) | FieldId::NewAgent(_))) = &frame.keys
+        {
+            return vec![Out::Clipboard(id.clone())];
+        }
+        // Ctrl+C clears the field the keys would type into, and only when
+        // there is nothing to clear does the core hear it.
+        if key == Key::ctrl('c')
+            && let Some(id) = &frame.field
+            && let Some(held) = self.fields.get_mut(id)
+            && held.editor.kill_all()
+        {
+            return vec![id.typed(held.editor.words(), held.rev).into()];
+        }
+        let leader = key.ctrl && key.code == Code::Char(self.leader);
+        if frame.leader != Leader::Off || leader {
+            return vec![TermIntent::Key(key).into()];
+        }
+        match &frame.keys {
+            Keys::Field(id) => {
+                if let Some(out) = self.edit(id, event, key) {
+                    return out;
+                }
+            }
+            Keys::Help => match key.code {
+                Code::Up | Code::Char('k') if !key.ctrl => {
+                    self.help_scroll = self.help_scroll.saturating_sub(1);
+                    return Vec::new();
+                }
+                Code::Down | Code::Char('j') if !key.ctrl => {
+                    self.help_scroll += 1;
+                    return Vec::new();
+                }
+                Code::PageUp => {
+                    self.help_scroll = self.help_scroll.saturating_sub(10);
+                    return Vec::new();
+                }
+                Code::PageDown => {
+                    self.help_scroll += 10;
+                    return Vec::new();
+                }
+                _ => self.help_scroll = 0,
+            },
+            _ => {}
+        }
+        if let Some(out) = self.scroll_key(key) {
+            return out;
+        }
+        vec![TermIntent::Key(key).into()]
+    }
+
+    /// A key the field with the keys takes: what edits its words, and what
+    /// moves its caret while there is somewhere in it to move. Enter, Esc,
+    /// Tab and an arrow off its first or last line are the core's.
+    fn edit(&mut self, id: &FieldId, event: KeyEvent, key: Key) -> Option<Vec<Out>> {
+        let held = self.fields.get_mut(id)?;
+        let editor = &mut held.editor;
+        let takes = match key.code {
+            Code::Enter => event.modifiers.contains(KeyModifiers::SHIFT),
+            Code::Esc | Code::Tab | Code::BackTab | Code::PageUp | Code::PageDown => false,
+            Code::Up => !editor.on_first_line(),
+            Code::Down => !editor.on_last_line(),
+            Code::Char(c) if key.ctrl => "jbfpnewukdy".contains(c),
+            Code::Char(_) => !key.alt,
+            Code::Backspace | Code::Delete | Code::Left | Code::Right | Code::Home | Code::End => {
+                true
+            }
+        };
+        if !takes {
+            return None;
+        }
+        let changed = editor.key(event);
+        Some(match changed {
+            true => vec![id.typed(editor.words(), held.rev).into()],
+            false => Vec::new(),
+        })
+    }
+
+    /// Paging a chat's rows is the face's: where a list is scrolled is not
+    /// the core's to keep.
+    fn scroll_key(&mut self, key: Key) -> Option<Vec<Out>> {
+        let chat = chat::open(&self.screen)?;
+        let lines = isize::try_from(self.size.1 / 2).unwrap_or(1).max(1);
+        let delta = match key.code {
+            Code::PageUp if !key.ctrl => -lines,
+            Code::PageDown if !key.ctrl => lines,
+            Code::End if key.ctrl => {
+                let pane = self.screen.chats.get(&chat)?;
+                let face = self.chats.get_mut(&chat)?;
+                return Some(face.to_newest(&chat, pane));
+            }
+            _ => return None,
+        };
+        let face = self.chats.get_mut(&chat)?;
+        Some(face.scroll(&chat, delta))
+    }
+
+    fn paste(&mut self, text: String) -> Vec<Out> {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let frame = &self.screen.frame;
+        let field = match &frame.keys {
+            Keys::Field(id) if frame.leader == Leader::Off => Some(id.clone()),
+            _ => None,
+        };
+        let Some(id) = field else {
+            return vec![TermIntent::Paste(text).into()];
+        };
+        let Some(held) = self.fields.get_mut(&id) else {
+            return Vec::new();
+        };
+        if ui_view::pastes_as_attachment(&text)
+            && let Some(act) = attach_text(&id, text.clone(), held.editor.caret())
+        {
+            return vec![act.into()];
+        }
+        held.editor.paste(&text);
+        vec![id.typed(held.editor.words(), held.rev).into()]
+    }
+
+    fn mouse(&mut self, mouse: MouseEvent) -> Vec<Out> {
+        let at = (mouse.column, mouse.row);
+        match mouse.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let down = matches!(mouse.kind, MouseEventKind::ScrollDown);
+                self.wheel(at, down)
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.press = Some(at);
+                Vec::new()
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                let pressed = self.press.take();
+                let Some(click) = self.spot(at).cloned() else {
+                    return Vec::new();
+                };
+                if pressed.is_some_and(|from| self.spot(from) != Some(&click)) {
+                    return Vec::new();
+                }
+                self.click(click)
+            }
+            MouseEventKind::Moved => match self.spot(at) {
+                Some(Click::Row(agent)) => {
+                    let agent = agent.clone();
+                    self.home.hover(&self.screen, agent)
+                }
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    fn spot(&self, (x, y): (u16, u16)) -> Option<&Click> {
+        let inside = |area: &Rect| {
+            x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height
+        };
+        let spot = self.spots.iter().find(|spot| inside(&spot.area));
+        spot.map(|spot| &spot.click)
+    }
+
+    fn click(&mut self, click: Click) -> Vec<Out> {
+        match click {
+            Click::Do(intent) => vec![intent.into()],
+            Click::Key(key) => vec![TermIntent::Key(key).into()],
+            Click::Row(agent) => self.home.open(&self.screen, agent),
+        }
+    }
+
+    fn wheel(&mut self, _at: (u16, u16), down: bool) -> Vec<Out> {
+        let lines = crate::wheel::lines(match down {
+            true => crate::wheel::Direction::Down,
+            false => crate::wheel::Direction::Up,
+        }) as isize;
+        let delta = if down { lines } else { -lines };
+        if let Some(chat) = chat::open(&self.screen)
+            && let Some(face) = self.chats.get_mut(&chat)
+        {
+            return face.scroll(&chat, delta);
+        }
+        if matches!(self.screen.frame.at, app_term::At::Home) {
+            self.home.scroll(delta);
+        }
+        Vec::new()
+    }
+
+    // --- drawing --------------------------------------------------------------
+
+    /// Draws the screen, and says what drawing found the core must hear:
+    /// where the reader of a chat is, and that they came near its oldest
+    /// row.
+    pub fn draw(&mut self, paint: &mut Paint<'_>, now_ms: i64) -> Vec<Out> {
+        let area = paint.area();
+        let mut out = Vec::new();
+        if (area.width, area.height) != self.size {
+            out.extend(self.resize(area.width, area.height));
+        }
+        self.spots.clear();
+        let theme = self.theme;
+        let footer = self.footer(usize::from(area.width));
+        if self.screen.frame.help.is_some() {
+            self.draw_help(paint, area);
+            return out;
+        }
+        match self.screen.frame.at.clone() {
+            app_term::At::Home => {
+                let drawn = home::draw(self, paint, area, footer, now_ms);
+                self.spots.extend(drawn);
+            }
+            app_term::At::NewAgent => {
+                let drawn = pages::new_agent(self, paint, area, footer);
+                self.spots.extend(drawn);
+            }
+            app_term::At::Page(page) => {
+                let drawn = pages::page(self, page, paint, area, footer);
+                self.spots.extend(drawn);
+            }
+            app_term::At::Chat(at) => {
+                let (spots, said) = chat::draw(self, &at, paint, area, footer, now_ms);
+                self.spots.extend(spots);
+                out.extend(said);
+            }
+        }
+        if self.screen.frame.leader == Leader::Panel {
+            pages::leader_panel(self, paint, area);
+        }
+        let _ = theme;
+        out
+    }
+
+    /// The footer's words, where something has to be said over the keys.
+    fn footer(&self, width: usize) -> Option<Line<'static>> {
+        let theme = self.theme;
+        let frame = &self.screen.frame;
+        let mut line = Line::from(Span::raw("  "));
+        if frame.quitting {
+            push(
+                &mut line,
+                "press ctrl+c again to quit",
+                theme.warning(),
+                width,
+            );
+            return Some(line);
+        }
+        if let Some(said) = &self.said {
+            push(&mut line, said, theme.warning(), width);
+            return Some(line);
+        }
+        if frame.leader != Leader::Off && !matches!(frame.at, app_term::At::Chat(_)) {
+            push(&mut line, "leader: nothing here", theme.muted(), width);
+            return Some(line);
+        }
+        let (words, style) = match frame.notice.as_ref()? {
+            app_term::Notice::AlreadySettled => ("Already settled".to_owned(), theme.muted()),
+            app_term::Notice::Gone { why, name, device } => {
+                let why = match why {
+                    app_core::Gone::Deleted => format!("{name} was deleted"),
+                    app_core::Gone::Unlinked => {
+                        let device = if device.is_empty() { "its device" } else { device };
+                        format!("{device} is no longer linked to this device")
+                    }
+                };
+                (format!("the chat closed: {why}"), theme.warning())
+            }
+            app_term::Notice::ReviewedFromParent => (
+                "A subagent's changes are reviewed from the agent that started it".to_owned(),
+                theme.muted(),
+            ),
+        };
+        push(&mut line, words, style, width);
+        Some(line)
+    }
+
+    fn draw_help(&mut self, paint: &mut Paint<'_>, area: Rect) {
+        let lines = crate::app::help_lines(self.leader, usize::from(area.width), self.theme);
+        self.help_scroll = self
+            .help_scroll
+            .min(lines.len().saturating_sub(usize::from(area.height)));
+        let shown: Vec<Line<'static>> = lines.into_iter().skip(self.help_scroll).collect();
+        paint.render_widget(Paragraph::new(shown), area);
+    }
+
+    pub(crate) fn leader(&self) -> char {
+        self.leader
+    }
+
+    /// Something to say to the core on its own, as a click on what offers
+    /// it does.
+    pub(crate) fn go(go: Go) -> Click {
+        Click::Do(TermIntent::Go(go))
+    }
+}
+
+/// The key the core is told of, from the terminal's.
+pub(crate) fn key_of(event: KeyEvent) -> Option<Key> {
+    let ctrl = event.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = event.modifiers.contains(KeyModifiers::ALT);
+    let code = match event.code {
+        KeyCode::Char(c) => Code::Char(c),
+        KeyCode::Enter => Code::Enter,
+        KeyCode::Esc => Code::Esc,
+        KeyCode::Tab => Code::Tab,
+        KeyCode::BackTab => Code::BackTab,
+        KeyCode::Backspace => Code::Backspace,
+        KeyCode::Delete => Code::Delete,
+        KeyCode::Up => Code::Up,
+        KeyCode::Down => Code::Down,
+        KeyCode::Left => Code::Left,
+        KeyCode::Right => Code::Right,
+        KeyCode::Home => Code::Home,
+        KeyCode::End => Code::End,
+        KeyCode::PageUp => Code::PageUp,
+        KeyCode::PageDown => Code::PageDown,
+        _ => return None,
+    };
+    Some(Key { code, ctrl, alt })
+}
+
+/// The terminal's key for one the core names, as a hint presses it.
+pub(crate) fn event_of(key: Key) -> KeyEvent {
+    let mut modifiers = KeyModifiers::NONE;
+    if key.ctrl {
+        modifiers |= KeyModifiers::CONTROL;
+    }
+    if key.alt {
+        modifiers |= KeyModifiers::ALT;
+    }
+    let code = match key.code {
+        Code::Char(c) => KeyCode::Char(c),
+        Code::Enter => KeyCode::Enter,
+        Code::Esc => KeyCode::Esc,
+        Code::Tab => KeyCode::Tab,
+        Code::BackTab => KeyCode::BackTab,
+        Code::Backspace => KeyCode::Backspace,
+        Code::Delete => KeyCode::Delete,
+        Code::Up => KeyCode::Up,
+        Code::Down => KeyCode::Down,
+        Code::Left => KeyCode::Left,
+        Code::Right => KeyCode::Right,
+        Code::Home => KeyCode::Home,
+        Code::End => KeyCode::End,
+        Code::PageUp => KeyCode::PageUp,
+        Code::PageDown => KeyCode::PageDown,
+    };
+    KeyEvent::new(code, modifiers)
+}
+
+/// A paste too long to be words goes into a message as a file of its own.
+fn attach_text(id: &FieldId, text: String, at: u32) -> Option<Act> {
+    use app_core::composer::ComposerAct;
+    use app_core::message::MessageAct;
+    use app_core::new_agent::NewAgentAct;
+    let write = MessageAct::AttachText { text, at: Some(at) };
+    match id {
+        FieldId::Message(chat) => Some(Act::Composer(chat.clone(), ComposerAct::Write(write))),
+        FieldId::NewAgent(profile) => Some(Act::NewAgent(profile.clone(), NewAgentAct::Write(write))),
+        _ => None,
+    }
+}

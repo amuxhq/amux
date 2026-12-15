@@ -1519,7 +1519,7 @@ pub(super) fn boxed_composer(
 }
 
 /// The characters of the composer's box.
-pub(super) struct BoxGlyphs {
+pub(crate) struct BoxGlyphs {
     top_left: &'static str,
     top_right: &'static str,
     bottom_left: &'static str,
@@ -1528,7 +1528,7 @@ pub(super) struct BoxGlyphs {
     down: &'static str,
 }
 
-pub(super) const ROUNDED: BoxGlyphs = BoxGlyphs {
+pub(crate) const ROUNDED: BoxGlyphs = BoxGlyphs {
     top_left: "╭",
     top_right: "╮",
     bottom_left: "╰",
@@ -1549,7 +1549,7 @@ const HEAVY: BoxGlyphs = BoxGlyphs {
 /// The box for this agent: heavy when it acts without asking, because the
 /// warning ink is the terminal's yellow and some schemes' yellow is pale
 /// enough to pass for the ordinary edge. The shape says it in any scheme.
-fn box_glyphs(controls: &ui_view::ControlsSummary) -> &'static BoxGlyphs {
+pub(crate) fn box_glyphs(controls: &ui_view::ControlsSummary) -> &'static BoxGlyphs {
     if unguarded(controls) {
         &HEAVY
     } else {
@@ -1567,7 +1567,7 @@ fn unguarded(controls: &ui_view::ControlsSummary) -> bool {
 
 /// The composer box's top edge with `words` on it in `ink`, after a short
 /// run of the edge.
-pub(super) fn marked_edge_in(
+pub(crate) fn marked_edge_in(
     words: &str,
     ink: ratatui::style::Style,
     edge: ratatui::style::Style,
@@ -1600,7 +1600,7 @@ pub(super) fn marked_edge_in(
 /// the model, effort and mode on the bottom edge. Returns the lines, the
 /// mode's columns on the last line, for clicks, and where the edge's words
 /// start.
-pub(super) fn framed(
+pub(crate) fn framed(
     body: Vec<Line<'static>>,
     edge: ratatui::style::Style,
     glyphs: &BoxGlyphs,

@@ -124,7 +124,7 @@ pub(super) fn unchangeable_words(item: crate::setup::Item) -> String {
 /// exit code 1"): how an exited agent's feed ends. An agent the person
 /// settled says so, since that is what they did; why one failed outranks
 /// it, and nobody stopped one that failed, so it is not said to be stopped.
-pub(super) fn exit_words(cause: &ExitCause, settled: bool) -> String {
+pub(crate) fn exit_words(cause: &ExitCause, settled: bool) -> String {
     exit_badge_words(&ui_view::AgentExit::of(cause, settled))
 }
 
@@ -135,7 +135,7 @@ pub(super) fn settled(state: &SessionState) -> bool {
 /// Whether the feed already says `words`, how the agent ended: the newest
 /// turn closes with them, as a turn the provider exited under does
 /// ("Claude exited: exit code 1").
-pub(super) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
+pub(crate) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
     rows.iter()
         .rev()
         .find_map(|row| match (&row.closing, &row.kind) {
@@ -149,7 +149,7 @@ pub(super) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
 /// A provider subagent's composer: no field, since it takes no messages,
 /// only who runs it, and how its stop stands once one went (stopping, or
 /// the provider's refusal).
-pub(super) fn native_box(
+pub(crate) fn native_box(
     who: &str,
     stop: &JobStop,
     controls: &ui_view::ControlsSummary,
@@ -237,7 +237,7 @@ pub(crate) fn sign_in_composer_lines(
 /// account and what went wrong, how to sign in, and that sending tries
 /// again. Nothing here can sign in for you, so there are no choices; the
 /// provider's next good answer takes the notice away.
-pub(super) fn sign_in_notice(
+pub(crate) fn sign_in_notice(
     host: &str,
     sign_in: &ui_view::SignInView,
     width: usize,
@@ -312,7 +312,7 @@ pub(crate) const START_UNKNOWN: &str = "It isn’t known whether the agent start
 /// The notice above the composer of a new agent nobody here knows to have
 /// started: what happened, and that the chat goes on by itself if it did,
 /// so starting it again may make a second.
-pub(super) fn start_unknown_notice(host: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
+pub(crate) fn start_unknown_notice(host: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
     const INDENT: usize = 4;
     let mut head = Line::from(vec![
         Span::raw(" ".repeat(INDENT - 2)),
@@ -349,7 +349,7 @@ fn sign_in_steps(who: &str, hint: &str) -> Vec<(String, bool)> {
 
 /// Why the composer cannot send while the link to the agent's host is
 /// down, for the box's edge; None when it can.
-pub(super) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Option<String> {
+pub(crate) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Option<String> {
     Some(match ui_view::composer_wait(composer, reach, Some(host))? {
         ui_view::ComposerWait::HostAway { host, away } => {
             let host = host.as_deref().unwrap_or("");
@@ -372,7 +372,7 @@ pub(super) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Op
 /// In place of the composer once an agent that cannot be resumed has
 /// exited: its program cannot reopen the conversation, so there is nothing
 /// to type into, and nothing is passed off as a resume.
-pub(super) fn ended_box(
+pub(crate) fn ended_box(
     who: &str,
     controls: &ui_view::ControlsSummary,
     width: usize,
@@ -472,7 +472,7 @@ pub(super) fn has_draft(state: &SessionState) -> bool {
 /// waits on the person, the line says how they stand, as their group's row
 /// does, from `live`: the subagents the chat's rows opened that are still
 /// live.
-pub(super) fn quiet_activity(
+pub(crate) fn quiet_activity(
     activity: &ui_state::Activity,
     live: &ui_view::GroupState,
     now_ms: i64,

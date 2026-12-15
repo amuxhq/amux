@@ -126,6 +126,7 @@ dependencies = [
  "agent-dir",
  "analytics",
  "anyhow",
+ "app-term",
  "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
@@ -5152,8 +5153,12 @@ name = "tui"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "app-core",
+ "app-driver",
+ "app-term",
  "arboard",
  "attachments",
+ "aws-lc-rs",
  "base64 0.22.1",
  "client",
  "crossterm",

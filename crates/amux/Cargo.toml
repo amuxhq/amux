@@ -48,6 +48,7 @@ wire = { workspace = true, features = ["grpc"] }
 # on Windows (src/ui.rs).
 [target.'cfg(unix)'.dependencies]
 tui = { workspace = true }
+app-term = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }

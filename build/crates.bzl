@@ -136,6 +136,7 @@ CRATES = {
         ],
         "when": {
             "cfg(unix)": [
+                "//crates/app-term:app-term",
                 "//crates/tui:tui"
             ]
         },
@@ -1354,6 +1355,9 @@ CRATES = {
     "tui": {
         "version": "0.5.0",
         "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-driver:app-driver",
+            "//crates/app-term:app-term",
             "//crates/attachments:attachments",
             "//crates/client:client",
             "//crates/os:os",
@@ -1365,6 +1369,7 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:arboard",
+            "//third-party/rust:aws-lc-rs",
             "//third-party/rust:base64",
             "//third-party/rust:crossterm",
             "//third-party/rust:futures-util",

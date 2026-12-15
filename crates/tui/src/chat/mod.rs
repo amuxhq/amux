@@ -20,11 +20,11 @@ pub mod selection;
 pub mod thumbs;
 pub mod tool;
 
-mod draw;
+pub(crate) mod draw;
 mod input;
 mod pointer;
 mod tools;
-mod words;
+pub(crate) mod words;
 
 use std::collections::{HashMap, HashSet};
 

@@ -30,6 +30,8 @@ final class MacApp {
         self?.desk?.host(.keys(at: at, asked: asked))
     }
     @ObservationIgnored let platform: MacPlatform
+    /// The chats' feeds shown lately, kept laid out.
+    @ObservationIgnored let feeds = Feeds()
     /// How the app's scenes open their windows.
     @ObservationIgnored var open: Opening?
     @ObservationIgnored private var crashes: MacCrashes?

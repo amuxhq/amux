@@ -13,7 +13,7 @@ struct DeskWindow: View {
         case .installing: launch(.installing)
         case .attaching: launch(.attaching)
         case .failed(let reason): launch(.failed(reason))
-        case .running(let desk): MainWindow(mirror: desk.mirror, keys: app.keys)
+        case .running(let desk): MainWindow(mirror: desk.mirror, keys: app.keys).environment(\.feeds, app.feeds)
         }
     }
 

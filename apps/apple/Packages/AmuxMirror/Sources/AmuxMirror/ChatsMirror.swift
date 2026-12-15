@@ -44,6 +44,13 @@ public final class ChatMirror: Identifiable {
         }
     }
 
+    /// Has a row measured again though the core did not change it: what
+    /// the reader opened under it moved.
+    public func restamp(_ id: String) {
+        revision += 1
+        revisions[id] = revision
+    }
+
     func move(_ moved: FeedMoved) {
         revision += 1
         for one in moved.inserted { revisions[one.row.id] = revision }

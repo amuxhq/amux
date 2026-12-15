@@ -9,3 +9,6 @@
 buildscript.run = true
 precise_srcs = false
 cargo_env = ["CARGO_PKG_VERSION_PATCH"]
+# Optimised in development builds too, as Cargo.toml's
+# [profile.dev.package] says.
+rustc_flags = ["-Copt-level=3"]

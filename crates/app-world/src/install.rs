@@ -281,6 +281,12 @@ pub(crate) fn setup(
 ) -> impl Stream<Item = Refused<Response>> + use<> {
     let mut profile = Some(setting_up(&here, &request.profile_id));
     let mut said = None;
+    // What the steps derive from, as the daemon watches it: what setup
+    // keeps, and the facts. Each poll reads the facts again, as the world
+    // tells nobody when they move, but works out the steps only when either
+    // did.
+    let mut kept = here.shell.install.onboarding.subscribe();
+    let mut from = None;
     poll_fn(move |_| {
         let id = match &profile {
             Some(Ok(id)) if here.shell.install.has(*id) => *id,
@@ -291,7 +297,16 @@ pub(crate) fn setup(
             _ => return Poll::Ready(None),
         };
         walked_through(&here, id);
-        let now = here.shell.install.onboarding.view(id, &facts(&here, id));
+        let facts = facts(&here, id);
+        let moved = kept
+            .has_changed()
+            .expect("setup is kept while its device is");
+        kept.mark_unchanged();
+        if !moved && from.as_ref() == Some(&facts) {
+            return Poll::Pending;
+        }
+        let now = here.shell.install.onboarding.view(id, &facts);
+        from = Some(facts);
         if said.as_ref() == Some(&now) {
             return Poll::Pending;
         }

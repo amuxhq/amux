@@ -5,17 +5,20 @@
 use super::ProfileId;
 use crate::accounts::Seller;
 
-/// What the system lets the app see of the network the device is on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+/// What the system lets the app see of the network the device is on. A
+/// phone says it as it starts, and again whenever it changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum LocalNetwork {
-    /// Nothing asked yet, or the system has not answered.
-    #[default]
-    Unknown,
+    /// The system asks the person the first time the app looks, and has
+    /// not been answered: the app says why it looks before it does.
+    Unasked,
     Allowed,
     /// The person said no. Only the system's settings undo it.
     Denied,
     /// The device is on no local network: Wi-Fi is off, or joins none.
     Off,
+    /// The system would not start looking.
+    Failed,
 }
 
 /// Whether the system lets the app notify the person.

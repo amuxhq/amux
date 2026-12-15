@@ -25,6 +25,7 @@ use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
 use crate::settings::SettingsPage;
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
+use crate::network::NetworkView;
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
 
@@ -88,6 +89,9 @@ parts! {
         export: Export(Option<ExportView>),
         /// On screen whenever another amux is in place of this one.
         update: Update(Option<UpdateView>),
+        /// What a phone can see of the network it is on, wherever devices
+        /// are found; absent on a computer.
+        network: Network(Option<NetworkView>),
         /// What should take the keyboard once it is on screen.
         keys: Keys(Option<KeysWanted>),
     }

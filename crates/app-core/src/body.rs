@@ -22,6 +22,7 @@ use crate::kit::{
     Keyboard, KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
 };
 use crate::message::MessageAct;
+use crate::network::Network;
 use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
@@ -152,6 +153,7 @@ pub struct Body {
     pub crashes: Crashes,
     pub updates: Updates,
     pub reports: Reports,
+    pub network: Network,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     proxies: Proxies,
@@ -313,6 +315,7 @@ impl Body {
             Act::Crashes(act) => self.news.extend(self.crashes.act(act)),
             Act::Updates(act) => self.updates.act(act, cx),
             Act::Reports(act) => self.reports.act(act, self.accounts.current(), cx),
+            Act::Network(act) => self.network.act(act, cx),
         }
     }
 
@@ -487,6 +490,7 @@ impl Body {
         self.settings.settle(shown, hosted, current, cx);
         self.crashes.settle(current, cx);
         self.reports.settle(current, cx);
+        self.network.settle(current, cx);
         self.settle_profiles(pages, cx);
         self.settle_seen_in_front(cx);
         self.settle_chats(cx);
@@ -727,6 +731,7 @@ impl Body {
             report: self.reports.view(front),
             export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
+            network: self.network.view(facts.local_network),
             keys: keys.wanted(),
         }
     }

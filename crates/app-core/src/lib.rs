@@ -24,6 +24,7 @@ pub mod files;
 pub mod fleet;
 pub mod kit;
 pub mod message;
+pub mod network;
 pub mod new_agent;
 pub mod pane;
 pub mod previews;

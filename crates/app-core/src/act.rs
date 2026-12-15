@@ -16,6 +16,7 @@ use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
 use crate::network::NetworkAct;
+use crate::notifications::NotificationsAct;
 use crate::new_agent::{FoldersAct, NewAgentAct};
 use crate::previews::PreviewsAct;
 use crate::reports::ReportsAct;
@@ -52,6 +53,8 @@ pub enum Act {
     Reports(ReportsAct),
     /// What the phone can see of the network it is on.
     Network(NetworkAct),
+    /// Whether the phone may notify the person.
+    Notifications(NotificationsAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use wire::{ByteKey, Kind, Lifecycle};
 
-use crate::accounts::{Accounts, Holder, LastSeen};
+use crate::accounts::{Accounts, Holder, LastSeen, Standing};
 use crate::act::{Act, FieldId, Gone};
 use crate::asks::{Asks, Questions};
 use crate::card::{AgentSetting, Card, Cards, Overview};
@@ -23,6 +23,7 @@ use crate::kit::{
 };
 use crate::message::MessageAct;
 use crate::network::Network;
+use crate::notifications::Notifications;
 use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
@@ -154,6 +155,7 @@ pub struct Body {
     pub updates: Updates,
     pub reports: Reports,
     pub network: Network,
+    pub notifications: Notifications,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
     proxies: Proxies,
@@ -316,6 +318,7 @@ impl Body {
             Act::Updates(act) => self.updates.act(act, cx),
             Act::Reports(act) => self.reports.act(act, self.accounts.current(), cx),
             Act::Network(act) => self.network.act(act, cx),
+            Act::Notifications(act) => self.notifications.act(act, cx),
         }
     }
 
@@ -483,7 +486,11 @@ impl Body {
     }
 
     fn settle(&mut self, pages: &BTreeSet<Page>, devices: &DeviceFiles, cx: &mut Cx<'_>) {
-        self.news.extend(self.accounts.settle(cx));
+        // Notifications are taken away before an account's sign-in goes,
+        // as that needs it.
+        self.notifications.settle(&self.accounts.leaving(), cx);
+        let holds = |profile: &ProfileId| self.notifications.holds(profile);
+        self.news.extend(self.accounts.settle(&holds, cx));
         let current = self.accounts.current();
         let shown = pages.contains(&Page::Settings);
         let hosted = self.holder == Holder::App;
@@ -732,6 +739,11 @@ impl Body {
             export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
             network: self.network.view(facts.local_network),
+            notifications: {
+                let profile = front.and_then(|id| crate::accounts::profile(id, told));
+                let pro = profile.is_some_and(|one| Standing::of(one) == Standing::Pro);
+                self.notifications.view(facts.notifying, pro)
+            },
             keys: keys.wanted(),
         }
     }

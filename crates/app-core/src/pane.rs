@@ -26,6 +26,7 @@ use crate::settings::SettingsPage;
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
 use crate::network::NetworkView;
+use crate::notifications::NotificationsView;
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
 
@@ -92,6 +93,8 @@ parts! {
         /// What a phone can see of the network it is on, wherever devices
         /// are found; absent on a computer.
         network: Network(Option<NetworkView>),
+        /// Whether a phone may notify; absent on a computer.
+        notifications: Notifications(Option<NotificationsView>),
         /// What should take the keyboard once it is on screen.
         keys: Keys(Option<KeysWanted>),
     }

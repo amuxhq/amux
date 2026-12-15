@@ -486,10 +486,14 @@ impl Cx<'_> {
         std::mem::take(&mut self.kit.store)
     }
 
-    /// How the account service calls the driver made went, since this was
-    /// last asked.
-    pub fn cloud_news(&mut self) -> Vec<(CloudCall, CloudWent)> {
-        std::mem::take(&mut self.kit.cloud)
+    /// How the account service calls `of` picks went, since this was last
+    /// asked; the others wait for whoever made them.
+    pub fn cloud_news(&mut self, of: impl Fn(&CloudCall) -> bool) -> Vec<(CloudCall, CloudWent)> {
+        let (taken, left) = std::mem::take(&mut self.kit.cloud)
+            .into_iter()
+            .partition(|(call, _)| of(call));
+        self.kit.cloud = left;
+        taken
     }
 
     /// The crashes of this app's the platform has just told of.

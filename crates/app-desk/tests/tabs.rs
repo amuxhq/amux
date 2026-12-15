@@ -5,7 +5,7 @@ use app_core::files::{FileAct, FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
 use app_core::kit::{KeysTarget, Kind, Offer};
 use app_core::terminals::TerminalsAct;
-use app_core::{Act, FieldId, Page};
+use app_core::{Act, FieldId, Page, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
 use app_world::{World, experiments};
 use ui_state::AgentKey;
@@ -264,8 +264,14 @@ fn the_terminal_key_does_nothing_where_no_chat_is_on_screen() {
     home.tool(ToolsAct::Toggle);
     for page in [Page::Devices, Page::Usage, Page::NewAgent] {
         home.go(DeskIntent::OpenPage(page));
-        assert_eq!(home.frame().menu.terminal, Offer::Disabled(()));
-        assert_eq!(home.frame().menu.tools, Offer::Disabled(()));
+        assert_eq!(
+            home.frame().menu.terminal,
+            Offer::Disabled(Why::NothingInFront)
+        );
+        assert_eq!(
+            home.frame().menu.tools,
+            Offer::Disabled(Why::NothingInFront)
+        );
     }
     home.open(&agent);
     assert!(!home.tools().open, "nothing opened out of sight");
@@ -290,7 +296,7 @@ fn a_provider_subagent_offers_neither_review_nor_files() {
     );
     assert_eq!(
         home.frame().menu.tools,
-        Offer::Disabled(()),
+        Offer::Disabled(Why::NoFolder),
         "nothing to show yet"
     );
     home.open(&top);

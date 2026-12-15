@@ -2,7 +2,7 @@
 
 use std::ops::{Deref, DerefMut};
 
-use app_core::kit::{ChatId, Effect, HostNews, Kind};
+use app_core::kit::{ChatId, Effect, HostNews, KeysTarget, Kind};
 use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
     ReviewSpot, ReviewWritingView, SeatAt, TextInstead, WrittenOf,
@@ -1002,6 +1002,21 @@ fn the_next_change_is_found_across_files() {
     assert_eq!(on.jumped_to(), "-two");
 }
 
+#[test]
+fn the_next_and_previous_file_go_through_the_files_in_the_pages_order() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::NextFile);
+    assert_eq!(on.jumped_to(), "# b.txt");
+    on.looks_at("+TWO");
+    on.does(ReviewAct::NextFile);
+    assert_eq!(on.jumped_to(), "# c.txt");
+    on.looks_at("+new");
+    on.does(ReviewAct::PreviousFile);
+    assert_eq!(on.jumped_to(), "# b.txt");
+}
+
 // --- writing comments ---------------------------------------------------------
 
 #[test]
@@ -1068,6 +1083,20 @@ fn a_file_too_long_to_make_at_once_opens_whole() {
     assert_eq!(long[1500], "+line 1500");
     on.comments("+line 1500", "the end");
     assert_eq!(on.notes(), ["\"the end\""]);
+}
+
+#[test]
+fn a_comment_begun_takes_the_keys_and_gives_them_back_once_saved() {
+    let mut on = at_the_desk();
+    on.opens();
+    let row = on.row("+new");
+    on.does(ReviewAct::CommentOn(row));
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(on.field())));
+    let field = on.field();
+    on.app.type_into(&field, "say more");
+    on.saves();
+    let message = FieldId::Message(on.chat.clone());
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(message)));
 }
 
 #[test]
@@ -1301,6 +1330,26 @@ fn changed_words_of_a_comment_sent_meanwhile_become_a_comment_of_their_own() {
     assert_eq!(on.writing().of, WrittenOf::SentMeanwhile { round: 1 });
     on.saves();
     assert_eq!(on.notes(), ["\"say more\" (1)", "\"say much more\""]);
+}
+
+#[test]
+fn a_comment_on_the_page_offers_to_change_and_delete_it() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    let id = on.comment_id("say more");
+    let offers = |on: &Reader| {
+        let comments = on.page().comments.iter();
+        let mut of = comments.filter(|offers| offers.id == id);
+        of.next().cloned().expect("the comment has offers")
+    };
+    on.press(&offers(&on).edit);
+    assert_eq!(on.words(), "say more");
+    assert_eq!(offers(&on).edit, Offer::Hidden);
+    on.does(ReviewAct::Cancel);
+    on.press(&offers(&on).delete);
+    assert_eq!(on.notes(), [""; 0]);
+    assert!(on.page().comments.is_empty());
 }
 
 #[test]

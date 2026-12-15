@@ -3,7 +3,7 @@ use app_core::fleet::AgentMenu;
 use app_core::kit::{ChatId, Effect, Offer, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
-use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, parts};
+use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, Why, parts};
 
 use crate::DeskIntent;
 use crate::place::Rail;
@@ -12,17 +12,21 @@ use crate::tools::Shows;
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DeviceFilesView {
     pub of: FilesOf,
+    /// The name of the device they are on; empty until it is known.
+    pub device: String,
+    /// Opens the search of them, which takes the keys.
+    pub find: DeskOffer,
     pub close: DeskOffer,
 }
 
 /// Something a person can do in the window, or that it cannot be done.
-pub type DeskOffer = Offer<DeskIntent>;
+pub type DeskOffer = Offer<DeskIntent, Why>;
 
 /// [`DeskOffer`] as Swift and Kotlin see it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeskOfferView {
     Hidden,
-    Disabled,
+    Disabled(Why),
     Ready(DeskIntent),
 }
 
@@ -30,12 +34,12 @@ uniffi::custom_type!(DeskOffer, DeskOfferView, {
     remote,
     lower: |offer| match offer {
         Offer::Hidden => DeskOfferView::Hidden,
-        Offer::Disabled(()) => DeskOfferView::Disabled,
+        Offer::Disabled(why) => DeskOfferView::Disabled(why),
         Offer::Ready(intent) => DeskOfferView::Ready(intent),
     },
     try_lift: |view| Ok(match view {
         DeskOfferView::Hidden => Offer::Hidden,
-        DeskOfferView::Disabled => Offer::Disabled(()),
+        DeskOfferView::Disabled(why) => Offer::Disabled(why),
         DeskOfferView::Ready(intent) => Offer::Ready(intent),
     }),
 });
@@ -121,6 +125,9 @@ impl Default for SidebarView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ToolsView {
     pub chat: ChatId,
+    /// The name of the device the agent works on, whose files and
+    /// terminals these are; empty until it is known.
+    pub device: String,
     pub open: bool,
     /// Over the chat, which is hidden.
     pub wide: bool,
@@ -155,6 +162,9 @@ pub struct MenuView {
     /// To the next or previous change of the review in front.
     pub next_change: DeskOffer,
     pub previous_change: DeskOffer,
+    /// To the next or previous file of the review in front.
+    pub next_file: DeskOffer,
+    pub previous_file: DeskOffer,
     pub sidebar_shown: bool,
     pub sidebar: DeskOffer,
     pub tools_shown: bool,
@@ -188,6 +198,8 @@ impl Default for MenuView {
             go_to_file: off(),
             next_change: off(),
             previous_change: off(),
+            next_file: off(),
+            previous_file: off(),
             sidebar_shown: false,
             sidebar: off(),
             tools_shown: false,

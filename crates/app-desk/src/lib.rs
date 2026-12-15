@@ -24,7 +24,7 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
-use app_core::files::{FilesAct, FilesNews, FilesOf, FindAct, Finder, Listing};
+use app_core::files::{FileAct, FileFind, FilesAct, FilesNews, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{
     Broken, ChatId, Cx, Depth, HostFacts, Interest, KeysTarget, Kit, SessionWant, Told,
@@ -118,7 +118,8 @@ pub enum ToolsAct {
     Terminal,
     /// A blank page of the agent's workspace.
     Browser,
-    /// Searches the folders of the Files tab, with the keys.
+    /// Searches what is in front, with the keys: the folders of the Files
+    /// tab, the review, or a file aside in its own text.
     Find,
     /// A search for a file of the agent's over the chat, with the keys.
     GoToFile,
@@ -172,7 +173,34 @@ impl Shape for Desk {
             place.start.touched();
         }
         match intent {
-            DeskIntent::Act(act) => body.act(act, cx),
+            DeskIntent::Act(act) => {
+                // A comment begun, or one to change, takes the keys in its
+                // field.
+                let writes = matches!(
+                    act,
+                    Act::Review(
+                        _,
+                        ReviewAct::Comment | ReviewAct::CommentOn(_) | ReviewAct::Edit(_)
+                    )
+                );
+                // A search opened takes them in its own.
+                let find = match &act {
+                    Act::Files(of, FilesAct::Find(at, FindAct::Open)) => {
+                        Some(FieldId::FindFiles(of.clone(), at.clone()))
+                    }
+                    Act::Files(of, FilesAct::File(id, FileAct::Find(FileFind::Open))) => {
+                        Some(FieldId::FileSearch(of.clone(), *id))
+                    }
+                    _ => None,
+                };
+                body.act(act, cx);
+                if writes {
+                    place.owe(Owed::Front, cx);
+                }
+                if let Some(field) = find {
+                    cx.give_keys(KeysTarget::Field(field));
+                }
+            }
             DeskIntent::OpenChat(chat) => {
                 place.open(body, chat, cx.told());
                 place.owe(Owed::Words, cx);
@@ -482,6 +510,18 @@ impl Place {
             ToolsAct::Find if tools.front().is_some_and(|tab| tab.shows == Shows::Review) => {
                 if shown {
                     cx.give_keys(KeysTarget::Field(FieldId::ReviewSearch(chat)));
+                }
+                return;
+            }
+            // So is a file aside in front, in its own text.
+            ToolsAct::Find
+                if let Some(Shows::File(id)) = tools.front().map(|tab| tab.shows.clone()) =>
+            {
+                let of = FilesOf::Agent(chat);
+                let find = FilesAct::File(id, FileAct::Find(FileFind::Open));
+                body.act(Act::Files(of.clone(), find), cx);
+                if shown {
+                    cx.give_keys(KeysTarget::Field(FieldId::FileSearch(of, id)));
                 }
                 return;
             }

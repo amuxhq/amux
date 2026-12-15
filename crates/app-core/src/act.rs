@@ -11,7 +11,7 @@ use crate::composer::ComposerAct;
 use crate::crashes::CrashesAct;
 use crate::devices::DevicesAct;
 use crate::feed::FeedAct;
-use crate::files::{FilesAct, FilesOf, FindAct, Finder};
+use crate::files::{FileAct, FileFind, FilesAct, FilesOf, FindAct, Finder};
 use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
@@ -82,6 +82,8 @@ pub enum Why {
     OutOfReach,
     /// The agent's device does not run terminals.
     NoTerminals,
+    /// None was chosen to start in; or the agent has none of its own, as a
+    /// provider's subagent works in its parent's.
     NoFolder,
     /// The device has not said which agents it runs.
     NoAgent,
@@ -94,6 +96,16 @@ pub enum Why {
     NotAName(AgentNameProblem),
     /// Nothing can be written to the agent.
     TakesNoMessage,
+    /// The window it would act in is shut.
+    WindowShut,
+    /// Setting up comes first.
+    SettingUp,
+    /// What it acts on is not in front: no chat, review or tool is.
+    NothingInFront,
+    /// There is no place before, or after, this one.
+    NowhereToGo,
+    /// The agent works in no workspace whose device shows its pages.
+    NoPreview,
 }
 
 /// Why this device's amux did not do what was asked of it.
@@ -154,6 +166,8 @@ pub enum FieldId {
     ReviewSearch(ChatId),
     /// What files are searched for.
     FindFiles(FilesOf, Finder),
+    /// What one open file, by its id, is searched for.
+    FileSearch(FilesOf, u64),
     /// The email of an account, typed to delete it.
     AccountEmail,
     /// In one profile, by its id: what ssh asked as a machine is added.
@@ -214,6 +228,10 @@ impl FieldId {
             FieldId::FindFiles(of, at) => {
                 let typed = FindAct::Typed { words, rev };
                 Act::Files(of.clone(), FilesAct::Find(at.clone(), typed))
+            }
+            FieldId::FileSearch(of, id) => {
+                let typed = FileAct::Find(FileFind::Typed { words, rev });
+                Act::Files(of.clone(), FilesAct::File(*id, typed))
             }
             FieldId::Ask(chat, ask, field) => Act::Asks(
                 chat.clone(),

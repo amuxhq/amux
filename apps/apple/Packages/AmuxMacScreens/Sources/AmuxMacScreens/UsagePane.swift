@@ -40,7 +40,7 @@ struct UsagePane: View {
                 set: { if !$0, let question = page.question { desk.press(question.no) } }),
             presenting: page.question
         ) { question in
-            Button("Redeem") { desk.press(question.yes) }.disabled(question.yes.ready == nil)
+            Button("Redeem") { desk.press(question.yes) }.disabled(question.yes.ready == nil).whyNot(question.yes.why)
             Button("Cancel", role: .cancel) { desk.press(question.no) }
         } message: { question in
             Text(UsageWords.redeemWarning(question.account))

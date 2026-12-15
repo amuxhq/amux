@@ -84,7 +84,7 @@ public final class CoreChat: ChatSurface {
     }
 
     public var liveSubagents: GroupState { feed.agents.live }
-    public var live: LiveRow? { nil }
+    public var live: LiveRow? { feed.live }
 
     public func toggleTurn(_ turn: UInt64, at id: String) {
         heldRow = id
@@ -94,17 +94,11 @@ public final class CoreChat: ChatSurface {
     public func readerMoved() { heldRow = nil }
 
     public func open(attachment: BlobRef) { send(.open(attachment)) }
-    public var previewed: URL? {
-        get { nil }
-        set {}
-    }
 
     // MARK: Around the rows
 
-    public var frame: ChatFrame? { nil }
-
     public var activity: Activity? { feed.activity.map(Activity.init) }
-    public var ask: AskCard? { nil }
+    public var ask: AskCard? { chat.parts.asks?.card }
     public var backgroundJobs: Int { Int(chat.parts.agent.card?.backgroundJobs ?? 0) }
     public var empty: Bool { chat.rows.isEmpty }
     public var loadingHint: Bool { feed.loading }
@@ -119,14 +113,18 @@ public final class CoreChat: ChatSurface {
         }
     }
 
-    public var notice: String? { nil }
     public var following: Bool { feed.following }
     public var newActivity: Bool { feed.newActivity }
     public var toNewest: Int { Int(feed.toNewest) }
-    public func reading(atNewest: Bool) { send(.reading(newest: atNewest, at: nil)) }
+    public func reading(atNewest: Bool, at: (row: String, below: CGFloat)?) {
+        let spot = at.map { Spot(row: $0.row, below: Int32($0.below.rounded())) }
+        send(.reading(newest: atNewest, at: spot))
+    }
+
     public func jumpToNewest() { send(.toNewest) }
+    public var hasOlder: Bool { feed.hasOlder }
     public func reachedTop() { send(.older) }
-    public var landing: [SentPrompt] { [] }
+    public var landing: [SentPrompt] { chat.parts.composer.underway.map(\.prompt) }
 
     // MARK: The person's messages
 
@@ -134,7 +132,7 @@ public final class CoreChat: ChatSurface {
         chat.parts.ruler.marks.map { AmuxValues.MessageMark(order: $0.order, row: $0.row) }
     }
 
-    public var seeking: UInt64? { chat.parts.ruler.at }
+    public var messageRead: UInt64? { chat.parts.ruler.at }
 
     public var jump: MessageJump? {
         guard let jump = feed.jump, let row = row(jump.row) else { return nil }
@@ -191,6 +189,14 @@ extension Activity {
 }
 
 extension ChatWords {
+    /// Why the reader was not taken to the message they asked for.
+    static func notRead(_ notRead: NotRead) -> String {
+        switch notRead {
+        case .unreachable(let host): "Only \(PlaceNames.host(host)) has that message, and it can’t be reached."
+        case .failed: "That message couldn’t be read."
+        }
+    }
+
     /// Why a chat is not current, said under its rows.
     static func problem(_ problem: ChatProblem) -> String {
         switch problem {

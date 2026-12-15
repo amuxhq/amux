@@ -18,8 +18,6 @@ struct NewAgentPage: View {
     @Environment(\.desk) private var desk
     @Environment(\.keys) private var keys
     @State private var field = DraftFieldHandle()
-    /// The agent picker is open over the composer.
-    @State private var pickingAgent = false
 
     var body: some View {
         GeometryReader { pane in
@@ -175,10 +173,10 @@ struct NewAgentPage: View {
         }
         .buttonStyle(HoverButtonStyle(active: page.folders != nil))
         .disabled(offer.ready == nil)
-        .help(page.folder.map { PlaceNames.path($0.path) } ?? "Choose a folder")
+        .help(offer.why.map(ChatWords.why) ?? page.folder.map { PlaceNames.path($0.path) } ?? "Choose a folder")
         .popover(isPresented: desk.shown(page.folders != nil, putAway: .ready(.newAgent(page.profile, .folders(.close)))), arrowEdge: .top) {
             if let folders = page.folders {
-                PlacePicker(folders: folders, profile: page.profile, devices: page.devices)
+                PlacePicker(folders: folders, profile: page.profile)
             }
         }
     }
@@ -221,14 +219,14 @@ struct NewAgentPage: View {
         return agent.settings
     }
 
-    /// The agent, and the model and effort it starts with.
+    /// The agent, and the model and effort it starts with: the core has
+    /// the list open or shut.
     private var agentMenu: some View {
-        Button { pickingAgent.toggle() } label: { agentLabel }
+        ActButton(page.turnPicker) { agentLabel }
             .buttonStyle(HoverButtonStyle())
             .fixedSize()
             .help("Agent, model and effort")
-            .disabled(page.agents.isEmpty)
-            .popover(isPresented: $pickingAgent, arrowEdge: .top) { picker }
+            .popover(isPresented: desk.shown(page.picking, putAway: page.turnPicker), arrowEdge: .top) { picker }
     }
 
     private var picker: some View {

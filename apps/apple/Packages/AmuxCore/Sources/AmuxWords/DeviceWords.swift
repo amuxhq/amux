@@ -1,3 +1,4 @@
+import AmuxAppCore
 import AmuxValues
 import Foundation
 
@@ -76,12 +77,22 @@ public enum DeviceWords {
     /// yesterday".
     public static func status(_ host: HostView, now: Date) -> String {
         if added(host) != nil { return line(host, now: now) }
-        return switch host.line {
+        return status(host.line, seen: host.lastSeenMs, now: now)
+    }
+
+    /// The same for a row of the core's list.
+    public static func status(_ row: DeviceRow, now: Date) -> String {
+        if let added = added(row) { return "\(added) · \(short(row.line, seen: row.lastSeenMs, now: now))" }
+        return status(row.line, seen: row.lastSeenMs, now: now)
+    }
+
+    private static func status(_ line: DeviceLine, seen lastSeenMs: Int64?, now: Date) -> String {
+        switch line {
         case .local, .direct, .ssh, .relayed:
-            String(localized: "Connected · \(short(host, now: now))")
+            String(localized: "Connected · \(short(line, seen: lastSeenMs, now: now))")
         case .offline:
-            seen(host, now: now).map { String(localized: "Offline · \($0)") } ?? String(localized: "Offline")
-        default: short(host, now: now)
+            seen(lastSeenMs, now: now).map { String(localized: "Offline · \($0)") } ?? String(localized: "Offline")
+        default: short(line, seen: lastSeenMs, now: now)
         }
     }
 
@@ -90,7 +101,7 @@ public enum DeviceWords {
     /// Local", "Windows · seen yesterday". Until somebody has looked, a
     /// device another one brought along says which: nobody paired it here.
     public static func line(_ host: HostView, now: Date) -> String {
-        let words = short(host, now: now)
+        let words = short(host.line, seen: host.lastSeenMs, now: now)
         if let added = added(host) { return "\(added) · \(words)" }
         guard !host.unpaired, let platform = host.platform?.name else { return words }
         return "\(platform) · \(words)"
@@ -99,12 +110,21 @@ public enum DeviceWords {
     /// "Added by laptop", until somebody has looked at a device another one
     /// brought along.
     public static func added(_ host: HostView) -> String? {
-        guard host.fresh, let by = host.introducedBy else { return nil }
-        return String(localized: "Added by \(PlaceNames.host(by))")
+        guard host.fresh else { return nil }
+        return added(by: host.introducedBy)
     }
 
-    private static func short(_ host: HostView, now: Date) -> String {
-        switch host.line {
+    public static func added(_ row: DeviceRow) -> String? {
+        guard row.new else { return nil }
+        return added(by: row.introducedBy)
+    }
+
+    private static func added(by: String?) -> String? {
+        by.map { String(localized: "Added by \(PlaceNames.host($0))") }
+    }
+
+    private static func short(_ line: DeviceLine, seen lastSeenMs: Int64?, now: Date) -> String {
+        switch line {
         case .thisDevice: itself
         case .local: String(localized: "Local")
         case .direct: String(localized: "Direct")
@@ -116,7 +136,7 @@ public enum DeviceWords {
         case .notYet: String(localized: "Hasn’t connected yet")
         case .signedOut: String(localized: "Offline · sign in to reach it")
         case .unpaired: String(localized: "Unpaired \(here)")
-        case .offline: seen(host, now: now) ?? String(localized: "Offline")
+        case .offline: seen(lastSeenMs, now: now) ?? String(localized: "Offline")
         case .onAccount: String(localized: "On your account")
         case .nearby: String(localized: "Nearby")
         case .through(let name): String(localized: "Through \(PlaceNames.host(name))")
@@ -125,8 +145,8 @@ public enum DeviceWords {
         }
     }
 
-    private static func seen(_ host: HostView, now: Date) -> String? {
-        host.lastSeenMs.map { String(localized: "seen \(day($0, now: now))") }
+    private static func seen(_ lastSeenMs: Int64?, now: Date) -> String? {
+        lastSeenMs.map { String(localized: "seen \(day($0, now: now))") }
     }
 
     /// When the two were last connected, for a device's own page; nil when
@@ -137,9 +157,19 @@ public enum DeviceWords {
         return host.lastSeenMs.map { sentence(day($0, now: now)) }
     }
 
+    public static func lastSeen(_ row: DeviceRow, now: Date) -> String? {
+        if row.reach.online { return String(localized: "Now") }
+        if row.line == .notYet { return String(localized: "Not yet") }
+        return row.lastSeenMs.map { sentence(day($0, now: now)) }
+    }
+
     /// When this device paired with it, for its own page.
     public static func paired(_ host: HostView, now: Date) -> String? {
         host.pairedAtMs.map { sentence(day($0, now: now)) }
+    }
+
+    public static func paired(_ row: DeviceRow, now: Date) -> String? {
+        row.pairedAtMs.map { sentence(day($0, now: now)) }
     }
 
     /// The day a time fell on: "today", "yesterday", else the date, with
@@ -163,15 +193,23 @@ public enum DeviceWords {
     /// What being out of reach means for its agents, or for the two: nil
     /// when the status has said it all.
     public static func meaning(_ host: HostView) -> String? {
-        switch host.line {
+        meaning(host.line, name: host.name, platform: host.platform)
+    }
+
+    public static func meaning(_ row: DeviceRow) -> String? {
+        meaning(row.line, name: row.name, platform: row.platform)
+    }
+
+    private static func meaning(_ line: DeviceLine, name: String, platform: Platform?) -> String? {
+        switch line {
         case .away:
             String(localized: "It’s online, but only a relayed connection reaches it, and relayed connections need Pro.")
         case .notYet:
             String(localized: "It hears about this the next time both are on. Nothing to do here.")
         case .unpaired:
-            String(localized: "\(PlaceNames.host(host.name)) no longer trusts \(here). Pair again to reach it, or remove it from your list.")
+            String(localized: "\(PlaceNames.host(name)) no longer trusts \(here). Pair again to reach it, or remove it from your list.")
         case .offline, .signedOut:
-            runsAgents(host) ? String(localized: "Its agents’ status updates when it’s back online.") : nil
+            runsAgents(platform) ? String(localized: "Its agents’ status updates when it’s back online.") : nil
         default: nil
         }
     }
@@ -183,11 +221,11 @@ public enum DeviceWords {
         var words: [String] = []
         let since = host.pairedAtMs.map { String(localized: "Paired \(day($0, now: now))") }
         let last: String? =
-            host.reach.online ? String(localized: "connected now") : seen(host, now: now)
+            host.reach.online ? String(localized: "connected now") : seen(host.lastSeenMs, now: now)
         let facts = [since, last].compactMap { $0 }.joined(separator: ", ")
         if !facts.isEmpty { words.append(sentence(facts) + ".") }
         words.append(
-            runsAgents(host)
+            runsAgents(host.platform)
                 ? String(localized: "\(name) can no longer reach \(here), and its agents leave your list.")
                 : String(localized: "\(name) can no longer reach \(here)."))
         words.append(String(localized: "To undo this, pair again."))
@@ -195,8 +233,8 @@ public enum DeviceWords {
     }
 
     /// Agents run on computers, never on a phone.
-    private static func runsAgents(_ host: HostView) -> Bool {
-        host.platform != .ios && host.platform != .android
+    private static func runsAgents(_ platform: Platform?) -> Bool {
+        platform != .ios && platform != .android
     }
 }
 

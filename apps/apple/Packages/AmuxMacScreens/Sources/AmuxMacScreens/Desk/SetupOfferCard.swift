@@ -71,6 +71,7 @@ private struct FinishSettingUp: View {
         }
         .buttonStyle(HoverButtonStyle())
         .disabled(finish.finish.ready == nil)
+        .whyNot(finish.finish.why)
         .overlay(alignment: .trailing) {
             if hovering, let dismiss = finish.dismiss.ready {
                 BarButton(symbol: .x, help: "Don’t show again", size: 12) { desk.act(dismiss) }

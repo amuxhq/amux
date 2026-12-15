@@ -8,7 +8,6 @@ import SwiftUI
 /// what it changed, then what it has under way, each part under a heading
 /// that folds it.
 struct ChatCardView: View {
-    let chat: ChatId
     let card: CardView
     /// The agent's offer to open its folder in the person's app, hidden
     /// where the folder is not on this Mac.
@@ -136,7 +135,7 @@ struct ChatCardView: View {
 
     @ViewBuilder private var changes: some View {
         if let changes = card.worksIn.changes {
-            CardRow(icon: .review, open: { desk.send(.tools(chat, .open(.review))) }) {
+            CardRow(icon: .review, open: { desk.press(card.worksIn.review) }) {
                 Text(changes.files == 1 ? "1 file changed" : "\(changes.files) files changed").lineLimit(1)
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {

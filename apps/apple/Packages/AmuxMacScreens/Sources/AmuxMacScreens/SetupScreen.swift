@@ -161,6 +161,7 @@ private struct Buttons: View {
                     .buttonStyle(PillButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .disabled(step.later.ready == nil)
+                    .whyNot(step.later.why)
             }
             Dots(at: Int(step.part) - 1)
                 .padding(.leading, step.later.shown && !asked ? 10 : 0)
@@ -295,7 +296,7 @@ private struct Welcome: View {
                 "Agents run on this Mac. Follow them, answer them and start new ones from your phone.")
             VStack(spacing: 0) {
                 MachineName(name: welcome.name, keep: welcome.keepName, profile: profile)
-                ForEach(welcome.agents, id: \.name) { agent in
+                ForEach(welcome.agents, id: \.provider) { agent in
                     ReadyRow(agent: agent)
                 }
             }
@@ -306,6 +307,7 @@ private struct Welcome: View {
             }
             .toggleStyle(AccentCheckbox())
             .disabled(welcome.reports.turn.ready == nil)
+            .whyNot(welcome.reports.turn.why)
             .padding(.top, 20)
             HStack(spacing: 4) {
                 Note("amux counts how it’s used, never what you write.")
@@ -325,7 +327,7 @@ private struct ReadyRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Icon(.agent, size: 18, optical: false)
+            Icon(ProviderMark.glyph(agent.provider) ?? .icon(.agent), size: 18, brand: true, optical: false)
                 .foregroundStyle(Palette.textSecondary)
                 .opacity(installed ? 1 : 0.5)
                 .frame(width: 20)
@@ -500,10 +502,11 @@ private struct PairPhone: View {
     @ViewBuilder private func throughAccount(free: Bool) -> some View {
         let email = account?.account.email ?? ""
         let signIn = email.isEmpty ? "sign in to the same account" : "sign in as \(email)"
+        let computer = pairing.computer.isEmpty ? "this Mac" : pairing.computer
         VStack(alignment: .leading, spacing: 18) {
             Heading(
                 "Pair through your account",
-                "On your phone, open amux and \(signIn). Press Pair beside this Mac under Devices, and both show a number to compare."
+                "On your phone, open amux and \(signIn). Press Pair beside \(computer) under Devices, and both show a number to compare."
             )
             WaitingWords("Waiting for your phone")
             if pairing.code != nil {
@@ -630,11 +633,12 @@ private struct KeepReachable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading("Keep this Mac ready", "So your phone can reach it whenever you need it.")
+            Heading("Keep \(reachable.computer.isEmpty ? "this Mac" : reachable.computer) ready", "So your phone can reach it whenever you need it.")
             Choices {
                 if let start = reachable.startAtLogin {
                     Toggle("Start amux when you log in", isOn: desk.flip(start.on, start.turn))
                         .disabled(start.turn.ready == nil)
+                        .whyNot(start.turn.why)
                 }
                 Toggle(isOn: desk.flip(reachable.keepAwake.on, reachable.keepAwake.turn)) {
                     Choice(
@@ -642,6 +646,7 @@ private struct KeepReachable: View {
                         detail: "On battery, only while an agent is working.")
                 }
                 .disabled(reachable.keepAwake.turn.ready == nil)
+                .whyNot(reachable.keepAwake.turn.why)
             }
             .padding(.top, 18)
         }
@@ -800,7 +805,7 @@ private struct Repositories: View {
                 ForEach(repositories.rows, id: \.path) { row in
                     Toggle(isOn: desk.flip(row.tick.on, row.tick.turn)) {
                         HStack(spacing: 10) {
-                            Icon(.folder, size: 17).foregroundStyle(Palette.textTertiary).frame(width: 22, height: 22)
+                            RepositoryTile(repository: row.mark, size: 22)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text((row.path as NSString).lastPathComponent).lineLimit(1)
                                 Text(tilde((row.path as NSString).deletingLastPathComponent))

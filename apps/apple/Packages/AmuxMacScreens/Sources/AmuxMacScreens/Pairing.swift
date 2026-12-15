@@ -4,40 +4,6 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// A pairing code on show, as the daemon reports it.
-public enum ShownCode: Equatable, Sendable {
-    /// Asked for, and not answered yet: the first of a screen, or one that
-    /// takes the last one's place now `others` is ticked the other way.
-    case getting(PairOthers?)
-    /// `others` are the person's computers a device pairing by it is paired
-    /// with too, when that is on.
-    case open(link: String, others: PairOthers)
-    /// A device is pairing with it.
-    case joining(link: String, PairingDevice)
-    /// No code came, or the one showing ended by itself.
-    case failed
-
-    public var link: String? {
-        switch self {
-        case .open(let link, _), .joining(let link, _): link
-        case .getting, .failed: nil
-        }
-    }
-
-    var joining: Bool {
-        if case .joining = self { true } else { false }
-    }
-
-    /// What can be ticked beside it.
-    public var others: PairOthers? {
-        switch self {
-        case .getting(let others): others
-        case .open(_, let others): others
-        case .joining, .failed: nil
-        }
-    }
-}
-
 /// What a device asking this Mac to pair is said to do, on its card and in
 /// the notification.
 public enum AskWords {
@@ -48,40 +14,6 @@ public enum AskWords {
     /// Which profile it asks, when that is not the one on screen.
     public static func asks(_ profile: String) -> String { "It asks your \(profile) profile." }
     public static func asks(_ profile: ProfileView) -> String { asks(Words.profileName(profile)) }
-}
-
-/// A pairing code and what scanning it does.
-struct PairingCodeRow: View {
-    let code: ShownCode
-    let size: CGFloat
-    let detail: LocalizedStringKey
-    /// Shows another code, with whether it pairs the device with the
-    /// person's other computers too.
-    let again: @MainActor (Bool) -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 24) {
-            PairingCode(link: code.link, joining: code.joining, failed: code == .failed, size: size)
-            VStack(alignment: .leading, spacing: 4) {
-                switch code {
-                case .joining(_, let device):
-                    WaitingWords("\(device.name) is pairing")
-                case .failed:
-                    Text("There’s no code to show.").font(.ui(.row, weight: .medium))
-                    Button("Try Again") { again(true) }.buttonStyle(PillButtonStyle(small: true)).padding(.top, 4)
-                case .getting, .open:
-                    Text("Scan with the phone’s camera").font(.ui(.row, weight: .medium))
-                    Text(detail).foregroundStyle(Palette.textSecondary)
-                    if let others = code.others {
-                        OthersTick(names: others.names, on: Binding(get: { others.on }, set: again))
-                            .padding(.top, 10)
-                    }
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 260, alignment: .leading)
-        }
-    }
 }
 
 /// "Also pair it with winvm", ticked or not, where there are others to pair
@@ -98,23 +30,6 @@ struct OthersTick: View {
                 .font(.ui(.body))
         }
     }
-}
-
-/// The tick on a device's ask; `introduce` is the person's own choice, where
-/// it is not the one offered.
-struct AskTick: View {
-    let ask: WaitingAsk
-    @Binding var introduce: Bool?
-
-    var body: some View {
-        OthersTick(
-            names: ask.others.names, on: Binding(get: { introduce ?? ask.others.on }, set: { introduce = $0 }))
-    }
-}
-
-extension WaitingAsk {
-    /// They match, with the tick as it stands.
-    func yes(_ introduce: Bool?) -> AskAnswer { .pair(introduce: introduce ?? others.on) }
 }
 
 /// One thing in the middle of the centre: the device, and what is happening
@@ -193,8 +108,6 @@ struct PairingCode: View {
     /// None until there is a code.
     let link: String?
     let joining: Bool
-    /// No code came, so none is waited for.
-    var failed = false
     let size: CGFloat
 
     var body: some View {
@@ -217,7 +130,7 @@ struct PairingCode: View {
             RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
                 .fill(Palette.well)
                 .frame(width: size, height: size)
-                .overlay { if !failed { ProgressView().controlSize(.regular) } }
+                .overlay { ProgressView().controlSize(.regular) }
         }
     }
 }

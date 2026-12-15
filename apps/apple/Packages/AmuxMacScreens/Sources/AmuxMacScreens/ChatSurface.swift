@@ -55,16 +55,13 @@ public protocol ChatSurface: AnyObject {
     func readerMoved()
     /// Shows an attachment in the system's preview, once its bytes are here.
     func open(attachment: BlobRef)
-    /// The attachment showing in the preview, as a file.
-    var previewed: URL? { get set }
 
     // MARK: Around the rows
 
-    var frame: ChatFrame? { get }
-    /// What the agent is doing now, tracked separately from `frame` so
-    /// streaming activity changes do not invalidate static frame observers.
+    /// What the agent is doing now.
     var activity: Activity? { get }
-    /// The ask at the head of the queue, while one is open.
+    /// The ask at the head of the queue, while one is open: the step it
+    /// asks about is drawn by the ask, not among the rows.
     var ask: AskCard? { get }
     /// How many jobs the agent runs in the background: the agent's, said
     /// beside what it does now and never on a turn.
@@ -75,16 +72,19 @@ public protocol ChatSurface: AnyObject {
     var loadingHint: Bool { get }
     /// Said above the oldest row while older history is coming or cannot.
     var olderNotice: String? { get }
-    /// What went wrong with the last thing the person did.
-    var notice: String? { get }
     /// The reader is at the newest row, so new rows are followed.
     var following: Bool { get }
     /// Rows arrived below a reader in history and are held for them.
     var newActivity: Bool { get }
     /// Bumped whenever the list should go to its newest row.
     var toNewest: Int { get }
-    func reading(atNewest: Bool)
+    /// The reader moved the list: whether they are at its newest row, and
+    /// the row at the line they read from with how far below that line it
+    /// begins (less than nothing when part of it is above).
+    func reading(atNewest: Bool, at: (row: String, below: CGFloat)?)
     func jumpToNewest()
+    /// There are rows older than the oldest held, to read in above it.
+    var hasOlder: Bool { get }
     /// The reader reached the oldest row held.
     func reachedTop()
     /// This client's prompts on their way at the feed's end.
@@ -95,8 +95,10 @@ public protocol ChatSurface: AnyObject {
     /// Where their messages are in the whole chat, oldest first, the ones
     /// not loaded among them.
     var marks: [MessageMark] { get }
-    /// The message being gone to, while the chat is read back to it.
-    var seeking: UInt64? { get }
+    /// The message being read: the one being or just gone to, else the
+    /// last to begin by where the reader reads, or the newest while they
+    /// follow.
+    var messageRead: UInt64? { get }
     /// The message the feed should go to now.
     var jump: MessageJump? { get }
     func go(to order: UInt64)
@@ -110,19 +112,4 @@ public protocol ChatSurface: AnyObject {
     var takesReplies: Bool { get }
     /// Quotes `words` in the composer, the reply to be typed after them.
     func reply(quoting words: String)
-}
-
-public extension ChatSurface {
-    var activity: Activity? { frame?.composer.activity }
-    func attachmentRevision(of id: String) -> Int { 0 }
-}
-
-extension ChatSurface {
-    /// Why the agent failed, once it has and nothing runs: nobody asked for
-    /// it to end, and the composer under it says nothing of it, so the
-    /// feed's last line does.
-    var failedExit: String? {
-        guard activity == nil, case .exited(.failed(let why))? = frame?.phase else { return nil }
-        return ChatWords.exited(.failed(why))
-    }
 }

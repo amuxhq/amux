@@ -24,9 +24,9 @@ struct ReviewPagePane: View {
     let chat: ChatMirror
     /// The tool window has the chat's room as well, so the chat is hidden.
     let wide: Bool
-    /// The menu bar's moves to the next change and the one before.
-    let nextChange: DeskOffer
-    let previousChange: DeskOffer
+    /// The menu bar's, whose moves to the next change or file and the one
+    /// before the review's menu offers too.
+    let menu: MenuView
     /// Where the core wants the keys: the list with the search shows when
     /// they are asked for there.
     let keysWanted: KeysWanted?
@@ -188,7 +188,7 @@ struct ReviewPagePane: View {
                     if roomy { column.toggle() } else { floating.toggle() }
                 }
             }
-            menu(shown, page)
+            more(shown, page)
         } else if !page.opening {
             // Nothing could be opened: why, in a word, beside the way to
             // ask again. The note below says it in full.
@@ -204,7 +204,10 @@ struct ReviewPagePane: View {
     }
 
     private func refresh(_ page: ReviewPageView) -> some View {
-        BarButton(symbol: .refreshCw, help: FilesWords.refresh, size: 14, disabled: page.refresh.ready == nil) {
+        BarButton(
+            symbol: .refreshCw, help: page.refresh.why.map(ChatWords.why) ?? FilesWords.refresh, size: 14,
+            disabled: page.refresh.ready == nil
+        ) {
             desk.press(page.refresh)
         }
     }
@@ -219,11 +222,13 @@ struct ReviewPagePane: View {
         }
     }
 
-    private func menu(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
+    private func more(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
         Menu {
             // Their keys are the menu bar's, whose commands these are.
-            DeskButton("Next Change", nextChange)
-            DeskButton("Previous Change", previousChange)
+            DeskButton("Next Change", menu.nextChange)
+            DeskButton("Previous Change", menu.previousChange)
+            DeskButton("Next File", menu.nextFile)
+            DeskButton("Previous File", menu.previousFile)
             Divider()
             ActButton("Discard Drafts…", shown.discard)
             ActButton("Start Over…", page.startOver)
@@ -653,12 +658,12 @@ final class PaintedRowsView: NSView {
 /// round sent it, where it sits when not under its lines, the code it was
 /// written on when that is not drawn above it, and its words. An outdated
 /// one is folded to a line until opened. Under the pointer it offers to
-/// edit or delete it, where it can be changed.
+/// edit or delete it, as the review offers.
 struct CommentCard: View {
     let comment: ReviewCommentRow
     var toggle: () -> Void = {}
-    var edit: (() -> Void)?
-    var delete: (() -> Void)?
+    /// What the review offers to do with it; none for a round's.
+    var offers: ReviewCommentOffers?
     @State private var hovering = false
 
     var body: some View {
@@ -712,14 +717,12 @@ struct CommentCard: View {
                 Text(comment.text).foregroundStyle(Palette.textTertiary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if hovering, let edit {
-                Button(action: edit) { Icon(.pencil, size: 12) }
+            if hovering, let offers {
+                ActButton(offers.edit) { Icon(.pencil, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Edit")
-            }
-            if hovering, let delete {
-                Button(action: delete) { Icon(.trash, size: 12) }
+                ActButton(offers.delete) { Icon(.trash, size: 12) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textSecondary)
                     .help("Delete")

@@ -330,7 +330,7 @@ extension FileText {
     init(_ read: ReadFile) {
         self.init(
             text: { read.text() }, bytes: { read.bytes() }, code: { read.code() }, prose: { read.prose() },
-            scopes: { read.scopes() })
+            scopes: { read.scopes() }, find: { read.find(words: $0) })
     }
 }
 

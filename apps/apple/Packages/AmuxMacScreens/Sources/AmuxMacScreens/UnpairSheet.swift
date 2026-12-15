@@ -32,10 +32,7 @@ struct UnpairSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                     OthersTick(
                         what: .unpair, names: question.others,
-                        on: Binding(
-                            get: { question.othersToo },
-                            set: { desk.press($0 ? question.turnOn : question.turnOff) })
-                    )
+                        on: desk.flip(question.othersToo, on: question.turnOn, off: question.turnOff))
                     .padding(.top, 8)
                     if let failed = question.failed {
                         Text("It’s still paired: \(NotTakenWords.why(failed))")
@@ -48,7 +45,7 @@ struct UnpairSheet: View {
                 }
             }
             HStack(spacing: 8) {
-                if case .disabled = question.unpair {
+                if question.unpair.working {
                     ProgressView().controlSize(.small).accessibilityLabel("Unpairing")
                 }
                 Spacer()

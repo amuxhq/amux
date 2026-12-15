@@ -95,7 +95,7 @@ final class MessageRulerWalk: XCTestCase {
         let (chat, feed) = try await open()
         try await settle()
         let id = row(Self.messages - 1)
-        chat.reading(atNewest: false)
+        chat.reading(atNewest: false, at: nil)
         let start = try XCTUnwrap(feed.top(of: id))
         XCTAssertLessThan(start, 0)
         let height = feed.contentView.bounds.height

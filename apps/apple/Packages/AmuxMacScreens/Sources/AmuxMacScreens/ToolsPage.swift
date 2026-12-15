@@ -12,14 +12,11 @@ public struct ToolsPage: View {
     let tools: ToolsView
     /// The workspace's terminals, once its device has said.
     let terminals: TerminalsView?
-    /// The device the agent runs on, as it is called.
-    let device: String
     @Environment(\.desk) private var desk
 
-    public init(tools: ToolsView, terminals: TerminalsView?, device: String) {
+    public init(tools: ToolsView, terminals: TerminalsView?) {
         self.tools = tools
         self.terminals = terminals
-        self.device = device
     }
 
     public var body: some View {
@@ -49,9 +46,9 @@ public struct ToolsPage: View {
                 terminals: untabbed)
             ToolRow(
                 symbol: .globe, title: "Browser",
-                detail: tools.previews.ready == nil
+                detail: tools.previews.why == .noPreview
                     ? "Needs Workspaces and Tunnels, under Experiments in the settings of the agent’s device"
-                    : "Pages running on \(device)",
+                    : "Pages running on \(tools.device)",
                 open: open(tools.previews))
         }
     }

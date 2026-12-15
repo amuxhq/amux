@@ -13,8 +13,6 @@ public struct DeskSidebar: View {
     @Environment(\.desk) private var desk
     @FocusState private var listFocused: Bool
     @FocusState private var searching: Bool
-    /// The bar shows the search field in place of its title.
-    @State private var searchShown = false
     @State private var height: CGFloat = 0
 
     public init(mirror: DeskMirror) {
@@ -37,7 +35,7 @@ public struct DeskSidebar: View {
                 foot(list, side)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .modifier(SidebarKeys(list: list, back: side.showOthers, listFocused: $listFocused, searching: $searching))
+            .modifier(SidebarKeys(back: side.showOthers, listFocused: $listFocused))
         } else {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -51,20 +49,17 @@ public struct DeskSidebar: View {
                 Text("Settled").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
-        } else if searchShown || !list.search.words.text.isEmpty {
+        } else if searchShown(list) {
             WindowBar(leading: 8, rule: false) {
                 GivenSearch(
                     given: list.search, field: .agentSearch(list.profile), focused: $searching,
                     submit: { desk.press(list.openFirst) },
                     down: { desk.send(.sidebar(.intoList)) },
-                    leave: {
-                        searchShown = false
-                        desk.send(.sidebar(.leaveSearch))
-                    }
+                    leave: { desk.send(.sidebar(.leaveSearch)) }
                 )
-                .onChange(of: searching) { _, focused in
-                    if !focused, list.search.words.text.isEmpty { searchShown = false }
-                }
+                // Mounted only while drawn, so the core's asking for the
+                // keys here brings the field up before it takes them.
+                .keysTarget(.field(.agentSearch(list.profile)), focused: $searching)
             }
         } else {
             WindowBar(leading: 8, rule: false) {
@@ -82,6 +77,13 @@ public struct DeskSidebar: View {
                 .help("Search agents (⌘F)")
             }
         }
+    }
+
+    /// The search stands in the bar while it has words, while the core
+    /// wants the keys in it, and while it has them.
+    private func searchShown(_ list: AgentListView) -> Bool {
+        !list.search.words.text.isEmpty || searching
+            || mirror.shared.pages.keys?.target == .field(.agentSearch(list.profile))
     }
 
     /// The shortest sidebar whose offer keeps its picture: under this it
@@ -228,12 +230,10 @@ public struct DeskSidebar: View {
 
 /// The keys the list takes: the arrows walk it, opening the chat each
 /// comes to, and Escape leaves the settled agents. Where the core wants
-/// the keys, in the list or its search, they go once it is on screen.
+/// the keys in the list, they go once it is on screen.
 private struct SidebarKeys: ViewModifier {
-    let list: AgentListView
     let back: DeskOffer
     var listFocused: FocusState<Bool>.Binding
-    var searching: FocusState<Bool>.Binding
     @Environment(\.desk) private var desk
 
     func body(content: Content) -> some View {
@@ -246,7 +246,6 @@ private struct SidebarKeys: ViewModifier {
                 return .handled
             }
             .keysTarget(.agents, focused: listFocused)
-            .keysTarget(.field(.agentSearch(list.profile)), focused: searching)
     }
 
     private func walk(_ arrow: Walk) -> KeyPress.Result {

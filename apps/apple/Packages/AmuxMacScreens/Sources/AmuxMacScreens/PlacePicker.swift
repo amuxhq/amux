@@ -15,8 +15,6 @@ import SwiftUI
 struct PlacePicker: View {
     let folders: FoldersView
     let profile: ByteKey
-    /// Each device's platform, for its mark.
-    let devices: [DeviceChoice]
     @Environment(\.desk) private var desk
 
     static let height: CGFloat = 400
@@ -101,8 +99,8 @@ struct PlacePicker: View {
     }
 
     private func symbol(_ place: FolderPlace) -> AmuxIcon {
-        guard let device = place.device else { return typed ? .devices : .clock }
-        return Self.symbol(devices.first(where: { $0.device == device })?.platform)
+        guard place.device != nil else { return typed ? .devices : .clock }
+        return Self.symbol(place.platform)
     }
 
     static func symbol(_ platform: Platform?) -> AmuxIcon {
@@ -125,8 +123,8 @@ struct PlacePicker: View {
         }
     }
 
-    private func deviceName(_ key: ByteKey) -> String? {
-        folders.places.first(where: { $0.device == key })?.name
+    private func place(_ key: ByteKey) -> FolderPlace? {
+        folders.places.first(where: { $0.device == key })
     }
 
     private var folderColumn: some View {
@@ -146,8 +144,8 @@ struct PlacePicker: View {
                             ForEach(group.rows, id: \.self) { row in
                                 FolderRow(
                                     row: row,
-                                    device: group.of == .latelyEverywhere ? deviceName(row.device) : nil,
-                                    deviceMark: Self.symbol(devices.first(where: { $0.device == row.device })?.platform),
+                                    device: group.of == .latelyEverywhere ? place(row.device)?.name : nil,
+                                    deviceMark: Self.symbol(place(row.device)?.platform),
                                     placed: group.of != .inside && !walking
                                 )
                                 .contextMenu { keeping(row) }

@@ -108,10 +108,10 @@ public struct DeskScreen<Sidebar: View, Detail: View, Inspector: View>: View {
                     symbol: sidebar ? .panelLeftClose : .panelLeftOpen,
                     help: sidebar ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"
                 ) { desk.press(menu.sidebar) }
-                BarButton(symbol: .arrowLeft, help: "Back (⌘[)", disabled: menu.back.ready == nil) {
+                BarButton(symbol: .arrowLeft, help: menu.back.why.map(ChatWords.why) ?? "Back (⌘[)", disabled: menu.back.ready == nil) {
                     desk.press(menu.back)
                 }
-                BarButton(symbol: .arrowRight, help: "Forward (⌘])", disabled: menu.forward.ready == nil) {
+                BarButton(symbol: .arrowRight, help: menu.forward.why.map(ChatWords.why) ?? "Forward (⌘])", disabled: menu.forward.ready == nil) {
                     desk.press(menu.forward)
                 }
             }
@@ -175,7 +175,9 @@ public struct DeskScreen<Sidebar: View, Detail: View, Inspector: View>: View {
     @ViewBuilder private var toolToggle: some View {
         if frame.menu.tools.shown {
             BarButton(
-                symbol: .panelRight, help: inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)", active: inspecting,
+                symbol: .panelRight,
+                help: frame.menu.tools.why.map(ChatWords.why) ?? (inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)"),
+                active: inspecting,
                 disabled: frame.menu.tools.ready == nil
             ) { desk.press(frame.menu.tools) }
         }

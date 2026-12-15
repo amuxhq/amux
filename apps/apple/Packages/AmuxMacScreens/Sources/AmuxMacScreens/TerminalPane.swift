@@ -130,6 +130,7 @@ struct TerminalPane: View {
                             renaming = true
                         }
                         .disabled(screen.rename.ready == nil)
+                        .whyNot(screen.rename.why)
                     }
                     ActButton("Send Screen to Chat", screen.sendScreen)
                     ActButton(screen.end) { Text("End Terminal") }

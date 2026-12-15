@@ -13,6 +13,7 @@ public struct ChatComposer: View {
     private let bytes: (BlobRef) -> Data?
     private let act: (Act) -> Void
     @State private var field = DraftFieldHandle()
+    @Environment(\.keys) private var keys
 
     /// - Parameters:
     ///   - files: where the files picked here wait for the core to ask for
@@ -77,12 +78,31 @@ public struct ChatComposer: View {
                 .padding(.top, 8)
             }
         } words: { focused, dropping in
+            let target = KeysTarget.field(.message(chat.id))
             MessageField(
                 chat: chat, files: files, bytes: bytes, act: act, placeholder: placeholder, lines: 2...12,
-                handle: field, focused: focused, dropping: dropping)
+                handle: field,
+                focused: { now in
+                    focused(now)
+                    if now { keys?.took(target) } else { keys?.lost(target) }
+                },
+                dropping: dropping
+            )
+            // The field takes the keys when the core asks, as any field
+            // that names itself to it does.
+            .onAppear {
+                keys?.mount(target) {
+                    field.focus()
+                    return field.view.map { $0.window?.firstResponder === $0 } ?? false
+                }
+            }
+            .onDisappear { keys?.unmount(target) }
         } controls: {
             AttachButton(field: field, message: "Attach files for \(agent.name)")
             Spacer(minLength: 8)
+            if let card = chat.parts.card {
+                RunsOnChip(card: card, provider: agent.card?.provider ?? "")
+            }
         } action: {
             button.background {
                 OfferButton(composer.stop, act: press) { Text("Stop") }
@@ -114,10 +134,12 @@ public struct ChatComposer: View {
         offer.ready.map { ready in { press(ready) } }
     }
 
+    /// What the empty field says. Why the agent's device is out of reach
+    /// is the chat's problem, said over the composer; the field says only
+    /// that the draft is kept meanwhile.
     private var placeholder: String {
         let working = if case .send = composer.button { false } else { true }
         return ChatWords.placeholder(
-            composer.mode, host: agent.card?.host ?? "", reach: agent.card?.hostReach ?? .online(.direct),
-            working: working, device: .mac)
+            composer.mode, host: agent.card?.host ?? "", reach: .away, working: working, device: .mac)
     }
 }

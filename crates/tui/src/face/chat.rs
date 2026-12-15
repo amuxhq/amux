@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use app_core::asks::AsksView;
 use app_core::composer::ComposerView;
-use app_core::feed::{FeedAct, FeedRows, Spot as Reading};
+use app_core::feed::{FeedAct, Spot as Reading};
 use app_core::kit::ChatId;
 use app_core::{Act, ChatPane, FieldId, Tool};
 use app_term::{ChatAt, Code, Go, Key, Keys, TermIntent, TermScreen};
@@ -52,9 +52,9 @@ pub struct ChatFace {
     anchor: Anchor,
     anchor_order: Option<u64>,
     rows: Rows,
-    rows_from: Option<FeedRows>,
     expanded: HashSet<ui_state::Key>,
     prev: Vec<Block>,
+    pub(super) review: super::review::ReviewFace,
     /// Lines to move by at the next layout: the wheel and paging arrive
     /// between frames.
     scroll: isize,
@@ -84,15 +84,18 @@ impl ChatFace {
 
     /// Level with the core's rows and marks.
     fn level(&mut self, pane: &ChatPane) {
-        if self.rows_from.as_ref().is_none_or(|from| !from.is(&pane.rows)) {
+        if !self.rows.rows.is(&pane.rows) {
             if self.rows.rows.len() != pane.rows.len() {
                 self.asked_older = false;
             }
-            self.rows = Rows::new(&pane.rows);
-            self.rows_from = Some(pane.rows.clone());
+            self.rows = Rows::new(&pane.rows, Some(std::mem::take(&mut self.rows)));
         }
         if pane.feed.opened.len() != self.expanded.len()
-            || pane.feed.opened.iter().any(|key| !self.expanded.contains(key))
+            || pane
+                .feed
+                .opened
+                .iter()
+                .any(|key| !self.expanded.contains(key))
         {
             self.expanded = pane.feed.opened.iter().cloned().collect();
         }
@@ -371,8 +374,15 @@ pub(super) fn draw(
     if let Some(asks) = ask_shown {
         let chat_face = face.chats.entry(chat.clone()).or_default();
         let above = bottom.len();
-        let (lines, at_cursor) =
-            ask_box(&mut chat_face.ask, asks, &summary, height, above, width, theme);
+        let (lines, at_cursor) = ask_box(
+            &mut chat_face.ask,
+            asks,
+            &summary,
+            height,
+            above,
+            width,
+            theme,
+        );
         cursor = at_cursor;
         for (line, spots) in lines {
             bottom.push(line);
@@ -392,7 +402,9 @@ pub(super) fn draw(
         }
         hint = more(&pairs, leader);
     } else if let Composer::Native { stop } = &mode {
-        let who = card.map(|card| card.provider_name.clone()).unwrap_or_default();
+        let who = card
+            .map(|card| card.provider_name.clone())
+            .unwrap_or_default();
         for line in words::native_box(&who, stop, &summary, width, theme) {
             bottom.push(line);
         }
@@ -403,7 +415,9 @@ pub(super) fn draw(
         };
         hint = more(stops, leader);
     } else if mode == Composer::Ended {
-        let who = card.map(|card| card.provider_name.clone()).unwrap_or_default();
+        let who = card
+            .map(|card| card.provider_name.clone())
+            .unwrap_or_default();
         for line in words::ended_box(&who, &summary, width, theme) {
             bottom.push(line);
         }
@@ -492,7 +506,13 @@ pub(super) fn draw(
     chat_face.level(&pane);
     let mut tail = tail(&pane, &host, feed_width, theme);
     let asked = ask_shown.map(|asks| asks.card.item_key.clone());
-    let newest = ui_view::newest_row(&chat_face.rows.rows, asked.as_deref(), false);
+    let newest = chat_face
+        .rows
+        .rows
+        .iter()
+        .rev()
+        .find(|row| Some(row.id.as_str()) != asked.as_deref())
+        .map(|row| &**row);
     let live = ui_view::live_row(composer.activity.as_ref(), newest, &pane.feed.agents.live)
         .filter(|live| {
             chat_face
@@ -526,7 +546,10 @@ pub(super) fn draw(
     let mut feed_spots = Vec::new();
     if chat_face.rows.rows.is_empty() && tail.is_empty() {
         let words = if pane.feed.loading { "Loading…" } else { "" };
-        feed_lines = vec![Line::from(Span::styled(format!("  {words}"), theme.muted()))];
+        feed_lines = vec![Line::from(Span::styled(
+            format!("  {words}"),
+            theme.muted(),
+        ))];
     } else {
         let scroll = std::mem::take(&mut chat_face.scroll);
         let env = Env {
@@ -602,7 +625,9 @@ pub(super) fn draw(
     // Everything down the screen, then the places on it a click lands on.
     let bottom_top = feed_top + feed_height;
     let mut spots = Vec::new();
-    let mut place = |offset: usize, (row, columns, click): (usize, Option<(usize, usize)>, Click), wide: usize| {
+    let mut place = |offset: usize,
+                     (row, columns, click): (usize, Option<(usize, usize)>, Click),
+                     wide: usize| {
         let (from, to) = columns.unwrap_or((0, wide));
         let to = to.min(wide);
         spots.push(Spot {
@@ -647,7 +672,11 @@ pub(super) fn draw(
         let rect = Rect::new(x, y, pane_width as u16, bottom_edge.saturating_sub(y));
         paint.render_widget(Clear, rect);
         let mut over = match &at.tool {
-            Some(tool) => super::tools::draw(face, chat, &tool.tool, paint, rect, now_ms),
+            Some(tool) => {
+                let (spots, said) = super::tools::draw(face, chat, &tool.tool, paint, rect, now_ms);
+                outs.extend(said);
+                spots
+            }
             None => super::card::draw(face, chat, paint, rect, now_ms),
         };
         // What lies over the feed is found before the feed under it.
@@ -695,14 +724,23 @@ fn header(top: &mut Lines, pane: &ChatPane, name: &str, width: usize, theme: The
         if !spans.is_empty() {
             spans.push(bar());
         }
-        let from: usize = spans.iter().map(|span| text::str_width(&span.content)).sum();
-        let columns: usize = words.iter().map(|span| text::str_width(&span.content)).sum();
+        let from: usize = spans
+            .iter()
+            .map(|span| text::str_width(&span.content))
+            .sum();
+        let columns: usize = words
+            .iter()
+            .map(|span| text::str_width(&span.content))
+            .sum();
         if let Some(click) = click {
             places.push((from, from + columns, click));
         }
         spans.extend(words);
     }
-    let right_width: usize = spans.iter().map(|span| text::str_width(&span.content)).sum();
+    let right_width: usize = spans
+        .iter()
+        .map(|span| text::str_width(&span.content))
+        .sum();
     let end = width.saturating_sub(MARGIN);
     let right_at = end.saturating_sub(right_width);
     let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
@@ -1000,7 +1038,14 @@ fn ask_box(
     ui.set_room(rows);
     let inner = width.saturating_sub(2 * MARGIN + 4).max(1);
     let drawn = ui.box_lines(card, inner, theme);
-    let (lines, _, _) = framed(drawn.lines, theme.attention(), &ROUNDED, summary, width, theme);
+    let (lines, _, _) = framed(
+        drawn.lines,
+        theme.attention(),
+        &ROUNDED,
+        summary,
+        width,
+        theme,
+    );
     let choices = crate::chat::ask::choice_order(card);
     let offers: Vec<&app_core::asks::AnswerOffer> = asks
         .main

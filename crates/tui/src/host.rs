@@ -64,12 +64,14 @@ impl Host {
                 };
                 Done::FileRead(source, read)
             }
-            Effect::EditFile(path) | Effect::Share(path) => {
-                done(crate::platform::system_open(&path), "could not open the file")
-            }
-            Effect::RevealFile(path) => {
-                done(crate::platform::reveal(Path::new(&path)), "could not show the file")
-            }
+            Effect::EditFile(path) | Effect::Share(path) => done(
+                crate::platform::system_open(&path),
+                "could not open the file",
+            ),
+            Effect::RevealFile(path) => done(
+                crate::platform::reveal(Path::new(&path)),
+                "could not show the file",
+            ),
             Effect::Restart { .. } => Done::Restart,
             Effect::Keep { name, bytes } => {
                 let path = self.kept_path(&name);

@@ -120,7 +120,9 @@ pub(super) fn new_agent(
     let skip = body.len().saturating_sub(most).min(row);
     let body: Vec<Line<'static>> = body.into_iter().skip(skip).take(most).collect();
     let said: Vec<String> = [
-        view.why.as_ref().map(|why| format!("Could not start the agent: {}", why_not(why))),
+        view.why
+            .as_ref()
+            .map(|why| format!("Could not start the agent: {}", why_not(why))),
         view.gave_way.clone(),
         view.unattached
             .as_ref()
@@ -134,8 +136,10 @@ pub(super) fn new_agent(
     // wrong, the box, a blank to let it breathe and the keys below.
     let box_height = body.len() + 2;
     let used = laid.lines.len() + said.len() + box_height + 2;
-    laid.lines
-        .resize_with(height.saturating_sub(used) + laid.lines.len(), Line::default);
+    laid.lines.resize_with(
+        height.saturating_sub(used) + laid.lines.len(),
+        Line::default,
+    );
     for words in said {
         let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
         push(&mut line, words, theme.warning(), width);
@@ -253,35 +257,18 @@ fn choices(
     (line, spots)
 }
 
-/// A page the leader reaches.
-pub(super) fn page(
-    face: &mut Face,
-    page: Page,
-    paint: &mut Paint<'_>,
-    area: Rect,
-    footer: Option<Line<'static>>,
-) -> Vec<Spot> {
-    let theme = face.theme();
-    let width = usize::from(area.width);
+/// A page the core has nothing to show on yet.
+pub(super) fn placeholder(doc: &mut super::doc::Doc, page: Page) {
+    let theme = doc.theme;
     let words = match page {
-        Page::Settings => "settings",
-        Page::Usage => "usage",
-        Page::Devices => "devices",
-        Page::Setup => "setup",
-        Page::Accounts => "accounts",
+        Page::Settings => "Settings",
+        Page::Usage => "Usage",
+        Page::Devices => "Devices",
+        Page::Setup => "Setting up",
+        Page::Accounts => "Accounts",
         Page::Fleet | Page::NewAgent => "",
     };
-    let mut laid = Laid::default();
-    laid.lines.push(Line::default());
-    laid.lines.push(top_line(words, width, theme));
-    laid.lines.push(Line::default());
-    let height = usize::from(area.height);
-    laid.lines.resize_with(height.saturating_sub(1), Line::default);
-    match footer {
-        Some(footer) => laid.lines.push(footer),
-        None => hints(&mut laid, &[("esc", "back", Key::plain(Code::Esc))], width, theme),
-    }
-    laid.paint(paint, area)
+    doc.blank().line().put(words, theme.emphasis());
 }
 
 /// What the leader does next, over whatever is on screen.

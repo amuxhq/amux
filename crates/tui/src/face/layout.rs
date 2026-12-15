@@ -12,8 +12,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ratatui::text::Line;
 use app_core::feed::FeedRows;
+use ratatui::text::Line;
 use ui_state::Key;
 use ui_view::{Row, RowKind};
 
@@ -24,22 +24,39 @@ use crate::theme::Theme;
 /// Fewer drawn rows than this above the screen asks for an older page.
 pub const LOOKAHEAD: usize = 40;
 
-/// The feed as the layout reads it: its rows, and where each id sits.
+/// The feed as the layout reads it: the core's rows, shared rather than
+/// copied as they stream, and where each id sits.
 #[derive(Clone, Debug, Default)]
 pub struct Rows {
-    pub rows: Vec<Row>,
+    pub rows: FeedRows,
     at: HashMap<Key, usize>,
 }
 
 impl Rows {
-    pub fn new(feed: &FeedRows) -> Rows {
-        let rows: Vec<Row> = feed.iter().map(|row| Row::clone(row)).collect();
-        let at: HashMap<Key, usize> = rows
-            .iter()
-            .enumerate()
-            .map(|(at, row)| (row.id.clone(), at))
-            .collect();
-        Rows { rows, at }
+    /// The rows the core handed over now, the index of ids kept from
+    /// `before` while no row came, went or moved: as a turn streams, only
+    /// its newest row changes.
+    pub fn new(feed: &FeedRows, before: Option<Rows>) -> Rows {
+        let same_ids = before.as_ref().is_some_and(|before| {
+            before.rows.len() == feed.len()
+                && before
+                    .rows
+                    .iter()
+                    .zip(feed.iter())
+                    .all(|(was, now)| was.is(now) || was.id == now.id)
+        });
+        let at = match before {
+            Some(before) if same_ids => before.at,
+            _ => feed
+                .iter()
+                .enumerate()
+                .map(|(at, row)| (row.id.clone(), at))
+                .collect(),
+        };
+        Rows {
+            rows: feed.clone(),
+            at,
+        }
     }
 
     /// An opened turn's work, or the running turn's earlier work, is
@@ -223,7 +240,7 @@ impl Frame<'_> {
             key: row.id.clone(),
             at,
             place: self.rows.place(at),
-            row: row.clone(),
+            row: Row::clone(row),
             lines,
             hits,
             text,
@@ -267,7 +284,7 @@ impl Frame<'_> {
             && let Some(prev) = self
                 .prev
                 .iter()
-                .find(|prev| prev.reusable && prev.key == row.id && prev.row == *row)
+                .find(|prev| prev.reusable && prev.key == row.id && prev.row == **row)
         {
             let mut block = prev.clone();
             block.at = at;
@@ -374,7 +391,7 @@ impl Frame<'_> {
                 key: row.id.clone(),
                 at,
                 place: self.rows.place(at),
-                row: row.clone(),
+                row: Row::clone(row),
                 lines: drawn.lines,
                 hits: drawn.hits,
                 text,
@@ -441,7 +458,7 @@ impl Frame<'_> {
             key: row.id.clone(),
             at,
             place: self.rows.place(at),
-            row: row.clone(),
+            row: Row::clone(row),
             lines: drawn.lines,
             hits: drawn.hits,
             text,
@@ -536,12 +553,7 @@ impl Frame<'_> {
     /// Fills the feed downward from the anchor row, `lead` blank lines
     /// above it; None when what lies below it does not fill the feed, so
     /// the reader is at the bottom.
-    fn downward(
-        &self,
-        from: usize,
-        offset: usize,
-        lead: usize,
-    ) -> Option<Laid> {
+    fn downward(&self, from: usize, offset: usize, lead: usize) -> Option<Laid> {
         let head = self.rows.rows.len().checked_sub(1)?;
         let mut blocks = Vec::new();
         let mut total = 0usize;

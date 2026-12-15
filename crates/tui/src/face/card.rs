@@ -23,7 +23,12 @@ pub(super) fn draw(
 ) -> Vec<Spot> {
     let theme = face.theme();
     let width = usize::from(area.width);
-    let Some(card) = face.screen.chats.get(chat).and_then(|pane| pane.card.clone()) else {
+    let Some(card) = face
+        .screen
+        .chats
+        .get(chat)
+        .and_then(|pane| pane.card.clone())
+    else {
         return Vec::new();
     };
     let mut lines: Vec<Line<'static>> = Vec::new();
@@ -99,7 +104,12 @@ fn heading(section: &SectionLine, theme: Theme, width: usize) -> Line<'static> {
     };
     push(&mut line, name, theme.muted(), width);
     if section.count > 0 {
-        push(&mut line, format!(" {}", section.count), theme.faint(), width);
+        push(
+            &mut line,
+            format!(" {}", section.count),
+            theme.faint(),
+            width,
+        );
     }
     line
 }

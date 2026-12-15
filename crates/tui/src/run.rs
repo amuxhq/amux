@@ -61,7 +61,11 @@ pub async fn run(installation: Installation, config: TuiConfig) -> Result<Ended>
     let ended = session(&mut client, &config).await;
     let chat = app_term::open_chat(&client.face.screen).map(|chat| chat.agent.agent.clone());
     client.stop();
-    Ok(if ended? { Ended::Restart { chat } } else { Ended::Quit })
+    Ok(if ended? {
+        Ended::Restart { chat }
+    } else {
+        Ended::Quit
+    })
 }
 
 fn seed() -> Result<Seed> {
@@ -189,7 +193,10 @@ impl Client {
         }
     }
 
-    fn level(&mut self, changes: Changes<app_core::ScreenMoved<app_term::TermFrame, app_term::TermFrame>>) {
+    fn level(
+        &mut self,
+        changes: Changes<app_core::ScreenMoved<app_term::TermFrame, app_term::TermFrame>>,
+    ) {
         self.face.level(changes.screen);
         for effect in changes.effects {
             match self.host.effect(effect) {

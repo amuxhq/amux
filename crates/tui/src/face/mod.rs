@@ -9,14 +9,21 @@
 //! ([`app_term`]); a key the face does not consume is handed over as a
 //! [`Key`].
 
+mod accounts;
 mod card;
 mod chat;
 mod compose;
+mod devices;
+mod doc;
 pub(crate) mod field;
 mod home;
 pub(crate) mod layout;
 mod pages;
+mod review;
+mod settings;
 mod tools;
+mod usage;
+mod words;
 
 use std::collections::BTreeMap;
 
@@ -68,6 +75,8 @@ pub(crate) enum Click {
     /// An agent's row: the pointer over it highlights it, and a click opens
     /// it.
     Row(app_core::AgentKey),
+    /// A field on a page: a click puts the caret in it.
+    Field(FieldId),
 }
 
 /// A place on the last frame a click lands on.
@@ -102,6 +111,60 @@ pub struct Face {
     /// What this machine has to say, such as a copy cut short, until the
     /// next key.
     said: Option<String>,
+    /// The page on screen, the things on it the arrows reach, the one
+    /// they are on, and where it is scrolled to.
+    page: Option<PageAt>,
+}
+
+/// Where the keyboard is on a page that is a list of things to press.
+#[derive(Debug)]
+struct PageAt {
+    of: PageOf,
+    stops: Vec<doc::Stop>,
+    walk: Option<usize>,
+    top: usize,
+}
+
+/// Which page: another one starts at its top with nothing walked to.
+#[derive(Clone, Debug, PartialEq)]
+enum PageOf {
+    Page(app_core::Page),
+    Devices,
+}
+
+/// The fields a page draws, with the one walked to.
+pub(crate) struct Fields<'a> {
+    held: &'a BTreeMap<FieldId, Held>,
+    walked: Option<FieldId>,
+}
+
+impl Fields<'_> {
+    pub(crate) fn put(
+        &self,
+        doc: &mut doc::Doc,
+        id: FieldId,
+        placeholder: &str,
+        enter: Option<TermIntent>,
+    ) {
+        self.draw(doc, id, placeholder, enter, false);
+    }
+
+    pub(crate) fn secret(&self, doc: &mut doc::Doc, id: FieldId, enter: Option<TermIntent>) {
+        self.draw(doc, id, "", enter, true);
+    }
+
+    fn draw(
+        &self,
+        doc: &mut doc::Doc,
+        id: FieldId,
+        placeholder: &str,
+        enter: Option<TermIntent>,
+        secret: bool,
+    ) {
+        let editor = self.held.get(&id).map(|held| &held.editor);
+        let focused = self.walked.as_ref() == Some(&id);
+        doc.field(id, editor, placeholder, enter, focused, secret);
+    }
 }
 
 impl Face {
@@ -119,6 +182,7 @@ impl Face {
             spots: Vec::new(),
             press: None,
             said: None,
+            page: None,
         }
     }
 
@@ -149,7 +213,12 @@ impl Face {
     /// Something on screen moves with the clock: an agent at work, or a
     /// notice waiting to go.
     pub fn moving(&self) -> bool {
-        let working = self.screen.pages.fleet.as_ref().is_some_and(|list| list.working > 0);
+        let working = self
+            .screen
+            .pages
+            .fleet
+            .as_ref()
+            .is_some_and(|list| list.working > 0);
         let chat = chat::open(&self.screen)
             .and_then(|chat| self.screen.chats.get(&chat))
             .is_some_and(|pane| pane.composer.activity.is_some());
@@ -266,6 +335,11 @@ impl Face {
                     return out;
                 }
             }
+            Keys::Page(_) | Keys::Devices => {
+                if let Some(out) = self.page_key(event, key) {
+                    return out;
+                }
+            }
             Keys::Help => match key.code {
                 Code::Up | Code::Char('k') if !key.ctrl => {
                     self.help_scroll = self.help_scroll.saturating_sub(1);
@@ -320,6 +394,80 @@ impl Face {
         })
     }
 
+    /// The stop the arrows are on, on the page on screen.
+    fn walked(&self) -> Option<doc::Stop> {
+        let page = self.page.as_ref()?;
+        page.stops.get(page.walk?).cloned()
+    }
+
+    fn walked_field(&self) -> Option<FieldId> {
+        match self.walked()? {
+            doc::Stop::Field(id, _) => Some(id),
+            doc::Stop::Press(_) => None,
+        }
+    }
+
+    /// A key on a page of things to press: the arrows walk them, Enter
+    /// presses the one walked to, and a field walked to takes the rest.
+    /// Esc and what the page does not take are the core's.
+    fn page_key(&mut self, event: KeyEvent, key: Key) -> Option<Vec<Out>> {
+        let walked = self.walked();
+        if let Some(doc::Stop::Field(id, enter)) = &walked {
+            match key.code {
+                Code::Enter if !key.ctrl && !key.alt => {
+                    return Some(enter.iter().cloned().map(Out::from).collect());
+                }
+                Code::Esc => {
+                    if let Some(page) = &mut self.page {
+                        page.walk = None;
+                    }
+                    return Some(Vec::new());
+                }
+                Code::Up
+                | Code::Down
+                | Code::Tab
+                | Code::BackTab
+                | Code::PageUp
+                | Code::PageDown => {}
+                Code::Char('c') if key.ctrl => {
+                    let held = self.fields.get_mut(id)?;
+                    if held.editor.kill_all() {
+                        return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                    }
+                    return None;
+                }
+                _ => {
+                    let held = self.fields.get_mut(id)?;
+                    if key.alt || !held.editor.key(event) {
+                        return Some(Vec::new());
+                    }
+                    return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                }
+            }
+        }
+        let rows = usize::from(self.size.1 / 2).max(1);
+        let page = self.page.as_mut()?;
+        let last = page.stops.len().checked_sub(1);
+        match key.code {
+            Code::Down | Code::Tab => {
+                page.walk = last.map(|last| page.walk.map_or(0, |at| (at + 1).min(last)));
+            }
+            Code::Up | Code::BackTab => {
+                page.walk = last.map(|_| page.walk.map_or(0, |at| at.saturating_sub(1)));
+            }
+            Code::PageUp => page.top = page.top.saturating_sub(rows),
+            Code::PageDown => page.top += rows,
+            Code::Enter if !key.ctrl && !key.alt => {
+                return Some(match walked {
+                    Some(doc::Stop::Press(intent)) => vec![intent.into()],
+                    _ => Vec::new(),
+                });
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
     /// Paging a chat's rows is the face's: where a list is scrolled is not
     /// the core's to keep.
     fn scroll_key(&mut self, key: Key) -> Option<Vec<Out>> {
@@ -344,6 +492,7 @@ impl Face {
         let frame = &self.screen.frame;
         let field = match &frame.keys {
             Keys::Field(id) if frame.leader == Leader::Off => Some(id.clone()),
+            Keys::Page(_) | Keys::Devices => self.walked_field(),
             _ => None,
         };
         let Some(id) = field else {
@@ -406,6 +555,15 @@ impl Face {
             Click::Do(intent) => vec![intent.into()],
             Click::Key(key) => vec![TermIntent::Key(key).into()],
             Click::Row(agent) => self.home.open(&self.screen, agent),
+            Click::Field(id) => {
+                if let Some(page) = &mut self.page {
+                    let at = page.stops.iter().position(
+                        |stop| matches!(stop, doc::Stop::Field(field, _) if *field == id),
+                    );
+                    page.walk = at.or(page.walk);
+                }
+                Vec::new()
+            }
         }
     }
 
@@ -419,6 +577,10 @@ impl Face {
             && let Some(face) = self.chats.get_mut(&chat)
         {
             return face.scroll(&chat, delta);
+        }
+        if let Some(page) = &mut self.page {
+            page.top = page.top.saturating_add_signed(delta);
+            return Vec::new();
         }
         if matches!(self.screen.frame.at, app_term::At::Home) {
             self.home.scroll(delta);
@@ -444,17 +606,24 @@ impl Face {
             self.draw_help(paint, area);
             return out;
         }
+        let page = match &self.screen.frame.at {
+            app_term::At::Page(page) => Some(PageOf::Page(*page)),
+            app_term::At::Home if self.screen.pages.devices.is_some() => Some(PageOf::Devices),
+            _ => None,
+        };
+        if let Some(of) = page {
+            let drawn = self.draw_page(of, paint, area, footer, now_ms);
+            self.spots.extend(drawn);
+            return out;
+        }
+        self.page = None;
         match self.screen.frame.at.clone() {
-            app_term::At::Home => {
+            app_term::At::Home | app_term::At::Page(_) => {
                 let drawn = home::draw(self, paint, area, footer, now_ms);
                 self.spots.extend(drawn);
             }
             app_term::At::NewAgent => {
                 let drawn = pages::new_agent(self, paint, area, footer);
-                self.spots.extend(drawn);
-            }
-            app_term::At::Page(page) => {
-                let drawn = pages::page(self, page, paint, area, footer);
                 self.spots.extend(drawn);
             }
             app_term::At::Chat(at) => {
@@ -468,6 +637,98 @@ impl Face {
         }
         let _ = theme;
         out
+    }
+
+    /// A page that is a list of things to read and press, scrolled to keep
+    /// the one walked to in sight, with its keys along the bottom.
+    fn draw_page(
+        &mut self,
+        of: PageOf,
+        paint: &mut Paint<'_>,
+        area: Rect,
+        footer: Option<Line<'static>>,
+        now_ms: i64,
+    ) -> Vec<Spot> {
+        let theme = self.theme;
+        let width = usize::from(area.width);
+        if self.page.as_ref().map(|page| &page.of) != Some(&of) {
+            self.page = Some(PageAt {
+                of: of.clone(),
+                stops: Vec::new(),
+                walk: None,
+                top: 0,
+            });
+        }
+        let fields = Fields {
+            held: &self.fields,
+            walked: self.walked_field(),
+        };
+        let mut doc = doc::Doc::new(width, theme);
+        let pages = &self.screen.pages;
+        match &of {
+            PageOf::Devices => {
+                if let Some(view) = &pages.devices {
+                    devices::draw(&mut doc, view, &fields, now_ms);
+                }
+            }
+            PageOf::Page(app_core::Page::Settings) => {
+                if let Some(page) = &pages.settings {
+                    let copy = self.screen.frame.copy_on_select;
+                    settings::draw(&mut doc, page, pages.account.as_ref(), &fields, copy);
+                }
+            }
+            PageOf::Page(app_core::Page::Usage) => {
+                if let Some(page) = &pages.usage {
+                    usage::draw(&mut doc, page, now_ms);
+                }
+            }
+            PageOf::Page(app_core::Page::Accounts) => {
+                if let Some(view) = &pages.accounts {
+                    accounts::draw(&mut doc, view, &fields);
+                }
+            }
+            PageOf::Page(page) => pages::placeholder(&mut doc, *page),
+        }
+        let page = self.page.as_mut().expect("made above");
+        page.stops = doc.stops();
+        page.walk = page
+            .walk
+            .filter(|_| !page.stops.is_empty())
+            .map(|at| at.min(page.stops.len() - 1));
+        doc.mark(page.walk);
+        let height = usize::from(area.height).saturating_sub(1);
+        let furthest = doc.lines.len().saturating_sub(height);
+        if let Some(line) = page.walk.and_then(|at| doc.stop_line(at)) {
+            page.top = page.top.min(line).max((line + 2).saturating_sub(height));
+        }
+        page.top = page.top.min(furthest);
+        let body = Rect::new(area.x, area.y, area.width, height as u16);
+        let mut spots = doc.paint(paint, body, page.top);
+        let mut keys = doc::Doc::new(width, theme);
+        match footer {
+            Some(footer) => keys.lines.push(footer),
+            None => {
+                let mut pairs = vec![("↑↓", "move", Key::plain(Code::Down))];
+                if page.walk.is_some() {
+                    pairs.push(("enter", "press", Key::plain(Code::Enter)));
+                }
+                pairs.push(("esc", "back", Key::plain(Code::Esc)));
+                keys.line();
+                let shown: Vec<(&str, &str)> =
+                    pairs.iter().map(|(key, word, _)| (*key, *word)).collect();
+                let line = keys.lines.last_mut().expect("a line was just made");
+                let drawn = crate::text::push_hints(line, &shown, width.saturating_sub(4), theme);
+                // Walking is the face's own, so only the way back is a click.
+                for (at, (from, to)) in drawn {
+                    if pairs[at].0 == "esc" {
+                        keys.spot(from, to, Click::Key(pairs[at].2));
+                    }
+                }
+            }
+        }
+        let bottom = Rect::new(area.x, area.y + height as u16, area.width, 1);
+        spots.extend(keys.paint(paint, bottom, 0));
+        spots
     }
 
     /// The footer's words, where something has to be said over the keys.
@@ -498,7 +759,11 @@ impl Face {
                 let why = match why {
                     app_core::Gone::Deleted => format!("{name} was deleted"),
                     app_core::Gone::Unlinked => {
-                        let device = if device.is_empty() { "its device" } else { device };
+                        let device = if device.is_empty() {
+                            "its device"
+                        } else {
+                            device
+                        };
                         format!("{device} is no longer linked to this device")
                     }
                 };
@@ -595,7 +860,9 @@ fn attach_text(id: &FieldId, text: String, at: u32) -> Option<Act> {
     let write = MessageAct::AttachText { text, at: Some(at) };
     match id {
         FieldId::Message(chat) => Some(Act::Composer(chat.clone(), ComposerAct::Write(write))),
-        FieldId::NewAgent(profile) => Some(Act::NewAgent(profile.clone(), NewAgentAct::Write(write))),
+        FieldId::NewAgent(profile) => {
+            Some(Act::NewAgent(profile.clone(), NewAgentAct::Write(write)))
+        }
         _ => None,
     }
 }

@@ -127,7 +127,12 @@ pub(super) fn draw(
     let keys = &screen.frame.keys;
     let list = screen.pages.fleet.as_ref();
     let here = list.map(|list| list.profile.0.clone()).unwrap_or_default();
-    let renaming = match screen.pages.agents.as_ref().and_then(|a| a.question.as_ref()) {
+    let renaming = match screen
+        .pages
+        .agents
+        .as_ref()
+        .and_then(|a| a.question.as_ref())
+    {
         Some(AgentQuestion::Rename { card, .. }) => Some(card.agent.clone()),
         _ => None,
     };
@@ -178,7 +183,12 @@ pub(super) fn draw(
                 pad_to(&mut line, MARK_COL);
                 push(&mut line, section_words(section.kind), label, width);
                 let to = text::line_width(&line);
-                push(&mut line, format!(" {} ", section.count), theme.faint(), width);
+                push(
+                    &mut line,
+                    format!(" {} ", section.count),
+                    theme.faint(),
+                    width,
+                );
                 let end = width.saturating_sub(MARGIN);
                 let rule = end.saturating_sub(text::line_width(&line));
                 push(&mut line, "─".repeat(rule), theme.hairline(), width);
@@ -312,7 +322,11 @@ fn items(screen: &TermScreen) -> Vec<Item<'_>> {
     for section in &list.sections {
         items.push(Item::Heading(section));
         if !section.folded {
-            for row in screen.agents.iter().filter(|row| row.section == section.kind) {
+            for row in screen
+                .agents
+                .iter()
+                .filter(|row| row.section == section.kind)
+            {
                 let flat = row.row.card.state == RowState::Working
                     && !matches!(row.row.second_line, SecondLine::Said(_));
                 items.push(Item::Agent {
@@ -395,7 +409,11 @@ fn hint_line(
     let screen = &face.screen;
     let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
     let key = |code| Click::Key(Key::plain(code));
-    let question = screen.pages.agents.as_ref().and_then(|a| a.question.as_ref());
+    let question = screen
+        .pages
+        .agents
+        .as_ref()
+        .and_then(|a| a.question.as_ref());
     let hints: Vec<(&str, &str, Click)> = match (question, footer) {
         (Some(AgentQuestion::Rename { name, refused, .. }), _) => {
             let typed = name.words.text.trim().to_owned();
@@ -411,7 +429,12 @@ fn hint_line(
                 vec![("esc", "cancel", key(Code::Esc))]
             } else {
                 if let Some(refused) = refused {
-                    push(&mut line, not_done_words(refused), theme.warning(), width);
+                    push(
+                        &mut line,
+                        super::words::not_done(refused),
+                        theme.warning(),
+                        width,
+                    );
                     push(&mut line, " · ", theme.muted(), width);
                 }
                 vec![
@@ -472,7 +495,12 @@ fn question(face: &Face, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
     let theme = face.theme();
     let width = usize::from(area.width);
     let screen = &face.screen;
-    let Some(question) = screen.pages.agents.as_ref().and_then(|a| a.question.as_ref()) else {
+    let Some(question) = screen
+        .pages
+        .agents
+        .as_ref()
+        .and_then(|a| a.question.as_ref())
+    else {
         return Vec::new();
     };
     let (sentences, verb, yes, no) = match question {
@@ -507,7 +535,10 @@ fn question(face: &Face, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
         theme,
     );
     let delete = verb == "Delete";
-    let widest = sentences.iter().map(|sentence| text::str_width(sentence)).max();
+    let widest = sentences
+        .iter()
+        .map(|sentence| text::str_width(sentence))
+        .max();
     let inner = widest
         .unwrap_or(0)
         .max(crate::panel::content_width(std::slice::from_ref(&legend)))
@@ -536,19 +567,6 @@ fn question(face: &Face, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
             })
         })
         .collect()
-}
-
-fn not_done_words(why: &app_core::fleet::NotDone) -> String {
-    use app_core::fleet::NotDone;
-    match why {
-        NotDone::Unreachable => "its device cannot be reached".to_owned(),
-        NotDone::NotCarried(words) | NotDone::Unpaired(words) | NotDone::Refused(words) => {
-            words.clone()
-        }
-        NotDone::MayHaveBeen => "it may not have been done".to_owned(),
-        #[allow(unreachable_patterns)]
-        _ => "it was not done".to_owned(),
-    }
 }
 
 fn section_words(section: SectionKind) -> &'static str {
@@ -794,7 +812,8 @@ fn tint(line: Line<'static>, chosen: bool, width: usize, theme: Theme) -> Line<'
     let mut out = Line::from(Span::raw(" ".repeat(MARGIN)));
     if let Some(first) = spans.next() {
         let rest: String = first.content.chars().skip(MARGIN).collect();
-        out.spans.push(Span::styled(rest, first.style.patch(surface)));
+        out.spans
+            .push(Span::styled(rest, first.style.patch(surface)));
     }
     for span in spans {
         out.spans

@@ -69,9 +69,6 @@ impl Editor {
         self.cursor = self.text.len();
     }
 
-
-
-
     /// Clears the whole draft as one kill, so Ctrl+Y brings it back.
     pub fn kill_all(&mut self) -> bool {
         if self.is_empty() {
@@ -127,13 +124,6 @@ impl Editor {
         self.text.insert(self.cursor, PLACEHOLDER);
         self.cursor += PLACEHOLDER.len_utf8();
     }
-
-
-
-
-
-
-
 
     /// How many files sit before byte offset `at`.
     fn index_at(&self, at: usize) -> usize {
@@ -325,4 +315,3 @@ impl Editor {
         false
     }
 }
-

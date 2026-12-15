@@ -305,7 +305,13 @@ fn fold_quotes(rows: &mut Vec<Vec<Cell>>, editor: &Editor) {
 /// wrapped at `width` as [`editor_lines`] wraps, so a click never lands
 /// inside a character. The answer is a count of characters, an attachment's
 /// placeholder one.
-pub fn cursor_at(editor: &Editor, chips: &[Chip], width: usize, target_row: usize, target_col: usize) -> usize {
+pub fn cursor_at(
+    editor: &Editor,
+    chips: &[Chip],
+    width: usize,
+    target_row: usize,
+    target_col: usize,
+) -> usize {
     let room = width.saturating_sub(2).max(1);
     let rows = draft_rows(editor, chips, room);
     let end = editor.text().chars().count();

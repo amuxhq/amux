@@ -437,6 +437,9 @@ struct View {
     lost: bool,
     /// The next wait before a broken connection is made again.
     wait: Ms,
+    /// Its connection broke, and the next one is made by itself rather
+    /// than by the person.
+    again: bool,
     /// The device's list has had its shell.
     listed: bool,
     reading: Option<(u64, u64)>,

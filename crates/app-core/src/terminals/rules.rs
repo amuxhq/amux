@@ -569,6 +569,7 @@ impl View {
             self.holding = Some(now + LOST_MS);
             self.lost = false;
             self.unsent = false;
+            self.again = false;
         }
         self.shown = shown;
         if let (Some(list), Some(terminal)) = (listed, &self.terminal) {
@@ -632,6 +633,7 @@ impl View {
                         terminal_id: terminal.clone(),
                         size: Some(size),
                         appearance: appearance(self.dark) as i32,
+                        again: self.again,
                         ..TerminalOpen::default()
                     };
                     let stream = cx.agent(chat).converse(says(Says::Open(open)));
@@ -676,6 +678,7 @@ impl View {
             outputs,
             fetching,
             wait,
+            again,
             ..
         } = self;
         let Link::Attached { stream, open } = link else {
@@ -731,6 +734,7 @@ impl View {
             // A device asleep or away answers nothing, and is tried again
             // however long that takes.
             _ => {
+                *again = true;
                 let at = cx.now + (*wait).max(FIRST_WAIT_MS);
                 *wait = (*wait * 2).clamp(FIRST_WAIT_MS, LONGEST_WAIT_MS);
                 cx.wake(at);

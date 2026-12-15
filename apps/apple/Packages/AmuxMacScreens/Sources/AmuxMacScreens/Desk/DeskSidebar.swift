@@ -154,10 +154,14 @@ public struct DeskSidebar: View {
     }
 
     private func item(_ row: AgentRow, _ shape: FleetRowView.Shape, _ side: SidebarView) -> some View {
-        FleetRowView(
-            row: row.row, now: Date(), selected: side.lit == row.row.card.agent, quick: quick(row.menu),
+        // Bucket `now` to 10-second steps so unrelated rows stay equal across
+        // rapid streaming updates instead of busting SwiftUI's diff every frame.
+        let now = Date(timeIntervalSinceReferenceDate: floor(Date().timeIntervalSinceReferenceDate / 10) * 10)
+        return FleetRowView(
+            row: row.row, now: now, selected: side.lit == row.row.card.agent, quick: quick(row.menu),
             shape: shape
         )
+        .equatable()
         .id(row.row.card.agent)
         .onTapGesture {
             desk.press(row.menu.open)

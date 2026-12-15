@@ -77,6 +77,14 @@ public final class CoreField {
         put(given.words)
     }
 
+    /// Rebinds to another field's words, dropping the previous revision so the
+    /// new field's words always load even if both share a revision number.
+    public func reset() {
+        finish()
+        rev = nil
+        level()
+    }
+
     /// Where the caret is, as the core counts places.
     public var caret: UInt32 { UInt32(view.selection.location) }
 

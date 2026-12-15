@@ -20,7 +20,7 @@ public struct ChatPart: View {
 
     public var body: some View {
         let kept = feeds.kept(chat, desk: desk)
-        let card = chat.parts.card?.worthShowing == true
+        let card = chat.cardWorthShowing
         GeometryReader { pane in
             let column = ChatColumn(room: pane.size.width, card: card)
             VStack(spacing: 0) {
@@ -36,7 +36,7 @@ public struct ChatPart: View {
                         .allowsHitTesting(false)
                     }
                     .overlay(alignment: .bottom) { ToNewest(chat: kept.chat).offset(x: column.shift(in: pane.size.width)) }
-                footer
+                ChatFooter(chat: chat)
                     .frame(width: column.width)
                     .padding(.leading, column.x)
                     .padding(.bottom, 18)
@@ -59,44 +59,7 @@ public struct ChatPart: View {
         }
     }
 
-    /// What stands under the rows: why the chat is not current, then the
-    /// ask the agent waits on in the composer's place, or the composer.
-    @ViewBuilder private var footer: some View {
-        VStack(spacing: 8) {
-            if let problem = chat.parts.feed.problem {
-                Text(ChatWords.problem(problem))
-                    .font(.ui(.meta))
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let notRead = chat.parts.feed.notRead {
-                Text(ChatWords.notRead(notRead))
-                    .font(.ui(.meta))
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let opening = chat.parts.feed.opening, let failed = opening.failed {
-                HStack(spacing: 8) {
-                    Text("It couldn’t be opened: \(failed)")
-                        .foregroundStyle(Palette.failure)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ActButton("Try Again", opening.again).buttonStyle(.link)
-                    ActButton(opening.putAway) { Icon(.x, size: 11).foregroundStyle(Palette.textSecondary) }
-                        .buttonStyle(.plain)
-                        .help("Dismiss")
-                        .accessibilityLabel("Dismiss")
-                }
-                .font(.ui(.meta))
-            }
-            if let asks = chat.parts.asks {
-                AsksPart(chat: chat, asks: asks)
-            } else {
-                ChatComposer(chat, files: desk.picked, bytes: { desk.blob($0.hash) }, act: desk.act)
-            }
-        }
-    }
-
-    private var host: String { chat.parts.agent.card.map { PlaceNames.host($0.host) } ?? "its device" }
+    private var host: String { chat.hostName.map { PlaceNames.host($0) } ?? "its device" }
 
     /// What the rows open: another agent's chat, a link, a file the agent
     /// wrote, or the review round a message sent.
@@ -144,4 +107,59 @@ public final class Feeds {
 
 extension EnvironmentValues {
     @Entry public var feeds = Feeds()
+}
+
+/// What stands under the rows: what the feed has to say, then the ask the
+/// agent waits on in the composer's place, or the composer. A view of its own
+/// so ask changes do not re-evaluate ChatPart's feed and geometry wrapper.
+private struct ChatFooter: View {
+    let chat: ChatMirror
+    @Environment(\.desk) private var desk
+
+    var body: some View {
+        VStack(spacing: 8) {
+            FeedNotices(chat: chat)
+            if let asks = chat.parts.asks {
+                AsksPart(chat: chat, asks: asks)
+            } else {
+                ChatComposer(chat, files: desk.picked, bytes: { desk.blob($0.hash) }, act: desk.act)
+            }
+        }
+    }
+}
+
+/// Why the chat is not current, why a jump to a message failed and what
+/// could not be opened. A view of its own, as the feed's part changes with
+/// every change the chat takes, and only these lines read it.
+private struct FeedNotices: View {
+    let chat: ChatMirror
+
+    var body: some View {
+        let feed = chat.parts.feed
+        if let problem = feed.problem {
+            Text(ChatWords.problem(problem))
+                .font(.ui(.meta))
+                .foregroundStyle(Palette.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if let notRead = feed.notRead {
+            Text(ChatWords.notRead(notRead))
+                .font(.ui(.meta))
+                .foregroundStyle(Palette.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if let opening = feed.opening, let failed = opening.failed {
+            HStack(spacing: 8) {
+                Text("It couldn’t be opened: \(failed)")
+                    .foregroundStyle(Palette.failure)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ActButton("Try Again", opening.again).buttonStyle(.link)
+                ActButton(opening.putAway) { Icon(.x, size: 11).foregroundStyle(Palette.textSecondary) }
+                    .buttonStyle(.plain)
+                    .help("Dismiss")
+                    .accessibilityLabel("Dismiss")
+            }
+            .font(.ui(.meta))
+        }
+    }
 }

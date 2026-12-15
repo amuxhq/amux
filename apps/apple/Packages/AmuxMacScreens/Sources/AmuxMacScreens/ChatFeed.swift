@@ -632,22 +632,22 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                 steered: false,
                 underway: ChatWords.underway(prompt.underway, host: context.host),
                 highlighting: context.highlighting,
-                links: links(to: chat))
+                links: links())
         case .row(let id):
             guard let row = chat.row(id) else { return }
             let rowLive = live?.row == id ? live : nil
             if cell is MacProseCell || cell is MacPromptCell {
-                cell.reply = { [weak chat] words in chat?.reply(quoting: words) }
-                cell.takesReplies = { [weak chat] in chat?.takesReplies ?? false }
+                cell.reply = { [weak self] words in self?.chat?.reply(quoting: words) }
+                cell.takesReplies = { [weak self] in self?.chat?.takesReplies ?? false }
             }
             switch cell {
             case let prose as MacProseCell:
                 prose.configure(
                     row: row, highlighting: context.highlighting, attachments: chat.attachmentRevision(of: id),
-                    links: links(to: chat))
+                    links: links())
             case let fold as MacFoldLineCell:
-                fold.configure(row: row, host: context.host) {
-                    if let turn = row.foldedTurn { chat.toggleTurn(turn, at: row.id) }
+                fold.configure(row: row, host: context.host) { [weak self] in
+                    if let turn = row.foldedTurn { self?.chat?.toggleTurn(turn, at: row.id) }
                 }
             case let prompt as MacPromptCell:
                 if case .prompt(let text, let steered) = row.kind {
@@ -655,10 +655,10 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                         parts: text,
                         steered: steered,
                         expanded: chat.isExpanded(id),
-                        toggle: { [weak chat] in chat?.toggle(id) },
+                        toggle: { [weak self] in self?.chat?.toggle(id) },
                         highlighting: context.highlighting,
                         attachments: chat.attachmentRevision(of: id),
-                        links: links(to: chat))
+                        links: links())
                 }
             case let rule as MacRuleCell:
                 switch row.kind {
@@ -679,18 +679,18 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
                     host: context.host,
                     highlighting: context.highlighting,
                     openAgent: context.actions.openAgent,
-                    links: links(to: chat))
+                    links: links())
             default:
                 break
             }
         }
     }
 
-    /// What a message's attachments read and open in `chat`.
-    private func links(to chat: any ChatSurface) -> MessageLinks {
+    /// What a message's attachments read and open in the current chat.
+    private func links() -> MessageLinks {
         MessageLinks(
-            bytes: { [weak chat] in chat?.bytes(of: $0) },
-            open: { [weak chat] in chat?.open(attachment: $0) },
+            bytes: { [weak self] in self?.chat?.bytes(of: $0) },
+            open: { [weak self] in self?.chat?.open(attachment: $0) },
             openReview: context.actions.openSentReview)
     }
 

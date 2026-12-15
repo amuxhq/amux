@@ -89,12 +89,21 @@ struct QuickAction {
 /// its name; then the agent's own words for where it stands, with the
 /// provider's glyph at the right. Every row is the same height, so the list
 /// reads evenly, and the ones with something new read bright.
-struct FleetRowView: View {
+struct FleetRowView: View, Equatable {
     let row: FleetRow
     let now: Date
     let selected: Bool
     var quick: [QuickAction] = []
     var shape = Shape.card
+
+    nonisolated static func == (lhs: FleetRowView, rhs: FleetRowView) -> Bool {
+        lhs.row == rhs.row
+            && lhs.now == rhs.now
+            && lhs.selected == rhs.selected
+            && lhs.shape == rhs.shape
+            && lhs.quick.count == rhs.quick.count
+            && zip(lhs.quick, rhs.quick).allSatisfy { $0.symbol == $1.symbol && $0.help == $1.help }
+    }
 
     enum Shape {
         case card

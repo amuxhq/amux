@@ -58,7 +58,7 @@ public struct ChatComposer: View {
                 QueueList(queue: composer.queue.map { ($0.row, press($0.sendNow), press($0.withdraw)) })
             }
             if composer.field != nil {
-                writing.id(chat.id)
+                writing
             } else if composer.mode == .ended {
                 Text(ChatWords.endedForGood(provider: agent.card?.providerName ?? "")).font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)
@@ -100,13 +100,18 @@ public struct ChatComposer: View {
                     return field.view.map { $0.window?.firstResponder === $0 } ?? false
                 }
             }
+            .onChange(of: chat.id) { old, now in
+                keys?.unmount(.field(.message(old)))
+                keys?.mount(.field(.message(now))) {
+                    field.focus()
+                    return field.view.map { $0.window?.firstResponder === $0 } ?? false
+                }
+            }
             .onDisappear { keys?.unmount(target) }
         } controls: {
             AttachButton(field: field, message: "Attach files for \(agent.name)")
             Spacer(minLength: 8)
-            if let card = chat.parts.card {
-                RunsOnChip(card: card, provider: agent.card?.provider ?? "")
-            }
+            ComposerRunsOn(chat: chat)
         } action: {
             button.background {
                 OfferButton(composer.stop, act: press) { Text("Stop") }
@@ -144,5 +149,17 @@ public struct ChatComposer: View {
         let working = if case .send = composer.button { false } else { true }
         return ChatWords.placeholder(
             composer.mode, wait: composer.wait, host: agent.card?.host ?? "", working: working, device: .mac)
+    }
+}
+
+/// Keeps `chat.parts.card` observation off `ChatComposer.body` so streaming
+/// card updates don't re-evaluate the whole composer or `MessageField`.
+private struct ComposerRunsOn: View {
+    let chat: ChatMirror
+
+    var body: some View {
+        if let card = chat.parts.card {
+            RunsOnChip(card: card, provider: chat.parts.agent.card?.provider ?? "")
+        }
     }
 }

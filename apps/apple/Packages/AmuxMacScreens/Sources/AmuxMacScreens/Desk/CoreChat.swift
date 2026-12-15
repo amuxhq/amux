@@ -30,7 +30,7 @@ public final class CoreChat: ChatSurface {
     // MARK: The rows
 
     private var places: (ids: [String], at: [String: Int]) {
-        let now = chat.revision
+        let now = chat.orderRevision
         if let placed, placed.revision == now { return (placed.ids, placed.at) }
         let ids = chat.rows.map(\.id)
         var at: [String: Int] = [:]

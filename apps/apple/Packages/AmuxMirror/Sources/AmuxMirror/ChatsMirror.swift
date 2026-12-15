@@ -16,6 +16,15 @@ public final class ChatMirror: Identifiable {
     @ObservationIgnored public private(set) var revisions: [String: Int] = [:]
     /// Moves each time any row comes, goes or changes.
     public private(set) var revision = 0
+    /// Moves only when rows are added or removed, not when an existing row's
+    /// body changes in place (streaming prose).
+    @ObservationIgnored public private(set) var orderRevision = 0
+    /// Whether the chat's card is worth showing: tracked separately so
+    /// streaming card updates do not re-evaluate `ChatPart.body`.
+    public private(set) var cardWorthShowing: Bool
+    /// The chat's host name: tracked separately so streaming agent-card
+    /// updates do not re-evaluate `ChatPart.body`.
+    public private(set) var hostName: String?
     /// The lines of the terminal on screen.
     public private(set) var terminal: [AmuxAppCore.TerminalLine] = []
     /// The rows of its review, while that is on screen.
@@ -24,18 +33,26 @@ public final class ChatMirror: Identifiable {
     init(_ id: ChatId, _ parts: ChatParts) {
         self.id = id
         self.parts = Parts(parts)
+        self.cardWorthShowing = parts.card?.worthShowing == true
+        self.hostName = parts.agent.card?.host
     }
 
     func set(_ part: ChatPart) {
         switch part {
         case .feed(let now): parts.set(\.feed, now)
         case .ruler(let now): parts.set(\.ruler, now)
-        case .agent(let now): parts.set(\.agent, now)
+        case .agent(let now):
+            parts.set(\.agent, now)
+            let host = now.card?.host
+            if hostName != host { hostName = host }
         case .gone(let now): parts.set(\.gone, now)
         case .start(let now): parts.set(\.start, now)
         case .composer(let now): parts.set(\.composer, now)
         case .asks(let now): parts.set(\.asks, now)
-        case .card(let now): parts.set(\.card, now)
+        case .card(let now):
+            parts.set(\.card, now)
+            let worth = now?.worthShowing == true
+            if cardWorthShowing != worth { cardWorthShowing = worth }
         case .review(let now): parts.set(\.review, now)
         case .reviewMap(let now): parts.set(\.reviewMap, now)
         case .terminals(let now): parts.set(\.terminals, now)
@@ -53,6 +70,7 @@ public final class ChatMirror: Identifiable {
 
     func move(_ moved: FeedMoved) {
         revision += 1
+        if !moved.removed.isEmpty || !moved.inserted.isEmpty { orderRevision += 1 }
         for one in moved.inserted { revisions[one.row.id] = revision }
         for one in moved.changed { revisions[one.row.id] = revision }
         rows.move(

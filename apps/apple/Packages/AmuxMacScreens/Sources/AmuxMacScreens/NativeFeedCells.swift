@@ -1544,6 +1544,11 @@ final class MacPromptCell: MacFeedCell {
     private let captionLabel = makeLabel(font: MacFeedTypography.captionFont, color: Palette.nsTextTertiary)
     private var hasCaption = false
     private var bottomPad: CGFloat = 14
+    private var lastParts: [ProsePart]?
+    private var lastSteered = false
+    private var lastUnderway: String?
+    private var lastExpanded = false
+    private var lastAttachments = -1
 
     init() {
         super.init(kind: .prompt)
@@ -1556,6 +1561,16 @@ final class MacPromptCell: MacFeedCell {
         parts: [ProsePart], steered: Bool, underway: String? = nil, expanded: Bool = false,
         toggle: (() -> Void)? = nil, highlighting: CodeHighlighting, attachments: Int = 0, links: MessageLinks
     ) {
+        if lastParts == parts && lastSteered == steered && lastUnderway == underway
+            && lastExpanded == expanded && lastAttachments == attachments
+        {
+            return
+        }
+        lastParts = parts
+        lastSteered = steered
+        lastUnderway = underway
+        lastExpanded = expanded
+        lastAttachments = attachments
         message.configure(
             parts: parts, expanded: expanded, toggle: toggle, highlighting: highlighting, revision: attachments,
             links: links)
@@ -1584,6 +1599,11 @@ final class MacPromptCell: MacFeedCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         bubble.layer?.removeAnimation(forKey: "brighten")
+        lastParts = nil
+        lastSteered = false
+        lastUnderway = nil
+        lastExpanded = false
+        lastAttachments = -1
     }
 
     private func bubbleSize(forWidth width: CGFloat) -> NSSize {
@@ -2401,6 +2421,7 @@ final class MacGridCell: MacFeedCell {
     private var lastHost = ""
     private var lastHighlighting = CodeHighlighting.plain
     private var lastAttachmentRevision = -1
+    private weak var currentChat: (any ChatSurface)?
 
     init() { super.init(kind: .grid) }
 
@@ -2415,6 +2436,7 @@ final class MacGridCell: MacFeedCell {
         closingView?.isHidden = true
         lastRow = nil
         lastAttachmentRevision = -1
+        currentChat = nil
     }
 
     private func clearInlines() {
@@ -2453,6 +2475,7 @@ final class MacGridCell: MacFeedCell {
         highlighting: CodeHighlighting, openAgent: @escaping @MainActor (AgentKey) -> Void,
         links: MessageLinks
     ) {
+        currentChat = chat
         let rail = RailJoin.of(row, next: chat.row(below: row.id))
         let expanded = chat.isExpanded(row.id)
         let opened = chat.opened(by: row)
@@ -2493,7 +2516,7 @@ final class MacGridCell: MacFeedCell {
                 metaAttributed: groupState.map(Self.groupMetaAttributed),
                 opens: true,
                 open: group.open,
-                toggle: { chat.toggleGroup(group) }))
+                toggle: { [weak self] in self?.currentChat?.toggleGroup(group) }))
             if group.open {
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
@@ -2512,7 +2535,7 @@ final class MacGridCell: MacFeedCell {
                 specs.append(MacGridLineSpec(
                     glyph: .layers, rail: RailJoin(continues: true), verb: words,
                     opens: true, open: open,
-                    toggle: { if let run = row.run { chat.toggleRun(run) } }))
+                    toggle: { [weak self] in if let run = row.run { self?.currentChat?.toggleRun(run) } }))
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
                     host: host, highlighting: highlighting, openAgent: openAgent,
@@ -2522,7 +2545,7 @@ final class MacGridCell: MacFeedCell {
                 specs.append(MacGridLineSpec(
                     glyph: .layers, rail: kept ? RailJoin(continues: true) : rail, verb: words,
                     opens: true, open: false,
-                    toggle: { if let run = row.run { chat.toggleRun(run) } }))
+                    toggle: { [weak self] in if let run = row.run { self?.currentChat?.toggleRun(run) } }))
                 if kept {
                     appendKind(
                         row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
@@ -2581,7 +2604,7 @@ final class MacGridCell: MacFeedCell {
         links: MessageLinks,
         into specs: inout [MacGridLineSpec]
     ) {
-        let toggle: () -> Void = { chat.toggle(row.id) }
+        let toggle: () -> Void = { [weak self] in self?.currentChat?.toggle(row.id) }
         let denial: String? = {
             guard let d = row.decision, d.outcome == .denied, let note = d.note, !note.isEmpty else { return nil }
             return ChatWords.firstLine(note)
@@ -2616,8 +2639,8 @@ final class MacGridCell: MacFeedCell {
 
         case .turnLine, .earlierWork:
             let f = MacFoldLineCell()
-            f.configure(row: row, host: host) {
-                if let turn = row.foldedTurn { chat.toggleTurn(turn, at: row.id) }
+            f.configure(row: row, host: host) { [weak self] in
+                if let turn = row.foldedTurn { self?.currentChat?.toggleTurn(turn, at: row.id) }
             }
             addSubview(f)
             inlineFold = f

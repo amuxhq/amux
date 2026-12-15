@@ -28,7 +28,7 @@ struct MessageField: NSViewRepresentable {
         view.placeholder = placeholder
         handle.view = view
         view.handle = handle
-        view.level()
+        view.bind(chat)
         handle.take()
     }
 
@@ -42,11 +42,12 @@ struct MessageField: NSViewRepresentable {
     }
 }
 
-/// The text view a ``MessageField`` is made of. It is one chat's for as long
-/// as it lives.
+/// The text view a ``MessageField`` is made of. Rebinds in place when the
+/// chat switches so switching chats does not tear down and recreate the text
+/// view.
 @MainActor
 final class MessageFieldView: MessageTextView {
-    private let chat: ChatMirror
+    private var chat: ChatMirror
     private let files: PickedFiles
     private let bytes: (BlobRef) -> Data?
     private let act: (Act) -> Void
@@ -80,6 +81,18 @@ final class MessageFieldView: MessageTextView {
             case .tab: press(composer.keys.tab)
             }
         }
+    }
+
+    /// Rebinds to `chat` when switching chats or re-opening a chat mirror,
+    /// then brings the displayed words and chips level with the core.
+    func bind(_ next: ChatMirror) {
+        if chat !== next {
+            let switched = chat.id != next.id
+            chat = next
+            if switched { undoManager?.removeAllActions() }
+            field.reset()
+        }
+        level()
     }
 
     /// Shows what the core has now, unless the field has it already.

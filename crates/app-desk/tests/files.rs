@@ -306,6 +306,7 @@ fn an_agent_in_no_repository_has_its_own_folder() {
     let folder = &desk.looked().folders[0];
     let crumbs: Vec<&str> = folder.crumbs.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(crumbs, ["~", "plans"]);
+    assert!(folder.files_aside && !folder.agents_in_folders);
 }
 
 #[test]
@@ -355,6 +356,10 @@ fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
     let row = row.expect("the folder is listed");
     let folders = desk.looked_at(&of).folders.clone();
     assert!(folders.iter().all(|folder| folder.agents_in_folders));
+    assert!(
+        folders.iter().all(|folder| !folder.files_aside),
+        "a device's own files have no chat to open beside"
+    );
     let start = FilesAct::NewAgent(row.path.clone());
     desk.go(Act::Files(of.clone(), start));
     let page = desk.app.screen().pages.new_agent.clone();

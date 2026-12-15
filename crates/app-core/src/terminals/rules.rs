@@ -14,8 +14,8 @@ use wire::experimental::{
 use super::keys::key_input;
 use super::{
     Copying, Doing, Link, Patient, TerminalCaptureOf, TerminalCopyOf, TerminalLinkKind,
-    TerminalPoint, TerminalProblem, Terminals, TerminalsAct, TerminalsDid, TerminalsNews,
-    TerminalsProblem, View,
+    TerminalPoint, TerminalProblem, TerminalSelection, Terminals, TerminalsAct, TerminalsDid,
+    TerminalsNews, TerminalsProblem, View,
 };
 use crate::Tool;
 use crate::kit::calls::{Change, Host, OfAgent};
@@ -151,7 +151,9 @@ impl Terminals {
                     self.doing.push(Doing::End(Patient::start(chat, end, cx)));
                 }
             }
-            TerminalsAct::Rename { view, name } if self.views.get(&view).is_some_and(View::lives) => {
+            TerminalsAct::Rename { view, name }
+                if self.views.get(&view).is_some_and(View::lives) =>
+            {
                 let rename = TerminalRenameRequest {
                     terminal_id: self.views[&view].terminal.clone().expect("it lives"),
                     name,
@@ -175,7 +177,8 @@ impl Terminals {
                     what: Some(what),
                     ..TerminalCaptureRequest::default()
                 };
-                self.doing.push(Doing::Send(Patient::start(chat, capture, cx)));
+                self.doing
+                    .push(Doing::Send(Patient::start(chat, capture, cx)));
             }
             act => {
                 if let Some(at) = view_of(&act).and_then(|view| self.views.get_mut(&view)) {
@@ -229,13 +232,16 @@ impl Terminals {
                 self.leaving.push(stream);
             }
             _ => {
-                if let Some(terminal) = view.terminal.filter(|shell| lives && !others.contains(shell))
+                if let Some(terminal) = view
+                    .terminal
+                    .filter(|shell| lives && !others.contains(shell))
                 {
                     let close = TerminalCloseRequest {
                         terminal_id: terminal,
                         ..TerminalCloseRequest::default()
                     };
-                    self.doing.push(Doing::Close(Patient::start(chat, close, cx)));
+                    self.doing
+                        .push(Doing::Close(Patient::start(chat, close, cx)));
                 }
             }
         }
@@ -329,7 +335,9 @@ impl Terminals {
 
     /// The shells its views show.
     pub fn shells(&self) -> impl Iterator<Item = &String> {
-        self.views.values().filter_map(|view| view.terminal.as_ref())
+        self.views
+            .values()
+            .filter_map(|view| view.terminal.as_ref())
     }
 
     /// The chat goes, its agent settled or deleted, and nobody looks at it:
@@ -417,6 +425,10 @@ impl View {
                 for _ in 0..arrows.unsigned_abs() {
                     self.input(key_input(code, "", 0), now, cx);
                 }
+            }
+            TerminalsAct::Hold { at, .. } => {
+                let word = self.screen.word_at(at);
+                self.word = word.map(|(start, end)| TerminalSelection { start, end });
             }
             TerminalsAct::Wheel {
                 up, line, column, ..
@@ -794,6 +806,7 @@ fn view_of(act: &TerminalsAct) -> Option<u64> {
         | A::PasteAnyway { view }
         | A::KeepPaste { view }
         | A::Tap { view, .. }
+        | A::Hold { view, .. }
         | A::Wheel { view, .. }
         | A::Focus { view, .. }
         | A::Raise { view }

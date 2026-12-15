@@ -226,7 +226,11 @@ impl Shape for Desk {
                 place.asked = Some((chat, terminal));
             }
             News::Terminals(chat, TerminalsNews::Shown(view)) => {
-                place.tools.entry(chat).or_default().show(Tool::Terminal(view));
+                place
+                    .tools
+                    .entry(chat)
+                    .or_default()
+                    .show(Tool::Terminal(view));
             }
             News::Terminals(chat, TerminalsNews::Gone(view)) => {
                 if let Some(tools) = place.tools.get_mut(&chat) {
@@ -263,7 +267,9 @@ impl Shape for Desk {
         // Nothing stays open beside a chat that is gone.
         (place.tools).retain(|chat, _| body.chats.contains_key(chat));
         // A shell a notification named opens once its chat is there.
-        let Some((chat, terminal)) = place.asked.take_if(|(chat, _)| body.chats.contains_key(chat))
+        let Some((chat, terminal)) = place
+            .asked
+            .take_if(|(chat, _)| body.chats.contains_key(chat))
         else {
             return false;
         };

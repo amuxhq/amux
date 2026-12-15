@@ -34,7 +34,10 @@ impl Desk {
     }
 
     fn screen(&self) -> &TerminalScreenView {
-        self.terminals().screen.as_ref().expect("a terminal is on screen")
+        self.terminals()
+            .screen
+            .as_ref()
+            .expect("a terminal is on screen")
     }
 
     fn state(&self) -> TerminalState {
@@ -109,12 +112,14 @@ impl Desk {
 
     /// Another tool's tab chosen: the terminal goes out of sight.
     fn hide_terminal(&mut self, view: u64) {
-        self.app.press_stale(DeskIntent::CloseTool(Tool::Terminal(view)));
+        self.app
+            .press_stale(DeskIntent::CloseTool(Tool::Terminal(view)));
         self.until_drawn();
     }
 
     fn show_terminal(&mut self, view: u64) {
-        self.app.press_stale(DeskIntent::OpenTool(Tool::Terminal(view)));
+        self.app
+            .press_stale(DeskIntent::OpenTool(Tool::Terminal(view)));
     }
 
     fn tabs(&self) -> Vec<u64> {

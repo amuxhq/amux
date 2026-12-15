@@ -117,7 +117,7 @@ impl Pocket {
     }
 
     /// Taps a notification about the agent, or about a terminal of its.
-    pub fn tap_notice(&mut self, chat: &ChatId, terminal: Option<u64>) {
+    pub fn tap_notice(&mut self, chat: &ChatId, terminal: Option<&str>) {
         self.go(notice(chat, terminal));
     }
 
@@ -187,10 +187,10 @@ pub fn asks_first() -> Step {
 
 /// What the phone says as a notification about the agent, or about a
 /// terminal of its, is tapped.
-pub fn notice(chat: &ChatId, terminal: Option<u64>) -> Act {
+pub fn notice(chat: &ChatId, terminal: Option<&str>) -> Act {
     let notice = FleetAct::Notice {
         agent: chat.agent.clone(),
-        terminal: terminal.map(|id| id.to_string()),
+        terminal: terminal.map(str::to_owned),
     };
     Act::Fleet(ByteKey(chat.profile.clone()), notice)
 }

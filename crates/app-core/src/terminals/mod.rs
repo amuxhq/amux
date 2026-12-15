@@ -97,6 +97,11 @@ pub enum TerminalsAct {
         line: u32,
         column: u32,
     },
+    /// A long press at a point: the word there is selected.
+    Hold {
+        view: u64,
+        at: TerminalPoint,
+    },
     /// The wheel, or a drag, at a cell: to a program that takes the mouse,
     /// or as arrow keys to a full-screen program that does not.
     Wheel {
@@ -327,17 +332,26 @@ pub struct TerminalSelection {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum TerminalCaptureOf {
     /// The command marked on this row, with its output and how it ended.
-    Command { row: u64 },
-    Rows { first: u64, last: u64 },
+    Command {
+        row: u64,
+    },
+    Rows {
+        first: u64,
+        last: u64,
+    },
     Screen,
 }
 
 /// What goes on the clipboard.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum TerminalCopyOf {
-    Selection { selection: TerminalSelection },
+    Selection {
+        selection: TerminalSelection,
+    },
     /// The output of the command marked on this row.
-    Output { row: u64 },
+    Output {
+        row: u64,
+    },
 }
 
 /// Why something asked of a terminal did not happen.
@@ -411,6 +425,8 @@ struct View {
     /// Why its shell could not be made.
     failed: Option<TerminalProblem>,
     pasting: Option<String>,
+    /// The word a long press picked.
+    word: Option<TerminalSelection>,
     /// End was chosen while a command ran, and waits for them to be sure.
     ending: bool,
     copying: Option<Copying>,
@@ -441,7 +457,9 @@ enum Link {
         open: bool,
     },
     /// The connection broke, and is made again at `at`.
-    Waiting { at: Ms },
+    Waiting {
+        at: Ms,
+    },
 }
 
 /// A copy waiting for the rows it needs.

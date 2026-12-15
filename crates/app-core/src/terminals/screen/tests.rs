@@ -225,4 +225,3 @@ fn a_full_screen_program_carries_no_marks() {
         assert_eq!(screen.lines[0].mark.is_none(), alt_screen);
     }
 }
-

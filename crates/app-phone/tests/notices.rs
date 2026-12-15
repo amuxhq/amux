@@ -82,10 +82,11 @@ fn a_notice_about_a_terminal_opens_it_over_its_chat() {
     on_each_phone(|mut p| {
         let agent = p.agent("fix-login");
         let chat = p.chat(&agent);
-        p.tap_notice(&chat, Some(3));
-        let terminal = PhonePage::Tool(chat.clone(), Tool::Terminal(3));
+        p.tap_notice(&chat, Some("8a770919e867"));
+        // The first view of a terminal this app opens.
+        let terminal = PhonePage::Tool(chat.clone(), Tool::Terminal(1));
         assert_eq!(p.stack(), [PhonePage::Chat(chat.clone()), terminal]);
-        p.tap_notice(&chat, Some(3));
+        p.tap_notice(&chat, Some("8a770919e867"));
         assert_eq!(p.stack().len(), 2);
     });
 }

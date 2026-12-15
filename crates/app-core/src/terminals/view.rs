@@ -4,7 +4,7 @@ use super::keys::KeyRow;
 use super::rules::offered;
 use super::{
     Link, TerminalControlKey, TerminalCursorView, TerminalLine, TerminalLines, TerminalProblem,
-    TerminalRowKey, Terminals, TerminalsAct, TerminalsProblem, View,
+    TerminalRowKey, TerminalSelection, Terminals, TerminalsAct, TerminalsProblem, View,
 };
 use crate::act::{Act, Offer, Why};
 use crate::kit::{ChatId, Have, Told};
@@ -76,9 +76,13 @@ pub enum TerminalState {
     Lost,
     /// Its shell ended. The screen it was left with stays, since it alone
     /// may say why.
-    Ended { exit_code: Option<i32> },
+    Ended {
+        exit_code: Option<i32>,
+    },
     /// Its shell could not be made.
-    Failed { why: TerminalProblem },
+    Failed {
+        why: TerminalProblem,
+    },
 }
 
 /// The view on screen, but for its lines, which follow on their own.
@@ -114,6 +118,8 @@ pub struct TerminalScreenView {
     /// running, which is there to be watched.
     pub keyboard: bool,
     pub paste: Option<PasteAsk>,
+    /// The word a long press picked, to select.
+    pub word: Option<TerminalSelection>,
     pub end: Offer,
     pub ending: Option<EndAsk>,
     pub rename: Offer,
@@ -134,7 +140,10 @@ pub struct CursorRoom {
 pub enum TerminalSized {
     Here,
     /// Another device's: one press takes it back.
-    For { device: String, take: Offer },
+    For {
+        device: String,
+        take: Offer,
+    },
 }
 
 /// Several lines pasted at a program that would run each as it comes.
@@ -161,7 +170,9 @@ impl Terminals {
             Have::Off | Have::Loading => Offer::Hidden,
             Have::Failed(why) if why.unknown_there() => Offer::Disabled(Why::NoTerminals),
             Have::Failed(_) => Offer::Disabled(Why::OutOfReach),
-            Have::Have(_) | Have::Reconnecting(_) => Offer::Ready(Act::Terminals(chat.clone(), act)),
+            Have::Have(_) | Have::Reconnecting(_) => {
+                Offer::Ready(Act::Terminals(chat.clone(), act))
+            }
         };
         let shells = told.terminals(chat).newest();
         let shells = shells.map(|list| list.terminals.as_slice());
@@ -172,9 +183,10 @@ impl Terminals {
             item(summary, act(show))
         };
         let tabs = self.views.iter().map(|(id, view)| {
-            let summary = shells.into_iter().flatten().find(|summary| {
-                Some(&summary.id) == view.terminal.as_ref()
-            });
+            let summary = shells
+                .into_iter()
+                .flatten()
+                .find(|summary| Some(&summary.id) == view.terminal.as_ref());
             let summary = summary.or(view.screen.framed.then_some(&view.screen.summary));
             TerminalTab {
                 view: *id,
@@ -212,7 +224,9 @@ impl Terminals {
     /// not connected.
     pub fn lines(&self) -> TerminalLines {
         let on_screen = self.views.values().find(|view| view.shown);
-        on_screen.map(|view| view.screen.lines.clone()).unwrap_or_default()
+        on_screen
+            .map(|view| view.screen.lines.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -304,6 +318,7 @@ impl View {
                 paste: of.ready(TerminalsAct::PasteAnyway { view }),
                 keep: of.ready(TerminalsAct::KeepPaste { view }),
             }),
+            word: self.word,
             end: of.when(of.lives, TerminalsAct::End { view }),
             ending: self.ending.then(|| EndAsk {
                 command: screen.summary.command.clone(),

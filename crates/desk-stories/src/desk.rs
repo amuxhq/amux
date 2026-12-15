@@ -75,18 +75,19 @@ fn held(app: &TestApp<DeskCore>) -> Vec<u8> {
         }
     }
     let mut pictures: Vec<Vec<u8>> = Vec::new();
-    for chat in screen.chats.values() {
-        let asked = chat.parts.bytes.iter().filter(|bytes| bytes.status == BlobStatus::Ready);
-        let chips = chat.parts.composer.chips.iter().filter_map(|chip| match &chip.view {
-            AttachmentView::Image(blob) | AttachmentView::File(blob) | AttachmentView::Video(blob) => {
-                Some(blob.hash.clone())
-            }
-            _ => None,
-        });
-        for hash in asked.map(|bytes| bytes.key.0.clone()).chain(chips) {
-            if !pictures.contains(&hash) {
-                pictures.push(hash);
-            }
+    let page = screen.pages.new_agent.iter().flat_map(|page| &page.chips);
+    let composers = screen.chats.values().flat_map(|chat| &chat.parts.composer.chips);
+    let chips = page.chain(composers).filter_map(|chip| match &chip.view {
+        AttachmentView::Image(blob) | AttachmentView::File(blob) | AttachmentView::Video(blob) => {
+            Some(blob.hash.clone())
+        }
+        _ => None,
+    });
+    let chats = screen.chats.values().flat_map(|chat| &chat.parts.bytes);
+    let asked = chats.filter(|bytes| bytes.status == BlobStatus::Ready).map(|bytes| bytes.key.0.clone());
+    for hash in asked.chain(chips) {
+        if !pictures.contains(&hash) {
+            pictures.push(hash);
         }
     }
 

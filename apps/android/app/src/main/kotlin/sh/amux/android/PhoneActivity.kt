@@ -82,6 +82,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         host.platform.screen = this
+        DebugHooks.onPhoneActivityCreated(this)
         if (savedInstanceState == null) opened(intent)
         val composer = ComposerPlatform(
             pick = { choice, then ->
@@ -103,6 +104,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
                 val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
+            DebugHooks.ContentWrapper {
             AmuxTheme(appearanceMode = host.appearance) {
                 CompositionLocalProvider(LocalCodeHighlighting provides BridgeCodeHighlighting) {
                     when (val state = host.state) {
@@ -133,6 +135,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
                         )
                     }
                 }
+            }
             }
         }
     }

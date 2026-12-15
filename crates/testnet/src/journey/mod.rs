@@ -69,7 +69,13 @@ enum Suite {
     },
     /// The Android app on the pinned emulator: the named stories, or every
     /// one written for Android, one after another.
-    Android { stories: Vec<String> },
+    Android {
+        stories: Vec<String>,
+        /// Runs the app on its phone core, while it is built beside the old
+        /// runtime.
+        #[arg(long)]
+        phone_core: bool,
+    },
     /// The Android app's chat benchmarks on the pinned emulator
     /// (docs/PERFORMANCE.md, "The chat benchmarks"): medians of `runs`
     /// runs, written to `out`.
@@ -78,6 +84,10 @@ enum Suite {
         runs: usize,
         #[arg(long, default_value = "target/bench/android.json")]
         out: PathBuf,
+        /// Runs the app on its phone core, while it is built beside the old
+        /// runtime.
+        #[arg(long)]
+        phone_core: bool,
     },
     /// Every control on the app's live pages audited by a UI test for a
     /// name VoiceOver can read and at least 44 pt to hit.
@@ -169,8 +179,21 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
             device,
             stories,
         } => phone_stories::run(native, device, stories),
-        Suite::Android { stories } => android::run(stories),
-        Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
+        Suite::Android {
+            stories,
+            phone_core,
+        } => {
+            android::on_phone_core(phone_core);
+            android::run(stories)
+        }
+        Suite::AndroidBench {
+            runs,
+            out,
+            phone_core,
+        } => {
+            android::on_phone_core(phone_core);
+            android_bench::run(runs, out)
+        }
         Suite::Accessibility => accessibility::run(),
         Suite::BenchMac { runs, typing } => apple_bench::mac::run(runs, typing),
         Suite::BenchPhone { runs } => apple_bench::phone::run(runs),

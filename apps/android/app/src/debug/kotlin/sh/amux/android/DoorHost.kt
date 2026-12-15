@@ -91,6 +91,9 @@ import sh.amux.testsupport.VisibleFrame
 import sh.amux.testsupport.VisibleState
 import sh.amux.appvalues.Found
 import sh.amux.words.name
+import sh.amux.appphone.PhoneIntent
+import sh.amux.appphone.Tab as PhoneTab
+import sh.amux.features.act
 
 /**
  * Debug-only bridge connecting incoming NDJSON door requests to the live
@@ -108,6 +111,10 @@ internal object DoorHost {
 
     @Volatile
     private var scriptedCloud: ScriptedCloudService? = null
+
+    /** The app on its phone core, where the launch asked for it in place of [composition]. */
+    @Volatile
+    private var phone: PhoneHost? = null
 
     @Volatile
     private var activeStartConfigJson: String? = null
@@ -218,6 +225,32 @@ internal object DoorHost {
 
         activeCloudUrl = cloudUrl
         activeInstallDir = installDir
+
+        if (config.phoneCore) {
+            val host = PhoneHost(
+                context = appContext,
+                version = BuildConfig.VERSION_NAME,
+                deviceName = config.deviceName ?: Composition.defaultDeviceName(),
+                cloud = cloudUrl ?: CloudEndpoint.Production.baseUrl,
+                discovers = config.useSystemDiscovery,
+            )
+            host.start { start ->
+                start.copy(
+                    dataDir = installDir.absolutePath,
+                    logPath = File(installDir, "runtime.log").absolutePath,
+                    discoveryScope = config.discoveryScope,
+                    lan = config.lan,
+                    lanBind = config.lanBind,
+                    relayTcp = config.relayTcp,
+                    relayQuic = config.relayQuic,
+                    relayRoot = config.relayRoot,
+                )
+            }
+            app.runOnPhone(host)
+            phone = host
+            activeStartConfigJson = rawConfig
+            return currentComposition
+        }
 
         val parsedCloud = cloudUrl?.let(::parseHostPort)
         val cloudService = when {
@@ -461,7 +494,8 @@ internal object DoorHost {
         when (request) {
             DoorRequest.Ping -> DoorReply.Ack
             DoorRequest.Ready -> {
-                val reconciled = (composition?.runtime?.stores?.applied?.value ?: 0) > 0
+                val reconciled = phone?.let(::phoneReady)
+                    ?: ((composition?.runtime?.stores?.applied?.value ?: 0) > 0)
                 DoorReply.Ready(pid = Process.myPid(), reconciled = reconciled)
             }
             DoorRequest.Query -> query()
@@ -505,7 +539,46 @@ internal object DoorHost {
     // What the chat benchmark's verbs (BenchDoor) read the app through.
     internal fun benchActivity(): Activity? = activityRef?.get()
 
-    internal fun benchComposition(): Composition? = composition
+    /** The app the benchmarks drive: on its phone core, or on the old runtime. */
+    internal fun benchApp(): BenchApp? {
+        if (phone != null) return phoneBench()
+        val comp = composition ?: return null
+        val row = { agent: String -> comp.runtime.stores.fleet.snapshot.rows.firstOrNull { it.name == agent } }
+        return object : BenchApp {
+            override fun home() = comp.router.openFleet()
+            override fun has(agent: String) = row(agent) != null
+            override fun open(agent: String) {
+                row(agent)?.let { comp.router.push(Route.Conversation(it.card.agent)) }
+            }
+        }
+    }
+
+    // Ready once the core has opened the profile in front, which its list of
+    // agents, on show at launch, comes with.
+    private fun phoneReady(host: PhoneHost): Boolean =
+        (host.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.fleet?.value != null
+
+    private fun phoneBench(): BenchApp? {
+        val core = (phone?.state as? PhoneHost.State.Running)?.core ?: return null
+        val row = { agent: String -> core.mirror.shared.agents.firstOrNull { it.row.card.name == agent } }
+        return object : BenchApp {
+            // A tab pressed while on show goes to its foot.
+            override fun home() {
+                if (core.mirror.frame.tab.value != PhoneTab.AGENTS) core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
+                core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
+            }
+
+            override fun has(agent: String) = row(agent) != null
+            override fun open(agent: String) {
+                row(agent)?.menu?.open?.act?.let { core.send(PhoneIntent.Act(it)) }
+            }
+        }
+    }
+
+    /** The phone core's window, on screen in place of the old one. */
+    fun attachPhone(activity: Activity) {
+        activityRef = WeakReference(activity)
+    }
 
     internal fun benchRoots(): List<Pair<View, RootForTest>> = composeRoots()
 
@@ -1042,9 +1115,6 @@ internal object DoorHost {
     // --- Runtime, pairing, lifecycle & navigation --------------------------
 
     private suspend fun injectDiscovered(entries: List<DoorFound>): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
-        val runtime = comp.runtime.awaitStarted()
-            ?: return DoorReply.Error("runtime did not start")
         val converted = mutableListOf<Found>()
         for (entry in entries) {
             val id = HostId.parse(entry.hostId)
@@ -1059,6 +1129,14 @@ internal object DoorHost {
                 ),
             )
         }
+        phone?.let { host ->
+            host.discovered(converted)
+            awaitFrame()
+            return DoorReply.Ack
+        }
+        val comp = composition ?: return DoorReply.Error("app has not started")
+        val runtime = comp.runtime.awaitStarted()
+            ?: return DoorReply.Error("runtime did not start")
         runtime.discovered(converted)
         comp.runtime.discovered(converted)
         awaitFrame()
@@ -1226,8 +1304,16 @@ internal object DoorHost {
     }
 
     private suspend fun awaitReconciled(seconds: Double): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
         val deadline = SystemClock.elapsedRealtime() + (seconds * 1000.0).toLong()
+        phone?.let { host ->
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (phoneReady(host)) return DoorReply.Ack
+                (host.state as? PhoneHost.State.Failed)?.let { return DoorReply.Error("the phone core did not start: ${it.why}") }
+                delay(50L)
+            }
+            return DoorReply.Error("the phone core did not start")
+        }
+        val comp = composition ?: return DoorReply.Error("app has not started")
         while (SystemClock.elapsedRealtime() < deadline) {
             if (comp.runtime.stores.applied.value > 0) return DoorReply.Ack
             delay(50L)
@@ -1236,8 +1322,19 @@ internal object DoorHost {
     }
 
     private suspend fun awaitAgent(agent: String, seconds: Double): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
         val deadline = SystemClock.elapsedRealtime() + (seconds * 1000.0).toLong()
+        phone?.let {
+            // The core lists agents only while their list is on screen.
+            (it.state as? PhoneHost.State.Running)?.core?.let { core ->
+                if (core.mirror.frame.tab.value != PhoneTab.AGENTS) core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
+            }
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (phoneBench()?.has(agent) == true) return DoorReply.Ack
+                delay(50L)
+            }
+            return DoorReply.Error("never saw agent $agent in the fleet")
+        }
+        val comp = composition ?: return DoorReply.Error("app has not started")
         while (SystemClock.elapsedRealtime() < deadline) {
             val found = comp.runtime.stores.fleet.snapshot.rows.any { row ->
                 row.name == agent || row.card.agent.toString() == agent

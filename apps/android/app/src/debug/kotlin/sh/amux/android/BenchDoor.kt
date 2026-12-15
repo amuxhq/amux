@@ -31,8 +31,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import sh.amux.shell.Route
-import sh.amux.words.name
 
 /**
  * Debug-only chat benchmark verbs (`{"kind": "bench", "op": ...}`), which
@@ -53,6 +51,13 @@ import sh.amux.words.name
  * knowledge of how the conversation is built; that reading runs on the
  * main thread and is counted with the rest.
  */
+/** What the benchmarks do to the app itself: go to the fleet, and open an agent's chat by its name. */
+internal interface BenchApp {
+    fun home()
+    fun has(agent: String): Boolean
+    fun open(agent: String)
+}
+
 internal object BenchDoor {
     private var probe: Probe? = null
 
@@ -72,8 +77,8 @@ internal object BenchDoor {
             }
             "open" -> open(obj)
             "home" -> {
-                val composition = DoorHost.benchComposition() ?: return error("app has not started")
-                composition.router.openFleet()
+                val app = DoorHost.benchApp() ?: return error("app has not started")
+                app.home()
                 awaitFrame()
                 awaitFrame()
                 reply { put("home", true) }
@@ -101,10 +106,9 @@ internal object BenchDoor {
         val agentName = obj.string("agent") ?: return error("open requires 'agent'")
         val mark = obj.string("mark") ?: return error("open requires 'mark'")
         val seconds = obj.double("seconds") ?: 60.0
-        val composition = DoorHost.benchComposition() ?: return error("app has not started")
+        val app = DoorHost.benchApp() ?: return error("app has not started")
         val window = DoorHost.benchActivity()?.window ?: return error("no activity on screen")
-        val row = composition.runtime.stores.fleet.snapshot.rows.firstOrNull { row -> row.name == agentName }
-            ?: return error("no agent named $agentName")
+        if (!app.has(agentName)) return error("no agent named $agentName")
         probe?.stop()
         val opening = Probe(window).also { it.start() }
         probe = opening
@@ -112,8 +116,8 @@ internal object BenchDoor {
         val began = SystemClock.elapsedRealtimeNanos()
         // A switch goes from the chat on screen back through the fleet to
         // the other, as a phone does.
-        if (obj.boolean("switch") == true) composition.router.openFleet()
-        composition.router.push(Route.Conversation(row.card.agent))
+        if (obj.boolean("switch") == true) app.home()
+        app.open(agentName)
         val deadline = began + (seconds * 1e9).toLong()
         // Rows drawn are this chat's: a frame has passed since the push and
         // the feed draws something other than the chat it left.

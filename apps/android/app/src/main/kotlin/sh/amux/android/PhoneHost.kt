@@ -20,6 +20,7 @@ import kotlinx.coroutines.MainScope
 import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneConfig
 import sh.amux.appphone.Showing
+import sh.amux.appvalues.Found
 import sh.amux.appvalues.Lifecycle
 import sh.amux.appvalues.StartConfig
 import sh.amux.bridge.PhoneApp
@@ -45,6 +46,8 @@ class PhoneHost(
     private val deviceName: String,
     /** The account service's address. */
     cloud: String,
+    /** Whether the phone looks round its local network itself; a test tells it what is there instead. */
+    private val discovers: Boolean = true,
 ) {
     sealed interface State {
         data object Starting : State
@@ -104,6 +107,7 @@ class PhoneHost(
 
     private fun running(app: PhoneApp) {
         this.app = app
+        platform.app = app
         val core = PhoneCore(app, post = { main.post(it) }, run = platform::run)
         platform.core = core
         state = State.Running(core)
@@ -118,7 +122,7 @@ class PhoneHost(
     private inner class Following(private val core: PhoneCore) : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             foreground = true
-            discovery.start()
+            if (discovers) discovery.start()
             core.host(HostNews.Foreground(true))
             feed(Lifecycle.FOREGROUND)
         }
@@ -136,6 +140,11 @@ class PhoneHost(
                 if (!foreground) runCatching { app?.lifecycle(Lifecycle.SUSPENDING) }
             }
         }
+    }
+
+    /** The devices found on the local network, as the system's browse would hand them over. */
+    fun discovered(found: List<Found>) {
+        app?.discovered(found)
     }
 
     private fun feed(input: Lifecycle) {

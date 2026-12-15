@@ -51,6 +51,10 @@ pub(crate) struct Shell {
     /// The device's entry is to be said again, as something it is made of
     /// may have moved.
     pub(crate) moved: Cell<bool>,
+    /// The folders it offers, worked out from these repositories its person
+    /// chose; none once an agent ran somewhere new. Held as the daemon holds
+    /// them, as each is asked of git.
+    folders: RefCell<Option<(Vec<PathBuf>, Vec<wire::Folder>)>>,
 }
 
 impl Shell {
@@ -89,6 +93,7 @@ impl Shell {
             outside: RefCell::default(),
             providers: RefCell::default(),
             moved: Cell::new(true),
+            folders: RefCell::default(),
         }
     }
 
@@ -106,6 +111,12 @@ impl Shell {
         let offers = SignInOffers::new(self.account.clone());
         self.sign_ins.replace(Rc::new(offers));
         self.said_pays.set(None);
+        self.folders_moved();
+    }
+
+    /// Where its agents or its person work has changed.
+    pub(crate) fn folders_moved(&self) {
+        self.folders.take();
         self.moved.set(true);
     }
 
@@ -134,7 +145,7 @@ impl Shell {
     /// Its person used a provider in `folder` with no amux.
     pub(crate) fn used_outside(&self, folder: PathBuf) {
         self.outside.borrow_mut().insert(0, folder);
-        self.moved.set(true);
+        self.folders_moved();
     }
 
     pub(crate) fn says_of(&self, provider: &str, said: Option<wire::ProviderOnHost>) {
@@ -189,24 +200,32 @@ impl Shell {
         host.account_signed_in = self.install.cloud.standing(&self.account).signed_in();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
         host.set_platform(self.install.platform());
-        let made_by_amux = |folder: &Path| self.workspaces.made_by_amux(folder);
+        wire::HostEntry {
+            generation,
+            providers: self.providers(&launch),
+            folders: self.folders(&launch.repositories, recent),
+            ..entry
+        }
+    }
+
+    fn folders(&self, pinned: &[PathBuf], recent: &store::RecentDirectories) -> Vec<wire::Folder> {
+        let mut held = self.folders.borrow_mut();
+        if let Some((of, folders)) = &*held
+            && of == pinned
+        {
+            return folders.clone();
+        }
         let nothing = store::RecentDirectories::default();
         let outside = self.outside.borrow();
         let mut outside = node::repositories::folders(&outside, &nothing, Vec::new(), |_| false);
         for folder in &mut outside {
             folder.set_kind(wire::FolderKind::History);
         }
-        wire::HostEntry {
-            generation,
-            providers: self.providers(&launch),
-            folders: node::repositories::folders(
-                &launch.repositories,
-                recent,
-                outside,
-                made_by_amux,
-            ),
-            ..entry
-        }
+        let folders = node::repositories::folders(pinned, recent, outside, |folder| {
+            self.workspaces.made_by_amux(folder)
+        });
+        *held = Some((pinned.to_vec(), folders.clone()));
+        folders
     }
 }
 

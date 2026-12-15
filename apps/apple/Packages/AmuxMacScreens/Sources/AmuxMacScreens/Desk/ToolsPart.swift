@@ -20,13 +20,37 @@ public struct ToolsPart: View {
         switch tools.tabs.first(where: \.front)?.shows {
         case .terminal(let view)?: TerminalTabPart(view: view, chat: chat)
         case .page(let page)?: PageTabPart(page: page, chat: chat)
-        case .review?, .files?, .file?, .choosing?, nil:
-            Text("Tools").frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .review?:
+            let menu = mirror.frame.menu
+            ReviewPagePane(
+                chat: chat, wide: tools.wide, nextChange: menu.nextChange, previousChange: menu.previousChange,
+                keysWanted: mirror.shared.pages.keys
+            )
+            .id(chat.id)
+        case .files?: files(alone: nil)
+        case .file(let id)?: files(alone: id)
+        case .choosing?, nil:
+            ToolsPage(tools: tools, terminals: chat.parts.terminals, device: device)
+        }
+    }
+
+    /// The device the agent runs on, as it is called.
+    private var device: String { chat.parts.agent.card?.host ?? "" }
+
+    @ViewBuilder private func files(alone: UInt64?) -> some View {
+        let of = FilesOf.agent(chat.id)
+        if let files = mirror.shared.files[of] {
+            FilesPane(
+                of: of, files: files, alone: alone, device: device, find: mirror.frame.menu.find,
+                keysWanted: mirror.shared.pages.keys)
+        } else {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
 
-/// A device's own files, looked through over the Devices part.
+/// A device's own files, looked through over the Devices part, until they
+/// are closed.
 public struct DeviceFilesPart: View {
     let device: DeviceFilesView
     let mirror: DeskMirror
@@ -37,7 +61,17 @@ public struct DeviceFilesPart: View {
     }
 
     public var body: some View {
-        Text("Files").frame(maxWidth: .infinity, maxHeight: .infinity)
+        if let files = mirror.shared.files[device.of] {
+            FilesPane(of: device.of, files: files, device: name, back: device.close)
+        } else {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// What the device is called, as the list of devices has it.
+    private var name: String {
+        guard case .device(_, let host) = device.of else { return "" }
+        return mirror.shared.pages.devices?.rows.first { $0.host == host }?.name ?? ""
     }
 }
 
@@ -51,6 +85,11 @@ public struct GoToFileOverlay: View {
     }
 
     public var body: some View {
-        EmptyView()
+        if let chat = mirror.chat {
+            let of = FilesOf.agent(chat.id)
+            if let find = mirror.shared.files[of]?.parts.finds.first(where: { $0.at == .over }) {
+                FilesSearch(of: of, find: find, device: chat.parts.agent.card?.host ?? "")
+            }
+        }
     }
 }

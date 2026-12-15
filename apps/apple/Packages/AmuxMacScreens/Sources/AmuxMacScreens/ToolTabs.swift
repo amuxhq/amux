@@ -1,3 +1,4 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import SwiftUI
@@ -16,7 +17,7 @@ struct ToolTabItem: Identifiable {
         case quiet, working
         case failed(Int32)
 
-        init(_ item: TerminalItem?) {
+        init(_ item: AmuxAppCore.TerminalItem?) {
             self = switch item {
             case let item? where item.state == .running: .working
             case let item?: item.exitCode.map { $0 == 0 ? .quiet : .failed($0) } ?? .quiet

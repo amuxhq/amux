@@ -7,6 +7,8 @@
 //! what it holds with [`Given::words`]. An edit made before the field saw
 //! that is made to the new words instead, so neither is lost.
 
+use std::cell::Cell;
+
 use super::screen::Shared;
 
 /// Stands in the words where a file does, one for each.
@@ -219,28 +221,41 @@ pub struct Field {
     heard: Words,
 }
 
+thread_local! {
+    /// How many fields the core being stepped has made, while one is.
+    static MADE: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Runs `make` for a core that has made `made` fields so far, counting the
+/// fields made meanwhile. A native field keeps its own words until the
+/// count it was given moves, and a feature may drop a field and make
+/// another under the same name (a form left and opened again) before the
+/// native side looks: each field a core makes starts its count past every
+/// count an earlier one could reach, so the native field takes the new
+/// field's words. The tally is the core's own, so its counts depend on
+/// nothing but what it was told.
+pub fn making<R>(made: &mut u64, make: impl FnOnce() -> R) -> R {
+    let outer = MADE.replace(Some(*made));
+    let out = make();
+    *made = MADE.replace(outer).expect("set while making");
+    out
+}
+
 impl Default for Field {
     fn default() -> Self {
+        let made = MADE.get();
+        if let Some(made) = made {
+            MADE.set(Some(made + 1));
+        }
         Self {
             words: Shared::new(Words::default()),
-            rev: 0,
+            rev: made.unwrap_or(0) << 32,
             heard: Words::default(),
         }
     }
 }
 
 impl Field {
-    /// An empty field whose count starts at `rev`. A native field keeps
-    /// its own words until the count it was given moves, so a field made
-    /// again under the name of one the native side may still show starts
-    /// past every count the earlier one reached.
-    pub fn counted_from(rev: u64) -> Self {
-        Self {
-            rev,
-            ..Self::default()
-        }
-    }
-
     pub fn words(&self) -> &Words {
         &self.words
     }

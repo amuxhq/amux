@@ -133,8 +133,7 @@ impl Fleet {
             }
             FleetAct::Rename(agent) => {
                 if self.may(profile, &agent, Change::Rename, cx.told()) {
-                    self.renames += 1;
-                    let mut name = Field::counted_from(self.renames << 32);
+                    let mut name = Field::default();
                     // Its name, and not the title its provider gave it,
                     // which could not be one.
                     let now = &listed(cx.told(), profile, &agent)?.name;

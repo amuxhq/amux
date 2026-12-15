@@ -30,7 +30,7 @@ pub use app::{
 pub use calls::{Kind, Request, Response};
 pub use cx::{AtAgent, AtPlace, Cx, HostFacts, Interest, Kit};
 pub use failure::{Failure, NotSent};
-pub use field::{FILE, Field, FileId, Given, Words};
+pub use field::{FILE, Field, FileId, Given, Words, making};
 pub use flight::{Address, Asked, CallId, Landing, Listening, Outcome, Talking};
 pub use keys::{Keyboard, KeysTarget, KeysWanted};
 pub use screen::{

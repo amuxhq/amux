@@ -1,5 +1,5 @@
+import AmuxAppCore
 import AmuxValues
-import AmuxWords
 import AppKit
 import SwiftUI
 import XCTest
@@ -10,29 +10,57 @@ import XCTest
 /// opens it at the next, however often. The fold once showed for the first
 /// two clicks only, while every click after them was kept and not drawn.
 ///
-/// The clicks are events handed to the test's own window, which sits past
-/// the edge of every display: nothing reaches the window server's pointer.
+/// The card is a live chat's, given a list of tasks; each click's fold is
+/// answered as the core answers it, with the card that has the section
+/// folded or open. The clicks are events handed to a window past the edge
+/// of every display: nothing reaches the window server's pointer.
 @MainActor
 final class ChatCardClicks: XCTestCase {
+    private var desk: LiveDesk?
+
+    override func setUp() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+    }
+
+    override func tearDown() async throws {
+        desk?.stop()
+        desk = nil
+    }
+
+    /// The card as the core last handed it over, and what folding it asks.
+    @Observable
+    final class Held {
+        var card: CardView
+        var folds = 0
+        init(_ card: CardView) { self.card = card }
+    }
+
     func testAHeadingFoldsItsSectionAtEveryClick() async throws {
-        let name = "ChatCardClicks"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defaults.removePersistentDomain(forName: name)
-        defer { defaults.removePersistentDomain(forName: name) }
-        let tasks = TasksView(
+        let desk = try await LiveDesk(steps: #"{"text": {"chunks": ["Ready."]}}, "turn_end""#)
+        self.desk = desk
+        let chat = try await desk.startAgent()
+        try await desk.idle(chat)
+        var card = try await desk.value("the chat's card") { chat.parts.card }
+        let fold = Act.card(chat.id, .fold(.tasks))
+        card.tasks = TasksView(
             done: 1, total: 2, current: "",
             entries: [TaskLine(subject: "One", mark: .done), TaskLine(subject: "Two", mark: .todo)])
-        let card = try XCTUnwrap(ChatCard(
-            git: BranchView(name: "branch", base: nil), folder: "/src/amux", here: false, native: false, changes: nil,
-            overview: Overview(tasks: tasks, jobs: [], failedServers: []), family: nil, terminals: [], previews: []))
+        let tasks = SectionLine(section: .tasks, count: 1, folded: false, urgent: nil, fold: .ready(fold))
+        card.sections = []
+        let held = Held(card)
+        let doing = DeskDoing(send: { intent in
+            guard case .act(fold) = intent else { return }
+            held.folds += 1
+            held.card.sections[0].folded.toggle()
+        })
 
         var height: CGFloat = 0
-        let view = ChatCardView(card: card, apps: FolderApps(), actions: ChatCardActions()).equatable()
+        let view = Card(held: held, chat: chat.id)
+            .environment(\.desk, doing)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .frame(width: 400, height: 400, alignment: .top)
-            .defaultAppStorage(defaults)
+            .frame(width: 320, height: 500, alignment: .top)
         let window = OffDisplayWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.borderless], backing: .buffered,
+            contentRect: CGRect(x: 0, y: 0, width: 320, height: 500), styleMask: [.borderless], backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
@@ -44,24 +72,28 @@ final class ChatCardClicks: XCTestCase {
             window.close()
         }
         try await Task.sleep(for: .milliseconds(300))
+        // The card without sections ends where the heading's rule begins:
+        // past it, the rule, then half the heading's height.
+        let heading = NSPoint(x: 160, y: 500 - (height - 4 + 9 + 13))
+        held.card.sections = [tasks]
+        try await Task.sleep(for: .milliseconds(300))
         let open = height
 
-        // The card's edge, its two rows, the rule, and half the heading.
-        let heading = NSPoint(x: 200, y: 400 - (4 + 60 + 9 + 13))
         for click in 1...6 {
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                    with: type, location: heading, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
-                try await Task.sleep(for: .milliseconds(50))
-            }
-            try await Task.sleep(for: .milliseconds(100))
+            try await AmuxMacTests.click(window, at: heading)
+            XCTAssertEqual(held.folds, click, "click \(click) asked to fold")
             if click.isMultiple(of: 2) {
                 XCTAssertEqual(height, open, "open after click \(click)")
             } else {
                 XCTAssertLessThan(height, open, "folded after click \(click)")
             }
         }
+    }
+
+    private struct Card: View {
+        let held: Held
+        let chat: ChatId
+
+        var body: some View { ChatCardView(chat: chat, card: held.card) }
     }
 }

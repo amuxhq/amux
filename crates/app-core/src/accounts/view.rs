@@ -31,7 +31,7 @@ pub enum Standing {
 }
 
 impl Standing {
-    pub(super) fn of(profile: &Profile) -> Self {
+    pub(crate) fn of(profile: &Profile) -> Self {
         let cloud = profile.cloud.as_ref().and_then(|at| at.standing.as_ref());
         match cloud {
             None | Some(InCloud::Unbound(_)) => Self::NoAccount,
@@ -47,7 +47,7 @@ impl Standing {
         }
     }
 
-    pub(super) fn signed_in(self) -> bool {
+    pub(crate) fn signed_in(self) -> bool {
         !matches!(self, Self::NoAccount | Self::SignedOut)
     }
 

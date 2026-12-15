@@ -360,8 +360,15 @@ async fn add(
         }
     }
     let there = Here::new(here.place, far);
+    let account = |device: &Here| {
+        let account = device.shell.account.clone();
+        account.session_token()?;
+        account.record()?.email
+    };
+    let own = account(&there);
     tell(News::Found(wire::SshFound {
         version: "1.0.0".to_owned(),
+        account: own.clone().unwrap_or_default(),
         ..wire::SshFound::default()
     }))
     .await;
@@ -384,6 +391,18 @@ async fn add(
         .into_iter()
         .partition(|peer| peer.host_id == there.shown().host_id);
     let others = others.into_iter().filter(|_| machine.introduce);
+    if let (true, None, Some(email)) = (machine.sign_in, own, account(here)) {
+        tell(News::Doing(AddStage::SignIn as i32)).await;
+        let session_token = here.look(|inside| inside.cloud.session(&email));
+        let request = wire::BindProfileRequest {
+            profile_id: Some(there.shell.id.0.to_vec()),
+            cloud_url: crate::cloud::SERVICE.to_owned(),
+            session_token,
+            adopt_non_pristine: true,
+        };
+        let signed_in = there.bind(request).await;
+        signed_in.map_err(|error| failed(AddStage::SignIn, error.message))?;
+    }
     tell(News::Added(wire::AddedMachine {
         peer: peer.into_iter().next(),
         run_there: String::new(),

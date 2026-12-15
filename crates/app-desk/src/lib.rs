@@ -29,7 +29,7 @@ use app_core::fleet::Walk as Arrow;
 use app_core::kit::{Broken, ChatId, Cx, Depth, HostFacts, Interest, Kit, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::settings::Switch;
-use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
+use app_core::{Act, Body, ByteKey, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
@@ -39,7 +39,6 @@ pub use screen::{
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
-use app_core::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -234,6 +233,7 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
+            News::Paired { .. } => {}
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
         }
     }

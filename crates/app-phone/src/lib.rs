@@ -230,6 +230,8 @@ impl Shape for Phone {
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
             News::Files(of, news) => place.heard_of(body, of, news),
+            // The body makes the offers; nothing here moves.
+            News::Paired { .. } => {}
             // Settling follows the account in front, wherever it changed.
             News::Switched => {}
         }

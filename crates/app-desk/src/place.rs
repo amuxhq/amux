@@ -5,9 +5,7 @@ use std::collections::BTreeMap;
 
 use app_core::fleet::FleetAct;
 use app_core::kit::{ChatId, Cx, Have, ProfileId, Told};
-use app_core::{Act, Body, Page};
-use app_core::{Attention, attention};
-use app_core::{ByteKey, Filing};
+use app_core::{Act, Attention, Body, ByteKey, Filing, Page, attention};
 
 use crate::files::DeviceFiles;
 use crate::history::Walk;

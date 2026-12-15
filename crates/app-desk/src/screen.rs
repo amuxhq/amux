@@ -3,8 +3,7 @@ use app_core::fleet::AgentMenu;
 use app_core::kit::{ChatId, Effect, Offer, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
-use app_core::{ScreenMoved, SharedMoved, parts};
-use app_core::AgentKey;
+use app_core::{AgentKey, ScreenMoved, SharedMoved, parts};
 
 use crate::DeskIntent;
 use crate::place::Rail;

@@ -169,6 +169,12 @@ pub enum HostNews {
     Crashed(Vec<u8>),
     /// How listening goes, after [`Effect::Listen`].
     Hearing(Hearing),
+    /// What has the keyboard now: taken for the request numbered `asked`,
+    /// or put there by the person (`None`). Nothing having it is said too.
+    Keys {
+        at: Option<super::KeysTarget>,
+        asked: Option<u64>,
+    },
 }
 
 /// A time zone. It crosses from the platform by its IANA name.

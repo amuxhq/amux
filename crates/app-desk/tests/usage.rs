@@ -64,7 +64,7 @@ impl Person {
     }
 
     fn close(&mut self) {
-        self.app.press_stale(DeskIntent::ClosePage(Page::Usage));
+        self.app.press_stale(DeskIntent::OpenPage(Page::Fleet));
         self.w.settle();
     }
 

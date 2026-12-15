@@ -161,7 +161,7 @@ fn a_new_agents_message_holds_a_restart_back_while_its_page_is_open() {
     desk.w.advance(60 * MINUTE);
     assert!(desk.restarts().is_empty());
     // It is kept there for the next time.
-    desk.app.press_stale(DeskIntent::ClosePage(Page::NewAgent));
+    desk.app.press_stale(DeskIntent::OpenPage(Page::Devices));
     desk.w.advance(10 * MINUTE);
     assert_eq!(desk.restarts(), [true]);
 }

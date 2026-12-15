@@ -56,6 +56,11 @@ pub trait Handed: Clone + PartialEq {
     fn fields(&self) -> Vec<(FieldId, Given)> {
         Vec::new()
     }
+
+    /// What it asks to take the keyboard.
+    fn keys(&self) -> Option<super::KeysWanted> {
+        None
+    }
 }
 
 /// Values shown together and handed over one at a time, each when it is

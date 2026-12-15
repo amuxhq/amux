@@ -129,9 +129,9 @@ impl Desk {
         self.w.settle();
     }
 
-    /// Goes back to no chat.
+    /// Goes to the New Agent page, away from every chat.
     pub fn leave(&mut self) {
-        self.app.press_stale(DeskIntent::CloseChat);
+        self.app.press_stale(DeskIntent::OpenPage(Page::NewAgent));
         self.w.settle();
     }
 

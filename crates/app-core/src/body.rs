@@ -8,7 +8,7 @@ use std::sync::Arc;
 use wire::{ByteKey, Kind, Lifecycle};
 
 use crate::accounts::Accounts;
-use crate::act::{Act, Gone};
+use crate::act::{Act, FieldId, Gone};
 use crate::asks::{Asks, Questions};
 use crate::card::Card;
 use crate::composer::{Around, Composer, ComposerNews};
@@ -18,8 +18,8 @@ use crate::feed::Feed;
 use crate::files::Files;
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
-    App, Broken, ChatId, Cx, Depth, Follow, Have, HostFacts, Input, Interest, Kit, Ms, Output,
-    Parts, ProfileId, Seed, Told,
+    App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest, Keyboard,
+    KeysTarget, Kit, Ms, Output, Parts, ProfileId, Seed, Told,
 };
 use crate::new_agent::{Manner, NewAgent, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
@@ -76,6 +76,15 @@ pub trait Shape {
     fn wanted(nav: &Self::Nav, body: &Body, facts: &HostFacts) -> Wanted;
 
     fn frame(nav: &Self::Nav, body: &Body, told: &Told) -> Self::Frame;
+
+    /// The app is about to start again as a newer amux: what it should come
+    /// back to is kept now.
+    fn leaving(_nav: &Self::Nav, _body: &Body, _cx: &mut Cx<'_>) {}
+
+    /// What is true of where the person is after every step.
+    fn check(_nav: &Self::Nav, _body: &Body, _told: &Told, _keys: &Keyboard) -> Result<(), Broken> {
+        Ok(())
+    }
 }
 
 /// What an app wants of everything.
@@ -148,6 +157,20 @@ pub struct Chat {
 impl Chat {
     pub fn gone(&self) -> Option<Gone> {
         self.around.gone
+    }
+
+    /// What in the chat is typed in: the question its agent asks, which
+    /// takes the place of the message, else the message, while there is
+    /// either.
+    pub fn typed_in(&self, id: &ChatId, told: &Told) -> Option<KeysTarget> {
+        if self.around.gone.is_some() {
+            return None;
+        }
+        if self.asks.covers(id, told) {
+            return Some(KeysTarget::Ask(id.clone()));
+        }
+        let field = FieldId::Message(id.clone());
+        (self.composer.takes_words(id, told)).then_some(KeysTarget::Field(field))
     }
 
     /// Nothing written to it reaches another agent, or comes back later.
@@ -417,7 +440,7 @@ impl Body {
     }
 
     /// The pages on screen, and what is said wherever the person is.
-    fn pages(&self, wanted: &Wanted, told: &Told, facts: &HostFacts) -> Pages {
+    fn pages(&self, wanted: &Wanted, told: &Told, facts: &HostFacts, keys: &Keyboard) -> Pages {
         let pages = &wanted.pages;
         let mut chats = wanted.chats.iter();
         let in_front = chats.find(|(_, interest)| interest.in_front);
@@ -441,6 +464,7 @@ impl Body {
             report: self.reports.view(front),
             export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
+            keys: keys.wanted(),
         }
     }
 
@@ -572,6 +596,11 @@ impl<S: Shape> App for Core<S> {
                 S::said(nav, body, one, &mut cx);
             }
         }
+        if let Some(quietly) = body.updates.due() {
+            let mut cx = kit.cx(now);
+            S::leaving(nav, body, &mut cx);
+            cx.effect(Effect::Restart { quietly });
+        }
         kit.finish(now, out);
     }
 
@@ -586,13 +615,14 @@ impl<S: Shape> App for Core<S> {
         let panes = open.filter_map(|(id, _)| Some((id.clone(), body.pane(id, told)?)));
         Screen {
             frame: S::frame(nav, body, told),
-            pages: body.pages(&wanted, told, kit.facts()),
+            pages: body.pages(&wanted, told, kit.facts(), kit.keys()),
             agents: body.agents(&wanted.pages, told),
             chats: panes.collect(),
         }
     }
 
     fn check(&self) -> Result<(), Broken> {
-        self.kit.check()
+        self.kit.check()?;
+        S::check(&self.nav, &self.body, self.kit.told(), self.kit.keys())
     }
 }

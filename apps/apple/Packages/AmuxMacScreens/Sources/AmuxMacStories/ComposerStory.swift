@@ -4,9 +4,9 @@ import AmuxMirror
 import SwiftUI
 
 extension Stories {
-    static let composer = [
-        Story("composer.states", window: .sheet, size: CGSize(width: 720, height: 2000)) { ComposerStates() }
-    ]
+    static let composer = Story("composer.states", window: .sheet, size: CGSize(width: 720, height: 2000)) {
+        ComposerStates()
+    }
 }
 
 /// The composer alone in each state that changes how it is drawn, one over
@@ -14,7 +14,7 @@ extension Stories {
 private struct ComposerStates: View {
     @State private var composers = [
         "empty", "written", "files", "commands", "refused", "working", "queued", "exited", "away",
-    ].map { (name: $0, window: DeskScreens.window("composer-" + $0)) }
+    ].map { (name: $0, window: DeskScreens.window("composer-" + $0), held: DeskScreens.held("composer-" + $0)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -22,7 +22,7 @@ private struct ComposerStates: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(one.name).font(.caption).foregroundStyle(.tertiary)
                     if let chat = one.window.chat {
-                        ChatComposer(chat, files: PickedFiles(), bytes: { _ in nil }, act: { _ in })
+                        ChatComposer(chat, files: PickedFiles(), bytes: { one.held.pictures[$0.hash] }, act: { _ in })
                     }
                 }
             }

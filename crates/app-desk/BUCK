@@ -10,7 +10,9 @@ amux_rust_library(
 amux_rust_test(
     name = "integration",
     # Each test holds its whole world itself, and takes less time than a
-    # process does to start.
+    # process does to start. Sharded so the 938 desk tests run alongside
+    # app-world's shards instead of trailing them on a single worker.
+    shards = 4,
     timeouts = {"together": True},
     deps = DEPS + cargo_dev_deps(),
 )

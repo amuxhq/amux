@@ -41,6 +41,9 @@ struct AmuxMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(MainWindowSize.first)
         .windowResizability(.contentMinSize)
+        // Opened only to tell of an ask, the app starts with no window; the
+        // core opens it when the person answers.
+        .defaultLaunchBehavior(MacApp.openedForAsk ? .suppressed : .automatic)
         .commands { DeskCommands(app: app) }
         Settings {
             DeskSettings(app: app)
@@ -75,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            Self.app?.desk?.send(.window(.quitting))
             Self.app?.desk?.stop()
             MacApp.applyUpdate()
         }

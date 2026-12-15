@@ -66,10 +66,7 @@ struct HostPage: View {
             // It is lost to both already, so Remove asks nothing.
             ActButton("Pair Again", row.pair).buttonStyle(PillButtonStyle(prominent: true))
             ActButton("Remove", row.remove).buttonStyle(PillButtonStyle())
-            if row.line != .unpaired, HostWords.runsAgents(row.platform) {
-                Button(FilesWords.browse) { desk.send(.openFilesOf(profile: profile, host: row.host)) }
-                    .buttonStyle(PillButtonStyle())
-            }
+            ActButton(FilesWords.browse, row.files).buttonStyle(PillButtonStyle())
             ActButton(row.unpair) { Text("Unpair \(PlaceNames.host(row.name))…") }
                 .buttonStyle(PillButtonStyle(destructive: true))
         }

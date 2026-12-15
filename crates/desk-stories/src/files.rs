@@ -309,10 +309,18 @@ fn of_device(desk: &Desk) -> FilesOf {
 }
 
 fn show_device(desk: &mut Desk) {
-    desk.go(DeskIntent::OpenFilesOf {
-        profile: ByteKey(desk.here.profile()),
-        host: ByteKey(desk.studio.host_id()),
-    });
+    desk.go(DeskIntent::OpenPage(Page::Devices));
+    let studio = ByteKey(desk.studio.host_id());
+    let files = desk
+        .app
+        .screen()
+        .pages
+        .devices
+        .as_ref()
+        .and_then(|page| page.rows.iter().find(|row| row.host == studio))
+        .map(|row| row.files.clone())
+        .expect("the studio is listed");
+    press(desk, &files);
     let frame = &desk.app.screen().frame;
     assert_eq!(frame.rail, Rail::Devices);
     assert!(

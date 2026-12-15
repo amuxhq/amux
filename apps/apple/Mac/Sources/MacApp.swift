@@ -35,6 +35,8 @@ final class MacApp {
     @ObservationIgnored let feeds = Feeds()
     /// How the app's scenes open their windows.
     @ObservationIgnored var open: Opening?
+    /// The system notifications for the asks the core lists.
+    @ObservationIgnored let notices = AskNotices()
     @ObservationIgnored private var crashes: MacCrashes?
     @ObservationIgnored private var update: AppUpdate?
     @ObservationIgnored private var checking: Task<Void, Never>?
@@ -47,6 +49,7 @@ final class MacApp {
 
     init() {
         platform = MacPlatform(kept: Self.keptFolder)
+        platform.notices = notices
     }
 
     var desk: Desk? {
@@ -82,15 +85,20 @@ final class MacApp {
             }
             phase = .attaching
             let config = AttachConfig(config: Self.config)
-            let app = try await Task.detached { try deskStart(config: config) }.value
+            let forAsk = Self.openedForAsk
+            let app = try await Task.detached { try deskStart(config: config, openedForAsk: forAsk) }.value
             let desk = Desk(app, platform: platform)
             platform.desk = desk
             phase = .running(desk)
             tellFacts(desk)
             followWindows(desk.mirror)
+            notices.follow(desk.mirror.frame, doing: doing)
         } catch {
             let reason = String(describing: error)
             Self.log.error("attach failed: \(reason, privacy: .public)")
+            // Opened with no window only to post an ask, the app has nothing
+            // to show the failure in, and the core never started to say so.
+            if Self.openedForAsk { NSApplication.shared.terminate(nil) }
             phase = .failed(reason)
         }
     }
@@ -272,6 +280,15 @@ final class MacApp {
     /// The installation's config file: the default one unless `AMUX_CONFIG`
     /// names another, as it does for every amux command.
     static var config: String? { environment("AMUX_CONFIG") }
+
+    /// Whether amux opened the app only to tell of a device asking to pair:
+    /// read once, and taken out of the environment so nothing the app starts
+    /// inherits it.
+    static let openedForAsk: Bool = {
+        let opened = environment("AMUX_OPENED_FOR_ASK") == "1"
+        unsetenv("AMUX_OPENED_FOR_ASK")
+        return opened
+    }()
 
     /// The account service: the real one unless `AMUX_CLOUD` points a
     /// development build at another.

@@ -50,10 +50,12 @@ struct DeskCommands: Commands {
             Divider()
             item("Go to File…", menu.goToFile, doing).keyboardShortcut("p")
             Divider()
-            // The keys for these, ⌥ with the arrows, are the review's own:
-            // in a message they move through its words.
+            // The keys for these, ⌥ with the arrows and ⇧ for files, are the
+            // review's own: in a message they move through its words.
             item("Next Change", menu.nextChange, doing)
             item("Previous Change", menu.previousChange, doing)
+            item("Next File", menu.nextFile, doing)
+            item("Previous File", menu.previousFile, doing)
             Divider()
             // Down and up the sidebar's list from wherever the keys are,
             // the composer included, whether or not the sidebar shows.
@@ -91,6 +93,7 @@ extension MenuView {
     /// Before amux is reached: nothing to offer.
     static let none = MenuView(
         newAgent: .hidden, find: .hidden, goToFile: .hidden, nextChange: .hidden, previousChange: .hidden,
+        nextFile: .hidden, previousFile: .hidden,
         sidebarShown: false, sidebar: .hidden, toolsShown: false, tools: .hidden, toolsWide: false, wide: .hidden,
         terminalShown: false, terminal: .hidden, larger: .hidden, smaller: .hidden, usualSize: .hidden,
         agents: .hidden, devices: .hidden, usage: .hidden, settings: .hidden, back: .hidden, forward: .hidden,

@@ -435,7 +435,7 @@ fn tools(screens: &Screens) {
     let mut desk = relay_flake(&[&experiments::WORKSPACES, &experiments::TERMINALS]);
     tool(&mut desk, ToolsAct::Toggle);
     assert_eq!(tabs(&desk), [Shows::Choosing]);
-    assert!(matches!(tools_view(&desk).previews, Offer::Disabled(())));
+    assert!(matches!(tools_view(&desk).previews, Offer::Disabled(_)));
     desk.write(screens, "tools.page-no-browser");
 
     let mut desk = relay_flake(&EVERYTHING);

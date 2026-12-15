@@ -25,7 +25,7 @@ public struct OverEverything: ViewModifier {
         content
             .overlay(alignment: .bottom) {
                 if let notMade = frame.notMade {
-                    NotMadeBanner(notMade: notMade, open: frame.menu.newAgent)
+                    NotMadeBanner(notMade: notMade.notMade, open: frame.menu.newAgent, putAway: notMade.putAway)
                         .padding(16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -165,6 +165,7 @@ extension ReportView {
 private struct NotMadeBanner: View {
     let notMade: NotMade
     let open: DeskOffer
+    let putAway: DeskOffer
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -180,6 +181,10 @@ private struct NotMadeBanner: View {
             if notMade.onPage {
                 DeskButton("Open New Agent", open).buttonStyle(PillButtonStyle(small: true))
             }
+            DeskButton(putAway) { Icon(.x, size: 12) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.textTertiary)
+                .help("Dismiss")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)

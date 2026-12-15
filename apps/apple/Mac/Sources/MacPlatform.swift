@@ -29,6 +29,8 @@ final class MacPlatform: DeskPlatform {
     /// file its bytes gather in until they are all there.
     private var copies: [ByteKey: (to: URL?, part: URL)] = [:]
     private var signing: SignInBrowser?
+    /// Where the core's asks to post notifications go.
+    weak var notices: AskNotices?
     private static let log = Logger(subsystem: "sh.amux.desktop", category: "platform")
 
     init(kept: URL) {
@@ -37,6 +39,10 @@ final class MacPlatform: DeskPlatform {
 
     func run(_ effect: Effect) {
         switch effect {
+        case .quit:
+            NSApplication.shared.terminate(nil)
+        case .askToNotify:
+            notices?.askToNotify()
         case .openUrl(let url):
             if let url = URL(string: url) { NSWorkspace.shared.open(url) }
         case .copy(let words):

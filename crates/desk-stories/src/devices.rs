@@ -287,7 +287,7 @@ fn asking(screens: &Screens) {
     list.write(screens, "pair.compare");
 
     list.press(&yes);
-    assert_eq!(list.stage(), PairingStage::Waiting);
+    assert!(matches!(list.stage(), PairingStage::Waiting { .. }));
     list.write(screens, "pair.waiting");
 }
 
@@ -419,6 +419,11 @@ fn adding_over_ssh(screens: &Screens) {
     list.write(screens, "add.machine");
 
     list.press(&offered.add);
+    let choices = list.page().choosing.clone().expect("its choices are open");
+    assert!(choices.sign_in.is_some());
+    list.write(screens, "add.choices");
+
+    list.press(&choices.add);
     let adding = list.adding();
     let question = adding.question.clone().expect("ssh asks");
     assert!(question.secret);

@@ -25,7 +25,7 @@ use wire::installation_service_server::InstallationService as _;
 const APP: &str = "sh.amux.desktop";
 
 /// Tells the app it was opened for a device asking to pair, so it shows no
-/// window (`AppModel.openedForAsk`).
+/// window (`MacApp.openedForAsk`).
 const FOR_ASK: &str = "AMUX_OPENED_FOR_ASK=1";
 
 /// Opens the Mac app each time a device asks one of the daemon's profiles

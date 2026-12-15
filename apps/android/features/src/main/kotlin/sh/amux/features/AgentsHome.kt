@@ -801,7 +801,7 @@ private fun FleetListContent(
 
 /** The heading over the agents at work, "Working 3", drawn as Settled's row is. */
 @Composable
-private fun WorkingHeading(count: Int, modifier: Modifier = Modifier) {
+internal fun WorkingHeading(count: Int, modifier: Modifier = Modifier) {
     val colors = AmuxTheme.colors
     val spoken = stringResource(R.string.home_working_spoken, count)
     Row(
@@ -841,19 +841,20 @@ private fun WorkingHeading(count: Int, modifier: Modifier = Modifier) {
  * stopped. What it is doing is said, not drawn.
  */
 @Composable
-private fun WorkingRow(
+internal fun WorkingRow(
     row: FleetRow,
     now: Instant,
     onOpen: () -> Unit,
     onOpenMenu: () -> Unit,
     onMenuAction: (RowMenuAction) -> Unit,
+    actions: List<RowMenuAction> = rowMenuActions(row),
 ) {
     val words = remember(row, now) { FleetCardFace.of(row, now).words?.text }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(TestTags.homeRow(row.id.agent))
-            .opensAgent(row, spokenRow(row, words), onOpen, onOpenMenu, onMenuAction)
+            .opensAgent(row, spokenRow(row, words), onOpen, onOpenMenu, onMenuAction, actions)
             .heightIn(min = 48.dp)
             .padding(horizontal = Space.margin),
         verticalAlignment = Alignment.CenterVertically,
@@ -904,8 +905,8 @@ private fun Modifier.opensAgent(
     onOpen: () -> Unit,
     onOpenMenu: () -> Unit,
     onMenuAction: (RowMenuAction) -> Unit,
+    actions: List<RowMenuAction>,
 ): Modifier {
-    val actions = remember(row) { rowMenuActions(row) }
     val custom = actions.map { action ->
         CustomAccessibilityAction(rowMenuLabel(action)) {
             onMenuAction(action)
@@ -928,13 +929,14 @@ private fun Modifier.opensAgent(
 }
 
 @Composable
-private fun AgentListRow(
+internal fun AgentListRow(
     row: FleetRow,
     now: Instant,
     showDivider: Boolean,
     onOpen: () -> Unit,
     onOpenMenu: () -> Unit,
     onMenuAction: (RowMenuAction) -> Unit,
+    actions: List<RowMenuAction> = rowMenuActions(row),
 ) {
     val rowTag = TestTags.homeRow(row.id.agent)
     val colors = AmuxTheme.colors
@@ -958,7 +960,7 @@ private fun AgentListRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .opensAgent(row, spokenRow(row, words?.text), onOpen, onOpenMenu, onMenuAction)
+                .opensAgent(row, spokenRow(row, words?.text), onOpen, onOpenMenu, onMenuAction, actions)
                 .heightIn(min = AgentRowMinHeight)
                 .padding(horizontal = Space.margin, vertical = Space.m),
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1168,7 +1170,7 @@ private fun styledSecondLine(
  * under it inset to their names.
  */
 @Composable
-private fun SettledHeadRow(
+internal fun SettledHeadRow(
     count: Int,
     onClick: () -> Unit,
 ) {
@@ -1345,10 +1347,11 @@ private fun rowMenuLabel(action: RowMenuAction): String = stringResource(
 )
 
 @Composable
-private fun AgentRowActionSheet(
+internal fun AgentRowActionSheet(
     row: FleetRow,
     onDismiss: () -> Unit,
     onAction: (RowMenuAction) -> Unit,
+    actions: List<RowMenuAction> = rowMenuActions(row),
 ) {
     AmuxSheet(
         onDismissRequest = onDismiss,
@@ -1360,7 +1363,7 @@ private fun AgentRowActionSheet(
                 .testTag(TestTags.HOME_ROW_ACTIONS_SHEET),
         ) {
             AmuxSheetHeader(title = row.name)
-            for (action in rowMenuActions(row)) {
+            for (action in actions) {
                 AmuxActionRow(
                     icon = when (action) {
                         RowMenuAction.Pin, RowMenuAction.Unpin -> AmuxIcon.Pin

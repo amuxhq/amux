@@ -30,4 +30,5 @@ genrule(
     cmd = "$(exe :phone-stories) $OUT",
     default_target_platform = PLATFORM,
     exec_compatible_with = LINUX_EXEC,
+    visibility = ["PUBLIC"],
 )

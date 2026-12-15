@@ -200,9 +200,7 @@ public struct DevicesPart: View {
 
     @ViewBuilder private func middle(_ devices: DevicesView) -> some View {
         if let pairing = devices.pairing {
-            // The list names the device by what it was called as this began.
-            let platform = devices.rows.first { $0.name == pairing.name }?.platform
-            PairingStagePage(pairing: pairing, platform: platform)
+            PairingStagePage(pairing: pairing)
         } else if let adding = devices.adding {
             AddingPage(adding: adding, profile: devices.profile)
         } else if let row = devices.rows.first(where: { $0.host == shown.host }) {

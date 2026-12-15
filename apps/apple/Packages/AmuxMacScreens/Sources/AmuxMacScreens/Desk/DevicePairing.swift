@@ -85,17 +85,13 @@ struct OthersChoice: View {
     @Environment(\.desk) private var desk
 
     var body: some View {
-        OthersTick(
-            names: others.names,
-            on: Binding(get: { others.on }, set: { desk.press($0 ? others.turnOn : others.turnOff) }))
+        OthersTick(names: others.names, on: desk.flip(others.on, on: others.turnOn, off: others.turnOff))
     }
 }
 
 /// A pairing on screen, from reaching the device to how it ended.
 struct PairingStagePage: View {
     let pairing: PairingView
-    /// What the device is, where the list says.
-    let platform: Platform?
 
     var body: some View {
         let name = PlaceNames.host(pairing.name)
@@ -103,7 +99,7 @@ struct PairingStagePage: View {
         case .asked(let ask):
             AskedPage(ask: ask)
         case let stage:
-            PairingPage(icon: HostWords.symbol(platform)) {
+            PairingPage(icon: HostWords.symbol(pairing.platform)) {
                 switch stage {
                 case .asking, .asked:
                     PairingTitle("Connecting to \(name)")
@@ -119,8 +115,10 @@ struct PairingStagePage: View {
                         cancel(no)
                     }
                     nothingThere(name)
-                case .waiting:
+                case .waiting(let number):
                     PairingTitle("Pairing with \(name)")
+                    // Still up for the person at the other device to compare.
+                    if let number { PairingNumber(digits: number) }
                     WaitingWords("Waiting for \(name)")
                     cancel(pairing.putAway)
                     nothingThere(name)
@@ -218,6 +216,7 @@ struct PairingAskCard: View {
                         InlineLink("Ignore") { desk.press(ask.ignore) }
                             .font(.ui(.meta))
                             .disabled(ask.ignore.ready == nil)
+                            .whyNot(ask.ignore.why)
                     }
                 }
             }
@@ -230,9 +229,11 @@ struct PairingAskCard: View {
     }
 }
 
-/// A yes to a device's ask that did not pair, said where the ask was.
+/// A yes to a device's ask that did not pair, said where the ask was until
+/// it is put away.
 struct AskFailedLine: View {
     let failed: AskFailed
+    @Environment(\.desk) private var desk
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -241,6 +242,14 @@ struct AskFailedLine: View {
                 .foregroundStyle(Palette.textSecondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if failed.putAway.shown {
+                BarButton(symbol: .x, help: "Dismiss", size: 12, disabled: failed.putAway.ready == nil) {
+                    desk.press(failed.putAway)
+                }
+                .whyNot(failed.putAway.why)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
         }
         .font(.ui(.meta))
         .padding(.horizontal, 10)

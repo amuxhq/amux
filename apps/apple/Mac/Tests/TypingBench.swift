@@ -85,7 +85,9 @@ final class TypingBench: XCTestCase {
         field.insertText("so ", replacementRange: NSRange(location: NSNotFound, length: 0))
         composer.layoutSubtreeIfNeeded()
 
-        let rows = chat.rows.count
+        // Following the newest row, the core holds only the rows near it,
+        // so the answer shows as the last row changing, not as more rows.
+        let last = chat.rows.last
         sent = []
         var keys: [Double] = [], drawn: [Double] = []
         var typed = "so "
@@ -108,7 +110,7 @@ final class TypingBench: XCTestCase {
         let span = meter.stop()
         XCTAssertEqual(field.string, typed)
         XCTAssertEqual(chat.parts.composer.field?.words.text, typed)
-        XCTAssertGreaterThan(chat.rows.count, rows, "the answer streamed meanwhile")
+        XCTAssertNotEqual(chat.rows.last, last, "the answer streamed meanwhile")
 
         let name = "type into a stream"
         var samples = [

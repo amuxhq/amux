@@ -69,6 +69,9 @@ pub enum NotAttachedWhy {
 struct Attached {
     attachment: Attachment,
     state: State,
+    /// It came back with a message that could not go without it, and stays
+    /// until the person takes it out, however often storing it fails.
+    came_back: bool,
 }
 
 impl Attached {
@@ -233,7 +236,13 @@ impl Message {
     fn hold(&mut self, attachment: Attachment, state: State) -> FileId {
         self.last += 1;
         let id = FileId(self.last);
-        self.files.insert(id, Attached { attachment, state });
+        let came_back = matches!(state, State::Unstored(_));
+        let attached = Attached {
+            attachment,
+            state,
+            came_back,
+        };
+        self.files.insert(id, attached);
         id
     }
 
@@ -316,7 +325,7 @@ impl Message {
                 }
                 State::Storing(outcome, file) => match cx.heard(outcome) {
                     Some(Ok(_)) => attached.state = State::Stored,
-                    Some(Err(why)) if whole => {
+                    Some(Err(why)) if whole || attached.came_back => {
                         said = Some(NotAttached {
                             name: name_of(&attached.attachment),
                             why: NotAttachedWhy::Failed(why.to_string()),
@@ -336,6 +345,16 @@ impl Message {
             said = said.or(unattached);
         }
         said
+    }
+
+    /// Tries again the files that came back with a message.
+    pub fn store_again(&mut self, with: &ChatId, cx: &mut Cx<'_>) -> Option<NotAttached> {
+        for attached in self.files.values_mut() {
+            if let State::Unstored(file) = &attached.state {
+                attached.state = State::Here(file.clone());
+            }
+        }
+        self.store(Some(with), cx)
     }
 
     /// Whether every file among the words is where the agent can read it,

@@ -2,6 +2,7 @@
 //! and the name it gives this computer.
 
 use std::io;
+use std::time::Duration;
 
 #[cfg(unix)]
 mod unix;
@@ -54,6 +55,13 @@ impl MemorySample {
 /// Windows' private bytes. Returns `Unsupported` on mobile platforms.
 pub fn process_memory(pid: crate::Pid) -> io::Result<MemorySample> {
     imp::process_memory(pid)
+}
+
+/// How long the calling thread has run on a processor, which on a busy
+/// machine is less than the time that passed. Returns `Unsupported` on
+/// Windows, which counts it only by the scheduler's 16 ms tick.
+pub fn thread_time() -> io::Result<Duration> {
+    imp::thread_time()
 }
 
 /// The machine's hardware model (`hw.model` on macOS, DMI product name on

@@ -36,7 +36,7 @@ service Terminals1 {
   // attached, both looked at as it ends, and is left alone otherwise. Every
   // answer is a success. A caller that hears none must not ask again: the
   // shell may be at work by then.
-  rpc CloseTerminal(TerminalRequest) returns (TerminalCloseResponse);
+  rpc CloseTerminal(TerminalCloseRequest) returns (TerminalCloseResponse);
   // Names a terminal; an empty name goes back to the derived one.
   rpc RenameTerminal(TerminalRenameRequest) returns (TerminalSummary);
   // A view: the first message is `open`; the host answers with frames until
@@ -69,6 +69,11 @@ message TerminalRequest {
 
 message TerminalEndResponse {
   bool ended = 1;
+}
+
+message TerminalCloseRequest {
+  bytes agent_id = 1;
+  string terminal_id = 2;
 }
 
 message TerminalCloseResponse {

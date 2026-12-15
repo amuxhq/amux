@@ -251,6 +251,14 @@ impl Client {
     ) {
         self.face.level(changes.screen);
         for effect in changes.effects {
+            // A file of the chat's opens from the bytes the core holds.
+            if let app_core::kit::Effect::ShowFile(file) = &effect {
+                let bytes = self.runner.with(|core| core.blob(&file.hash));
+                if let Some(Err(error)) = bytes.map(|bytes| crate::open::show(&file.name, &bytes)) {
+                    self.face.notice(format!("could not open the file: {error}"));
+                }
+                continue;
+            }
             match self.host.effect(effect) {
                 Done::Nothing => {}
                 Done::Kept(name, bytes) => self.runner.kept(name, bytes),

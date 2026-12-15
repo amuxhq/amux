@@ -331,3 +331,77 @@ impl Editor {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use app_core::kit::FileId;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use super::{Editor, PLACEHOLDER};
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn typed(text: &str) -> Editor {
+        let mut editor = Editor::default();
+        editor.insert_str(text);
+        editor
+    }
+
+    #[test]
+    fn a_file_is_one_position_and_one_backspace() {
+        let mut editor = typed("see ");
+        editor.insert_file(FileId(1));
+        editor.insert_str(" here");
+        for _ in 0..5 {
+            editor.key(key(KeyCode::Left));
+        }
+        assert!(editor.key(key(KeyCode::Backspace)));
+        assert!(editor.files().is_empty());
+        assert_eq!(editor.text(), "see  here");
+    }
+
+    #[test]
+    fn files_keep_their_order_when_put_between_others() {
+        let mut editor = Editor::default();
+        editor.insert_file(FileId(1));
+        editor.insert_file(FileId(3));
+        editor.key(key(KeyCode::Left));
+        editor.insert_file(FileId(2));
+        assert_eq!(editor.files(), [FileId(1), FileId(2), FileId(3)]);
+    }
+
+    #[test]
+    fn every_kill_can_be_yanked_back_with_its_files() {
+        let mut editor = typed("keep ");
+        editor.insert_file(FileId(1));
+        editor.insert_str(" words");
+        assert!(editor.kill_all());
+        assert!(editor.is_empty());
+        assert!(editor.key(ctrl('y')));
+        assert_eq!(editor.text(), format!("keep {PLACEHOLDER} words"));
+        assert_eq!(editor.files().len(), 1);
+        editor.key(ctrl('w'));
+        assert_eq!(editor.text(), format!("keep {PLACEHOLDER} "));
+        editor.key(ctrl('u'));
+        assert!(editor.is_empty());
+        editor.key(ctrl('y'));
+        assert_eq!(editor.files().len(), 1);
+    }
+
+    #[test]
+    fn ctrl_j_is_the_newline_and_up_moves_between_lines() {
+        let mut editor = typed("first");
+        editor.key(ctrl('j'));
+        editor.insert_str("second");
+        assert!(!editor.on_first_line());
+        editor.key(key(KeyCode::Up));
+        assert!(editor.on_first_line());
+        assert_eq!(editor.text(), "first\nsecond");
+    }
+}

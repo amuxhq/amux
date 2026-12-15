@@ -15,6 +15,7 @@ pub mod face;
 #[cfg(feature = "testing")]
 pub mod goldens;
 mod host;
+mod open;
 pub(crate) mod markdown;
 pub(crate) mod panel;
 mod platform;

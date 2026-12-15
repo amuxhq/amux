@@ -103,8 +103,9 @@ impl Host {
                 let bytes = std::fs::read(self.kept_path(&name)).ok();
                 Done::Kept(name, bytes)
             }
-            // The terminal shows no files of its own, listens to nobody,
-            // signs nobody in and opens no previews: those are the apps'.
+            // A chat's file opens from bytes only the core holds, so the
+            // client opens it. The terminal listens to nobody, signs nobody
+            // in and opens no previews: those are the apps'.
             Effect::ShowFile(_)
             | Effect::OpenProxy { .. }
             | Effect::CloseProxy { .. }
@@ -294,4 +295,23 @@ fn open_url(url: &str) -> std::io::Result<()> {
             .map(|_| ());
     }
     crate::platform::system_open(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_url;
+
+    #[test]
+    fn links_that_could_escape_the_openers_quoting_are_refused() {
+        for url in [
+            "https://example.com/a b",
+            "https://example.com/\"&calc",
+            "https://example.com/'x'",
+            "https://example.com/\u{1b}]52;c;x\u{7}",
+            "https://example.com/\tx",
+            "file:///etc/passwd",
+        ] {
+            assert!(open_url(url).is_err(), "{url:?} was opened");
+        }
+    }
 }

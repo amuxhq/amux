@@ -31,11 +31,6 @@ public struct DevicePlaces: Equatable, Sendable {
     var spoken: String { host.local ? "this Mac" : PlaceNames.host(host.name) }
 }
 
-extension HostView {
-    /// Whether agents run on it: a phone only follows them.
-    public var runsAgents: Bool { platform != .ios && platform != .android }
-}
-
 extension PlaceNames {
     /// A path's last part, whichever way its device writes one.
     static func leaf(_ path: String) -> String {

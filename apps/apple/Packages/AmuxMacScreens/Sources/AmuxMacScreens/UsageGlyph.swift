@@ -91,52 +91,23 @@ struct LimitLine: View {
     }
 }
 
-/// The rail's way to the Usage page, at its foot, and while the
-/// pointer rests on it, every account behind it.
-struct UsageButton: View {
-    let page: UsagePage
-    let selected: Bool
-    let hover: @MainActor (Bool) -> Void
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Icon(.usage, size: 18, solid: selected)
-                .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
-                .frame(width: Metrics.railButton, height: Metrics.railButton)
-                .background(
-                    RoundedRectangle(cornerRadius: Radius.rail, style: .continuous)
-                        .fill(selected || hovering ? Palette.hover : .clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover {
-            hovering = $0
-            hover($0)
-        }
-        // The popover names it where there is one.
-        .help(page.current.isEmpty ? "Usage (⌘3)" : nil)
-        .accessibilityLabel(UsageWords.glyph(page.usage))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// Every account signed in to and every window of it, beside the button
-/// while the pointer rests there.
+/// Every account signed in to and every window of it, beside the rail's
+/// Usage button while the pointer rests there.
 struct UsagePopover: View {
-    let page: UsagePage
-    let open: @MainActor (UsageAccount?) -> Void
+    let accounts: [UsageAccount]
+    let now: Date
+    /// Opens the Usage page.
+    let open: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             // A short window scrolls them, rather than cut the first off.
             ViewThatFits(in: .vertical) {
-                accounts
-                ScrollView { accounts }.scrollBounceBehavior(.basedOnSize)
+                list
+                ScrollView { list }.scrollBounceBehavior(.basedOnSize)
             }
             Rectangle().fill(Palette.line).frame(height: 1)
-            Button { open(nil) } label: {
+            Button { open() } label: {
                 HStack {
                     Text("Open Usage")
                     Spacer()
@@ -156,9 +127,9 @@ struct UsagePopover: View {
         .elevation(.floating)
     }
 
-    private var accounts: some View {
+    private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(page.current.enumerated()), id: \.element.key) { index, account in
+            ForEach(Array(accounts.enumerated()), id: \.element.key) { index, account in
                 if index > 0 { Rectangle().fill(Palette.line).frame(height: 1) }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
@@ -171,7 +142,7 @@ struct UsagePopover: View {
                         Text(UsageWords.noLimits(account)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                     }
                     ForEach(Array(account.limits.enumerated()), id: \.offset) { _, limit in
-                        LimitLine(limit: limit, now: page.now)
+                        LimitLine(limit: limit, now: now)
                     }
                     if let resets = UsageWords.toRedeem(account) {
                         HStack(spacing: 6) {
@@ -185,7 +156,7 @@ struct UsagePopover: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .onTapGesture { open(account) }
+                .onTapGesture { open() }
             }
         }
     }

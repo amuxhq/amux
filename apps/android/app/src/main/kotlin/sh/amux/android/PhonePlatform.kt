@@ -29,6 +29,7 @@ import sh.amux.appcore.SignedIn
 import sh.amux.appvalues.AccountReply
 import sh.amux.appvalues.AccountRequest
 import sh.amux.bridge.FileRead
+import sh.amux.bridge.PhoneAppInterface
 import sh.amux.bridge.accountRequest
 import sh.amux.core.mirror.PhoneCore
 import sh.amux.shell.DictationController
@@ -68,7 +69,13 @@ class PhonePlatform(
     private val dictation: DictationController,
     val oauth: OAuthBrowser,
 ) {
+    /**
+     * The core, for what it is told on the main thread. What is answered off
+     * it goes straight to [app], which is there before the core's first
+     * screen asks for anything.
+     */
     var core: PhoneCore? = null
+    var app: PhoneAppInterface? = null
     var screen: PhoneScreen? = null
     val picked = PickedFiles(context)
 
@@ -115,7 +122,7 @@ class PhonePlatform(
                 val name = effect.name
                 keeping.execute {
                     val file = File(kept, name)
-                    core?.kept(name, file.takeIf { it.isFile }?.readBytes())
+                    app?.kept(name, file.takeIf { it.isFile }?.readBytes())
                 }
             }
             // The core's driver serves previews itself.
@@ -149,7 +156,7 @@ class PhonePlatform(
     private fun read(source: ULong, made: (ByteArray) -> ByteArray) {
         reading.execute {
             val read = picked.read(source).mapCatching(made)
-            core?.fileRead(
+            app?.fileRead(
                 source,
                 read.fold({ FileRead.Read(it) }, { FileRead.Failed(it.message ?: it.javaClass.simpleName) }),
             )
@@ -158,7 +165,7 @@ class PhonePlatform(
 
     /** A chat's file: a picture is shown over the app, anything else goes to the app that opens its kind. */
     private fun show(blob: BlobRef) {
-        val bytes = core?.blob(blob.hash) ?: return
+        val bytes = app?.blob(blob.hash) ?: return
         val folder = File(context.cacheDir, "amux-files/${UUID.randomUUID()}").apply { mkdirs() }
         val file = File(folder, blob.name.ifEmpty { "file" })
         file.writeBytes(bytes)
@@ -185,7 +192,7 @@ class PhonePlatform(
             }
             is CopyStep.Held -> {
                 val part = part(copy) ?: return
-                val bytes = core?.blob(step.v1) ?: return
+                val bytes = app?.blob(step.v1) ?: return
                 keeping.execute { runCatching { part.writeBytes(bytes) }.onFailure { failed(copy, it) } }
             }
             is CopyStep.Save -> {

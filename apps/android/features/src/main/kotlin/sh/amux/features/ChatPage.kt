@@ -70,6 +70,7 @@ import sh.amux.appcore.FilesOf
 import sh.amux.appcore.MessageAct
 import sh.amux.appcore.Opening
 import sh.amux.appcore.ReviewAct
+import sh.amux.appcore.Spot
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Composer
 import sh.amux.uistate.Waiting
@@ -398,25 +399,46 @@ private fun ChatFeed(
         )
     }
 
-    // Following: each row that comes, or grows, keeps the newest in view.
+    // Following: each row that comes, or grows, keeps the newest in view,
+    // unless the reader has the list in hand.
     LaunchedEffect(listState) {
         snapshotFlow { rows.size to rows.lastOrNull() }
-            .filter { chat.feed.value.following && rows.isNotEmpty() }
+            .filter { chat.feed.value.following && rows.isNotEmpty() && !listState.isScrollInProgress }
             .collect { listState.scrollToItem(rows.lastIndex, Int.MAX_VALUE) }
     }
-    LaunchedEffect(feed.toNewest) {
-        if (rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex, Int.MAX_VALUE)
+    // A list made anew opens where the reader left the chat, else at its
+    // newest row, which the core is told it now follows.
+    var opened by remember(listState) { mutableStateOf(false) }
+    LaunchedEffect(feed.toNewest, rows.isNotEmpty()) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        val left = feed.leftAt.takeIf { !opened }?.let { at -> rows.indexOfFirst { it.id == at.row } to -at.below }
+        opened = true
+        if (left != null && left.first >= 0) {
+            listState.scrollToItem(left.first, left.second)
+            return@LaunchedEffect
+        }
+        listState.scrollToItem(rows.lastIndex, Int.MAX_VALUE)
+        if (!chat.feed.value.following) tell(Act.Feed(id, FeedAct.Reading(newest = true, at = null)))
     }
     LaunchedEffect(feed.jump?.number) {
         val jump = feed.jump ?: return@LaunchedEffect
         val at = rows.indexOfFirst { it.id == jump.row }
         if (at >= 0) listState.scrollToItem(at)
     }
+    // Where the reader is goes back each time a scroll settles. Read on every
+    // frame instead, a row growing past the bottom before following catches
+    // up would pass for the reader leaving the newest.
     LaunchedEffect(listState) {
-        snapshotFlow { !listState.canScrollForward }
+        snapshotFlow { listState.isScrollInProgress }
             .distinctUntilChanged()
+            .filter { !it }
             .drop(1)
-            .collect { newest -> tell(Act.Feed(id, FeedAct.Reading(newest = newest, at = null))) }
+            .collect {
+                val newest = !listState.canScrollForward
+                val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+                val at = first?.takeIf { !newest }?.let { Spot(row = it.key as? String ?: return@let null, below = it.offset) }
+                tell(Act.Feed(id, FeedAct.Reading(newest = newest, at = at)))
+            }
     }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.canScrollBackward.not() }

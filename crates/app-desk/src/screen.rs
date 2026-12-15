@@ -139,6 +139,8 @@ pub struct TabView {
     pub id: u64,
     pub shows: Shows,
     pub front: bool,
+    /// A page's own text size, in percent; code's is the frame's.
+    pub zoom: u32,
     pub show: DeskOffer,
     pub close: DeskOffer,
 }

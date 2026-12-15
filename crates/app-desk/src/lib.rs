@@ -190,7 +190,14 @@ impl Shape for Desk {
                 (place.settings, place.window) = (false, Window::Main);
             }
             DeskIntent::Window(WindowAct::Front(window)) => place.window = window,
-            DeskIntent::Code(step) => place.start.step_code(step, cx),
+            // With a page in front only that page changes size.
+            DeskIntent::Code(step) => {
+                let shown = place.chat_shown().cloned();
+                let page = shown.is_some_and(|chat| place.tools_of(&chat).zoom(step));
+                if !page {
+                    place.start.step_code(step, cx);
+                }
+            }
             DeskIntent::PutAwayPicker => place.picker = None,
             DeskIntent::OpenFilesOf { profile, host } => {
                 place.device_files(FilesOf::Device { profile, host });

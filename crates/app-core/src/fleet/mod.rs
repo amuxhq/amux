@@ -110,6 +110,9 @@ pub struct Fleet {
     doing: BTreeMap<AgentKey, Doing>,
     later: BTreeMap<AgentKey, Later>,
     asking: Option<Asking>,
+    /// How many times a name was asked for: each field for one starts its
+    /// count past the ones before, which a native field may still show.
+    renames: u64,
     /// Oldest first, each until the person has read it.
     troubles: VecDeque<Trouble>,
     search: Field,

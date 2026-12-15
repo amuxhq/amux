@@ -230,6 +230,17 @@ impl Default for Field {
 }
 
 impl Field {
+    /// An empty field whose count starts at `rev`. A native field keeps
+    /// its own words until the count it was given moves, so a field made
+    /// again under the name of one the native side may still show starts
+    /// past every count the earlier one reached.
+    pub fn counted_from(rev: u64) -> Self {
+        Self {
+            rev,
+            ..Self::default()
+        }
+    }
+
     pub fn words(&self) -> &Words {
         &self.words
     }

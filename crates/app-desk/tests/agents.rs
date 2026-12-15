@@ -560,6 +560,20 @@ fn renaming_starts_from_the_name_and_not_the_title() {
 }
 
 #[test]
+fn a_name_asked_for_again_before_the_screen_is_taken_shows_the_name_again() {
+    let mut home = at_home();
+    let agent = home.agent("fix-login");
+    let field = home.name_field(&agent);
+    home.act(FleetAct::Rename(agent.clone()));
+    home.app.hold_takes();
+    home.app.type_into(&field, "-and-more");
+    home.act(FleetAct::Cancel);
+    home.act(FleetAct::Rename(agent.clone()));
+    home.app.take();
+    assert_eq!(home.app.written(&field).text, "fix-login");
+}
+
+#[test]
 fn a_name_that_is_not_one_says_why_before_it_is_sent() {
     let mut home = at_home();
     let agent = home.agent("fix-login");

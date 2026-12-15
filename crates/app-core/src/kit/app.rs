@@ -167,9 +167,6 @@ pub enum Effect {
     StopListening,
     /// Quit the app.
     Quit,
-    /// Ask the person whether the app may tell them things while they are
-    /// elsewhere; the system asks only the first time.
-    AskToNotify,
     /// Start again, as the version that took this one's place, on what is on
     /// screen now. `quietly` opens behind whatever else the person is in.
     Restart {
@@ -237,8 +234,9 @@ pub enum Effect {
     OpenSettings(SystemPage),
     /// Hand words to the system to send, as a link to the person themself.
     ShareText(String),
-    /// Ask the person whether the app may notify them; answered by
-    /// [`HostNews::Notifying`].
+    /// Ask the person whether the app may notify them while they are
+    /// elsewhere; the system asks only the first time. A phone hears the
+    /// answer as [`HostNews::Notifying`].
     AskToNotify,
     /// Say where the push service reaches this device, with
     /// [`HostNews::PushToken`].

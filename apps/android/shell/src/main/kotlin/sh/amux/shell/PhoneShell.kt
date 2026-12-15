@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.Act
@@ -31,10 +32,11 @@ import sh.amux.appcore.ChatId
 import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Offer
 import sh.amux.appcore.ProfileLine
+import sh.amux.appcore.ReportView
 import sh.amux.appcore.SignInEnd
 import sh.amux.appcore.Standing
 import sh.amux.appcore.Tool
-import sh.amux.bridge.ReadFile
+import sh.amux.bridge.ReadFileInterface
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhoneOfferView
 import sh.amux.appphone.PhonePage
@@ -98,7 +100,7 @@ fun PhoneShell(
     mirror: PhoneMirror,
     send: (PhoneIntent) -> Unit,
     blob: (ByteKey) -> ByteArray?,
-    file: (ByteKey) -> ReadFile?,
+    file: (ByteKey) -> ReadFileInterface?,
     modifier: Modifier = Modifier,
     local: PhoneLocal = PhoneLocal(),
     onLocal: (SettingsAction) -> Unit = {},
@@ -125,7 +127,12 @@ fun PhoneShell(
     val back = frame.back.value
     BackHandler(enabled = back !is PhoneOfferView.Hidden) { go(back) }
 
-    AmuxGround(modifier = modifier.testTag(TestTags.SHELL)) {
+    val reportOpen = pages.report.value is ReportView.Open
+    AmuxGround(
+        modifier = modifier
+            .then(if (reportOpen) Modifier.clearAndSetSemantics {} else Modifier)
+            .testTag(TestTags.SHELL),
+    ) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = AmuxTheme.colors.ink,
@@ -239,7 +246,7 @@ private fun PhonePages(
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
-    file: (ByteKey) -> ReadFile?,
+    file: (ByteKey) -> ReadFileInterface?,
     local: PhoneLocal,
     onLocal: (SettingsAction) -> Unit,
     webs: PageWebs,
@@ -358,7 +365,7 @@ private fun FilesPage(
     device: String,
     send: (PhoneIntent) -> Unit,
     back: () -> Unit,
-    file: (ByteKey) -> ReadFile?,
+    file: (ByteKey) -> ReadFileInterface?,
 ) {
     val files = mirror.shared.files[of]
     when (tool) {

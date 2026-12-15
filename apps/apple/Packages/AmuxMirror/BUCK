@@ -72,6 +72,35 @@ package_library(
     ],
 )
 
+# The phone app's core, run in front of devices that live in memory, says
+# what is on its screen in each state a storybook or a test wants
+# (crates/phone-stories). It is the host's own test build, whatever it is
+# drawn on.
+configured_alias(
+    name = "phone-stories",
+    actual = "//crates/phone-stories:phone-stories",
+    platform = "//build/platforms:macos-testing-dev",
+)
+
+genrule(
+    name = "phone-screens",
+    out = "phone-screens",
+    cmd = "$(location :phone-stories) $OUT",
+    exec_compatible_with = MACOS_EXEC,
+)
+
+package_library(
+    name = "AmuxPhoneScreens",
+    package = "AmuxMirror",
+    srcs = glob(["Sources/AmuxPhoneScreens/**/*.swift"]),
+    resources = {"phone-screens": ":phone-screens"},
+    deps = [
+        ":AmuxMirror",
+        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
+        "//apps/apple/Packages/AmuxCore:AmuxValues",
+    ],
+)
+
 # What the toolkits do with a field and a stack, each on its own platform:
 # the same tests of a field on a simulator's UITextView and this Mac's
 # NSTextView.
@@ -82,6 +111,7 @@ package_library(
     deps = [
         ":AmuxDeskScreens",
         ":AmuxMirror",
+        ":AmuxPhoneScreens",
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxValuesArchive",

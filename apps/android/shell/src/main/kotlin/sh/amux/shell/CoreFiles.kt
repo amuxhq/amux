@@ -26,7 +26,7 @@ import sh.amux.appcore.Listing
 import sh.amux.appcore.Offer
 import sh.amux.appcore.Words
 import sh.amux.appphone.PhoneIntent
-import sh.amux.bridge.ReadFile
+import sh.amux.bridge.ReadFileInterface
 import sh.amux.core.mirror.FilesMirror
 import sh.amux.features.FileAction
 import sh.amux.features.FilePick
@@ -120,7 +120,7 @@ internal fun CoreFile(
     device: String,
     send: (PhoneIntent) -> Unit,
     back: () -> Unit,
-    file: (ByteKey) -> ReadFile?,
+    file: (ByteKey) -> ReadFileInterface?,
 ) {
     val view = files?.open?.value?.firstOrNull { it.id == id }
     var page by remember { mutableStateOf<FilePage?>(null) }
@@ -137,7 +137,7 @@ internal fun CoreFile(
     LaunchedEffect(content, words, search != null) {
         found = null
         if (search == null || content == null || words.isEmpty()) return@LaunchedEffect
-        found = withContext(Dispatchers.Default) { file(content)?.use { it.find(words) } }
+        found = withContext(Dispatchers.Default) { file(content)?.useFile { it.find(words) } }
     }
     val uris = LocalUriHandler.current
     val context = LocalContext.current
@@ -184,11 +184,11 @@ internal fun CoreFile(
 }
 
 /** The page for what the core read of a file, or null while there is nothing of it to draw. */
-private fun pageOf(view: FileView, file: (ByteKey) -> ReadFile?): FilePage? {
+private fun pageOf(view: FileView, file: (ByteKey) -> ReadFileInterface?): FilePage? {
     val (body, scopes) = when (val shows = view.shows) {
-        is FileShows.Lines -> file(shows.v1)?.use { FileBody.Text(it.text()) to it.scopes() }
-        is FileShows.Prose -> file(shows.v1)?.use { FileBody.Prose(it.prose()) to it.scopes() }
-        is FileShows.Picture -> file(shows.content)?.use { FileBody.Image(shows.mime, it.bytes()) to emptyList() }
+        is FileShows.Lines -> file(shows.v1)?.useFile { FileBody.Text(it.text()) to it.scopes() }
+        is FileShows.Prose -> file(shows.v1)?.useFile { FileBody.Prose(it.prose()) to it.scopes() }
+        is FileShows.Picture -> file(shows.content)?.useFile { FileBody.Image(shows.mime, it.bytes()) to emptyList() }
         FileShows.Empty -> FileBody.Text("") to emptyList()
         FileShows.Nothing -> FileBody.Other to emptyList()
         FileShows.Reading, is FileShows.Not -> null
@@ -206,3 +206,6 @@ private fun pageOf(view: FileView, file: (ByteKey) -> ReadFile?): FilePage? {
         body = body,
     )
 }
+
+private inline fun <R> ReadFileInterface.useFile(block: (ReadFileInterface) -> R): R =
+    if (this is AutoCloseable) this.use { block(this) } else block(this)

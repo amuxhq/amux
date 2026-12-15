@@ -1,5 +1,6 @@
 import AmuxAppCore
 import AmuxDeskScreens
+import AmuxPhoneScreens
 import Observation
 import XCTest
 
@@ -43,21 +44,45 @@ final class MirrorTests: XCTestCase {
         var feed = false, rows = false, composer = false
     }
 
+    /// Whatever moved on either phone platform, in whatever order, the copy
+    /// ends as the screen the core ends with.
+    func testAPhoneCopyBroughtLevelStepByStepIsTheWholeScreen() {
+        for platform in ["iphone", "android"] {
+            let (changes, end) = PhoneScreens.visit(platform)
+            XCTAssertGreaterThan(changes.count, 40, platform)
+            let copy = PhoneMirror(changes[0])
+            for change in changes.dropFirst() {
+                XCTAssertNil(change.opened, platform)
+                copy.apply(change)
+            }
+            assertLevel(copy, with: PhoneMirror(end), platform)
+        }
+    }
+
+    private func assertLevel(_ copy: PhoneMirror, with whole: PhoneMirror, _ platform: String) {
+        XCTAssertEqual(copy.frame.whole, whole.frame.whole, platform)
+        assertSharedLevel(copy.shared, with: whole.shared)
+    }
+
     private func assertLevel(_ copy: DeskMirror, with whole: DeskMirror) {
         XCTAssertEqual(copy.frame.whole, whole.frame.whole)
-        XCTAssertEqual(copy.shared.pages.whole, whole.shared.pages.whole)
-        XCTAssertEqual(copy.shared.agents, whole.shared.agents)
-        XCTAssertEqual(Set(copy.shared.chats.keys), Set(whole.shared.chats.keys))
-        for (id, chat) in whole.shared.chats {
-            XCTAssertEqual(copy.shared.chats[id]?.parts.whole, chat.parts.whole)
-            XCTAssertEqual(copy.shared.chats[id]?.rows, chat.rows)
-            XCTAssertEqual(copy.shared.chats[id]?.terminal, chat.terminal)
-            XCTAssertEqual(copy.shared.chats[id]?.review, chat.review)
+        assertSharedLevel(copy.shared, with: whole.shared)
+    }
+
+    private func assertSharedLevel(_ copy: SharedMirror, with whole: SharedMirror) {
+        XCTAssertEqual(copy.pages.whole, whole.pages.whole)
+        XCTAssertEqual(copy.agents, whole.agents)
+        XCTAssertEqual(Set(copy.chats.keys), Set(whole.chats.keys))
+        for (id, chat) in whole.chats {
+            XCTAssertEqual(copy.chats[id]?.parts.whole, chat.parts.whole)
+            XCTAssertEqual(copy.chats[id]?.rows, chat.rows)
+            XCTAssertEqual(copy.chats[id]?.terminal, chat.terminal)
+            XCTAssertEqual(copy.chats[id]?.review, chat.review)
         }
-        XCTAssertEqual(Set(copy.shared.files.keys), Set(whole.shared.files.keys))
-        for (of, files) in whole.shared.files {
-            XCTAssertEqual(copy.shared.files[of]?.parts.whole, files.parts.whole)
-            XCTAssertEqual(copy.shared.files[of]?.rows, files.rows)
+        XCTAssertEqual(Set(copy.files.keys), Set(whole.files.keys))
+        for (of, files) in whole.files {
+            XCTAssertEqual(copy.files[of]?.parts.whole, files.parts.whole)
+            XCTAssertEqual(copy.files[of]?.rows, files.rows)
         }
     }
 

@@ -102,33 +102,6 @@ pub fn account_request(request: AccountRequest) -> AccountReply {
     account::answer(request)
 }
 
-// Temporary until Checkpoint 7 removes Android's ScriptedChat.kt & AskCardViewTest reducer tests.
-#[uniffi::export]
-pub fn form_problems(
-    fields: Vec<app_core::FormField>,
-    values: Vec<app_core::FormValue>,
-) -> Vec<app_core::FormProblem> {
-    app_core::form_problems(&fields, &values)
-}
-
-#[uniffi::export]
-pub fn ask_init(
-    spec: app_core::AskSpec,
-    kept: Option<app_core::AskDraft>,
-    preselect_recommended: bool,
-) -> app_core::AskTransition {
-    app_core::ask_draft_init(&spec, kept, preselect_recommended)
-}
-
-#[uniffi::export]
-pub fn ask_reduce(
-    spec: app_core::AskSpec,
-    draft: app_core::AskDraft,
-    event: app_core::AskEvent,
-) -> app_core::AskTransition {
-    app_core::ask_reduce(&spec, &draft, event)
-}
-
 // --- desktop & embedded helpers --------------------------------------------
 
 /// Where amux on this machine answers.

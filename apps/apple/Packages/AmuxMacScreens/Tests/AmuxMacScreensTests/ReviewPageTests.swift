@@ -1,7 +1,7 @@
-import AmuxFixtures
 import AmuxReview
 import AmuxValues
 import CoreText
+import Foundation
 import XCTest
 
 /// Where a review's rows are, which both apps scroll, press and search by.
@@ -15,9 +15,9 @@ final class ReviewPageTests: XCTestCase {
         }
     }
 
-    private func index(_ files: [StillReview.File]) -> ReviewSectionIndex {
+    private func index(_ files: [TestReview.File]) -> ReviewSectionIndex {
         var index = ReviewSectionIndex(bottomPadding: 12)
-        index.sync(sections: Self.sections(StillReview.page(files)), heightForRow: Self.height)
+        index.sync(sections: Self.sections(TestReview.page(files)), heightForRow: Self.height)
         return index
     }
 
@@ -30,8 +30,8 @@ final class ReviewPageTests: XCTestCase {
         }
     }
 
-    private let a = StillReview.File("a.rs", "+one\n+two\n+three")
-    private let b = StillReview.File("b.rs", "+one\n! draft c1 | Check this\n+two")
+    private let a = TestReview.File("a.rs", "+one\n+two\n+three")
+    private let b = TestReview.File("b.rs", "+one\n! draft c1 | Check this\n+two")
 
     func testAPressLandsOnTheLineUnderItAndADragHoldsWithinItsFile() {
         let index = index([a, b])
@@ -60,7 +60,7 @@ final class ReviewPageTests: XCTestCase {
         XCTAssertTrue(index.setMeasuredHeight(100, forKey: "c/c1", inSection: 1, heightForRow: Self.height).changed)
         XCTAssertEqual(index.sections[1].height, 36 + 20 + 100 + 20)
 
-        let folded = StillReview.page([a.with { $0.folded = true }, b])
+        let folded = TestReview.page([a.with { $0.folded = true }, b])
         index.sync(
             sections: Self.sections(folded, revisions: ["a.rs": 2]),
             heightForRow: { row, measured, dropping in
@@ -75,13 +75,13 @@ final class ReviewPageTests: XCTestCase {
     /// Several files' lines can come at once, above the reader and under
     /// them: the place held is the file's when its own row has gone.
     func testAReaderOnAFileStillLoadingStaysOnItAsTheLinesCome() throws {
-        let loading = ["a.rs", "b.rs", "c.rs"].map { StillReview.File($0).with { $0.loading = true } }
+        let loading = ["a.rs", "b.rs", "c.rs"].map { TestReview.File($0).with { $0.loading = true } }
         var index = index(loading)
         let anchor = try XCTUnwrap(index.captureAnchor(atViewportMinY: index.sections[1].top + 40))
         XCTAssertEqual(anchor.rowKey, "w/b.rs")
 
         let lines = (1...10).map { "+line \($0)" }.joined(separator: "\n")
-        let came = StillReview.page([StillReview.File("a.rs", lines), StillReview.File("b.rs", lines), loading[2]])
+        let came = TestReview.page([TestReview.File("a.rs", lines), TestReview.File("b.rs", lines), loading[2]])
         index.sync(sections: Self.sections(came, revisions: ["a.rs": 2, "b.rs": 2]), heightForRow: Self.height)
         XCTAssertEqual(index.resolveAnchor(anchor), index.sections[1].top)
         XCTAssertEqual(index.location(ofKey: "f/c.rs")?.globalIndex, 22)
@@ -98,7 +98,7 @@ final class ReviewPageTests: XCTestCase {
     /// after the last of one.
     func testTheArrowsGoFromChangeToChangeAcrossFiles() throws {
         let index = index([
-            StillReview.File("a.rs", " one\n-two\n+two\n three\n+four"), StillReview.File("b.rs", " one\n+two"),
+            TestReview.File("a.rs", " one\n-two\n+two\n three\n+four"), TestReview.File("b.rs", " one\n+two"),
         ])
         var stops: [String] = []
         var y: CGFloat = 0
@@ -113,7 +113,7 @@ final class ReviewPageTests: XCTestCase {
 
     /// All of a file opens at the line being read in its change.
     func testAWholeFileOpensAtTheLineReadInItsChange() throws {
-        let index = index([StillReview.File("a.rs", " one\n-two\n three"), StillReview.File("b.rs", " one")])
+        let index = index([TestReview.File("a.rs", " one\n-two\n three"), TestReview.File("b.rs", " one")])
         let removed = try XCTUnwrap(index.change(after: 0, forward: true)).top
         XCTAssertEqual(index.lineLeft(atY: 0, in: "a.rs"), 1)
         XCTAssertEqual(index.lineLeft(atY: removed + 1, in: "a.rs"), 2, "after a line taken out, the next one there")
@@ -121,7 +121,7 @@ final class ReviewPageTests: XCTestCase {
     }
 
     func testTheHeadNamesWhatTheLineAtTheTopIsIn() throws {
-        let file = StillReview.File("a.rs", " use x;\n# fn open | impl Store\n+    let y = 1;")
+        let file = TestReview.File("a.rs", " use x;\n# fn open | impl Store\n+    let y = 1;")
         let index = index([file])
         XCTAssertNil(try XCTUnwrap(index.lineRead(atY: 40)).line.scope)
         let read = try XCTUnwrap(index.lineRead(atY: 60))
@@ -131,8 +131,8 @@ final class ReviewPageTests: XCTestCase {
     /// A phone has no room for the indentation that everything between two
     /// breaks shares.
     func testTheIndentationALineSharesWithItsNeighboursIsLeftOutWhereThereIsNoRoom() {
-        let page = StillReview.page([
-            StillReview.File("a.rs", "         let one = 1;\n+            two();\n \n~ 30\n     three();\n+    four();"),
+        let page = TestReview.page([
+            TestReview.File("a.rs", "         let one = 1;\n+            two();\n \n~ 30\n     three();\n+    four();"),
         ])
         var index = ReviewSectionIndex(dropsSharedIndent: true)
         index.sync(sections: Self.sections(page), heightForRow: Self.height)
@@ -161,10 +161,30 @@ final class ReviewPageTests: XCTestCase {
     }
 
     func testTheMapListsAFilesChangedDefinitionsUnderIt() {
-        let heads = StillReview.flakeFiles().compactMap { file -> ReviewFileHead? in
-            if case .file(let head)? = StillReview.page([file]).rows.first?.of { head } else { nil }
+        let link = "crates/relay/src/link.rs"
+        let outline = { (word: String, name: String, added: UInt32, removed: UInt32) in
+            ReviewOutlineEntry(
+                word: word, name: name, scope: ["\(word) \(name)"], added: added, removed: removed, gone: false,
+                target: "l/\(link)/0/1")
         }
-        let items = ReviewMap.items(Array(heads.prefix(5))) { $0.path == StillReview.link }
+        let head = { (path: String, entries: [ReviewOutlineEntry]) in
+            ReviewFileHead(
+                path: path, oldPath: nil, status: .modified, added: 1, removed: 0, binary: false, language: "",
+                flags: [], folded: false, read: false, opened: false, changedSinceLast: false, inChange: true,
+                comments: 0, outline: entries, scopes: [])
+        }
+        let heads = [
+            head("Cargo.lock", []),
+            head("apps/apple/Packages/AmuxCore/Sources/AmuxWords/LinkWords.swift", [outline("func", "label", 1, 0)]),
+            head("crates/relay/src/greeting.rs", []),
+            head("crates/relay/src/hello.rs", [outline("fn", "hello", 1, 0)]),
+            head(link, [
+                outline("struct", "Link", 1, 0),
+                outline("async fn", "settled", 3, 0),
+                outline("async fn", "reconnected", 5, 2),
+            ]),
+        ]
+        let items = ReviewMap.items(heads) { $0.path == link }
         let drawn = items.map { item -> String in
             switch item {
             case .folder(let path): path + "/"
@@ -176,5 +196,91 @@ final class ReviewPageTests: XCTestCase {
             "Cargo.lock", "apps/apple/Packages/AmuxCore/Sources/AmuxWords/", "LinkWords.swift ›", "crates/relay/src/",
             "greeting.rs", "hello.rs ›", "link.rs ⌄", "struct Link +1 −0", "async fn settled +3 −0", "async fn reconnected +5 −2",
         ])
+    }
+}
+
+/// Minimal test-only review page builder for layout/navigation unit tests.
+private enum TestReview {
+    struct File {
+        var path: String
+        var patch: String
+        var folded = false
+        var loading = false
+
+        init(_ path: String, _ patch: String = "") {
+            self.path = path
+            self.patch = patch
+        }
+
+        func with(_ change: (inout File) -> Void) -> File {
+            var copy = self
+            change(&copy)
+            return copy
+        }
+    }
+
+    static func page(_ files: [File]) -> ReviewPage {
+        ReviewPage(header: nil, banners: [], rows: files.flatMap(rows), empty: nil, toFetch: [], opening: false)
+    }
+
+    private static func rows(_ file: File) -> [ReviewRow] {
+        let path = file.path
+        var rows: [ReviewRow] = []
+        var scopes: [CodeScope] = []
+        var old: UInt32 = 1, new: UInt32 = 1
+        var added: UInt32 = 0, removed: UInt32 = 0, comments: UInt32 = 0
+
+        for written in file.patch.split(separator: "\n", omittingEmptySubsequences: false) where !written.isEmpty {
+            let rest = String(written.dropFirst())
+            switch written.first {
+            case "#":
+                let parts = rest.components(separatedBy: " | ").map { $0.trimmingCharacters(in: .whitespaces) }
+                let labels = Array(parts.dropFirst()) + [parts[0]].filter { !$0.isEmpty }
+                scopes.append(CodeScope(line: new, labels: labels))
+            case "~":
+                let hidden = UInt32(rest.split(separator: " ")[0])!
+                let offered = ReviewBreak(
+                    path: path, hidden: hidden, scope: scopes.last?.labels ?? [], all: nil, whole: nil, up: nil,
+                    down: nil, loading: false)
+                rows.append(ReviewRow(key: "b/\(path)/\(new)", of: .break(offered)))
+                old += hidden
+                new += hidden
+            case "!":
+                let parts = rest.components(separatedBy: " | ")
+                let names = parts[0].split(separator: " ")
+                guard case .line(var line)? = rows.last?.of else { continue }
+                line.commented = true
+                rows[rows.count - 1].of = .line(line)
+                let at = line.newLine ?? line.oldLine ?? 1
+                comments += 1
+                let id = String(names[1])
+                let state: ReviewCommentState = names[0] == "draft" ? .draft : .sent(round: UInt32(names[0])!)
+                rows.append(ReviewRow(
+                    key: "c/\(id)",
+                    of: .comment(ReviewCommentRow(
+                        id: Array(id.utf8), path: path, text: parts[1], state: state,
+                        at: .lines(start: at, end: at), changedNear: false, scope: [], snippet: [], folded: false))))
+            default:
+                let kind: LineKind = written.first == "+" ? .added : written.first == "-" ? .removed : .context
+                let line = ReviewCodeLine(
+                    path: path, kind: kind, oldLine: kind == .added ? nil : old, newLine: kind == .removed ? nil : new,
+                    text: rest, runs: rest.isEmpty ? [] : [ReviewRun(len: UInt32(rest.utf8.count), kind: .plain, changed: false)],
+                    commented: false, extra: false, scope: scopes.isEmpty ? nil : UInt32(scopes.count - 1))
+                let key = "l/\(path)/\(line.oldLine ?? 0)/\(line.newLine ?? 0)"
+                if kind == .added { added += 1 } else if kind == .removed { removed += 1 }
+                rows.append(ReviewRow(key: key, of: .line(line)))
+                if kind != .added { old += 1 }
+                if kind != .removed { new += 1 }
+            }
+        }
+
+        let head = ReviewFileHead(
+            path: path, oldPath: nil, status: .modified, added: added, removed: removed, binary: false, language: "",
+            flags: [], folded: file.folded, read: false, opened: false, changedSinceLast: false, inChange: true,
+            comments: comments, outline: [], scopes: scopes)
+        let top = ReviewRow(key: "f/\(path)", of: .file(head))
+        if file.folded { return [top] }
+        if file.loading { return [top, ReviewRow(key: "w/\(path)", of: .loading(path: path))] }
+        return [top] + rows
     }
 }

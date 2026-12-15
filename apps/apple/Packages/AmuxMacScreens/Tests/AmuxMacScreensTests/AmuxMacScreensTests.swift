@@ -1,7 +1,6 @@
 import AmuxFeed
 @testable import AmuxMacScreens
 import AmuxReview
-import AmuxFixtures
 import AmuxValues
 import AmuxWords
 import Foundation
@@ -89,13 +88,37 @@ final class AmuxMacScreensTests: XCTestCase {
 
     // MARK: - Devices, tilde
 
+    private func host(place: DevicePlace = .paired, reach: Reach = .online(.direct)) -> HostView {
+        let line: DeviceLine = switch place {
+        case .thisDevice: .thisDevice
+        case .ready: .onAccount
+        case .ignored: .notAround
+        case .paired:
+            switch reach {
+            case .online(.local): .local
+            case .online(.direct): .direct
+            case .online(.relay): .relayed
+            case .online(.ssh): .ssh
+            case .online(.unspecified): .online
+            case .away: .away
+            case .offline(.revoked): .unpaired
+            case .offline(.signedOut): .signedOut
+            case .offline(.plain): .offline
+            }
+        }
+        return HostView(
+            hostId: [1], name: "box", place: place, line: line, fresh: false, pairedAtMs: nil, lastSeenMs: nil,
+            introducedBy: nil, unpairOthers: [], reach: reach, link: 0, platform: .macos, version: nil,
+            lastDialError: nil, addrs: [], signedIn: nil, current: true, providers: [])
+    }
+
     /// Every device list on the Mac says the same of one.
     func testTheMacSaysHowADeviceStands() {
         let now = Date()
-        XCTAssertEqual(DeviceWords.status(.fixture([1], "box", place: .thisDevice), now: now), "This Mac")
+        XCTAssertEqual(DeviceWords.status(host(place: .thisDevice), now: now), "This Mac")
         XCTAssertEqual(
-            DeviceWords.status(.fixture([1], "box", reach: .offline(.revoked)), now: now), "Unpaired this Mac")
-        XCTAssertEqual(DeviceWords.status(.fixture([1], "box", reach: .away), now: now), "Online, needs Pro")
+            DeviceWords.status(host(reach: .offline(.revoked)), now: now), "Unpaired this Mac")
+        XCTAssertEqual(DeviceWords.status(host(reach: .away), now: now), "Online, needs Pro")
     }
 
     func testTildeAbbreviatesHomeDirectoryOnlyOnSegmentBoundaries() {

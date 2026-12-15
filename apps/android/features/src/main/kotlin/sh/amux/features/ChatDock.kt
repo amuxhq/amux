@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.appcore.CardState
 import sh.amux.uistate.Composer
 import sh.amux.appcore.SessionComposer
 import sh.amux.wire.Filing
@@ -37,7 +36,6 @@ internal fun ChatBottomDock(
     onOpenSettings: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val activeAsk = state.ask
     val frame = state.frame
 
     Column(
@@ -65,31 +63,6 @@ internal fun ChatBottomDock(
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp)
                     .testTag(ChatComposerTags.NOTICE),
-            )
-        }
-
-        if (activeAsk != null && activeAsk.state !is CardState.Dismissed) {
-            AskCardView(
-                card = activeAsk,
-                onAction = callbacks.onAskAction,
-                keptDraft = state.keptAskDraft,
-                onDraftChange = { draft -> callbacks.onAskDraftChange(activeAsk.key, draft) },
-                reducer = callbacks.askReducer ?: LocalAskReducer.current,
-                onInterrupt = callbacks.onInterrupt,
-                onCopyCode = callbacks.onCopyCode,
-            )
-            return@Column
-        }
-
-        if (activeAsk != null) {
-            AskCardView(
-                card = activeAsk,
-                onAction = callbacks.onAskAction,
-                keptDraft = state.keptAskDraft,
-                onDraftChange = { draft -> callbacks.onAskDraftChange(activeAsk.key, draft) },
-                reducer = callbacks.askReducer ?: LocalAskReducer.current,
-                onInterrupt = callbacks.onInterrupt,
-                onCopyCode = callbacks.onCopyCode,
             )
         }
 

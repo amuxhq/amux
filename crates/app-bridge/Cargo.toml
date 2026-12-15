@@ -48,6 +48,7 @@ libc = { workspace = true }
 installer = { workspace = true }
 
 [dev-dependencies]
+app-world = { workspace = true }
 net-harness = { workspace = true }
 provider-fakes = { workspace = true }
 ui-state = { workspace = true }
@@ -55,6 +56,10 @@ ui-state = { workspace = true }
 [[test]]
 name = "desk"
 path = "tests/desk.rs"
+
+[[test]]
+name = "seam"
+path = "tests/seam.rs"
 
 [lints]
 workspace = true

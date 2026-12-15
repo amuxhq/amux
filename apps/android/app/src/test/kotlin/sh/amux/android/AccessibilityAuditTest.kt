@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -141,7 +142,9 @@ class AccessibilityAuditTest {
                     composeRule.waitForIdle()
                 }
 
-                val root = composeRule.onRoot(useUnmergedTree = false).fetchSemanticsNode()
+                // Modal sheets and dialogs open a second Compose root above
+                // the shell; audit the topmost active window.
+                val root = composeRule.onAllNodes(isRoot(), useUnmergedTree = false).fetchSemanticsNodes().last()
                 val density = composeRule.density.density
                 val viewportWidthPx = root.boundsInRoot.width
                 val viewportHeightPx = root.boundsInRoot.height

@@ -88,7 +88,6 @@ class AndroidScopeAuditTest(unittest.TestCase):
             "sh.amux.android.DoorHost",
             "sh.amux.android.StorybookActivity",
             "sh.amux.testsupport.Stories",
-            "sh.amux.testsupport.ScriptedChat",
             "sh.amux.testsupport.ScriptedCloudService",
             "sh.amux.testsupport.ScriptedBillingStoreFront",
         ]

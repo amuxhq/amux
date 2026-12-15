@@ -52,7 +52,7 @@ fn write_or_check(
 /// bundles the file as a resource and the Android storybook reads it from
 /// the same place, so every client draws the same parse.
 pub const OUTPUT: &str =
-    "apps/apple/Packages/AmuxCore/Sources/AmuxFixtures/Fixtures/markdown-fixtures.json";
+    "apps/apple/Packages/AmuxCore/Tests/Fixtures/markdown-fixtures.json";
 
 /// Every text the stories, the catalogue and the client tests draw as prose.
 const SOURCES: &[&str] = &[

@@ -49,7 +49,7 @@ import sh.amux.wire.Platform
 import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
 import sh.amux.appcore.SettingsView
-import sh.amux.testsupport.FixtureProviders
+import sh.amux.appvalues.Capabilities
 import sh.amux.appvalues.HostProvider
 
 @RunWith(RobolectricTestRunner::class)
@@ -63,14 +63,23 @@ class NewAgentScreenTest {
         name: String,
         reach: Reach = Reach.Online(RouteKind.DIRECT),
         providers: List<HostProvider> = listOf(
-            FixtureProviders.claude(true),
-            FixtureProviders.codex(true),
+            hostProvider("claude", "Claude", "Run claude and sign in with /login.", signedIn = true),
+            hostProvider("codex", "Codex", "Run codex login.", signedIn = true),
         ),
     ): HostView = deviceFixture(
         hostId = ByteKey(ByteArray(16) { index.toByte() }),
         name = name,
         reach = reach,
         providers = providers,
+    )
+
+    private fun hostProvider(id: String, name: String, hint: String, signedIn: Boolean?): HostProvider = HostProvider(
+        provider = id,
+        name = name,
+        signInHint = hint,
+        version = "",
+        capabilities = Capabilities(stopsJob = true, resumable = true, sendsNow = true, images = true, passesUnknownCommands = true),
+        signedIn = signedIn,
     )
 
     private val sampleSettings = SettingsView(

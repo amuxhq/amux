@@ -26,6 +26,14 @@ package_tests(
     deps = [
         ":AmuxShell",
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
+        "//apps/apple/Packages/AmuxCore:AmuxCore",
+        "//apps/apple/Packages/AmuxCore:AmuxTerminal",
+        "//apps/apple/Packages/AmuxCore:AmuxValues",
+        "//apps/apple/Packages/AmuxCore:AmuxWords",
+        "//apps/apple/Packages/AmuxDesign:AmuxDesign",
+        "//apps/apple/Packages/AmuxFeatures:AmuxFeatures",
+        "//apps/apple/Packages/AmuxMirror:AmuxMirror",
+        "//apps/apple/Packages/AmuxMirror:AmuxPhoneScreens",
     ],
 )
 

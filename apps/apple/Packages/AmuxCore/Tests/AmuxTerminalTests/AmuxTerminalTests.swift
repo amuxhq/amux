@@ -1,4 +1,3 @@
-import AmuxFixtures
 import AmuxValues
 import CoreGraphics
 import CoreText
@@ -96,28 +95,30 @@ final class TerminalThemeTests: XCTestCase {
 @MainActor
 final class TerminalScreenTests: XCTestCase {
     func testADeltaReplacesTheLinesItNames() {
-        let screen = TerminalScreen(TerminalStills.failed)
-        var delta = TerminalStills.failed
+        let failed = TestTerminal.delta((0..<12).map { "failed \($0)" })
+        let idle = TestTerminal.delta(["idle 0", "idle 1", "idle 2"])
+        let screen = TerminalScreen(failed)
+        var delta = failed
         delta.full = false
         delta.historyMoved = false
-        let changed = TerminalLineAt(index: 1, line: TerminalStills.idle.lines[1].line)
+        let changed = TerminalLineAt(index: 1, line: idle.lines[1].line)
         delta.lines = [changed]
         screen.apply(delta)
         XCTAssertEqual(screen.lines[1], changed.line)
-        XCTAssertEqual(screen.lines[0], TerminalStills.failed.lines[0].line)
-        delta = TerminalStills.idle
+        XCTAssertEqual(screen.lines[0], failed.lines[0].line)
+        delta = idle
         screen.apply(delta)
         XCTAssertEqual(screen.lines[9], TerminalLine.blank, "a full delta leaves nothing of what was held")
     }
 
     func testScrollingReadsHistoryAndFollowsAgain() {
         var asked: [UInt64] = []
-        let history = (0..<500).map { TerminalHistoryLine(row: UInt64($0), line: line("row \($0)")) }
+        let history = (0..<500).map { TerminalHistoryLine(row: UInt64($0), line: TestTerminal.line("row \($0)")) }
         let screen = TerminalScreen { first, count in
             asked.append(first)
             return history.filter { $0.row >= first && $0.row < first + count }
         }
-        var delta = TerminalStills.idle
+        var delta = TestTerminal.delta(["prompt", "out"])
         delta.header.scrollback = 500
         screen.apply(delta)
         screen.shown = 24
@@ -143,7 +144,7 @@ final class TerminalScreenTests: XCTestCase {
     }
 
     func testAViewShorterThanTheTerminalKeepsTheCursor() {
-        var delta = TerminalStills.idle
+        var delta = TestTerminal.delta(["prompt"])
         delta.header.rows = 40
         delta.header.cursor = TerminalCursorView(column: 0, line: 30, shape: .block, blinking: false)
         let screen = TerminalScreen(delta)
@@ -152,10 +153,6 @@ final class TerminalScreenTests: XCTestCase {
         delta.header.cursor?.line = 3
         screen.apply(delta)
         XCTAssertEqual(screen.top, 0)
-    }
-
-    private func line(_ text: String) -> TerminalLine {
-        TerminalStills.still(TerminalStills.item("zsh"), command: nil, [text]).lines[0].line
     }
 }
 
@@ -199,11 +196,24 @@ final class TerminalPaintingTests: XCTestCase {
 
     /// Text lands in the cells the host put it in, wide characters too.
     func testEveryCharacterIsDrawnInItsCell() {
-        let delta = TerminalStills.still(
-            TerminalStills.item("zsh"), command: nil, ["ab日c", "    \u{1B}[41m x\u{1B}[0m"], cursor: nil)
+        let lines = [
+            TerminalLine(
+                spans: [
+                    TestTerminal.span("ab", column: 0, cells: 2),
+                    TestTerminal.span("日", column: 2, cells: 2),
+                    TestTerminal.span("c", column: 4, cells: 1),
+                ],
+                wrapped: false, mark: nil, links: []),
+            TerminalLine(
+                spans: [
+                    TestTerminal.span("    ", column: 0, cells: 4),
+                    TestTerminal.span(" x", column: 4, cells: 2, bg: .palette(index: 1)),
+                ],
+                wrapped: false, mark: nil, links: []),
+        ]
         let image = Pixels(width: Int(metrics.cell.width * 12), height: Int(metrics.cell.height * 2)) { cg in
             TerminalPainter(
-                picture: TerminalPicture(lines: delta.lines.map(\.line)), metrics: metrics, theme: .dark, gutter: 0,
+                picture: TerminalPicture(lines: lines), metrics: metrics, theme: .dark, gutter: 0,
                 focused: true, on: cg
             ).draw(CGSize(width: metrics.cell.width * 12, height: metrics.cell.height * 2))
         }
@@ -276,5 +286,35 @@ private struct Pixels {
     var filled: Double {
         Double((0..<height).reduce(0) { total, y in total + (0..<width).filter { on($0, y) }.count })
             / Double(width * height)
+    }
+}
+
+private enum TestTerminal {
+    static func span(_ text: String, column: UInt32, cells: UInt32, bg: TerminalInk = .default) -> TerminalSpan {
+        TerminalSpan(
+            text: text, cells: cells, column: column, fg: .default, bg: bg, bold: false, italic: false,
+            faint: false, inverse: false, invisible: false, strikethrough: false, underline: .none,
+            underlineColor: .default)
+    }
+
+    static func line(_ text: String) -> TerminalLine {
+        TerminalLine(
+            spans: text.isEmpty ? [] : [span(text, column: 0, cells: UInt32(text.count))],
+            wrapped: false, mark: nil, links: [])
+    }
+
+    static func delta(_ rows: [String]) -> TerminalDelta {
+        let item = TerminalItem(
+            id: "a1", name: "zsh", state: .prompt, command: "", exitCode: nil, lastLine: "",
+            cwd: "/Users/sam/src/amux", views: 1, runningSinceMs: 0, usedAtMs: 0)
+        let header = TerminalHeader(
+            id: item.id, item: item, cols: 80, rows: UInt32(max(24, rows.count)), cursor: nil,
+            title: "", altScreen: false, mouse: false, password: false, bracketedPaste: true, sizedHere: true,
+            sizedFor: "", views: 1, scrollback: 0, connected: true, exited: false, exitCode: nil, finished: false,
+            keys: [.tab, .right, .up, .controlC, .escape, .control, .keyboard], control: .off)
+        return TerminalDelta(
+            header: header, full: true,
+            lines: rows.enumerated().map { TerminalLineAt(index: UInt32($0), line: line($1)) },
+            historyMoved: true)
     }
 }

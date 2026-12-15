@@ -88,7 +88,8 @@ import sh.amux.uiformat.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.prosePart
 import sh.amux.testsupport.MarkdownFixtures
-import sh.amux.testsupport.FixtureProviders
+import sh.amux.appvalues.Capabilities
+import sh.amux.appvalues.ProviderLabel
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -110,8 +111,14 @@ class ChatScreenTest {
     ): ChatFrame = ChatFrame(
         agent = agentKey,
         name = name,
-        provider = FixtureProviders.of(Kind.CLAUDE).first,
-        capabilities = FixtureProviders.of(Kind.CLAUDE).second,
+        provider = ProviderLabel(provider = "claude", name = "Claude"),
+        capabilities = Capabilities(
+            stopsJob = true,
+            resumable = true,
+            sendsNow = true,
+            images = true,
+            passesUnknownCommands = true,
+        ),
         phase = phase,
         composer = SessionComposer(mode = mode, activity = null),
         controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
@@ -431,105 +438,6 @@ class ChatScreenTest {
         composeRule.onNodeWithTag(ChatScreenTags.familyChild("worker-a")).assertIsDisplayed().performClick()
         assertEquals(listOf(childKey), opened)
         composeRule.onNodeWithTag(AskReviewTags.OVERVIEW).assertDoesNotExist()
-    }
-
-    @Test
-    fun askCardTakesOverComposerAreaAndEmitsAnswer() {
-        val askActions = mutableListOf<AskAction>()
-        val rows = sampleRows()
-        val ask = AskCard(
-            kind = Kind.CLAUDE,
-            key = "ask-1",
-            itemKey = "item-1",
-            position = 1u,
-            count = 1u,
-            body = AskBody.Command("cargo test", "", "Verify changes", ""),
-            choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
-            ),
-            replyInstead = false,
-            stopsTurn = true,
-            defaultToNo = false,
-            state = CardState.Open,
-        )
-        val state = ChatScreenState(
-            subject = ChatSubject(name = "refactor-auth", host = "desk"),
-            keys = rows.map { it.id },
-            frame = baseFrame(phase = PhaseView.NeedsYou),
-            ask = ask,
-            message = draftOf("kept draft text"),
-        )
-
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatScreen(
-                    state = state,
-                    rowSource = StaticChatRowSource(rows),
-                    callbacks = ChatScreenCallbacks(
-                        onAskAction = { askActions += it },
-                        askReducer = sh.amux.testsupport.TestAskReducer,
-                    ),
-                )
-            }
-        }
-
-        // Transcript stays visible above ask card, composer is hidden
-        composeRule.onNodeWithText("Fix the retry loop.").assertIsDisplayed()
-        composeRule.onNodeWithTag(AskReviewTags.ASK_CARD).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.ROOT).assertDoesNotExist()
-
-        composeRule.onNodeWithTag(AskReviewTags.askChoice(0)).performClick()
-        assertEquals(listOf(AskAction.Choose(0, null, askKey = "ask-1")), askActions)
-    }
-
-    private fun accessAsk(paths: Int): AskCard = AskCard(
-        kind = Kind.CLAUDE,
-        key = "ask-access",
-        itemKey = "item-access",
-        position = 1u,
-        count = 1u,
-        body = AskBody.Access(
-            reason = "Read build inputs",
-            read = (1..paths).map { "/var/cache/module-$it/artifacts" },
-            write = emptyList(),
-            network = false,
-            hosts = emptyList(),
-        ),
-        choices = listOf(
-            Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
-            Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
-        ),
-        replyInstead = false,
-        stopsTurn = true,
-        defaultToNo = false,
-        state = CardState.Open,
-    )
-
-    @Test
-    fun tallAskLeavesAGlimpseOfTheTranscriptUnderBannersAndANotice() {
-        val rows = sampleRows()
-        val state = ChatScreenState(
-            subject = ChatSubject(name = "refactor-auth", host = "desk", closeHeld = true),
-            keys = rows.map { it.id },
-            frame = baseFrame(phase = PhaseView.NeedsYou),
-            ask = accessAsk(paths = 60),
-            notice = "File exceeds the 64 MB limit.",
-        )
-
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatScreen(
-                    state = state,
-                    rowSource = StaticChatRowSource(rows),
-                    callbacks = ChatScreenCallbacks(askReducer = sh.amux.testsupport.TestAskReducer),
-                )
-            }
-        }
-
-        val feed = composeRule.onNodeWithTag(ChatScreenTags.FEED).getBoundsInRoot()
-        assertTrue("feed is ${feed.height}", feed.height >= 48.dp)
-        composeRule.onNodeWithTag(AskReviewTags.ASK_GRANT).assertIsDisplayed()
     }
 
     @Test

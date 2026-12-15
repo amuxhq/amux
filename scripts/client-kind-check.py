@@ -24,7 +24,7 @@ the code it allows and why. An entry that matches nothing fails the check
 too, so the list cannot outlive the code it describes. Sample data decides
 nothing and has to name somebody, so tests and the files that hold only
 sample data are not searched: the terminal's `*_scenes.rs` here, and the
-apps' `AmuxFixtures` below.
+apps' test and story directories below.
 
 The Apple apps' Swift is searched the same way: a `Kind` case written as
 `.claude`, `.codex` or `.acp`, and a provider id written out
@@ -59,7 +59,7 @@ SWIFT = "apps/apple"
 # What of the apps' Swift is not searched: what builds fixtures of every kind
 # for tests, stories and the debug catalogue.
 SWIFT_SKIPPED_DIRS = {
-    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "AmuxFixtures", "AmuxMacStories",
+    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "AmuxMacStories",
     "Storybook", "Debug", ".build",
 }
 

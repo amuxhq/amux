@@ -114,7 +114,7 @@ class ClientKindCheckTest(unittest.TestCase):
     def test_sample_data_is_not_searched(self):
         self.plant("crates/ui-format/src/markdown/tests.rs", 'let _ = "codex";')
         self.plant_swift(
-            "apps/apple/Packages/AmuxCore/Sources/AmuxFixtures/UsageFixtures.swift", 'let codex = "codex"')
+            "apps/apple/Packages/AmuxCore/Tests/AmuxCoreTests/UsageTests.swift", 'let codex = "codex"')
         code, out = self.check()
         self.assertEqual(code, 0, out)
 

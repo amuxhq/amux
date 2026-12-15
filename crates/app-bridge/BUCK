@@ -3,6 +3,7 @@ load("//build:rust.bzl", "DEBUG_TOOLS", "amux_rust_library", "amux_rust_test", "
 DEPS = cargo_deps()
 
 TEST_DEPS = [
+    "//crates/app-world:app-world",
     "//crates/net-harness:net-harness",
     "//crates/provider-fakes:provider-fakes",
     "//crates/ui-state:ui-state",
@@ -18,6 +19,13 @@ amux_rust_library(
 
 amux_rust_test(
     name = "desk",
+    deps = DEPS + TEST_DEPS,
+    features = FEATURES,
+    binaries = True,
+)
+
+amux_rust_test(
+    name = "seam",
     deps = DEPS + TEST_DEPS,
     features = FEATURES,
     binaries = True,

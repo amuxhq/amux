@@ -26,6 +26,7 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-test-manifest",
     ],
     test_vm_args = HOST_UNIFFI_VM_ARGS,
+    test_env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
 )
 
 # The Kotlin sources at their paths in the checkout, for the repository

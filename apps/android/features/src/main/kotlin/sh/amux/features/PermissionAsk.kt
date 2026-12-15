@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import sh.amux.design.ThumbTarget
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.design.IconSize
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,11 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,119 +32,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.appcore.AskCard
-import sh.amux.appcore.AskDraft
-import sh.amux.appcore.AskEvent
-import sh.amux.appcore.AskMode
-import sh.amux.appcore.AskViewState
 import sh.amux.appcore.FilePatch
 import sh.amux.appcore.FileRow
 import sh.amux.uiformat.PatchLine
 import sh.amux.uiformat.LineKind
 import sh.amux.words.ChatWords
-import androidx.compose.runtime.remember
-import androidx.compose.ui.text.AnnotatedString
-
-@Composable
-internal fun PermissionAskSection(
-    card: AskCard,
-    draft: AskDraft,
-    view: AskViewState,
-    dispatch: (AskEvent) -> Unit,
-    modifier: Modifier = Modifier,
-    subject: @Composable () -> Unit,
-) {
-    val controls = view.permission ?: return
-    val noting = view.mode == AskMode.DENY_NOTE
-    BackHandler(enabled = noting) {
-        dispatch(AskEvent.CloseDenyNote)
-    }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(Space.m),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(Space.m),
-        ) {
-            subject()
-
-            if (!noting && controls.scopes.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    controls.scopes.forEach { index ->
-                        val row = ChatWords.scopeRow(card.choices[index.toInt()])
-                        AskScopeChoiceRow(
-                            title = row.title,
-                            detail = row.detail,
-                            onClick = { dispatch(AskEvent.Choose(index)) },
-                            modifier = Modifier.testTag(AskReviewTags.askChoice(index.toInt())),
-                        )
-                    }
-                }
-            }
-        }
-
-        val denyView = view.denyNote
-        if (noting && denyView != null) {
-            NoteStepSection(
-                card = card,
-                denyView = denyView,
-                note = draft.note,
-                dispatch = dispatch,
-            )
-        } else {
-            val firstDeny = controls.denies.firstOrNull()
-            AskButtonPair(
-                primary = controls.primary?.let { idx ->
-                    {
-                        AmuxActionButton(
-                            label = ChatWords.button(card.choices[idx.toInt()]),
-                            kind = ActionButtonKind.Primary,
-                            fillWidth = true,
-                            onClick = { dispatch(AskEvent.Choose(idx)) },
-                            modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
-                        )
-                    }
-                },
-                secondary = firstDeny?.let { idx ->
-                    if (!controls.denyOpensStep) {
-                        {
-                            AmuxActionButton(
-                                label = ChatWords.button(card.choices[idx.toInt()]),
-                                kind = ActionButtonKind.Outline,
-                                fillWidth = true,
-                                onClick = { dispatch(AskEvent.Choose(idx)) },
-                                modifier = Modifier.testTag(AskReviewTags.askChoice(idx.toInt())),
-                            )
-                        }
-                    } else {
-                        {
-                            AmuxActionButton(
-                                label = stringResource(R.string.ask_deny_ellipsis),
-                                kind = ActionButtonKind.Outline,
-                                fillWidth = true,
-                                onClick = { dispatch(AskEvent.OpenDenyNote) },
-                                modifier = Modifier.testTag(AskReviewTags.ASK_DENY),
-                            )
-                        }
-                    }
-                },
-            )
-        }
-    }
-}
 
 @Composable
 internal fun AskScopeChoiceRow(

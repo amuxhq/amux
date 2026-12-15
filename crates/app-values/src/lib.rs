@@ -17,9 +17,8 @@ use std::path::PathBuf;
 pub use bridge::*;
 pub use code::*;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 pub use terminal::*;
-use ui_state::{AgentKey, Connection, Key, PhaseView, Refusal};
+use ui_state::{AgentKey, Connection, Key, PhaseView};
 use app_core::{SessionComposer, ControlsSummary, DeviceLine, DevicePlace, QueuedRow, Reach, RefusedPrompt, Repository, ReviewChip, SentPrompt, SignInView};
 use ui_format::PLACEHOLDER;
 use wire::{BlobRef, Platform};
@@ -454,18 +453,6 @@ impl Draft {
     }
 }
 
-/// What an act on a chat came to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum ActOutcome {
-    Done,
-    /// The agent or its host refused it.
-    Rejected(Refusal),
-    /// The connection dropped before the agent answered.
-    NotConfirmed,
-    /// The call did not reach the agent.
-    Failed(String),
-}
-
 /// A host in the fleet as a screen lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct HostView {
@@ -640,77 +627,6 @@ impl From<Option<wire::PairOthers>> for PairOthers {
     }
 }
 
-/// A machine SSH reaches and nobody has paired, from this device's SSH
-/// config or its tailnet.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct SshMachine {
-    /// What ssh is given.
-    pub target: String,
-    /// What the person calls it.
-    pub name: String,
-    /// Who ssh would sign in as.
-    pub user: String,
-    /// As its tailnet says. One on Windows cannot be added.
-    pub platform: Option<Platform>,
-    /// Known from the tailnet rather than only from the SSH config.
-    pub on_tailnet: bool,
-}
-
-impl From<wire::SshMachine> for SshMachine {
-    fn from(machine: wire::SshMachine) -> Self {
-        SshMachine {
-            platform: Some(machine.platform()).filter(|said| *said != Platform::Unspecified),
-            target: machine.target,
-            name: machine.name,
-            user: machine.user,
-            on_tailnet: machine.on_tailnet,
-        }
-    }
-}
-
-/// A machine to add over SSH, and what it is given.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct AddMachine {
-    /// A name ssh knows, or `user@host`.
-    pub target: String,
-    /// Who ssh would sign in as; empty when only ssh knows.
-    pub user: String,
-    /// What it is to be called, when amux is new there.
-    pub name: String,
-    /// Pairs it with this device's others too.
-    pub introduce: bool,
-    /// The account to sign it in to, unless it is signed in already.
-    pub account: Option<String>,
-    pub start_at_boot: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct AddStep {
-    pub state: app_core::AddStepState,
-    pub words: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct SshQuestion {
-    pub text: String,
-    /// The answer is not to be shown as it is typed.
-    pub secret: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct AddedMachine {
-    pub host_id: wire::ByteKey,
-    /// What it is called, which is its own name when it had amux already.
-    pub name: String,
-    /// The account it had before, which is left alone.
-    pub own_account: Option<String>,
-    /// A command for the person to run there before amux starts by itself
-    /// when it restarts; none when it does.
-    pub run_there: Option<String>,
-    /// The others that will pair with it too.
-    pub others: Vec<String>,
-}
-
 impl From<wire::PairPeer> for PairingDevice {
     fn from(peer: wire::PairPeer) -> Self {
         PairingDevice {
@@ -731,86 +647,6 @@ impl From<wire::Peer> for PairingDevice {
     }
 }
 
-/// A device asking to pair with this one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct WaitingAsk {
-    /// The profile it asks.
-    pub profile: String,
-    /// What answers it.
-    pub token: wire::ByteKey,
-    pub device: PairingDevice,
-    /// What both screens show, "482 913".
-    pub digits: String,
-    /// Somebody here said yes, and the other side has not yet.
-    pub answered: bool,
-    /// When it ends by itself, in Unix time.
-    pub until_ms: i64,
-    pub others: PairOthers,
-}
-
-impl From<wire::WaitingAsk> for WaitingAsk {
-    fn from(ask: wire::WaitingAsk) -> Self {
-        WaitingAsk {
-            profile: uuid_text(&ask.profile_id),
-            token: wire::ByteKey(ask.token),
-            device: ask.peer.unwrap_or_default().into(),
-            digits: app_core::pairing_digits(ask.number),
-            answered: ask.answered,
-            until_ms: i64::try_from(ask.until_ms).unwrap_or(i64::MAX),
-            others: ask.others.into(),
-        }
-    }
-}
-
-/// An agent to start on a host.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct NewAgent {
-    pub host_id: wire::ByteKey,
-    /// The agent program to start, by the id the host's entry lists it by;
-    /// the host's entry says which kind of agent that starts.
-    pub provider: String,
-    pub folder: String,
-    pub name: String,
-    /// The provider's model, effort, permission and mode, by their values
-    /// in the host's catalogue; the host's default for each one absent, and
-    /// for a mode, the agent's own. One the provider takes no pick of at
-    /// start is not sent.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub model: Option<String>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub effort: Option<String>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub permission: Option<String>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub mode: Option<String>,
-    /// Start it in a worktree of its own, made from the folder's repository.
-    #[serde(default)]
-    #[uniffi(default = false)]
-    pub new_worktree: bool,
-    /// Its first message, if it has one. It goes with the agent, so
-    /// nothing the person sends can come before it.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub first: Option<Draft>,
-    /// The bytes of the photos and files in `first`, which wait on the
-    /// device until the agent exists to store them.
-    #[serde(default)]
-    #[uniffi(default = [])]
-    pub files: Vec<HeldFile>,
-}
-
-/// A photo or file in a new agent's first message, by the hash its
-/// attachment names it by, with its bytes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct HeldFile {
-    pub hash: wire::ByteKey,
-    pub bytes: Vec<u8>,
-}
-
 /// A directory a host offers to start an agent in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct Directory {
@@ -826,18 +662,6 @@ pub struct Directory {
     #[serde(default)]
     #[uniffi(default = None)]
     pub last_used_ms: Option<i64>,
-}
-
-/// What a host offers to start an agent in: where agents ran lately and the
-/// repositories its person chose.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Directories {
-    pub recent: Vec<Directory>,
-    pub repositories: Vec<Directory>,
-    /// Where the person's chats outside amux ran lately on the host.
-    #[serde(default)]
-    #[uniffi(default = [])]
-    pub history: Vec<Directory>,
 }
 
 /// What a call on the review came to. The page says what it learned too:
@@ -879,55 +703,6 @@ pub enum OfferRole {
     Receiver,
 }
 
-/// A paired machine's offer of its account to this device's profile: shown
-/// with the account's email, so the person knows whose account it is.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SignInOfferView {
-    /// The machine that offered.
-    pub host_id: wire::ByteKey,
-    pub host_name: String,
-    pub email: String,
-    pub account_name: String,
-}
-
-impl From<&wire::SignInOffer> for SignInOfferView {
-    fn from(offer: &wire::SignInOffer) -> Self {
-        SignInOfferView {
-            host_id: wire::ByteKey(offer.host_id.clone()),
-            host_name: offer.host_name.clone(),
-            email: offer.email.clone(),
-            account_name: offer.account_name.clone(),
-        }
-    }
-}
-
-/// The person's answer to a paired machine's offer of its account.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SignInAnswer {
-    /// The machine that offered.
-    pub host_id: wire::ByteKey,
-    /// Accepting signs this device's profile in to the account; declining
-    /// ends the offer.
-    pub accept: bool,
-}
-
-/// Where one step of setting up stands, as the daemon keeps it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-#[serde(rename_all = "snake_case")]
-pub enum StepState {
-    Needed,
-    Done,
-    Skipped,
-    NotNeeded,
-}
-
-/// A repository's recent chats started outside amux.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct RecentChats {
-    pub folder: String,
-    pub chats: u32,
-}
-
 /// The tab the subscription page was opened from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "snake_case")]
@@ -943,22 +718,6 @@ pub enum PaywallFrom {
 pub enum BillingInterval {
     Monthly,
     Yearly,
-}
-
-/// This device as the machines it pairs with know it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Identity {
-    pub host_id: wire::ByteKey,
-    pub name: String,
-    pub fingerprint: String,
-}
-
-/// A key as a person compares it: hex of its SHA-256.
-pub fn fingerprint(pubkey: &[u8]) -> String {
-    Sha256::digest(pubkey)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// A machine the phone's own browser found on the local network.
@@ -1311,18 +1070,6 @@ pub enum DeletionAnswer {
         source: PurchaseSource,
         manage_url: String,
     },
-}
-
-/// What a device sign-in asks the person to open in their browser while
-/// waiting for approval.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SignInCodeView {
-    /// The act ticket of the `sign_in` call that produced this code.
-    pub ticket: u64,
-    pub verification_uri: String,
-    pub verification_uri_complete: String,
-    pub user_code: String,
-    pub expires_at_ms: i64,
 }
 
 /// A bearer for the account service, borrowed from the profile's stored opaque

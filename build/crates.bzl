@@ -223,6 +223,7 @@ CRATES = {
         },
         "optional": {},
         "dev": [
+            "//crates/app-world:app-world",
             "//crates/net-harness:net-harness",
             "//crates/provider-fakes:provider-fakes",
             "//crates/ui-state:ui-state"
@@ -382,7 +383,6 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:serde",
-            "//third-party/rust:sha2",
             "//third-party/rust:thiserror",
             "//third-party/rust:uniffi"
         ],

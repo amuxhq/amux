@@ -84,8 +84,6 @@ import sh.amux.appcore.ReviewPage
 import sh.amux.appcore.ReviewChip
 import sh.amux.uistate.AgentKey
 import sh.amux.wire.AgentNameProblem
-import sh.amux.appcore.AskCard
-import sh.amux.appcore.AskDraft
 import sh.amux.uiformat.AttachmentView
 import sh.amux.wire.BlobRef
 import sh.amux.wire.ChangeTotals
@@ -106,7 +104,6 @@ import sh.amux.appcore.SentPrompt
 import sh.amux.appcore.SettingChange
 import sh.amux.appcore.SettingsView
 import sh.amux.uistate.Waiting
-import sh.amux.words.AskReducer
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.words.OpenableLink
@@ -223,7 +220,6 @@ data class ChatScreenState(
     val keys: List<String> = emptyList(),
     val empty: Boolean = keys.isEmpty(),
     val frame: ChatFrame? = null,
-    val ask: AskCard? = null,
     val overview: Overview? = null,
     val settings: SettingsView? = null,
     val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
@@ -262,7 +258,6 @@ data class ChatScreenState(
     val activitySubject: String? = null,
     val landingInFeed: List<SentPrompt> = emptyList(),
     val landingInQueue: List<SentPrompt> = emptyList(),
-    val keptAskDraft: AskDraft? = null,
     val requestedOverlay: ChatRequestedOverlay? = null,
     val openedAttachment: ChatOpenedAttachmentUi? = null,
     val dictationEnabled: Boolean = false,
@@ -357,9 +352,6 @@ data class ChatScreenCallbacks(
     val onStopJob: (String) -> Unit = {},
     val onToggleDictation: () -> Unit = {},
     val onOpenDictationSettings: () -> Unit = {},
-    val onAskAction: (AskAction) -> Unit = {},
-    val onAskDraftChange: (askKey: String, AskDraft) -> Unit = { _, _ -> },
-    val askReducer: AskReducer? = null,
     val onChangeSetting: (SettingChange) -> Unit = {},
     val onClearRequestedOverlay: () -> Unit = {},
     val onPin: () -> Unit = {},

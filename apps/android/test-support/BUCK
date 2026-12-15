@@ -1,4 +1,4 @@
-load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "amux_android_library", "resource_jar")
+load("//build:android.bzl", "HOST_UNIFFI_VM_ARGS", "LINUX_EXEC", "LINUX_WORKERS", "PLATFORM", "amux_android_library", "resource_jar")
 
 # Debug and test builds only: the release app never links it (scope-audit
 # checks that it doesn't).
@@ -18,6 +18,7 @@ amux_android_library(
         "//apps/android/features:features",
         "//apps/android/shell:shell",
         ":markdown-fixtures",
+        ":phone-screens-assets",
         "//third-party/android:androidx-compose-ui",
         "//third-party/android:androidx-compose-material3",
         "//third-party/android:kotlinx-serialization-json",
@@ -25,10 +26,13 @@ amux_android_library(
         "//third-party/android:androidx-compose-ui-test-manifest",
     ],
     # The registry test checks the stories against the shared list, and story
-    # snapshots drive AskCardView through the real Rust reducer via host JNI.
+    # snapshots draw screens produced by `crates/phone-stories`.
     test_vm_args = [
         "-Damux.stories=$(location //:tests/stories.json)",
     ] + HOST_UNIFFI_VM_ARGS,
+    test_env = {
+        "AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)",
+    },
     test_deps = [
         "//third-party/android:androidx-compose-ui-test-junit4",
         "//third-party/android:roborazzi",
@@ -43,4 +47,23 @@ amux_android_library(
 resource_jar(
     name = "markdown-fixtures",
     srcs = {"markdown-fixtures.json": "//apps/apple/Packages/AmuxCore:markdown-fixtures.json"},
+)
+
+# Debug APK assets so StorybookActivity can draw PhoneScreens on a device
+# when AMUX_PHONE_SCREENS is unset (never linked into release builds).
+genrule(
+    name = "phone-screens-assets-dir",
+    out = "assets",
+    cmd = "mkdir -p $OUT && cp -rL $(location //apps/android/core/mirror:phone-screens) $OUT/phone-screens",
+    default_target_platform = PLATFORM,
+    target_compatible_with = LINUX_WORKERS,
+    exec_compatible_with = LINUX_EXEC,
+)
+
+android_resource(
+    name = "phone-screens-assets",
+    package = "sh.amux.testsupport.assets",
+    assets = ":phone-screens-assets-dir",
+    default_target_platform = PLATFORM,
+    target_compatible_with = LINUX_WORKERS,
 )

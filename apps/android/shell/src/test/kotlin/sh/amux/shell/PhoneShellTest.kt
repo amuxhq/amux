@@ -45,12 +45,19 @@ import sh.amux.appcore.FolderRowOf
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.MessageAct
 import sh.amux.features.ChatComposerTags
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.PairingStage
+import sh.amux.appcore.ReportView
 import sh.amux.appphone.PhoneOfferView
 import sh.amux.core.mirror.PhoneMirror
 import sh.amux.design.AmuxTheme
+import sh.amux.features.HostPageTags
+import sh.amux.features.ReportTags
 import sh.amux.features.TestTags
 import sh.amux.features.act
+import sh.amux.testsupport.PhoneScreens
 import sh.amux.testsupport.PhoneVisit
 import sh.amux.appphone.Tab as PhoneTab
 
@@ -63,8 +70,18 @@ class PhoneShellTest {
 
     private val sent = mutableListOf<PhoneIntent>()
 
-    private fun draw(mirror: PhoneMirror): PhoneMirror {
-        compose.setContent { AmuxTheme { PhoneShell(mirror = mirror, send = { sent += it }, blob = { null }, file = { null }) } }
+    private fun draw(mirror: PhoneMirror, picture: (ULong) -> ByteArray? = { null }): PhoneMirror {
+        compose.setContent {
+            AmuxTheme {
+                PhoneShell(
+                    mirror = mirror,
+                    send = { sent += it },
+                    blob = { null },
+                    file = { null },
+                    picture = picture,
+                )
+            }
+        }
         return mirror
     }
 
@@ -242,9 +259,14 @@ class PhoneShellTest {
             m.frame.tab.value == PhoneTab.DEVICES && m.frame.stack.value.isEmpty() && m.shared.pages.devices.value != null
         })
         compose.onNodeWithTag(TestTags.HOSTS_SCREEN).assertIsDisplayed()
-        for (row in mirror.shared.pages.devices.value!!.rows.filter { it.place != sh.amux.appcore.DevicePlace.THIS_DEVICE }) {
+        val listed = mirror.shared.pages.devices.value!!.rows.filter { it.place != sh.amux.appcore.DevicePlace.THIS_DEVICE }
+        for (row in listed) {
             compose.onNodeWithTag(TestTags.hostsRow(row.host)).assertExists()
         }
+        val first = listed.first { it.open.act != null }
+        compose.onNodeWithTag(TestTags.hostsRow(first.host)).performClick()
+        assertEquals(listOf(PhoneIntent.Act(first.open.act!!)), sent)
+        assertTrue((sent.last() as PhoneIntent.Act).v1 is Act.Devices)
     }
 
     @Test
@@ -273,14 +295,76 @@ class PhoneShellTest {
 
     @Test
     fun settingsDrawFromTheCore() {
-        draw(VISIT.at { m -> m.frame.stack.value.lastOrNull()?.page == PhonePage.Settings && m.shared.pages.settings.value != null })
+        val mirror = draw(VISIT.at { m -> m.frame.stack.value.lastOrNull()?.page == PhonePage.Settings && m.shared.pages.settings.value != null })
+        val switches = mirror.shared.pages.settings.value!!.settings!!
         compose.onNodeWithTag(SettingsTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(SettingsTags.SHARE_USAGE_ROW).performScrollTo().performClick()
+        assertEquals(listOf(PhoneIntent.Act(switches.telemetry.flip.act!!)), sent)
+        assertTrue((sent.last() as PhoneIntent.Act).v1 is Act.Settings)
     }
 
     @Test
     fun usageDrawsFromTheCore() {
-        draw(VISIT.at { m -> m.frame.stack.value.lastOrNull()?.page == PhonePage.Usage && m.shared.pages.usage.value != null })
+        val mirror = draw(PhoneScreens.phone("usage.overview"))
+        val usage = mirror.shared.pages.usage.value!!
+        val today = usage.ranges.first { it.range == ActivityRange.TODAY }
+        val codex = usage.accounts.first { it.account.provider == "codex" }
         compose.onNodeWithTag(UsageTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(UsageTags.range(ActivityRange.TODAY)).performScrollTo().performClick()
+        compose.onNodeWithTag(UsageTags.account("codex")).performScrollTo().performClick()
+        assertEquals(
+            listOf(
+                PhoneIntent.Act(today.pick.act!!),
+                PhoneIntent.Act(codex.open.act!!),
+            ),
+            sent,
+        )
+        assertTrue(sent.all { (it as PhoneIntent.Act).v1 is Act.Usage })
+    }
+
+    @Test
+    fun thePairingSheetSendsConfirmAndCancelThroughTheCore() {
+        val mirror = draw(PhoneScreens.phone("pair.compare"))
+        val compare = mirror.shared.pages.devices.value!!.pairing!!.stage as PairingStage.Compare
+        compose.onNodeWithTag(TestTags.PAIR_SHEET).assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.PAIR_MATCH).performClick()
+        assertEquals(PhoneIntent.Act(compare.yes.act!!), sent.last())
+        assertTrue((sent.last() as PhoneIntent.Act).v1 is Act.Devices)
+        compose.onNodeWithTag(TestTags.PAIRING_CLOSE).performClick()
+        assertEquals(PhoneIntent.Act(compare.no.act!!), sent.last())
+        assertTrue((sent.last() as PhoneIntent.Act).v1 is Act.Devices)
+    }
+
+    @Test
+    fun theHostPageSendsFilesNewAgentAndUnpairThroughTheCore() {
+        val mirror = draw(PhoneScreens.phone("host.page"))
+        val devices = mirror.shared.pages.devices.value!!
+        val row = devices.rows.first { it.host == devices.open }
+        compose.onNodeWithTag(HostPageTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(HostPageTags.BROWSE).performClick()
+        compose.onNodeWithTag(HostPageTags.NEW_AGENT).performClick()
+        compose.onNodeWithTag(HostPageTags.REVOKE).performScrollTo().performClick()
+        assertEquals(
+            listOf(
+                PhoneIntent.Act(row.files.act!!),
+                PhoneIntent.Act(row.newAgent.act!!),
+                PhoneIntent.Act(row.unpair.act!!),
+            ),
+            sent,
+        )
+    }
+
+    @Test
+    fun theReportOverlaySendsAndCancelsThroughTheCore() {
+        val mirror = draw(PhoneScreens.phone("report.ready"), picture = { byteArrayOf(0) })
+        val open = (mirror.shared.pages.report.value as ReportView.Open).v1
+        compose.onNodeWithTag(ReportTags.OVERLAY).assertIsDisplayed()
+        compose.onNodeWithTag(ReportTags.SEND).performClick()
+        assertEquals(PhoneIntent.Act(open.send.act!!), sent.last())
+        assertTrue((sent.last() as PhoneIntent.Act).v1 is Act.Reports)
+        compose.onNodeWithTag(ReportTags.CLOSE).performClick()
+        assertEquals(PhoneIntent.Act(open.close.act!!), sent.last())
+        assertTrue((sent.last() as PhoneIntent.Act).v1 is Act.Reports)
     }
 
     private companion object {

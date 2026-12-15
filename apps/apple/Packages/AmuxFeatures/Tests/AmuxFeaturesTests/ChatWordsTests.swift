@@ -1,4 +1,3 @@
-import AmuxFixtures
 import AmuxCore
 import AmuxWords
 import XCTest
@@ -498,13 +497,13 @@ final class ChatWordsTests: XCTestCase {
     }
 
     func testASecretAnswerIsNeverShown() {
-        XCTAssertEqual(ChatWords.answer(AnswerView(picked: [], other: nil, hidden: true, note: nil, skipped: false)), "answered (hidden)")
+        XCTAssertEqual(ChatWords.answer(AnswerView(picked: [], pickedRuns: [], other: nil, hidden: true, note: nil, skipped: false)), "answered (hidden)")
         XCTAssertEqual(
-            ChatWords.answer(AnswerView(picked: ["macOS"], other: "BSD", hidden: false, note: nil, skipped: false)), "macOS, “BSD”")
+            ChatWords.answer(AnswerView(picked: ["macOS"], pickedRuns: [[InlineRun(words: "macOS")]], other: "BSD", hidden: false, note: nil, skipped: false)), "macOS, “BSD”")
     }
 
     func testAQuestionLeftUnansweredReadsSkipped() {
-        let left = AnswerView(picked: [], other: nil, hidden: false, note: "later", skipped: true)
+        let left = AnswerView(picked: [], pickedRuns: [], other: nil, hidden: false, note: "later", skipped: true)
         XCTAssertEqual(ChatWords.answer(left), "Skipped")
     }
 

@@ -6,7 +6,8 @@
 //! crosses to Swift and Kotlin as: the first hand-over of an app that
 //! stands there, which has the whole screen. `steps` is instead every
 //! hand-over of one long visit, one after another and counted first, with
-//! the whole screen it ended at last.
+//! the whole screen it ended at last. `desk-stories DIR PART` writes only
+//! one part's, as its module is named.
 //!
 //! [`DeskChanges`]: app_desk::DeskChanges
 
@@ -22,23 +23,34 @@ mod review;
 mod settings;
 mod steps;
 mod tools;
+mod usage;
 
 use std::path::PathBuf;
 
 use desk::Screens;
 
 fn main() {
-    let to = std::env::args_os().nth(1).map(PathBuf::from);
+    let mut arguments = std::env::args_os().skip(1);
+    let to = arguments.next().map(PathBuf::from);
     let screens = Screens::at(to.expect("where to write the screens"));
-    onboarding::write(&screens);
-    fleet::write(&screens);
-    devices::write(&screens);
-    settings::write(&screens);
-    chat::write(&screens);
-    cards::write(&screens);
-    composer::write(&screens);
-    review::write(&screens);
-    files::write(&screens);
-    tools::write(&screens);
-    steps::write(screens.to());
+    let only = arguments.next().map(|part| part.to_string_lossy().into_owned());
+    let parts: [(&str, fn(&Screens)); 12] = [
+        ("onboarding", onboarding::write),
+        ("fleet", fleet::write),
+        ("devices", devices::write),
+        ("usage", usage::write),
+        ("settings", settings::write),
+        ("chat", chat::write),
+        ("cards", cards::write),
+        ("composer", composer::write),
+        ("review", review::write),
+        ("files", files::write),
+        ("tools", tools::write),
+        ("steps", |screens| steps::write(screens.to())),
+    ];
+    for (name, write) in parts {
+        if only.as_deref().is_none_or(|only| only == name) {
+            write(&screens);
+        }
+    }
 }

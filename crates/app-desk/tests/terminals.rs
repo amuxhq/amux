@@ -1,12 +1,13 @@
 //! Shells in an agent's folder, opened beside its chat.
 
+use app_core::accounts::AccountsAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::{Effect, Kind};
 use app_core::terminals::{
     TerminalCopyOf, TerminalKeyPress, TerminalProblem, TerminalRowKey, TerminalScreenView,
     TerminalSized, TerminalState, TerminalsAct, TerminalsDid, TerminalsProblem, TerminalsView,
 };
-use app_core::{Act, Offer, Why};
+use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
 use app_world::{Terminal, World, experiments};
@@ -154,6 +155,44 @@ fn terminals_are_offered_only_once_the_agents_device_says_it_runs_them() {
     desk.w.release(held);
     desk.w.settle();
     assert!(desk.terminals().open.ready().is_some());
+}
+
+#[test]
+fn an_agent_just_started_opens_a_terminal_once_its_device_lists_it() {
+    let mut w = World::new(1);
+    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    studio.write("web/.git/HEAD", "ref: refs/heads/main\n");
+    let first = studio.agent_in("web-first", "~/web");
+    let mut app = w.attach::<DeskCore>(studio);
+    let profile = ByteKey(studio.profile());
+    app.press_stale(Act::Accounts(AccountsAct::Switch(profile.clone())));
+    app.press_stale(DeskIntent::OpenPage(Page::NewAgent));
+    w.settle();
+    app.type_into(&FieldId::NewAgent(profile), "fix the login");
+    let start = app.screen().pages.new_agent.as_ref().unwrap().start.clone();
+    app.press(&start);
+    w.settle();
+    w.advance(20);
+    let mut agents = studio.agents();
+    agents.retain(|agent| *agent != first);
+    let [agent] = &agents[..] else {
+        panic!("one agent started: {agents:?}");
+    };
+    let agent = agent.clone();
+    let chat = studio.chat(&agent);
+    let menu = app.screen().frame.menu.terminal.clone();
+    assert!(menu.ready().is_some(), "{menu:?}");
+    let mut desk = Desk {
+        w,
+        studio,
+        here: studio,
+        agent,
+        chat,
+        app,
+    };
+    desk.open_terminal();
+    assert_eq!(desk.state(), TerminalState::Live);
+    assert_eq!(desk.shell().viewers(), ["Mac"]);
 }
 
 #[test]

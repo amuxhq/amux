@@ -426,6 +426,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 (id, find.words.clone())
             })
         });
+        let file_finds = self.files.iter().flat_map(|(of, files)| {
+            let searched = files.open.iter();
+            searched.filter_map(|file| {
+                let id = FieldId::FileSearch(of.clone(), file.id);
+                Some((id, file.search.as_ref()?.words.clone()))
+            })
+        });
         let asks = self
             .chats
             .iter()
@@ -438,6 +445,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let fields = messages
             .chain(review)
             .chain(finds)
+            .chain(file_finds)
             .chain(search)
             .chain(name)
             .chain(page);

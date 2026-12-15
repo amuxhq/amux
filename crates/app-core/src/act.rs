@@ -11,7 +11,7 @@ use crate::composer::ComposerAct;
 use crate::crashes::CrashesAct;
 use crate::devices::DevicesAct;
 use crate::feed::FeedAct;
-use crate::files::{FilesAct, FilesOf, FindAct, Finder};
+use crate::files::{FileAct, FileFind, FilesAct, FilesOf, FindAct, Finder};
 use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
@@ -154,6 +154,8 @@ pub enum FieldId {
     ReviewSearch(ChatId),
     /// What files are searched for.
     FindFiles(FilesOf, Finder),
+    /// What one open file, by its id, is searched for.
+    FileSearch(FilesOf, u64),
     /// The email of an account, typed to delete it.
     AccountEmail,
     /// In one profile, by its id: what ssh asked as a machine is added.
@@ -214,6 +216,10 @@ impl FieldId {
             FieldId::FindFiles(of, at) => {
                 let typed = FindAct::Typed { words, rev };
                 Act::Files(of.clone(), FilesAct::Find(at.clone(), typed))
+            }
+            FieldId::FileSearch(of, id) => {
+                let typed = FileAct::Find(FileFind::Typed { words, rev });
+                Act::Files(of.clone(), FilesAct::File(*id, typed))
             }
             FieldId::Ask(chat, ask, field) => Act::Asks(
                 chat.clone(),

@@ -142,7 +142,10 @@ impl Place {
             .and_then(|(_, tools)| tools.front())
             .map(|tab| &tab.shows);
         let terminal_shown = matches!(terminal, Some(Shows::Terminal(_)));
-        let searched = matches!(terminal, Some(Shows::Files | Shows::Review));
+        let searched = matches!(
+            terminal,
+            Some(Shows::Files | Shows::Review | Shows::File(_))
+        );
         let review = chat.filter(|_| matches!(terminal, Some(Shows::Review)));
         let change = |act| match review {
             Some(chat) => ready(DeskIntent::Act(Act::Review(chat.clone(), act))),

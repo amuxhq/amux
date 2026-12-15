@@ -5,7 +5,9 @@ use ui_view::{FileCrumb, FilesFound, FilesProblem, FolderRow, LinesChanged, Mark
 use wire::ByteKey;
 
 use super::page::{Body, OpenFile};
-use super::{CopyFailed, FileAct, Files, FilesAct, FilesOf, FindAct, Finder, Listing, local};
+use super::{
+    CopyFailed, FileAct, FileFind, Files, FilesAct, FilesOf, FindAct, Finder, Listing, local,
+};
 use crate::kit::{Given, Keyed, RowsMoved, Shared, Told, memos_off};
 use crate::{Offer, Tool, Why, parts};
 
@@ -143,6 +145,16 @@ pub struct FileView {
     pub share: Offer,
     pub edit: Offer,
     pub reveal: Offer,
+    /// Opens the search of its text, for a text.
+    pub find: Offer,
+    pub search: Option<FileSearchView>,
+    pub close: Offer,
+}
+
+/// The search of one open file's text, while it is open.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FileSearchView {
+    pub words: Given,
     pub close: Offer,
 }
 
@@ -360,6 +372,11 @@ impl Files {
             share: take(read.is_some() && !cut, FileAct::Share),
             edit: offer(text && here, FileAct::Edit),
             reveal: offer(read.is_some() && here, FileAct::Reveal),
+            find: offer(text, FileAct::Find(FileFind::Open)),
+            search: file.search.as_ref().map(|search| FileSearchView {
+                words: search.given(),
+                close: act(FileAct::Find(FileFind::Close)),
+            }),
             close: act(FileAct::Close),
         }
     }

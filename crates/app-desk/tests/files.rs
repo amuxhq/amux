@@ -950,6 +950,38 @@ fn another_file_takes_the_place_of_one_still_being_read_and_aside_it_has_its_own
 }
 
 #[test]
+fn a_file_aside_in_front_is_searched_in_itself_with_the_keys_in_its_search() {
+    let mut desk = looking();
+    let link = FileLink::whole("login.rs");
+    desk.file_act(FilesAct::Open { link, aside: true });
+    let id = desk.file().id;
+    let find = desk.tools(ToolsAct::Find);
+    assert_eq!(
+        desk.app.screen().frame.menu.find,
+        Offer::Ready(find.clone())
+    );
+    desk.go(find);
+    let field = FieldId::FileSearch(desk.of(), id);
+    assert_eq!(desk.app.keys(), Some(KeysTarget::Field(field.clone())));
+    assert!(
+        desk.looked().finds.is_empty(),
+        "its folders are not searched"
+    );
+    desk.app.type_into(&field, "check");
+    desk.w.settle();
+    let search = desk.file().search.clone().expect("its search is open");
+    assert_eq!(search.words.words.text, "check");
+    let found = desk.content().find(&search.words.words.text);
+    let places: Vec<(u32, u32)> = found.places.iter().map(|at| (at.line, at.start)).collect();
+    assert_eq!(places, [(2, 4), (5, 3)]);
+    let Offer::Ready(close) = search.close else {
+        panic!("the search can be closed: {:?}", search.close);
+    };
+    desk.go(close);
+    assert_eq!(desk.file().search, None);
+}
+
+#[test]
 fn prose_and_its_source_each_keep_the_readers_place() {
     let mut desk = reading();
     desk.open_file("../docs/notes.md");

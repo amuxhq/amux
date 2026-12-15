@@ -23,8 +23,8 @@ pub use content::FileContent;
 pub use copy::CopyFailed;
 use ui_view::{FileLink, FilesProblem};
 pub use view::{
-    AroundFiles, FileAt, FileShows, FileView, FilesPane, FilesPart, FilesParts, FindView,
-    FolderRows, FolderView, FoldersMoved, LineRange, RefreshView,
+    AroundFiles, FileAt, FileSearchView, FileShows, FileView, FilesPane, FilesPart, FilesParts,
+    FindView, FolderRows, FolderView, FoldersMoved, LineRange, RefreshView,
 };
 use wire::ByteKey;
 
@@ -165,6 +165,17 @@ pub enum FileAct {
     Edit,
     /// Shows it in its folder on this device.
     Reveal,
+    /// Searches its text, in a field of its own.
+    Find(FileFind),
+    Close,
+}
+
+/// The search of one open file. What it finds is the drawer's to work out,
+/// with [`FileContent::find`], away from the thread the person waits for.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum FileFind {
+    Open,
+    Typed { words: Words, rev: u64 },
     Close,
 }
 

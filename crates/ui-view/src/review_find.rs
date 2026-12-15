@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use wire::{ReviewFileDiff, ReviewLineKind};
 
-use crate::find::{FoundRun, Names, found_line, name_found};
+use crate::find::{FoundRun, Names, found_line, held_in, name_found};
 use crate::review_page::{ReviewFileHead, ReviewPageComposer};
 use crate::review_rows::key;
 
@@ -145,7 +145,7 @@ pub fn find_in_change<'a, 'b>(
                 ReviewLineKind::Removed => false,
                 _ => continue,
             };
-            let Some(at) = held_at(&line.text, words) else {
+            let Some(at) = held_in(&line.text, words).next() else {
                 continue;
             };
             found.count += 1;
@@ -160,17 +160,4 @@ pub fn find_in_change<'a, 'b>(
         }
     }
     found
-}
-
-/// Where `line` holds `words`, in either case while they are typed in small
-/// letters, as a search of a repository's text finds them.
-fn held_at(line: &str, words: &str) -> Option<std::ops::Range<usize>> {
-    let at = match words.bytes().any(|byte| byte.is_ascii_uppercase()) {
-        true => line.find(words)?,
-        false => line
-            .as_bytes()
-            .windows(words.len())
-            .position(|part| part.eq_ignore_ascii_case(words.as_bytes()))?,
-    };
-    Some(at..at + words.len())
 }

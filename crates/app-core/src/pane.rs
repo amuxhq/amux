@@ -53,7 +53,8 @@ pub enum Tool {
     /// An open file, by its number.
     File(u64),
     Terminal(u64),
-    Previews,
+    /// A page, by its number.
+    Page(u64),
 }
 
 parts! {

@@ -16,6 +16,7 @@ mod fleet;
 mod keys;
 mod menus;
 mod new_agent;
+mod previews;
 mod reports;
 mod review;
 mod seen;

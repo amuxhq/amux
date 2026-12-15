@@ -103,13 +103,13 @@ fn closing_the_tab_in_front_shows_the_next_else_the_one_before_and_the_last_shut
     let mut home = at_home();
     let agent = home.agent("fix-login");
     home.open(&agent);
-    for shows in [Shows::Review, Shows::Files, Shows::Previews] {
+    for shows in [Shows::Review, Shows::Files, Shows::Page(1)] {
         home.tool(ToolsAct::Open(shows));
     }
     home.tool(ToolsAct::Open(Shows::Files));
     home.close_tab(Shows::Files);
-    assert_eq!(home.tabs().1, Some(Shows::Previews));
-    home.close_tab(Shows::Previews);
+    assert_eq!(home.tabs().1, Some(Shows::Page(1)));
+    home.close_tab(Shows::Page(1));
     assert_eq!(home.tabs().1, Some(Shows::Review));
     home.tool(ToolsAct::Wide(true));
     home.close_tab(Shows::Review);
@@ -331,7 +331,7 @@ fn a_page_that_comes_after_the_person_went_to_another_chat_opens_beside_its_own(
     assert_eq!(home.centre(), Some(then));
     assert!(!home.tools().open);
     home.open(&first);
-    assert_eq!(home.tabs(), (vec![Shows::Previews], Some(Shows::Previews)));
+    assert_eq!(home.tabs(), (vec![Shows::Page(1)], Some(Shows::Page(1))));
 }
 
 #[test]

@@ -3,4 +3,5 @@
 
 mod composer;
 mod feed;
+mod files;
 mod support;

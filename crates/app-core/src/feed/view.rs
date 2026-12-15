@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use ui_state::Key;
 use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, Row};
 
-use super::{Feed, Jump, NotRead, Spot};
+use super::{Feed, Jump, NotRead, Opening, Spot};
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
 
 /// A chat's rows in order, oldest first.
@@ -13,7 +13,7 @@ pub type FeedRows = Shared<Vec<Shared<Row>>>;
 pub type FeedMoved = RowsMoved<Row>;
 
 /// What stands around a chat's rows.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FeedView {
     /// Why the chat is not current, if it is not.
     pub problem: Option<ChatProblem>,
@@ -33,6 +33,8 @@ pub struct FeedView {
     pub jump: Option<Jump>,
     /// Why the reader was not taken where they asked.
     pub not_read: Option<NotRead>,
+    /// The picture or file being opened, or that could not be.
+    pub opening: Option<Opening>,
     /// Where the reader left the chat, for a list made anew; nothing for
     /// one that opens at its newest row.
     pub left_at: Option<Spot>,
@@ -114,6 +116,7 @@ impl Feed {
             to_newest: self.to_newest,
             jump: self.messages.jump.clone(),
             not_read: self.messages.not_read.clone(),
+            opening: self.opening.clone(),
             left_at: self.at.clone().filter(|_| !state.following()),
         })
     }

@@ -11,13 +11,13 @@ autotests = false
 app-core = { workspace = true }
 ui-view = { workspace = true }
 uniffi = { workspace = true }
+wire = { workspace = true }
 
 [dev-dependencies]
 app-test = { workspace = true }
 app-world = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
-wire = { workspace = true }
 
 [[test]]
 name = "integration"

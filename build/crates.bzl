@@ -234,6 +234,8 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/attachments:attachments",
+            "//crates/highlight:highlight",
+            "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
@@ -252,6 +254,7 @@ CRATES = {
         "deps": [
             "//crates/app-core:app-core",
             "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
             "//third-party/rust:uniffi"
         ],
         "when": {},
@@ -260,8 +263,7 @@ CRATES = {
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
             "//crates/ui-state:ui-state",
-            "//crates/ui-view:ui-view",
-            "//crates/wire:wire"
+            "//crates/ui-view:ui-view"
         ]
     },
     "app-driver": {

@@ -11,7 +11,7 @@ use crate::composer::ComposerAct;
 use crate::crashes::CrashesAct;
 use crate::devices::DevicesAct;
 use crate::feed::FeedAct;
-use crate::files::FilesAct;
+use crate::files::{FilesAct, FilesOf, FindAct, Finder};
 use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
@@ -33,9 +33,10 @@ pub enum Act {
     Asks(ChatId, AsksAct),
     Card(ChatId, CardAct),
     Review(ChatId, ReviewAct),
-    Files(ChatId, FilesAct),
     Terminals(ChatId, TerminalsAct),
     Previews(ChatId, PreviewsAct),
+    /// In the files of a chat, or of a device.
+    Files(FilesOf, FilesAct),
     // In one profile, by its id.
     Fleet(ByteKey, FleetAct),
     NewAgent(ByteKey, NewAgentAct),
@@ -82,6 +83,8 @@ pub enum Why {
     /// It was started again since it was asked about.
     StartedAgain,
     NotAName(AgentNameProblem),
+    /// Nothing can be written to the agent.
+    TakesNoMessage,
 }
 
 /// Why this device's amux did not do what was asked of it.
@@ -136,6 +139,8 @@ pub enum FieldId {
     AgentSearch(ByteKey),
     /// The new name of an agent, in the question that asks for it.
     AgentName(ChatId),
+    /// What files are searched for.
+    FindFiles(FilesOf, Finder),
 }
 
 impl FieldId {
@@ -171,6 +176,10 @@ impl FieldId {
             FieldId::AgentName(agent) => {
                 let profile = ByteKey(agent.profile.clone());
                 Act::Fleet(profile, FleetAct::Name { words, rev })
+            }
+            FieldId::FindFiles(of, at) => {
+                let typed = FindAct::Typed { words, rev };
+                Act::Files(of.clone(), FilesAct::Find(at.clone(), typed))
             }
         }
     }

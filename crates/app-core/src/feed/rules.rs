@@ -1,7 +1,8 @@
 use ui_view::TurnToggle;
 
-use super::{Feed, FeedAct};
+use super::{Feed, FeedAct, Opening};
 use crate::kit::{Blob, ChatId, Cx, Effect, Ms};
+use crate::{Act, Offer};
 
 /// How long a chat may take to show its rows before it says it is loading.
 const SLOW_MS: Ms = 400;
@@ -59,8 +60,14 @@ impl Feed {
             FeedAct::Open(file) => {
                 // One that failed is fetched again.
                 cx.fetch_blob(chat, &file.hash);
-                self.opening = Some(file);
+                self.opening = Some(Opening {
+                    again: Offer::Hidden,
+                    put_away: Offer::Ready(Act::Feed(chat.clone(), FeedAct::DropOpening)),
+                    file,
+                    failed: None,
+                });
             }
+            FeedAct::DropOpening => self.opening = None,
             FeedAct::Link(url) => {
                 if opens(&url) {
                     cx.effect(Effect::OpenUrl(url));
@@ -77,19 +84,34 @@ impl Feed {
         cx.reader_at_newest(chat, true);
     }
 
-    /// Opens the picture or file the person pressed once it is here. One
-    /// that could not be fetched says so where it is drawn.
+    /// The person went on to something else: what they asked to see before
+    /// does not come up over it.
+    pub fn stop_opening(&mut self) {
+        self.opening = None;
+    }
+
+    /// Opens the picture or file the person pressed once it is here, under
+    /// a name that is a file's.
     fn open_landed(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
-        let Some(file) = &self.opening else { return };
+        let opening = self.opening.as_mut();
+        let Some(opening) = opening.filter(|opening| opening.failed.is_none()) else {
+            return;
+        };
         let session = cx.told().session(chat);
-        match session.and_then(|session| session.blob(&file.hash)) {
+        match session.and_then(|session| session.blob(&opening.file.hash)) {
             Some(Blob::Fetching) => {}
             Some(Blob::Ready(_)) => {
-                if let Some(file) = self.opening.take() {
-                    cx.effect(Effect::ShowFile(file));
-                }
+                let mut file = opening.file.clone();
+                file.name = ui_view::saved_file_name(&file.name, &file.mime);
+                self.opening = None;
+                cx.effect(Effect::ShowFile(file));
             }
-            Some(Blob::Failed(_)) | None => self.opening = None,
+            Some(Blob::Failed(why)) => {
+                let again = FeedAct::Open(opening.file.clone());
+                opening.failed = Some(why.clone());
+                opening.again = Offer::Ready(Act::Feed(chat.clone(), again));
+            }
+            None => self.opening = None,
         }
     }
 
@@ -116,6 +138,9 @@ impl Feed {
             }
         } else {
             (self.empty_since, self.slow) = (None, false);
+        }
+        if !open {
+            self.stop_opening();
         }
         self.open_landed(chat, cx);
         self.hear_sought(chat, cx);

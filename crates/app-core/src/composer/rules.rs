@@ -117,7 +117,7 @@ impl Composer {
 
     /// Whether there is anywhere to write: not in a chat only its parent
     /// speaks to, nor in one nothing can reopen.
-    pub(super) fn takes_words(&self, chat: &ChatId, told: &Told) -> bool {
+    pub(crate) fn takes_words(&self, chat: &ChatId, told: &Told) -> bool {
         self.mode(chat, told)
             .is_some_and(|mode| !matches!(mode, Mode::Native { .. } | Mode::Ended))
     }

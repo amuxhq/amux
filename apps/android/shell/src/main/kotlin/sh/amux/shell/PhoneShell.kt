@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -34,10 +36,16 @@ import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
+import sh.amux.design.Space
 import sh.amux.wire.ByteKey
 import sh.amux.features.AccountUi
 import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
+import sh.amux.features.CoreSignInOfferSheet
+import sh.amux.features.NoticeDialog
+import sh.amux.features.NotMadeBanner
+import sh.amux.features.coreNotice
+import sh.amux.features.goneNotice
 import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
 import sh.amux.features.DevicesPage
@@ -96,6 +104,14 @@ fun PhoneShell(
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs)
+                frame.notMade.value?.let { notMade ->
+                    val open = frame.offers.value.newAgent
+                    NotMadeBanner(
+                        notMade = notMade,
+                        open = open.intent?.let { { go(open) } },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(Space.m),
+                    )
+                }
             }
             if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
         }
@@ -126,6 +142,14 @@ fun PhoneShell(
     pages.agents.value?.let { agents ->
         agents.question?.let { question -> AgentQuestionDialog(question, agents.profile, press, act) }
     }
+
+    // The core holds the account offer back while the person is busy with
+    // something else, and says when it may come up.
+    val account = pages.account.value
+    account?.offer?.takeIf { frame.offer.value }?.let { offer -> CoreSignInOfferSheet(offer, press) }
+
+    val gone = frame.gone.value?.let { gone -> goneNotice(gone.name, gone.why) { go(gone.putAway) } }
+    (gone ?: coreNotice(pages.crashes.value, account, pages.agents.value?.trouble, press))?.let { NoticeDialog(it) }
 }
 
 /**

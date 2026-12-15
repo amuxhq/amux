@@ -25,6 +25,7 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
+use app_core::devices::DevicesAct;
 use app_core::files::{FileAct, FileFind, FilesAct, FilesNews, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{
@@ -207,12 +208,27 @@ impl Shape for Desk {
                     }
                     _ => None,
                 };
+                // The choices for a machine to add come up with the keys in
+                // what ssh is to be given.
+                let ssh = match &act {
+                    Act::Devices(profile, DevicesAct::Add(_) | DevicesAct::AddTyped) => {
+                        Some(profile.clone())
+                    }
+                    _ => None,
+                };
                 body.act(act, cx);
                 if writes {
                     place.owe(Owed::Front, cx);
                 }
                 if let Some(field) = find {
                     cx.give_keys(KeysTarget::Field(field));
+                }
+                let chosen = ssh.filter(|profile| {
+                    let at = body.profiles.get(&profile.0);
+                    at.is_some_and(|at| at.devices.choosing())
+                });
+                if let Some(profile) = chosen {
+                    cx.give_keys(KeysTarget::Field(FieldId::SshConnectsAs(profile)));
                 }
             }
             DeskIntent::OpenChat(chat) => {

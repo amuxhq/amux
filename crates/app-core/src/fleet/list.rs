@@ -181,7 +181,7 @@ impl Fleet {
 
     /// Whether words narrow the list. Whatever they find is shown, folded
     /// away or not.
-    pub(super) fn searching(&self) -> bool {
+    pub fn searching(&self) -> bool {
         !self.search.words().is_blank()
     }
 

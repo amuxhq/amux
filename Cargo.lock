@@ -305,6 +305,7 @@ dependencies = [
  "app-core",
  "app-test",
  "app-world",
+ "prost",
  "serde_json",
  "ui-state",
  "ui-view",

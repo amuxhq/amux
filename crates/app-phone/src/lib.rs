@@ -15,8 +15,9 @@ mod screen;
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
+use app_core::card::Overview;
 use app_core::composer::{ClientCommand, ComposerNews};
-use app_core::kit::{Broken, ChatId, Cx, HostFacts, Told};
+use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
@@ -151,6 +152,7 @@ impl Shape for Phone {
     type Frame = PhoneFrame;
 
     const QUESTIONS: Questions = Questions::OneByOne;
+    const OVERVIEW: Overview = Overview::PulledIn;
     const RESTARTS_IN_FRONT: bool = false;
 
     fn new(config: PhoneConfig) -> Place {
@@ -224,7 +226,7 @@ impl Shape for Phone {
         place.frame(body, told)
     }
 
-    fn check(place: &Place, body: &Body, facts: &HostFacts) -> Result<(), Broken> {
-        place.check(body, facts)
+    fn check(place: &Place, body: &Body, kit: &Kit) -> Result<(), Broken> {
+        place.check(body, kit.facts())
     }
 }

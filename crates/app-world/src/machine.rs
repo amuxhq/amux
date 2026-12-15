@@ -10,7 +10,7 @@ use app_core::kit::ChatId;
 use daemon_core::AgentId;
 use models::net::Step;
 use node::handle::Host as _;
-use node::{At, Caller, CallingAgent, HostId, Surface, create, own_agents, relay};
+use node::{At, Caller, CallingAgent, HostId, Surface, create, own_agents, pairing, relay};
 use prost::Message as _;
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
@@ -303,6 +303,17 @@ impl Machine {
             .place
             .finish(own_agents::delete(&here, &person(), request));
         gone.unwrap_or_else(|error| panic!("the agent is deleted: {}", error.message));
+        self.place.settle();
+    }
+
+    /// Somebody at this device unpairs it from the other.
+    pub fn unpair(&self, other: Machine) {
+        let request = wire::UnpairRequest {
+            host_id: other.host_id(),
+            others_too: false,
+        };
+        let gone = self.place.finish(pairing::unpair(&self.here(), request));
+        gone.unwrap_or_else(|error| panic!("it is unpaired: {}", error.message));
         self.place.settle();
     }
 

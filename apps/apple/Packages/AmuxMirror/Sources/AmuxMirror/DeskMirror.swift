@@ -21,8 +21,14 @@ public final class DeskMirror {
     public func apply(_ changes: DeskChanges) {
         for part in changes.frame {
             switch part {
+            case .windows(let now): frame.set(\.windows, now)
+            case .rail(let now): frame.set(\.rail, now)
             case .chat(let now): frame.set(\.chat, now)
+            case .sidebar(let now): frame.set(\.sidebar, now)
             case .tools(let now): frame.set(\.tools, now)
+            case .menu(let now): frame.set(\.menu, now)
+            case .codeSize(let now): frame.set(\.codeSize, now)
+            case .picker(let now): frame.set(\.picker, now)
             case .device(let now): frame.set(\.device, now)
             case .usage(let now): frame.set(\.usage, now)
             case .waiting(let now): frame.set(\.waiting, now)

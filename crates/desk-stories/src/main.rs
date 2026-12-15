@@ -13,8 +13,8 @@ use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::kit::{ChatId, FileBytes, Handed, Input};
 use app_core::message::{MessageAct, Picked};
-use app_core::{Act, FieldId, Tool};
-use app_desk::{DeskChanges, DeskCore, DeskIntent, DeskScreen, UniFfiTag};
+use app_core::{Act, FieldId};
+use app_desk::{DeskChanges, DeskCore, DeskIntent, DeskScreen, Shows, ToolsAct, UniFfiTag};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
@@ -124,7 +124,7 @@ fn steps(to: &Path) {
     desk.studio.agent_does(&desk.agent, &[Step::TurnEnd]);
     desk.w.settle();
     seen.look(&desk);
-    desk.go(DeskIntent::OpenTool(Tool::Files));
+    desk.go(DeskIntent::Tools(chat.clone(), ToolsAct::Open(Shows::Files)));
     seen.look(&desk);
     for n in 0..40 {
         desk.studio
@@ -135,7 +135,7 @@ fn steps(to: &Path) {
     let there = desk.studio.chat(&other);
     desk.go(DeskIntent::OpenChat(there));
     seen.look(&desk);
-    desk.go(DeskIntent::CloseChat);
+    desk.go(DeskIntent::OpenPage(app_core::Page::NewAgent));
     seen.look(&desk);
     desk.go(DeskIntent::OpenChat(chat.clone()));
     seen.look(&desk);

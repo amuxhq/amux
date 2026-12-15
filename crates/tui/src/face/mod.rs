@@ -18,9 +18,11 @@ mod devices;
 mod doc;
 pub(crate) mod field;
 mod files;
+mod help;
 mod home;
 pub(crate) mod layout;
 mod pages;
+mod report;
 mod review;
 mod settings;
 mod setup;
@@ -37,7 +39,7 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::Frame as Paint;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -54,6 +56,9 @@ pub enum Out {
     /// Ctrl+V in this field: what the clipboard holds goes into it, a
     /// picture or a copied file as an attachment.
     Clipboard(FieldId),
+    /// The screen as drawn when a problem was to be reported, for the
+    /// report to carry.
+    Freeze(ratatui::buffer::Buffer),
 }
 
 impl From<TermIntent> for Out {
@@ -123,6 +128,10 @@ pub struct Face {
     /// Where the tool beside the chat was drawn, and which it is: the wheel
     /// over it, and paging while it has the keys, scroll it.
     pub(crate) tool_at: Option<(Rect, ChatId, app_core::Tool)>,
+    report: report::ReportFace,
+    /// The last time the screen was frozen for a report, as the frame
+    /// counts it.
+    frozen_at: u64,
 }
 
 /// Where the keyboard is on a page that is a list of things to press.
@@ -200,6 +209,8 @@ impl Face {
             page: None,
             files: files::FilesFace::default(),
             tool_at: None,
+            report: report::ReportFace::default(),
+            frozen_at: 0,
         }
     }
 
@@ -294,6 +305,7 @@ impl Face {
                 }
             }
         }
+        self.report.level(self.screen.pages.report.as_ref());
         self.chats
             .retain(|chat, _| self.screen.chats.contains_key(chat));
         for chat in self.screen.chats.keys() {
@@ -365,6 +377,7 @@ impl Face {
                     return out;
                 }
             }
+            Keys::Report => return self.report_key(event, key),
             Keys::Ask(chat) => {
                 if let Some(out) = self.ask_key(chat, event, key) {
                     self.pressed(chat, &out);
@@ -579,6 +592,49 @@ impl Face {
         Some(Vec::new())
     }
 
+    /// A key on a report being written: its note takes what is typed, and
+    /// Enter sends it. While a mark's note is written, Enter and Esc are
+    /// done with it. Esc is otherwise the core's.
+    fn report_key(&mut self, event: KeyEvent, key: Key) -> Vec<Out> {
+        let marking = self.report.marking.is_some();
+        match key.code {
+            Code::Esc if marking => {
+                self.report.marking = None;
+                Vec::new()
+            }
+            Code::Enter if !event.modifiers.contains(KeyModifiers::SHIFT) => {
+                if marking {
+                    self.report.marking = None;
+                    return Vec::new();
+                }
+                let open = match &self.screen.pages.report {
+                    Some(app_core::reports::ReportView::Open(open)) => Some(open),
+                    _ => None,
+                };
+                match open.and_then(|open| open.send.ready()) {
+                    Some(act) => vec![act.clone().into()],
+                    None => Vec::new(),
+                }
+            }
+            Code::Esc => vec![TermIntent::Key(key).into()],
+            _ => {
+                let id = self.report.field();
+                let Some(held) = self.fields.get_mut(&id) else {
+                    return Vec::new();
+                };
+                let changed = match key.code {
+                    Code::Char('c') if key.ctrl => held.editor.kill_all(),
+                    _ if key.alt => false,
+                    _ => held.editor.key(event),
+                };
+                match changed {
+                    true => vec![id.typed(held.editor.words(), held.rev).into()],
+                    false => Vec::new(),
+                }
+            }
+        }
+    }
+
     /// Notes which answer was pressed, for the line shown while it goes.
     fn pressed(&mut self, chat: &ChatId, out: &[Out]) {
         let Some(face) = self.chats.get_mut(chat) else {
@@ -627,6 +683,7 @@ impl Face {
         let field = match &frame.keys {
             Keys::Field(id) if frame.leader == Leader::Off => Some(id.clone()),
             Keys::Page(_) | Keys::Devices | Keys::Setup | Keys::Ask(_) => self.walked_field(),
+            Keys::Report => Some(self.report.field()),
             _ => None,
         };
         let Some(id) = field else {
@@ -651,6 +708,22 @@ impl Face {
                 let down = matches!(mouse.kind, MouseEventKind::ScrollDown);
                 self.wheel(at, down)
             }
+            MouseEventKind::Down(MouseButton::Left)
+                if self.screen.frame.keys == Keys::Report && self.spot(at).is_none() =>
+            {
+                self.report.press(Position::new(at.0, at.1));
+                Vec::new()
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.report.drag.is_some() => {
+                self.report.drag(Position::new(at.0, at.1));
+                Vec::new()
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.report.drag.is_some() => self
+                .report
+                .let_go(Position::new(at.0, at.1))
+                .into_iter()
+                .map(Out::from)
+                .collect(),
             MouseEventKind::Down(MouseButton::Left) => {
                 self.press = Some(at);
                 Vec::new()
@@ -779,6 +852,17 @@ impl Face {
             self.draw_help(paint, area);
             return out;
         }
+        if let Some(view) = &self.screen.pages.report
+            && (self.report.frozen.is_some() || self.screen.frame.freeze == self.frozen_at)
+        {
+            let fields = Fields {
+                held: &self.fields,
+                walked: Some(self.report.field()),
+            };
+            let drawn = report::draw(&self.report, view, &fields, paint, area, theme);
+            self.spots.extend(drawn);
+            return out;
+        }
         let setting_up = self.screen.frame.keys == Keys::Setup;
         let page = match &self.screen.frame.at {
             app_term::At::Home if setting_up => Some(PageOf::Setup),
@@ -812,7 +896,13 @@ impl Face {
         if self.screen.frame.leader == Leader::Panel {
             pages::leader_panel(self, paint, area);
         }
-        let _ = theme;
+        if self.screen.frame.freeze != self.frozen_at {
+            self.frozen_at = self.screen.frame.freeze;
+            let frozen = paint.buffer_mut().clone();
+            self.report.frozen = Some(frozen.clone());
+            self.report.beginning = true;
+            out.push(Out::Freeze(frozen));
+        }
         out
     }
 
@@ -968,7 +1058,7 @@ impl Face {
     }
 
     fn draw_help(&mut self, paint: &mut Paint<'_>, area: Rect) {
-        let lines = crate::app::help_lines(self.leader, usize::from(area.width), self.theme);
+        let lines = help::lines(self.leader, usize::from(area.width), self.theme);
         self.help_scroll = self
             .help_scroll
             .min(lines.len().saturating_sub(usize::from(area.height)));

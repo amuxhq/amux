@@ -5,7 +5,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use app_core::Act;
 use app_core::kit::{Effect, FileBytes};
+use app_core::reports::{Area, FrameSize, Frozen, Picture, ReportsAct};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+
+use crate::theme::Theme;
 use app_core::message::Picked;
 
 /// The person's machine, as the core asks things of it.
@@ -23,6 +29,12 @@ pub struct Host {
 enum Attached {
     Bytes(Vec<u8>),
     Path(PathBuf),
+    /// The screen frozen for a report, as text or as its cells.
+    Frame {
+        frame: Buffer,
+        theme: Theme,
+        cells: bool,
+    },
 }
 
 /// What became of an effect the core asked for.
@@ -54,13 +66,16 @@ impl Host {
                 Err(error) => Done::Notice(format!("could not open the link: {error}")),
             },
             Effect::Copy(text) => self.copy(&text),
+            Effect::ReadPicture { source, hidden } if self.is_frame(source) => {
+                Done::FileRead(source, Ok(self.frame(source, &hidden)))
+            }
             Effect::ReadFile { source } | Effect::ReadPicture { source, .. } => {
                 let read = match self.attached.remove(&source) {
                     Some(Attached::Bytes(bytes)) => Ok(FileBytes::of(bytes)),
                     Some(Attached::Path(path)) => std::fs::read(&path)
                         .map(FileBytes::of)
                         .map_err(|error| error.to_string()),
-                    None => Err("it is no longer here".to_owned()),
+                    Some(Attached::Frame { .. }) | None => Err("it is no longer here".to_owned()),
                 };
                 Done::FileRead(source, read)
             }
@@ -159,6 +174,62 @@ impl Host {
             crate::clipboard::ClipboardContent::Text(text) => Clipboard::Text(text),
             crate::clipboard::ClipboardContent::Empty => Clipboard::Nothing,
         }
+    }
+
+    /// Holds the screen frozen for a report as the two files the report
+    /// carries, and says what begins it. They stay until amux ends, as the
+    /// report may be sent again.
+    pub(crate) fn freeze(&mut self, frame: Buffer, theme: Theme, build: &str) -> Act {
+        let size = FrameSize::Cells {
+            width: u32::from(frame.area.width),
+            height: u32::from(frame.area.height),
+        };
+        let mut picture = |name: &str, cells: bool| {
+            let frame = frame.clone();
+            let source = self.hold(Attached::Frame {
+                frame,
+                theme,
+                cells,
+            });
+            Picture {
+                name: name.to_owned(),
+                source,
+            }
+        };
+        let pictures = vec![picture("frame.txt", false), picture("frame.json", true)];
+        Act::Reports(ReportsAct::Begin(Frozen {
+            size,
+            pictures,
+            detail: None,
+            build: build.to_owned(),
+            git_sha: String::new(),
+        }))
+    }
+
+    fn is_frame(&self, source: u64) -> bool {
+        matches!(self.attached.get(&source), Some(Attached::Frame { .. }))
+    }
+
+    /// A frozen screen's file, with the areas hidden in it blanked.
+    fn frame(&self, source: u64, hidden: &[Area]) -> FileBytes {
+        let Some(Attached::Frame {
+            frame,
+            theme,
+            cells,
+        }) = self.attached.get(&source)
+        else {
+            return FileBytes::of(Vec::new());
+        };
+        let whole = |at: f64| at.max(0.0).round() as u16;
+        let hidden: Vec<Rect> = hidden
+            .iter()
+            .map(|area| Rect::new(whole(area.x), whole(area.y), whole(area.width), whole(area.height)))
+            .collect();
+        let frame = crate::report::blanked(frame, &hidden);
+        FileBytes::of(match cells {
+            true => serde_json::to_vec(&crate::report::frame_cells(&frame, *theme)).unwrap_or_default(),
+            false => crate::report::frame_text(&frame).into_bytes(),
+        })
     }
 
     fn hold(&mut self, attached: Attached) -> u64 {

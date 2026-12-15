@@ -7,14 +7,9 @@ description = "amux terminal client: the fleet and the chat, composed from the v
 publish = false
 autotests = false
 
-[features]
-default = []
-# Named frames over interpreter fixtures, for goldens and screenshots.
-fixtures = []
-
-# Views come from ui-view over the state ui-runtime's drivers keep, and code
-# is coloured by ui-code; the TUI owns layout, keys and ephemeral view state
-# only.
+# The terminal's core decides everything (app-term, run by app-driver);
+# code is coloured by ui-code; the TUI draws and keeps only what is the
+# terminal's own.
 [dependencies]
 app-core = { workspace = true }
 app-driver = { workspace = true }
@@ -23,7 +18,6 @@ attachments = { workspace = true }
 aws-lc-rs = { workspace = true }
 client = { workspace = true }
 os = { workspace = true }
-ui-runtime = { workspace = true }
 ui-state = { workspace = true }
 settings = { workspace = true }
 ui-code = { workspace = true }
@@ -31,7 +25,6 @@ ui-view = { workspace = true }
 wire = { workspace = true }
 anyhow = { workspace = true }
 arboard = { workspace = true }
-sha2 = { workspace = true }
 base64 = { workspace = true }
 crossterm = { workspace = true, features = ["event-stream"] }
 futures-util = { workspace = true }
@@ -40,10 +33,8 @@ ratatui = { workspace = true }
 ratatui-image = { workspace = true }
 image = { workspace = true }
 tempfile = { workspace = true }
-prost = { workspace = true }
 qrcode = { workspace = true }
 jiff = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 # Display-cell measurement for wrapping and border math — the same
@@ -59,15 +50,6 @@ libc = { workspace = true }
 signal-hook = { workspace = true }
 
 [dev-dependencies]
-source-tree = { workspace = true }
-interpret = { workspace = true, features = ["golden"] }
-node = { workspace = true }
-prost = { workspace = true }
-provider-fakes = { workspace = true }
-net-harness = { workspace = true }
-tokio = { workspace = true, features = ["test-util"] }
-tonic = { workspace = true }
-tower = { workspace = true }
 
 [[test]]
 name = "integration"

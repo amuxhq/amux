@@ -1,18 +1,6 @@
-load("//build:rust.bzl", "TESTING", "amux_rust_library", "amux_rust_test", "cargo_deps")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps", "cargo_dev_deps")
 
 DEPS = cargo_deps()
-
-TEST_DEPS = [
-    "//crates/source-tree:source-tree",
-    "//crates/interpret:interpret",
-    "//crates/node:node",
-    "//crates/provider-fakes:provider-fakes",
-    "//crates/net-harness:net-harness",
-    "//third-party/rust:tonic",
-    "//third-party/rust:tower",
-]
-
-FEATURES = ["default"] + select({"DEFAULT": [], TESTING: ["fixtures"]})
 
 # The terminal client is not offered on Windows (docs/TERMINAL.md), so
 # nothing of it is built or tested there; what links it (amux, testnet)
@@ -25,18 +13,12 @@ NOT_WINDOWS = select({
 
 amux_rust_library(
     deps = DEPS,
-    features = FEATURES,
     target_compatible_with = NOT_WINDOWS,
-    test_deps = TEST_DEPS,
-    test_resources = ["//crates/interpret:fixtures"],
-    binaries = True,
+    test_deps = cargo_dev_deps(),
 )
 
 amux_rust_test(
     name = "integration",
-    deps = DEPS + TEST_DEPS,
-    features = FEATURES,
+    deps = DEPS + cargo_dev_deps(),
     target_compatible_with = NOT_WINDOWS,
-    resources = ["//crates/interpret:fixtures"],
-    binaries = True,
 )

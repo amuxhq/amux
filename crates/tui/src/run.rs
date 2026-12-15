@@ -94,6 +94,8 @@ pub struct Client {
     pub face: Face,
     host: Host,
     restart: bool,
+    /// This build's version, as a report names it.
+    version: String,
 }
 
 impl Client {
@@ -133,6 +135,7 @@ impl Client {
             face: Face::new(theme, leader, false),
             host,
             restart: false,
+            version: String::new(),
         };
         let first = client.runner.take();
         client.level(first);
@@ -160,6 +163,9 @@ impl Client {
 
     /// Something only this machine knows.
     pub fn host_news(&mut self, news: HostNews) {
+        if let HostNews::Version(version) = &news {
+            self.version = version.clone();
+        }
         let changes = self.runner.host(news);
         self.level(changes);
     }
@@ -226,6 +232,10 @@ impl Client {
                     Clipboard::Text(text) => self.input(crossterm::event::Event::Paste(text)),
                     Clipboard::Nothing => {}
                 },
+                Out::Freeze(frame) => {
+                    let begin = self.host.freeze(frame, self.face.theme(), &self.version);
+                    self.send(TermIntent::Act(begin));
+                }
             }
         }
     }

@@ -16,7 +16,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ui_view::{
     AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldProblem, FileChangeView,
-    FileRow, FormField, LineKind, PermissionGrant, QuestionAnswerSummary, QuestionView, Scope,
+    FileRow, FormField, LineKind, QuestionAnswerSummary, QuestionView, 
 };
 
 use super::{Click, Fields};
@@ -281,7 +281,7 @@ impl At<'_> {
                 network,
                 hosts,
             } => {
-                self.wrapped(&access_words(read, write, *network, hosts), theme.code());
+                self.wrapped(&crate::words::access_words(read, write, *network, hosts), theme.code());
                 reason.clone()
             }
             AskBody::Edit {
@@ -984,60 +984,6 @@ fn answer_words(card: &AskCard, outcome: &ChoiceOutcome) -> String {
     choice_of(card, outcome).map(box_label).unwrap_or_default()
 }
 
-fn scope_words(scope: &Scope) -> String {
-    match scope {
-        Scope::Session => "for this session".into(),
-        Scope::Project => "in this project".into(),
-        Scope::ProjectShared => "in this project, for everyone".into(),
-        Scope::User => "in every project".into(),
-        Scope::Other(other) => other.clone(),
-    }
-}
-
-/// What a decided permission allowed from then on, in words: "always
-/// allowed cargo test in this project", "allowed commands starting with
-/// curl".
-pub(crate) fn grant_words(granted: &PermissionGrant) -> String {
-    match granted {
-        PermissionGrant::Claude {
-            subjects,
-            directories,
-            mode,
-            mode_name,
-            destination,
-        } => {
-            if !subjects.is_empty() {
-                format!(
-                    "always allowed {} {}",
-                    subjects.join(", "),
-                    scope_words(destination)
-                )
-            } else if !directories.is_empty() {
-                format!(
-                    "allowed access to {} {}",
-                    directories.join(", "),
-                    scope_words(destination)
-                )
-            } else if !mode.is_empty() {
-                format!("switched to {}", crate::words::named(mode_name, mode))
-            } else {
-                format!("always allowed {}", scope_words(destination))
-            }
-        }
-        PermissionGrant::Session => "allowed for this session".into(),
-        PermissionGrant::Always => "always allowed in every project".into(),
-        PermissionGrant::CommandPrefix { words } => {
-            format!("allowed commands starting with {}", words.join(" "))
-        }
-        PermissionGrant::NetworkHosts { hosts } if hosts.is_empty() => {
-            "allowed network access".into()
-        }
-        PermissionGrant::NetworkHosts { hosts } => {
-            format!("allowed network access to {}", hosts.join(", "))
-        }
-    }
-}
-
 /// A choice in words: what happens, never rule syntax.
 pub(crate) fn choice_label(choice: &Choice) -> String {
     let label = match &choice.outcome {
@@ -1053,18 +999,18 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
                 format!(
                     "Always allow {} {}",
                     subjects.join(", "),
-                    scope_words(scope)
+                    crate::words::scope_words(scope)
                 )
             } else if !directories.is_empty() {
                 format!(
                     "Allow access to {} {}",
                     directories.join(", "),
-                    scope_words(scope)
+                    crate::words::scope_words(scope)
                 )
             } else if !mode.is_empty() {
                 format!("Switch to {}", crate::words::named(mode_name, mode))
             } else {
-                format!("Always allow {}", scope_words(scope))
+                format!("Always allow {}", crate::words::scope_words(scope))
             }
         }
         ChoiceOutcome::AllowForSession => "Allow for this session".to_owned(),
@@ -1159,7 +1105,7 @@ fn file_words(file: &FileRow) -> String {
     }
 }
 
-/// "cargo test -p ui-runtime…": the subject short enough for one line.
+/// "cargo test -p wire…": the subject short enough for one line.
 fn short_subject(card: &AskCard) -> String {
     let subject = match &card.body {
         AskBody::Command { command, .. } => text::first_line(command).to_owned(),
@@ -1171,7 +1117,7 @@ fn short_subject(card: &AskCard) -> String {
             network,
             hosts,
             ..
-        } => access_words(read, write, *network, hosts),
+        } => crate::words::access_words(read, write, *network, hosts),
         _ => String::new(),
     };
     text::ellipsize(&subject, 48)
@@ -1226,35 +1172,6 @@ fn problem_words(problem: &FieldProblem) -> String {
         }
         FieldProblem::TooFew { min_items } => format!("needs at least {min_items} picked"),
         FieldProblem::TooMany { max_items } => format!("takes at most {max_items} picked"),
-    }
-}
-
-/// "write target/, read ~/.cargo · the network (api.github.com)": what an
-/// access grant asks for.
-pub(crate) fn access_words(
-    read: &[String],
-    write: &[String],
-    network: bool,
-    hosts: &[String],
-) -> String {
-    let mut parts = Vec::new();
-    if !write.is_empty() {
-        parts.push(format!("write {}", write.join(", ")));
-    }
-    if !read.is_empty() {
-        parts.push(format!("read {}", read.join(", ")));
-    }
-    if network {
-        parts.push(if hosts.is_empty() {
-            "the network".to_owned()
-        } else {
-            format!("the network ({})", hosts.join(", "))
-        });
-    }
-    if parts.is_empty() {
-        "more access".to_owned()
-    } else {
-        parts.join(" · ")
     }
 }
 

@@ -1396,7 +1396,6 @@ CRATES = {
             "//crates/os:os",
             "//crates/settings:settings",
             "//crates/ui-code:ui-code",
-            "//crates/ui-runtime:ui-runtime",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",

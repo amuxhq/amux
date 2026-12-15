@@ -1220,11 +1220,6 @@ mod tests {
     use ratatui::buffer::Buffer;
 
     use super::*;
-    use crate::fixtures::Named;
-
-    fn render_named(state: Named, theme: Theme) -> Buffer {
-        state.render(theme)
-    }
 
     /// The attention ink on the person's message surface.
     fn attention_on_surface(theme: Theme) -> Style {
@@ -1336,57 +1331,6 @@ mod tests {
         assert_eq!(nearest_ansi((250, 10, 10)), Color::LightRed);
         assert_eq!(nearest_ansi((10, 240, 245)), Color::LightCyan);
         assert_eq!(nearest_ansi((248, 248, 248)), Color::White);
-    }
-
-    /// The palettes are only a claim until something paints with them: walk
-    /// the cells of a real frame and hold every painted glyph to the floor
-    /// below.
-    #[test]
-    fn every_theme_paints_a_readable_frame() {
-        for theme in [
-            Theme::dark(ColorMode::TrueColor),
-            Theme::dark(ColorMode::Ansi),
-            Theme::light(ColorMode::TrueColor),
-            Theme::light(ColorMode::Ansi),
-        ] {
-            let surface = match theme.mode {
-                ColorMode::TrueColor => theme.tokens.background.rgb,
-                ColorMode::Ansi => ansi_rgb(theme.tokens.background.ansi),
-            };
-            let painted = |color: Color| match color {
-                Color::Rgb(red, green, blue) => (red, green, blue),
-                Color::Reset => surface,
-                face => ansi_rgb(face),
-            };
-            for state in [
-                Named::ClaudeWorking,
-                Named::ClaudePermissionAsk,
-                Named::CodexApproval,
-            ] {
-                let buffer = render_named(state, theme);
-                for cell in buffer.content() {
-                    if cell.symbol().trim().is_empty() {
-                        continue;
-                    }
-                    // A hairline rule separates and is never read, so it sits
-                    // below the floor on purpose.
-                    if cell.symbol() == "─" && cell.fg == theme.color(theme.tokens.hairline) {
-                        continue;
-                    }
-                    let ratio = contrast(painted(cell.fg), painted(cell.bg));
-                    assert!(
-                        ratio >= READABLE_TRIM,
-                        "{} {:?} {:?} paints {:?} at {ratio:.1}:1, {:?} on {:?}",
-                        state.name(),
-                        theme.tokens.background.rgb,
-                        theme.mode,
-                        cell.symbol(),
-                        cell.fg,
-                        cell.bg
-                    );
-                }
-            }
-        }
     }
 
     // --- the two shipped palettes -------------------------------------

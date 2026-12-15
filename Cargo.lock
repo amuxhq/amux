@@ -5216,7 +5216,6 @@ dependencies = [
  "tonic",
  "tower",
  "ui-code",
- "ui-runtime",
  "ui-state",
  "ui-view",
  "unicode-segmentation",

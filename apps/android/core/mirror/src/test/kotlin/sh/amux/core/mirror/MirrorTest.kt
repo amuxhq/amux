@@ -74,27 +74,7 @@ class MirrorTest {
         return seen
     }
 
-    private fun assertLevel(phone: String, copy: PhoneMirror, whole: PhoneMirror) {
-        assertEquals(phone, whole.frame.whole, copy.frame.whole)
-        assertEquals(phone, whole.shared.pages.whole, copy.shared.pages.whole)
-        assertEquals(phone, whole.shared.agents.toList(), copy.shared.agents.toList())
-        assertEquals(phone, whole.shared.chats.keys.toSet(), copy.shared.chats.keys.toSet())
-        for ((id, chat) in whole.shared.chats) {
-            val mine = copy.shared.chats.getValue(id)
-            assertEquals(phone, chat.parts, mine.parts)
-            assertEquals(phone, chat.rows.toList(), mine.rows.toList())
-            assertEquals(phone, chat.terminalLines.toList(), mine.terminalLines.toList())
-            assertEquals(phone, chat.reviewRows.toList(), mine.reviewRows.toList())
-        }
-        assertEquals(phone, whole.shared.files.keys.toSet(), copy.shared.files.keys.toSet())
-        for ((of, files) in whole.shared.files) {
-            val mine = copy.shared.files.getValue(of)
-            assertEquals(phone, files.parts, mine.parts)
-            assertEquals(phone, files.rows.mapValues { it.value.toList() }, mine.rows.mapValues { it.value.toList() })
-        }
-    }
-
-    private companion object {
+    internal companion object {
         val PHONES = listOf("steps-android", "steps-iphone")
 
         /** Everything one long visit handed over, in order, and the whole screen it ended at. */
@@ -104,6 +84,27 @@ class MirrorTest {
             val count = bytes.int
             val changes = List(count) { FfiConverterTypePhoneChanges.read(bytes) }
             return changes to FfiConverterTypePhoneChanges.read(bytes)
+        }
+
+        /** The copy is the whole screen, part by part. */
+        fun assertLevel(phone: String, copy: PhoneMirror, whole: PhoneMirror) {
+            assertEquals(phone, whole.frame.whole, copy.frame.whole)
+            assertEquals(phone, whole.shared.pages.whole, copy.shared.pages.whole)
+            assertEquals(phone, whole.shared.agents.toList(), copy.shared.agents.toList())
+            assertEquals(phone, whole.shared.chats.keys.toSet(), copy.shared.chats.keys.toSet())
+            for ((id, chat) in whole.shared.chats) {
+                val mine = copy.shared.chats.getValue(id)
+                assertEquals(phone, chat.parts, mine.parts)
+                assertEquals(phone, chat.rows.toList(), mine.rows.toList())
+                assertEquals(phone, chat.terminalLines.toList(), mine.terminalLines.toList())
+                assertEquals(phone, chat.reviewRows.toList(), mine.reviewRows.toList())
+            }
+            assertEquals(phone, whole.shared.files.keys.toSet(), copy.shared.files.keys.toSet())
+            for ((of, files) in whole.shared.files) {
+                val mine = copy.shared.files.getValue(of)
+                assertEquals(phone, files.parts, mine.parts)
+                assertEquals(phone, files.rows.mapValues { it.value.toList() }, mine.rows.mapValues { it.value.toList() })
+            }
         }
     }
 }

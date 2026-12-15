@@ -2,8 +2,9 @@ load("//build:android.bzl", "LINUX_EXEC", "PLATFORM", "amux_android_library")
 
 # The phone's copy of the screen its Rust core decides, kept level by what
 # the core hands over: each part a piece of Compose state, so a view is drawn
-# again when a part it read moves, and for no other. It never links the
-# bridge, so it is tested from the screens the core wrote as it was built.
+# again when a part it read moves, and for no other, and the thread that
+# keeps it so. It is tested from the screens the core wrote as it was built,
+# without the core itself.
 amux_android_library(
     name = "mirror",
     package = "sh.amux.core.mirror",

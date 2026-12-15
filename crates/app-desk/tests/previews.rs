@@ -793,6 +793,22 @@ fn the_last_page_of_a_workspace_closes_its_proxy() {
 }
 
 #[test]
+fn a_workspaces_last_page_closes_its_proxy_while_another_workspace_has_pages() {
+    let mut desk = far_away();
+    desk.follow("http://localhost:5173/");
+    let first = desk.listening();
+    desk.studio.write("plans/index.html", "<p>Plans</p>\n");
+    let other = desk.studio.agent_in("other", "~/plans");
+    desk.chat = desk.here.chat(&other);
+    desk.open(&desk.chat.clone());
+    desk.follow("http://localhost:5173/");
+    let second = desk.listening();
+    assert_ne!(first, second, "each workspace has its own");
+    desk.close_page_tab();
+    assert_eq!(desk.closed_proxies(), [second]);
+}
+
+#[test]
 fn a_page_closed_while_its_proxy_opens_closes_the_proxy_again() {
     let mut desk = far_away();
     desk.follow("http://localhost:5173/");

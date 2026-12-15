@@ -142,7 +142,9 @@ fn the_desktop_app_writes_in_a_chat_with_a_file() {
     // Which previews keep their web data is said once the fleet loads,
     // whenever that is; the attachment's only effect is its read.
     let effects = window.effects.iter();
-    let effects: Vec<_> = effects.filter(|it| !matches!(it, Effect::KeepPreviewData { .. })).collect();
+    let effects: Vec<_> = effects
+        .filter(|it| !matches!(it, Effect::KeepPreviewData { .. }))
+        .collect();
     assert_eq!(effects, [&Effect::ReadFile { source: 9 }]);
     let given = window.pane().unwrap().composer.field.clone().unwrap();
     assert_eq!(given.words.text, "look at \u{FFFC}");

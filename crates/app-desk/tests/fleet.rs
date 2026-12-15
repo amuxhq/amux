@@ -11,7 +11,7 @@ use ui_view::{FleetOnly, RowState, SecondLine, SectionKind};
 use wire::ByteKey;
 
 use crate::support::{
-    Home, around, asks_first, at_home, home_from_afar, list, names, row, text, told_of, tool,
+    Home, around, asks_first, at_home, home_from_afar, list, names, row, text, tool,
 };
 
 /// One pinned, one that asks, one idle, one at work and one settled, the
@@ -499,15 +499,17 @@ fn a_search_that_finds_nothing_says_so_and_leads_back() {
 
 #[test]
 fn another_profiles_list_starts_whole() {
-    let mut app = told_of(wire::Agent::default());
-    let one = list(&app).profile.clone();
+    let mut home = at_home();
+    let work = home.studio.add_profile("work");
+    home.w.settle();
+    let one = home.list().profile.clone();
     let search = FieldId::AgentSearch(one.clone());
-    app.write_over(&search, "login");
+    home.app.write_over(&search, "login");
     let switch = |to| Act::Accounts(AccountsAct::Switch(to));
-    app.press_stale(switch(ByteKey(vec![2])));
-    assert_eq!(list(&app).search.words.text, "");
-    app.press_stale(switch(one));
-    assert_eq!(app.written(&search).text, "", "and so does the first");
+    home.go(switch(ByteKey(work.profile())).into());
+    assert_eq!(home.list().search.words.text, "");
+    home.go(switch(one).into());
+    assert_eq!(home.app.written(&search).text, "", "and so does the first");
 }
 
 // --- told while elsewhere --------------------------------------------------
@@ -590,18 +592,13 @@ fn a_notification_of_a_failure_stays_until_the_chat_was_looked_at() {
 
 #[test]
 fn an_agent_this_version_cannot_show_is_listed_and_says_to_update() {
-    let agent = wire::Agent {
-        host_id: vec![1; 16],
-        agent_id: vec![7; 16],
-        name: "theirs".to_owned(),
-        kind: 99,
-        ..wire::Agent::default()
-    };
-    let key = ui_state::agent_key(&agent);
-    let mut app = told_of(agent);
-    let row = row(&app, &key);
+    let mut home = at_home();
+    let agent = home.studio.kept_from_a_newer_amux("theirs", 99);
+    // The app connects again to the daemon that started over.
+    home.w.advance(1000);
+    let row = home.row(&agent);
     assert_eq!(row.row.card.state, RowState::Unsupported);
     assert_eq!(row.menu.open, Offer::Disabled(Why::NeedsUpdate));
-    app.press_stale(Act::Fleet(list(&app).profile.clone(), FleetAct::Open(key)));
-    assert!(app.screen().chats.is_empty());
+    home.act(FleetAct::Open(agent));
+    assert!(home.app.screen().chats.is_empty());
 }

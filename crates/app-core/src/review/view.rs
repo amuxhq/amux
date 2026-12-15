@@ -1,6 +1,6 @@
 use ui_view::{
     FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound,
-    ReviewHeader, ReviewOutlineEntry, ReviewPageComposer, ReviewPageState,
+    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState,
 };
 
 use super::round::{At, Round};
@@ -161,7 +161,7 @@ pub struct ReviewMapFile {
     pub in_change: bool,
     pub comments: u32,
     /// The functions and types changed in it.
-    pub outline: Vec<ReviewOutlineEntry>,
+    pub outline: ReviewOutline,
 }
 
 impl ReviewMapFile {

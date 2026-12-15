@@ -7,7 +7,9 @@ use super::{
     Asking, Change, Doing, Fleet, FleetAct, Later, NotDone, Sent, Stood, Trouble, Walk, Word,
 };
 use crate::News;
-use crate::kit::{ChatId, Cx, Failure, Field, Follow, Have, NotSent, ProfileId, Told, Words};
+use crate::kit::{
+    ChatId, Cx, Effect, Failure, Field, Follow, Have, NotSent, ProfileId, Told, Words,
+};
 
 /// An agent its profile lists: one being started is not there to be asked
 /// anything of yet.
@@ -94,6 +96,12 @@ fn never_left(why: &Failure) -> bool {
     }
 }
 
+/// Where an agent works, as its list says.
+fn fleet_folder(profile: &ProfileId, agent: &AgentKey, told: &Told) -> Option<String> {
+    let fleet = told.fleet_so_far(profile)?;
+    Some(fleet.agent(agent)?.folder.clone())
+}
+
 impl Fleet {
     pub fn act(&mut self, profile: &ProfileId, act: FleetAct, cx: &mut Cx<'_>) -> Option<News> {
         match act {
@@ -108,6 +116,14 @@ impl Fleet {
                     Some(terminal) => News::OpenTerminal(chat, terminal),
                     None => News::OpenChat(chat),
                 });
+            }
+            FleetAct::OpenFolder(agent) => {
+                let folder = fleet_folder(profile, &agent, cx.told())?;
+                cx.effect(Effect::EditFile(folder));
+            }
+            FleetAct::RevealFolder(agent) => {
+                let folder = fleet_folder(profile, &agent, cx.told())?;
+                cx.effect(Effect::RevealFile(folder));
             }
             FleetAct::Pin(agent) => self.file(profile, agent, Change::Pin, cx),
             FleetAct::Unpin(agent) => self.file(profile, agent, Change::Unpin, cx),

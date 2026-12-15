@@ -1063,6 +1063,16 @@ impl<C: Cores> Net<C> {
         self.cores.read_store(id, &self.w.hosts[h], read)
     }
 
+    /// Writes a host's store while its daemon is down.
+    pub fn write_held<R>(&mut self, h: usize, write: impl FnOnce(&mut Sqlite) -> R) -> R {
+        assert!(
+            !self.w.hosts[h].up,
+            "a running host's store is its daemon's"
+        );
+        let id = self.plan.hosts[h].id;
+        self.cores.write_store(id, &mut self.w.hosts[h], write)
+    }
+
     /// Whether `near` reads `far` online over a link of its own.
     pub fn reads_direct(&self, near: usize, far: usize) -> bool {
         let far = self.plan.hosts[far].id;

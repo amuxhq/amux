@@ -222,16 +222,19 @@ fn older_rows_come_above_until_the_start_of_the_chat() {
     let mut desk = at_a_long_chat();
     desk.scroll_to("question 60", 4);
     let mut held = desk.read();
-    loop {
+    // The 70 exchanges above come in three pages.
+    for _ in 0..3 {
         desk.feed(FeedAct::Older);
         let read = desk.read();
-        assert!(read.ends_with(&held), "nothing below moves");
-        if read.len() == held.len() {
-            break;
-        }
+        assert!(
+            read.len() > held.len() && read.ends_with(&held),
+            "nothing below moves"
+        );
         held = read;
     }
     assert_eq!(held[0], "> the first thing");
+    desk.feed(FeedAct::Older);
+    assert_eq!(desk.read(), held, "there is nothing older");
     assert!(!desk.pane().feed.following);
 }
 
@@ -536,4 +539,22 @@ fn what_was_being_written_is_there_once_its_device_is_paired_again() {
     desk.w.advance(60_000);
     desk.open(&chat);
     assert_eq!(desk.written(), "half a message");
+}
+
+#[test]
+fn a_rows_detail_opened_is_said_to_be_open_until_it_is_folded_again() {
+    let mut desk = at_the_desk();
+    desk.say("look into the crash");
+    desk.agent_does(&[tool()]);
+    let step = desk
+        .pane()
+        .rows
+        .iter()
+        .find(|row| matches!(row.kind, RowKind::ToolCall { .. }));
+    let id = step.expect("the step is a row").id.clone();
+    assert!(desk.pane().feed.expanded.is_empty());
+    desk.feed(FeedAct::Detail(id.clone()));
+    assert_eq!(desk.pane().feed.expanded, std::slice::from_ref(&id));
+    desk.feed(FeedAct::Detail(id));
+    assert!(desk.pane().feed.expanded.is_empty());
 }

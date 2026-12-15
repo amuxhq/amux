@@ -13,6 +13,7 @@
 mod app;
 pub mod calls;
 mod cx;
+mod device;
 mod failure;
 mod field;
 mod flight;
@@ -28,6 +29,10 @@ pub use app::{
     PageFile, ProxySaid, Seed, Zone,
 };
 pub use calls::{Kind, Request, Response};
+pub use device::{
+    CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, PushTransport,
+    SignedPurchase, StoreNews, StorePlan, SystemPage,
+};
 pub use cx::{AtAgent, AtPlace, Cx, HostFacts, Interest, Kit};
 pub use failure::{Failure, NotSent};
 pub use field::{FILE, Field, FileId, Given, Words, making};

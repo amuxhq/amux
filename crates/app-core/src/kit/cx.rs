@@ -11,6 +11,7 @@ use super::app::{
     Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, ProxySaid, Seed,
     Zone,
 };
+use super::device::{CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, StoreNews};
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
@@ -52,6 +53,13 @@ pub struct HostFacts {
     pub version: String,
     /// What there is to restart into.
     pub update: Option<String>,
+    /// What the system lets the app see of the local network. None where the
+    /// app does not look there itself, as on a computer, whose daemon does.
+    pub local_network: Option<LocalNetwork>,
+    /// Whether the app may notify, where the system asks the person.
+    pub notifying: Option<Notifying>,
+    /// Where the push service reaches the device, once said.
+    pub push: Option<PushDevice>,
 }
 
 impl Default for HostFacts {
@@ -65,6 +73,9 @@ impl Default for HostFacts {
             pressed: None,
             version: String::new(),
             update: None,
+            local_network: None,
+            notifying: None,
+            push: None,
         }
     }
 }
@@ -84,6 +95,9 @@ pub struct Kit {
     copied: Vec<(ByteKey, CopySaid)>,
     proxied: Vec<(u64, ProxySaid)>,
     accounts: Vec<AccountNews>,
+    notification_keys: Vec<(Vec<u8>, NotificationKey)>,
+    store: Vec<StoreNews>,
+    cloud: Vec<(CloudCall, CloudWent)>,
     crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
     keys: Keyboard,
@@ -112,6 +126,9 @@ impl Kit {
             copied: Vec::new(),
             proxied: Vec::new(),
             accounts: Vec::new(),
+            notification_keys: Vec::new(),
+            store: Vec::new(),
+            cloud: Vec::new(),
             crashed: Vec::new(),
             armed: None,
             keys: Keyboard::default(),
@@ -164,6 +181,14 @@ impl Kit {
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
             Input::Host(HostNews::CopyOut { copy, said }) => self.copied.push((copy, said)),
             Input::Host(HostNews::Account(news)) => self.accounts.push(news),
+            Input::Host(HostNews::LocalNetwork(seen)) => self.facts.local_network = Some(seen),
+            Input::Host(HostNews::Notifying(notifying)) => self.facts.notifying = Some(notifying),
+            Input::Host(HostNews::PushToken(device)) => self.facts.push = Some(device),
+            Input::Host(HostNews::NotificationKey { host, key }) => {
+                self.notification_keys.push((host, key));
+            }
+            Input::Host(HostNews::Store(news)) => self.store.push(news),
+            Input::Host(HostNews::Cloud { call, went }) => self.cloud.push((call, went)),
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);
             }
@@ -448,6 +473,23 @@ impl Cx<'_> {
     /// this was last asked.
     pub fn account_news(&mut self) -> Vec<AccountNews> {
         std::mem::take(&mut self.kit.accounts)
+    }
+
+    /// What the platform said of notification keys since this was last
+    /// asked, by host.
+    pub fn notification_keys(&mut self) -> Vec<(Vec<u8>, NotificationKey)> {
+        std::mem::take(&mut self.kit.notification_keys)
+    }
+
+    /// What the store said since this was last asked.
+    pub fn store_news(&mut self) -> Vec<StoreNews> {
+        std::mem::take(&mut self.kit.store)
+    }
+
+    /// How the account service calls the driver made went, since this was
+    /// last asked.
+    pub fn cloud_news(&mut self) -> Vec<(CloudCall, CloudWent)> {
+        std::mem::take(&mut self.kit.cloud)
     }
 
     /// The crashes of this app's the platform has just told of.

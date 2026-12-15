@@ -16,7 +16,8 @@ mod screen;
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::composer::{ClientCommand, ComposerNews};
-use app_core::kit::{Broken, ChatId, Cx, HostFacts, Told};
+use app_core::files::FilesOf;
+use app_core::kit::{Broken, ChatId, Cx, HostFacts, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
@@ -90,6 +91,9 @@ pub enum PhonePage {
     Message(ChatId),
     /// Something of the chat's, over it.
     Tool(ChatId, Tool),
+    /// A folder or a file of a device's own files, looked through with no
+    /// agent: always `FilesOf::Device`.
+    DeviceFiles(FilesOf, Tool),
     Usage,
     NewAgent,
     Settings,
@@ -102,7 +106,27 @@ impl PhonePage {
             PhonePage::Chat(chat) | PhonePage::Message(chat) | PhonePage::Tool(chat, _) => {
                 Some(chat)
             }
-            PhonePage::Usage | PhonePage::NewAgent | PhonePage::Settings => None,
+            PhonePage::DeviceFiles(..)
+            | PhonePage::Usage
+            | PhonePage::NewAgent
+            | PhonePage::Settings => None,
+        }
+    }
+
+    /// The account it is of, if it is one's.
+    fn profile(&self) -> Option<&ProfileId> {
+        match self {
+            PhonePage::DeviceFiles(FilesOf::Device { profile, .. }, _) => Some(&profile.0),
+            page => page.chat().map(|chat| &chat.profile),
+        }
+    }
+
+    /// Whether it is of these files' chat or device.
+    fn of(&self, files: &FilesOf) -> bool {
+        match (self, files) {
+            (PhonePage::DeviceFiles(of, _), _) => of == files,
+            (page, FilesOf::Agent(chat)) => page.chat() == Some(chat),
+            (_, FilesOf::Device { .. }) => false,
         }
     }
 
@@ -205,8 +229,7 @@ impl Shape for Phone {
             }
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
-            // The phone's file pages come with its own files work.
-            News::Files(..) => {}
+            News::Files(of, news) => place.heard_of(body, of, news),
             // Settling follows the account in front, wherever it changed.
             News::Switched => {}
         }

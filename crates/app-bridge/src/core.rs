@@ -212,7 +212,7 @@ mod phone {
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, StartConfig};
     use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
-    use app_values::{BridgeError, Lifecycle};
+    use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
     use wire::ByteKey;
 
@@ -335,6 +335,17 @@ mod phone {
             let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
             let phone = phone.ok_or_else(|| BridgeError::from(crate::STOPPED))?;
             crate::feed(&phone, input)
+        }
+
+        /// The whole set of devices the phone's own look round the local
+        /// network found, each time it moves: only the system may browse
+        /// there.
+        pub fn discovered(&self, found: Vec<Found>) {
+            let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            if let Some(phone) = phone {
+                let _entered = phone.handle().enter();
+                phone.embedded().discovered(found);
+            }
         }
 
         /// What became of the file asked for as `source`. Its bytes are hashed

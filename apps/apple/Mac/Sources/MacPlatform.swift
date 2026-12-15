@@ -76,9 +76,11 @@ final class MacPlatform: DeskPlatform {
             keep(name, bytes)
         case .readKept(let name):
             let file = file(name)
-            keeping.async { [weak desk] in
+            // The first reads come as the desk is made, before it is
+            // handed here, so it is looked for only once they are read.
+            keeping.async {
                 let bytes = try? Data(contentsOf: file)
-                desk?.kept(name, bytes)
+                DispatchQueue.main.async { [weak self] in self?.desk?.kept(name, bytes) }
             }
         case .openProxy, .closeProxy:
             // The desk's driver serves previews itself.

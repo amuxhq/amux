@@ -118,6 +118,10 @@ impl OpenFile {
         self.read.as_ref()?.content()
     }
 
+    pub fn read_again(&mut self) {
+        self.due = true;
+    }
+
     pub fn is_reading(&self) -> bool {
         self.due || self.reading.is_some()
     }
@@ -253,7 +257,7 @@ impl Files {
     ) -> Option<FilesNews> {
         let file = self.open.get_mut(&id)?;
         match act {
-            FileAct::Again => file.due = true,
+            FileAct::Again => file.read_again(),
             FileAct::Turn => file.source = !file.source,
             FileAct::Pick { line, stretch } => file.pick(line, stretch),
             FileAct::LetGo => file.picked = None,

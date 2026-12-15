@@ -217,6 +217,9 @@ impl Files {
             FilesAct::Folder(path) => return Some(FilesNews::Folder(path)),
             FilesAct::Refresh => {
                 self.look.refresh();
+                for file in self.open.values_mut() {
+                    file.read_again();
+                }
                 self.search.again(cx.now);
             }
             FilesAct::Find(at, act) => self.search.act(at, act, cx.now),

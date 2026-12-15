@@ -14,7 +14,7 @@ use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
 use crate::devices::DevicesView;
 use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
-use crate::files::FilesView;
+use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
 use crate::kit::{ChatId, Given, Handed, Parts, Shared, move_rows, rows_moved};
 use crate::new_agent::{NewAgentView, UnsureStart};
@@ -45,7 +45,13 @@ pub enum Page {
 pub enum Tool {
     Card,
     Review,
+    /// The folders, as a tree.
     Files,
+    /// A folder on a page of its own, by the path it was asked for; none is
+    /// where the files start.
+    Folder(String),
+    /// An open file, by its number.
+    File(u64),
     Terminal(u64),
     Previews,
 }
@@ -95,7 +101,6 @@ parts! {
         asks: Asks(Option<AsksView>),
         card: Card(Option<CardView>),
         review: Review(Option<ReviewView>),
-        files: Files(Option<FilesView>),
         terminals: Terminals(Option<TerminalsView>),
         previews: Previews(Option<PreviewsView>),
     }
@@ -124,6 +129,9 @@ pub struct Screen<F> {
     /// The rows of the list of agents.
     pub agents: AgentRows,
     pub chats: BTreeMap<ChatId, ChatPane>,
+    /// The files being looked through, of the chats that are open and of
+    /// devices.
+    pub files: BTreeMap<FilesOf, FilesPane>,
 }
 
 /// What crosses to a native app: only what differs from what it was last
@@ -149,6 +157,12 @@ pub enum SharedMoved {
     Closed(ChatId),
     Chat(ChatId, ChatPart),
     Rows(ChatId, FeedMoved),
+    /// Files come on screen, with no rows yet.
+    FilesOpened(FilesOf, FilesParts),
+    FilesClosed(FilesOf),
+    Files(FilesOf, FilesPart),
+    /// The rows of one folder; one left with none is no longer on screen.
+    Folder(FilesOf, Listing, FoldersMoved),
 }
 
 impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
@@ -194,6 +208,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 }
             }
         }
+        files_since(&self.files, was.map(|was| &was.files), &mut shared);
         moved.extend(shared.into_iter().map(ScreenMoved::Shared));
         moved
     }
@@ -231,6 +246,24 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     let mut rows = (*chat.rows).clone();
                     move_rows(&mut rows, moved);
                     chat.rows = Shared::new(rows);
+                }
+                ScreenMoved::Shared(SharedMoved::FilesOpened(of, parts)) => {
+                    let rows = BTreeMap::new();
+                    copy.files.insert(of, FilesPane { rows, parts });
+                }
+                ScreenMoved::Shared(SharedMoved::FilesClosed(of)) => {
+                    copy.files.remove(&of);
+                }
+                ScreenMoved::Shared(SharedMoved::Files(of, part)) => {
+                    copy.files.get_mut(&of)?.parts.set(part);
+                }
+                ScreenMoved::Shared(SharedMoved::Folder(of, at, moved)) => {
+                    let lists = &mut copy.files.get_mut(&of)?.rows;
+                    let mut rows = lists.remove(&at).map_or_else(Vec::new, |it| (*it).clone());
+                    move_rows(&mut rows, moved);
+                    if !rows.is_empty() {
+                        lists.insert(at, Shared::new(rows));
+                    }
                 }
             }
         }
@@ -282,6 +315,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             };
             Some((FieldId::AgentName(chat), name.clone()))
         });
+        let finds = self.files.iter().flat_map(|(of, files)| {
+            let finds = files.finds.iter();
+            finds.map(|find| {
+                let id = FieldId::FindFiles(of.clone(), find.at.clone());
+                (id, find.words.clone())
+            })
+        });
         let asks = self
             .chats
             .iter()
@@ -291,8 +331,42 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);
             asks.fields().into_iter().map(named)
         });
-        let fields = messages.chain(search).chain(name).chain(page);
+        let fields = messages.chain(finds).chain(search).chain(name).chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
         fields.chain(report).collect()
+    }
+}
+
+/// What moved of the files on screen.
+fn files_since(
+    now: &BTreeMap<FilesOf, FilesPane>,
+    was: Option<&BTreeMap<FilesOf, FilesPane>>,
+    moved: &mut Vec<SharedMoved>,
+) {
+    let closed = was.into_iter().flat_map(BTreeMap::keys);
+    let closed = closed.filter(|of| !now.contains_key(of));
+    moved.extend(closed.cloned().map(SharedMoved::FilesClosed));
+    let nothing = FolderRows::default();
+    for (of, now) in now {
+        let was = was.and_then(|was| was.get(of));
+        match was {
+            None => moved.push(SharedMoved::FilesOpened(of.clone(), now.parts.clone())),
+            Some(was) => {
+                let parts = now.parts.moved(Some(&was.parts)).into_iter();
+                moved.extend(parts.map(|part| SharedMoved::Files(of.clone(), part)));
+            }
+        }
+        let were = was.into_iter().flat_map(|was| was.rows.keys());
+        let gone = were.filter(|at| !now.rows.contains_key(at));
+        for at in now.rows.keys().chain(gone) {
+            let had = was.and_then(|was| was.rows.get(at)).unwrap_or(&nothing);
+            let has = now.rows.get(at).unwrap_or(&nothing);
+            if !had.is(has) {
+                let rows = rows_moved(had, has);
+                if !rows.is_empty() {
+                    moved.push(SharedMoved::Folder(of.clone(), at.clone(), rows));
+                }
+            }
+        }
     }
 }

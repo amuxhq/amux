@@ -13,7 +13,7 @@ use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::kit::{ChatId, FileBytes, Handed, Input};
 use app_core::message::{MessageAct, Picked};
-use app_core::{Act, FieldId};
+use app_core::{Act, FieldId, Tool};
 use app_desk::{DeskChanges, DeskCore, DeskIntent, DeskScreen, UniFfiTag};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
@@ -90,6 +90,8 @@ fn composer(write: &dyn Fn(&str, &Desk)) {
 /// rows that come, change and go, and words the core takes back.
 fn steps(to: &Path) {
     let mut desk = Desk::begin("fix-login");
+    desk.studio.write("README.md", "# Login\n");
+    desk.studio.write("src/login.rs", "fn sign_in() {}\n");
     let other = desk.studio.agent("write-docs");
     let mut seen = Seen::default();
     seen.look(&desk);
@@ -121,6 +123,8 @@ fn steps(to: &Path) {
     seen.look(&desk);
     desk.studio.agent_does(&desk.agent, &[Step::TurnEnd]);
     desk.w.settle();
+    seen.look(&desk);
+    desk.go(DeskIntent::OpenTool(Tool::Files));
     seen.look(&desk);
     for n in 0..40 {
         desk.studio

@@ -13,6 +13,7 @@ uniffi::setup_scaffolding!("amux_app_phone");
 mod place;
 mod screen;
 
+use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::composer::{ClientCommand, ComposerNews};
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Told};
@@ -165,6 +166,12 @@ impl Shape for Phone {
         }
     }
 
+    /// Each account on a phone has a profile of its own, signed in through
+    /// the system's browser.
+    fn holder(_: &PhoneConfig) -> Holder {
+        Holder::App
+    }
+
     fn go(place: &mut Place, body: &mut Body, intent: PhoneIntent, cx: &mut Cx<'_>) {
         match intent {
             PhoneIntent::Act(act) => body.act(act, cx),
@@ -198,6 +205,10 @@ impl Shape for Phone {
             }
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
+            // The phone's file pages come with its own files work.
+            News::Files(..) => {}
+            // Settling follows the account in front, wherever it changed.
+            News::Switched => {}
         }
     }
 

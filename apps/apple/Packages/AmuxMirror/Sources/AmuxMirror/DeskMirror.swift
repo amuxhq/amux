@@ -22,6 +22,8 @@ public final class DeskMirror {
         for part in changes.frame {
             switch part {
             case .chat(let now): frame.set(\.chat, now)
+            case .tools(let now): frame.set(\.tools, now)
+            case .device(let now): frame.set(\.device, now)
             case .usage(let now): frame.set(\.usage, now)
             case .waiting(let now): frame.set(\.waiting, now)
             case .notMade(let now): frame.set(\.notMade, now)

@@ -27,7 +27,6 @@ public final class ChatMirror: Identifiable {
         case .asks(let now): parts.set(\.asks, now)
         case .card(let now): parts.set(\.card, now)
         case .review(let now): parts.set(\.review, now)
-        case .files(let now): parts.set(\.files, now)
         case .terminals(let now): parts.set(\.terminals, now)
         case .previews(let now): parts.set(\.previews, now)
         }
@@ -52,14 +51,48 @@ extension Array {
     }
 }
 
+/// Files being looked through, as the core last handed them over.
+@MainActor
+@Observable
+public final class FilesMirror {
+    public let parts: Parts<FilesParts>
+    /// The rows of each folder on screen that has any.
+    public private(set) var rows: [Listing: [FolderRow]] = [:]
+
+    init(_ parts: FilesParts) {
+        self.parts = Parts(parts)
+    }
+
+    func set(_ part: FilesPart) {
+        switch part {
+        case .folders(let now): parts.set(\.folders, now)
+        case .refresh(let now): parts.set(\.refresh, now)
+        case .finds(let now): parts.set(\.finds, now)
+        case .open(let now): parts.set(\.open, now)
+        case .failed(let now): parts.set(\.failed, now)
+        }
+    }
+
+    /// A folder left with no rows is no longer on screen.
+    func move(_ at: Listing, _ moved: FoldersMoved) {
+        var folder = rows[at] ?? []
+        folder.move(
+            removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.row) },
+            changed: moved.changed.lazy.map { ($0.at, $0.row) })
+        rows[at] = folder.isEmpty ? nil : folder
+    }
+}
+
 /// What every app shows beside its own frame: the pages of the profile in
-/// front, the rows of its list of agents, and the chats that are open.
+/// front, the rows of its list of agents, the chats that are open and the
+/// files being looked through.
 @MainActor
 @Observable
 public final class SharedMirror {
     public let pages: Parts<Pages>
     public private(set) var agents: [AgentRow] = []
     public private(set) var chats: [ChatId: ChatMirror] = [:]
+    public private(set) var files: [FilesOf: FilesMirror] = [:]
 
     init(_ pages: Pages) {
         self.pages = Parts(pages)
@@ -77,6 +110,10 @@ public final class SharedMirror {
             case .closed(let id): chats[id] = nil
             case .chat(let id, let part): chats[id]?.set(part)
             case .rows(let id, let moved): chats[id]?.move(moved)
+            case .filesOpened(let of, let parts): files[of] = FilesMirror(parts)
+            case .filesClosed(let of): files[of] = nil
+            case .files(let of, let part): files[of]?.set(part)
+            case .folder(let of, let at, let moved): files[of]?.move(at, moved)
             }
         }
     }

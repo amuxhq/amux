@@ -17,12 +17,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlinx.coroutines.delay
 
 /**
  * Set to `true` during deterministic storybook/golden captures so blinking
  * carets and animated transitions settle immediately into their resting state.
  */
 val LocalAmuxPhotographed = staticCompositionLocalOf { false }
+
+/**
+ * Whether marks at work breathe. Only a benchmark holds them still, to tell
+ * what a breath costs from what the rest of the screen does.
+ */
+val LocalBreathing = staticCompositionLocalOf { true }
 
 /**
  * Optional override for reduced motion. When `null`, [Motion.isReducedMotion]
@@ -84,8 +91,10 @@ object Motion {
  * on a 1.4-second cycle, the Mac's own.
  *
  * Every mark on screen reads one clock, the frame's time, so a list of
- * working rows breathes together rather than out of step, and the level
- * moves 15 times a second rather than at the display's rate.
+ * working rows breathes together rather than out of step. The level moves
+ * 15 times a second rather than at the display's rate, and the mark wakes
+ * only then: between steps nothing runs, so a breathing mark costs 15
+ * frames a second and no more, at 60 Hz or 120.
  *
  * It keeps its own clock rather than running as an animation: Android scales
  * every animation by the animator duration scale, and at 0 (Remove
@@ -96,7 +105,7 @@ object Motion {
  */
 object Breath {
     const val CycleMs: Long = 1_400L
-    private const val StepMs: Long = 1_000L / 15
+    const val StepMs: Long = 1_000L / 15
 
     /** Where the breath is at [timeMs]: 1 at its fullest, 0 at its faintest. */
     fun level(timeMs: Long): Float {
@@ -113,11 +122,15 @@ object Breath {
  */
 @Composable
 fun rememberBreath(): State<Float>? {
-    if (LocalAmuxPhotographed.current) return null
+    if (LocalAmuxPhotographed.current || !LocalBreathing.current) return null
     val level = remember { mutableFloatStateOf(1f) }
     LaunchedEffect(level) {
         while (true) {
-            withInfiniteAnimationFrameMillis { frameMs -> level.floatValue = Breath.level(frameMs) }
+            val frameMs = withInfiniteAnimationFrameMillis { frameMs ->
+                level.floatValue = Breath.level(frameMs)
+                frameMs
+            }
+            delay(Breath.StepMs - frameMs % Breath.StepMs)
         }
     }
     return level

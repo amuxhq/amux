@@ -3141,6 +3141,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone-stories"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-phone",
+ "app-test",
+ "app-world",
+ "ui-state",
+ "ui-view",
+ "uniffi",
+ "wire",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"

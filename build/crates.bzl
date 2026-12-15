@@ -1003,6 +1003,22 @@ CRATES = {
             "//third-party/rust:tokio"
         ]
     },
+    "phone-stories": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-phone:app-phone",
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:uniffi"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "preview": {
         "version": "0.1.0",
         "deps": [

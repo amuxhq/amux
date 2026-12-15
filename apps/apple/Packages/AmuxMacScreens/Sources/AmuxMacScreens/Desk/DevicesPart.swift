@@ -4,16 +4,6 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// Which device's page is open in the middle of Devices, picked in the list
-/// beside it; none is the way to add one. The core lists the devices and
-/// what can be done with each, and leaves which page is looked at to the
-/// window, which shares it between the list and the middle.
-@MainActor @Observable
-final class DeviceShown {
-    static let shared = DeviceShown()
-    var host: ByteKey?
-}
-
 /// The devices beside the middle, while Devices is in front: devices asking
 /// to pair, then the profile's devices as the core places them, this Mac,
 /// the ones it is paired with, the ones ready to pair, and at the foot one
@@ -22,7 +12,6 @@ public struct DevicesSidebarPart: View {
     let mirror: DeskMirror
     @Environment(\.desk) private var desk
     @State private var showsIgnored = false
-    private var shown: DeviceShown { .shared }
 
     public init(mirror: DeskMirror) {
         self.mirror = mirror
@@ -35,7 +24,12 @@ public struct DevicesSidebarPart: View {
             WindowBar(leading: 14, rule: false) {
                 Text("Devices").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
-                BarButton(symbol: .plus, help: "Add a device") { shown.host = nil }
+                if let devices = pages.devices, devices.addDevice.shown {
+                    BarButton(symbol: .plus, help: "Add a device", disabled: devices.addDevice.ready == nil) {
+                        desk.press(devices.addDevice)
+                    }
+                    .whyNot(devices.addDevice.why)
+                }
             }
             if let devices = pages.devices {
                 TimelineView(.everyMinute) { time in
@@ -64,15 +58,15 @@ public struct DevicesSidebarPart: View {
                     AskFailedLine(failed: failed)
                 }
                 // This Mac's row says so itself.
-                ForEach(here, id: \.host) { row in item(row, now: now).padding(.top, 6) }
+                ForEach(here, id: \.host) { row in item(row, open: devices.open, now: now).padding(.top, 6) }
                 if !paired.isEmpty {
                     SectionTitle(text: "Paired", first: here.isEmpty)
-                    ForEach(paired, id: \.host) { row in item(row, now: now) }
+                    ForEach(paired, id: \.host) { row in item(row, open: devices.open, now: now) }
                 }
                 if !ready.isEmpty {
                     SectionTitle(text: "Ready to pair", first: here.isEmpty && paired.isEmpty)
                     ForEach(ready, id: \.host) { row in
-                        item(row, now: now) {
+                        item(row, open: devices.open, now: now) {
                             ActButton("Pair", row.pair).buttonStyle(PillButtonStyle(small: true))
                         }
                     }
@@ -126,7 +120,7 @@ public struct DevicesSidebarPart: View {
                 if showsIgnored {
                     VStack(spacing: 2) {
                         ForEach(ignored, id: \.host) { row in
-                            item(row, now: now) {
+                            item(row, open: devices.open, now: now) {
                                 ActButton("Restore", row.restore).buttonStyle(PillButtonStyle(small: true))
                             }
                         }
@@ -139,16 +133,16 @@ public struct DevicesSidebarPart: View {
     }
 
     private func item(
-        _ row: DeviceRow, now: Date, @ViewBuilder trailing: () -> some View = { EmptyView() }
+        _ row: DeviceRow, open: ByteKey?, now: Date, @ViewBuilder trailing: () -> some View = { EmptyView() }
     ) -> some View {
-        let selected = shown.host == row.host
+        let selected = open == row.host
         return HostRow(row: row, now: now, selected: selected, trailing: trailing)
             // A lazy stack keeps the old row, dot, button and all, for a
             // device that moves to another section under the same identity.
             .id("\(row.place) \(row.host)")
-            .onTapGesture { shown.host = row.host }
+            .onTapGesture { desk.press(row.open) }
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { shown.host = row.host }
+            .accessibilityAction { desk.press(row.open) }
             .contextMenu {
                 menuItem("Pair", row.pair)
                 menuItem("Restore", row.restore)
@@ -160,7 +154,7 @@ public struct DevicesSidebarPart: View {
 
     @ViewBuilder private func menuItem(_ title: String, _ offer: Offer, role: ButtonRole? = nil) -> some View {
         if offer.shown {
-            Button(title, role: role) { desk.press(offer) }.disabled(offer.ready == nil)
+            Button(title, role: role) { desk.press(offer) }.disabled(offer.ready == nil).whyNot(offer.why)
         }
     }
 }
@@ -171,7 +165,6 @@ public struct DevicesSidebarPart: View {
 public struct DevicesPart: View {
     let mirror: DeskMirror
     @Environment(\.desk) private var desk
-    private var shown: DeviceShown { .shared }
 
     public init(mirror: DeskMirror) {
         self.mirror = mirror
@@ -186,11 +179,7 @@ public struct DevicesPart: View {
                 middle(devices)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .sheet(
-                isPresented: Binding(
-                    get: { devices.unpair != nil },
-                    set: { if !$0, let question = devices.unpair { desk.press(question.cancel) } })
-            ) {
+            .sheet(isPresented: desk.shown(devices.unpair != nil, putAway: devices.unpair?.cancel)) {
                 if let question = devices.unpair { UnpairSheet(question: question) }
             }
         } else {
@@ -203,9 +192,9 @@ public struct DevicesPart: View {
             PairingStagePage(pairing: pairing)
         } else if let adding = devices.adding {
             AddingPage(adding: adding, profile: devices.profile)
-        } else if let row = devices.rows.first(where: { $0.host == shown.host }) {
+        } else if let open = devices.open, let row = devices.rows.first(where: { $0.host == open }) {
             TimelineView(.everyMinute) { time in
-                HostPage(row: row, profile: devices.profile, now: time.date)
+                HostPage(row: row, now: time.date)
             }
             .id(row.host)
         } else {

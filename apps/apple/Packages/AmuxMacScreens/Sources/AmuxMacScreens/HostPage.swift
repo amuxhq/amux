@@ -9,11 +9,7 @@ import SwiftUI
 /// the sidebar; a list of them here only repeated it.
 struct HostPage: View {
     let row: DeviceRow
-    /// The profile whose list it is on, which its files are looked through
-    /// in.
-    let profile: ByteKey
     let now: Date
-    @Environment(\.desk) private var desk
 
     var body: some View {
         ScrollView {
@@ -27,8 +23,16 @@ struct HostPage: View {
                         Text(summary).textSelection(.enabled)
                     }
                     .foregroundStyle(Palette.textSecondary)
-                    if !unpaired, let meaning = HostWords.meaning(row) {
+                    if !unpaired, let meaning = DeviceWords.meaning(row) {
                         Text(meaning).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    // Why the last try to reach it failed, in the dialler's
+                    // words, where the summary only says that it did.
+                    if let error = row.lastError {
+                        Text("Last try: \(error)")
+                            .foregroundStyle(Palette.textSecondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if unpaired { offered } else { known }
@@ -55,14 +59,31 @@ struct HostPage: View {
                 ActButton("Ignore", row.ignore).buttonStyle(PillButtonStyle())
                 ActButton("Restore", row.restore).buttonStyle(PillButtonStyle())
             }
+            addresses
         }
     }
 
     @ViewBuilder private var known: some View {
-        if row.place != .thisDevice, let seen = HostWords.lastSeen(row, now: now) {
-            Titled("Device") { fact("Last seen", seen) }
+        if !row.tools.isEmpty {
+            Titled("Coding tools") {
+                ForEach(row.tools, id: \.provider) { ToolLine(tool: $0) }
+            }
         }
+        let paired = DeviceWords.paired(row, now: now)
+        let seen = row.place == .thisDevice ? nil : DeviceWords.lastSeen(row, now: now)
+        if paired != nil || seen != nil || row.signedIn != nil {
+            Titled("Device") {
+                if let paired { fact("Paired", paired) }
+                if let seen { fact("Last seen", seen) }
+                if let signedIn = row.signedIn {
+                    fact("amux account", signedIn ? "Signed in" : "Not signed in", quiet: !signedIn)
+                }
+            }
+        }
+        addresses
         HStack(spacing: 8) {
+            ActButton(row.newAgent) { Text("New Agent on \(PlaceNames.host(row.name))") }
+                .buttonStyle(PillButtonStyle(prominent: true))
             // It is lost to both already, so Remove asks nothing.
             ActButton("Pair Again", row.pair).buttonStyle(PillButtonStyle(prominent: true))
             ActButton("Remove", row.remove).buttonStyle(PillButtonStyle())
@@ -72,16 +93,68 @@ struct HostPage: View {
         }
     }
 
-    /// "Connected · Local · Linux".
-    private var summary: String {
-        [HostWords.status(row, now: now), row.platform.name].compactMap { $0 }.joined(separator: " · ")
+    /// Where it was found nearby, which pairing dials.
+    @ViewBuilder private var addresses: some View {
+        if !row.addresses.isEmpty {
+            Titled(row.addresses.count == 1 ? "Address" : "Addresses") {
+                ForEach(row.addresses, id: \.self) { address in
+                    HStack(spacing: 8) {
+                        Text(address)
+                            .font(.mono(.callout))
+                            .foregroundStyle(Palette.textSecondary)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 12)
+                        CopyButton(address, help: "Copy address")
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                }
+            }
+        }
     }
 
-    private func fact(_ label: String, _ value: String) -> some View {
+    /// "Connected · Local · Linux · amux 0.9.0".
+    private var summary: String {
+        let version = row.version.map { "amux \($0)" }
+        return [DeviceWords.status(row, now: now), row.platform.name, version].compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    private func fact(_ label: String, _ value: String, quiet: Bool = false) -> some View {
         HStack {
             Text(label)
             Spacer(minLength: 12)
-            Text(value).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
+            Text(value).foregroundStyle(quiet ? Palette.textTertiary : Palette.textSecondary).textSelection(.enabled)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
+    }
+}
+
+/// A coding tool on a device: signed in, or the command that does it there,
+/// or where to get it.
+private struct ToolLine: View {
+    let tool: DeviceTool
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(tool.name)
+            Spacer(minLength: 12)
+            switch tool.state {
+            case .signedIn:
+                Text("Signed in").foregroundStyle(Palette.textSecondary)
+            case .signedOut(let command) where command.isEmpty:
+                Text("Not signed in").foregroundStyle(Palette.textTertiary)
+            case .signedOut(let command):
+                Text("Not signed in. Run there:").foregroundStyle(Palette.textSecondary)
+                Command(command)
+            case .notInstalled(let url):
+                Text("Not installed").foregroundStyle(Palette.textTertiary)
+                if let url = URL(string: url) { InlineLink("Install…") { openURL(url) } }
+            }
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 36)

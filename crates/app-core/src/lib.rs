@@ -43,3 +43,6 @@ pub use body::{Body, Chat, Core, News, Profile, Shape, Wanted};
 pub use pane::{
     ChatPane, ChatPart, ChatParts, Page, PagePart, Pages, Screen, ScreenMoved, SharedMoved, Tool,
 };
+/// What an agent is known by, and how to know it from its row, for an app
+/// that names agents without reading the wire itself.
+pub use ui_state::{AgentKey, agent_key};

@@ -53,7 +53,7 @@ impl Desk {
     }
 
     /// The file their message holds, as it is drawn.
-    fn file(&self) -> BlobRef {
+    fn sent_file(&self) -> BlobRef {
         let rows = self.pane().rows.iter();
         let mut parts = rows.flat_map(|row| match &row.kind {
             RowKind::Prompt { text, .. } => &text[..],
@@ -444,7 +444,7 @@ fn a_file_sent_from_elsewhere() -> Desk {
 #[test]
 fn a_file_pressed_while_it_is_on_its_way_opens_once_when_it_is_here() {
     let mut desk = a_file_sent_from_elsewhere();
-    let file = desk.file();
+    let file = desk.sent_file();
     let fetch = desk.hold_reply(Kind::GetBlob);
     desk.feed(FeedAct::Open(file.clone()));
     desk.app.effects();
@@ -456,7 +456,7 @@ fn a_file_pressed_while_it_is_on_its_way_opens_once_when_it_is_here() {
 #[test]
 fn a_file_that_could_not_be_fetched_is_fetched_again_when_pressed() {
     let mut desk = a_file_sent_from_elsewhere();
-    let file = desk.file();
+    let file = desk.sent_file();
     let fetch = desk.hold_request(Kind::GetBlob);
     desk.feed(FeedAct::Open(file.clone()));
     desk.w.lose(fetch);

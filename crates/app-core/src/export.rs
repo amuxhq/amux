@@ -3,13 +3,14 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use ui_view::{AskCard, ChatAgents, Row, UsageView};
+use ui_view::{AskCard, ChatAgents, FilesFound, FolderRow, MarkedLines, Row, UsageView};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
 use crate::card::RunsOn;
 use crate::composer::{QueuedView, UnderwayView};
 use crate::feed::{FeedMoved, MessageCard, MessageMark};
+use crate::files::FoldersMoved;
 use crate::fleet::{AgentRow, AgentsMoved};
 use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words, Zone};
 use crate::usage::ActivityPage;
@@ -199,6 +200,45 @@ uniffi::custom_type!(AgentsMoved, AgentsMovedView, {
         inserted: lifted(view.inserted, |one| (one.at, one.row)),
         changed: lifted(view.changed, |one| (one.at, one.row)),
     }),
+});
+
+/// How the rows of a folder moved, read as [`FeedMovedView`] is.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FoldersMovedView {
+    pub removed: Vec<u32>,
+    pub inserted: Vec<PlacedFolder>,
+    pub changed: Vec<PlacedFolder>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PlacedFolder {
+    pub at: u32,
+    pub row: FolderRow,
+}
+
+uniffi::custom_type!(FoldersMoved, FoldersMovedView, {
+    lower: |moved| FoldersMovedView {
+        removed: moved.removed.iter().map(|at| *at as u32).collect(),
+        inserted: placed(moved.inserted, |at, row| PlacedFolder { at, row }),
+        changed: placed(moved.changed, |at, row| PlacedFolder { at, row }),
+    },
+    try_lift: |view| Ok(RowsMoved {
+        removed: view.removed.iter().map(|at| *at as usize).collect(),
+        inserted: lifted(view.inserted, |one| (one.at, one.row)),
+        changed: lifted(view.changed, |one| (one.at, one.row)),
+    }),
+});
+
+pub type Found = Shared<FilesFound>;
+uniffi::custom_type!(Found, FilesFound, {
+    lower: |found| (*found).clone(),
+    try_lift: |found| Ok(Shared::new(found)),
+});
+
+pub type LinesMarked = Shared<Vec<MarkedLines>>;
+uniffi::custom_type!(LinesMarked, Vec<MarkedLines>, {
+    lower: |lines| (*lines).clone(),
+    try_lift: |lines| Ok(Shared::new(lines)),
 });
 
 pub type AccountsLeft = Shared<UsageView>;

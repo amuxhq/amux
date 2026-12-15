@@ -10,6 +10,7 @@ mod composer;
 mod crashes;
 mod elsewhere;
 mod feed;
+mod files;
 mod fleet;
 mod new_agent;
 mod reports;

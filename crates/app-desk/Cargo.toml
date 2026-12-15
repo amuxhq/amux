@@ -10,6 +10,7 @@ autotests = false
 [dependencies]
 app-core = { workspace = true }
 uniffi = { workspace = true }
+wire = { workspace = true }
 
 [dev-dependencies]
 app-test = { workspace = true }
@@ -18,7 +19,6 @@ prost = { workspace = true }
 serde_json = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
-wire = { workspace = true }
 
 [[test]]
 name = "integration"

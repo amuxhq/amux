@@ -229,6 +229,12 @@ where
         self
     }
 
+    /// Looks at what a native app takes from the core beside its screen:
+    /// what is too large to be on one.
+    pub fn beside<R>(&self, look: impl FnOnce(&A) -> R) -> R {
+        look(&self.inside.borrow().core)
+    }
+
     /// What a native app shows now.
     pub fn screen(&self) -> &A::Screen {
         let inside = self.inside.borrow();

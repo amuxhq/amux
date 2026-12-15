@@ -1,6 +1,7 @@
 import AmuxAppCore
 import AmuxMirror
 import AmuxValues
+import AmuxWords
 import Foundation
 import SwiftUI
 
@@ -70,10 +71,26 @@ extension DeskOffer {
     }
 
     public var shown: Bool { self != .hidden }
+
+    /// Why it cannot be done, while it cannot.
+    public var why: Why? {
+        if case .disabled(let why) = self { why } else { nil }
+    }
 }
 
 extension Offer {
     public var shown: Bool { self != .hidden }
+
+    public var why: Why? {
+        if case .disabled(let why) = self { why } else { nil }
+    }
+}
+
+extension View {
+    /// Says, where the person points, why what is offered cannot be done.
+    @ViewBuilder public func whyNot(_ why: Why?) -> some View {
+        if let why { help(ChatWords.why(why)) } else { self }
+    }
 }
 
 /// A button for something the window offers: absent while it is hidden,
@@ -92,6 +109,7 @@ public struct DeskButton<Label: View>: View {
         if offer.shown {
             Button { desk.press(offer) } label: { label }
                 .disabled(offer.ready == nil)
+                .whyNot(offer.why)
         }
     }
 }
@@ -111,6 +129,7 @@ public struct ActButton<Label: View>: View {
         if offer.shown {
             Button { desk.press(offer) } label: { label }
                 .disabled(offer.ready == nil)
+                .whyNot(offer.why)
         }
     }
 }

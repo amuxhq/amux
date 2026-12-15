@@ -117,7 +117,7 @@ class MacFeedCell: NSView {
 
     static func kind(for item: FeedItem, chat: any ChatSurface) -> MacFeedCellKind {
         switch item {
-        case .older, .loading, .blank, .activity:
+        case .older, .loading, .activity:
             return .notice
         case .landing:
             return .prompt
@@ -1646,9 +1646,9 @@ final class MacRuleCell: MacFeedCell {
     }
 }
 
-// MARK: - 5. MacNoticeCell (Older, Loading, Blank, Activity)
+// MARK: - 5. MacNoticeCell (Older, Loading, Activity)
 
-/// Native AppKit cell for feed notices (`.older`, `.loading`, `.blank`, `.activity`).
+/// Native AppKit cell for feed notices (`.older`, `.loading`, `.activity`).
 @MainActor
 final class MacNoticeCell: MacFeedCell {
     private let label = makeLabel(font: MacFeedTypography.stepFont, color: Palette.nsTextTertiary, maxLines: 2)
@@ -1660,7 +1660,6 @@ final class MacNoticeCell: MacFeedCell {
         return ind
     }()
     private var workingDot: MacWorkingDotView?
-    private var failureMark: MacIconView?
     private var tickTask: Task<Void, Never>?
     private var mode: Mode = .empty
 
@@ -1668,10 +1667,7 @@ final class MacNoticeCell: MacFeedCell {
         case empty
         case older(String)
         case loading(String)
-        case blank
         case activity(Activity, Int, GroupState?)
-        /// Why the agent failed: the composer under it says nothing of it.
-        case ended(String)
     }
 
     init() {
@@ -1692,7 +1688,6 @@ final class MacNoticeCell: MacFeedCell {
         spinner.isHidden = true
         workingDot?.stopPulsing()
         workingDot?.isHidden = true
-        failureMark?.isHidden = true
         mode = .empty
         label.stringValue = ""
     }
@@ -1705,13 +1700,9 @@ final class MacNoticeCell: MacFeedCell {
             nextMode = .older(text)
         case .loading:
             nextMode = .loading(host)
-        case .blank:
-            nextMode = .blank
         case .activity:
             if let activity = chat.activity {
                 nextMode = .activity(activity, chat.backgroundJobs, chat.liveSubagents)
-            } else if let ended = chat.failedExit {
-                nextMode = .ended(ended)
             } else {
                 nextMode = .empty
             }
@@ -1736,24 +1727,6 @@ final class MacNoticeCell: MacFeedCell {
             label.stringValue = "Loading chat from \(hostName)…"
             spinner.isHidden = false
             spinner.startAnimation(nil)
-        case .blank:
-            label.font = MacFeedTypography.stepFont
-            label.textColor = Palette.nsTextTertiary
-            label.alignment = .center
-            label.stringValue = "Nothing here yet. Write to the agent below to start."
-        case .ended(let why):
-            let mark = failureMark ?? {
-                let made = MacIconView()
-                addSubview(made)
-                failureMark = made
-                return made
-            }()
-            mark.isHidden = false
-            mark.configure(name: .circleAlert, size: 14, tint: Palette.nsFailure)
-            label.font = MacFeedTypography.stepFont
-            label.textColor = Palette.nsTextSecondary
-            label.alignment = .left
-            label.stringValue = why
         case .activity:
             let dot = workingDot ?? {
                 let d = MacWorkingDotView()
@@ -1810,8 +1783,8 @@ final class MacNoticeCell: MacFeedCell {
         switch mode {
         case .empty: 0
         case .older: 28
-        case .loading, .blank: 60
-        case .activity, .ended: 28
+        case .loading: 60
+        case .activity: 28
         }
     }
 
@@ -1829,14 +1802,8 @@ final class MacNoticeCell: MacFeedCell {
             let sx = max(0, (w - totalW) / 2)
             spinner.frame = CGRect(x: sx, y: 41, width: 16, height: 16)
             label.frame = CGRect(x: sx + 24, y: 39 + GridLine.words, width: textW, height: GridLine.line)
-        case .blank:
-            label.frame = CGRect(x: 0, y: 39, width: w, height: GridLine.line)
         case .activity:
             workingDot?.frame = CGRect(x: 0, y: 0, width: GridLine.cell, height: GridLine.line)
-            label.frame = CGRect(
-                x: GridLine.text, y: GridLine.words, width: max(0, w - GridLine.text), height: GridLine.line)
-        case .ended:
-            failureMark?.frame = CGRect(x: 0, y: 0, width: GridLine.cell, height: GridLine.line)
             label.frame = CGRect(
                 x: GridLine.text, y: GridLine.words, width: max(0, w - GridLine.text), height: GridLine.line)
         }

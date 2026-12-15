@@ -1405,8 +1405,12 @@ dependencies = [
  "app-desk",
  "app-test",
  "app-world",
+ "prost",
+ "serde_json",
  "ui-state",
+ "ui-view",
  "uniffi",
+ "wire",
 ]
 
 [[package]]

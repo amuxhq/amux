@@ -1,4 +1,4 @@
-import AmuxReview
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import AppKit
@@ -102,41 +102,41 @@ final class Paced {
 /// The list beside a review: the files it changed under their folders, each
 /// opening to the definitions the change touches, with a field over it that
 /// finds names, definitions and changed lines. The file being read is lit
-/// and lists its definitions; the others do by their arrow.
+/// and lists its definitions; the others do by their arrow. Pressing one
+/// asks the core to go there.
 struct ReviewMapPane: View {
-    let review: any ReviewPageSurface
+    let chat: ChatId
+    let files: [ReviewMapFile]
+    let page: ReviewPageView
+    let following: FollowedFile
+    @Binding var outlined: [String: Bool]
     var ground = Palette.nsContent
     /// Something in the list was gone to.
     var went: @MainActor () -> Void = {}
+    @Environment(\.desk) private var desk
     @State private var cursor: String?
 
     static let column: CGFloat = 296
 
-    private var reading: ReviewReading { review.reading }
+    private var searching: Bool { !page.search.words.text.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        @Bindable var reading = reading
-        let found = reading.search.flatMap { $0.isEmpty ? nil : review.find($0) ?? ReviewFound.none }
+        let found = searching ? page.found : nil
         VStack(spacing: 0) {
-            FindField(
-                prompt: ChatWords.reviewSearch, hint: "⌘F", text: Binding($reading.search, or: ""),
-                focus: $reading.searching,
-                move: { cursor = rows(found).step(from: cursor, by: $0) },
+            CoreFindField(
+                field: .reviewSearch(chat), given: page.search, prompt: ChatWords.reviewSearch, hint: "⌘F",
+                move: { cursor = rows(found).rows.step(from: cursor, by: $0) },
                 enter: { _ in
-                    let rows = rows(found)
+                    let rows = rows(found).rows
                     let row = rows.first { $0.id == cursor } ?? (found == nil ? nil : rows.first(where: \.stops))
                     if let row { press(row) }
                 },
-                escape: {
-                    reading.search = nil
-                    reading.searching = false
-                    review.reading.feed.window?.makeFirstResponder(review.reading.feed)
-                }
+                escape: { desk.act(fieldTyped(field: .reviewSearch(chat), words: AmuxAppCore.Words(text: "", files: []), rev: page.search.rev)) }
             )
             .padding(8)
             Listed(pane: self, found: found, cursor: cursor)
         }
-        .onChange(of: reading.search) { cursor = nil }
+        .onChange(of: page.search.words.text) { cursor = nil }
     }
 
     /// The rows, which change as files open: a view of its own, so the field
@@ -147,7 +147,7 @@ struct ReviewMapPane: View {
         let cursor: String?
 
         var body: some View {
-            Lit(pane: pane, rows: pane.rows(found), follows: found == nil, cursor: cursor)
+            Lit(pane: pane, rows: pane.rows(found).rows, follows: found == nil, cursor: cursor)
         }
     }
 
@@ -160,18 +160,16 @@ struct ReviewMapPane: View {
         let cursor: String?
 
         var body: some View {
-            let reading = pane.reading
             DrawnList(
-                rows: marked, lit: follows ? reading.following.current : nil, cursor: cursor,
+                rows: marked, lit: follows ? pane.following.current : nil, cursor: cursor,
                 ground: pane.ground, label: "Changed files",
                 actions: DrawnListActions(
                     press: { row, _ in pane.press(row) },
-                    twist: { row in reading.outlined[pane.path(row)] = row.open != true },
-                    escape: { reading.feed.window?.makeFirstResponder(reading.feed) }))
+                    twist: { row in pane.outlined[pane.path(row)] = row.open != true }))
         }
 
         private var marked: [DrawnRow] {
-            let following = pane.reading.following
+            let following = pane.following
             guard follows, let file = following.current, !following.definition.isEmpty,
                 let at = rows.firstIndex(where: { $0.id == file }), rows[at].open == true
             else { return rows }
@@ -188,68 +186,92 @@ struct ReviewMapPane: View {
     /// What a definition's row says: every one it is in, and itself.
     private static func said(_ scope: [String]) -> String { scope.joined(separator: " › ") }
 
-    private func rows(_ found: ReviewFound?) -> [DrawnRow] { found.map(Self.rows) ?? files }
+    /// The rows, and where each goes: its file, and the row in it.
+    private func rows(_ found: ReviewFound?) -> (rows: [DrawnRow], goes: [String: (path: String, row: String?)]) {
+        found.map(Self.rows) ?? listed
+    }
 
     /// How tall the list is with nothing searched for.
-    var height: CGFloat { DrawnList.height(files) + 46 }
+    var height: CGFloat { DrawnList.height(listed.rows) + 46 }
 
     private func path(_ row: DrawnRow) -> String { String(row.id.dropFirst(2)) }
 
     private func press(_ row: DrawnRow) {
-        // A definition's and a found line's row carries the key it goes to.
-        reading.feed.go(to: row.target ?? row.id)
+        guard let goes = rows(searching ? page.found : nil).goes[row.id] else { return }
+        following.hold("f/\(goes.path)")
+        desk.act(.review(chat, .goTo(path: goes.path, row: goes.row)))
         went()
     }
 
-    private var files: [DrawnRow] {
-        let following = reading.following
-        let heads = review.sections.compactMap { section -> ReviewFileHead? in
-            if case .file(let head)? = section.rows.first?.of { head } else { nil }
-        }
-        let items = ReviewMap.items(heads) { reading.outlined[$0.path] ?? ("f/\($0.path)" == following.opened) }
-        return items.map { item in
-            switch item {
-            case .folder(let path): return .heading(path, id: "d/\(path)/\(path.count)")
-            case .file(let file, let open):
+    private var listed: (rows: [DrawnRow], goes: [String: (path: String, row: String?)]) {
+        var rows: [DrawnRow] = []
+        var goes: [String: (path: String, row: String?)] = [:]
+        var folder = ""
+        for file in files {
+            let cut = file.path.lastIndex(of: "/")
+            let here = cut.map { String(file.path[..<$0]) } ?? ""
+            if here != folder {
+                folder = here
+                if !here.isEmpty { rows.append(.heading(here, id: "d/\(here)/\(here.count)")) }
+            }
+            let open = file.outline.isEmpty ? nil : outlined[file.path] ?? ("f/\(file.path)" == following.opened)
+            var row = DrawnRow(
+                id: "f/\(file.path)", open: open,
+                name: [FoundRun(text: (file.path as NSString).lastPathComponent, lit: false)],
+                changed: LinesChanged(added: file.added, removed: file.removed), comments: file.comments,
+                ticked: file.read, quiet: file.read, struck: file.status == .deleted)
+            row.said = Self.spoken(file)
+            rows.append(row)
+            goes[row.id] = (file.path, nil)
+            guard open == true else { continue }
+            for entry in file.outline {
                 var row = DrawnRow(
-                    id: "f/\(file.path)", open: open, name: [FoundRun(text: (file.path as NSString).lastPathComponent, lit: false)],
-                    changed: LinesChanged(added: file.added, removed: file.removed), comments: file.comments,
-                    ticked: file.read, quiet: file.read, struck: file.status == .deleted)
-                row.said = reading.spoken(file)
-                return row
-            case .definition(let path, let entry):
-                var row = DrawnRow(
-                    id: "o/\(path)/\(entry.target)/\(entry.scope.joined())", shape: .definition, word: entry.word,
+                    id: "o/\(file.path)/\(entry.target)/\(entry.scope.joined())", shape: .definition, word: entry.word,
                     name: [FoundRun(text: entry.name, lit: false)],
                     changed: LinesChanged(added: entry.added, removed: entry.removed), struck: entry.gone)
-                row.target = entry.target
                 row.said = Self.said(entry.scope)
-                return row
+                rows.append(row)
+                goes[row.id] = (file.path, entry.target)
             }
         }
+        return (rows, goes)
     }
 
-    static func rows(_ found: ReviewFound) -> [DrawnRow] {
-        guard found.count > 0 else { return [.note(FilesWords.nothing)] }
+    /// What the list says of a file aloud: its path, and how it changed.
+    private static func spoken(_ file: ReviewMapFile) -> String {
+        var said = [
+            file.path, String(localized: "\(file.added) added"), String(localized: "\(file.removed) removed"),
+        ]
+        if file.read { said.append("read") }
+        return said.joined(separator: ", ")
+    }
+
+    static func rows(_ found: ReviewFound) -> (rows: [DrawnRow], goes: [String: (path: String, row: String?)]) {
+        guard found.count > 0 || !found.files.isEmpty || !found.definitions.isEmpty else {
+            return ([.note(ChatWords.reviewNothingFound)], [:])
+        }
         var rows: [DrawnRow] = []
+        var goes: [String: (path: String, row: String?)] = [:]
         if !found.files.isEmpty {
             rows.append(.heading(ChatWords.reviewFoundFiles))
-            rows += found.files.map { file in
-                DrawnRow(
+            for file in found.files {
+                let row = DrawnRow(
                     id: "f/\(file.path)", shape: .found, name: file.name, place: file.folder,
                     changed: LinesChanged(added: file.added, removed: file.removed), said: file.path)
+                rows.append(row)
+                goes[row.id] = (file.path, nil)
             }
         }
         if !found.definitions.isEmpty {
             rows.append(.heading(ChatWords.reviewFoundDefinitions))
-            rows += found.definitions.enumerated().map { at, definition in
+            for (at, definition) in found.definitions.enumerated() {
                 var row = DrawnRow(
                     id: "o/\(at)/\(definition.target)", shape: .found, word: definition.word, name: definition.name,
                     place: [FoundRun(text: definition.path, lit: false)],
                     changed: LinesChanged(added: definition.added, removed: definition.removed), struck: definition.gone)
-                row.target = definition.target
                 row.said = definition.name.map(\.text).joined()
-                return row
+                rows.append(row)
+                goes[row.id] = (definition.path, definition.target)
             }
         }
         if !found.lines.isEmpty {
@@ -259,22 +281,11 @@ struct ReviewMapPane: View {
                     rows.append(.heading(line.path, id: "p/\(at)/\(line.path)"))
                 }
                 var row = DrawnRow(id: "t/\(line.target)", shape: .text, name: line.text, number: line.added ? "+" : "\u{2212}")
-                row.target = line.target
                 row.said = line.text.map(\.text).joined()
                 rows.append(row)
+                goes[row.id] = (line.path, line.target)
             }
         }
-        return rows
-    }
-}
-
-extension ReviewFound {
-    static let none = ReviewFound(files: [], definitions: [], lines: [], count: 0)
-}
-
-extension Binding where Value == String {
-    /// A field over words that are nil while nothing is written.
-    init(_ words: Binding<String?>, or empty: String) {
-        self.init(get: { words.wrappedValue ?? empty }, set: { words.wrappedValue = $0 })
+        return (rows, goes)
     }
 }

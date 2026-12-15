@@ -1,5 +1,6 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxMacScreens
+import AmuxMirror
 import AmuxValues
 import AppKit
 import Foundation
@@ -61,27 +62,28 @@ private final class Photographer {
         let description: String
     }
 
-    private let model = AppModel()
+    private let app = MacApp()
     private let window = OffDisplayWindow()
 
     func take(_ shots: [Shot], to out: URL) async throws {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        await model.start()
-        guard model.phase == .attached else { throw Failed(description: "not attached: \(model.phase)") }
+        await app.start()
+        guard let desk = app.desk else { throw Failed(description: "not attached: \(app.phase)") }
+        let pages = desk.mirror.shared.pages
         // The scene's person set this Mac up long ago.
-        try await until("the profile's steps") { model.setup?.state != nil }
-        while model.setup?.step != nil {
-            model.setup?.later()
+        try await until("the profile's steps") { pages.setup != nil }
+        while let step = pages.setup?.step {
+            app.doing.press(step.later)
             try await Task.sleep(for: .milliseconds(100))
         }
 
-        let host = NSHostingController(rootView: AppWindow(model: model))
+        let host = NSHostingController(rootView: DeskWindow(app: app).environment(\.desk, app.doing))
         host.sizingOptions = []
         window.contentViewController = host
         window.appear()
         for shot in shots {
             window.setContentSize(CGSize(width: shot.width, height: shot.height))
-            try await open(shot)
+            try await open(shot, in: desk.mirror)
             for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
                 window.appearance = NSAppearance(named: appearance)
                 guard let picture = await window.settled() else {
@@ -94,32 +96,43 @@ private final class Photographer {
         window.dismiss()
     }
 
-    private func open(_ shot: Shot) async throws {
-        try await until("\(shot.agent) in the list") { agent(shot.agent) != nil }
-        model.place.agent = agent(shot.agent)
-        try await until("\(shot.agent)'s chat") { model.chat?.model.ids.isEmpty == false }
+    private func open(_ shot: Shot, in mirror: DeskMirror) async throws {
+        let doing = app.doing
+        try await until("\(shot.agent) in the list") { row(shot.agent, in: mirror) != nil }
+        if let row = row(shot.agent, in: mirror) { doing.press(row.menu.open) }
+        try await until("\(shot.agent)'s chat") { mirror.chat?.rows.isEmpty == false }
+        guard let chat = mirror.chat else { return }
         guard let review = shot.review else {
-            model.place.toolsOpen = false
+            if mirror.frame.tools?.open == true { doing.send(.tools(chat.id, .toggle)) }
             return
         }
-        model.place.show(.review)
-        try await until("the line holding \(review.line)") { line(review.line) != nil }
-        guard let page = model.chat?.reviewPage, let row = line(review.line) else { return }
+        doing.send(.tools(chat.id, .open(.review)))
+        try await until("the line holding \(review.line)") { line(review.line, in: chat) != nil }
         // Another client of the scene may have written it already.
-        guard page.page.header?.drafts == 0 else { return }
-        page.select(row)
-        page.comment(review.comment)
-        try await until("the comment") { (model.chat?.reviewPage?.page.header?.drafts ?? 0) > 0 }
+        guard drafts(chat) == 0, let line = line(review.line, in: chat) else { return }
+        doing.act(.review(chat.id, .commentOn(line)))
+        try await until("the comment being written") { chat.parts.review?.page?.writing != nil }
+        guard let writing = chat.parts.review?.page?.writing else { return }
+        let words = AmuxAppCore.Words(text: review.comment, files: [])
+        doing.act(fieldTyped(field: .reviewComment(chat.id), words: words, rev: writing.field.rev))
+        try await until("the comment's words") { chat.parts.review?.page?.writing?.save.ready != nil }
+        if let save = chat.parts.review?.page?.writing?.save { doing.press(save) }
+        try await until("the comment") { drafts(chat) > 0 }
     }
 
-    private func agent(_ name: String) -> AgentKey? {
-        model.agents.first { $0.name == name }?.agent
+    private func row(_ name: String, in mirror: DeskMirror) -> AgentRow? {
+        mirror.shared.agents.first { $0.row.card.name == name }
     }
 
-    private func line(_ text: String) -> Int? {
-        model.chat?.reviewPage?.page.rows.firstIndex {
+    private func drafts(_ chat: ChatMirror) -> UInt32 {
+        chat.parts.review?.page?.header?.drafts ?? 0
+    }
+
+    /// The key of the review's first line holding these words.
+    private func line(_ text: String, in chat: ChatMirror) -> String? {
+        chat.review.first {
             if case .line(let line) = $0.of { line.text.contains(text) } else { false }
-        }
+        }?.key
     }
 
     private func until(_ what: String, _ check: () -> Bool) async throws {

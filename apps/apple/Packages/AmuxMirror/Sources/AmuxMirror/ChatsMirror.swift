@@ -10,6 +10,12 @@ public final class ChatMirror: Identifiable {
     public let parts: Parts<ChatParts>
     /// Oldest first.
     public private(set) var rows: [Row] = []
+    /// Moves each time a row comes or changes, by row id, so a list that
+    /// measured a row knows to measure it again. A row never handed over
+    /// has none.
+    @ObservationIgnored public private(set) var revisions: [String: Int] = [:]
+    /// Moves each time any row comes, goes or changes.
+    public private(set) var revision = 0
     /// The lines of the terminal on screen.
     public private(set) var terminal: [AmuxAppCore.TerminalLine] = []
     /// The rows of its review, while that is on screen.
@@ -38,7 +44,17 @@ public final class ChatMirror: Identifiable {
         }
     }
 
+    /// Has a row measured again though the core did not change it: what
+    /// the reader opened under it moved.
+    public func restamp(_ id: String) {
+        revision += 1
+        revisions[id] = revision
+    }
+
     func move(_ moved: FeedMoved) {
+        revision += 1
+        for one in moved.inserted { revisions[one.row.id] = revision }
+        for one in moved.changed { revisions[one.row.id] = revision }
         rows.move(
             removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.row) },
             changed: moved.changed.lazy.map { ($0.at, $0.row) })
@@ -147,6 +163,8 @@ public final class SharedMirror {
         case .usage(let now): pages.set(\.usage, now)
         case .accounts(let now): pages.set(\.accounts, now)
         case .settings(let now): pages.set(\.settings, now)
+        case .pro(let now): pages.set(\.pro, now)
+        case .appearance(let now): pages.set(\.appearance, now)
         case .account(let now): pages.set(\.account, now)
         case .devicesAround(let now): pages.set(\.devicesAround, now)
         case .agents(let now): pages.set(\.agents, now)
@@ -154,6 +172,8 @@ public final class SharedMirror {
         case .report(let now): pages.set(\.report, now)
         case .export(let now): pages.set(\.export, now)
         case .update(let now): pages.set(\.update, now)
+        case .network(let now): pages.set(\.network, now)
+        case .notifications(let now): pages.set(\.notifications, now)
         case .keys(let now): pages.set(\.keys, now)
         }
     }

@@ -1,5 +1,5 @@
 import AmuxAppCore
-import AmuxCore
+import AmuxBridge
 import AmuxDesk
 import AmuxMacScreens
 import AmuxMirror

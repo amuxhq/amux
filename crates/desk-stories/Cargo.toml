@@ -11,8 +11,12 @@ app-core = { workspace = true }
 app-desk = { workspace = true }
 app-test = { workspace = true }
 app-world = { workspace = true }
+prost = { workspace = true }
+serde_json = { workspace = true }
 ui-state = { workspace = true }
+ui-view = { workspace = true }
 uniffi = { workspace = true }
+wire = { workspace = true }
 
 [lints]
 workspace = true

@@ -37,131 +37,7 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(withTools.width - plain.width, ColumnLayout.narrowestInspector, accuracy: 0.01)
     }
 
-    // MARK: - Place back/forward history & panes
-
-    func testPlaceHistorySkipsDeletedAgentsAndForgetsOnProfileSwitch() {
-        let a = AgentKey(host: [1], agent: [1])
-        let b = AgentKey(host: [1], agent: [2])
-        let c = AgentKey(host: [1], agent: [3])
-        var place = Place(agent: a)
-        place.agent = b
-        place.agent = c
-
-        let live: Set<AgentKey> = [a, c]
-        XCTAssertTrue(place.canGoBack(where: live.contains))
-        XCTAssertFalse(place.canGoForward(where: live.contains))
-
-        // B was deleted, so going back skips straight to A.
-        place.goBack(where: live.contains)
-        XCTAssertEqual(place.agent, a)
-        XCTAssertTrue(place.canGoForward(where: live.contains))
-
-        place.goForward(where: live.contains)
-        XCTAssertEqual(place.agent, c)
-
-        place.forgetHistory()
-        XCTAssertFalse(place.canGoBack(where: live.contains))
-        XCTAssertFalse(place.canGoForward(where: live.contains))
-    }
-
-    func testTheToolsOpenOnThePageThatListsThemNotOnAReview() {
-        var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        place.toolsOpen.toggle()
-        XCTAssertTrue(place.showsTools)
-        XCTAssertEqual(place.tabs, [])
-        XCTAssertNil(place.tab, "with no tab, the window lists the tools")
-    }
-
-    func testEachToolOpensInOneTabAfterTheLast() {
-        let (page, files) = (UUID(), Tool.files(UUID()))
-        var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        place.show(.review)
-        place.show(.browser(page))
-        place.show(files)
-        XCTAssertEqual(place.tabs, [.review, .browser(page), files])
-        XCTAssertEqual(place.tab, files)
-
-        place.show(.review)
-        XCTAssertEqual(place.tabs, [.review, .browser(page), files], "the review has its tab already")
-        XCTAssertEqual(place.tab, .review)
-    }
-
-    func testAskingForTheTerminalGivesItTheKeyboard() {
-        let terminal = Tool.terminal(UUID())
-        var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        place.show(terminal)
-        XCTAssertTrue(place.showsTerminal)
-        XCTAssertTrue(place.focusingTerminal)
-        place.show(.review)
-        XCTAssertFalse(place.showsTerminal)
-        XCTAssertFalse(place.focusingTerminal, "another tool asked for before the terminal showed")
-        place.select(terminal)
-        XCTAssertTrue(place.focusingTerminal)
-    }
-
-    func testEveryTerminalHasATabAndEveryAgentKeepsItsOwn() {
-        let (one, two) = (AgentKey(host: [1], agent: [1]), AgentKey(host: [1], agent: [2]))
-        let (first, second) = (Tool.terminal(UUID()), Tool.terminal(UUID()))
-        var place = Place(agent: one)
-        place.show(first)
-        place.show(second)
-        XCTAssertEqual(place.tabs, [first, second])
-        XCTAssertEqual(place.tab, second)
-
-        place.agent = two
-        place.show(.newTab)
-        XCTAssertEqual(place.withTools, [one], "a new tab has nothing open in it")
-        XCTAssertEqual(place.tabs(of: one), [first, second])
-        place.agent = one
-        XCTAssertTrue(place.showsTools)
-        XCTAssertEqual(place.tab, second)
-
-        place.agent = two
-        place.forgetTools(of: one)
-        XCTAssertEqual(place.withTools, [])
-        place.agent = one
-        XCTAssertFalse(place.showsTools)
-    }
-
-    func testEveryTabClosesAndTheLastShutsTheWindow() {
-        let (page, files) = (UUID(), Tool.files(UUID()))
-        var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        for tab in [Tool.review, files, .browser(page)] { place.show(tab) }
-
-        place.select(.review)
-        place.close(.review)
-        XCTAssertEqual(place.tabs, [files, .browser(page)])
-        XCTAssertEqual(place.tab, files, "the tab after it")
-        place.close(.browser(page))
-        XCTAssertEqual(place.tab, files, "closing another leaves the one showing")
-        place.show(.review)
-        place.close(.review)
-        XCTAssertEqual(place.tab, files, "with none after it, the one before")
-
-        place.close(files)
-        XCTAssertFalse(place.showsTools)
-        place.toolsOpen = true
-        XCTAssertNil(place.tab, "opened again, it lists the tools")
-    }
-
-    func testANewTabGivesWayToTheToolOpenedFromIt() {
-        let files = Tool.files(UUID())
-        var place = Place(agent: AgentKey(host: [1], agent: [1]), tool: .review)
-        place.show(.newTab)
-        place.show(.newTab)
-        XCTAssertEqual(place.tabs, [.review, .newTab], "one new tab at a time")
-        place.show(files)
-        XCTAssertEqual(place.tabs, [.review, files])
-
-        place.show(.newTab)
-        place.show(.review)
-        XCTAssertEqual(place.tabs, [.review, files], "a tool already open shows, and the new tab goes")
-        XCTAssertEqual(place.tab, .review)
-
-        place.show(.newTab)
-        place.select(files)
-        XCTAssertEqual(place.tabs, [.review, files, .newTab], "going to another tab leaves it")
-    }
+    // MARK: - Tool tabs
 
     func testTabsHugTheirTitlesThenTheWidestGiveWayFirst() {
         XCTAssertEqual(TabRow.widths([90, 120], in: 400), [90, 120], "no wider than their titles")
@@ -179,75 +55,6 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(TabRow.offset(showing: 0, of: 10, in: 264, from: 812), 0)
         XCTAssertEqual(TabRow.offset(showing: 9, of: 10, in: 444, from: 812), 632, "a wider strip leaves no gap")
         XCTAssertEqual(TabRow.widths([90, 200, 200], in: 320), [104, 104, 104], "all one width once it scrolls")
-    }
-
-    func testAProviderSubagentHasToolsOnceThereIsOneToShow() {
-        var place = Place(agent: AgentKey(host: [1], agent: [1]))
-        XCTAssertTrue(place.offersTools(native: false, previews: false, terminals: false))
-        XCTAssertFalse(place.offersTools(native: true, previews: false, terminals: false), "it has no folder to review")
-        XCTAssertTrue(place.offersTools(native: true, previews: true, terminals: false))
-        XCTAssertTrue(place.offersTools(native: true, previews: false, terminals: true))
-        place.show(.files(UUID()))
-        XCTAssertTrue(place.offersTools(native: true, previews: false, terminals: false))
-    }
-
-    func testToggleSidebarReclaimsTools() {
-        var place = Place(agent: AgentKey(host: [1], agent: [1]), tool: .review)
-        // When sidebar is requested but hidden by narrow layout (shown == false),
-        // toggling closes the tools so the sidebar comes back.
-        place.toggleSidebar(shown: false)
-        XCTAssertTrue(place.sidebar)
-        XCTAssertFalse(place.toolsOpen)
-
-        place.toggleSidebar(shown: true)
-        XCTAssertFalse(place.sidebar)
-    }
-
-    // MARK: - SidebarOrder
-
-    func testSidebarOrderKeepsWorkingAgentsUnderTheRestButPinnedOnes() {
-        let working = makeRow(id: 1, name: "worker", state: .working, filing: .open)
-        let pinnedWorking = makeRow(id: 2, name: "pinned", state: .working, filing: .pinned)
-        let idle = makeRow(id: 3, name: "idle", state: .idle, filing: .open)
-        let settled = makeRow(id: 4, name: "done", state: .exited(.finished), filing: .closed)
-
-        let fleet = FleetContent(sections: [
-            FleetSection(kind: .pinned, families: 1, foldedByDefault: false, rows: [pinnedWorking]),
-            FleetSection(kind: .live, families: 1, foldedByDefault: false, rows: [idle]),
-            FleetSection(kind: .working, families: 1, foldedByDefault: false, rows: [working]),
-            FleetSection(kind: .closed, families: 1, foldedByDefault: true, rows: [settled]),
-        ])
-
-        let defaultOrder = SidebarOrder(fleet: fleet, place: Place(), searching: false, offered: false, selected: nil)
-        XCTAssertEqual(defaultOrder.rows.map(\.card.name), ["pinned", "idle", "worker"])
-        XCTAssertEqual(defaultOrder.listed.map(\.card.name), ["pinned", "idle"])
-        XCTAssertEqual(defaultOrder.working.map(\.card.name), ["worker"])
-        XCTAssertEqual(defaultOrder.step(1), .agent(pinnedWorking.card.agent), "down from New Agent, the first")
-        XCTAssertEqual(defaultOrder.step(-1), .newAgent, "which nothing is above")
-        let first = SidebarOrder(
-            fleet: fleet, place: Place(agent: pinnedWorking.card.agent), searching: false, offered: false,
-            selected: pinnedWorking.card.agent)
-        XCTAssertEqual(first.step(-1), .newAgent, "up from the first, New Agent")
-
-        // A search finds them among the rest, in the list.
-        let searching = SidebarOrder(
-            fleet: fleet, place: Place(), searching: true, offered: false, selected: nil)
-        XCTAssertEqual(searching.listed.map(\.card.name), ["pinned", "idle", "worker"])
-        XCTAssertEqual(searching.working, [])
-
-        // Settled tab lists only settled heads.
-        let settledOrder = SidebarOrder(
-            fleet: fleet, place: Place(settled: true), searching: false, offered: false, selected: nil)
-        XCTAssertEqual(settledOrder.rows.map(\.card.name), ["done"])
-        XCTAssertEqual(settledOrder.step(-1), .agent(settled.card.agent), "with no way to New Agent among them")
-    }
-
-    func testTheNewAgentRowSaysWhatWaitsOnOneLine() {
-        XCTAssertNil(NewAgentRow.line(Draft(parts: [.text(" \n")])), "spaces are nothing written")
-        let log = BlobRef(hash: [1], name: "run.log", mime: "text/plain", size: 3)
-        XCTAssertEqual(
-            NewAgentRow.line(Draft(parts: [.text("Read "), .attachment(.file(log)), .text("\nand say why")])),
-            "Read run.log and say why")
     }
 
     // MARK: - PatchText & StepTail & ExploreVerb
@@ -282,21 +89,6 @@ final class AmuxMacScreensTests: XCTestCase {
 
     // MARK: - Devices, tilde
 
-    func testADeviceOutOfReachSaysWhyNothingStartsThere() {
-        let mac = HostView.fixture([1], "box", place: .thisDevice)
-        XCTAssertNil(HostWords.unstartable(mac))
-        XCTAssertEqual(HostWords.symbol(mac), .laptop)
-
-        let unpaired = HostView.fixture([1], "box", reach: .offline(.revoked), platform: .linux)
-        XCTAssertEqual(HostWords.unstartable(unpaired), "box is unpaired. Pair it again to start agents there.")
-        XCTAssertEqual(HostWords.symbol(unpaired), .server)
-        XCTAssertFalse(HostWords.present(unpaired))
-
-        let found = HostView.fixture([1], "box", place: .ready, platform: .ios, addrs: ["10.0.0.9:7"])
-        XCTAssertTrue(HostWords.present(found))
-        XCTAssertEqual(HostWords.symbol(found), .phone)
-    }
-
     /// Every device list on the Mac says the same of one.
     func testTheMacSaysHowADeviceStands() {
         let now = Date()
@@ -314,47 +106,7 @@ final class AmuxMacScreensTests: XCTestCase {
         XCTAssertEqual(tilde("/var/tmp"), "/var/tmp")
     }
 
-    // MARK: - Fixtures
-
-    private func makeRow(id: UInt8, name: String, state: RowState, filing: Filing) -> FleetRow {
-        let attention: Attention = switch state {
-        case .needsYou: .needsYou
-        case .working: .working
-        case .starting: .starting
-        case .idle: .idle
-        case .exited: .exited
-        default: .idle
-        }
-        let card = FleetCard(
-            agent: AgentKey(host: [1], agent: [id]),
-            name: name,
-            handle: name,
-            kind: .claude,
-            provider: "claude",
-            providerName: "Claude",
-            attention: attention,
-            state: state,
-            exitCause: nil,
-            branch: "main",
-            folder: "/src/amux",
-            repository: nil,
-            phaseSinceMs: 1_000,
-            host: "desk",
-            hostReach: .online(.direct),
-            place: "amux", placeAndDevice: "amux",
-            familyAttention: attention,
-            members: 1,
-            descendants: 0,
-            backgroundJobs: 0,
-            unseen: false, done: false,
-            closeHeld: false,
-            filing: filing,
-            topLevel: true,
-            native: false)
-        return FleetRow(
-            card: card,
-            secondLine: .blank, memberAsks: false)
-    }
+    // MARK: - Selectable text
 
     @MainActor
     func testSelectableTextViewPreservesSelectionAcrossAppendFailAndRollingTail() {

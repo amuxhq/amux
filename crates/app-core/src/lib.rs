@@ -15,6 +15,7 @@ pub mod accounts;
 pub mod act;
 pub mod asks;
 pub mod body;
+pub mod buying;
 pub mod card;
 pub mod composer;
 pub mod crashes;
@@ -24,7 +25,9 @@ pub mod files;
 pub mod fleet;
 pub mod kit;
 pub mod message;
+pub mod network;
 pub mod new_agent;
+pub mod notifications;
 pub mod pane;
 pub mod previews;
 pub mod reports;
@@ -37,6 +40,7 @@ pub mod updates;
 pub mod usage;
 
 mod export;
+mod web_page;
 
 pub use act::{Act, Control, FieldId, Gone, NotTaken, Offer, Why};
 pub use body::{Body, Chat, Core, News, Profile, Shape, Wanted};

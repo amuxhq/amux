@@ -12,7 +12,8 @@ use crate::{Offer, Why};
 
 #[derive(Debug, Default)]
 pub(super) struct Leaving {
-    /// Profiles being signed out.
+    /// Profiles being signed out: none while what needs the sign-in is
+    /// still being done.
     outs: BTreeMap<ProfileId, Option<Outcome<SignOutResponse>>>,
     /// Accounts being taken off this device.
     removing: BTreeMap<ProfileId, Step>,
@@ -58,12 +59,16 @@ enum Step {
 }
 
 impl Leaving {
-    pub fn sign_out(&mut self, profile: ProfileId, cx: &mut Cx<'_>) {
+    pub fn sign_out(&mut self, profile: ProfileId) {
         if self.leaves(&profile) {
             return;
         }
-        let call = cx.profile(&profile).change(wire::SignOutRequest {});
-        self.outs.insert(profile, Some(call));
+        self.outs.insert(profile, None);
+    }
+
+    /// The accounts being signed out or taken off.
+    pub fn leaving(&self) -> impl Iterator<Item = &ProfileId> {
+        self.outs.keys().chain(self.removing.keys())
     }
 
     /// Whether the account is being signed out or taken off.
@@ -172,9 +177,22 @@ impl Leaving {
     }
 
     /// Answers what could not be done.
-    pub fn settle(&mut self, listed: &[Profile], cx: &mut Cx<'_>) -> Option<Problem> {
+    /// `holds` says whether what needs an account's sign-in is still being
+    /// done, which signing it out waits for.
+    pub fn settle(
+        &mut self,
+        listed: &[Profile],
+        holds: &dyn Fn(&ProfileId) -> bool,
+        cx: &mut Cx<'_>,
+    ) -> Option<Problem> {
         let mut undone = None;
         self.outs.retain(|profile, call| {
+            if call.is_none() {
+                if !holds(profile) {
+                    *call = Some(cx.profile(profile).change(wire::SignOutRequest {}));
+                }
+                return true;
+            }
             let Some(landed) = cx.landed(call) else {
                 return true;
             };
@@ -187,6 +205,9 @@ impl Leaving {
         });
         self.removing.retain(|profile, step| {
             loop {
+                if matches!(step, Step::Begun) && holds(profile) {
+                    return true;
+                }
                 match step.go_on(profile, listed, cx) {
                     Ok(Some(next)) => *step = next,
                     Ok(None) => {

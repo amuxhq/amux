@@ -10,14 +10,15 @@ public final class FocusFollower<Target: Hashable & Sendable> {
     public typealias Take = @MainActor () -> Bool
 
     /// Hears where the keys are each time they move, and that they are
-    /// nowhere the core knows of.
-    private let moved: (Target?) -> Void
+    /// nowhere the core knows of, with the request that moved them; none
+    /// when the person did.
+    private let moved: (Target?, UInt64?) -> Void
     private var mounted: [Target: Take] = [:]
     private var request: UInt64?
     private var wanted: Target?
     private var holder: Target?
 
-    public init(moved: @escaping (Target?) -> Void) {
+    public init(moved: @escaping (Target?, UInt64?) -> Void) {
         self.moved = moved
     }
 
@@ -45,22 +46,23 @@ public final class FocusFollower<Target: Hashable & Sendable> {
     /// clicked here since.
     public func took(_ target: Target) {
         wanted = nil
-        hold(target)
+        hold(target, asked: nil)
     }
 
     public func lost(_ target: Target) {
-        if holder == target { hold(nil) }
+        if holder == target { hold(nil, asked: nil) }
     }
 
     private func carryOut() {
         guard let target = wanted, let take = mounted[target], take() else { return }
         wanted = nil
-        hold(target)
+        holder = target
+        moved(target, request)
     }
 
-    private func hold(_ target: Target?) {
+    private func hold(_ target: Target?, asked: UInt64?) {
         guard holder != target else { return }
         holder = target
-        moved(target)
+        moved(target, asked)
     }
 }

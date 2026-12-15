@@ -6,8 +6,8 @@ import SwiftUI
 /// long menu: the providers down the left when the agent is not started
 /// yet, the provider's models in the middle with what each is for and a
 /// search, and the chosen model's efforts and the agent's modes on the
-/// right. A pick applies at once and the panel stays, so a model and its
-/// effort are chosen in one visit.
+/// right. A pick applies at once; whether the panel stays open after it is
+/// the core's to say, as it has the panel open or shut.
 ///
 /// The panel keeps one size whatever it lists, and each column scrolls on
 /// its own: a popover that grew and shrank with the agent's list jumped

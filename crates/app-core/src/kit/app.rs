@@ -7,6 +7,10 @@ use wire::ByteKey;
 
 use super::ProfileId;
 use super::calls::{Request, Response};
+use super::device::{
+    CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, SignedPurchase,
+    StoreNews, SystemPage,
+};
 use super::failure::Failure;
 use super::flight::{Address, CallId};
 use crate::accounts::AccountNews;
@@ -163,9 +167,6 @@ pub enum Effect {
     StopListening,
     /// Quit the app.
     Quit,
-    /// Ask the person whether the app may tell them things while they are
-    /// elsewhere; the system asks only the first time.
-    AskToNotify,
     /// Start again, as the version that took this one's place, on what is on
     /// screen now. `quietly` opens behind whatever else the person is in.
     Restart {
@@ -225,6 +226,76 @@ pub enum Effect {
     KeepPreviewData {
         profile: Vec<u8>,
         workspaces: Vec<String>,
+    },
+    /// Look for devices on the local network, saying what is found, or stop.
+    /// Only the system may look there, and only while somebody is in front.
+    Browse(bool),
+    /// Open a page of the system's settings, over the app.
+    OpenSettings(SystemPage),
+    /// Hand words to the system to send, as a link to the person themself.
+    ShareText(String),
+    /// Ask the person whether the app may notify them while they are
+    /// elsewhere; the system asks only the first time. A phone hears the
+    /// answer as [`HostNews::Notifying`].
+    AskToNotify,
+    /// Say where the push service reaches this device, with
+    /// [`HostNews::PushToken`].
+    ReadPushToken,
+    /// The device's key for this host's notifications, made first when
+    /// `make` and none is held; answered by [`HostNews::NotificationKey`].
+    NotificationKey {
+        host: Vec<u8>,
+        make: bool,
+    },
+    /// Forget the key for this host's notifications.
+    ForgetNotificationKey {
+        host: Vec<u8>,
+    },
+    /// What the store sells, with [`HostNews::Store`].
+    StorePlans,
+    /// Buy this subscription, in the store's own sheet.
+    Buy {
+        product: String,
+    },
+    /// Ask the store again what this person bought.
+    RestorePurchases,
+    /// The account service has the purchase: the store may stop offering
+    /// it.
+    FinishPurchase {
+        id: String,
+    },
+    // The driver carries the rest, for an app that hosts its installation,
+    // with the profile's own sign-in; the platform never sees them.
+    /// The usage counts and automatic reports switches, as they are now.
+    Sharing {
+        telemetry: bool,
+        auto_reports: bool,
+    },
+    /// The key the profile's notifications are sealed to, or none for no
+    /// notifications. The daemon forgets it at every start.
+    WantNotifications {
+        profile: ProfileId,
+        key: Option<Vec<u8>>,
+    },
+    /// Where the profile's host's notifications go, at the account service.
+    RegisterDevice {
+        profile: ProfileId,
+        host: Vec<u8>,
+        device: PushDevice,
+    },
+    /// That they go nowhere any more.
+    RemoveDevice {
+        profile: ProfileId,
+        host: Vec<u8>,
+    },
+    RecordPurchase {
+        profile: ProfileId,
+        purchase: SignedPurchase,
+    },
+    /// Ask the account service now what the account buys, rather than at
+    /// the relay link's next renewal.
+    RefreshEntitlement {
+        profile: ProfileId,
     },
 }
 
@@ -317,10 +388,33 @@ pub enum HostNews {
     /// How listening goes, after [`Effect::Listen`].
     Hearing(Hearing),
     /// How a file being brought here goes, after [`Effect::CopyOut`].
-    CopyOut { copy: ByteKey, said: CopySaid },
+    CopyOut {
+        copy: ByteKey,
+        said: CopySaid,
+    },
     /// What became of an account, after [`Effect::SignIn`] or
     /// [`Effect::DeleteAccount`].
     Account(AccountNews),
+    /// What the system lets the app see of the local network, as the app
+    /// starts and whenever that changes.
+    LocalNetwork(LocalNetwork),
+    /// Whether the app may notify: as it starts, as it comes to the front
+    /// (the person may have changed it in the system's settings), and after
+    /// [`Effect::AskToNotify`].
+    Notifying(Notifying),
+    /// Where the push service reaches this device, after
+    /// [`Effect::ReadPushToken`] or whenever it changes.
+    PushToken(PushDevice),
+    NotificationKey {
+        host: Vec<u8>,
+        key: NotificationKey,
+    },
+    Store(StoreNews),
+    /// How a call the driver made to the account service went.
+    Cloud {
+        call: CloudCall,
+        went: CloudWent,
+    },
     /// What has the keyboard now: taken for the request numbered `asked`,
     /// or put there by the person (`None`). Nothing having it is said too.
     Keys {

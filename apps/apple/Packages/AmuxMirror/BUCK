@@ -55,6 +55,7 @@ package_library(
     deps = [
         ":AmuxMirror",
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
+        "//apps/apple/Packages/AmuxCore:AmuxValues",
     ],
 )
 

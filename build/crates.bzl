@@ -321,6 +321,23 @@ CRATES = {
             "//third-party/rust:tracing"
         ]
     },
+    "app-phone": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//third-party/rust:uniffi"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:serde_json"
+        ]
+    },
     "app-runtime": {
         "version": "0.2.0",
         "deps": [
@@ -393,6 +410,7 @@ CRATES = {
             "//crates/node:node",
             "//crates/settings:settings",
             "//crates/store:store",
+            "//crates/terminal-core:terminal-core",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:futures-util",

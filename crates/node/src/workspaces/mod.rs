@@ -194,6 +194,17 @@ impl Workspaces {
                 made_here: false,
             };
         };
+        // A folder in no repository is in no worktree either: the disk says
+        // so without the several processes asking git takes.
+        if git_facts::working_tree(&canonical).is_none() {
+            return Resolved {
+                workspace: Key {
+                    kind: Kind::Folder,
+                    id: canonical.to_string_lossy().into_owned(),
+                },
+                made_here: false,
+            };
+        }
         // out of scope on Windows: wt
         #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
         if let Some(resolved) = self.wt.resolve(&canonical) {

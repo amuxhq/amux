@@ -16,6 +16,7 @@ use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking
 use super::session::{Depth, SessionWant};
 use super::told::{Follow, Told};
 use super::{ChatId, ProfileId};
+use crate::accounts::AccountNews;
 use crate::pane::Tool;
 
 /// What each chat is wanted for. Four facts and not one, because they have
@@ -75,6 +76,7 @@ pub struct Kit {
     kept: BTreeMap<String, Option<Vec<u8>>>,
     hearing: Vec<Hearing>,
     copied: Vec<(ByteKey, CopySaid)>,
+    accounts: Vec<AccountNews>,
     crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
     wants: Wants,
@@ -100,6 +102,7 @@ impl Kit {
             kept: BTreeMap::new(),
             hearing: Vec::new(),
             copied: Vec::new(),
+            accounts: Vec::new(),
             crashed: Vec::new(),
             armed: None,
             wants: Wants::default(),
@@ -143,6 +146,7 @@ impl Kit {
             Input::Host(HostNews::Crashed(crash)) => self.crashed.push(crash),
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
             Input::Host(HostNews::CopyOut { copy, said }) => self.copied.push((copy, said)),
+            Input::Host(HostNews::Account(news)) => self.accounts.push(news),
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);
             }
@@ -391,6 +395,12 @@ impl Cx<'_> {
         let copied = &mut self.kit.copied;
         let at = copied.iter().position(|(one, _)| one == copy)?;
         Some(copied.remove(at).1)
+    }
+
+    /// What the platform said of signing in and of deleting an account since
+    /// this was last asked.
+    pub fn account_news(&mut self) -> Vec<AccountNews> {
+        std::mem::take(&mut self.kit.accounts)
     }
 
     /// The crashes of this app's the platform has just told of.

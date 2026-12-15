@@ -213,6 +213,14 @@ impl Composer {
             self.notice = Some(Notice::NotSent(Refusal::of(RefusalReason::Unsupported)));
             return;
         }
+        if !running && self.message.holds_files() {
+            // The agent starts with what it is sent, so its files are there
+            // first, and it goes once they are.
+            let unattached = self.message.store_again(chat, cx);
+            self.once_attached = unattached.is_none();
+            self.notice = unattached.map(Notice::NotAttached);
+            return;
+        }
         let id = if !running {
             let typed = Some(self.message.words().clone());
             self.restart(chat, Some((prompt, typed)), cx)

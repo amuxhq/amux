@@ -8,6 +8,7 @@ use wire::ByteKey;
 use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, CallId};
+use crate::accounts::AccountNews;
 use crate::reports::Area;
 
 /// Milliseconds since 1970. Only what runs a core reads a clock.
@@ -139,6 +140,22 @@ pub enum Effect {
     Restart {
         quietly: bool,
     },
+    /// Sign in to an account in the system's browser, over the app. The
+    /// person is shown the account with this email first, if one is given.
+    SignIn {
+        hint: Option<String>,
+    },
+    /// Nobody here uses this sign-in to an account, so its service is to
+    /// forget it.
+    EndSession {
+        service: String,
+        session_token: String,
+    },
+    /// Delete this profile's account at its service, confirmed by its email.
+    DeleteAccount {
+        profile: wire::ByteKey,
+        email: String,
+    },
     /// Keep something of the app's own between its runs, off the main
     /// thread and in the order asked; no bytes forgets it. A name is the
     /// feature's own, as in `new-agent/…`. The app may be killed at any
@@ -229,6 +246,9 @@ pub enum HostNews {
     Hearing(Hearing),
     /// How a file being brought here goes, after [`Effect::CopyOut`].
     CopyOut { copy: ByteKey, said: CopySaid },
+    /// What became of an account, after [`Effect::SignIn`] or
+    /// [`Effect::DeleteAccount`].
+    Account(AccountNews),
 }
 
 /// A time zone. It crosses from the platform by its IANA name.

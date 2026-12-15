@@ -423,3 +423,14 @@ fn a_window_built_again_shows_the_same_place() {
         assert_eq!(p.new_agent_written(), "fix the login");
     });
 }
+
+#[test]
+fn the_agents_of_a_phone_paired_with_nothing_are_the_devices_it_could_pair_with() {
+    on_each_phone(|mut p| {
+        assert!(p.app.screen().pages.devices.is_none());
+        p.phone.unpair(p.studio);
+        p.w.settle();
+        assert_eq!(p.frame().tab, Tab::Agents);
+        assert!(p.app.screen().pages.devices.is_some());
+    });
+}

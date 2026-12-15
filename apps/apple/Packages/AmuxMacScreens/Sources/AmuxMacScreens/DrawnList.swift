@@ -417,7 +417,7 @@ private final class DrawnRowView: NSView {
 
     static func twistEnd(_ row: DrawnRow) -> CGFloat { start + CGFloat(row.depth) * step + 18 }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     func show(
         _ row: DrawnRow, lit: Bool, cursor: Bool, hovered: Bool, press: @escaping () -> Void,

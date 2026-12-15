@@ -56,7 +56,7 @@ final class MessageRuler: NSView {
     private var card: NSView?
     private var elements: [MarkElement] = []
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init() {
         super.init(frame: .zero)

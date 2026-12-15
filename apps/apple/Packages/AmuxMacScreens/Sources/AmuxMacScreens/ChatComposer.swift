@@ -50,6 +50,10 @@ public struct ChatComposer: View {
             if let signIn = composer.signIn {
                 SignInNotice(signIn: signIn, host: agent.card?.host ?? "")
             }
+            let lost = composer.underway.filter { $0.discard.shown }
+            if !lost.isEmpty {
+                LostList(lost: lost)
+            }
             if !composer.queue.isEmpty {
                 QueueList(queue: composer.queue.map { ($0.row, press($0.sendNow), press($0.withdraw)) })
             }
@@ -134,12 +138,11 @@ public struct ChatComposer: View {
         offer.ready.map { ready in { press(ready) } }
     }
 
-    /// What the empty field says. Why the agent's device is out of reach
-    /// is the chat's problem, said over the composer; the field says only
-    /// that the draft is kept meanwhile.
+    /// What the empty field says: what to write, or what sending waits for
+    /// while the draft is kept, as the core says.
     private var placeholder: String {
         let working = if case .send = composer.button { false } else { true }
         return ChatWords.placeholder(
-            composer.mode, host: agent.card?.host ?? "", reach: .away, working: working, device: .mac)
+            composer.mode, wait: composer.wait, host: agent.card?.host ?? "", working: working, device: .mac)
     }
 }

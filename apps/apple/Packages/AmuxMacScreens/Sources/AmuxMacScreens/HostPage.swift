@@ -70,7 +70,7 @@ struct HostPage: View {
             }
         }
         let paired = DeviceWords.paired(row, now: now)
-        let seen = row.place == .thisDevice ? nil : DeviceWords.lastSeen(row, now: now)
+        let seen = DeviceWords.lastSeen(row, now: now)
         if paired != nil || seen != nil || row.signedIn != nil {
             Titled("Device") {
                 if let paired { fact("Paired", paired) }

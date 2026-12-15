@@ -96,13 +96,11 @@ panel, repository tiles, rows, tabs, chips, cards).
 - **A tab lives until it is closed**, or its agent is settled or deleted and
   left. Going to another tab or another chat only changes what is drawn, so
   coming back shows the tab at once as it stood. What a tab shows belongs to
-  its chat (`MacChat`), and the chat stays open for as long as it has tabs
-  (`StoreBundle.keeps`), past the six chats and the five minutes one without
-  any is kept for. The review keeps its rows laid out and scrolled, the
-  lines picked and the comment being written (`ReviewReading`); a Files tab
-  keeps its file, the reader's place in it and what its list is searched for
-  (`FilesTab`); a page keeps its web view; a terminal
-  keeps its last screen. Closing them with the pane that draws them opened
+  its chat in the core, which keeps the chat open for as long as it has
+  tabs. The review keeps its rows laid out and scrolled, the lines picked
+  and the comment being written; a Files tab keeps its file, the reader's
+  place in it and what its list is searched for; a page keeps its web view;
+  a terminal keeps its last screen. Closing them with the pane that draws them opened
   the review anew, and dropped a comment half written, on every switch.
 - **Each terminal has a tab**, called what its terminal is. It turns while a
   command runs and says the exit status of one that failed, behind another
@@ -483,11 +481,15 @@ named, the sidebar's rows among them. The palette is `Palette` in `Chrome.swift`
 where the title row's buttons start), the columns' widths, the reading
 column and a round control's size are in `Metrics`. Change how a kind of
 text or surface reads there, not where it is drawn. The chat's composer
-and the New Agent page share one frame, `ComposerShell`, with `RoundButton`
-and `ChipLabel` along its foot. Its field is `DraftField`, an AppKit text
-view: SwiftUI's editor takes no chips among its words, does not say where a
-file was dropped, and does not follow its caret when a line break is put in
-for it. Both screens hand it their message as a `DraftSurface`.
+and the New Agent page share one frame, `ComposerFrame`, with `RoundButton`
+and `ChipLabel` along its foot. Its field is `MessageTextView`, an AppKit
+text view: SwiftUI's editor takes no chips among its words, does not say
+where a file was dropped, and does not follow its caret when a line break is
+put in for it. The words are the core's: each edit is sent to it with the
+revision it was made on, and the field takes the core's words back only
+when they differ from what it shows. A key restyles only the characters
+whose markdown style changed, since restyling the whole message had every
+key lay all of it out again.
 
 **The faces** are Geist for words and JetBrains Mono for code, paths and
 commands, both shipped with the app (`Faces.swift`, and `Resources/Fonts`
@@ -516,10 +518,11 @@ no mark here: none of Antigravity's, OpenCode's or Grok's owners grants one
 to a client like this (the notice says why), and an agent a person added
 gets its name, never a mark made up for it.
 
-The window is one `Place`: the surface, the agent or host open, whether the
-sidebar shows the settled agents, each chat's tool window and whether it
-has the whole width, and the agents opened before and after the one in view. The storybook
-puts a story anywhere by handing one in.
+Where the window is — the part on the rail, the agent or device open,
+whether the sidebar shows the settled agents, each chat's tool window and
+whether it has the whole width, and the agents opened before and after the
+one in view — is the core's. The storybook puts a story anywhere by handing
+in the screen the core drew there.
 
 The feed is AppKit, as the phone's is UIKit (IOS.md, "The transcript is a
 UIKit leaf"): `ChatFeedView`, an `NSScrollView` whose flipped document
@@ -533,11 +536,15 @@ leave the bottom; every move the list makes itself (keeping the bottom,
 holding a place through a page landing above, the jump to the newest row)
 says nothing about where the reader is. The items are only the rows that
 draw, so a folded turn's steps cost a held row and nothing else. The app
-keeps the chats opened lately with their feeds (`AppModel.recent`), and the
+keeps the feeds of the six chats opened lately (`Feeds`), and the
 pane keeps those feeds in the window, the ones not shown standing past its
 edge rather than hidden (a hosting view shown again after hiding draws
 every row anew), so going back to a chat lays nothing out and the reader's
-place is where they left it. The pane has one identity across chats; its
+place is where they left it. The core closes a chat that is not shown and
+opens it afresh when it comes back, so a kept feed takes the new chat and
+measures again only the rows that read differently. A chat past those six
+gets a new feed, which puts the reader back where the core says they left
+it. The pane has one identity across chats; its
 composer and ask are made anew per chat. A SwiftUI `LazyVStack` was the
 feed before: it re-laid the window's whole stack on every switch,
 estimated every row above the reader to place the bottom, and forgot the
@@ -556,12 +563,13 @@ beside its marks, where the nearest one is picked, and leaves the rest of the
 feed its clicks and wheel. Fewer than three messages draw none; past 63 the
 ruler is the stretch around the message read, fading at an end with more
 past it, and the wheel turns it under the pointer. The card beside a mark
-reads its message as the pointer comes near (`ChatModel.readCards`), and the
-loaded ones anew each time, since an answer may have come.
+reads its message as the pointer comes near, and the loaded ones anew each
+time, since an answer may have come. Which message is being read is the
+core's: the feed tells it, with every move, the row at the line where a
+message gone to lands and how far below that line it starts.
 
-Going to a message is the model's (`ChatModel.go`): with its row held, the
-model hands the feed a `MessageJump`; without, it pages the chat down to it
-first. The feed stands the bubble 64 points from the top, gliding when it is
+Going to a message is the core's: with its row held, it hands the feed a
+jump; without, it pages the chat down to it first. The feed stands the bubble 64 points from the top, gliding when it is
 within 1,300 points and cutting otherwise or under Reduce Motion, measures
 the rows it passes as it goes, and brightens the bubble. The message gone to
 stays the one read until the reader moves the list or rows arrive under a
@@ -573,25 +581,22 @@ moves the list, sends, or goes to the newest row gives up a message not here
 yet, and follows again if they did when they asked.
 VoiceOver finds the marks as a list, each a button named by its message.
 
-The screens read a chat through `ChatSurface` and its review page through
-`ReviewPageSurface`, protocols the app's `MacChat` and `MacReviewPage`
-answer by reading the shared `ChatModel` and `ReviewSession` directly, so a
-view that reads one row redraws when that row moves. New Agent reads the shared
-`NewAgentStore` through `NewAgentSurface` in the same way, with what leaves
-the Mac — listing the devices' folders, asking what it offers, starting the
-agent — sent through the `StoreBundle`. The storybook answers each of them
-with one that holds still.
+The feed reads a chat through `ChatSurface`, which `CoreChat` answers from
+the chat's part of the core's screen, so a cell that reads one row redraws
+when that row moves.
 
 ## Files
 
 The Files tab looks through the folder an agent works in ([FILES.md](FILES.md)),
 and a device's page looks through the device's own files with the same pane
-(`FilesPane`). Every tab of an agent shares one `FilesModel`, so a folder open
-in one's tree is open in the others'; a `FilesTab` is the file one of them
-shows. What can be done there depends on whose files they are and is handed in
-as a `FilesContext`: lines go into an agent's message, a changed file leads to
-its review, a file on this Mac opens in the chosen editor and shows in Finder,
-another device's is saved as a copy, and a device's folders start an agent.
+(`FilesPane`). Every tab of an agent shares the core's files of that agent,
+so a folder open in one's tree is open in the others'. What can be done
+there depends on whose files they are and comes as the core's offers: lines
+go into an agent's message, a changed file leads to its review, a file on
+this Mac opens in the chosen editor and shows in Finder, another device's is
+saved as a copy, and folders start an agent where the core offers it.
+Searching an open file finds its matches off the main thread in
+the file the core holds, and steps between them in the view.
 
 With no file picked the folders fill the pane. With one they have a column of
 their own in a pane of 760 points or more, unless the person hid it, and float
@@ -675,49 +680,51 @@ pointer.
 
 ## What it shares
 
-Everything in Rust, and on the Swift side the `AmuxCore` package with its
-generated values (`AmuxValues`), which build for macOS as well as iOS:
+The app decides nothing about what it shows. The desktop core
+(`crates/app-desk`, over the apps' core `crates/app-core`) holds every
+screen: what the window shows, each chat, page and tool, what each button
+offers and why it cannot be pressed when it cannot. The Mac draws that
+screen, reports what only it can know (a press, the window's size, where the
+keys are, the time zone, the app coming to the front) and carries out what
+the core asks of it (open a link, read a file, post a notification, quit).
 
-- The bridge's `install` request makes sure amux is installed and answering. It returns
-  at once when the daemon answers, starts an installed amux that is stopped,
-  and otherwise downloads the stable channel's build, checks it against the
-  signed manifest, and starts it. The app carries no amux of its own: a Mac
-  app has no step that runs on install, so its first launch is that step,
-  and the build it fetches is the one the supervisor would move a carried
-  copy to anyway. It adds no login item: whether amux starts at login is the
-  `start_at_login` setting, which the person chooses.
-- `Runtime.attach(_:profilesMoved:)` answers the same `Runtime` the phone's
-  `Runtime.start` does, over the daemon's sockets. Calls only an installation
-  hosted in the app can answer (its roster,
-  a bearer) answer that they are the phone's.
-- Signing in is the daemon's: the runtime's `signIn` act runs
-  `InstallationService.SignIn`, and the app opens the approval page it names
-  in the person's default browser and shows the code beside a Cancel, in
-  Setup, Settings and the profile menu, until the person approves. The daemon
-  keeps the session; the app never holds a token.
-
-- The bridge's `checkForUpdate` request looks for a newer version of the app itself
-  ([Updates](#updates)).
-- The setting-up calls: the installation's settings, a
-  profile's steps and their answers, the asks waiting and the code it shows, and a
-  web sign-in link ([`docs/EMBEDDED.md`](EMBEDDED.md)). An attached runtime names
-  itself `mac` to the daemon, which counts the app opening and each step as
-  the Mac's.
-
+- `Desk` (`AmuxMirror/Sources/AmuxDesk`) runs the core through the bridge.
+  What the person does steps it on the main thread, and the change is
+  drawn in the same turn; what the daemon says steps it on a thread of its
+  own, and the main thread takes what changed once however much there is.
+- `DeskMirror` (`AmuxMirror`) keeps the core's screen as observable parts,
+  so a view that reads one part (the tool window, one chat's composer)
+  redraws only when that part changes. The screens in `AmuxMacScreens` read
+  the mirror and press the offers it holds through `DeskDoing`; a button
+  drawn from an offer is gone when the offer is hidden and dimmed, with its
+  reason as its tooltip, when it is disabled.
+- `MacPlatform` is what the core may ask of the Mac. It reads files and
+  keeps the core's own small files off the main thread, and hands their
+  bytes back.
+- The bridge's `install` request makes sure amux is installed and
+  answering. It returns at once when the daemon answers, starts an
+  installed amux that is stopped, and otherwise downloads the stable
+  channel's build, checks it against the signed manifest, and starts it.
+  The app carries no amux of its own: a Mac app has no step that runs on
+  install, so its first launch is that step, and the build it fetches is
+  the one the supervisor would move a carried copy to anyway. It adds no
+  login item: whether amux starts at login is the `start_at_login`
+  setting, which the person chooses.
+- Signing in is the daemon's: the app opens the approval page the core
+  names in the person's default browser and shows the code beside a
+  Cancel until the person approves. The daemon keeps the session; the app
+  never holds a token.
+- The bridge's `checkForUpdate` request looks for a newer version of the
+  app itself ([Updates](#updates)).
 - Code colouring: chat code blocks and edit cards take their runs from the
   shared view, as the phone's do (`CodeHighlighting` in `AmuxWords`), drawn
-  in the palette's `syntax` colours. The storybook's is coloured the same
-  way, since the highlighter needs no bridge. `just mac test` holds every
-  syntax colour to 4.5:1 on the code well and under an edit's green and red,
-  in light and dark, with the phone's checking code (`SyntaxContrast`).
+  in the palette's `syntax` colours. `just mac test` holds every syntax
+  colour to 4.5:1 on the code well and under an edit's green and red, in
+  light and dark, with the phone's checking code (`SyntaxContrast`).
 
 Screens, navigation and layout are the desktop's own; nothing from
 `AmuxFeatures` or `AmuxShell` is linked. The words are shared: rows and chats
-say what the phone says through `AmuxWords`, and the app's model draws from
-the same `StoreBundle` (fleet, hosts, chats, starting an agent) the phone
-does. They live in the `AmuxMacScreens`
-package, drawn from values and reporting through actions; the app's models in
-`Mac/Sources` hold the state and fill those values in.
+say what the phone says through `AmuxWords`.
 
 ## Building and running
 
@@ -833,12 +840,12 @@ is drawn, for what a screen shows only then. The window is drawn as the one
 in front, its buttons and selection in colour, though it never takes the
 keyboard. A capture fails when a story's window comes out empty.
 
-Stories of screens the app's Rust core decides (`composer.states`, the
-composer in each state that changes how it is drawn) are not built by hand:
-`crates/desk-stories` runs the core in front of devices held in memory as the
-storybook builds, and writes each screen as the bytes the bridge would hand
-the app. The storybook reads them into the same mirror the app keeps
-(`AmuxDeskScreens`), still without linking the bridge.
+Every screen past amux's own launch is the core's, so its stories are not
+built by hand: `crates/desk-stories` runs the core in front of devices held
+in memory as the storybook builds, does what the story says to them, and
+writes each screen as the bytes the bridge would hand the app. The storybook
+reads them into the same mirror the app keeps (`AmuxDeskScreens`), still
+without linking the bridge, and draws them with the window's own views.
 
 The stories are `Packages/AmuxMacScreens/Sources/AmuxMacStories/Stories.swift`.
 The list of stories is `tests/stories.json`, shared with the terminal and the

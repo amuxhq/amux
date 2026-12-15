@@ -1,3 +1,4 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import QuickLook
@@ -61,6 +62,31 @@ struct ToNewest: View {
 
 
 /// Prompts waiting their turn, each to take back or send now.
+/// Messages this Mac sent that may not have reached the agent: each can be
+/// sent again or put away, as the core offers.
+struct LostList: View {
+    let lost: [UnderwayView]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(lost.enumerated()), id: \.offset) { _, one in
+                HStack(spacing: 8) {
+                    Icon(.circleAlert, size: 12).foregroundStyle(Palette.failure)
+                    Text(ChatWords.text(of: one.prompt.text)).lineLimit(1)
+                    Text(ChatWords.underway(one.prompt.underway, host: "") ?? "").foregroundStyle(Palette.textTertiary)
+                    Spacer()
+                    ActButton("Send Again", one.resend).buttonStyle(.link)
+                    ActButton("Discard", one.discard).buttonStyle(.link)
+                }
+                .font(.ui(.meta))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.well))
+    }
+}
+
 struct QueueList: View {
     /// Each with what sends it now and what takes it back, where it can be.
     let queue: [(row: QueuedRow, sendNow: (() -> Void)?, takeBack: (() -> Void)?)]

@@ -98,8 +98,8 @@ public struct ChatPart: View {
 
     private var host: String { chat.parts.agent.card.map { PlaceNames.host($0.host) } ?? "its device" }
 
-    /// What the rows open: another agent's chat, a link or a file the agent
-    /// wrote.
+    /// What the rows open: another agent's chat, a link, a file the agent
+    /// wrote, or the review round a message sent.
     private var actions: FeedActions {
         let desk = desk
         let id = chat.id
@@ -109,6 +109,7 @@ public struct ChatPart: View {
             if let go = chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go { desk.press(go) }
         }
         actions.openFile = { link in desk.act(.feed(id, .link(link.path))) }
+        actions.openSentReview = { round in desk.act(.review(id, .openRound(sent: round.sent, text: round.text))) }
         actions.openWeb = { url in desk.act(.feed(id, .link(url.absoluteString))) }
         actions.openAsPreview = { url in desk.act(.feed(id, .link(url.absoluteString))) }
         return actions

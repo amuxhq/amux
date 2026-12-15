@@ -24,7 +24,7 @@ struct SshGroup: View {
                 }
             }
             row(.terminal) {
-                GivenField(.sshTarget(devices.profile), given: devices.sshTyped, prompt: "user@host")
+                SshField(field: .sshTarget(devices.profile), given: devices.sshTyped, prompt: "user@host")
                     .textFieldStyle(.plain)
                     .font(.ui(.row))
                     .onSubmit { desk.press(devices.addTyped) }
@@ -80,9 +80,9 @@ struct AddMachineSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Separated {
                     field("Connects as") {
-                        GivenField(.sshConnectsAs(profile), given: choices.connectsAs, prompt: "")
+                        SshField(field: .sshConnectsAs(profile), given: choices.connectsAs, prompt: "")
                     }
-                    field("Name") { GivenField(.sshName(profile), given: choices.name, prompt: "Its own") }
+                    field("Name") { SshField(field: .sshName(profile), given: choices.name, prompt: "Its own") }
                 }
                 .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
                 .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
@@ -325,5 +325,20 @@ private struct SshQuestionField: View {
             guard let rev, now != question.reply.words.text else { return }
             desk.act(fieldTyped(field: .sshReply(profile), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
         }
+    }
+}
+
+/// A field of adding over SSH whose words the core keeps, which takes the
+/// keys when the core asks and says when it has them.
+private struct SshField: View {
+    let field: FieldId
+    let given: Given
+    let prompt: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        GivenField(field, given: given, prompt: prompt)
+            .focused($focused)
+            .keysTarget(.field(field), focused: $focused)
     }
 }

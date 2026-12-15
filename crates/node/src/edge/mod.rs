@@ -983,12 +983,19 @@ impl Edge {
         self.account.session_token()
     }
 
+    /// The account service the profile is signed in to, and its session
+    /// token there: none while it is signed in nowhere.
+    pub fn account_session(&self) -> Option<(String, String)> {
+        Some((
+            self.account.service()?.as_str().to_owned(),
+            self.account.session_token()?,
+        ))
+    }
+
     /// Who a push goes through: none for a profile that is not signed in.
     pub(crate) fn push_cloud(&self) -> Option<crate::outbox::PushCloud> {
-        Some(crate::outbox::PushCloud {
-            url: self.account.service()?.as_str().to_owned(),
-            session_token: self.account.session_token()?,
-        })
+        let (url, session_token) = self.account_session()?;
+        Some(crate::outbox::PushCloud { url, session_token })
     }
 
     /// Starts the cloud link if the profile is signed in and none runs.

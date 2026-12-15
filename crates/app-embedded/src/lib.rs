@@ -501,6 +501,13 @@ impl EmbeddedRuntime {
         Ok(Bearer { bearer })
     }
 
+    /// The account service a profile is signed in to and its session
+    /// there, for a caller that calls it as the account: none while the
+    /// profile is signed in nowhere.
+    pub fn account_session(&self, profile: ProfileId) -> Option<(String, String)> {
+        self.edge(profile).ok()?.account_session()
+    }
+
     /// Says whether a profile wants notifications, and the public key they
     /// are sealed to. Nothing keeps it, so the app says it at every start.
     pub fn want_notifications(
@@ -515,12 +522,20 @@ impl EmbeddedRuntime {
     /// Asks the account service again what the account buys, over the
     /// relay link, so a purchase lifts the relay's tier now rather than at
     /// the link's next scheduled refresh.
-    pub async fn refresh_entitlement(&self, profile: ProfileId) -> Result<(), EmbeddedError> {
-        self.edge(profile)?
-            .refresh_entitlement()
-            .await
-            .map(|_| ())
-            .map_err(EmbeddedError::Relay)
+    /// The answer holds only the profile's link, so a refresh still going
+    /// never keeps the installation from shutting down.
+    pub fn refresh_entitlement(
+        &self,
+        profile: ProfileId,
+    ) -> impl Future<Output = Result<(), EmbeddedError>> + Send + 'static {
+        let edge = self.edge(profile);
+        async move {
+            edge?
+                .refresh_entitlement()
+                .await
+                .map(|_| ())
+                .map_err(EmbeddedError::Relay)
+        }
     }
 
     /// Stops serving and flushes the store; the installation is marked

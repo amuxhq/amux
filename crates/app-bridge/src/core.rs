@@ -212,11 +212,12 @@ mod phone {
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, StartConfig};
     use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
-    use app_values::{BridgeError, Lifecycle};
+    use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
     use wire::ByteKey;
 
     use super::{FileRead, ReadFile, seed};
+    use crate::installed::Installed;
     use crate::unix::StopLatch;
 
     /// The phone app, over the installation it hosts.
@@ -279,7 +280,8 @@ mod phone {
             phone.handle().clone(),
             Arc::new(SystemClock),
             Wake::new(),
-        );
+        )
+        .hosting(Arc::new(Installed(Arc::downgrade(phone.embedded()))));
         Ok(PhoneApp {
             runner: Runner::start(seed()?, shape, driver),
             phone: Mutex::new(Some(phone)),
@@ -335,6 +337,16 @@ mod phone {
             let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
             let phone = phone.ok_or_else(|| BridgeError::from(crate::STOPPED))?;
             crate::feed(&phone, input)
+        }
+
+        /// Everything the phone's own browser finds on the local network, the
+        /// whole set each time it changes: only the system may browse there.
+        pub fn discovered(&self, found: Vec<Found>) {
+            let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            if let Some(phone) = phone {
+                let _entered = phone.handle().enter();
+                phone.embedded().discovered(found);
+            }
         }
 
         /// What became of the file asked for as `source`. Its bytes are hashed

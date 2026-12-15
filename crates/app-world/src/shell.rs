@@ -11,7 +11,7 @@ use std::sync::Arc;
 use daemon_core::HostId;
 use node::handle::Roots;
 use node::host_settings::HostSettings;
-use node::{Launch, Offers, Workspaces};
+use node::{Account, Launch, Offers, SignInOffers, Workspaces};
 use prost::Message as _;
 use settings::experiments::{Enabled, Experiment, InEffect};
 use uuid::Uuid;
@@ -35,6 +35,15 @@ pub(crate) struct Shell {
     pub(crate) settings: Rc<HostSettings>,
     pub(crate) offers: Offers,
     pub(crate) workspaces: Arc<Workspaces>,
+    /// The roots of the workspaces it was told to remove, whose terminals
+    /// end with them.
+    pub(crate) emptied: RefCell<Vec<String>>,
+    pub(crate) account: Arc<Account>,
+    /// The account offered to other devices, and theirs to this one, since
+    /// the daemon started.
+    pub(crate) sign_ins: RefCell<Rc<SignInOffers>>,
+    /// Whether the account pays, as the daemon's core was last told.
+    pub(crate) said_pays: Cell<Option<bool>>,
     /// Which of the device's changes of settings it has taken in.
     heard: Cell<u64>,
     /// Folders its person used a provider in with no amux, newest first.
@@ -45,12 +54,20 @@ pub(crate) struct Shell {
     /// The device's entry is to be said again, as something it is made of
     /// may have moved.
     pub(crate) moved: Cell<bool>,
+    /// The folders it offers, worked out from these repositories its person
+    /// chose; none once an agent ran somewhere new. Held as the daemon holds
+    /// them, as each is asked of git.
+    folders: RefCell<Option<(Vec<PathBuf>, Vec<wire::Folder>)>>,
 }
 
 impl Shell {
     /// A profile's, its files under `dir`.
     pub(crate) fn new(name: &str, id: HostId, dir: &Path, install: Rc<Install>) -> Self {
         let settings = install.settings.clone();
+        fs::create_dir_all(dir).expect("a folder for the profile");
+        let account = Account::open(dir).expect("a new profile has no account");
+        let id_of = Uuid::from_bytes(id.0);
+        install.accounts.borrow_mut().insert(id_of, account.clone());
         let providers = dir.join(node::PROVIDERS);
         fs::create_dir_all(&providers).expect("a folder for what the providers offer");
         for own in wire::agents::own() {
@@ -71,11 +88,16 @@ impl Shell {
             reports: dir.join("reports"),
             settings,
             workspaces: Arc::new(workspaces),
+            emptied: RefCell::default(),
+            sign_ins: RefCell::new(Rc::new(SignInOffers::new(account.clone()))),
+            said_pays: Cell::new(None),
+            account,
             heard: Cell::new(install.changes.get()),
             install,
             outside: RefCell::default(),
             providers: RefCell::default(),
             moved: Cell::new(true),
+            folders: RefCell::default(),
         }
     }
 
@@ -86,6 +108,20 @@ impl Shell {
     /// Where a person's own files are.
     pub(crate) fn home(&self) -> PathBuf {
         self.roots.home.clone().expect("a device here has a home")
+    }
+
+    /// What the daemon held in memory is gone with it.
+    pub(crate) fn started(&self) {
+        let offers = SignInOffers::new(self.account.clone());
+        self.sign_ins.replace(Rc::new(offers));
+        self.said_pays.set(None);
+        self.folders_moved();
+    }
+
+    /// Where its agents or its person work has changed.
+    pub(crate) fn folders_moved(&self) {
+        self.folders.take();
+        self.moved.set(true);
     }
 
     /// What an agent starts with as the device is set up now.
@@ -113,7 +149,7 @@ impl Shell {
     /// Its person used a provider in `folder` with no amux.
     pub(crate) fn used_outside(&self, folder: PathBuf) {
         self.outside.borrow_mut().insert(0, folder);
-        self.moved.set(true);
+        self.folders_moved();
     }
 
     pub(crate) fn says_of(&self, provider: &str, said: Option<wire::ProviderOnHost>) {
@@ -165,29 +201,35 @@ impl Shell {
         let here = wire::trusted::Reach::Here(wire::Here {});
         let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name(), here);
         let host = entry.host.get_or_insert_default();
+        host.account_signed_in = self.install.cloud.standing(&self.account).signed_in();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
-        host.set_platform(match self.install.phone {
-            true => wire::Platform::Ios,
-            false => wire::Platform::Macos,
-        });
-        let made_by_amux = |folder: &Path| self.workspaces.made_by_amux(folder);
+        host.set_platform(self.install.platform());
+        wire::HostEntry {
+            generation,
+            providers: self.providers(&launch),
+            folders: self.folders(&launch.repositories, recent),
+            ..entry
+        }
+    }
+
+    fn folders(&self, pinned: &[PathBuf], recent: &store::RecentDirectories) -> Vec<wire::Folder> {
+        let mut held = self.folders.borrow_mut();
+        if let Some((of, folders)) = &*held
+            && of == pinned
+        {
+            return folders.clone();
+        }
         let nothing = store::RecentDirectories::default();
         let outside = self.outside.borrow();
         let mut outside = node::repositories::folders(&outside, &nothing, Vec::new(), |_| false);
         for folder in &mut outside {
             folder.set_kind(wire::FolderKind::History);
         }
-        wire::HostEntry {
-            generation,
-            providers: self.providers(&launch),
-            folders: node::repositories::folders(
-                &launch.repositories,
-                recent,
-                outside,
-                made_by_amux,
-            ),
-            ..entry
-        }
+        let folders = node::repositories::folders(pinned, recent, outside, |folder| {
+            self.workspaces.made_by_amux(folder)
+        });
+        *held = Some((pinned.to_vec(), folders.clone()));
+        folders
     }
 }
 

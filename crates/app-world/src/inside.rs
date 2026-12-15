@@ -18,6 +18,7 @@ use settings::experiments::{self, Experiment};
 use uuid::Uuid;
 
 use crate::carry::{Call, Came, Failed, Key, Stage};
+use crate::cloud::{Cloud, Post};
 use crate::ground::Files;
 use crate::hold::{At, Held, Hold, Way};
 use crate::install::Install;
@@ -25,6 +26,7 @@ use crate::pairing::Ssh;
 use crate::provider::Providers;
 use crate::reports::{SentReport, Service};
 use crate::shell::{Shell, Shells};
+use crate::terminals;
 
 /// A device as one of its profiles, which is a host of its own to every
 /// other: a device with two profiles is two of these, sharing what its
@@ -112,6 +114,8 @@ pub(crate) enum Next {
     Write(Key),
     /// Something a host answered reaches the app.
     Hear(Key),
+    /// What one profile said to another about signing in arrives.
+    Post(usize),
     /// An app's own time has come.
     Due(usize),
 }
@@ -128,6 +132,7 @@ pub(crate) struct Inside {
     /// The devices on one local network, two by two.
     pub(crate) near: Vec<(usize, usize)>,
     pub(crate) ssh: Vec<Ssh>,
+    pub(crate) terminals: terminals::Shells,
     holds: BTreeMap<u64, Hold>,
     held: u64,
     /// Moves whenever a host that answers a call changes something here.
@@ -139,6 +144,8 @@ pub(crate) struct Inside {
     /// asks for it.
     pub(crate) written: Vec<(AgentId, Vec<u8>)>,
     pub(crate) providers: Providers,
+    pub(crate) cloud: Cloud,
+    pub(crate) posts: Vec<Post>,
     pub(crate) service: Service,
     /// What the account service took, oldest first.
     pub(crate) sent_reports: Vec<SentReport>,
@@ -168,6 +175,7 @@ impl Inside {
             calls: BTreeMap::new(),
             near: Vec::new(),
             ssh: Vec::new(),
+            terminals: terminals::Shells::default(),
             holds: BTreeMap::new(),
             held: 0,
             asked: 0,
@@ -175,6 +183,8 @@ impl Inside {
             story: Story::default(),
             written: Vec::new(),
             providers: Providers::default(),
+            cloud: Cloud::default(),
+            posts: Vec::new(),
             service: Service::default(),
             sent_reports: Vec::new(),
             root,
@@ -194,9 +204,15 @@ impl Inside {
     /// none of them should have taken.
     pub(crate) fn heard_net(&mut self) {
         self.say_entries();
+        self.links_moved();
         let now = self.now();
         for line in self.net.take_trace() {
             self.story.say(now, Who::Host, move || line.clone());
+        }
+        for (at, device) in self.devices.iter().enumerate() {
+            for root in device.shell.emptied.take() {
+                self.terminals.end(now, at, Some(&root));
+            }
         }
         if let Some(failure) = self.net.failure() {
             panic!("a daemon or an agent broke: {failure}");
@@ -217,7 +233,8 @@ impl Inside {
                 .all(|device| device.shell.install.name != name),
             "two machines are named {name}"
         );
-        let install = Install::new(name, &self.root.join(name), running, phone);
+        let home = self.root.join(name);
+        let install = Install::new(name, &home, running, phone, self.cloud.clone());
         self.add_profile(&Rc::new(install), "default")
     }
 
@@ -277,6 +294,25 @@ impl Inside {
         self.look_around();
     }
 
+    /// Whether the device's daemon runs.
+    pub(crate) fn is_up(&self, install: &Rc<Install>) -> bool {
+        let all = self.of_install(install);
+        all.into_iter().any(|at| self.net.is_up(at))
+    }
+
+    /// The device's daemon stops, as it was asked to. What it has answered
+    /// is on its way; what it was still answering is lost.
+    pub(crate) fn shut_down(&mut self, install: &Rc<Install>) -> Vec<Stage> {
+        let all = self.of_install(install);
+        for &at in &all {
+            self.net.stop_host(at);
+        }
+        self.lose_calls(|call| {
+            matches!(call.stage, Stage::Answering(_))
+                && (all.contains(&call.from) || all.contains(&call.to))
+        })
+    }
+
     /// Whether the profile has agents running.
     pub(crate) fn agents_run(&self, profile: ProfileId) -> bool {
         let at = self.device_of(profile);
@@ -292,6 +328,7 @@ impl Inside {
     ) -> Vec<Stage> {
         let at = self.device_of(profile).expect("the profile is there");
         self.net.stop_host(at);
+        self.terminals.end(self.now(), at, None);
         install
             .profiles
             .borrow_mut()
@@ -303,7 +340,9 @@ impl Inside {
     fn start(&mut self, at: usize) {
         let entropy = self.rng.bytes();
         self.net.start_host(at, entropy);
-        self.devices[at].shell.moved.set(true);
+        self.terminals.dialled(self.now(), at);
+        self.devices[at].shell.started();
+        self.accounts_moved();
         self.heard_net();
     }
 
@@ -419,6 +458,7 @@ impl Inside {
         for &at in &all {
             self.net.stop_host(at);
         }
+        self.heard_net();
         let lost = self.lose_calls(|call| all.contains(&call.from) || all.contains(&call.to));
         for &at in &all {
             self.start(at);
@@ -542,13 +582,18 @@ impl Inside {
         kind: app_core::kit::Kind,
         at: At,
         way: Way,
+        before: bool,
     ) -> (Held, Vec<Call>)
     where
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
-        // What was asked for before is not what is held.
-        let gone = self.collect();
+        // What was asked for before is not what is held, but where the call
+        // to hold is one the app made as it started.
+        let gone = match before {
+            true => Vec::new(),
+            false => self.collect(),
+        };
         let app = self.find(app);
         self.held += 1;
         self.say(move || match way {
@@ -621,6 +666,7 @@ impl Inside {
                 ready.push(Next::Hear(key));
             }
         }
+        ready.extend(self.posted().map(Next::Post));
         let now = self.now();
         for (at, opened) in self.apps.iter().enumerate() {
             let wakes = opened.as_ref().and_then(|opened| opened.app.wakes_at());
@@ -674,12 +720,15 @@ impl Inside {
             .flatten()
             .filter_map(|opened| opened.app.wakes_at());
         let sleeping = self.sleeping.first().copied();
-        net.into_iter().chain(apps).chain(sleeping).min()
+        let terminals = self.terminals.wakes_at();
+        let alone = net.into_iter().chain(sleeping).chain(terminals);
+        alone.chain(apps).min()
     }
 
     pub(crate) fn pass_to(&mut self, at: Ms) {
         let now = self.now();
         self.net.advance(at.saturating_sub(now).max(0) as u64);
+        self.terminals.due(self.now());
         self.heard_net();
         self.sleeping = self.sleeping.split_off(&(self.now() + 1));
         for opened in self.apps.iter_mut().flatten() {

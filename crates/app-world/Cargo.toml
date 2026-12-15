@@ -24,6 +24,8 @@ serde_json = { workspace = true }
 settings = { workspace = true }
 store = { workspace = true }
 tempfile = { workspace = true }
+terminal-core = { workspace = true }
+tokio = { workspace = true }
 ui-state = { workspace = true }
 uuid = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }

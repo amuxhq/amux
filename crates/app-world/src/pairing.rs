@@ -44,7 +44,7 @@ impl Device {
                 .take(PUBKEY_LEN)
                 .collect(),
             name: self.shell.name(),
-            platform: wire::Platform::Macos as i32,
+            platform: self.shell.install.platform() as i32,
         }
     }
 }
@@ -224,7 +224,10 @@ impl Pairs for Here {
     }
 
     // The net lets go of an unpaired device's links as the core forgets it.
-    async fn let_go(&self, _host: HostId) {}
+    async fn let_go(&self, host: HostId) {
+        let offers = self.shell.sign_ins.borrow();
+        offers.forget(Uuid::from_bytes(host.0));
+    }
 }
 
 impl Here {

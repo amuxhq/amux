@@ -213,7 +213,7 @@ impl Review {
             None => Offer::Ready(act(one)),
         };
         let busy = |doing: &Doing| self.doing.iter().any(|(under_way, _)| under_way == doing);
-        let drafts = self.waiting.as_ref().map(|waiting| waiting.count);
+        let drafts = self.waiting.as_ref().map(|waiting| waiting.chip.comments);
         let discard = match drafts {
             None => Offer::Hidden,
             Some(_) if busy(&Doing::Discard) => Offer::Disabled(Why::Working),

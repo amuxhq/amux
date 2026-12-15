@@ -15,10 +15,11 @@ use prost::Message as _;
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
-use crate::Place;
+use crate::cloud::SERVICE;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
 use crate::shell::Shell;
+use crate::{Place, install};
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
@@ -50,6 +51,7 @@ impl Machine {
             let install = inside.devices[self.at].shell.install.clone();
             inside.add_profile(&install, label)
         });
+        self.place.work();
         self.place.settle();
         Machine { at, ..*self }
     }
@@ -67,6 +69,40 @@ impl Machine {
             at: at.expect("the device has or had the profile"),
             ..*self
         }
+    }
+
+    /// Somebody removes this profile from the device, with no app open.
+    pub fn remove_profile(&self) {
+        let request = wire::DeleteProfileRequest {
+            profile_id: self.profile(),
+        };
+        let removed = install::delete(&self.here(), &request);
+        removed.unwrap_or_else(|error| panic!("the profile goes: {}", error.message));
+        self.place.work();
+        self.place.settle();
+    }
+
+    /// Somebody signs the profile in, with no app open.
+    pub fn sign_in(&self, email: &str) {
+        let here = self.here();
+        let session_token = self.place.with(|inside| inside.cloud.session(email));
+        let request = wire::BindProfileRequest {
+            profile_id: Some(self.profile()),
+            cloud_url: SERVICE.to_owned(),
+            session_token,
+            adopt_non_pristine: true,
+        };
+        let signed_in = self.place.finish(here.bind(request));
+        signed_in.unwrap_or_else(|error| panic!("the profile signs in: {}", error.message));
+        self.place.work();
+        self.place.settle();
+    }
+
+    /// The account the profile is signed in to, by its email.
+    pub fn signed_in_as(&self) -> Option<String> {
+        let account = self.here().shell.account.clone();
+        account.session_token()?;
+        account.record()?.email
     }
 
     /// The device's profiles as its daemon lists them, oldest first.

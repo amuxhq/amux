@@ -191,8 +191,10 @@ impl Place {
             let call = &inside.calls[&key];
             let (from, to) = (call.from, call.to);
             let refused = match () {
-                // Nothing here stops a whole installation and leaves it so.
-                () if call.of_install() => None,
+                () if call.of_install() => {
+                    let up = inside.is_up(&inside.devices[to].shell.install);
+                    (!up).then_some(Failed::NoDaemon)
+                }
                 () if !inside.net.is_up(from) => Some(Failed::NoDaemon),
                 () if from != to && !inside.connected(from, to) => {
                     Some(Failed::Unreachable(inside.devices[to].shell.name()))

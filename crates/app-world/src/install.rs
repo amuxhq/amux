@@ -2,9 +2,11 @@
 //! above any of them.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::task::Poll;
 
 use app_core::kit::Response;
@@ -13,16 +15,17 @@ use futures_util::stream::poll_fn;
 use node::host_settings::HostSettings;
 use node::onboarding::{Facts, Onboarding};
 use node::profiles::{self, ProfileEntry};
-use node::{Cloud, ProfileId, ProfileRefusal, ProfileState, SettingsOptions};
+use node::sign_in::Asking;
+use node::{Account, AccountState, ProfileId, ProfileRefusal, ProfileState, SettingsOptions, Tier};
 use settings::experiments::{Enabled, Experiment};
 use uuid::Uuid;
 
+use crate::cloud::Cloud;
 use crate::here::Here;
 
 pub(crate) struct Install {
     /// What a test calls the device, and what it calls itself.
     pub(crate) name: String,
-    dir: PathBuf,
     pub(crate) settings: Rc<HostSettings>,
     /// Rises as the settings change.
     pub(crate) changes: Cell<u64>,
@@ -30,6 +33,16 @@ pub(crate) struct Install {
     pub(crate) experiments: Enabled,
     /// Follows agents and runs none.
     pub(crate) phone: bool,
+    /// The account service it asks.
+    pub(crate) cloud: Cloud,
+    /// Sign-ins that asked whether a profile's own data goes to the account.
+    pub(crate) asking: Asking,
+    /// Held while a sign-in finds its profile and changes it.
+    pub(crate) changing: tokio::sync::Mutex<()>,
+    /// The account of each profile it has or had.
+    pub(crate) accounts: RefCell<BTreeMap<ProfileId, Arc<Account>>>,
+    /// An agent of this profile finished a turn.
+    pub(crate) turn_ended: RefCell<BTreeSet<ProfileId>>,
     /// The profiles it has, oldest first.
     pub(crate) profiles: RefCell<Vec<ProfileEntry>>,
     /// Rises as the list of them moves.
@@ -45,6 +58,7 @@ impl Install {
         dir: &Path,
         running: &[&'static Experiment],
         phone: bool,
+        cloud: Cloud,
     ) -> Self {
         let home = dir.join("home");
         fs::create_dir_all(&home).expect("a home for the machine");
@@ -54,15 +68,26 @@ impl Install {
         });
         Self {
             name: name.to_owned(),
-            dir: dir.to_owned(),
             settings: Rc::new(settings),
             changes: Cell::new(0),
             onboarding: Onboarding::open(dir),
             experiments: Enabled::of(running),
             phone,
+            cloud,
+            asking: Asking::default(),
+            changing: tokio::sync::Mutex::default(),
+            accounts: RefCell::default(),
+            turn_ended: RefCell::default(),
             profiles: RefCell::default(),
             moved: Cell::new(0),
             apps: Cell::new(0),
+        }
+    }
+
+    pub(crate) fn platform(&self) -> wire::Platform {
+        match self.phone {
+            true => wire::Platform::Ios,
+            false => wire::Platform::Macos,
         }
     }
 
@@ -77,29 +102,39 @@ impl Install {
         self.moved.set(self.moved.get() + 1);
     }
 
-    /// The profiles as an app reads them. Nobody has signed in on any.
+    /// The profiles as an app reads them.
     pub(crate) fn listed(&self) -> Vec<wire::Profile> {
+        let accounts = self.accounts.borrow();
         let listed = |entry: &ProfileEntry| {
+            let account = &accounts[&entry.id];
             node::profile_info(ProfileState {
                 id: entry.id,
                 label: entry.label.clone(),
-                socket: node::profile_dir(&self.dir, entry.id).join(node::PROFILE_SOCKET),
-                account: None,
-                cloud: Cloud::Unbound,
+                // Nothing connects to it, and a place under the world's own
+                // folder would read differently each run of one seed.
+                socket: node::profile_dir(Path::new(&self.name), entry.id)
+                    .join(node::PROFILE_SOCKET),
+                account: account.record().map(|record| AccountState {
+                    subject: record.subject,
+                    name: record.name,
+                    email: record.email,
+                    picture: record.picture,
+                }),
+                cloud: self.cloud.standing(account),
             })
         };
         self.profiles.borrow().iter().map(listed).collect()
     }
 
-    fn profile(&self, id: ProfileId) -> Option<wire::Profile> {
+    pub(crate) fn profile(&self, id: ProfileId) -> Option<wire::Profile> {
         let mut listed = self.listed().into_iter();
         listed.rfind(|profile| profile.id == id.as_bytes())
     }
 }
 
-/// The profile a request names by its id's bytes.
-fn named(bytes: &[u8]) -> ProfileId {
-    Uuid::from_slice(bytes).expect("an app names a profile by the id it was given")
+/// The profile or host a request names by its id's bytes.
+pub(crate) fn named(bytes: &[u8]) -> ProfileId {
+    Uuid::from_slice(bytes).expect("an app names one by the id it was given")
 }
 
 type Refused<T> = Result<T, wire::Error>;
@@ -181,7 +216,7 @@ pub(crate) fn there(here: &Here, wanted: &[u8]) -> Refused<ProfileId> {
     found.ok_or_else(|| ProfileRefusal::NoProfile(id).to_wire())
 }
 
-/// What the profile's setup is derived from. Nobody here has signed in.
+/// What the profile's setup is derived from.
 fn facts(here: &Here, profile: ProfileId) -> Facts {
     let phone = |host: &store::TrustedHost| {
         wire::Platform::try_from(host.platform).is_ok_and(wire::Platform::is_phone)
@@ -191,14 +226,27 @@ fn facts(here: &Here, profile: ProfileId) -> Facts {
         inside.net.read_held(at, |store| store.trusted_hosts())
     });
     let trusted = trusted.expect("the store reads");
+    let install = &here.shell.install;
+    // Kept once somebody looks, as writing it costs more than a test that
+    // has nothing to do with setup.
+    if install.turn_ended.borrow_mut().remove(&profile) {
+        let kept = install.onboarding.turn_finished(profile);
+        kept.expect("what setup keeps is written");
+    }
+    let account = install.accounts.borrow()[&profile].clone();
+    let standing = install.cloud.standing(&account);
     Facts {
         supervised: here.shell.settings.supervised(),
+        signed_in: standing.signed_in() == Some(true),
+        free_plan: standing
+            .connected()
+            .is_some_and(|(tier, _)| tier == Tier::Free),
+        trial_days: account.record().and_then(|record| record.trial_days),
         paired_phone: trusted.into_iter().find(phone).map(|host| host.name),
         reach: wire::Reach {
             private_address: true,
             ..wire::Reach::default()
         },
-        ..Facts::default()
     }
 }
 

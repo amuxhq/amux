@@ -66,6 +66,16 @@ fn far_away() -> Reader {
     Reader::start(w, studio, laptop)
 }
 
+/// The app just started again, with the agent's chat open, and has yet to
+/// hear of the agent.
+fn before_the_chat_opens() -> Reader {
+    let mut desk = far_away().desk;
+    desk.app = desk.w.relaunch(desk.app);
+    let chat = desk.chat.clone();
+    desk.app.press_stale(DeskIntent::OpenChat(chat));
+    Reader { desk }
+}
+
 /// An agent that has made more files than are read at once.
 fn with_many_files() -> Reader {
     let mut w = World::new(1);
@@ -240,6 +250,11 @@ impl Reader {
         ids.next().expect("the comment is on the page")
     }
 
+    /// How many comments the message box says wait.
+    fn chip(&self) -> Option<u32> {
+        self.composer().comments.as_ref().map(|chip| chip.comments)
+    }
+
     fn header(&self) -> &ReviewHeader {
         self.page().header.as_ref().expect("the page has a head")
     }
@@ -406,29 +421,19 @@ fn a_comment_goes_on_the_line_picked_and_the_page_shows_it() {
     let read = ["# b.txt", " one", "-two", "+TWO", "\"why capitals?\""];
     assert_eq!(on.file("b.txt"), read);
     assert!(on.page().writing.is_none());
-    assert_eq!(on.composer().comments, Some(1));
+    assert_eq!(on.chip(), Some(1));
 }
 
 #[test]
 fn a_review_asked_for_before_its_chat_has_opened_comes_up_with_it() {
-    let on = far_away();
-    let chat = on.chat.clone();
-    let mut on = Reader {
-        desk: on.desk.quit(),
-    };
-    on.app.press_stale(DeskIntent::OpenChat(chat));
-    on.opens();
+    let mut on = before_the_chat_opens();
+    on.does(ReviewAct::Open(None));
     assert_eq!(on.file("c.txt"), ["# c.txt", "+new"]);
 }
 
 #[test]
 fn a_review_left_before_its_chat_has_opened_is_never_begun() {
-    let on = far_away();
-    let chat = on.chat.clone();
-    let mut on = Reader {
-        desk: on.desk.quit(),
-    };
-    on.app.press_stale(DeskIntent::OpenChat(chat));
+    let mut on = before_the_chat_opens();
     on.does_now(ReviewAct::Open(None));
     on.shuts();
     assert_eq!(on.calls("OpenReview"), 0);
@@ -1248,7 +1253,7 @@ fn the_words_of_a_sent_comment_can_change() {
     on.app.write_over(&field, "said more");
     on.saves();
     assert_eq!(on.notes(), ["\"said more\" (1)"]);
-    assert_eq!(on.composer().comments, None);
+    assert_eq!(on.chip(), None);
 }
 
 #[test]
@@ -1307,10 +1312,10 @@ fn the_message_box_on_every_device_counts_the_comments_waiting() {
     on.opens();
     on.comments("+new", "say more");
     on.comments("+TWO", "why?");
-    assert_eq!(on.composer().comments, Some(2));
+    assert_eq!(on.chip(), Some(2));
     on.w.settle();
     let there = &other.screen().chats[&on.chat].composer;
-    assert_eq!(there.comments, Some(2));
+    assert_eq!(there.comments.as_ref().map(|chip| chip.comments), Some(2));
     drop(other.effects());
 }
 
@@ -1333,13 +1338,13 @@ fn the_comments_waiting_are_dropped_only_once_the_person_says_yes() {
     let discard = on.shown().discard.clone();
     on.press(&discard);
     on.does(ReviewAct::PutAway);
-    assert_eq!(on.composer().comments, Some(1));
+    assert_eq!(on.chip(), Some(1));
     on.goes_away();
     on.press(&discard);
     on.does(ReviewAct::GoAhead);
     let trouble = on.shown().trouble.as_ref().expect("it says why");
     assert_eq!(trouble.what, Doing::Discard);
-    assert_eq!(on.composer().comments, Some(1));
+    assert_eq!(on.chip(), Some(1));
     on.comes_back();
     on.press(&discard);
     assert!(matches!(
@@ -1347,7 +1352,7 @@ fn the_comments_waiting_are_dropped_only_once_the_person_says_yes() {
         Some(ReviewQuestion::Discard { comments: 1, .. })
     ));
     on.does(ReviewAct::GoAhead);
-    assert_eq!(on.composer().comments, None);
+    assert_eq!(on.chip(), None);
 }
 
 #[test]
@@ -1357,7 +1362,7 @@ fn a_message_carries_every_comment_once_and_then_they_are_sent() {
     on.comments("+new", "say more");
     on.say("please");
     assert_eq!(on.heard(), ["please\u{fffc}"]);
-    assert_eq!(on.composer().comments, None);
+    assert_eq!(on.chip(), None);
     assert_eq!(on.notes(), ["\"say more\" (1)"]);
 }
 
@@ -1376,7 +1381,7 @@ fn a_comment_changed_before_the_agent_took_it_waits_for_the_next_message() {
     on.saves();
     on.agent_says("done");
     assert_eq!(on.notes(), ["\"say much more\""]);
-    assert_eq!(on.composer().comments, Some(1));
+    assert_eq!(on.chip(), Some(1));
 }
 
 #[test]

@@ -44,7 +44,7 @@ use crate::grpc::{status, wire_error};
 /// How long an accepted offer waits for the offerer's ticket: the offerer
 /// asks the account service and answers over a live link, so this is a
 /// slow network's answer, not a person's.
-const TICKET_WAIT: Duration = Duration::from_secs(30);
+pub const TICKET_WAIT: Duration = Duration::from_secs(30);
 
 /// The offers this profile made and was made, and the links they travel on.
 pub struct SignInOffers {
@@ -126,6 +126,14 @@ pub struct Accepted {
     /// The account service the ticket is to be redeemed at.
     pub cloud_url: String,
     ticket: oneshot::Receiver<wire::SignInTicket>,
+}
+
+/// What a person hears once [`TICKET_WAIT`] is over.
+pub fn no_ticket() -> wire::Error {
+    failed(
+        wire::ErrorCode::DeadlineExceeded,
+        "the offering device sent no sign-in ticket",
+    )
 }
 
 fn failed(code: wire::ErrorCode, message: impl Into<String>) -> wire::Error {
@@ -500,12 +508,7 @@ impl Edge {
         let cloud_url = accepted.cloud_url.clone();
         let ticket = tokio::time::timeout(TICKET_WAIT, self.offers().ticket(accepted))
             .await
-            .map_err(|_| {
-                status(failed(
-                    wire::ErrorCode::DeadlineExceeded,
-                    "the offering device sent no sign-in ticket",
-                ))
-            })?
+            .map_err(|_| status(no_ticket()))?
             .map_err(status)?;
         Ok((ticket, cloud_url))
     }

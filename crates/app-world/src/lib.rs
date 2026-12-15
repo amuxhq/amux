@@ -18,6 +18,7 @@
 
 mod answer;
 mod carry;
+mod cloud;
 mod ground;
 mod here;
 mod hold;
@@ -29,6 +30,7 @@ mod provider;
 mod reports;
 mod says;
 mod shell;
+mod terminals;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -37,17 +39,22 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
+use app_core::accounts::SignedIn;
 use app_core::kit::{App, Handed, Kind, Ms};
 use app_test::{Disk, TestApp};
+use cloud::Cloud;
+pub use cloud::CloudAccount;
 use daemon_core::payload::Status;
 use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
 pub use models::net::{Ask, Step, Tool, ToolClass};
+use node::account_service::AccountError;
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
 pub use settings::experiments::{self, Experiment};
+pub use terminals::Terminal;
 
 /// How much may happen before everything has come to rest. Far more than any
 /// test's story, so running out means two things answer each other for ever.
@@ -127,6 +134,54 @@ impl World {
             .with(|inside| change(inside.provider_account(provider, email)));
     }
 
+    /// The person approves the newest sign-in code on show, as the account
+    /// under this email.
+    pub fn approve_sign_in(&mut self, email: &str) {
+        self.at_account_service(|cloud| cloud.answer(Ok(cloud.session(email))));
+    }
+
+    /// The person turns it down.
+    pub fn refuse_sign_in(&mut self) {
+        let refused = AccountError::Refused("access_denied".to_owned());
+        self.at_account_service(|cloud| cloud.answer(Err(refused)));
+    }
+
+    /// The person signs in to the account under this email in a phone's
+    /// browser, which hands the app this.
+    pub fn sign_in_a_browser(&mut self, email: &str) -> SignedIn {
+        SignedIn {
+            service: cloud::SERVICE.to_owned(),
+            subject: cloud::subject(email),
+            email: email.to_owned(),
+            session_token: self.place.with(|inside| inside.cloud.session(email)),
+        }
+    }
+
+    /// Changes an account as its service has it.
+    pub fn at_account(&mut self, email: &str, change: impl FnOnce(&mut CloudAccount)) {
+        self.at_account_service(|cloud| cloud.change(email, change));
+    }
+
+    /// The service ends every sign-in to the account.
+    pub fn end_sign_ins(&mut self, email: &str) {
+        self.at_account_service(|cloud| cloud.end_sessions(email));
+    }
+
+    /// Nobody reaches the account service from now on, or everybody again.
+    pub fn account_service_is_down(&mut self, down: bool) {
+        self.at_account_service(|cloud| cloud.goes_down(down));
+    }
+
+    fn at_account_service(&mut self, change: impl FnOnce(&Cloud)) {
+        self.place.with(|inside| {
+            change(&inside.cloud);
+            inside.accounts_moved();
+            inside.heard_net();
+        });
+        self.place.work();
+        self.settle();
+    }
+
     /// What the account service does with reports from now on.
     pub fn reports_go_to(&mut self, service: Service) {
         self.place.with(|inside| inside.service = service);
@@ -158,6 +213,28 @@ impl World {
             .with(|inside| inside.attach(to.at, config, Disk::new()))
     }
 
+    /// Opens an app on `to` whose first call of `kind` is held before its
+    /// host sees it: one it makes as it starts.
+    pub fn attach_holding<A>(
+        &mut self,
+        to: Machine,
+        config: A::Config,
+        kind: Kind,
+    ) -> (TestApp<A>, Held)
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        let app = self.attach_with(to, config);
+        let at = At::from(to);
+        let (held, gone) = self
+            .place
+            .with(|inside| inside.hold(&app, kind, at, Way::Request, true));
+        drop(gone);
+        (app, held)
+    }
+
     /// Closes the app and opens it again on the same device, with nothing
     /// kept but what its daemon holds and what it kept there itself.
     pub fn relaunch<A>(&mut self, app: TestApp<A>) -> TestApp<A>
@@ -167,10 +244,39 @@ impl World {
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
+        self.relaunch_with(app, A::Config::default())
+    }
+
+    /// The same, for an app made in a way of its own.
+    pub fn relaunch_with<A>(&mut self, app: TestApp<A>, config: A::Config) -> TestApp<A>
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
         let (at, calls) = self.place.with(|inside| inside.close(&app));
         drop(calls);
         self.place
-            .with(|inside| inside.attach(at, A::Config::default(), app.disk()))
+            .with(|inside| inside.attach(at, config, app.disk()))
+    }
+
+    /// The same, its first call of `kind` held as [`World::attach_holding`]
+    /// holds it.
+    pub fn relaunch_holding<A>(&mut self, app: TestApp<A>, kind: Kind) -> (TestApp<A>, Held)
+    where
+        A: App + 'static,
+        A::Config: Default,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
+        let (at, calls) = self.place.with(|inside| inside.close(&app));
+        drop(calls);
+        self.place.with(|inside| {
+            let app = inside.attach(at, A::Config::default(), app.disk());
+            let (held, gone) = inside.hold(&app, kind, At::Machine(at), Way::Request, true);
+            drop(gone);
+            (app, held)
+        })
     }
 
     /// Lets everything that is ready happen, until nothing is. No time
@@ -250,7 +356,9 @@ impl World {
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
-        let (held, gone) = self.place.with(|inside| inside.hold(app, kind, at, way));
+        let (held, gone) = self
+            .place
+            .with(|inside| inside.hold(app, kind, at, way, false));
         drop(gone);
         held
     }
@@ -357,6 +465,7 @@ impl Place {
             Some(Next::Arrive(call)) => self.arrive(call),
             Some(Next::Write(call)) => self.with(|inside| inside.write(call)),
             Some(Next::Hear(call)) => drop(self.with(|inside| inside.hear(call))),
+            Some(Next::Post(at)) => self.with(|inside| inside.post(at)),
             Some(Next::Due(app)) => self.with(|inside| inside.due(app)),
         }
         self.work();

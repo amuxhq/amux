@@ -1154,14 +1154,7 @@ impl Review {
             let drafts: Vec<_> = drafts.cloned().collect();
             (!drafts.is_empty()).then(|| ui_view::sent_review::attachment(now, &drafts))
         });
-        self.waiting = row
-            .chip
-            .clone()
-            .zip(attachment)
-            .map(|(chip, attachment)| Comments {
-                count: chip.comments,
-                attachment,
-            });
+        self.waiting = row.chip.clone().map(|chip| Comments { chip, attachment });
     }
 
     /// The comments that go with the next message.

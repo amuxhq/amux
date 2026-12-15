@@ -211,7 +211,7 @@ pub struct Alive<G> {
 /// A host's core while it runs, and its store while it does not.
 enum Host {
     Up(Box<Daemon>),
-    Down(Sqlite),
+    Down(Box<Sqlite>),
     /// Being started or stopped.
     Changing,
 }
@@ -251,7 +251,7 @@ impl<G: Ground> Cores for Alive<G> {
     fn added(&mut self, id: HostId) -> Held {
         fs::create_dir_all(self.home(id).join("agents")).expect("a directory for agents");
         let store = Sqlite::open_in_memory(id.0).expect("a store opens in memory");
-        self.hosts.insert(id, Host::Down(store));
+        self.hosts.insert(id, Host::Down(Box::new(store)));
         Held {
             core: Vec::new(),
             store: store::Dump::default(),
@@ -271,7 +271,7 @@ impl<G: Ground> Cores for Alive<G> {
             panic!("a host that runs is not started");
         };
         *held = Host::Up(Box::new(Daemon::new(
-            store,
+            *store,
             StartOptions { agents, ..options },
         )));
         self.step_host(id, host, f)
@@ -291,7 +291,7 @@ impl<G: Ground> Cores for Alive<G> {
     fn stop_host(&mut self, id: HostId, _: &mut HostState) {
         let held = self.hosts.get_mut(&id).expect("the host was added");
         *held = match std::mem::replace(held, Host::Changing) {
-            Host::Up(daemon) => Host::Down(daemon.into_store()),
+            Host::Up(daemon) => Host::Down(Box::new(daemon.into_store())),
             down => down,
         };
     }

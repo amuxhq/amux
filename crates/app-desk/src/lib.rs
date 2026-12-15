@@ -5,14 +5,15 @@ uniffi::setup_scaffolding!("amux_app_desk");
 
 mod screen;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use app_core::asks::Questions;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::settings::Switch;
-use app_core::{Act, Body, Core, News, Page, Screen, Shape, Wanted};
+use app_core::terminals::{TerminalsAct, TerminalsNews};
+use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use screen::{DeskChanges, DeskFrame, DeskPart};
 
 /// The desktop app's core.
@@ -34,6 +35,10 @@ pub struct Place {
     chat: Option<ChatId>,
     pages: BTreeSet<Page>,
     not_made: Option<NotMade>,
+    /// The terminal showing beside each chat, by its view.
+    terminals: BTreeMap<ChatId, u64>,
+    /// A shell a notification named, for its chat once it is there.
+    asked: Option<(ChatId, String)>,
 }
 
 impl Place {
@@ -51,6 +56,10 @@ pub enum DeskIntent {
     CloseChat,
     OpenPage(Page),
     ClosePage(Page),
+    /// A terminal's tab chosen.
+    ShowTerminal(ChatId, u64),
+    /// Another tab chosen: the terminal showing goes out of sight.
+    HideTerminal(ChatId),
 }
 
 impl From<Act> for DeskIntent {
@@ -90,6 +99,12 @@ impl Shape for Desk {
             DeskIntent::ClosePage(page) => {
                 place.pages.remove(&page);
             }
+            DeskIntent::ShowTerminal(chat, view) => {
+                place.terminals.insert(chat, view);
+            }
+            DeskIntent::HideTerminal(chat) => {
+                place.terminals.remove(&chat);
+            }
         }
     }
 
@@ -114,7 +129,22 @@ impl Shape for Desk {
                 }
             }
             // The terminal comes up beside it once the window has tabs.
-            News::OpenChat(chat) | News::OpenTerminal(chat, _) => place.open(body, chat),
+            News::OpenChat(chat) => place.open(body, chat),
+            News::OpenTerminal(chat, terminal) => {
+                place.open(body, chat.clone());
+                place.asked = Some((chat, terminal));
+            }
+            News::Terminals(chat, TerminalsNews::Shown(view)) => {
+                place.terminals.insert(chat, view);
+            }
+            // The tab beside it shows, or the chat alone.
+            News::Terminals(chat, TerminalsNews::Gone(view)) => {
+                if place.terminals.get(&chat) == Some(&view) {
+                    place.terminals.remove(&chat);
+                }
+            }
+            // Where each of these goes is built with the window.
+            News::Terminals(_, TerminalsNews::Captured(_) | TerminalsNews::OpenFile { .. }) => {}
             News::Deleted(chat) => {
                 if place.chat.as_ref() == Some(&chat) {
                     place.chat = None;
@@ -129,8 +159,14 @@ impl Shape for Desk {
         }
     }
 
-    fn settle(_: &mut Place, _: &mut Body, _: &mut Cx<'_>) -> bool {
-        false
+    /// A shell a notification named opens once its chat is there.
+    fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
+        let Some((chat, terminal)) = place.asked.take_if(|(chat, _)| body.chats.contains_key(chat))
+        else {
+            return false;
+        };
+        body.act(Act::Terminals(chat, TerminalsAct::Show { terminal }), cx);
+        true
     }
 
     fn wanted(place: &Place, _: &Body, facts: &HostFacts) -> Wanted {
@@ -146,10 +182,17 @@ impl Shape for Desk {
                 && place.pages.iter().all(|page| *page == Page::Fleet),
             ..Interest::default()
         };
-        let open = place.chat.iter();
+        let open = place.chat.iter().map(|chat| {
+            let terminal = place.terminals.get(chat).map(|view| Tool::Terminal(*view));
+            let interest = Interest {
+                tools: terminal.into_iter().collect(),
+                ..interest.clone()
+            };
+            (chat.clone(), interest)
+        });
         Wanted {
             pages: place.pages.clone(),
-            chats: open.map(|chat| (chat.clone(), interest.clone())).collect(),
+            chats: open.collect(),
         }
     }
 

@@ -13,5 +13,6 @@ mod reports;
 mod seen;
 mod settings;
 mod support;
+mod terminals;
 mod updates;
 mod usage;

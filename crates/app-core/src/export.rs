@@ -11,6 +11,7 @@ use crate::composer::{QueuedView, UnderwayView};
 use crate::feed::{FeedMoved, MessageCard, MessageMark};
 use crate::fleet::{AgentRow, AgentsMoved};
 use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words, Zone};
+use crate::terminals::{TerminalLine, TerminalLinesMoved};
 use crate::usage::ActivityPage;
 
 uniffi::custom_newtype!(FileId, u32);
@@ -191,6 +192,34 @@ uniffi::custom_type!(AgentsMoved, AgentsMovedView, {
         removed: view.removed.iter().map(|at| *at as usize).collect(),
         inserted: lifted(view.inserted, |one| (one.at, one.row)),
         changed: lifted(view.changed, |one| (one.at, one.row)),
+    }),
+});
+
+/// How the lines of a terminal on screen moved, read as [`FeedMovedView`]
+/// is: a line that did not change is not sent again.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct TerminalLinesMovedView {
+    pub removed: Vec<u32>,
+    pub inserted: Vec<PlacedLine>,
+    pub changed: Vec<PlacedLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PlacedLine {
+    pub at: u32,
+    pub line: TerminalLine,
+}
+
+uniffi::custom_type!(TerminalLinesMoved, TerminalLinesMovedView, {
+    lower: |moved| TerminalLinesMovedView {
+        removed: moved.removed.iter().map(|at| *at as u32).collect(),
+        inserted: placed(moved.inserted, |at, line| PlacedLine { at, line }),
+        changed: placed(moved.changed, |at, line| PlacedLine { at, line }),
+    },
+    try_lift: |view| Ok(RowsMoved {
+        removed: view.removed.iter().map(|at| *at as usize).collect(),
+        inserted: lifted(view.inserted, |one| (one.at, one.line)),
+        changed: lifted(view.changed, |one| (one.at, one.line)),
     }),
 });
 

@@ -500,6 +500,8 @@ impl Machine {
         };
         let made = self.place.finish(create(&here, &person(), request));
         made.unwrap_or_else(|error| panic!("the terminal starts: {}", error.message));
+        // Whoever follows the workspace's terminals hears of the new one.
+        self.place.work();
         let terminals = self.terminals();
         *terminals.last().expect("it runs")
     }

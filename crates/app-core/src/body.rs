@@ -29,7 +29,7 @@ use crate::review::Review;
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::Setup;
-use crate::terminals::Terminals;
+use crate::terminals::{Terminals, TerminalsNews};
 use crate::updates::Updates;
 use crate::usage::Usage;
 
@@ -95,8 +95,9 @@ pub enum News {
     OpenChat(ChatId),
     /// From now on reports go by themselves.
     AlwaysReport,
-    /// They tapped a notification about a terminal of its.
-    OpenTerminal(ChatId, u64),
+    /// They tapped a notification about a shell of its, named by its id.
+    OpenTerminal(ChatId, String),
+    Terminals(ChatId, TerminalsNews),
     /// Its agent was settled from here, or will be once its device is back.
     Settled(ChatId),
     /// Its agent was deleted from here.
@@ -182,7 +183,15 @@ impl Body {
             Act::Card(id, act) => self.in_chat(&id, |chat| chat.card.act(&id, act, cx)),
             Act::Review(id, act) => self.in_chat(&id, |chat| chat.review.act(&id, act, cx)),
             Act::Files(id, act) => self.in_chat(&id, |chat| chat.files.act(&id, act, cx)),
-            Act::Terminals(id, act) => self.in_chat(&id, |chat| chat.terminals.act(&id, act, cx)),
+            Act::Terminals(id, act) => {
+                let others = self.shells_elsewhere(&id);
+                let Some(chat) = self.chats.get_mut(&id) else {
+                    return;
+                };
+                let news = chat.terminals.act(&id, act, &others, cx).into_iter();
+                self.news
+                    .extend(news.map(|news| News::Terminals(id.clone(), news)));
+            }
             Act::Previews(id, act) => self.in_chat(&id, |chat| chat.previews.act(&id, act, cx)),
             Act::Fleet(id, act) => {
                 let news = self.profile(&id.0).fleet.act(&id.0, act, cx);
@@ -214,6 +223,10 @@ impl Body {
                 let ask = FleetAct::Rename(chat.agent.clone());
                 self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
             }
+            News::Terminals(id, TerminalsNews::Captured(attachment)) => {
+                let attachment = attachment.clone();
+                self.in_chat(id, |chat| chat.composer.add(attachment));
+            }
             News::Deleted(id) => {
                 // Its row may still be listed for a moment.
                 self.in_chat(id, |chat| chat.lose(Gone::Deleted, cx));
@@ -221,6 +234,15 @@ impl Body {
             }
             _ => {}
         }
+    }
+
+    /// The shells the views of the other chats of `of`'s device show.
+    fn shells_elsewhere(&self, of: &ChatId) -> BTreeSet<String> {
+        let others = self.chats.iter().filter(|(id, _)| {
+            *id != of && id.profile == of.profile && id.agent.host == of.agent.host
+        });
+        let shells = others.flat_map(|(_, chat)| chat.terminals.shells());
+        shells.cloned().collect()
     }
 
     fn in_chat(&mut self, id: &ChatId, act: impl FnOnce(&mut Chat)) {
@@ -248,7 +270,7 @@ impl Body {
         for (id, chat) in &mut self.chats {
             let interest = wanted.entry(id.clone()).or_default();
             chat.around.open = interest.session.open;
-            interest.keep |= chat.composer.holds();
+            interest.keep |= chat.composer.holds() || chat.terminals.holds();
             if interest.session.depth == Depth::Wide {
                 chat.left = None;
                 continue;
@@ -370,7 +392,9 @@ impl Body {
             chat.card.settle(id, tools, cx);
             chat.review.settle(id, tools, cx);
             chat.files.settle(id, tools, cx);
-            chat.terminals.settle(id, tools, cx);
+            for one in chat.terminals.settle(id, tools, cx) {
+                self.news.push(News::Terminals(id.clone(), one));
+            }
             chat.previews.settle(id, tools, cx);
             chat.around.covered = chat.asks.covers(id, cx.told());
             chat.around.comments = chat.review.comments();
@@ -386,7 +410,9 @@ impl Body {
             }
         }
         for id in gone {
-            self.chats.remove(&id);
+            if let Some(mut chat) = self.chats.remove(&id) {
+                chat.terminals.let_go(&id, cx);
+            }
         }
     }
 
@@ -457,6 +483,7 @@ impl Body {
         let chat = self.chats.get(id)?;
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
+            terminal: chat.terminals.lines(),
             parts: ChatParts {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,

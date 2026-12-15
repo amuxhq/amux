@@ -24,7 +24,7 @@ use crate::reports::{ExportView, ReportView};
 use crate::review::ReviewView;
 use crate::settings::SettingsPage;
 use crate::setup::SetupView;
-use crate::terminals::TerminalsView;
+use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
 
@@ -102,6 +102,8 @@ parts! {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatPane {
     pub rows: FeedRows,
+    /// The lines of the terminal on screen.
+    pub terminal: TerminalLines,
     pub parts: ChatParts,
 }
 
@@ -158,6 +160,7 @@ pub enum SharedMoved {
     Closed(ChatId),
     Chat(ChatId, ChatPart),
     Rows(ChatId, FeedMoved),
+    TerminalLines(ChatId, TerminalLinesMoved),
 }
 
 impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
@@ -182,6 +185,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let closed = closed.filter(|chat| !self.chats.contains_key(chat));
         shared.extend(closed.cloned().map(SharedMoved::Closed));
         let nothing = FeedRows::default();
+        let no_lines = TerminalLines::default();
         for (id, now) in &self.chats {
             let was = was.and_then(|was| was.chats.get(id));
             match was {
@@ -196,6 +200,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 let moved = rows_moved(rows, &now.rows);
                 if !moved.is_empty() {
                     shared.push(SharedMoved::Rows(id.clone(), moved));
+                }
+            }
+            let lines = was.map_or(&no_lines, |was| &was.terminal);
+            if !lines.is(&now.terminal) {
+                let moved = rows_moved(lines, &now.terminal);
+                if !moved.is_empty() {
+                    shared.push(SharedMoved::TerminalLines(id.clone(), moved));
                 }
             }
         }
@@ -215,8 +226,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     copy.agents = Shared::new(rows);
                 }
                 ScreenMoved::Shared(SharedMoved::Opened(id, parts)) => {
-                    let rows = FeedRows::default();
-                    copy.chats.insert(id, ChatPane { rows, parts });
+                    let (rows, terminal) = Default::default();
+                    let pane = ChatPane {
+                        rows,
+                        terminal,
+                        parts,
+                    };
+                    copy.chats.insert(id, pane);
                 }
                 ScreenMoved::Shared(SharedMoved::Closed(id)) => {
                     copy.chats.remove(&id);
@@ -229,6 +245,12 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     let mut rows = (*chat.rows).clone();
                     move_rows(&mut rows, moved);
                     chat.rows = Shared::new(rows);
+                }
+                ScreenMoved::Shared(SharedMoved::TerminalLines(id, moved)) => {
+                    let chat = copy.chats.get_mut(&id)?;
+                    let mut lines = (*chat.terminal).clone();
+                    move_rows(&mut lines, moved);
+                    chat.terminal = Shared::new(lines);
                 }
             }
         }

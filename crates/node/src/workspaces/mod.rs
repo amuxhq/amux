@@ -194,9 +194,10 @@ impl Workspaces {
                 made_here: false,
             };
         };
-        // A folder in no repository is in no worktree either: the disk says
-        // so without the several processes asking git takes.
-        if git_facts::working_tree(&canonical).is_none() {
+        // Where the folder's working tree is, read from the disk: a folder
+        // in no repository is in no worktree either, and this runs for
+        // every folder each time the host's own entry is worked out.
+        let Some((root, _)) = git_facts::working_tree(&canonical) else {
             return Resolved {
                 workspace: Key {
                     kind: Kind::Folder,
@@ -204,7 +205,7 @@ impl Workspaces {
                 },
                 made_here: false,
             };
-        }
+        };
         // out of scope on Windows: wt
         #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
         if let Some(resolved) = self.wt.resolve(&canonical) {
@@ -213,9 +214,6 @@ impl Workspaces {
         if let Some(resolved) = self.git.resolve(&canonical) {
             return resolved;
         }
-        let root = toplevel(&canonical)
-            .and_then(|root| crate::plain_paths::canonical(&root).ok())
-            .unwrap_or(canonical);
         Resolved {
             workspace: Key {
                 kind: Kind::Folder,

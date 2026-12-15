@@ -46,6 +46,9 @@ struct Reading {
     bytes: Vec<u8>,
     /// How much of it is wanted, once its start has said what it is.
     most: Option<usize>,
+    /// How many lines end in what was read, counted as it comes so that
+    /// no one step goes through all of a long file.
+    ends: u32,
     /// It was not where it was looked for first.
     elsewhere: bool,
 }
@@ -203,6 +206,8 @@ impl Reading {
             self.bytes.reserve(size.min(most as u64) as usize);
             most
         });
+        let kept = bytes.len().min(most.saturating_sub(self.bytes.len()));
+        self.ends += bytes[..kept].iter().filter(|byte| **byte == b'\n').count() as u32;
         self.bytes.extend_from_slice(&bytes);
         if self.bytes.len() <= most {
             return false;
@@ -214,7 +219,7 @@ impl Reading {
     }
 
     fn finish(self, cut: bool, cx: &mut Cx<'_>) -> Option<Read> {
-        let head = self.head?;
+        let (head, ends) = (self.head?, self.ends);
         let picture = native_image(&self.bytes);
         let (body, content, lines) = match picture {
             Some(_) if cut => (Body::Nothing, None, 0),
@@ -225,7 +230,6 @@ impl Reading {
             None => match ui_view::file_text(self.bytes, cut) {
                 None => (Body::Nothing, None, 0),
                 Some(text) => {
-                    let ends = text.bytes().filter(|byte| *byte == b'\n').count() as u32;
                     let lines = ends + u32::from(!text.is_empty() && !text.ends_with('\n'));
                     let name = head.path.rsplit(['/', '\\']).next().unwrap_or_default();
                     let body = match text.is_empty() {
@@ -320,6 +324,7 @@ impl Files {
             head: None,
             bytes: Vec::new(),
             most: None,
+            ends: 0,
             elsewhere,
         };
         let path = match (file.path(), look.start()) {

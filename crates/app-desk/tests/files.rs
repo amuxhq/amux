@@ -1244,7 +1244,8 @@ fn a_subagent_inside_an_agent_has_its_files_copied_not_sent_and_no_change_to_rev
 #[test]
 fn a_link_in_prose_is_from_the_folder_of_its_file() {
     let mut desk = reading();
-    desk.studio.write("code/docs/guide.md", "See the [notes](notes.md).\n");
+    desk.studio
+        .write("code/docs/guide.md", "See the [notes](notes.md).\n");
     desk.open_file("../docs/guide.md");
     let prose = desk.content().prose();
     let runs = prose.blocks.iter().flat_map(|block| match block {

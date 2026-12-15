@@ -4,7 +4,7 @@ use app_core::kit::{ChatId, Effect, Offer, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
 use app_core::{ScreenMoved, SharedMoved, parts};
-use ui_state::AgentKey;
+use app_core::AgentKey;
 
 use crate::DeskIntent;
 use crate::place::Rail;
@@ -147,7 +147,7 @@ pub struct TabView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PickerView {
     pub chat: ChatId,
-    pub command: ui_view::ClientCommand,
+    pub command: app_core::composer::ClientCommand,
     pub put_away: DeskOffer,
 }
 

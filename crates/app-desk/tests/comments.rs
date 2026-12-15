@@ -3,6 +3,7 @@
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
+use app_core::card::Overview;
 use app_core::composer::{Comments, ComposerView, Notice, UnderwayView};
 use app_core::kit::{ChatId, Cx, HostFacts, Kind, Offer, Told};
 use app_core::new_agent::Manner;
@@ -36,6 +37,7 @@ impl Shape for Commented {
     type Frame = DeskFrame;
 
     const QUESTIONS: Questions = App::QUESTIONS;
+    const OVERVIEW: Overview = App::OVERVIEW;
     const RESTARTS_IN_FRONT: bool = App::RESTARTS_IN_FRONT;
 
     fn new(config: DeskConfig) -> Place {

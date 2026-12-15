@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use app_core::fleet::FleetAct;
 use app_core::kit::{ChatId, Cx, Have, ProfileId, Told};
 use app_core::{Act, Body, Page};
-use ui_state::Attention;
-use wire::{ByteKey, Filing};
+use app_core::{Attention, attention};
+use app_core::{ByteKey, Filing};
 
 use crate::files::DeviceFiles;
 use crate::history::Walk;
@@ -53,7 +53,7 @@ pub struct Place {
     pub(crate) keys: Keys,
     pub(crate) start: Start,
     /// A chat's picker for one of its settings, over its message.
-    pub(crate) picker: Option<(ChatId, ui_view::ClientCommand)>,
+    pub(crate) picker: Option<(ChatId, app_core::composer::ClientCommand)>,
     pub(crate) device: Option<DeviceFiles>,
 }
 
@@ -257,7 +257,7 @@ impl Place {
 fn waits(chat: &ChatId, told: &Told) -> bool {
     let fleet = told.fleet_so_far(&chat.profile);
     let agent = fleet.and_then(|fleet| fleet.agent(&chat.agent));
-    agent.is_some_and(|agent| ui_state::attention(agent) == Attention::NeedsYou)
+    agent.is_some_and(|agent| attention(agent) == Attention::NeedsYou)
 }
 
 /// Whether the agent is settled or gone, as a current list says.

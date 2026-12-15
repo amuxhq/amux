@@ -6,7 +6,7 @@
 
 use app_core::Body;
 use app_core::kit::{ChatId, Cx, Effect, Have};
-use ui_state::AgentKey;
+use app_core::AgentKey;
 
 use crate::place::Place;
 

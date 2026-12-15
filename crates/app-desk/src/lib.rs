@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
+use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
@@ -40,7 +41,7 @@ pub use screen::{
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
-use wire::ByteKey;
+use app_core::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -144,6 +145,7 @@ impl Shape for Desk {
     type Frame = DeskFrame;
 
     const QUESTIONS: Questions = Questions::Together;
+    const OVERVIEW: Overview = Overview::Beside;
     const RESTARTS_IN_FRONT: bool = false;
 
     fn new(_: DeskConfig) -> Place {

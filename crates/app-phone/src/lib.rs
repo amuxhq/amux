@@ -15,6 +15,7 @@ mod screen;
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
+use app_core::card::Overview;
 use app_core::composer::{ClientCommand, ComposerNews};
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
@@ -151,6 +152,7 @@ impl Shape for Phone {
     type Frame = PhoneFrame;
 
     const QUESTIONS: Questions = Questions::OneByOne;
+    const OVERVIEW: Overview = Overview::PulledIn;
     const RESTARTS_IN_FRONT: bool = false;
 
     fn new(config: PhoneConfig) -> Place {

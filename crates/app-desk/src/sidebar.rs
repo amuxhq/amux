@@ -4,9 +4,9 @@
 use app_core::fleet::{AgentRow, FleetAct, Walk as Arrow};
 use app_core::kit::{ChatId, Cx, Shared, Told};
 use app_core::{Act, Body};
-use ui_state::AgentKey;
-use ui_view::SectionKind;
-use wire::ByteKey;
+use app_core::AgentKey;
+use app_core::SectionKind;
+use app_core::ByteKey;
 
 use crate::SidebarAct;
 use crate::keys::Owed;

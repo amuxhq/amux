@@ -9,7 +9,7 @@
 
 use app_core::kit::{Cx, KeysTarget, Told};
 use app_core::{Body, FieldId};
-use wire::ByteKey;
+use app_core::ByteKey;
 
 use crate::place::Place;
 use crate::tools::Shows;

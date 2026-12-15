@@ -5,7 +5,9 @@ use app_core::kit::{Effect, Kind, Offer, Older};
 use app_core::{Act, Gone};
 use app_desk::{DeskCore, DeskIntent};
 use app_world::Step;
-use ui_view::{AttachmentView, ChatProblem, ProsePart, RowKind, TurnLine};
+use ui_view::{
+    AttachmentView, AwayReason, ChatProblem, ComposerWait, ProsePart, RowKind, TurnLine,
+};
 use wire::BlobRef;
 
 use crate::support::{
@@ -127,11 +129,16 @@ fn rows_stay_through_a_dropped_connection_and_the_gap_is_filled_once() {
         matches!(away, Some(ChatProblem::HostAway { .. })),
         "{away:?}"
     );
+    let wait = desk.composer().wait.clone();
+    let host = Some("studio".to_owned());
+    let away = AwayReason::Offline;
+    assert_eq!(wait, Some(ComposerWait::HostAway { host, away }));
 
     desk.w.mend(a, b);
     desk.w.advance(60_000);
     assert_eq!(desk.read(), ["> hello", "one", "two"]);
     assert_eq!(desk.pane().feed.problem, None);
+    assert_eq!(desk.composer().wait, None);
 }
 
 #[test]

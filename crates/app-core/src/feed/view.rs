@@ -87,6 +87,14 @@ impl Built {
     }
 }
 
+/// How this device reaches the chat's agent's, once the fleet has said
+/// anything: what the chat's problem and its composer's wait are told from.
+pub(crate) fn reach(chat: &ChatId, told: &Told) -> Option<ui_view::Reach> {
+    let fleet = told.fleet_so_far(&chat.profile)?;
+    let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
+    Some(ui_view::reach(fleet, here, &chat.agent.host))
+}
+
 impl Feed {
     /// The same list as before while no row of it changed.
     pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
@@ -106,8 +114,7 @@ impl Feed {
         let session = told.session(chat)?;
         let state = session.state();
         let fleet = told.fleet_so_far(&chat.profile)?;
-        let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
-        let reach = ui_view::reach(fleet, here, &chat.agent.host);
+        let reach = reach(chat, told)?;
         let host = state.host().map(wire::HostEntry::name);
         let agents = self.agents.get(
             (state.revision(), told.fleet_revision(&chat.profile)),

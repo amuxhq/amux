@@ -1,22 +1,19 @@
 
-  amux                                                      ✓ Welcome   ✓ Phone   ● Account   ○ Repositories
+  amux   ✓ Welcome   ✓ Phone   ● Account   ○ Repositories
 
+  Reach this computer from anywhere
+  Optional. On this network your phone connects without an account. Signing in to amux lets it connect from
+  anywhere else too.
 
-  Reach this Mac from anywhere
-  Optional. laptop already connects on this network. Signing in to amux lets it
-  connect from anywhere else too.
+  Your phone        Connects                Needs
+  On this network   directly                nothing
+  Anywhere else     through amux's relay    Pro, same account on both
 
+  The relay carries encrypted traffic. It can't read your chats or code.
 
-    Your phone         Connects                Needs
-    ────────────────────────────────────────────────────────────────────
-    On this network    directly                nothing
-    Anywhere else      through amux's relay    Pro, same account on both
+  [sign in]
 
-    The relay carries encrypted traffic. It can't read your chats or code.
-
-
-  › [x] Also sign in laptop
-        Your phone will ask you to confirm.
+  [later]
 
 
 
@@ -31,4 +28,7 @@
 
 
 
-  enter sign in   space toggle   esc later
+
+
+
+  ↑↓ move   enter continue   esc later

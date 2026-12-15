@@ -34,11 +34,15 @@ const RESUME_CHAT_ENV: &str = "AMUX_RESUME_CHAT";
 
 /// Bare `amux`: the config at `config_path` read, the terminal client on
 /// the selected profile, setting up first when the profile asks.
-pub fn main(config_path: Option<PathBuf>, profile: Option<String>) -> Result<()> {
+pub fn main(
+    config_path: Option<PathBuf>,
+    profile: Option<String>,
+    cloud_url: String,
+) -> Result<()> {
     crate::block_on(async move {
         let config = crate::connect::load_config(config_path.as_deref())?;
         let profile = crate::connect::profile(&config, profile.as_deref()).await?;
-        open(&config, &profile, None).await
+        open(&config, &profile, None, cloud_url).await
     })
 }
 
@@ -53,13 +57,14 @@ pub async fn attach(config: &InstallationConfig, profile: Option<&str>, agent: &
         let client = crate::connect::client_of(&profile).await?;
         Some(crate::verbs::resolve(&client, agent).await?.agent_id)
     };
-    open(config, &profile, initial_chat).await
+    open(config, &profile, initial_chat, String::new()).await
 }
 
 async fn open(
     config: &InstallationConfig,
     profile: &wire::Profile,
     initial_chat: Option<Vec<u8>>,
+    service: String,
 ) -> Result<()> {
     // Read before anything could replace it, to tell when an update has.
     let binary = std::env::current_exe().context("finding the amux binary")?;
@@ -83,6 +88,7 @@ async fn open(
             manner: app_term::manner(Some(folder)),
             leader: char::from(config.keybinds.leader.char),
             profile: Some(profile.id.clone()),
+            service,
             open: initial_chat,
         },
         version: node::version().to_owned(),

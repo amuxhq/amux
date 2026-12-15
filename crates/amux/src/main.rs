@@ -60,6 +60,10 @@ struct Cli {
     #[arg(long, global = true)]
     profile: Option<String>,
 
+    /// The account service a sign-in from the terminal client goes to.
+    #[arg(long, default_value = settings::DEFAULT_CLOUD_URL, hide = true)]
+    cloud_url: String,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -449,7 +453,7 @@ fn main() -> ExitCode {
     let command = match cli.command {
         Some(command) => command,
         #[cfg(unix)] // out of scope on Windows: tui, the terminal client
-        None => return report(ui::main(cli.config, cli.profile)),
+        None => return report(ui::main(cli.config, cli.profile, cli.cloud_url)),
         // Where the terminal client is built the arm above answers, and
         // this one is never reached.
         #[allow(unreachable_patterns)]

@@ -45,6 +45,8 @@ pub struct TermConfig {
     /// The profile the client was started for. Without one, the accounts
     /// put in front the one there was last time, or the best there is.
     pub profile: Option<ProfileId>,
+    /// The account service a sign-in goes to; empty is the daemon's own.
+    pub service: String,
     /// An agent, by its id, whose chat opens once it is listed: the one
     /// asked for when amux started, or the one it was in before an update
     /// started it again.
@@ -57,6 +59,7 @@ impl Default for TermConfig {
             manner: manner(None),
             leader: 'a',
             profile: None,
+            service: String::new(),
             open: None,
         }
     }
@@ -162,6 +165,10 @@ impl Shape for Term {
     /// The terminal runs beside its daemon, which holds the accounts.
     fn holder(_: &Self::Config) -> Holder {
         Holder::Daemon
+    }
+
+    fn service(config: &Self::Config) -> String {
+        config.service.clone()
     }
 
     fn said(place: &mut Place, body: &mut Body, news: News, cx: &mut Cx<'_>) {

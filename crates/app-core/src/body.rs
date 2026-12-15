@@ -71,6 +71,12 @@ pub trait Shape {
     /// How this app starts agents.
     fn manner(config: &Self::Config) -> Manner;
 
+    /// The account service a daemon's sign-in goes to; empty is the
+    /// daemon's own.
+    fn service(_config: &Self::Config) -> String {
+        String::new()
+    }
+
     /// The person did something: gets about, or hands it to the feature it
     /// is for with [`Body::act`].
     fn go(nav: &mut Self::Nav, body: &mut Body, intent: Self::Intent, cx: &mut Cx<'_>);
@@ -899,6 +905,7 @@ impl<S: Shape> App for Core<S> {
             body: Body {
                 manner: S::manner(&config),
                 holder: S::holder(&config),
+                accounts: Accounts::at(S::service(&config)),
                 questions: S::QUESTIONS,
                 pages: S::PAGES,
                 cards: Cards::new(S::OVERVIEW),

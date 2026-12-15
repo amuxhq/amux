@@ -204,6 +204,14 @@ struct Problem {
 }
 
 impl Accounts {
+    /// Signing in at `service`, the account service a daemon's sign-in
+    /// goes to; empty is the daemon's own.
+    pub fn at(service: String) -> Self {
+        let mut accounts = Self::default();
+        accounts.signing.service = service;
+        accounts
+    }
+
     /// The profile whose agents and devices are in front of the person.
     pub fn current(&self) -> Option<&ProfileId> {
         self.current.as_ref()

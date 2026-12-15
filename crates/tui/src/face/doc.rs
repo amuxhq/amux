@@ -11,7 +11,7 @@ use app_core::{FieldId, Offer};
 use app_term::TermIntent;
 use ratatui::Frame as Paint;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -38,7 +38,9 @@ pub(crate) type Spots = Vec<(usize, (usize, usize), Click)>;
 pub(crate) struct Doc {
     pub(crate) lines: Vec<Line<'static>>,
     spots: Spots,
-    stops: Vec<(usize, Stop)>,
+    /// Each stop's line, and the column of the button it presses where a
+    /// line holds several, to show which one is walked to.
+    stops: Vec<(usize, Option<usize>, Stop)>,
     /// Where the caret of the field walked to is.
     caret: Option<(usize, usize)>,
     pub(crate) width: usize,
@@ -89,7 +91,9 @@ impl Doc {
         };
         self.spots.extend(side.spots.into_iter().map(moved));
         self.stops
-            .extend(side.stops.into_iter().map(|(row, stop)| (first + row, stop)));
+            .extend(side.stops.into_iter().map(|(row, column, stop)| {
+                (first + row, column.map(|column| column + shift), stop)
+            }));
         if let Some((row, col)) = side.caret {
             self.caret = Some((first + row, col + shift));
         }
@@ -178,7 +182,7 @@ impl Doc {
                 let to = self.at();
                 let intent = TermIntent::Act(act.clone());
                 let row = self.lines.len().saturating_sub(1);
-                self.stops.push((row, Stop::Press(intent.clone())));
+                self.stops.push((row, Some(from), Stop::Press(intent.clone())));
                 self.spot(from, to, Click::Do(intent));
                 self.put(" ", theme.muted())
             }
@@ -191,7 +195,7 @@ impl Doc {
         self.put(words, style);
         let to = self.at();
         let row = self.lines.len().saturating_sub(1);
-        self.stops.push((row, Stop::Press(intent.clone())));
+        self.stops.push((row, None, Stop::Press(intent.clone())));
         self.spot(from, to, Click::Do(intent))
     }
 
@@ -236,7 +240,7 @@ impl Doc {
             self.caret = Some((row, start + caret));
         }
         let to = self.width.saturating_sub(MARGIN).max(self.at());
-        self.stops.push((row, Stop::Field(id.clone(), enter)));
+        self.stops.push((row, None, Stop::Field(id.clone(), enter)));
         self.spot(from, to, Click::Field(id))
     }
 
@@ -244,28 +248,41 @@ impl Doc {
     /// once walked to.
     pub(crate) fn press_line(&mut self, intent: TermIntent) -> &mut Self {
         let row = self.lines.len().saturating_sub(1);
-        self.stops.push((row, Stop::Press(intent.clone())));
+        self.stops.push((row, None, Stop::Press(intent.clone())));
         let width = self.width;
         self.spot(0, width, Click::Do(intent))
     }
 
     pub(crate) fn stops(&self) -> Vec<Stop> {
-        self.stops.iter().map(|(_, stop)| stop.clone()).collect()
+        self.stops.iter().map(|(_, _, stop)| stop.clone()).collect()
     }
 
     /// The line the stop `at` is on, to keep it in sight.
     pub(crate) fn stop_line(&self, at: usize) -> Option<usize> {
-        self.stops.get(at).map(|(row, _)| *row)
+        self.stops.get(at).map(|(row, _, _)| *row)
     }
 
-    /// Marks the line of the stop walked to.
+    /// Marks the line of the stop walked to, and its button reversed, as a
+    /// line can hold several.
     pub(crate) fn mark(&mut self, at: Option<usize>) {
         let theme = self.theme;
-        let Some(row) = at.and_then(|at| self.stop_line(at)) else {
+        let Some(&(row, column, _)) = at.and_then(|at| self.stops.get(at)) else {
             return;
         };
-        if let Some(line) = self.lines.get_mut(row)
-            && let Some(first) = line.spans.first_mut()
+        let Some(line) = self.lines.get_mut(row) else {
+            return;
+        };
+        if let Some(column) = column {
+            let mut left = 0;
+            for span in &mut line.spans {
+                if left == column {
+                    span.style = span.style.add_modifier(Modifier::REVERSED);
+                    break;
+                }
+                left += text::str_width(&span.content);
+            }
+        }
+        if let Some(first) = line.spans.first_mut()
             && first.content.len() >= MARGIN
         {
             *first = Span::styled(format!("{}›", " ".repeat(MARGIN - 1)), theme.attention());

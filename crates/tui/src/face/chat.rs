@@ -1093,8 +1093,64 @@ fn edge_title(
     Some((words, theme.warning()))
 }
 
+/// Why something was not sent, attached or done, in the words a person
+/// reads on the composer's edge.
 fn notice_words(notice: &app_core::composer::Notice) -> String {
-    format!("{notice:?}")
+    use app_core::composer::Notice;
+    use app_core::message::NotAttachedWhy;
+    use ui_view::ClientCommand;
+    let list = |offered: &[String]| offered.join(", ");
+    match notice {
+        Notice::NotSent(refused) => format!("Not sent: {}", super::asks::refusal_words(refused)),
+        Notice::NotAttached(file) => match &file.why {
+            NotAttachedWhy::TooLarge { limit_mb } => format!(
+                "{} is not attached because it is over the {limit_mb} MB limit for attachments.",
+                file.name
+            ),
+            NotAttachedWhy::NoImages => "This agent takes no images.".to_owned(),
+            NotAttachedWhy::Failed(why) => format!("{} is not attached: {why}", file.name),
+        },
+        Notice::NoLongerWaiting => "The agent had already started on it.".to_owned(),
+        Notice::NotConfirmed => "The connection dropped before the agent answered.".to_owned(),
+        Notice::NoSuchCommand { command, offered, hint } => {
+            let name = match command.starts_with('/') {
+                true => command.clone(),
+                false => format!("/{command}"),
+            };
+            if let Some(hint) = hint {
+                return format!("This agent takes a skill as a mention: type {hint}.");
+            }
+            let runs: Vec<String> = offered
+                .iter()
+                .map(|offer| match offer.starts_with(['/', '$']) {
+                    true => offer.clone(),
+                    false => format!("/{offer}"),
+                })
+                .collect();
+            match runs.is_empty() {
+                true => format!("This agent does not run {name} here."),
+                false => format!("This agent does not run {name} here. It runs {}.", runs.join(", ")),
+            }
+        }
+        Notice::NoSuchValue { command, value, offered } => {
+            let what = match command {
+                ClientCommand::Effort => "effort level",
+                _ => "model",
+            };
+            match offered.is_empty() {
+                true => format!("No {what} named {value}."),
+                false => format!("No {what} named {value}. It offers {}.", list(offered)),
+            }
+        }
+        Notice::NotRunning(command) => match command {
+            ClientCommand::Model => "The model can be changed once the agent runs.",
+            ClientCommand::Effort => "The effort can be changed once the agent runs.",
+            ClientCommand::Rename => "The agent can be renamed once it runs.",
+        }
+        .to_owned(),
+        Notice::NotRenamed(why) => format!("Not renamed: {why}"),
+        Notice::NotRestarted(why) => format!("Not started again: {why}"),
+    }
 }
 
 /// The keys under the composer, few enough to read at a glance and ending

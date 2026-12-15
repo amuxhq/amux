@@ -1,17 +1,13 @@
 
-  amux                                                      ✓ Welcome   ● Phone   ○ Account   ○ Repositories
-
+  amux   ✓ Welcome   ● Phone   ○ Account   ○ Repositories
 
   laptop wants to pair
   Does your phone show the same number? Confirm on both.
 
+  laptop asks to pair. Does it show 805 882?
+ ›[pair] [not now] [ignore]
 
-
-     000 000
-
-
-
-  Paired, it can run agents on this Mac as you.
+  [later]
 
 
 
@@ -31,4 +27,8 @@
 
 
 
-  y they match   n not <a>   esc later
+
+
+
+
+  ↑↓ move   enter press   esc later

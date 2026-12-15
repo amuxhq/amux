@@ -188,8 +188,9 @@ enum PageOf {
     Devices,
     /// What a chat's agent asks, by the ask's key.
     Ask(ChatId, String),
-    /// Setting up, over home.
-    Setup,
+    /// Setting up, over home, by its step: each starts with nothing
+    /// walked to but its first field.
+    Setup(Option<ui_view::SetupStep>),
 }
 
 /// The fields a page draws, with the one walked to.
@@ -557,7 +558,7 @@ impl Face {
                 }
                 // Setting up starts in a field, where Esc still goes on
                 // or puts the step off.
-                Code::Esc if self.page.as_ref().is_some_and(|page| page.of == PageOf::Setup) => {
+                Code::Esc if self.page.as_ref().is_some_and(|page| matches!(page.of, PageOf::Setup(_))) => {
                     return None;
                 }
                 Code::Esc => {
@@ -1150,7 +1151,10 @@ impl Face {
         }
         let setting_up = self.screen.frame.keys == Keys::Setup;
         let page = match &self.screen.frame.at {
-            app_term::At::Home if setting_up => Some(PageOf::Setup),
+            app_term::At::Home if setting_up => {
+                let step = self.screen.pages.setup.as_ref().and_then(|setup| setup.step.as_ref());
+                Some(PageOf::Setup(step.map(|step| step.step)))
+            }
             app_term::At::Page(page) => Some(PageOf::Page(*page)),
             app_term::At::Home if self.screen.pages.devices.is_some() => Some(PageOf::Devices),
             _ => None,
@@ -1243,7 +1247,7 @@ impl Face {
                 }
             }
             PageOf::Page(page) => pages::placeholder(&mut doc, *page),
-            PageOf::Setup => {
+            PageOf::Setup(_) => {
                 let setup = pages.setup.as_ref();
                 if let Some((setup, step)) = setup.and_then(|setup| Some((setup, setup.step.as_ref()?))) {
                     // The rows the page has, under nothing but the keys.
@@ -1254,15 +1258,26 @@ impl Face {
             PageOf::Ask(..) => {}
         }
         let page = self.page.as_mut().expect("made above");
-        page.stops = doc.stops();
-        // Setting up starts in its first field, the device's name, as a
-        // form does.
-        if fresh
-            && of == PageOf::Setup
-            && let Some(doc::Stop::Field(..)) = page.stops.first()
-        {
-            page.walk = Some(0);
+        let stops = doc.stops();
+        let was = page.walk.and_then(|at| page.stops.get(at));
+        // What was walked to stays walked to when something comes in
+        // above it, as an ask to pair does.
+        if let Some(was) = was {
+            page.walk = stops.iter().position(|stop| stop == was);
         }
+        let setup = matches!(of, PageOf::Setup(_));
+        if setup && fresh {
+            // Setting up starts in its first field, the device's name, as
+            // a form does.
+            if let Some(doc::Stop::Field(..)) = stops.first() {
+                page.walk = Some(0);
+            }
+        } else if setup && page.walk.is_none() {
+            // A step that grows something to press, as an ask to pair, is
+            // walked to it, so Enter answers it rather than going on.
+            page.walk = stops.iter().position(|stop| !page.stops.contains(stop));
+        }
+        page.stops = stops;
         page.walk = page
             .walk
             .filter(|_| !page.stops.is_empty())
@@ -1281,7 +1296,7 @@ impl Face {
             Some(footer) => keys.lines.push(footer),
             None => {
                 let mut pairs = vec![("↑↓", "move", Key::plain(Code::Down))];
-                let setup = page.of == PageOf::Setup;
+                let setup = matches!(page.of, PageOf::Setup(_));
                 match (page.walk.is_some(), setup) {
                     (true, _) => pairs.push(("enter", "press", Key::plain(Code::Enter))),
                     (false, true) => pairs.push(("enter", "continue", Key::plain(Code::Enter))),

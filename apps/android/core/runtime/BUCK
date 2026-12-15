@@ -8,6 +8,7 @@ amux_android_library(
     ],
     serialization = True,
     deps = [
+        "//apps/android/core/mirror:mirror",
         "//apps/android/core/values:values",
         "//apps/android/core/words:words",
         "//apps/android/push:push",

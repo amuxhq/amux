@@ -113,7 +113,7 @@ struct Turn<'a> {
 }
 
 impl Turn<'_> {
-    fn level(&mut self, changes: Changes<app_core::ScreenMoved<app_term::TermFrame>>) {
+    fn level(&mut self, changes: Changes<app_core::ScreenMoved<app_term::TermFrame, app_term::TermFrame>>) {
         self.face.level(changes.screen);
         for effect in changes.effects {
             match self.host.effect(effect) {

@@ -171,7 +171,7 @@ impl Face {
 
     /// Brings the copy of the screen level with the core's, and each field
     /// with the words the core gave it.
-    pub fn level(&mut self, moved: Vec<ScreenMoved<TermFrame>>) {
+    pub fn level(&mut self, moved: Vec<ScreenMoved<TermFrame, TermFrame>>) {
         if moved.is_empty() {
             return;
         }

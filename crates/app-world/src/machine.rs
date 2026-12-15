@@ -98,6 +98,18 @@ impl Machine {
         self.place.settle();
     }
 
+    /// The profile offers its account to a device it is paired with, with
+    /// no app open.
+    pub fn offers_its_account_to(&self, device: Machine) {
+        let request = wire::OfferSignInRequest {
+            host_id: device.host_id(),
+        };
+        let offered = self.place.finish(self.here().offer_sign_in(request));
+        offered.unwrap_or_else(|error| panic!("the account is offered: {}", error.message));
+        self.place.work();
+        self.place.settle();
+    }
+
     /// The account the profile is signed in to, by its email.
     pub fn signed_in_as(&self) -> Option<String> {
         let account = self.here().shell.account.clone();

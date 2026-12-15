@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use app_core::accounts::Holder;
 use app_core::composer::ClientCommand;
 use app_core::fleet::Change;
 use app_core::kit::{
@@ -11,9 +12,7 @@ use app_core::new_agent::NotMade;
 use app_core::reports::ReportView;
 use app_core::{Body, FieldId, Gone, Page, Wanted};
 
-use crate::screen::{
-    AccountNeeds, GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, SheetView, TabView,
-};
+use crate::screen::{GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, SheetView, TabView};
 use crate::{PhoneConfig, PhoneIntent, PhonePage, SheetKind, Showing, Tab};
 
 /// A page on a stack, by an id of its own: two pages of the same thing are
@@ -52,6 +51,8 @@ pub struct Place {
     not_made: Option<NotMade>,
     gone: Option<GoneNote>,
     keys: Option<KeysTo>,
+    /// Whether the account in front has an offer to answer.
+    offered: bool,
     ids: u64,
 }
 
@@ -67,6 +68,7 @@ impl Place {
             not_made: None,
             gone: None,
             keys: None,
+            offered: false,
             ids: 0,
         }
     }
@@ -344,6 +346,9 @@ impl Place {
             Some(current) => self.account_is(current),
             None => false,
         };
+        let offered = body.accounts.around(Holder::App, told);
+        let offered = offered.is_some_and(|around| around.offer.is_some());
+        moved |= std::mem::replace(&mut self.offered, offered) != offered;
         // Nothing can be done on a page of an agent deleted elsewhere: its
         // pages go wherever they are, and the person is told.
         let mut deleted: BTreeSet<ChatId> = self
@@ -434,7 +439,17 @@ impl Place {
             && facts.foreground
             && !facts.locked
             && self.sheet.is_none()
+            && !self.offer_up()
             && !matches!(report, Some(ReportView::Open(_)))
+    }
+
+    /// An account offer waits for what the person is busy with: a sheet, or
+    /// New Agent or Settings where they are pages.
+    fn offer_up(&self) -> bool {
+        let busy = self
+            .top()
+            .is_some_and(|top| matches!(top.page, PhonePage::NewAgent | PhonePage::Settings));
+        self.offered && self.sheet.is_none() && !busy
     }
 
     /// The page at the foot of the tab on show.
@@ -448,10 +463,6 @@ impl Place {
     pub(crate) fn frame(&self, body: &Body, told: &Told) -> PhoneFrame {
         let front = body.accounts.current();
         let at = front.and_then(|id| body.profiles.get(id));
-        let need_you = body.profiles.iter().map(|(profile, at)| AccountNeeds {
-            profile: profile.clone(),
-            need_you: at.fleet.need_you(),
-        });
         PhoneFrame {
             tab: self.tab,
             tabs: [Tab::Agents, Tab::Devices]
@@ -482,11 +493,15 @@ impl Place {
                 put_away: Offer::Ready(PhoneIntent::Leave(gone.id)),
             }),
             keys: self.keys.clone(),
-            need_you: need_you.collect(),
+            offer: self.offer_up(),
         }
     }
 
     fn back(&self, body: &Body, told: &Told) -> PhoneOffer {
+        // Only the offer's own buttons answer it.
+        if self.offer_up() {
+            return Offer::Disabled(());
+        }
         if let Some(sheet) = &self.sheet {
             return Offer::Ready(PhoneIntent::Leave(sheet.id));
         }

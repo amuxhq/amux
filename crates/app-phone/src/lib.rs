@@ -22,8 +22,8 @@ use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
 pub use place::{Place, StackPage};
 pub use screen::{
-    AccountNeeds, GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView,
-    PhoneOffers, PhonePart, SheetView, TabView,
+    GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView, PhoneOffers,
+    PhonePart, SheetView, TabView,
 };
 
 /// The phone app's core.

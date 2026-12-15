@@ -1200,6 +1200,11 @@ impl Review {
         }
     }
 
+    /// Whether a comment is being written, in its field.
+    pub fn writes(&self) -> bool {
+        self.writing.is_some()
+    }
+
     /// Whether the person has begun a comment, or changed one, that its
     /// device does not have.
     pub fn half_written(&self) -> bool {

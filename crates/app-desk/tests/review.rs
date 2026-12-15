@@ -2,7 +2,7 @@
 
 use std::ops::{Deref, DerefMut};
 
-use app_core::kit::{ChatId, Effect, HostNews, Kind};
+use app_core::kit::{ChatId, Effect, HostNews, KeysTarget, Kind};
 use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
     ReviewSpot, ReviewWritingView, SeatAt, TextInstead, WrittenOf,
@@ -1053,6 +1053,20 @@ fn a_file_too_long_to_make_at_once_opens_whole() {
     assert_eq!(long[1500], "+line 1500");
     on.comments("+line 1500", "the end");
     assert_eq!(on.notes(), ["\"the end\""]);
+}
+
+#[test]
+fn a_comment_begun_takes_the_keys_and_gives_them_back_once_saved() {
+    let mut on = at_the_desk();
+    on.opens();
+    let row = on.row("+new");
+    on.does(ReviewAct::CommentOn(row));
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(on.field())));
+    let field = on.field();
+    on.app.type_into(&field, "say more");
+    on.saves();
+    let message = FieldId::Message(on.chat.clone());
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(message)));
 }
 
 #[test]

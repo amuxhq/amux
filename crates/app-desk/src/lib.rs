@@ -173,7 +173,21 @@ impl Shape for Desk {
             place.start.touched();
         }
         match intent {
-            DeskIntent::Act(act) => body.act(act, cx),
+            DeskIntent::Act(act) => {
+                // A comment begun, or one to change, takes the keys in its
+                // field.
+                let writes = matches!(
+                    act,
+                    Act::Review(
+                        _,
+                        ReviewAct::Comment | ReviewAct::CommentOn(_) | ReviewAct::Edit(_)
+                    )
+                );
+                body.act(act, cx);
+                if writes {
+                    place.owe(Owed::Front, cx);
+                }
+            }
             DeskIntent::OpenChat(chat) => {
                 place.open(body, chat, cx.told());
                 place.owe(Owed::Words, cx);

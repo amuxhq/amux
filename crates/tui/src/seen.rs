@@ -78,7 +78,7 @@ impl Seen {
         let mut seen = Self {
             here,
             app,
-            face: Face::new(theme, leader, false),
+            face: Face::new(theme, leader, None),
             was: None,
             terminal: Terminal::new(TestBackend::new(SIZE.0, SIZE.1)).expect("a test terminal"),
             host: Host::new(kept.path().to_owned(), false),
@@ -99,7 +99,7 @@ impl Seen {
         let theme = self.face.theme();
         let leader = self.face.leader();
         self.app = self.w.relaunch(self.app);
-        self.face = Face::new(theme, leader, false);
+        self.face = Face::new(theme, leader, None);
         self.was = None;
         self.w.settle();
         let area = self.terminal.backend().buffer().area;

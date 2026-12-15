@@ -329,7 +329,7 @@ pub(super) fn draw(
 ) -> (Vec<Spot>, Vec<Out>) {
     let theme = face.theme();
     let leader = face.leader();
-    let thumbnails = face.thumbnails;
+    let thumbnails = face.thumbs.enabled();
     let chat = &at.chat;
     let Some(pane) = face.screen.chats.get(chat).cloned() else {
         let line = Line::from(Span::styled("  Opening…", theme.muted()));
@@ -590,6 +590,8 @@ pub(super) fn draw(
         .map(|asks| asks.card.item_key.clone());
     let mut outs = Vec::new();
     let mut feed_lines: Vec<Line<'static>>;
+    // What each feed line holds, where pictures are drawn over them.
+    let mut pictures = None;
     let mut feed_spots = Vec::new();
     if chat_face.rows.rows.is_empty() && tail.is_empty() {
         let words = if pane.feed.loading { "Loading…" } else { "" };
@@ -612,6 +614,9 @@ pub(super) fn draw(
             _ => None,
         };
         let scroll = std::mem::take(&mut chat_face.scroll);
+        // Some protocols draw nothing of a picture wider than its room, so
+        // a narrow feed keeps the chip.
+        let thumbnails = thumbnails && feed_width >= super::thumbs::LEAST_FEED_WIDTH;
         let laid_env = (feed_width, theme, leader, thumbnails, host.clone());
         if chat_face.prev_env.as_ref() != Some(&laid_env) {
             chat_face.prev.clear();
@@ -686,6 +691,9 @@ pub(super) fn draw(
         };
         chat_face.held = laid.held();
         feed_lines = laid.lines.clone();
+        if thumbnails {
+            pictures = Some(laid.hits.clone());
+        }
         text::drop_cut_padding(&mut feed_lines);
         for (row, hits) in laid.hits.iter().enumerate().take(feed_lines.len()) {
             for (columns, hit) in hits {
@@ -773,6 +781,12 @@ pub(super) fn draw(
                 buffer[(rect.x + x as u16, y)].set_style(theme.selection());
             }
         }
+    }
+    if let Some(hits) = &pictures {
+        let feed = Rect::new(area.x, area.y + feed_top as u16, feed_width as u16, feed_height as u16);
+        // A tool lying over the feed covers what the pictures would show.
+        let covered = side && !beside;
+        face.thumbs.draw(paint, chat, feed, hits, 0..feed_height, covered, theme);
     }
     if let Some((row, col)) = cursor {
         paint.set_cursor_position(ratatui::layout::Position::new(

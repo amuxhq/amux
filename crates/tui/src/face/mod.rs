@@ -27,6 +27,7 @@ mod review;
 mod select;
 mod settings;
 mod setup;
+mod thumbs;
 mod tools;
 mod usage;
 mod words;
@@ -134,8 +135,8 @@ pub struct Face {
     pub screen: TermScreen,
     theme: Theme,
     leader: char,
-    /// The terminal draws pictures, so a picture keeps a box for one.
-    pub(crate) thumbnails: bool,
+    /// Pictures in the feed, on a terminal that draws them.
+    pub(crate) thumbs: thumbs::Thumbs,
     fields: BTreeMap<FieldId, Held>,
     pub(crate) chats: BTreeMap<ChatId, ChatFace>,
     pub(crate) home: home::HomeFace,
@@ -226,13 +227,25 @@ impl Fields<'_> {
     }
 }
 
+/// The size pictures are decoded to, and the pictures wanted, each by its
+/// hash with the chat whose feed fetches it.
+pub type WantedPictures = ((u32, u32), Vec<(ChatId, Vec<u8>)>);
+
+/// Reads a picture's bytes and shrinks it to fit `pixels`. Slow: not for
+/// the draw loop.
+pub fn decode_picture(bytes: &[u8], pixels: (u32, u32)) -> Option<image::DynamicImage> {
+    thumbs::decode(bytes, pixels)
+}
+
 impl Face {
-    pub fn new(theme: Theme, leader: char, thumbnails: bool) -> Self {
+    /// A face for a terminal drawing in `theme`, whose leader is Ctrl and
+    /// `leader`, drawing pictures with `pictures` where it can.
+    pub fn new(theme: Theme, leader: char, pictures: Option<ratatui_image::picker::Picker>) -> Self {
         Self {
             screen: TermScreen::default(),
             theme,
             leader,
-            thumbnails,
+            thumbs: thumbs::Thumbs::new(pictures),
             fields: BTreeMap::new(),
             chats: BTreeMap::new(),
             home: home::HomeFace::default(),
@@ -250,6 +263,24 @@ impl Face {
             report: report::ReportFace::default(),
             frozen_at: 0,
         }
+    }
+
+    /// The pictures drawing wants, each with the chat it is in, and the
+    /// size to decode them to: their bytes are fetched, or decoded once
+    /// here.
+    pub fn wanted_pictures(&mut self) -> Option<WantedPictures> {
+        let pixels = self.thumbs.pixels()?;
+        Some((pixels, self.thumbs.take_wanted()))
+    }
+
+    /// A picture is being decoded.
+    pub fn decoding(&mut self, hash: Vec<u8>) {
+        self.thumbs.decoding(hash);
+    }
+
+    /// A picture was decoded, or could not be read.
+    pub fn decoded(&mut self, hash: Vec<u8>, image: Option<image::DynamicImage>) {
+        self.thumbs.decoded(hash, image);
     }
 
     /// Something this machine has to say, in the footer until the next key.

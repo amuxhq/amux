@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use app_core::feed::FeedAct;
 use app_core::kit::{HostNews, Seed};
+use app_core::Act;
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_term::{TermConfig, TermCore, TermIntent};
 use client::{Installation, SystemClock};
@@ -95,6 +97,9 @@ pub struct Client {
     pump: Option<std::thread::JoinHandle<()>>,
     readied: mpsc::UnboundedReceiver<()>,
     pub face: Face,
+    /// Pictures decoded off the draw loop, by their hash.
+    decoded: mpsc::UnboundedReceiver<(Vec<u8>, Option<image::DynamicImage>)>,
+    decode: mpsc::UnboundedSender<(Vec<u8>, Option<image::DynamicImage>)>,
     host: Host,
     restart: bool,
     /// This build's version, as a report names it.
@@ -131,11 +136,14 @@ impl Client {
                     }
                 })?
         };
+        let (decode, decoded) = mpsc::unbounded_channel();
         let mut client = Client {
             runner,
             pump: Some(pump),
             readied,
-            face: Face::new(theme, leader, false),
+            face: Face::new(theme, leader, crate::terminal::image_picker()),
+            decoded,
+            decode,
             host,
             restart: false,
             version: String::new(),
@@ -145,10 +153,16 @@ impl Client {
         Ok(client)
     }
 
-    /// Waits for the core to have something new.
+    /// Waits for the core to have something new, or for a picture to be
+    /// decoded.
     pub async fn changed(&mut self) {
-        if self.readied.recv().await.is_none() {
-            std::future::pending::<()>().await;
+        tokio::select! {
+            readied = self.readied.recv() => {
+                if readied.is_none() {
+                    std::future::pending::<()>().await;
+                }
+            }
+            Some((hash, image)) = self.decoded.recv() => self.face.decoded(hash, image),
         }
     }
 
@@ -186,7 +200,33 @@ impl Client {
             .hold_files(|key| runner.with(|core| core.file(key)));
         let said = self.face.draw(frame, now);
         self.out(said);
+        self.fetch_pictures();
     }
+
+    /// Starts what the pictures just drawn asked for: fetching bytes that
+    /// are not here, and decoding those that are, off the draw loop.
+    fn fetch_pictures(&mut self) {
+        let Some((pixels, wanted)) = self.face.wanted_pictures() else {
+            return;
+        };
+        for (chat, hash) in wanted {
+            let Some(bytes) = self.runner.with(|core| core.blob(&hash)) else {
+                // Its row changes when the bytes land, which brings it
+                // round again.
+                let fetch = FeedAct::Fetch(wire::ByteKey(hash));
+                self.send(TermIntent::Act(Act::Feed(chat, fetch)));
+                continue;
+            };
+            self.face.decoding(hash.clone());
+            let decode = self.decode.clone();
+            tokio::task::spawn_blocking(move || {
+                let image = crate::face::decode_picture(&bytes, pixels);
+                let _ = decode.send((hash, image));
+            });
+        }
+    }
+
+
 
     /// Something on screen moves with the clock.
     pub fn moving(&self) -> bool {

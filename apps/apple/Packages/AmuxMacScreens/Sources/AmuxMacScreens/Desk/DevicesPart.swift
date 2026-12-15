@@ -182,6 +182,9 @@ public struct DevicesPart: View {
             .sheet(isPresented: desk.shown(devices.unpair != nil, putAway: devices.unpair?.cancel)) {
                 if let question = devices.unpair { UnpairSheet(question: question) }
             }
+            .sheet(isPresented: desk.shown(devices.choosing != nil, putAway: devices.choosing?.cancel)) {
+                if let choices = devices.choosing { AddMachineSheet(choices: choices, profile: devices.profile) }
+            }
         } else {
             Color.clear
         }

@@ -3,42 +3,134 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// The machines SSH reaches from this Mac that amux can be put on.
+/// The machines SSH reaches from this Mac that amux can be put on, and a
+/// field for one that is not listed.
 struct SshGroup: View {
-    let machines: [SshOffer]
+    let devices: DevicesView
+    @Environment(\.desk) private var desk
 
     var body: some View {
-        if !machines.isEmpty {
-            Titled("Add over SSH") {
-                ForEach(machines, id: \.target) { machine in
-                    HStack(spacing: 12) {
-                        DeviceTile(icon: .server)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(machine.name).font(.ui(.row, weight: .medium)).lineLimit(1)
-                            Text(Self.words(machine)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-                        }
-                        Spacer(minLength: 12)
-                        ActButton("Add", machine.add)
-                            .buttonStyle(PillButtonStyle())
-                            .accessibilityLabel("Add \(machine.name)")
+        Titled("Add over SSH") {
+            ForEach(devices.ssh, id: \.target) { machine in
+                row(.server) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(machine.name).font(.ui(.row, weight: .medium)).lineLimit(1)
+                        Text(Self.words(machine)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    Spacer(minLength: 12)
+                    ActButton("Add…", machine.add)
+                        .buttonStyle(PillButtonStyle())
+                        .accessibilityLabel("Add \(machine.name)")
                 }
             }
-            Text("Installs amux if it isn’t there, then pairs. From your SSH config and Tailscale; nothing is contacted until you press Add.")
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 2)
-                .padding(.top, -16)
+            row(.terminal) {
+                GivenField(.sshTarget(devices.profile), given: devices.sshTyped, prompt: "user@host")
+                    .textFieldStyle(.plain)
+                    .font(.ui(.row))
+                    .onSubmit { desk.press(devices.addTyped) }
+                ActButton("Add…", devices.addTyped).buttonStyle(PillButtonStyle())
+            }
         }
+        Text("Installs amux if it isn’t there, then pairs. From your SSH config and Tailscale; nothing is contacted until you press Add.")
+            .font(.ui(.meta))
+            .foregroundStyle(Palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 2)
+            .padding(.top, -16)
+    }
+
+    private func row(_ icon: AmuxIcon, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            DeviceTile(icon: icon)
+            content()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     /// "Linux · Tailscale", "SSH config".
     private static func words(_ machine: SshOffer) -> String {
         [machine.platform.name, machine.onTailnet ? "Tailscale" : "SSH config"].compactMap { $0 }
             .joined(separator: " · ")
+    }
+}
+
+/// How a machine is to be added, asked before anything is contacted: what
+/// ssh is given, what it is called, and what is done once it is paired.
+struct AddMachineSheet: View {
+    let choices: AddChoices
+    let profile: ByteKey
+    @Environment(\.desk) private var desk
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 14) {
+                Icon(HostWords.symbol(choices.platform), size: 18)
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(width: 36, height: 36)
+                    .background(
+                        RoundedRectangle(cornerRadius: Radius.well, style: .continuous).fill(Color.primary.opacity(0.065)))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Add \(choices.target)").font(.ui(.title, weight: .semibold)).lineLimit(2)
+                    Text("Connects over SSH, installs amux if it isn’t there, and pairs with this Mac.")
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Separated {
+                    field("Connects as") {
+                        GivenField(.sshConnectsAs(profile), given: choices.connectsAs, prompt: "")
+                    }
+                    field("Name") { GivenField(.sshName(profile), given: choices.name, prompt: "Its own") }
+                }
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
+                Text("What your devices call it. If amux is already there, it keeps the name it has.")
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 2)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                if let signIn = choices.signIn {
+                    Toggle(isOn: desk.flip(signIn.on, signIn.turn)) {
+                        Choice(title: "Sign it in to your account", detail: choices.account ?? "")
+                    }
+                    .whyNot(signIn.turn.why)
+                }
+                if let introduce = choices.introduce {
+                    OthersTick(names: choices.others, on: desk.flip(introduce.on, introduce.turn))
+                        .whyNot(introduce.turn.why)
+                }
+                Toggle("Start amux when it restarts", isOn: desk.flip(choices.startAtBoot.on, choices.startAtBoot.turn))
+                    .whyNot(choices.startAtBoot.turn.why)
+            }
+            .toggleStyle(AccentCheckbox())
+            HStack(spacing: 8) {
+                Spacer()
+                ActButton("Cancel", choices.cancel)
+                    .buttonStyle(PillButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                ActButton("Add", choices.add)
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .font(.ui(.body))
+        .padding(20)
+        .frame(width: 440)
+        .textTiers()
+        .background(Palette.raised)
+    }
+
+    private func field(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            Text(label).foregroundStyle(Palette.textSecondary).frame(width: 90, alignment: .leading)
+            content().textFieldStyle(.plain).labelsHidden()
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 36)
     }
 }
 
@@ -124,7 +216,13 @@ enum AddWords {
         case .start: done ? "amux is running" : "Starting amux"
         case .pair: done ? "Paired" : "Pairing"
         case .signIn:
-            !done ? "Signing in" : adding.ownAccount.map { "Already signed in as \($0)" } ?? "Signed in"
+            if let own = adding.ownAccount {
+                done ? "Already signed in as \(own)" : "Signing in"
+            } else if let account = adding.account {
+                done ? "Signed in as \(account)" : "Signing in as \(account)"
+            } else {
+                done ? "Signed in" : "Signing in"
+            }
         }
     }
 

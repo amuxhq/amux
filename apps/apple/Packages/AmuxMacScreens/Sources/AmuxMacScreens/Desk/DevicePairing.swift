@@ -13,7 +13,7 @@ struct AddDevicePage: View {
             VStack(alignment: .leading, spacing: 26) {
                 Text("Add a device").font(.ui(.heading, weight: .semibold))
                 Titled("Your phone") { phone }
-                SshGroup(machines: devices.ssh)
+                SshGroup(devices: devices)
                 Text("A computer running amux on this network, or on your account, is listed under Ready to pair.")
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)

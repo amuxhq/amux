@@ -3,6 +3,7 @@ package sh.amux.shell
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import sh.amux.appphone.SheetKind
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -19,6 +20,8 @@ import sh.amux.appcore.Listing
 import sh.amux.appcore.Tool
 import sh.amux.features.FilesTags
 import sh.amux.features.NewAgentTags
+import sh.amux.features.UsageTags
+import sh.amux.features.SettingsTags
 import sh.amux.appcore.NewAgentAct
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FolderRowOf
@@ -121,6 +124,25 @@ class PhoneShellTest {
         compose.onNodeWithTag(NewAgentTags.MESSAGE_FIELD).performTextInput("hi")
         val written = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.NewAgent>().last().v2
         assertEquals("hi", ((written as NewAgentAct.Write).v1 as MessageAct.Typed).words.text)
+    }
+
+    @Test
+    fun theAccountsSheetAddsAnAccountAsTheCoreOffers() {
+        val mirror = draw(VISIT.at { m -> m.frame.sheet.value?.kind == SheetKind.ACCOUNTS && m.shared.pages.accounts.value != null })
+        compose.onNodeWithTag(TestTags.ACCOUNTS_ADD).performClick()
+        assertEquals(listOf(PhoneIntent.Act(mirror.shared.pages.accounts.value!!.add.act!!)), sent)
+    }
+
+    @Test
+    fun settingsDrawFromTheCore() {
+        draw(VISIT.at { m -> m.frame.stack.value.lastOrNull()?.page == PhonePage.Settings && m.shared.pages.settings.value != null })
+        compose.onNodeWithTag(SettingsTags.SCREEN).assertIsDisplayed()
+    }
+
+    @Test
+    fun usageDrawsFromTheCore() {
+        draw(VISIT.at { m -> m.frame.stack.value.lastOrNull()?.page == PhonePage.Usage && m.shared.pages.usage.value != null })
+        compose.onNodeWithTag(UsageTags.SCREEN).assertIsDisplayed()
     }
 
     private companion object {

@@ -1,0 +1,188 @@
+package sh.amux.shell
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import sh.amux.appcore.AccountsAct
+import sh.amux.appcore.Act
+import sh.amux.appcore.AccountsView
+import sh.amux.appcore.DeletionFailure
+import sh.amux.appcore.ExportView
+import sh.amux.appcore.LeavingQuestion
+import sh.amux.appcore.Offer
+import sh.amux.appcore.ProfileLine
+import sh.amux.appcore.Seller
+import sh.amux.appcore.SettingsPage
+import sh.amux.appcore.Standing
+import sh.amux.appcore.Words
+import sh.amux.features.AccountSwitcherContent
+import sh.amux.features.DeleteAccountAction
+import sh.amux.features.DeleteAccountPhaseUi
+import sh.amux.features.DeleteAccountSheet
+import sh.amux.features.DeleteAccountSheetState
+import sh.amux.features.DiagnosticsExportState
+import sh.amux.features.RemoveAccountAction
+import sh.amux.features.RemoveAccountDialog
+import sh.amux.features.RemoveAccountState
+import sh.amux.features.SettingsAccountItem
+import sh.amux.features.SettingsAction
+import sh.amux.features.SettingsAppearance
+import sh.amux.features.SettingsEntitlementBadge
+import sh.amux.features.SettingsNotificationStatus
+import sh.amux.features.SettingsScreen
+import sh.amux.features.SettingsScreenState
+import sh.amux.features.act
+import sh.amux.features.notTaken
+
+/**
+ * What Settings shows that is the phone's own rather than its core's: how
+ * the app looks, whether it may notify, and what it is.
+ */
+data class PhoneLocal(
+    val appearance: SettingsAppearance = SettingsAppearance.System,
+    val notifications: SettingsNotificationStatus = SettingsNotificationStatus.NotAsked,
+    val pushDeliveryComingSoon: Boolean = true,
+    val appVersion: String = "",
+    val diagnostics: DiagnosticsExportState = DiagnosticsExportState.Idle,
+)
+
+/** The account a line is of, by the id the old screens keep. */
+private val ProfileLine.id: String
+    get() = profile.toString()
+
+private val ProfileLine.signedIn: Boolean
+    get() = standing != Standing.NO_ACCOUNT && standing != Standing.SIGNED_OUT
+
+/**
+ * The phone's Settings: its accounts and its amux's switches from the core,
+ * the rest from [local]. What only the app can do goes to [onLocal].
+ */
+@Composable
+internal fun CoreSettings(
+    accounts: AccountsView?,
+    settings: SettingsPage?,
+    export: ExportView?,
+    local: PhoneLocal,
+    press: (Offer) -> Unit,
+    back: () -> Unit,
+    onLocal: (SettingsAction) -> Unit,
+) {
+    val lines = accounts?.accounts.orEmpty()
+    val switches = settings?.settings
+    val line = { id: String -> lines.firstOrNull { it.id == id } }
+    SettingsScreen(
+        state = SettingsScreenState(
+            accounts = lines.map { it.settingsItem() },
+            appearance = local.appearance,
+            notificationStatus = local.notifications,
+            pushDeliveryComingSoon = local.pushDeliveryComingSoon,
+            shareUsage = switches?.telemetry?.on ?: false,
+            autoReports = switches?.autoReports?.on ?: false,
+            diagnosticsExport = export?.failed?.let { DiagnosticsExportState.Failed(notTaken(it)) } ?: local.diagnostics,
+            deviceName = switches?.name?.words?.text.orEmpty(),
+            appVersion = local.appVersion,
+        ),
+        onAction = { action ->
+            when (action) {
+                SettingsAction.Back -> back()
+                SettingsAction.SignIn -> lines.firstOrNull { it.inFront }?.let { press(it.signIn) }
+                SettingsAction.AddAccount -> accounts?.let { press(it.add) }
+                is SettingsAction.SelectAccount -> line(action.accountId)?.let { press(it.switch) }
+                is SettingsAction.SignInAgain -> line(action.accountId)?.let { press(it.signIn) }
+                is SettingsAction.SignOut -> line(action.accountId)?.let { press(it.signOut) }
+                is SettingsAction.ManageSubscription -> line(action.accountId)?.let { press(it.getPro) }
+                is SettingsAction.RemoveAccount -> line(action.accountId)?.let { press(it.remove) }
+                is SettingsAction.DeleteAccount -> line(action.accountId)?.let { press(it.delete) }
+                is SettingsAction.SetShareUsage -> switches?.let { press(it.telemetry.flip) }
+                is SettingsAction.SetAutoReports -> switches?.let { press(it.autoReports.flip) }
+                SettingsAction.ExportDiagnostics -> export?.let { press(it.export) } ?: onLocal(action)
+                else -> onLocal(action)
+            }
+        },
+    )
+}
+
+private fun ProfileLine.settingsItem() = SettingsAccountItem(
+    id = id,
+    name = name,
+    email = email,
+    line = label,
+    signedIn = signedIn,
+    selected = inFront,
+    expired = standing == Standing.SIGN_IN_AGAIN,
+    entitlementBadge = if (standing == Standing.PRO) SettingsEntitlementBadge.Pro else SettingsEntitlementBadge.Free,
+    signingIn = signingIn,
+)
+
+/** The accounts on this phone, switched between in the sheet the core opens. */
+@Composable
+internal fun CoreAccountsSheet(
+    accounts: AccountsView,
+    press: (Offer) -> Unit,
+    usage: () -> Unit,
+    settings: (() -> Unit)?,
+) {
+    val line = { id: String -> accounts.accounts.firstOrNull { it.id == id } }
+    AccountSwitcherContent(
+        accounts = accounts.accounts.map(::accountUi),
+        onSelectAccount = { id -> line(id)?.let { press(it.switch) } },
+        onSignInAgain = { id -> line(id)?.let { press(it.signIn) } },
+        onAddAccount = { press(accounts.add) },
+        onOpenUsage = usage,
+        onOpenSettings = { settings?.invoke() },
+    )
+}
+
+/** What the core asks before an account leaves this phone. */
+@Composable
+internal fun LeavingQuestionDialog(question: LeavingQuestion, press: (Offer) -> Unit, act: (Act) -> Unit) {
+    when (question) {
+        is LeavingQuestion.Remove -> RemoveAccountDialog(
+            state = RemoveAccountState(accountId = question.profile.toString(), email = question.email),
+            onAction = { action ->
+                when (action) {
+                    is RemoveAccountAction.Confirm -> press(question.remove)
+                    RemoveAccountAction.Cancel -> press(question.cancel)
+                }
+            },
+        )
+        is LeavingQuestion.Delete -> DeleteAccountSheet(
+            state = DeleteAccountSheetState(
+                accountId = question.profile.toString(),
+                email = question.email,
+                typedEmail = question.typed.words.text,
+                phase = when (val failed = question.failed) {
+                    null -> DeleteAccountPhaseUi.Asking
+                    is DeletionFailure.Refused -> DeleteAccountPhaseUi.Failed(failed.v1)
+                    DeletionFailure.CouldNotTell -> DeleteAccountPhaseUi.Failed(stringResource(R.string.shell_delete_could_not_tell))
+                    DeletionFailure.Unrecognised -> DeleteAccountPhaseUi.Failed(stringResource(R.string.shell_delete_unrecognised))
+                },
+            ),
+            onAction = { action ->
+                when (action) {
+                    is DeleteAccountAction.TypeEmail ->
+                        act(Act.Accounts(AccountsAct.EmailTyped(Words(action.text, emptyList()), question.typed.rev)))
+                    DeleteAccountAction.ConfirmDelete, DeleteAccountAction.TryAgain -> press(question.delete)
+                    is DeleteAccountAction.OpenBillingPortal -> Unit
+                    DeleteAccountAction.Cancel -> press(question.cancel)
+                }
+            },
+        )
+        is LeavingQuestion.Renews -> DeleteAccountSheet(
+            state = DeleteAccountSheetState(
+                accountId = question.profile.toString(),
+                email = question.email,
+                phase = DeleteAccountPhaseUi.Blocked(
+                    providerPlace = if (question.at == Seller.GOOGLE_PLAY) "Google Play" else "the App Store",
+                    manageUrl = "",
+                ),
+            ),
+            onAction = { action ->
+                when (action) {
+                    is DeleteAccountAction.OpenBillingPortal -> press(question.stop)
+                    DeleteAccountAction.Cancel -> press(question.cancel)
+                    else -> Unit
+                }
+            },
+        )
+    }
+}

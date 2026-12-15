@@ -44,7 +44,8 @@ fn bytes(changes: &[PhoneChanges]) -> Vec<u8> {
 
 /// A visit that goes through every part of the phone's frame and of what
 /// it shares with the other apps: the list, a chat as it streams, its
-/// files, a notification, New Agent, the other tab, and the agent deleted.
+/// files, a notification, New Agent, the other tab, the accounts, Settings,
+/// Usage, and the agent deleted.
 fn steps(to: &Path, name: &str, config: PhoneConfig) {
     let mut p = Pocket::new(config);
     p.studio.write("code/README.md", "# Code\n");
@@ -117,6 +118,17 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
     seen.look(&p);
     p.go(PhoneIntent::Tab(Tab::Agents));
     seen.look(&p);
+    // The account button's sheet, then Settings and Usage, each read in.
+    p.go(PhoneIntent::Accounts);
+    seen.look(&p);
+    p.back();
+    for page in [PhonePage::Settings, PhonePage::Usage] {
+        p.go(PhoneIntent::Open(page));
+        p.w.settle();
+        seen.look(&p);
+        p.back();
+        seen.look(&p);
+    }
     p.studio.delete(&other);
     p.w.settle();
     seen.look(&p);

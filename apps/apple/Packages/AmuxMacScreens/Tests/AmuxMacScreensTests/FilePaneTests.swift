@@ -8,10 +8,12 @@ import XCTest
 @MainActor
 final class FilePaneTests: XCTestCase {
     private func lines(
-        _ text: String, top: Int? = nil, picked: ClosedRange<Int>? = nil, size: CGFloat = 14,
-        highlighting: CodeHighlighting = .plain
+        _ text: String, top: Int? = nil, opensAt: Int? = nil, picked: ClosedRange<Int>? = nil, size: CGFloat = 14,
+        code: @escaping () -> HighlightedCode = { HighlightedCode(lines: [], hashes: []) }
     ) -> FileLines {
-        FileLines(text: text, path: "/a/b.rs", top: top, picked: picked, marks: nil, size: size, highlighting: highlighting)
+        FileLines(
+            text: text, path: "/a/b.rs", top: top.map { ($0, 0) }, opensAt: opensAt, picked: picked, marks: nil,
+            size: size, code: code)
     }
 
     private func shown(_ lines: FileLines, scrollers: NSScroller.Style = .overlay) -> FileTextView {
@@ -32,7 +34,7 @@ final class FilePaneTests: XCTestCase {
     private func text(_ count: Int) -> String { (1...count).map { "line \($0)\n" }.joined() }
 
     func testAFileOpensOnTheLineNamedWithWhatLeadsUpToIt() throws {
-        let view = shown(lines(text(2000), picked: 1500...1500))
+        let view = shown(lines(text(2000), opensAt: 1500, picked: 1500...1500))
         let rect = try XCTUnwrap(view.numbered.rect(ofLine: 1500))
         let seen = view.contentView.bounds
         XCTAssertTrue(seen.contains(CGPoint(x: 10, y: rect.midY + view.words.textContainerInset.height)))
@@ -84,11 +86,8 @@ final class FilePaneTests: XCTestCase {
         let line = "fn main() {}"
         let view = FileTextView()
         view.frame = NSRect(x: 0, y: 0, width: 420, height: 300)
-        let colours = CodeHighlighting { request in
-            guard case .file = request else { return nil }
-            return HighlightedCode(lines: [[0, 2, 1]], hashes: [HighlightedCode.lineHash(line)])
-        }
-        view.show(lines(line, highlighting: colours))
+        let colours = HighlightedCode(lines: [[0, 2, 1]], hashes: [HighlightedCode.lineHash(line)])
+        view.show(lines(line, code: { colours }))
         view.layoutSubtreeIfNeeded()
         func ink(_ at: Int) -> NSColor? {
             view.words.textStorage?.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor

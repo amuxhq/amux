@@ -647,6 +647,9 @@ fn each_chat_keeps_its_own_pane_open_or_not_with_its_own_folds() {
     terminal.app = terminal.w.relaunch(terminal.app);
     terminal.open(&one);
     assert!(terminal.card().open && terminal.card().sections[0].folded);
+    let turn = terminal.card().turn.clone();
+    terminal.press(&turn);
+    assert!(!terminal.card().open);
 }
 
 #[test]

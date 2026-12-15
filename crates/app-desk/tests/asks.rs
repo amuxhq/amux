@@ -833,7 +833,13 @@ fn an_answer_that_may_not_have_arrived_is_sent_again_only_by_the_person() {
     assert_eq!(send(desk.ask()), Offer::Disabled(Why::NotConfirmed));
     desk.w.advance(600_000);
     assert_eq!(desk.answers(), []);
-    desk.answer(|ask| ask.resend.clone());
+    let resend = desk.ask().resend.clone();
+    let held = desk.hold_request(Kind::SendInput);
+    desk.app.press(&resend);
+    desk.w.until_held(&held);
+    desk.app.press(&resend);
+    desk.w.release(held);
+    desk.w.settle();
     let skipped = QuestionResponse::default();
     let sent = vec![picked(1), skipped.clone(), skipped];
     assert_eq!(desk.answers(), [responses(sent)]);

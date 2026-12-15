@@ -4,7 +4,7 @@
 
 use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
-use app_core::kit::{ChatId, Have, Offer, Told};
+use app_core::kit::{ChatId, Have, Offer, ProfileId, Told};
 use app_core::review::ReviewAct;
 use app_core::{Act, Body, Page, Why};
 
@@ -20,6 +20,13 @@ use crate::{DeskIntent, SidebarAct, ToolsAct, WindowAct};
 
 fn ready(intent: DeskIntent) -> DeskOffer {
     Offer::Ready(intent)
+}
+
+/// What a device is called, once its profile's fleet has said.
+fn device_name(profile: &ProfileId, host: &[u8], told: &Told) -> String {
+    let fleet = told.fleet_so_far(profile);
+    let host = fleet.and_then(|fleet| fleet.host(host));
+    host.map(|host| host.name().to_owned()).unwrap_or_default()
 }
 
 /// Opens the search of a device's files, by the names listed.
@@ -68,6 +75,7 @@ impl Place {
             }),
             device: self.device_shown().map(|device| DeviceFilesView {
                 of: device.of.clone(),
+                device: device_name(device.of.profile(), device.of.host(), told),
                 find: ready(device_find(&device.of)),
                 close: ready(DeskIntent::CloseFiles),
             }),
@@ -119,6 +127,7 @@ impl Place {
         };
         Some(ToolsView {
             chat: chat.clone(),
+            device: device_name(&chat.profile, &chat.agent.host, told),
             open: tools.is_some_and(|tools| tools.open),
             wide: tools.is_some_and(|tools| tools.wide()),
             tabs: tabs.collect(),

@@ -12,6 +12,8 @@ use crate::tools::Shows;
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DeviceFilesView {
     pub of: FilesOf,
+    /// The name of the device they are on; empty until it is known.
+    pub device: String,
     /// Opens the search of them, which takes the keys.
     pub find: DeskOffer,
     pub close: DeskOffer,
@@ -125,6 +127,9 @@ impl Default for SidebarView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ToolsView {
     pub chat: ChatId,
+    /// The name of the device the agent works on, whose files and
+    /// terminals these are; empty until it is known.
+    pub device: String,
     pub open: bool,
     /// Over the chat, which is hidden.
     pub wide: bool,

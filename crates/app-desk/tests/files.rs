@@ -365,6 +365,16 @@ fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
 }
 
 #[test]
+fn the_tools_beside_a_chat_and_a_devices_files_name_the_device_they_are_on() {
+    let mut desk = looking();
+    let tools = desk.app.screen().frame.tools.clone();
+    assert_eq!(tools.expect("the chat is on screen").device, "studio");
+    desk.show_studio();
+    let device = desk.app.screen().frame.device.clone();
+    assert_eq!(device.expect("its files are on screen").device, "studio");
+}
+
+#[test]
 fn a_devices_files_are_searched_from_their_view_and_the_menu_with_the_keys_in_the_search() {
     let mut desk = looking();
     desk.show_studio();

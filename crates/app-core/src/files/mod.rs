@@ -47,14 +47,16 @@ impl FilesOf {
         }
     }
 
-    fn profile(&self) -> &ProfileId {
+    /// The profile the device they are on is paired in.
+    pub fn profile(&self) -> &ProfileId {
         match self {
             FilesOf::Agent(chat) => &chat.profile,
             FilesOf::Device { profile, .. } => &profile.0,
         }
     }
 
-    fn host(&self) -> &[u8] {
+    /// The device they are on.
+    pub fn host(&self) -> &[u8] {
         match self {
             FilesOf::Agent(chat) => &chat.agent.host,
             FilesOf::Device { host, .. } => &host.0,

@@ -17,7 +17,7 @@ use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use screen::{DeskChanges, DeskFrame, DeskPart};
-use wire::ByteKey;
+use app_core::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;

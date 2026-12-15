@@ -10,9 +10,9 @@ autotests = false
 [dependencies]
 app-core = { workspace = true }
 uniffi = { workspace = true }
-wire = { workspace = true }
 
 [dev-dependencies]
+wire = { workspace = true }
 app-test = { workspace = true }
 app-world = { workspace = true }
 prost = { workspace = true }

@@ -306,9 +306,9 @@ impl Face {
             Code::Down => !editor.on_last_line(),
             Code::Char(c) if key.ctrl => "jbfpnewukdy".contains(c),
             Code::Char(_) => !key.alt,
-            Code::Backspace | Code::Delete | Code::Left | Code::Right | Code::Home | Code::End => {
-                true
-            }
+            // Ctrl+Home and Ctrl+End move the chat, not the caret.
+            Code::Home | Code::End => !key.ctrl,
+            Code::Backspace | Code::Delete | Code::Left | Code::Right => true,
         };
         if !takes {
             return None;

@@ -14,6 +14,7 @@ mod carry;
 mod driver;
 mod failure;
 mod places;
+pub mod proxies;
 mod runner;
 mod wake;
 

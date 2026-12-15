@@ -56,6 +56,7 @@ impl Proxies {
         let host = target.host_id.0.clone();
         cx.effect(Effect::OpenProxy {
             proxy: self.made,
+            profile: profile.clone(),
             host,
         });
         self.open.push(Proxy {

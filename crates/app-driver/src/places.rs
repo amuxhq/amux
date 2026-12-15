@@ -37,7 +37,7 @@ impl Places {
         })
     }
 
-    async fn profile(&self, id: &ProfileId) -> Result<Client, Failure> {
+    pub async fn profile(&self, id: &ProfileId) -> Result<Client, Failure> {
         let cell = self
             .profiles
             .lock()

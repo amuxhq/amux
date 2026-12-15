@@ -12,6 +12,7 @@ app-core = { workspace = true }
 client = { workspace = true }
 futures-util = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 tonic = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 
@@ -20,9 +21,11 @@ bytes = { workspace = true }
 http-body = { workspace = true }
 http-body-util = { workspace = true }
 net-harness = { workspace = true }
+node = { workspace = true }
 patience = { workspace = true }
 prost = { workspace = true }
 provider-fakes = { workspace = true }
+settings = { workspace = true }
 tower = { workspace = true }
 ui-state = { workspace = true }
 uuid = { workspace = true }

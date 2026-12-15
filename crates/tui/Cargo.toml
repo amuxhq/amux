@@ -16,6 +16,9 @@ fixtures = []
 # is coloured by ui-code; the TUI owns layout, keys and ephemeral view state
 # only.
 [dependencies]
+app-core = { workspace = true }
+app-driver = { workspace = true }
+app-term = { workspace = true }
 attachments = { workspace = true }
 client = { workspace = true }
 os = { workspace = true }

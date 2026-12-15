@@ -14,7 +14,7 @@ use app_core::new_agent::{Manner, NewAgentAct};
 use app_core::reports::ReportsAct;
 use app_core::{Act, Body, ChatPane, FieldId, Offer, Page, Tool};
 
-use crate::frame::{ChatAt, HelpOf, Keys, Leader, Notice, Selected, ToolAt};
+use crate::frame::{Answer, ChatAt, HelpOf, Keys, Leader, Notice, Selected, ToolAt};
 use crate::keys::{Code, Key};
 use crate::layout::Layout;
 use crate::{Go, TermConfig, TermIntent};
@@ -105,14 +105,6 @@ enum Pane {
     Composer,
     Overview,
     Tool,
-}
-
-/// The two answers to a question asked before something is done.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Answer {
-    #[default]
-    Yes,
-    No,
 }
 
 impl Place {
@@ -901,6 +893,7 @@ impl Place {
             copy_on_select: self.layout.copy_on_select,
             selected: self.selected_view(body, told),
             narrow,
+            answer: self.answer,
         }
     }
 

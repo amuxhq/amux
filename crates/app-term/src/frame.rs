@@ -42,6 +42,17 @@ pub struct TermFrame {
     pub selected: Option<Selected>,
     /// The terminal is too narrow for a tool beside the chat.
     pub narrow: bool,
+    /// The answer Enter gives to a question asked before something is
+    /// done.
+    pub answer: Answer,
+}
+
+/// The two answers to a question asked before something is done.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Answer {
+    #[default]
+    Yes,
+    No,
 }
 
 /// What fills the terminal.

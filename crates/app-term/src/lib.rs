@@ -18,7 +18,7 @@ use app_core::kit::{ChatId, Cx, Depth, Effect, HostFacts, Interest, ProfileId, S
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
-pub use frame::{At, ChatAt, HelpOf, Keys, Leader, Notice, Offer, Selected, TermFrame, ToolAt};
+pub use frame::{Answer, At, ChatAt, HelpOf, Keys, Leader, Notice, Offer, Selected, TermFrame, ToolAt};
 pub use keys::{Code, Key};
 pub use layout::CHATS_KEPT;
 use place::Place;

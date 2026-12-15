@@ -17,7 +17,7 @@ use crate::start::CodeStep;
 use crate::tools::Shows;
 use crate::{DeskIntent, SidebarAct, ToolsAct, WindowAct};
 
-fn ready(intent: DeskIntent) -> DeskOffer {
+pub(crate) fn ready(intent: DeskIntent) -> DeskOffer {
     Offer::Ready(intent)
 }
 
@@ -73,6 +73,7 @@ impl Place {
                 })
                 .collect(),
             waiting: profile.and_then(|(_, at)| at.new_agent.begins()),
+            notices: self.notices(body, told),
             not_made: walk
                 .and_then(|walk| walk.not_made.clone())
                 .map(|not_made| NotMadeNotice {

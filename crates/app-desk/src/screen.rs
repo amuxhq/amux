@@ -71,7 +71,18 @@ parts! {
         /// An agent that was not started, while the person was busy with
         /// something else.
         not_made: NotMade(Option<NotMadeNotice>),
+        /// The devices asking to pair to tell the person outside the app,
+        /// each by its ask's token: one that arrived while no window of the
+        /// app's was in front, until it is over or opened.
+        notices: Notices(Vec<DeskNotice>),
     }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DeskNotice {
+    pub ask: app_core::devices::AskView,
+    /// Opens the device's page, with its question.
+    pub open: DeskOffer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

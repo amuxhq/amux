@@ -166,7 +166,12 @@ impl Devices {
     pub fn act(&mut self, profile: &ProfileId, act: DevicesAct, cx: &mut Cx<'_>) -> Option<News> {
         match act {
             DevicesAct::Open(host) => {
-                if listed(profile, &host.0, cx.told()).is_some() {
+                // A profile just put in front may not have its list yet;
+                // settling closes a page whose device is not on it.
+                let fleet = cx.told().fleet(profile);
+                let unlisted =
+                    matches!(fleet, crate::kit::Have::Have(fleet) if fleet.host(&host.0).is_none());
+                if !unlisted {
                     // The code is on the way to add a device, which this
                     // takes the place of.
                     self.code = None;

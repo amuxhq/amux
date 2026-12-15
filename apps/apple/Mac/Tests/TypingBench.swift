@@ -45,7 +45,7 @@ final class TypingBench: XCTestCase {
         }
         let platform = Still()
         let desk = Desk(
-            try deskStart(config: AttachConfig(config: environment["AMUX_CONFIG"])), platform: platform)
+            try deskStart(config: AttachConfig(config: environment["AMUX_CONFIG"]), openedForAsk: false), platform: platform)
         platform.desk = desk
         defer { desk.stop() }
         var sent: [Double] = []

@@ -746,7 +746,7 @@ impl Body {
 
     /// The asks to pair waiting in every profile, each naming its profile
     /// where it is not the one in front.
-    fn devices_around(&self, told: &Told) -> DevicesAround {
+    pub fn devices_around(&self, told: &Told) -> DevicesAround {
         let front = self.accounts.current();
         let mut around = DevicesAround::default();
         for (id, profile) in &self.profiles {

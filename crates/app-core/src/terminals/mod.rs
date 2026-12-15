@@ -175,6 +175,8 @@ pub enum TerminalsNews {
     Captured(wire::Attachment),
     /// A path the shell printed, to read where files are read.
     OpenFile { path: String, line: Option<u32> },
+    /// An address the shell printed, to open as one in the chat does.
+    Link(String),
 }
 
 /// A line of the screen, or of the history read back.
@@ -437,6 +439,9 @@ struct View {
     lost: bool,
     /// The next wait before a broken connection is made again.
     wait: Ms,
+    /// Its connection broke, and the next one is made by itself rather
+    /// than by the person.
+    again: bool,
     /// The device's list has had its shell.
     listed: bool,
     reading: Option<(u64, u64)>,

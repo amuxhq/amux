@@ -23,7 +23,7 @@ use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
 use crate::settings::SettingsPage;
-use crate::setup::SetupView;
+use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
@@ -53,7 +53,8 @@ pub enum Tool {
     /// An open file, by its number.
     File(u64),
     Terminal(u64),
-    Previews,
+    /// A page, by its number.
+    Page(u64),
 }
 
 parts! {
@@ -358,6 +359,14 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 question.reply.clone(),
             ))
         });
+        let setup = self.pages.setup.as_ref();
+        let setup = setup.and_then(|page| match &page.step.as_ref()?.screen {
+            SetupScreen::Welcome(welcome) => Some((
+                FieldId::SetupName(page.profile.clone()),
+                welcome.name.clone(),
+            )),
+            _ => None,
+        });
         let report = match &self.pages.report {
             Some(ReportView::Open(report)) => Some(report),
             Some(ReportView::Offered { .. }) | None => None,
@@ -406,7 +415,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             .chain(name)
             .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        fields.chain(reply).chain(report).collect()
+        fields.chain(reply).chain(setup).chain(report).collect()
     }
 }
 

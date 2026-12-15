@@ -80,11 +80,19 @@ fn run_swift(args: &[String]) -> Result<()> {
              import func AmuxAppCore.FfiConverterTypeHostNews_lower\n\
              import func AmuxAppCore.uniffiEnsureAppCoreInitialized\n\
              import func AmuxAppCore.uniffiEnsureAppDeskInitialized\n\
-             import struct AmuxAppCore.DeskChanges\n"
+             import struct AmuxAppCore.DeskChanges\n\
+             import enum AmuxAppCore.PhoneIntent\n\
+             import func AmuxAppCore.FfiConverterTypePhoneChanges_lift\n\
+             import func AmuxAppCore.FfiConverterTypePhoneConfig_lower\n\
+             import func AmuxAppCore.FfiConverterTypePhoneIntent_lower\n\
+             import func AmuxAppCore.uniffiEnsureAppPhoneInitialized\n\
+             import struct AmuxAppCore.PhoneChanges\n\
+             import struct AmuxAppCore.PhoneConfig\n"
         );
         for (file, imports) in [
             ("AmuxAppCore.swift", values),
             ("AmuxAppDesk.swift", values),
+            ("AmuxAppPhone.swift", values),
             ("AmuxBridge.swift", &bridge),
         ] {
             let path = out_dir.join(file);
@@ -101,6 +109,7 @@ fn run_swift(args: &[String]) -> Result<()> {
             "AmuxAppValuesFFI.h",
             "AmuxAppCoreFFI.h",
             "AmuxAppDeskFFI.h",
+            "AmuxAppPhoneFFI.h",
             "AmuxBridgeFFI.h",
         ] {
             if out_dir.join(header).exists() {

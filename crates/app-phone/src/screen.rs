@@ -35,7 +35,7 @@ parts! {
     #[derive(Default)]
     PhoneFrame by PhonePart {
         tab: Tab(Tab),
-        tabs: Tabs(Vec<TabView>),
+        tabs: Tabs(Vec<PhoneTabView>),
         /// The pages of the tab on show, over its foot, the last on top.
         /// Each keeps its id while it is there, and a page that comes back
         /// is another.
@@ -64,7 +64,7 @@ parts! {
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct TabView {
+pub struct PhoneTabView {
     pub tab: Tab,
     pub on: bool,
     pub select: PhoneOffer,

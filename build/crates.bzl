@@ -196,6 +196,7 @@ CRATES = {
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-embedded:app-embedded",
+            "//crates/app-phone:app-phone",
             "//crates/app-runtime:app-runtime",
             "//crates/app-values:app-values",
             "//crates/client:client",
@@ -400,6 +401,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/app-desk:app-desk",
+            "//crates/app-phone:app-phone",
             "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
@@ -1003,6 +1005,22 @@ CRATES = {
         "dev": [
             "//third-party/rust:tokio"
         ]
+    },
+    "phone-stories": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-phone:app-phone",
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:uniffi"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "preview": {
         "version": "0.1.0",

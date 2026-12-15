@@ -14,7 +14,7 @@ use crate::card::{AgentSetting, Card, Cards, Overview};
 use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
 use crate::crashes::Crashes;
 use crate::devices::{Devices, DevicesAround};
-use crate::feed::Feed;
+use crate::feed::{Feed, FeedAct};
 use crate::files::{AroundFiles, FileContent, Files, FilesAct, FilesNews, FilesOf, FilesPane};
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
@@ -24,12 +24,12 @@ use crate::kit::{
 use crate::message::MessageAct;
 use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
-use crate::previews::Previews;
+use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
 use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
 use crate::seen::Seen;
 use crate::settings::Settings;
-use crate::setup::Setup;
+use crate::setup::{Beside, Setup};
 use crate::terminals::{Terminals, TerminalsNews};
 use crate::updates::Updates;
 use crate::usage::Usage;
@@ -58,6 +58,10 @@ pub trait Shape {
     /// Whether an update may restart the app in front of the person, once
     /// they have left it alone: a terminal comes back in place.
     const RESTARTS_IN_FRONT: bool;
+
+    /// Whether the app draws web pages. One that cannot opens every link in
+    /// the system's browser.
+    const PAGES: bool = true;
 
     fn new(config: Self::Config) -> Self::Nav;
 
@@ -119,6 +123,7 @@ pub enum News {
     /// They tapped a notification about a shell of its, named by its id.
     OpenTerminal(ChatId, String),
     Terminals(ChatId, TerminalsNews),
+    Previews(ChatId, PreviewsNews),
     /// Its agent was settled from here, or will be once its device is back.
     Settled(ChatId),
     /// Its agent was deleted from here.
@@ -131,6 +136,13 @@ pub enum News {
         profile: ProfileId,
         host: Vec<u8>,
     },
+    /// The person said in setting up whether to offer the account to a
+    /// device just paired.
+    OfferAccount {
+        profile: ProfileId,
+        device: Vec<u8>,
+        make: bool,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -142,6 +154,8 @@ pub struct Body {
     pub reports: Reports,
     pub profiles: BTreeMap<ProfileId, Profile>,
     pub chats: BTreeMap<ChatId, Chat>,
+    proxies: Proxies,
+    pages: bool,
     questions: Questions,
     cards: Cards,
     manner: Manner,
@@ -222,6 +236,11 @@ impl Body {
                     self.news.push(News::Composer(id.clone(), one));
                 }
             }
+            // A link to `localhost` means the agent's device, where its pages
+            // know to look.
+            Act::Feed(id, FeedAct::Link(url)) => {
+                self.act(Act::Previews(id, PreviewsAct::Link { url }), cx);
+            }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
             Act::Asks(id, act) => {
                 let way = self.questions;
@@ -257,7 +276,19 @@ impl Body {
                 self.news
                     .extend(news.map(|news| News::Terminals(id.clone(), news)));
             }
-            Act::Previews(id, act) => self.in_chat(&id, |chat| chat.previews.act(&id, act, cx)),
+            Act::Previews(_, PreviewsAct::Link { url }) if !self.pages => {
+                if crate::feed::opens(&url) {
+                    cx.effect(Effect::OpenUrl(url));
+                }
+            }
+            Act::Previews(id, act) => {
+                let Some(chat) = self.chats.get_mut(&id) else {
+                    return;
+                };
+                let news = chat.previews.act(&id, act, &mut self.proxies, cx);
+                self.news
+                    .extend(news.map(|news| News::Previews(id.clone(), news)));
+            }
             Act::Files(of, act) => {
                 let news = self.files(&of).and_then(|files| files.act(&of, act, cx));
                 self.news.extend(news.map(|news| News::Files(of, news)));
@@ -299,6 +330,16 @@ impl Body {
                 let attachment = attachment.clone();
                 self.in_chat(id, |chat| chat.composer.add(attachment));
             }
+            News::Terminals(id, TerminalsNews::Link(url)) => {
+                let url = url.clone();
+                self.act(Act::Previews(id.clone(), PreviewsAct::Link { url }), cx);
+            }
+            News::Files(FilesOf::Agent(id), FilesNews::Page(path)) => {
+                if let Some(chat) = self.chats.get_mut(id) {
+                    let news = chat.previews.open_file(path.clone());
+                    self.news.push(News::Previews(id.clone(), news));
+                }
+            }
             // A path the shell printed opens as one in the chat does.
             News::Terminals(id, TerminalsNews::OpenFile { path, line }) => {
                 let link = ui_view::FileLink {
@@ -308,6 +349,11 @@ impl Body {
                 let open = FilesAct::Open { link, aside: false };
                 self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);
             }
+            News::OfferAccount {
+                profile,
+                device,
+                make,
+            } => self.accounts.offer(profile.clone(), device, *make, cx),
             News::Composer(chat, ComposerNews::Pick(command)) => {
                 if let Some(setting) = AgentSetting::named(*command) {
                     self.in_chat(chat, |chat| chat.card.pick_from(setting));
@@ -391,7 +437,8 @@ impl Body {
             interest.keep |= chat.composer.holds()
                 || chat.review.holds()
                 || chat.files.holds()
-                || chat.terminals.holds();
+                || chat.terminals.holds()
+                || chat.previews.holds();
             if interest.session.depth == Depth::Wide {
                 chat.left = None;
                 continue;
@@ -495,7 +542,9 @@ impl Body {
             self.news.extend(news.into_iter().map(News::NewAgent));
             let news = profile.devices.settle(id, shown(Page::Devices), cx);
             self.news.extend(news);
-            profile.setup.settle(id, shown(Page::Setup), cx);
+            let offerable = self.accounts.may_offer(id, self.holder, cx.told());
+            let news = profile.setup.settle(id, shown(Page::Setup), offerable, cx);
+            self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
         }
     }
@@ -539,6 +588,7 @@ impl Body {
 
     fn settle_chats(&mut self, cx: &mut Cx<'_>) {
         self.cards.settle(cx);
+        self.proxies.hear(cx);
         let mut gone = Vec::new();
         for (id, chat) in &mut self.chats {
             cx.follow(Follow::Inventory(id.profile.clone()));
@@ -579,7 +629,7 @@ impl Body {
             for one in chat.terminals.settle(id, shown, cx) {
                 self.news.push(News::Terminals(id.clone(), one));
             }
-            chat.previews.settle(id, tools, cx);
+            chat.previews.settle(id, &self.proxies, cx);
             chat.around.covered = chat.asks.covers(id, cx.told());
             chat.around.comments = chat.review.comments();
             for one in chat.composer.settle(id, &chat.around, cx) {
@@ -598,6 +648,15 @@ impl Body {
                 chat.terminals.let_go(&id, cx);
                 chat.review.let_go(cx);
             }
+        }
+        let pages = self.chats.iter().flat_map(|(id, chat)| {
+            let workspaces = chat.previews.workspaces();
+            workspaces.map(|target| (id.profile.clone(), target.workspace_id.clone()))
+        });
+        self.proxies.settle(&pages.collect(), cx);
+        // An app that draws no pages keeps no web data of theirs.
+        if self.pages {
+            self.proxies.keep_data(cx);
         }
     }
 
@@ -643,11 +702,24 @@ impl Body {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
             new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
             devices: of(Page::Devices).map(|(id, at)| at.devices.view(id, told)),
-            setup: of(Page::Setup).map(|(id, at)| at.setup.view(id, told)),
+            setup: of(Page::Setup).map(|(id, at)| {
+                let beside = Beside {
+                    ask: at.devices.ask_here(id, told),
+                    offer: self.accounts.offer_in_setup(id, self.holder, told),
+                    signing_in: self.accounts.signing_in(),
+                };
+                at.setup.view(id, told, beside)
+            }),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
-            account: self.accounts.around(self.holder, told),
+            account: self.accounts.around(self.holder, told).map(|mut around| {
+                // Setting up asks about it on its own step.
+                if current.is_some_and(|(_, at)| at.setup.running()) {
+                    around.offer = None;
+                }
+                around
+            }),
             devices_around: self.devices_around(told),
             agents: current.map(|(id, at)| at.fleet.around(id, reading, told)),
             crashes: self.crashes.view(),
@@ -750,7 +822,7 @@ impl Body {
                 review: chat.review.view(id, chat.around.gone),
                 review_map: chat.review.map(),
                 terminals: chat.terminals.view(id, told),
-                previews: chat.previews.view(id, told),
+                previews: chat.previews.view(id, &self.proxies, told),
             },
         })
     }
@@ -828,6 +900,7 @@ impl<S: Shape> App for Core<S> {
                 manner: S::manner(&config),
                 holder: S::holder(&config),
                 questions: S::QUESTIONS,
+                pages: S::PAGES,
                 cards: Cards::new(S::OVERVIEW),
                 ..Body::default()
             },

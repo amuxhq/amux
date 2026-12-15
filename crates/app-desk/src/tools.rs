@@ -4,7 +4,10 @@
 
 use std::collections::BTreeSet;
 
-use app_core::Tool;
+use app_core::kit::ChatId;
+use app_core::previews::PreviewsAct;
+use app_core::terminals::TerminalsAct;
+use app_core::{Act, Tool};
 
 /// What a tab shows.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -17,7 +20,22 @@ pub enum Shows {
     /// A file opened aside, by itself.
     File(u64),
     Terminal(u64),
-    Previews,
+    /// A page, of the agent's workspace or an `.html` file.
+    Page(u64),
+}
+
+impl Shows {
+    /// What closing its tab ends of the chat's: a terminal's view, as ✕
+    /// does, which ends a shell idle at its prompt; a page, with its
+    /// connections.
+    pub(crate) fn closing(&self, chat: &ChatId) -> Option<Act> {
+        let chat = chat.clone();
+        match *self {
+            Shows::Terminal(view) => Some(Act::Terminals(chat, TerminalsAct::Close { view })),
+            Shows::Page(page) => Some(Act::Previews(chat, PreviewsAct::Close { page })),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -43,7 +61,7 @@ impl Tab {
             }
             Shows::File(file) => Tool::File(file),
             Shows::Terminal(terminal) => Tool::Terminal(terminal),
-            Shows::Previews => Tool::Previews,
+            Shows::Page(page) => Tool::Page(page),
         };
         BTreeSet::from([tool])
     }

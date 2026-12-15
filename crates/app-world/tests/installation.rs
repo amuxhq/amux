@@ -149,6 +149,7 @@ fn a_restarted_device_comes_back_with_its_profiles() {
 #[test]
 fn setup_is_answered_a_step_at_a_time_and_an_agent_from_a_device_finishes_it() {
     let mut one = one();
+    one.desk.first_run();
     let setup = wire::SubscribeOnboardingRequest::default();
     let setup = follow(&mut one.w, &mut one.app, TOP, setup);
     let answer = |answer| wire::AnswerOnboardingRequest {

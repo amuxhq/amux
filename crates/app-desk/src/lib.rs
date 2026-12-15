@@ -40,7 +40,7 @@ use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
     DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskOpened, DeskPart, DeviceFilesView,
-    MenuView, PickerView, SidebarView, TabView, ToolsView, Windows,
+    MenuView, NotMadeNotice, PickerView, SidebarView, TabView, ToolsView, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
@@ -74,6 +74,8 @@ pub enum DeskIntent {
     Window(WindowAct),
     Code(CodeStep),
     PutAwayPicker,
+    /// Puts away the word of an agent that was not started.
+    PutAwayNotMade,
     /// Looks through a device's own files, over the Devices part.
     OpenFilesOf {
         profile: ByteKey,
@@ -199,6 +201,11 @@ impl Shape for Desk {
                 }
             }
             DeskIntent::PutAwayPicker => place.picker = None,
+            DeskIntent::PutAwayNotMade => {
+                if let Some(walk) = place.walk_mut() {
+                    walk.not_made = None;
+                }
+            }
             DeskIntent::OpenFilesOf { profile, host } => {
                 place.device_files(FilesOf::Device { profile, host });
             }

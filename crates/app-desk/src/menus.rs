@@ -10,8 +10,8 @@ use app_core::{Act, Body, Page};
 use crate::history::Way;
 use crate::place::Place;
 use crate::screen::{
-    DeskFrame, DeskOffer, DeviceFilesView, MenuView, PickerView, SidebarView, TabView, ToolsView,
-    Windows,
+    DeskFrame, DeskOffer, DeviceFilesView, MenuView, NotMadeNotice, PickerView, SidebarView,
+    TabView, ToolsView, Windows,
 };
 use crate::start::CodeStep;
 use crate::tools::Shows;
@@ -64,7 +64,12 @@ impl Place {
             }),
             usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
             waiting: profile.and_then(|(_, at)| at.new_agent.begins()),
-            not_made: walk.and_then(|walk| walk.not_made.clone()),
+            not_made: walk
+                .and_then(|walk| walk.not_made.clone())
+                .map(|not_made| NotMadeNotice {
+                    not_made,
+                    put_away: ready(DeskIntent::PutAwayNotMade),
+                }),
         }
     }
 

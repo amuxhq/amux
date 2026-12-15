@@ -1511,7 +1511,8 @@ fn someone_in_another_chat_is_told_of_a_refused_start_and_not_moved() {
         .frame
         .not_made
         .clone()
-        .expect("it is said");
+        .expect("it is said")
+        .not_made;
     assert_eq!(
         (told.begins.as_str(), told.on_page),
         ("fix the login", true)
@@ -1519,6 +1520,32 @@ fn someone_in_another_chat_is_told_of_a_refused_start_and_not_moved() {
     desk.open_page();
     assert_eq!(desk.written(), "fix the login");
     assert_eq!(desk.app.screen().frame.not_made, None);
+}
+
+#[test]
+fn a_refused_start_told_elsewhere_is_put_away_and_what_was_written_still_waits() {
+    let mut desk = two_devices();
+    folder_goes(&desk, desk.laptop, "web");
+    let made = desk
+        .w
+        .hold_request(&desk.app, Kind::CreateAgent, desk.laptop);
+    desk.start("fix the login");
+    let other = desk.studio.agents().remove(0);
+    desk.go(DeskIntent::OpenChat(desk.laptop.chat(&other)));
+    desk.w.release(made);
+    desk.w.settle();
+    let told = desk
+        .app
+        .screen()
+        .frame
+        .not_made
+        .clone()
+        .expect("it is said");
+    desk.app.press(&told.put_away);
+    desk.w.settle();
+    assert_eq!(desk.app.screen().frame.not_made, None);
+    desk.open_page();
+    assert_eq!(desk.written(), "fix the login");
 }
 
 #[test]

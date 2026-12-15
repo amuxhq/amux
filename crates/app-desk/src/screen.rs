@@ -68,8 +68,15 @@ parts! {
         waiting: Waiting(Option<String>),
         /// An agent that was not started, while the person was busy with
         /// something else.
-        not_made: NotMade(Option<NotMade>),
+        not_made: NotMade(Option<NotMadeNotice>),
     }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NotMadeNotice {
+    pub not_made: NotMade,
+    /// What was written stays on the New Agent page.
+    pub put_away: DeskOffer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

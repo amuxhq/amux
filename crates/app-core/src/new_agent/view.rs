@@ -33,6 +33,10 @@ pub struct NewAgentView {
     /// Why a folder was not kept, or not taken off its device's list.
     pub folder_not_changed: Option<WhyNot>,
     pub agents: Vec<AgentChoice>,
+    /// The list of agents and their settings is open to pick from.
+    pub picking: bool,
+    /// Opens it, or closes it.
+    pub turn_picker: Offer,
     /// The agent the person had picked, which its device no longer offers.
     pub gave_way: Option<String>,
     /// Whether it gets a workspace of its own; absent where it can have
@@ -124,6 +128,11 @@ impl NewAgent {
             Some(device) => open(Some(device)),
             None => Offer::Disabled(Why::NoDevice),
         };
+        let agents = self.agent_choices(profile, told);
+        let turn_picker = match agents.is_empty() {
+            true => Offer::Hidden,
+            false => of(NewAgentAct::Picking(!page.picking)),
+        };
         let says = page.unattached.is_some()
             || page.why.is_some()
             || page.gave_way.is_some()
@@ -164,7 +173,9 @@ impl NewAgent {
             choose_folder,
             folders: self.folders_view(profile, told),
             folder_not_changed: self.not_changed.clone(),
-            agents: self.agent_choices(profile, told),
+            agents,
+            picking: page.picking,
+            turn_picker,
             gave_way: page.gave_way.clone(),
             new_workspace: folder
                 .filter(|folder| in_repository(folder, host) != Some(false))

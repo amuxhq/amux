@@ -94,6 +94,9 @@ pub enum NewAgentAct {
         pick: NewAgentPick,
     },
     NewWorkspace(bool),
+    /// Opens the list of agents and their settings to pick from, or closes
+    /// it.
+    Picking(bool),
     /// Another agent like this one: its device, folder, agent and settings.
     Like(AgentKey),
     /// Starts what the page shows, which the offer names.
@@ -208,6 +211,8 @@ struct Page {
     /// nobody picked them, so no later agent starts on them.
     copied: (Option<String>, Option<String>),
     new_workspace: bool,
+    /// The list of agents and their settings is open.
+    picking: bool,
     unattached: Option<NotAttached>,
     /// Why this page is back.
     why: Option<WhyNot>,

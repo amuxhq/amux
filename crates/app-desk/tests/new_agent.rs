@@ -591,6 +591,24 @@ fn a_setting_picked_for_an_agent_no_longer_shown_is_not_taken() {
 }
 
 #[test]
+fn the_agent_picker_stays_open_through_choosing_an_agent_and_closes_on_a_setting() {
+    let mut desk = two_devices();
+    assert!(!desk.page().picking);
+    let open = desk.page().turn_picker.clone();
+    desk.press(&open);
+    assert!(desk.page().picking);
+    desk.pick_agent("Codex");
+    assert!(desk.page().picking);
+    desk.pick(NewAgentPick::Model(Some("gpt-5".to_owned())));
+    assert!(!desk.page().picking);
+    let open = desk.page().turn_picker.clone();
+    desk.press(&open);
+    let close = desk.page().turn_picker.clone();
+    desk.press(&close);
+    assert!(!desk.page().picking);
+}
+
+#[test]
 fn a_model_picked_is_the_devices_next_time_from_anywhere_and_a_permission_is_not() {
     let mut desk = two_devices();
     desk.on("studio");
@@ -950,6 +968,22 @@ fn what_return_takes_stays_on_its_folder_as_the_list_changes() {
     let enter = desk.folders().enter.clone();
     desk.press(&enter);
     assert_eq!(desk.folder(), Some(lit.as_str()));
+}
+
+#[test]
+fn each_place_to_list_folders_from_says_what_kind_of_device_it_is() {
+    let mut desk = two_devices();
+    desk.choose();
+    let places = desk.folders().places.iter();
+    let places: Vec<_> = places.map(|at| (at.name.as_str(), at.platform)).collect();
+    assert_eq!(
+        places,
+        [
+            ("", None),
+            ("laptop", Some(wire::Platform::Macos)),
+            ("studio", Some(wire::Platform::Macos))
+        ]
+    );
 }
 
 #[test]

@@ -41,8 +41,13 @@ impl NewAgent {
             } => self.in_folder(device.0, path, in_repository),
             NewAgentAct::Folders(act) => self.choose(profile, act, cx),
             NewAgentAct::Agent(id) => self.pick_agent(profile, id, cx.told()),
-            NewAgentAct::Pick { agent, pick } => self.pick(&agent, &pick),
+            NewAgentAct::Pick { agent, pick } => {
+                // The agent is one choice, its settings the last.
+                self.page.picking = false;
+                self.pick(&agent, &pick);
+            }
             NewAgentAct::NewWorkspace(on) => self.page.new_workspace = on,
+            NewAgentAct::Picking(on) => self.page.picking = on,
             NewAgentAct::Like(agent) => self.like(profile, agent, cx.told()),
             NewAgentAct::Start(target) => {
                 let may = self.may_start(profile, manner, cx.told()).is_ok();

@@ -144,6 +144,12 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// moving it and hands every event on.
     public nonisolated override class var isCompatibleWithResponsiveScrolling: Bool { true }
 
+    /// A press anywhere in the feed is the feed's. Said for the whole feed,
+    /// AppKit need not walk every row whenever it works out which parts of
+    /// the window a press would drag, which it does as often as anything
+    /// in the window moves.
+    public nonisolated override var mouseDownCanMoveWindow: Bool { false }
+
     /// The chat it draws and what its rows read from around it. A feed
     /// draws one chat for as long as it lives, though that chat may come
     /// back to it afresh, closed and opened again.

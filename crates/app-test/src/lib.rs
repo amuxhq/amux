@@ -24,7 +24,7 @@ use std::rc::Rc;
 
 use app_core::kit::{
     App, Control, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output, Seed,
-    Shared, Words, without_memos,
+    Shared, Tally, Words, without_memos,
 };
 use app_core::{Act, FieldId};
 use kept::Kept;
@@ -74,6 +74,11 @@ struct Inside<A: App> {
     /// The comparison with a screen built from nothing that a step which
     /// changed nothing on screen put off.
     unchecked: Option<fn(&mut Self)>,
+    /// The native side takes what changed only when the test says, as a
+    /// busy main thread does.
+    takes_held: bool,
+    /// What was handed over since the test last asked.
+    handed: Tally,
 }
 
 impl<A: App> TestApp<A>
@@ -128,6 +133,8 @@ where
                 wake: None,
                 story,
                 unchecked: None,
+                takes_held: false,
+                handed: Tally::default(),
             })),
             screens: Kept::default(),
             calls: Kept::default(),
@@ -291,6 +298,27 @@ where
         self
     }
 
+    /// From now on the native side takes what changed only at [`Self::take`],
+    /// and its copy of the screen stays as it was between.
+    pub fn hold_takes(&mut self) -> &mut Self {
+        let mut inside = self.inside();
+        inside.check_put_off();
+        inside.takes_held = true;
+        drop(inside);
+        self
+    }
+
+    /// The native side takes what changed since it last took: what that
+    /// carried.
+    pub fn take(&mut self) -> Tally {
+        self.inside().take()
+    }
+
+    /// Everything handed over since this was last asked, at every take.
+    pub fn handed(&mut self) -> Tally {
+        std::mem::take(&mut self.inside().handed)
+    }
+
     /// What the app asked of the platform since this was last read, but for
     /// what it keeps and reads back, which is done as it asks.
     pub fn effects(&mut self) -> Vec<Effect> {
@@ -334,17 +362,8 @@ where
                 asked => Rc::make_mut(&mut self.asked).push(asked),
             }
         }
-        let handed = self.core.screen();
-        let changes = handed.since(self.copy.as_deref());
-        let quiet = changes.is_empty();
-        let copy = self.copy.take().map(Rc::unwrap_or_clone);
-        self.copy = A::Screen::apply(copy, changes).map(Rc::new);
-        match quiet {
-            true => self.unchecked = Some(Self::check_copy),
-            false => {
-                self.unchecked = None;
-                self.check_copy();
-            }
+        if !self.takes_held {
+            self.take();
         }
         if let Err(broken) = self.core.check() {
             panic!("{}", broken.0);
@@ -355,6 +374,25 @@ where
             let bytes = self.disk.get(&name).cloned();
             self.step(Input::Kept { name, bytes });
         }
+    }
+
+    /// Brings the copy level with what the core hands over, as the native
+    /// side does each time it takes: what it carried.
+    fn take(&mut self) -> Tally {
+        let handed = self.core.screen();
+        let changes = handed.since(self.copy.as_deref());
+        let tally = A::Screen::tally(&changes);
+        self.handed += tally;
+        let copy = self.copy.take().map(Rc::unwrap_or_clone);
+        self.copy = A::Screen::apply(copy, changes).map(Rc::new);
+        match tally.changes {
+            0 => self.unchecked = Some(Self::check_copy),
+            _ => {
+                self.unchecked = None;
+                self.check_copy();
+            }
+        }
+        tally
     }
 
     /// As a native window does: each request for the keyboard is carried out
@@ -397,8 +435,11 @@ where
         );
     }
 
+    /// A copy the native side has not brought level since is not compared.
     fn check_put_off(&mut self) {
-        if let Some(check) = self.unchecked.take() {
+        if let Some(check) = self.unchecked.take()
+            && !self.takes_held
+        {
             check(self);
         }
     }
@@ -501,6 +542,7 @@ impl<A: App> Drop for Inside<A> {
     fn drop(&mut self) {
         if !std::thread::panicking()
             && let Some(check) = self.unchecked.take()
+            && !self.takes_held
         {
             check(self);
         }

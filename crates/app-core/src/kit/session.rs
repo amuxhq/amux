@@ -84,6 +84,16 @@ pub enum Blob {
     Failed(String),
 }
 
+impl Blob {
+    fn status(&self) -> BlobStatus {
+        match self {
+            Blob::Fetching => BlobStatus::Fetching,
+            Blob::Ready(_) => BlobStatus::Ready,
+            Blob::Failed(why) => BlobStatus::Failed(why.clone()),
+        }
+    }
+}
+
 struct Page {
     asked: Asked<wire::ListEntriesResponse>,
     epoch: u64,
@@ -179,6 +189,12 @@ impl SessionFollow {
 
     pub fn blob(&self, hash: &[u8]) -> Option<&Blob> {
         self.blobs.get(hash)
+    }
+
+    /// Each attachment whose bytes were asked for, and how they stand.
+    pub fn blobs(&self) -> impl Iterator<Item = (&[u8], BlobStatus)> {
+        let blobs = self.blobs.iter();
+        blobs.map(|(hash, blob)| (hash.as_slice(), blob.status()))
     }
 
     /// Why the daemon will not serve it any more: the agent is gone.
@@ -664,11 +680,7 @@ impl SessionFollow {
     }
 
     fn set_blob(&mut self, now: Ms, flight: &mut Flight, hash: Vec<u8>, blob: Blob) {
-        let status = match &blob {
-            Blob::Fetching => BlobStatus::Fetching,
-            Blob::Ready(_) => BlobStatus::Ready,
-            Blob::Failed(why) => BlobStatus::Failed(why.clone()),
-        };
+        let status = blob.status();
         self.blobs.insert(hash.clone(), blob);
         self.apply(now, flight, Msg::Blob { hash, status });
     }

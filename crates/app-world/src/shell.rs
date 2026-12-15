@@ -35,6 +35,9 @@ pub(crate) struct Shell {
     pub(crate) settings: Rc<HostSettings>,
     pub(crate) offers: Offers,
     pub(crate) workspaces: Arc<Workspaces>,
+    /// The roots of the workspaces it was told to remove, whose terminals
+    /// end with them.
+    pub(crate) emptied: RefCell<Vec<String>>,
     /// Which of the device's changes of settings it has taken in.
     heard: Cell<u64>,
     /// Folders its person used a provider in with no amux, newest first.
@@ -71,6 +74,7 @@ impl Shell {
             reports: dir.join("reports"),
             settings,
             workspaces: Arc::new(workspaces),
+            emptied: RefCell::default(),
             heard: Cell::new(install.changes.get()),
             install,
             outside: RefCell::default(),

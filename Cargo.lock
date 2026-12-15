@@ -429,6 +429,7 @@ dependencies = [
  "settings",
  "store",
  "tempfile",
+ "terminal-core",
  "ui-state",
  "ui-view",
  "uuid",

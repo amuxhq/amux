@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::{fs, io};
 
 use daemon_core::payload::{CallError, JobResult, Response};
+use daemon_core::workspaces::WorkspaceJob;
 use daemon_core::{HostId, Job, ShellWork};
 use futures_util::FutureExt as _;
 use models::net::Ground;
@@ -70,7 +71,11 @@ impl Ground for Files {
                 done_here(create::make_worktree(&workspaces, &repo, &name))
             }
             Job::Workspace(job) => {
-                let workspaces = self.shell_of(host).workspaces.clone();
+                let shell = self.shell_of(host);
+                if let WorkspaceJob::Delete { workspace, .. } = &job {
+                    shell.emptied.borrow_mut().push(workspace.id.clone());
+                }
+                let workspaces = shell.workspaces.clone();
                 JobResult::Workspace(node::workspaces::run(&workspaces, job))
             }
             Job::Review(job) => JobResult::Review(done_here(node::reviews::carried_out(job))),

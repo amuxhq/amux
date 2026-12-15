@@ -29,6 +29,7 @@ mod provider;
 mod reports;
 mod says;
 mod shell;
+mod terminals;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -48,6 +49,7 @@ pub use models::net::{Ask, Step, Tool, ToolClass};
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
 pub use settings::experiments::{self, Experiment};
+pub use terminals::Terminal;
 
 /// How much may happen before everything has come to rest. Far more than any
 /// test's story, so running out means two things answer each other for ever.

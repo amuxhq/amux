@@ -24,14 +24,22 @@ use std::time::Duration;
 
 use agent_dir::local_socket::{self, LocalStream};
 use agent_dir::{read_message, write_message};
+use store::AgentRow;
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::sync::{mpsc, oneshot, watch};
 use wire::experimental::{
-    TerminalClosed, TerminalConnect, TerminalControlAnswer, TerminalControlEvent,
+    TERMINAL_CAPTURE, TerminalClosed, TerminalConnect, TerminalControlAnswer, TerminalControlEvent,
     TerminalControlHello, TerminalControlRequest, TerminalOpen, TerminalSize, TerminalSpec,
     TerminalState, TerminalSummary, terminal_connect, terminal_control_event,
     terminal_control_request,
 };
+use wire::{Attachment, ErrorCode, InlineText, PutBlobRequest, attachment};
+
+use crate::api::Caller;
+use crate::changes::own_agent;
+use crate::create::Starts;
+use crate::grpc::wire_error;
+use crate::handle::Host;
 
 /// The folder of a profile's terminals, beside `agents/`.
 pub const TERMINALS: &str = "terminals";
@@ -48,6 +56,138 @@ pub const PUSH_AFTER_MS: u64 = 30_000;
 const OPENER: &str = "opener";
 /// How many times a terminal's push is tried.
 const PUSH_TRIES: u32 = 3;
+/// Output up to this long goes into the chat as text; longer, as a file.
+const INLINE_TEXT: usize = 8 * 1024;
+
+/// A person's call about the terminals of the workspace an own agent works
+/// in.
+pub struct Asked {
+    pub row: AgentRow,
+    /// The workspace's root.
+    pub root: String,
+    surface: analytics::Client,
+}
+
+/// What `caller`'s call naming `agent` is answered for. Every agent of a
+/// workspace (a provider's subagent among them, which works in its parent's
+/// folder) is answered for the same terminals.
+pub async fn asked(
+    host: &impl Starts,
+    caller: &Caller,
+    agent: &[u8],
+) -> Result<Asked, wire::Error> {
+    let Caller::Person { surface, .. } = caller else {
+        return Err(wire_error(
+            ErrorCode::PermissionDenied,
+            "terminals are a person's: agents do not drive them",
+        ));
+    };
+    let row = own_agent(host, agent).await?;
+    let backends = host.workspaces().clone();
+    let folder = row.folder.clone();
+    let resolved = os::task::aside(move || backends.resolve(&folder))
+        .await
+        .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
+    Ok(Asked {
+        row,
+        root: resolved.workspace.id,
+        surface: *surface,
+    })
+}
+
+impl Asked {
+    /// What the caller's view is called when it gave no name: the app it
+    /// uses, as a person names it.
+    pub fn device(&self) -> String {
+        use analytics::Client;
+        match self.surface {
+            Client::Terminal => "the terminal",
+            Client::Mac => "Mac",
+            Client::Ios => "iPhone",
+            Client::Android => "Android",
+            Client::Browser => "the browser",
+            Client::Other => "another app",
+        }
+        .into()
+    }
+}
+
+/// The refusal of a call naming a terminal its workspace does not have.
+pub fn not_there() -> wire::Error {
+    wire_error(
+        ErrorCode::NotFound,
+        "no such terminal in this agent's workspace: it may have ended",
+    )
+}
+
+/// Whether the terminal says of itself what renaming it to `name` asked: an
+/// empty name gives it back the one amux makes up.
+pub fn renamed(summary: &TerminalSummary, name: &str) -> bool {
+    let want = name.trim();
+    summary.named == !want.is_empty() && (want.is_empty() || summary.name == want)
+}
+
+/// What a terminal answered a capture with, as the attachment the person
+/// sends: the output as text, or as a file kept with the agent when it is
+/// long.
+pub async fn captured(
+    host: &impl Host,
+    asked: &Asked,
+    answer: TerminalControlAnswer,
+) -> Result<Attachment, wire::Error> {
+    if !answer.error.is_empty() {
+        return Err(wire_error(ErrorCode::InvalidArgument, answer.error));
+    }
+    let card = answer.capture.unwrap_or_default();
+    let name = file_name(&card.command);
+    let mut text = answer.text;
+    let of = if text.len() <= INLINE_TEXT {
+        attachment::Of::Text(InlineText { name, text })
+    } else {
+        // What does not fit an attachment keeps its end, where a command's
+        // failure is.
+        let limit = wire::ATTACHMENT_SIZE_LIMIT;
+        if text.len() > limit {
+            let mut cut = text.len() - limit;
+            while !text.is_char_boundary(cut) {
+                cut += 1;
+            }
+            text.drain(..cut);
+        }
+        let file = PutBlobRequest {
+            agent_id: asked.row.agent.agent.clone(),
+            name,
+            mime: "text/plain".into(),
+            bytes: text.into_bytes(),
+        };
+        let blob = crate::blobs::write(host, file).await;
+        attachment::Of::File(blob.map_err(|error| error.to_wire())?)
+    };
+    let mut attachment = Attachment {
+        of: Some(of),
+        ..Default::default()
+    };
+    TERMINAL_CAPTURE.put(&mut attachment.experimental, &card);
+    Ok(attachment)
+}
+
+/// A capture's file name: its command's first word, else "terminal".
+fn file_name(command: &str) -> String {
+    let word: String = command
+        .split_whitespace()
+        .next()
+        .unwrap_or("terminal")
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .take(40)
+        .collect();
+    let word = if word.is_empty() {
+        "terminal".to_owned()
+    } else {
+        word
+    };
+    format!("{word}-output.txt")
+}
 
 /// One profile's terminals.
 pub(crate) struct Terminals {

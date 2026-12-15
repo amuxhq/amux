@@ -1334,7 +1334,7 @@ internal fun rowMenuActions(row: FleetRow): List<RowMenuAction> = buildList {
 }
 
 @Composable
-private fun rowMenuLabel(action: RowMenuAction): String = stringResource(
+internal fun rowMenuLabel(action: RowMenuAction): String = stringResource(
     when (action) {
         RowMenuAction.Pin -> R.string.home_action_pin
         RowMenuAction.Unpin -> R.string.home_action_unpin

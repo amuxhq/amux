@@ -29,10 +29,12 @@ import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
+import sh.amux.wire.ByteKey
 import sh.amux.features.AccountUi
 import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
 import sh.amux.features.AmuxSheet
+import sh.amux.features.ChatPage
 import sh.amux.features.TestTags
 import sh.amux.features.act
 import sh.amux.appphone.Tab as PhoneTab
@@ -47,7 +49,12 @@ val PhoneOfferView.intent: PhoneIntent?
  * gesture goes to [send]; nothing here decides where the person is.
  */
 @Composable
-fun PhoneShell(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, modifier: Modifier = Modifier) {
+fun PhoneShell(
+    mirror: PhoneMirror,
+    send: (PhoneIntent) -> Unit,
+    blob: (ByteKey) -> ByteArray?,
+    modifier: Modifier = Modifier,
+) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
     val go = remember(send) { { offer: PhoneOfferView -> offer.intent?.let(send) ?: Unit } }
@@ -63,7 +70,7 @@ fun PhoneShell(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, modifier: Modif
     AmuxGround(modifier = modifier.testTag(TestTags.SHELL)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                PhonePages(mirror = mirror, go = go, press = press, act = act)
+                PhonePages(mirror = mirror, send = send, go = go, press = press, act = act, blob = blob)
             }
             if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
         }
@@ -90,9 +97,11 @@ fun PhoneShell(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, modifier: Modif
 @Composable
 private fun PhonePages(
     mirror: PhoneMirror,
+    send: (PhoneIntent) -> Unit,
     go: (PhoneOfferView) -> Unit,
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
+    blob: (ByteKey) -> ByteArray?,
 ) {
     val frame = mirror.frame
     val tab = frame.tab.value
@@ -111,7 +120,17 @@ private fun PhonePages(
                 PhoneTab.AGENTS -> AgentsFoot(mirror = mirror, go = go, press = press, act = act)
                 PhoneTab.DEVICES -> Unit
             }
-            is PhonePage.Chat,
+            is PhonePage.Chat -> mirror.shared.chats[page.v1]?.let { chat ->
+                val back = frame.back.value
+                ChatPage(
+                    chat = chat,
+                    back = back.intent?.let { { go(back) } },
+                    press = press,
+                    act = act,
+                    open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(page.v1, tool))) },
+                    blob = blob,
+                )
+            }
             is PhonePage.Message,
             is PhonePage.Tool,
             is PhonePage.DeviceFiles,

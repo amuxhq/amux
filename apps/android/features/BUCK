@@ -7,6 +7,7 @@ amux_android_library(
     compose = True,
     stability = True,
     deps = [
+        "//apps/android/core/mirror:mirror",
         "//apps/android/core/values:values",
         "//apps/android/core/words:words",
         "//apps/android/design:design",

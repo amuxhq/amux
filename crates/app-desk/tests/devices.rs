@@ -196,6 +196,12 @@ fn a_paired_device_out_of_reach_stays_listed_and_says_when_it_was_seen() {
         (DevicePlace::Paired, &DeviceLine::Offline)
     );
     assert!(studio.last_seen_ms.is_some());
+    let laptop = row(&two.here, "laptop");
+    assert_eq!(laptop.place, DevicePlace::ThisDevice);
+    assert_eq!(
+        laptop.last_seen_ms, None,
+        "this device is not seen, it is here"
+    );
 }
 
 #[test]

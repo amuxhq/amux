@@ -98,6 +98,9 @@ pub struct QuestionsView {
     pub send: Offer,
     /// Only while nothing has been answered.
     pub skip_all: Offer,
+    /// Shows all the answers before they go, where they are put one after
+    /// another.
+    pub review: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -517,6 +520,10 @@ fn questions(
         skip_all: match entered.answered_any() {
             false => of.does(AskEvent::SkipAllQuestions),
             true => Offer::Hidden,
+        },
+        review: match one_by_one {
+            true => of.does(AskEvent::GoToReview),
+            false => Offer::Hidden,
         },
     })
 }

@@ -149,7 +149,7 @@ internal fun PermissionAskSection(
 }
 
 @Composable
-private fun AskScopeChoiceRow(
+internal fun AskScopeChoiceRow(
     title: String,
     detail: String?,
     onClick: () -> Unit,

@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import sh.amux.appcore.Act
-import sh.amux.appcore.AsksView
 import sh.amux.appcore.FeedAct
 import sh.amux.appcore.Offer
 import sh.amux.appcore.ReviewQuestion
@@ -58,6 +57,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.uiview.AttachmentView
+import sh.amux.uiview.CardState
 import sh.amux.wire.BlobRef
 import sh.amux.appcore.Older
 import sh.amux.wire.ByteKey
@@ -110,8 +110,22 @@ fun ChatPage(
                 }
                 Column(Modifier.navigationBarsPadding().onSizeChanged { dockPx = it.height }) {
                     chat.card.value?.notDone?.let { notDone -> NotDone(notDone, press) }
-                    chat.asks.value?.let { asks -> ChatAsk(asks = asks, press = press) }
-                    CoreComposer(chat = chat, press = press, act = act, open = open, blob = blob, platform = platform)
+                    val asks = chat.asks.value
+                    asks?.let {
+                        CoreAsk(
+                            chat = chat.id,
+                            asks = it,
+                            stop = chat.composer.value.stop,
+                            press = press,
+                            act = act,
+                            modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+                        )
+                    }
+                    // An open ask stands in the composer's place; one only
+                    // left as a record stands over it.
+                    if (asks == null || asks.card.state is CardState.Dismissed) {
+                        CoreComposer(chat = chat, press = press, act = act, open = open, blob = blob, platform = platform)
+                    }
                 }
             }
         }
@@ -312,27 +326,3 @@ private fun NewActivity(chat: ChatMirror, act: (Act) -> Unit, modifier: Modifier
     )
 }
 
-/** The ask the agent waits on, answered by the core's own answers. */
-@Composable
-private fun ChatAsk(asks: AsksView, press: (Offer) -> Unit) {
-    val colors = AmuxTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.margin, vertical = Space.s)
-            .testTag(AskReviewTags.ASK_CARD),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        Text(text = ChatWords.headline(asks.card), style = AmuxTheme.typography.bodyEmphasis, color = colors.ink)
-        val answers = listOfNotNull(asks.main) + asks.others + asks.refusals
-        for (answer in answers) {
-            AmuxActionButton(
-                label = ChatWords.outcome(answer.outcome),
-                kind = if (answer == asks.main) ActionButtonKind.Primary else ActionButtonKind.Outline,
-                onClick = { press(answer.press) },
-                enabled = answer.press.act != null,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}

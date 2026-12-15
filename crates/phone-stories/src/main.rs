@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use app_core::accounts::AccountsAct;
+use app_core::asks::AskField;
 use app_core::card::{AgentSetting, CardAct};
 use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
@@ -20,7 +21,7 @@ use app_phone::{
     PhoneChanges, PhoneConfig, PhoneCore, PhoneIntent, PhonePage, PhoneScreen, Tab, UniFfiTag,
 };
 use app_test::TestApp;
-use app_world::{Machine, Step, World, experiments};
+use app_world::{Ask, Machine, Step, Tool as Run, ToolClass, World, experiments};
 use ui_view::FileLink;
 use uniffi::Lower;
 use wire::ByteKey;
@@ -129,6 +130,34 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
         p.go(Act::Card(chat.clone(), act));
         seen.look(&p);
     }
+    // The agent asks before it runs a command, and is turned down with a
+    // note.
+    p.studio.say(&agent, "Run the tests.");
+    let tests = Run {
+        name: None,
+        class: ToolClass::Consequential,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    };
+    p.studio
+        .agent_does(&agent, &[Step::Ask(Ask::Permission(tests))]);
+    p.w.settle();
+    seen.look(&p);
+    let asks = |p: &Pocket| p.app.screen().chats[&chat].parts.asks.clone();
+    let refuse = asks(&p).expect("it asks").refusals[0].press.clone();
+    p.app.press(&refuse);
+    seen.look(&p);
+    let ask = asks(&p).expect("it asks").card.key.clone();
+    let note = FieldId::Ask(chat.clone(), ask, AskField::Note);
+    p.app.type_into(&note, "Only the unit tests.");
+    seen.look(&p);
+    let send = asks(&p).and_then(|it| it.note).expect("it takes a note");
+    p.app.press(&send.send.press);
+    p.w.settle();
+    p.studio.agent_does(&agent, &[Step::TurnEnd]);
+    p.w.settle();
+    seen.look(&p);
     // A terminal in the agent's folder, on a page over its chat, drawn at
     // its size.
     let terminals = |p: &Pocket| p.app.screen().chats[&chat].parts.terminals.clone();

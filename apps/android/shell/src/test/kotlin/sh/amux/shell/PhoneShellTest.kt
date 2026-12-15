@@ -17,6 +17,10 @@ import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePage
 import sh.amux.appcore.Act
 import sh.amux.appcore.CardAct
+import sh.amux.appcore.AskField
+import sh.amux.appcore.AsksAct
+import sh.amux.uiview.AskMode
+import sh.amux.uiview.CardState
 import sh.amux.appcore.SendOrStop
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.features.AskReviewTags
@@ -120,6 +124,37 @@ class PhoneShellTest {
         val send = chat.composer.value.button as SendOrStop.Send
         compose.onNodeWithTag(ChatComposerTags.SEND_BUTTON).performClick()
         assertEquals(PhoneIntent.Act(send.v1.act!!), sent.last())
+    }
+
+    @Test
+    fun theAskStandsInTheComposersPlaceAndAnswersAsTheCoreOffers() {
+        val chat = draw(chatOnTop { it.asks.value?.mode == AskMode.NORMAL && it.asks.value?.card?.state == CardState.Open }).chatOnTop()
+        val asks = chat.asks.value!!
+        compose.onNodeWithTag(AskReviewTags.ASK_CARD).assertIsDisplayed()
+        compose.onNodeWithTag(ChatComposerTags.INPUT_FIELD).assertDoesNotExist()
+        val main = asks.main!!
+        val at = asks.card.choices.indexOfFirst { it.outcome == main.outcome }
+        compose.onNodeWithTag(AskReviewTags.askChoice(at)).performClick()
+        assertEquals(PhoneIntent.Act(main.press.act!!), sent.last())
+        // A Claude permission is turned down in more than one way: one
+        // button opens them all.
+        compose.onNodeWithTag(AskReviewTags.ASK_DENY).performClick()
+        assertEquals(PhoneIntent.Act(asks.refuse.act!!), sent.last())
+    }
+
+    @Test
+    fun aNoteOnARefusalIsTheCoresToKeep() {
+        val chat = draw(chatOnTop { it.asks.value?.note?.field != null }).chatOnTop()
+        val asks = chat.asks.value!!
+        compose.onNodeWithTag(AskReviewTags.ASK_NOTE).performTextInput("Not now")
+        val typed = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.Asks>().last()
+        assertEquals(chat.id, typed.v1)
+        val words = typed.v2 as AsksAct.Typed
+        assertEquals(asks.card.key, words.ask)
+        assertEquals(AskField.Note, words.field)
+        assertTrue(words.words.text.endsWith("Not now"))
+        compose.onNodeWithTag(AskReviewTags.ASK_NOTE_BACK).performClick()
+        assertEquals(PhoneIntent.Act(asks.back.act!!), sent.last())
     }
 
     @Test

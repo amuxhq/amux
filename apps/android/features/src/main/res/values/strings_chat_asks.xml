@@ -22,6 +22,7 @@
     <string name="ask_plan_switches">Switches to %1$s</string>
     <string name="ask_link_local_page">This page is on the agent’s device. Open the link in a browser there.</string>
     <string name="ask_link_open">Open Link</string>
+    <string name="ask_link_only_on">It opens only in a browser on %1$s.</string>
     <string name="ask_access_write_to">Write to</string>
     <string name="ask_access_read">Read</string>
     <string name="ask_access_network">Network access</string>

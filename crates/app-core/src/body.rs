@@ -241,6 +241,10 @@ impl Body {
             Act::Feed(id, FeedAct::Link(url)) => {
                 self.act(Act::Previews(id, PreviewsAct::Link { url }), cx);
             }
+            Act::Feed(id, FeedAct::GoTo(agent)) => {
+                let profile = id.profile;
+                self.news.push(News::OpenChat(ChatId { profile, agent }));
+            }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
             Act::Asks(id, act) => {
                 let way = self.questions;

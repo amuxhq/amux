@@ -79,6 +79,14 @@ impl Machine {
             .expect("it has a chat of its own")
     }
 
+    /// The same, started by a call of the agent's that stays in its chat
+    /// and leads to the one inside.
+    pub fn calls_inside(&self, agent: &AgentKey, child: &str) -> AgentKey {
+        let call = json!({ "type": "tool", "id": child, "name": "Agent", "child": child });
+        self.says(agent, call);
+        self.starts_inside(agent, child)
+    }
+
     /// The one inside asks leave to run something, and waits.
     pub fn asks_inside(&self, agent: &AgentKey, child: &str, key: &str) {
         self.says(

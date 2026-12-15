@@ -291,6 +291,24 @@ fn the_newest_step_carries_the_mark_while_the_agent_goes_on() {
     assert_eq!(desk.pane().feed.live, None, "a finished turn has none");
 }
 
+#[test]
+fn a_row_that_opened_an_agent_leads_to_its_chat() {
+    let mut desk = while_it_works();
+    let scout = desk.studio.calls_inside(&desk.agent, "scout");
+    desk.w.settle();
+    let feed = &desk.pane().feed;
+    let [opened] = &feed.agents.agents[..] else {
+        panic!("one agent was opened: {:?}", feed.agents.agents);
+    };
+    let [go] = &feed.go_to[..] else {
+        panic!("one way to it: {:?}", feed.go_to);
+    };
+    assert_eq!((&go.agent, &opened.agent), (&scout, &scout));
+    let (chat, go) = (desk.here.chat(&opened.agent), go.go.clone());
+    desk.press(&go);
+    assert_eq!(desk.app.screen().frame.chat.as_ref(), Some(&chat));
+}
+
 // --- going back to something they said ----------------------------------------------------
 
 #[test]

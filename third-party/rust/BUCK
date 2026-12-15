@@ -13260,6 +13260,7 @@ third_party_rust_library(
         "hashlink",
         "hooks",
         "modern_sqlite",
+        "serialize",
         "wal",
     ],
     visibility = [],

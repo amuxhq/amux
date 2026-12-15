@@ -146,6 +146,14 @@ pub struct AgentView {
     pub card: Option<FleetCard>,
     pub menu: Option<AgentMenu>,
     pub doing: Option<Change>,
+    /// The agent that started it, while the list holds that one.
+    pub parent: Option<AgentParent>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AgentParent {
+    pub agent: AgentKey,
+    pub name: String,
 }
 
 impl NotDone {
@@ -359,6 +367,12 @@ impl Fleet {
                 .zip(agent)
                 .map(|(fleet, agent)| self.menu(&chat.profile, fleet, agent)),
             doing: self.doing.get(at).map(|doing| doing.what),
+            parent: fleet
+                .and_then(|fleet| fleet.parent(at))
+                .map(|parent| AgentParent {
+                    agent: ui_state::agent_key(parent),
+                    name: shown_name(parent).to_owned(),
+                }),
         })
     }
 }

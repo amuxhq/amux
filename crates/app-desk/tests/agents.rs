@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use app_core::fleet::{AgentQuestion, Change, FleetAct, NotDone};
-use app_core::kit::{Kind, Words};
+use app_core::kit::{Effect, Kind, Words};
 use app_core::{Act, FieldId, Offer, Why};
 use app_desk::DeskIntent;
 use app_world::{Held, World, experiments};
@@ -836,4 +836,47 @@ fn a_chat_whose_agent_was_deleted_elsewhere_still_says_which_it_was() {
     let there = home.in_chat(&agent);
     assert_eq!(there.name, "fix-login");
     assert_eq!((&there.card, &there.menu), (&None, &None));
+}
+
+#[test]
+fn an_agents_folder_on_this_device_is_opened_or_shown_from_its_menu() {
+    let mut home = at_home();
+    home.studio.write("code/README.md", "# Code\n");
+    let agent = home.studio.agent_in("fix-login", "~/code");
+    home.w.settle();
+    let menu = home.row(&agent).menu.clone();
+    let folder = home.studio.row_of(&agent).folder.clone();
+    assert!(!folder.is_empty());
+    home.app.effects();
+    home.press(&menu.open_folder);
+    home.press(&menu.reveal_folder);
+    let effects = home.app.effects();
+    assert!(effects.contains(&Effect::EditFile(folder.clone())));
+    assert!(effects.contains(&Effect::RevealFile(folder)));
+}
+
+#[test]
+fn an_agents_folder_on_another_device_is_not_offered() {
+    let mut home = home_from_afar();
+    let agent = home.agent("fix-login");
+    let menu = &home.row(&agent).menu;
+    assert_eq!(
+        (&menu.open_folder, &menu.reveal_folder),
+        (&Offer::Hidden, &Offer::Hidden)
+    );
+}
+
+#[test]
+fn a_subagents_chat_names_the_agent_that_started_it() {
+    let mut home = at_home();
+    let top = home.agent("top");
+    let helper = home.studio.starts(&top, home.studio, "helper");
+    home.w.settle();
+    home.app
+        .press_stale(DeskIntent::OpenChat(home.here.chat(&helper)));
+    home.w.settle();
+    let parent = home.in_chat(&helper).parent.clone().expect("it has one");
+    assert_eq!((parent.agent, parent.name.as_str()), (top.clone(), "top"));
+    home.open(&top);
+    assert_eq!(home.in_chat(&top).parent, None);
 }

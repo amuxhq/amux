@@ -45,6 +45,12 @@ impl Machine {
         self.place.with(f)
     }
 
+    /// Nobody has set the device up yet: an app opened on it walks through
+    /// setting up. Said before any app is.
+    pub fn first_run(&self) {
+        self.here().shell.install.first_run.set(true);
+    }
+
     /// Adds a profile to the device: the device in it.
     pub fn add_profile(&self, label: &str) -> Machine {
         let at = self.place.with(|inside| {
@@ -233,6 +239,7 @@ impl Machine {
 
     fn said_again(&self) {
         self.place.with(|inside| inside.say_entries());
+        self.place.work();
         self.place.settle();
     }
 

@@ -52,7 +52,7 @@ impl Standing {
     }
 
     /// Signed in, with nothing for the person to mend by signing in.
-    pub(super) fn works(self) -> bool {
+    pub(crate) fn works(self) -> bool {
         self.signed_in() && self != Self::SignInAgain
     }
 }

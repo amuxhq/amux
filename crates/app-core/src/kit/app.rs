@@ -70,6 +70,31 @@ pub enum Input<I> {
         name: String,
         bytes: Option<Vec<u8>>,
     },
+    /// How a preview's proxy goes, after [`Effect::OpenProxy`].
+    Proxy { proxy: u64, said: ProxySaid },
+}
+
+/// What a preview's proxy says: a listener on this device's loopback whose
+/// every connection is opened on another device, to the host and port it
+/// names.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ProxySaid {
+    /// It listens on this port, and keeps it until it is closed.
+    Listening(u16),
+    /// It could not listen, in the system's words.
+    NotOpened(String),
+    /// A connection to this host and port failed: refused by the device
+    /// for this reason, or not carried to it at all (`None`).
+    Failed {
+        host: String,
+        port: u16,
+        refused: Option<wire::Error>,
+    },
+    /// A connection opened after one failed.
+    Opened,
+    /// The app was put away while connections were open, long enough for
+    /// them to end.
+    Cut,
 }
 
 /// What the outside must do, in this order.
@@ -170,6 +195,45 @@ pub enum Effect {
     ReadKept {
         name: String,
     },
+    /// Listen on a port of this device's loopback for a preview, opening
+    /// every connection on the device `host`, as [`Input::Proxy`] says.
+    OpenProxy {
+        proxy: u64,
+        host: Vec<u8>,
+    },
+    /// Stop that listener, whether or not it listens yet; its connections
+    /// end.
+    CloseProxy {
+        proxy: u64,
+    },
+    /// Answer a page's request for a file of the agent's device, from an
+    /// `.html` file opened as a page.
+    PageFile {
+        request: u64,
+        answer: PageFile,
+    },
+    /// Previews' web data (sign-ins, storage) is kept for these workspaces
+    /// of the profile's and no others: the rest can go.
+    KeepPreviewData {
+        profile: Vec<u8>,
+        workspaces: Vec<String>,
+    },
+}
+
+/// What a page asked for, or why it cannot have it.
+#[derive(Clone, PartialEq, uniffi::Enum)]
+pub enum PageFile {
+    Read { mime: String, bytes: Vec<u8> },
+    Not(ui_view::FilesProblem),
+}
+
+impl std::fmt::Debug for PageFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PageFile::Read { mime, bytes } => write!(f, "{mime}, {} bytes", bytes.len()),
+            PageFile::Not(problem) => write!(f, "Not({problem:?})"),
+        }
+    }
 }
 
 /// A step of bringing a file here. Its bytes go in a file of their own,

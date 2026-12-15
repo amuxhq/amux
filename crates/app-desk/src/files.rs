@@ -75,10 +75,8 @@ impl Place {
                         tools.file_closed(id);
                         None
                     }
-                    FilesNews::Page(_) => {
-                        tools.show(Shows::Previews);
-                        None
-                    }
+                    // Its page has a tab of its own once it is opened.
+                    FilesNews::Page(_) => None,
                     // The review comes up at the change, and says so.
                     FilesNews::Change { .. }
                     | FilesNews::NewAgent { .. }

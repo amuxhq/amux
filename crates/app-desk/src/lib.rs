@@ -30,6 +30,7 @@ use app_core::kit::{
     Broken, ChatId, Cx, Depth, HostFacts, Interest, KeysTarget, Kit, SessionWant, Told,
 };
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
+use app_core::previews::{PreviewsAct, PreviewsNews};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
@@ -116,6 +117,8 @@ pub enum ToolsAct {
     Close(u64),
     /// Shows the terminal looked at last, or hides the one showing.
     Terminal,
+    /// A blank page of the agent's workspace.
+    Browser,
     /// Searches the folders of the Files tab, with the keys.
     Find,
     /// A search for a file of the agent's over the chat, with the keys.
@@ -187,7 +190,14 @@ impl Shape for Desk {
                 (place.settings, place.window) = (false, Window::Main);
             }
             DeskIntent::Window(WindowAct::Front(window)) => place.window = window,
-            DeskIntent::Code(step) => place.start.step_code(step, cx),
+            // With a page in front only that page changes size.
+            DeskIntent::Code(step) => {
+                let shown = place.chat_shown().cloned();
+                let page = shown.is_some_and(|chat| place.tools_of(&chat).zoom(step));
+                if !page {
+                    place.start.step_code(step, cx);
+                }
+            }
             DeskIntent::PutAwayPicker => place.picker = None,
             DeskIntent::OpenFilesOf { profile, host } => {
                 place.device_files(FilesOf::Device { profile, host });
@@ -245,7 +255,20 @@ impl Shape for Desk {
                 }
             }
             // The chat takes what is sent to it, and the files a path.
-            News::Terminals(_, TerminalsNews::Captured(_) | TerminalsNews::OpenFile { .. }) => {}
+            News::Terminals(
+                _,
+                TerminalsNews::Captured(_)
+                | TerminalsNews::OpenFile { .. }
+                | TerminalsNews::Link(_),
+            ) => {}
+            // A page opened has a tab of its own in front; a blank one has
+            // the keys in its address field.
+            News::Previews(chat, PreviewsNews::Shown(page)) => {
+                place.tools_of(&chat).show(Shows::Page(page));
+                if place.chat_shown() == Some(&chat) {
+                    place.owe(Owed::Front, cx);
+                }
+            }
             // Its tabs go once it is left, and Back passes over it.
             News::Deleted(chat) => {
                 if let Some(walk) = place.walks.get_mut(&chat.profile)
@@ -256,7 +279,7 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
-            News::Paired { .. } => {}
+            News::Paired { .. } | News::OfferAccount { .. } => {}
             News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
             // The review goes to the file's changes as it comes up.
             News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
@@ -280,7 +303,7 @@ impl Shape for Desk {
         resumed || moved
     }
 
-    fn wanted(place: &Place, _: &Body, facts: &HostFacts) -> Wanted {
+    fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {
         let mut chats = place.chats_kept();
         if let Some(chat) = place.chat_shown() {
             let interest = chats.entry(chat.clone()).or_default();
@@ -298,7 +321,7 @@ impl Shape for Desk {
             FilesOf::Agent(_) => None,
         });
         Wanted {
-            pages: place.pages(),
+            pages: place.pages(body),
             chats,
             devices: device.into_iter().collect(),
         }
@@ -438,11 +461,9 @@ impl Place {
             }
             ToolsAct::Close(id) => {
                 let tab = tools.close(id);
-                // A terminal's tab closes its view as ✕ does, which ends a
-                // shell idle at its prompt.
-                if let Some(Shows::Terminal(view)) = tab.as_ref().map(|tab| &tab.shows) {
-                    let close = TerminalsAct::Close { view: *view };
-                    body.act(Act::Terminals(chat.clone(), close), cx);
+                let closing = tab.as_ref().and_then(|tab| tab.shows.closing(&chat));
+                if let Some(close) = closing {
+                    body.act(close, cx);
                 }
                 // A review closed opens afresh the next time.
                 let review = tab.as_ref().is_some_and(|tab| tab.shows == Shows::Review);
@@ -455,6 +476,10 @@ impl Place {
                     files.close(file);
                 }
                 None
+            }
+            ToolsAct::Browser => {
+                body.act(Act::Previews(chat, PreviewsAct::Browse), cx);
+                return;
             }
             ToolsAct::Terminal if tools.open && terminal(tools) => {
                 tools.shut();

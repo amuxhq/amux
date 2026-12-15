@@ -45,7 +45,7 @@ SERIALIZATION_PLUGIN = "//third-party/android:kotlin-serialization-compiler-plug
 # `libamux_app.so` when running JVM / Robolectric tests.
 HOST_UNIFFI_VM_ARGS = [
     "-Duniffi.component.{}.libraryOverride=$(location //apps/android/core/runtime:host-jni)".format(c)
-    for c in ["amux_wire", "amux_ui_state", "amux_ui_view", "amux_values", "amux_app_core", "amux_app_desk", "amux_bridge"]
+    for c in ["amux_wire", "amux_ui_state", "amux_ui_view", "amux_values", "amux_app_core", "amux_app_desk", "amux_app_phone", "amux_bridge"]
 ]
 
 # The Android framework Robolectric runs tests against, offline.

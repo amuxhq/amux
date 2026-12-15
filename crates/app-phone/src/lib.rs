@@ -26,7 +26,7 @@ use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
 pub use place::{Place, StackPage};
 pub use screen::{
     GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView, PhoneOffers,
-    PhoneOpened, PhonePart, SheetView, TabView,
+    PhoneOpened, PhonePart, PhoneTabView, SheetView,
 };
 
 /// The phone app's core.

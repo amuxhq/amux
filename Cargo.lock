@@ -388,6 +388,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-term"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-test",
+ "app-world",
+ "ui-state",
+ "ui-view",
+ "wire",
+]
+
+[[package]]
 name = "app-test"
 version = "0.1.0"
 dependencies = [

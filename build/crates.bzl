@@ -351,6 +351,21 @@ CRATES = {
             "//third-party/rust:tonic"
         ]
     },
+    "app-term": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire"
+        ]
+    },
     "app-test": {
         "version": "0.1.0",
         "deps": [

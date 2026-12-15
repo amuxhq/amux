@@ -77,11 +77,10 @@ impl Place {
                     }
                     // Its page has a tab of its own once it is opened.
                     FilesNews::Page(_) => None,
-                    FilesNews::Change { .. } => {
-                        tools.show(Shows::Review);
-                        None
-                    }
-                    FilesNews::NewAgent { .. } | FilesNews::Refer { .. } => None,
+                    // The review comes up at the change, and says so.
+                    FilesNews::Change { .. }
+                    | FilesNews::NewAgent { .. }
+                    | FilesNews::Refer { .. } => None,
                 }
             }
             FilesOf::Device { .. } => {

@@ -529,6 +529,7 @@ async fn pump(session: Weak<TerminalSession>) {
                 size: Some(state.size),
                 appearance: appearance(state.dark) as i32,
                 device: String::new(),
+                again: false,
             };
             (
                 session.terminals.clone(),
@@ -655,6 +656,7 @@ pub(crate) async fn close_left(
         size: Some(size),
         appearance: appearance(dark) as i32,
         device: String::new(),
+        again: false,
     };
     let Ok(attached) = reaching(|| terminals.attach(open.clone())).await else {
         return;

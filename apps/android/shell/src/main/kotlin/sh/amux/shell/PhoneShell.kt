@@ -156,6 +156,9 @@ private fun PhonePages(
                 Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
                     CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
                 }
+                is Tool.Terminal -> mirror.shared.chats[page.v1]?.let { chat ->
+                    CoreTerminal(chat = chat, id = page.v1, view = (page.v2 as Tool.Terminal).v1, press = press, act = act, back = goBack)
+                }
                 else -> {
                 val device = mirror.shared.chats[page.v1]?.agent?.value?.card?.host.orEmpty()
                 FilesPage(mirror, FilesOf.Agent(page.v1), page.v2, device, send, goBack, file)

@@ -12,12 +12,13 @@ use app_core::accounts::AccountsAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
 use app_core::kit::Handed;
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Tool};
 use app_phone::{
     PhoneChanges, PhoneConfig, PhoneCore, PhoneIntent, PhonePage, PhoneScreen, Tab, UniFfiTag,
 };
 use app_test::TestApp;
-use app_world::{Machine, Step, World};
+use app_world::{Machine, Step, World, experiments};
 use ui_view::FileLink;
 use uniffi::Lower;
 use wire::ByteKey;
@@ -44,7 +45,7 @@ fn bytes(changes: &[PhoneChanges]) -> Vec<u8> {
 
 /// A visit that goes through every part of the phone's frame and of what
 /// it shares with the other apps: the list, a chat as it streams, its
-/// files, its review, a notification, New Agent, the other tab, the accounts, Settings,
+/// files, its review, a terminal, a notification, New Agent, the other tab, the accounts, Settings,
 /// Usage, and the agent deleted.
 fn steps(to: &Path, name: &str, config: PhoneConfig) {
     let mut p = Pocket::new(config);
@@ -115,6 +116,26 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
     seen.look(&p);
     p.back();
     seen.look(&p);
+    // A terminal in the agent's folder, on a page over its chat, drawn at
+    // its size.
+    let terminals = |p: &Pocket| p.app.screen().chats[&chat].parts.terminals.clone();
+    let open = terminals(&p).expect("terminals are offered").open;
+    p.app.press(&open);
+    p.w.settle();
+    let screen = terminals(&p).and_then(|it| it.screen);
+    let view = screen.expect("the terminal is on screen").view;
+    let sized = TerminalsAct::Sized {
+        view,
+        cols: 40,
+        rows: 12,
+    };
+    p.go(Act::Terminals(chat.clone(), sized));
+    p.studio.terminals()[0].prints("cargo test\r\n");
+    p.w.settle();
+    p.w.advance(20);
+    seen.look(&p);
+    p.back();
+    seen.look(&p);
     let notice = FleetAct::Notice {
         agent: other.clone(),
         terminal: None,
@@ -177,7 +198,7 @@ struct Pocket {
 impl Pocket {
     fn new(config: PhoneConfig) -> Self {
         let mut w = World::new(1);
-        let studio = w.machine("Studio");
+        let studio = w.machine_running("Studio", &[&experiments::TERMINALS]);
         let phone = w.phone("Phone");
         w.pair(phone, studio);
         let app = w.attach_with::<PhoneCore>(phone, config);

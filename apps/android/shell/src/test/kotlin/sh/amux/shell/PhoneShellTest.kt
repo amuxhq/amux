@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import sh.amux.appphone.SheetKind
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,8 @@ import sh.amux.appcore.Tool
 import sh.amux.features.FilesTags
 import sh.amux.features.NewAgentTags
 import sh.amux.features.UsageTags
+import sh.amux.features.TerminalTags
+import sh.amux.appcore.TerminalsAct
 import sh.amux.features.ReviewTags
 import sh.amux.appcore.ReviewAct
 import sh.amux.uiview.ReviewRowOf
@@ -120,6 +123,20 @@ class PhoneShellTest {
         compose.onNodeWithTag(ReviewTags.SCREEN).assertIsDisplayed()
         compose.onNodeWithTag(ReviewTags.line(line.key)).performClick()
         assertEquals(listOf(PhoneIntent.Act(Act.Review(top.v1, ReviewAct.Select(line.key)))), sent)
+    }
+
+    @Test
+    fun aTerminalOnTopDrawsTheCoresScreenAndSaysItsSize() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            val lines = top?.let { m.shared.chats[it.v1]?.terminalLines }.orEmpty()
+            top?.v2 is Tool.Terminal && lines.any { line -> line.spans.any { "cargo test" in it.text } }
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val view = (top.v2 as Tool.Terminal).v1
+        compose.onNodeWithTag(TerminalTags.GRID).assertIsDisplayed()
+        val acts = sent.mapNotNull { ((it as? PhoneIntent.Act)?.v1 as? Act.Terminals)?.v2 }
+        assertTrue(acts.any { it is TerminalsAct.Sized && it.view == view })
     }
 
     @Test

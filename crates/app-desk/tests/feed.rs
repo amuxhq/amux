@@ -81,7 +81,8 @@ impl Desk {
 
 #[test]
 fn a_chat_says_it_is_loading_only_after_a_moment() {
-    let mut desk = at_the_desk().quit();
+    let mut desk = at_the_desk();
+    desk.app = desk.w.relaunch(desk.app);
     let opening = desk.hold_request(Kind::Session);
     let chat = desk.chat.clone();
     desk.open(&chat);

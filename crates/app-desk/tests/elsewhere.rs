@@ -1,6 +1,7 @@
 //! One person at an app which is not the desktop's, as far as the other apps
 //! differ in what the desktop's tests cover.
 
+use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::kit::{Cx, HostFacts, Told};
@@ -32,6 +33,10 @@ impl<const PANE: bool> Shape for Small<PANE> {
 
     fn new(config: DeskConfig) -> Place {
         DeskShape::new(config)
+    }
+
+    fn holder(config: &DeskConfig) -> Holder {
+        DeskShape::holder(config)
     }
 
     fn manner(config: &DeskConfig) -> Manner {

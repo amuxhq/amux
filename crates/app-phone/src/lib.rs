@@ -1,0 +1,230 @@
+//! The phone apps, on iPhone and Android: two tabs, each a stack of pages,
+//! sheets over them, and Back.
+//!
+//! The stack is the core's. The native navigation follows it, and says only
+//! what the person did: a back gesture that committed, the bar's back button
+//! and Android's Back are one [`PhoneIntent::Leave`] of the page on top, so a
+//! second press, or a press as the page goes by itself, takes nothing more.
+//!
+//! The two phones differ only in what [`PhoneConfig`] declares.
+
+uniffi::setup_scaffolding!("amux_app_phone");
+
+mod place;
+mod screen;
+
+use app_core::accounts::Holder;
+use app_core::asks::Questions;
+use app_core::card::Overview;
+use app_core::composer::{ClientCommand, ComposerNews};
+use app_core::kit::{Broken, ChatId, Cx, HostFacts, Told};
+use app_core::new_agent::{Manner, NewAgentNews};
+use app_core::settings::Switch;
+use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
+pub use place::{Place, StackPage};
+pub use screen::{
+    AccountNeeds, GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView,
+    PhoneOffers, PhonePart, SheetView, TabView,
+};
+
+/// The phone app's core.
+pub type PhoneCore = Core<Phone>;
+
+pub type PhoneScreen = Screen<PhoneFrame>;
+
+#[derive(Debug)]
+pub enum Phone {}
+
+/// What one phone does its own way. Everything else is the same on both.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PhoneConfig {
+    pub new_agent: Showing,
+    pub settings: Showing,
+    /// The phone has a Back of its own, which acts at the foot of a tab too:
+    /// it clears a search of the list, and goes from Devices to Agents
+    /// before it leaves the app.
+    pub system_back: bool,
+}
+
+impl PhoneConfig {
+    pub fn iphone() -> Self {
+        Self {
+            new_agent: Showing::Sheet,
+            settings: Showing::Sheet,
+            system_back: false,
+        }
+    }
+
+    pub fn android() -> Self {
+        Self {
+            new_agent: Showing::Page,
+            settings: Showing::Page,
+            system_back: true,
+        }
+    }
+}
+
+/// How something that is not of one tab is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Showing {
+    /// Over the tabs, with a way to put it away.
+    Sheet,
+    /// On the stack of the tab on show.
+    Page,
+}
+
+/// The tabs, each with a stack of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum Tab {
+    /// The list of agents, and their chats over it.
+    #[default]
+    Agents,
+    Devices,
+}
+
+/// A page on a stack.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PhonePage {
+    Chat(ChatId),
+    /// The chat again, over a file or a review of its, with the keys in its
+    /// field: going back returns to what was being read.
+    Message(ChatId),
+    /// Something of the chat's, over it.
+    Tool(ChatId, Tool),
+    Usage,
+    NewAgent,
+    Settings,
+}
+
+impl PhonePage {
+    /// The chat it is of, if it is one's.
+    pub fn chat(&self) -> Option<&ChatId> {
+        match self {
+            PhonePage::Chat(chat) | PhonePage::Message(chat) | PhonePage::Tool(chat, _) => {
+                Some(chat)
+            }
+            PhonePage::Usage | PhonePage::NewAgent | PhonePage::Settings => None,
+        }
+    }
+
+    /// The chat it shows, words and field, if it shows one.
+    fn reads(&self) -> Option<&ChatId> {
+        match self {
+            PhonePage::Chat(chat) | PhonePage::Message(chat) => Some(chat),
+            _ => None,
+        }
+    }
+}
+
+/// What is shown over the tabs.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SheetKind {
+    NewAgent,
+    Settings,
+    /// The person's accounts, to switch between.
+    Accounts,
+    /// The chat's picker for what a bare `/model` or `/effort` names.
+    Pick(ChatId, ClientCommand),
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum PhoneIntent {
+    Act(Act),
+    /// Goes to a tab, or to the foot of the one on show.
+    Tab(Tab),
+    Open(PhonePage),
+    /// Raises the list of accounts.
+    Accounts,
+    /// Leaves the page or the sheet with this id, if it is the one on top.
+    Leave(u64),
+}
+
+impl From<Act> for PhoneIntent {
+    fn from(act: Act) -> Self {
+        Self::Act(act)
+    }
+}
+
+impl Shape for Phone {
+    type Config = PhoneConfig;
+    type Nav = Place;
+    type Intent = PhoneIntent;
+    type Frame = PhoneFrame;
+
+    const QUESTIONS: Questions = Questions::OneByOne;
+    const OVERVIEW: Overview = Overview::PulledIn;
+    const RESTARTS_IN_FRONT: bool = false;
+
+    fn new(config: PhoneConfig) -> Place {
+        Place::new(config)
+    }
+
+    /// Start is a button on a phone, pressed on purpose, so an agent may be
+    /// started with nothing said to it.
+    fn manner(_: &PhoneConfig) -> Manner {
+        Manner {
+            needs_words: false,
+            ..Manner::default()
+        }
+    }
+
+    /// Each account on a phone has a profile of its own, signed in through
+    /// the system's browser.
+    fn holder(_: &PhoneConfig) -> Holder {
+        Holder::App
+    }
+
+    fn go(place: &mut Place, body: &mut Body, intent: PhoneIntent, cx: &mut Cx<'_>) {
+        match intent {
+            PhoneIntent::Act(act) => body.act(act, cx),
+            PhoneIntent::Tab(tab) => place.tab(tab),
+            PhoneIntent::Open(page) => place.open(body, page),
+            PhoneIntent::Accounts => place.raise(SheetKind::Accounts),
+            PhoneIntent::Leave(id) => place.leave(id),
+        }
+    }
+
+    fn said(place: &mut Place, body: &mut Body, news: News, cx: &mut Cx<'_>) {
+        match news {
+            News::Composer(chat, ComposerNews::Sent) => {
+                if let Some(at) = body.chats.get_mut(&chat) {
+                    at.feed.to_newest(&chat, cx);
+                }
+            }
+            News::Composer(chat, ComposerNews::TakeKeys) => place.take_keys(chat),
+            News::Composer(chat, ComposerNews::Pick(command)) => place.pick(chat, command),
+            News::Composer(_, ComposerNews::AskName) => {}
+            News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
+            News::NewAgent(NewAgentNews::Started(chat)) => place.started(chat),
+            News::NewAgent(NewAgentNews::NotMade(not_made)) => place.not_made(not_made),
+            News::OpenChat(chat) => place.open_chat(body, chat),
+            News::OpenTerminal(chat, terminal) => {
+                place.open_chat(body, chat.clone());
+                place.over_chat(
+                    &chat,
+                    PhonePage::Tool(chat.clone(), Tool::Terminal(terminal)),
+                );
+            }
+            News::Settled(chat) => place.settled(&chat),
+            News::Deleted(chat) => place.forget(&chat),
+            // Settling follows the account in front, wherever it changed.
+            News::Switched => {}
+        }
+    }
+
+    fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
+        place.settle(body, cx.told())
+    }
+
+    fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {
+        place.wanted(body, facts)
+    }
+
+    fn frame(place: &Place, body: &Body, told: &Told) -> PhoneFrame {
+        place.frame(body, told)
+    }
+
+    fn check(place: &Place, body: &Body, facts: &HostFacts) -> Result<(), Broken> {
+        place.check(body, facts)
+    }
+}

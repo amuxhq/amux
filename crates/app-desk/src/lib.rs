@@ -7,6 +7,7 @@ mod screen;
 
 use std::collections::BTreeSet;
 
+use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
@@ -27,6 +28,7 @@ pub enum Desk {}
 #[derive(Clone, Debug, Default)]
 pub struct DeskConfig {
     pub manner: Manner,
+    pub holder: Holder,
 }
 
 /// Where the person is.
@@ -72,6 +74,10 @@ impl Shape for Desk {
 
     fn new(_: DeskConfig) -> Place {
         Place::default()
+    }
+
+    fn holder(config: &DeskConfig) -> Holder {
+        config.holder
     }
 
     fn manner(config: &DeskConfig) -> Manner {
@@ -120,6 +126,15 @@ impl Shape for Desk {
             News::Deleted(chat) => {
                 if place.chat.as_ref() == Some(&chat) {
                     place.chat = None;
+                }
+            }
+            // Nothing on screen belongs to another account. What was written
+            // for an agent there is kept.
+            News::Switched => {
+                let front = body.accounts.current();
+                place.chat.take_if(|chat| Some(&chat.profile) != front);
+                for page in [Page::NewAgent, Page::Devices, Page::Setup] {
+                    place.pages.remove(&page);
                 }
             }
             // The list stands beside the chat, so there is nowhere to go

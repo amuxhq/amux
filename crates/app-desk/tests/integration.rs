@@ -17,6 +17,7 @@ mod keys;
 mod menus;
 mod new_agent;
 mod reports;
+mod review;
 mod seen;
 mod settings;
 mod sidebar;

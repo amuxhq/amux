@@ -24,10 +24,11 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
-use app_core::files::FilesOf;
+use app_core::files::{FilesNews, FilesOf};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{Broken, ChatId, Cx, Depth, HostFacts, Interest, Kit, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
+use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::{Act, Body, ByteKey, Core, News, Page, Screen, Shape, Tool, Wanted};
@@ -250,6 +251,12 @@ impl Shape for Desk {
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
             News::Paired { .. } => {}
+            News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
+            // The review goes to the file's changes as it comes up.
+            News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
+                let place = ReviewPlace { path, line };
+                body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
+            }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
         }
     }
@@ -430,6 +437,11 @@ impl Place {
                 if let Some(Shows::Terminal(view)) = tab.as_ref().map(|tab| &tab.shows) {
                     let close = TerminalsAct::Close { view: *view };
                     body.act(Act::Terminals(chat.clone(), close), cx);
+                }
+                // A review closed opens afresh the next time.
+                let review = tab.as_ref().is_some_and(|tab| tab.shows == Shows::Review);
+                if let Some(at) = body.chats.get_mut(&chat).filter(|_| review) {
+                    at.review.close();
                 }
                 let file = tab.and_then(|tab| tab.file());
                 let files = body.files(&FilesOf::Agent(chat.clone()));

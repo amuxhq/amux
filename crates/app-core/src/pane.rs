@@ -21,7 +21,7 @@ use crate::new_agent::{NewAgentView, UnsureStart};
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
-use crate::review::ReviewView;
+use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
 use crate::settings::SettingsPage;
 use crate::setup::SetupView;
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
@@ -105,7 +105,9 @@ parts! {
         composer: Composer(ComposerView),
         asks: Asks(Option<AsksView>),
         card: Card(Option<CardView>),
-        review: Review(Option<ReviewView>),
+        /// The changes of its agent but their rows, which follow on their own.
+        review: Review(Option<ReviewShown>),
+        review_map: ReviewMap(ReviewMap),
         terminals: Terminals(Option<TerminalsView>),
         previews: Previews(Option<PreviewsView>),
     }
@@ -117,6 +119,8 @@ pub struct ChatPane {
     pub rows: FeedRows,
     /// The lines of the terminal on screen.
     pub terminal: TerminalLines,
+    /// The rows of its review, while that is on screen.
+    pub review: ReviewRows,
     pub parts: ChatParts,
 }
 
@@ -177,6 +181,7 @@ pub enum SharedMoved {
     Chat(ChatId, ChatPart),
     Rows(ChatId, FeedMoved),
     TerminalLines(ChatId, TerminalLinesMoved),
+    ReviewRows(ChatId, ReviewMoved),
     /// Files come on screen, with no rows yet.
     FilesOpened(FilesOf, FilesParts),
     FilesClosed(FilesOf),
@@ -231,6 +236,13 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     shared.push(SharedMoved::TerminalLines(id.clone(), moved));
                 }
             }
+            let review = was.map(|was| was.review.clone()).unwrap_or_default();
+            if !review.is(&now.review) {
+                let moved = now.review.since(&review);
+                if !moved.is_empty() {
+                    shared.push(SharedMoved::ReviewRows(id.clone(), moved));
+                }
+            }
         }
         files_since(&self.files, was.map(|was| &was.files), &mut shared);
         moved.extend(shared.into_iter().map(ScreenMoved::Shared));
@@ -249,10 +261,11 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     copy.agents = Shared::new(rows);
                 }
                 ScreenMoved::Shared(SharedMoved::Opened(id, parts)) => {
-                    let (rows, terminal) = Default::default();
+                    let (rows, terminal, review) = Default::default();
                     let pane = ChatPane {
                         rows,
                         terminal,
+                        review,
                         parts,
                     };
                     copy.chats.insert(id, pane);
@@ -274,6 +287,10 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     let mut lines = (*chat.terminal).clone();
                     move_rows(&mut lines, moved);
                     chat.terminal = Shared::new(lines);
+                }
+                ScreenMoved::Shared(SharedMoved::ReviewRows(id, moved)) => {
+                    let chat = copy.chats.get_mut(&id)?;
+                    chat.review = chat.review.moved(moved);
                 }
                 ScreenMoved::Shared(SharedMoved::FilesOpened(of, parts)) => {
                     let rows = BTreeMap::new();
@@ -308,6 +325,17 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let given = chat.composer.field.clone()?;
             Some((FieldId::Message(id.clone()), given))
         });
+        let review = self.chats.iter().filter_map(|(id, chat)| {
+            let page = chat.parts.review.as_ref()?.page.as_ref()?;
+            let comment = page.writing.as_ref();
+            let comment = comment.map(|writing| {
+                let id = FieldId::ReviewComment(id.clone());
+                (id, writing.field.clone())
+            });
+            let search = (FieldId::ReviewSearch(id.clone()), page.search.clone());
+            Some(std::iter::once(search).chain(comment))
+        });
+        let review = review.flatten();
         let settings = self.pages.settings.as_ref();
         let settings = settings.and_then(|page| page.settings.as_ref());
         let settings = settings.into_iter().flat_map(|lines| {
@@ -372,7 +400,12 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);
             asks.fields().into_iter().map(named)
         });
-        let fields = messages.chain(finds).chain(search).chain(name).chain(page);
+        let fields = messages
+            .chain(review)
+            .chain(finds)
+            .chain(search)
+            .chain(name)
+            .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
         fields.chain(reply).chain(report).collect()
     }

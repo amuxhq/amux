@@ -66,90 +66,100 @@ impl ReviewPageComposer {
         words: &str,
         files: impl IntoIterator<Item = &'a ReviewFileDiff>,
     ) -> ReviewFound {
-        let words = words.trim();
-        if words.is_empty() {
-            return ReviewFound::default();
-        }
-        let heads: Vec<&ReviewFileHead> = self.heads().filter(|head| head.in_change).collect();
-        let of: HashMap<&str, &ReviewFileHead> = heads
-            .iter()
-            .map(|head| (head.path.as_str(), *head))
-            .collect();
-        let names = Names::new(heads.iter().map(|head| head.path.clone()).collect());
-        let mut found = ReviewFound {
-            files: names
-                .find(words, |_| false, MOST_FILES)
-                .into_iter()
-                .filter_map(|name| {
-                    let head = of.get(name.path.as_str())?;
-                    Some(ReviewFoundFile {
-                        path: name.path,
-                        name: name.name,
-                        folder: name.folder,
-                        added: head.added,
-                        removed: head.removed,
-                    })
-                })
-                .collect(),
-            ..ReviewFound::default()
-        };
-        let mut definitions: Vec<(u32, ReviewFoundDefinition)> = heads
-            .iter()
-            .flat_map(|head| head.outline.iter().map(move |entry| (head, entry)))
-            .filter_map(|(head, entry)| {
-                let (distance, name) = name_found(&entry.name, words)?;
-                Some((
-                    distance,
-                    ReviewFoundDefinition {
-                        path: head.path.clone(),
-                        word: entry.word.clone(),
-                        name,
-                        gone: entry.gone,
-                        added: entry.added,
-                        removed: entry.removed,
-                        target: entry.target.clone(),
-                    },
-                ))
-            })
-            .collect();
-        definitions.sort_by_key(|(distance, _)| *distance);
-        definitions.truncate(MOST_DEFINITIONS);
-        found.definitions = definitions.into_iter().map(|(_, entry)| entry).collect();
+        find_in_change(words, self.heads(), files)
+    }
+}
 
-        // One letter is in every line.
-        if words.chars().nth(1).is_none() {
-            return found;
-        }
-        let bodies: HashMap<&str, &ReviewFileDiff> = files
+/// Searches the files a page lists, by their heads, and the bodies of those
+/// that were fetched, for `words`.
+pub fn find_in_change<'a, 'b>(
+    words: &str,
+    heads: impl Iterator<Item = &'b ReviewFileHead>,
+    files: impl IntoIterator<Item = &'a ReviewFileDiff>,
+) -> ReviewFound {
+    let words = words.trim();
+    if words.is_empty() {
+        return ReviewFound::default();
+    }
+    let heads: Vec<&ReviewFileHead> = heads.filter(|head| head.in_change).collect();
+    let of: HashMap<&str, &ReviewFileHead> = heads
+        .iter()
+        .map(|head| (head.path.as_str(), *head))
+        .collect();
+    let names = Names::new(heads.iter().map(|head| head.path.clone()).collect());
+    let mut found = ReviewFound {
+        files: names
+            .find(words, |_| false, MOST_FILES)
             .into_iter()
-            .map(|file| (file.path.as_str(), file))
-            .collect();
-        let bodies = heads
-            .iter()
-            .filter_map(|head| bodies.get(head.path.as_str()));
-        for file in bodies {
-            for line in file.hunks.iter().flat_map(|hunk| &hunk.lines) {
-                let added = match line.kind() {
-                    ReviewLineKind::Added => true,
-                    ReviewLineKind::Removed => false,
-                    _ => continue,
-                };
-                let Some(at) = held_at(&line.text, words) else {
-                    continue;
-                };
-                found.count += 1;
-                if found.lines.len() < MOST_LINES {
-                    found.lines.push(ReviewFoundLine {
-                        path: file.path.clone(),
-                        added,
-                        text: found_line(&line.text, at),
-                        target: key(&file.path, line.old_line, line.new_line),
-                    });
-                }
+            .filter_map(|name| {
+                let head = of.get(name.path.as_str())?;
+                Some(ReviewFoundFile {
+                    path: name.path,
+                    name: name.name,
+                    folder: name.folder,
+                    added: head.added,
+                    removed: head.removed,
+                })
+            })
+            .collect(),
+        ..ReviewFound::default()
+    };
+    let mut definitions: Vec<(u32, ReviewFoundDefinition)> = heads
+        .iter()
+        .flat_map(|head| head.outline.iter().map(move |entry| (head, entry)))
+        .filter_map(|(head, entry)| {
+            let (distance, name) = name_found(&entry.name, words)?;
+            Some((
+                distance,
+                ReviewFoundDefinition {
+                    path: head.path.clone(),
+                    word: entry.word.clone(),
+                    name,
+                    gone: entry.gone,
+                    added: entry.added,
+                    removed: entry.removed,
+                    target: entry.target.clone(),
+                },
+            ))
+        })
+        .collect();
+    definitions.sort_by_key(|(distance, _)| *distance);
+    definitions.truncate(MOST_DEFINITIONS);
+    found.definitions = definitions.into_iter().map(|(_, entry)| entry).collect();
+
+    // One letter is in every line.
+    if words.chars().nth(1).is_none() {
+        return found;
+    }
+    let bodies: HashMap<&str, &ReviewFileDiff> = files
+        .into_iter()
+        .map(|file| (file.path.as_str(), file))
+        .collect();
+    let bodies = heads
+        .iter()
+        .filter_map(|head| bodies.get(head.path.as_str()));
+    for file in bodies {
+        for line in file.hunks.iter().flat_map(|hunk| &hunk.lines) {
+            let added = match line.kind() {
+                ReviewLineKind::Added => true,
+                ReviewLineKind::Removed => false,
+                _ => continue,
+            };
+            let Some(at) = held_at(&line.text, words) else {
+                continue;
+            };
+            found.count += 1;
+            if found.lines.len() < MOST_LINES {
+                found.lines.push(ReviewFoundLine {
+                    path: file.path.clone(),
+                    added,
+                    text: found_line(&line.text, at),
+                    target: key(&file.path, line.old_line, line.new_line),
+                });
             }
         }
-        found
     }
+    found
 }
 
 /// Where `line` holds `words`, in either case while they are typed in small

@@ -1629,3 +1629,32 @@ fn a_search_finds_files_definitions_and_changed_lines() {
     assert_eq!(find("o").count, 0, "one letter is in every line");
     assert_eq!(find(" "), ReviewFound::default());
 }
+
+#[test]
+fn a_comment_leaves_every_row_but_its_own_lines_the_same_one() {
+    let mut summary = first_look();
+    let files = [store_all(), created()].map(std::sync::Arc::new);
+    let mut composer = ReviewPageComposer::new();
+    let mut rows = |summary: &ReviewSummary| {
+        let state = ReviewPageState::default();
+        composer.compose(Some(summary), |_| files.to_vec(), &[], &state);
+        let rows = composer.files().flat_map(|(_, rows)| rows.to_vec());
+        rows.collect::<Vec<_>>()
+    };
+    summary.comments.clear();
+    let before = rows(&summary);
+    summary.comments = first_look().comments;
+    let after = rows(&summary);
+    let new = after.iter().filter(|row| {
+        let same = |was| std::sync::Arc::ptr_eq(row, was);
+        !before.iter().any(same)
+    });
+    for row in new {
+        let its_own = match &row.of {
+            ReviewRowOf::Line(line) => line.commented,
+            ReviewRowOf::File(_) | ReviewRowOf::Comment(_) => true,
+            _ => false,
+        };
+        assert!(its_own, "{} was made anew", row.key);
+    }
+}

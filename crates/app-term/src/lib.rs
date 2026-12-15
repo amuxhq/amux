@@ -189,6 +189,8 @@ impl Shape for Term {
             News::Files(..) | News::Terminals(..) => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } => {}
+            // Nor a review yet.
+            News::OpenReview(_) => {}
             // A chat of an account no longer in front goes back to the list.
             News::Switched => {
                 let front = body.accounts.current();

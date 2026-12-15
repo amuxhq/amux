@@ -55,6 +55,8 @@ pub enum Act {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Why {
     NothingWritten,
+    /// No line is among the rows picked.
+    NoLine,
     StillAttaching,
     /// The chat is not current, so nothing can be sent from it.
     NotCurrent(Waiting),
@@ -146,6 +148,10 @@ pub enum FieldId {
     AgentSearch(ByteKey),
     /// The new name of an agent, in the question that asks for it.
     AgentName(ChatId),
+    /// A comment on an agent's changes.
+    ReviewComment(ChatId),
+    /// What an agent's changes are searched for.
+    ReviewSearch(ChatId),
     /// What files are searched for.
     FindFiles(FilesOf, Finder),
     /// The email of an account, typed to delete it.
@@ -193,6 +199,12 @@ impl FieldId {
             FieldId::AgentName(agent) => {
                 let profile = ByteKey(agent.profile.clone());
                 Act::Fleet(profile, FleetAct::Name { words, rev })
+            }
+            FieldId::ReviewComment(chat) => {
+                Act::Review(chat.clone(), ReviewAct::Typed { words, rev })
+            }
+            FieldId::ReviewSearch(chat) => {
+                Act::Review(chat.clone(), ReviewAct::Search { words, rev })
             }
             FieldId::FindFiles(of, at) => {
                 let typed = FindAct::Typed { words, rev };

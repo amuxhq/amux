@@ -26,7 +26,7 @@ use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::Previews;
 use crate::reports::Reports;
-use crate::review::Review;
+use crate::review::{Review, ReviewAct};
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::Setup;
@@ -114,6 +114,8 @@ pub enum News {
     OpenChat(ChatId),
     /// From now on reports go by themselves.
     AlwaysReport,
+    /// Somebody asked for its review, or for a round of it that was sent.
+    OpenReview(ChatId),
     /// They tapped a notification about a shell of its, named by its id.
     OpenTerminal(ChatId, String),
     Terminals(ChatId, TerminalsNews),
@@ -202,6 +204,7 @@ impl Chat {
     fn lose(&mut self, gone: Gone, cx: &mut Cx<'_>) {
         self.around.gone = Some(gone);
         self.composer.let_go(cx);
+        self.review.let_go(cx);
         self.files.let_go(cx);
     }
 }
@@ -235,7 +238,16 @@ impl Body {
                     self.news.extend(news);
                 }
             }
-            Act::Review(id, act) => self.in_chat(&id, |chat| chat.review.act(&id, act, cx)),
+            Act::Review(id, act) => {
+                let Some(chat) = self.chats.get_mut(&id) else {
+                    return;
+                };
+                // Of one that is gone, what was written can still be copied.
+                let typing = matches!(act, ReviewAct::Typed { .. });
+                if chat.around.gone.is_none() || typing {
+                    self.news.extend(chat.review.act(&id, act, cx));
+                }
+            }
             Act::Terminals(id, act) => {
                 let others = self.shells_elsewhere(&id);
                 let Some(chat) = self.chats.get_mut(&id) else {
@@ -376,7 +388,10 @@ impl Body {
         for (id, chat) in &mut self.chats {
             let interest = wanted.entry(id.clone()).or_default();
             chat.around.open = interest.session.open;
-            interest.keep |= chat.composer.holds() || chat.files.holds() || chat.terminals.holds();
+            interest.keep |= chat.composer.holds()
+                || chat.review.holds()
+                || chat.files.holds()
+                || chat.terminals.holds();
             if interest.session.depth == Depth::Wide {
                 chat.left = None;
                 continue;
@@ -441,7 +456,11 @@ impl Body {
         let mut chats = self.chats.values();
         self.settings.half_written()
             || self.reports.half_written()
-            || chats.any(|chat| chat.composer.half_written() || chat.asks.half_written())
+            || chats.any(|chat| {
+                chat.composer.half_written()
+                    || chat.asks.half_written()
+                    || chat.review.half_written()
+            })
             || front.is_some_and(|at| {
                 at.fleet.half_written()
                     || (pages.contains(&Page::NewAgent) && at.new_agent.half_written())
@@ -547,7 +566,7 @@ impl Body {
             }
             let open = chat.around.open;
             chat.card.settle(id, open, &mut self.cards, cx);
-            chat.review.settle(id, tools, cx);
+            chat.review.settle(id, tools, open, cx);
             let files = FilesOf::Agent(id.clone());
             let shown = chat.around.open.then_some(tools);
             for one in chat.files.settle(&files, shown, cx) {
@@ -577,6 +596,7 @@ impl Body {
         for id in gone {
             if let Some(mut chat) = self.chats.remove(&id) {
                 chat.terminals.let_go(&id, cx);
+                chat.review.let_go(cx);
             }
         }
     }
@@ -707,6 +727,7 @@ impl Body {
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
+            review: chat.review.rows(),
             parts: ChatParts {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,
@@ -721,7 +742,8 @@ impl Body {
                     Some(_) => None,
                 },
                 card: chat.card.view(id, &self.cards, told),
-                review: chat.review.view(id, told),
+                review: chat.review.view(id, chat.around.gone),
+                review_map: chat.review.map(),
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, told),
             },

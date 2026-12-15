@@ -235,6 +235,10 @@ impl Shape for Phone {
             }
             // Where each of these goes is built with the pages.
             News::Terminals(_, TerminalsNews::Captured(_) | TerminalsNews::OpenFile { .. }) => {}
+            News::OpenReview(chat) => {
+                place.open_chat(body, chat.clone());
+                place.over_chat(&chat, PhonePage::Tool(chat.clone(), Tool::Review));
+            }
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
             News::Files(of, news) => place.heard_of(body, of, news),

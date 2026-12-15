@@ -60,6 +60,8 @@ public final class CoreChat: ChatSurface {
         chat.parts.bytes.count { $0.status == .ready }
     }
 
+    public func bytes(of blob: BlobRef) -> Data? { desk.blob(blob.hash) }
+
     public func isExpanded(_ id: String) -> Bool { feed.expanded.contains(id) }
 
     /// The row is drawn anew once the core has it open or shut: its own
@@ -153,51 +155,11 @@ public final class CoreChat: ChatSurface {
         send(.lookAt(marks[index].order))
     }
 
-    // MARK: The composer, which the core's own composer view draws
+    public var takesReplies: Bool { chat.parts.composer.field != nil }
 
-    public var message: Draft {
-        get { Draft(parts: []) }
-        set {}
+    public func reply(quoting words: String) {
+        desk.act(.composer(chat.id, .write(.quote(words: words, at: nil))))
     }
-
-    public func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? { nil }
-    public func bytes(of blob: BlobRef) -> Data? { desk.blob(blob.hash) }
-    public var settings: SettingsView? { nil }
-    public func change(_ setting: SettingChange) {}
-    public var canSend: Bool { false }
-    public var hasMessage: Bool { false }
-    public var canResume: Bool { false }
-    public var sending: Bool { false }
-    public var slashMatches: [CommandMatch] { [] }
-    public func pick(_ match: CommandMatch) {}
-    public func send() {}
-    public func resume() {}
-    public func interrupt() {}
-    public func stopJob(_ key: String) {}
-    public func withdraw(_ queued: QueuedRow) {}
-    public func sendNow(_ queued: QueuedRow) {}
-
-    // MARK: Asks, drawn from the core's own ask view
-
-    public func answer(choice: Int, note: String?) {}
-    public func answer(responses: [QuestionResponse]) {}
-    public func replyInstead(_ text: String, soFar: [QuestionResponse]) {}
-    public func submit(form values: [FormValue]) {}
-    // Never asked: `ask` is always nil here.
-    public func askTransition(for card: AskCard) -> AskTransition { preconditionFailure("the core draws asks") }
-    public func reduceAsk(for card: AskCard, event: AskEvent) -> AskTransition {
-        preconditionFailure("the core draws asks")
-    }
-
-    // MARK: Changes and the review
-
-    public var changes: ChangeTotals? { nil }
-    public var reviewPage: (any ReviewPageSurface)? { nil }
-    public func openReviewPage() {}
-    public func closeReviewPage() {}
-    public var reviewChip: ReviewChip? { nil }
-    public func discardReviewDrafts() {}
-    public func reviewRound(_ sent: SentReviewRef) async -> ReviewPage? { nil }
 }
 
 extension Activity {

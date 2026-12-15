@@ -9,7 +9,7 @@ import Foundation
 /// in a still one. Reads go straight through to the model, so a view that
 /// reads one row redraws when that row moves and no other.
 @MainActor
-public protocol ChatSurface: DraftSurface {
+public protocol ChatSurface: AnyObject {
     // MARK: The rows
 
     /// The id of every row the chat's feed draws, oldest first.
@@ -23,6 +23,8 @@ public protocol ChatSurface: DraftSurface {
     var revision: Int { get }
     func revision(of id: String) -> Int
     func attachmentRevision(of id: String) -> Int
+    /// An attachment's bytes, once they are here.
+    func bytes(of blob: BlobRef) -> Data?
     func isExpanded(_ id: String) -> Bool
     func toggle(_ id: String)
     func toggleRun(_ run: Run)
@@ -104,110 +106,15 @@ public protocol ChatSurface: DraftSurface {
     /// the person comes to look, when an answer may have come since.
     func readCards(around index: Int, again: Bool)
 
-    // MARK: The composer
-
-    /// What the agent offers to change, the current values marked.
-    var settings: SettingsView? { get }
-    func change(_ setting: SettingChange)
-    var canSend: Bool { get }
-    /// Something to send: words, an attachment, or the review's drafts
-    /// under the chip, which go with or without words.
-    var hasMessage: Bool { get }
-    var canResume: Bool { get }
-    var sending: Bool { get }
-    var slashMatches: [CommandMatch] { get }
-    func pick(_ match: CommandMatch)
-    func send()
     /// Whether the composer takes words, for a selection's Reply.
     var takesReplies: Bool { get }
-    /// Bumped each time a reply quoting the chat lands in the draft.
-    var replied: Int { get }
-    /// Quotes `words` at the draft's end, the reply to be typed after them.
+    /// Quotes `words` in the composer, the reply to be typed after them.
     func reply(quoting words: String)
-    func resume()
-    /// Stops the turn under way.
-    func interrupt()
-    /// Stops one job by the key its `JobStop` gives: a provider subagent's
-    /// own, from its composer.
-    func stopJob(_ key: String)
-    func withdraw(_ queued: QueuedRow)
-    func sendNow(_ queued: QueuedRow)
-
-    // MARK: Changes
-
-    /// The header's change totals, counted as the review counts them.
-    var changes: ChangeTotals? { get }
-
-    // MARK: The agent's review
-
-    /// The composer's chip while the agent's review holds drafts, which
-    /// the next send carries.
-    var reviewChip: ReviewChip? { get }
-    /// The chip's ✕, once the person confirmed it: the drafts are deleted.
-    func discardReviewDrafts()
-    /// The round a review sent into the chat closed, read from the agent's
-    /// host apart from the page open on the chat; nil once the host holds
-    /// none of it, when the text the agent read stands in.
-    func reviewRound(_ sent: SentReviewRef) async -> ReviewPage?
-}
-
-/// A reply quoting the chat's own words: the Mac's chat quotes through the
-/// shared runtime, as the terminal and the phones do; a chat drawn from
-/// still values takes none.
-public extension ChatSurface {
-    var takesReplies: Bool { false }
-    var replied: Int { 0 }
-    func reply(quoting words: String) {}
 }
 
 public extension ChatSurface {
     var activity: Activity? { frame?.composer.activity }
     func attachmentRevision(of id: String) -> Int { 0 }
-}
-
-/// The agent's review page as the runtime composed it, and what the person
-/// does on it. Rows, banners and the header are drawn as handed; a
-/// selection is held by the rows' indices in `page`, and the runtime says
-/// which lines it is.
-@MainActor
-public protocol ReviewPageSurface: AnyObject {
-    var page: ReviewPage { get }
-    /// The rows selected, first to last.
-    var selected: ClosedRange<Int>? { get }
-    /// Where a comment on the selection goes: nil with nothing selected,
-    /// and for a selection with no line or across files.
-    var anchor: ReviewAnchor? { get }
-    /// Acts on their way to the agent's host.
-    var waiting: Int { get }
-    /// Why the last act came to nothing, when the page does not say it.
-    var notice: String? { get }
-    /// The comment being written on the selection, while its field is open.
-    var writing: Bool { get set }
-    var words: String { get set }
-
-    /// Takes a new snapshot, moving any drafts onto it.
-    func refresh()
-    /// Draws lines of a file around its changes that are not shown.
-    func open(_ lines: ReviewLines, of path: String)
-    func show(_ view: ReviewView)
-    func fold(_ path: String, _ folded: Bool)
-    /// Puts away the lines opened around a file's changes.
-    func onlyChanges(_ path: String)
-    /// Marks a file read, or no longer; answers the next one to read.
-    func mark(_ path: String, read: Bool) -> String?
-    /// What `words` find in the review; nil while there is none.
-    func find(_ words: String) -> ReviewFound?
-    func toggleComment(_ id: [UInt8])
-    func select(_ row: Int)
-    func extend(to row: Int)
-    func clearSelection()
-    /// Writes a draft on the selection; the selection ends once the host
-    /// has it.
-    func comment(_ text: String)
-    func reword(_ id: [UInt8], as text: String)
-    func delete(_ id: [UInt8])
-    func discardDrafts()
-    func startOver()
 }
 
 extension ChatSurface {

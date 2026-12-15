@@ -538,20 +538,6 @@ private struct Mono: View {
     }
 }
 
-/// Published by a view with the keys that uses Return and Escape itself,
-/// as the review's lines do to comment and to let go of what is picked:
-/// an ask beside it leaves those keys to it.
-struct KeepsAnswerKeys: FocusedValueKey {
-    typealias Value = Bool
-}
-
-extension FocusedValues {
-    var keepsAnswerKeys: Bool? {
-        get { self[KeepsAnswerKeys.self] }
-        set { self[KeepsAnswerKeys.self] = newValue }
-    }
-}
-
 /// Says, while it is drawn, of every key pressed in the app, whichever view
 /// the key is for; the key goes on to it.
 private struct KeyPresses: NSViewRepresentable {

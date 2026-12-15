@@ -304,7 +304,6 @@ struct ReviewPagePane: View {
                 .padding(24)
         } else {
             ReviewRows(feed: kept.feed, chat: chat.id, rows: chat.review, page: page)
-                .focusedValue(\.keepsAnswerKeys, true)
         }
     }
 }
@@ -854,105 +853,6 @@ struct CommentWriter: View {
             said.append("The device no longer has the code this was begun on: refreshing finds its lines again.")
         }
         return said.isEmpty ? nil : said.joined(separator: " ")
-    }
-}
-
-/// The round a review sent into the chat closed, as a sheet over the
-/// window from its chip: each comment it sent under its file, with the
-/// code it was written on as stored with it, read from the agent's host.
-/// When the host no longer holds the round, as after starting over, it
-/// shows the text the agent read. The review as it is now is one click
-/// away.
-public struct ReviewRoundSheet: View {
-    /// The round the chip expected; the host's own number once read.
-    let round: UInt32
-    /// What the agent read.
-    let text: String
-    let read: @MainActor () async -> ReviewPage?
-    let openReview: @MainActor () -> Void
-    let close: @MainActor () -> Void
-    @State private var asked: Bool
-    @State private var page: ReviewPage?
-
-    public init(
-        round: UInt32, text: String, page: ReviewPage? = nil, read: @escaping @MainActor () async -> ReviewPage?,
-        openReview: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void
-    ) {
-        self.round = round
-        self.text = text
-        self.read = read
-        self.openReview = openReview
-        self.close = close
-        _page = State(initialValue: page)
-        _asked = State(initialValue: page != nil)
-    }
-
-    public var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Icon(.messageSquareText, size: 16).foregroundStyle(Palette.textSecondary)
-                Text(ChatWords.reviewRound(number)).font(.ui(.title, weight: .semibold))
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .frame(height: 52)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: 8) {
-                Spacer()
-                if asked {
-                    Button(ChatWords.reviewOpenReview) {
-                        close()
-                        openReview()
-                    }
-                    .buttonStyle(PillButtonStyle())
-                    .help("Show the agent’s changes as they are now")
-                }
-                Button("Done", action: close)
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(16)
-            .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
-        }
-        .frame(width: 520, height: 560)
-        .background(Palette.content)
-        .onExitCommand(perform: close)
-        .task {
-            guard !asked else { return }
-            page = await read()
-            asked = true
-        }
-    }
-
-    /// "Round 2", as the agent's host numbered it when the message arrived.
-    private var number: UInt32 {
-        page?.rows.lazy.compactMap { row -> UInt32? in
-            if case .comment(let comment) = row.of, case .sent(let round) = comment.state { return round }
-            return nil
-        }.first ?? round
-    }
-
-    /// Why the sheet shows the text the agent read rather than the round:
-    /// the host holds none of it, or cannot be reached and none of it was
-    /// loaded. Nil while it shows the round.
-    private var instead: String? {
-        guard let page else { return ChatWords.reviewRoundGone }
-        let unloaded = page.header == nil && page.banners.contains(.unreachable)
-        return unloaded ? ChatWords.reviewRoundUnreachable : nil
-    }
-
-    @ViewBuilder private var content: some View {
-        if !asked {
-            VStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(ChatWords.reviewOpening).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
-            }
-        } else if let page, instead == nil {
-            RoundRows(banners: page.banners, rows: page.rows)
-        } else {
-            RoundText(instead: instead ?? ChatWords.reviewRoundGone, text: text)
-        }
     }
 }
 

@@ -13,6 +13,13 @@ import org.robolectric.annotation.Config
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePage
 import sh.amux.appcore.Act
+import sh.amux.appcore.FilesAct
+import sh.amux.appcore.FilesOf
+import sh.amux.appcore.Listing
+import sh.amux.appcore.Tool
+import sh.amux.features.FilesTags
+import sh.amux.uiview.FileLink
+import sh.amux.uiview.FolderRowOf
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.MessageAct
 import sh.amux.features.ChatComposerTags
@@ -35,7 +42,7 @@ class PhoneShellTest {
     private val sent = mutableListOf<PhoneIntent>()
 
     private fun draw(mirror: PhoneMirror): PhoneMirror {
-        compose.setContent { AmuxTheme { PhoneShell(mirror = mirror, send = { sent += it }, blob = { null }) } }
+        compose.setContent { AmuxTheme { PhoneShell(mirror = mirror, send = { sent += it }, blob = { null }, file = { null }) } }
         return mirror
     }
 
@@ -73,6 +80,23 @@ class PhoneShellTest {
         assertEquals(chat.id, typed.last().v1)
         val write = typed.last().v2 as ComposerAct.Write
         assertEquals("hello", (write.v1 as MessageAct.Typed).words.text)
+    }
+
+    @Test
+    fun aFolderOnTopListsItsRowsAndOpensAFilePressed() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            val folder = top?.v2 as? Tool.Folder
+            folder != null && m.shared.files[FilesOf.Agent(top.v1)]?.rows?.get(Listing.Folder(folder.v1)) != null
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val of = FilesOf.Agent(top.v1)
+        val rows = mirror.shared.files.getValue(of).rows.getValue(Listing.Folder((top.v2 as Tool.Folder).v1))
+        val file = rows.first { it.of is FolderRowOf.File }
+        compose.onNodeWithTag(FilesTags.FOLDER).assertIsDisplayed()
+        compose.onNodeWithTag(FilesTags.row(file.name)).performClick()
+        val open = FilesAct.Open(FileLink(file.path, null, null), aside = false)
+        assertEquals(listOf(PhoneIntent.Act(Act.Files(of, open))), sent)
     }
 
     private companion object {

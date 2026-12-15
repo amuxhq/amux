@@ -16,9 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.Act
+import sh.amux.appcore.ChatId
+import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Offer
 import sh.amux.appcore.ProfileLine
 import sh.amux.appcore.Standing
+import sh.amux.appcore.Tool
+import sh.amux.bridge.ReadFile
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhoneOfferView
 import sh.amux.appphone.PhonePage
@@ -53,6 +57,7 @@ fun PhoneShell(
     mirror: PhoneMirror,
     send: (PhoneIntent) -> Unit,
     blob: (ByteKey) -> ByteArray?,
+    file: (ByteKey) -> ReadFile?,
     modifier: Modifier = Modifier,
 ) {
     val frame = mirror.frame
@@ -70,7 +75,7 @@ fun PhoneShell(
     AmuxGround(modifier = modifier.testTag(TestTags.SHELL)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                PhonePages(mirror = mirror, send = send, go = go, press = press, act = act, blob = blob)
+                PhonePages(mirror = mirror, send = send, go = go, press = press, act = act, blob = blob, file = file)
             }
             if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
         }
@@ -102,8 +107,10 @@ private fun PhonePages(
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
+    file: (ByteKey) -> ReadFile?,
 ) {
     val frame = mirror.frame
+    val goBack = { go(frame.back.value) }
     val tab = frame.tab.value
     val stack = frame.stack.value
     val top: StackPage? = stack.lastOrNull()
@@ -120,25 +127,65 @@ private fun PhonePages(
                 PhoneTab.AGENTS -> AgentsFoot(mirror = mirror, go = go, press = press, act = act)
                 PhoneTab.DEVICES -> Unit
             }
-            is PhonePage.Chat -> mirror.shared.chats[page.v1]?.let { chat ->
-                val back = frame.back.value
-                ChatPage(
-                    chat = chat,
-                    back = back.intent?.let { { go(back) } },
-                    press = press,
-                    act = act,
-                    open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(page.v1, tool))) },
-                    blob = blob,
-                )
+            // The chat over one of its files or its review is drawn as the
+            // chat is; the core puts the keys in its field.
+            is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
+            is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob)
+            is PhonePage.Tool -> {
+                val device = mirror.shared.chats[page.v1]?.agent?.value?.card?.host.orEmpty()
+                FilesPage(mirror, FilesOf.Agent(page.v1), page.v2, device, send, goBack, file)
             }
-            is PhonePage.Message,
-            is PhonePage.Tool,
-            is PhonePage.DeviceFiles,
+            is PhonePage.DeviceFiles -> {
+                val host = (page.v1 as? FilesOf.Device)?.host
+                val device = mirror.shared.pages.devices.value?.rows?.firstOrNull { it.host == host }?.name.orEmpty()
+                FilesPage(mirror, page.v1, page.v2, device, send, goBack, file)
+            }
             PhonePage.Usage,
             PhonePage.NewAgent,
             PhonePage.Settings,
             -> Unit
         }
+    }
+}
+
+@Composable
+private fun ChatOnTop(
+    mirror: PhoneMirror,
+    id: ChatId,
+    send: (PhoneIntent) -> Unit,
+    go: (PhoneOfferView) -> Unit,
+    press: (Offer) -> Unit,
+    act: (Act) -> Unit,
+    blob: (ByteKey) -> ByteArray?,
+) {
+    val chat = mirror.shared.chats[id] ?: return
+    val back = mirror.frame.back.value
+    ChatPage(
+        chat = chat,
+        back = back.intent?.let { { go(back) } },
+        press = press,
+        act = act,
+        open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
+        blob = blob,
+    )
+}
+
+/** What of an agent's or a device's files a page shows. */
+@Composable
+private fun FilesPage(
+    mirror: PhoneMirror,
+    of: FilesOf,
+    tool: Tool,
+    device: String,
+    send: (PhoneIntent) -> Unit,
+    back: () -> Unit,
+    file: (ByteKey) -> ReadFile?,
+) {
+    val files = mirror.shared.files[of]
+    when (tool) {
+        is Tool.Folder -> CoreFolder(files, of, tool.v1, device, send, back)
+        is Tool.File -> CoreFile(files, of, tool.v1, device, send, back, file)
+        else -> Unit
     }
 }
 

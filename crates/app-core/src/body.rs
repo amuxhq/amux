@@ -129,6 +129,13 @@ pub enum News {
     /// Its agent was deleted from here.
     Deleted(ChatId),
     Files(FilesOf, FilesNews),
+    /// Somebody asked to look through these files.
+    OpenFiles(FilesOf),
+    /// Somebody asked to start an agent on this device.
+    NewAgentOn {
+        profile: ProfileId,
+        host: Vec<u8>,
+    },
     /// Another profile is in front.
     Switched,
     /// A device was paired with this profile from here, just now.
@@ -241,6 +248,10 @@ impl Body {
             Act::Feed(id, FeedAct::Link(url)) => {
                 self.act(Act::Previews(id, PreviewsAct::Link { url }), cx);
             }
+            Act::Feed(id, FeedAct::GoTo(agent)) => {
+                let profile = id.profile;
+                self.news.push(News::OpenChat(ChatId { profile, agent }));
+            }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
             Act::Asks(id, act) => {
                 let way = self.questions;
@@ -302,7 +313,10 @@ impl Body {
                 let news = new_agent.act(&id.0, act, &self.manner, &mut self.chats, cx);
                 self.news.extend(news.into_iter().map(News::NewAgent));
             }
-            Act::Devices(id, act) => self.profile(&id.0).devices.act(&id.0, act, cx),
+            Act::Devices(id, act) => {
+                let news = self.profile(&id.0).devices.act(&id.0, act, cx);
+                self.news.extend(news);
+            }
             Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
             Act::Usage(id, act) => {
                 let news = self.profile(&id.0).usage.act(&id.0, act, cx);
@@ -377,9 +391,13 @@ impl Body {
                 let there = NewAgentAct::InFolder {
                     device: host.clone(),
                     path: path.clone(),
-                    in_repository: Some(*in_repository),
+                    in_repository: *in_repository,
                 };
                 self.act(Act::NewAgent(profile.clone(), there), cx);
+            }
+            News::NewAgentOn { profile, host } => {
+                let on = NewAgentAct::OnDevice(ByteKey(host.clone()));
+                self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
             }
             News::Deleted(id) => {
                 // Its row may still be listed for a moment.
@@ -732,7 +750,7 @@ impl Body {
 
     /// The asks to pair waiting in every profile, each naming its profile
     /// where it is not the one in front.
-    fn devices_around(&self, told: &Told) -> DevicesAround {
+    pub fn devices_around(&self, told: &Told) -> DevicesAround {
         let front = self.accounts.current();
         let mut around = DevicesAround::default();
         for (id, profile) in &self.profiles {
@@ -800,7 +818,7 @@ impl Body {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
             review: chat.review.rows(),
-            parts: ChatParts {
+            parts: Box::new(ChatParts {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
@@ -819,7 +837,7 @@ impl Body {
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, &self.proxies, told),
                 bytes: crate::feed::bytes(id, told),
-            },
+            }),
         })
     }
 }

@@ -119,6 +119,7 @@ impl Asked {
                 Err(failure) if one.yes => self.failed.push(AskFailed {
                     name: one.name,
                     why: end_of(failure),
+                    put_away: offer(DevicesAct::PutAwayAskFailed, profile),
                 }),
                 // A no that did not arrive leaves the ask to be answered
                 // again, or to end by itself.

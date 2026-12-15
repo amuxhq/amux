@@ -7,8 +7,10 @@ use ui_view::{DrawnAs, FileLink, FilesProblem, drawn_as, file_path, file_referen
 use wire::read_file_response::Part;
 use wire::{ByteKey, FileHead};
 
-use super::{FileAct, FileAt, FileContent, Files, FilesNews, FilesOf, LineRange, copy, problem};
-use crate::kit::{Cx, Effect, Listening};
+use super::{
+    FileAct, FileAt, FileContent, FileFind, Files, FilesNews, FilesOf, LineRange, copy, problem,
+};
+use crate::kit::{Cx, Effect, Field, Listening};
 
 /// The most of a text that is shown. A longer one is data more than
 /// reading: it is cut here, and says so.
@@ -36,6 +38,8 @@ pub(super) struct OpenFile {
     pub picked: Option<LineRange>,
     /// Where the reader is in it as it reads, and in its lines.
     places: [Option<FileAt>; 2],
+    /// What its text is searched for, while that is open.
+    pub search: Option<Field>,
 }
 
 #[derive(Debug)]
@@ -104,6 +108,7 @@ impl OpenFile {
             picked_first: 0,
             picked: None,
             places: [None, None],
+            search: None,
         }
     }
 
@@ -296,6 +301,13 @@ impl Files {
             }
             FileAct::Edit => cx.effect(Effect::EditFile(file.path()?.to_owned())),
             FileAct::Reveal => cx.effect(Effect::RevealFile(file.path()?.to_owned())),
+            FileAct::Find(FileFind::Open) => _ = file.search.get_or_insert_default(),
+            FileAct::Find(FileFind::Typed { words, rev }) => {
+                if let Some(search) = &mut file.search {
+                    search.typed(words, rev);
+                }
+            }
+            FileAct::Find(FileFind::Close) => file.search = None,
             FileAct::Close => {
                 self.open.remove(&id);
                 return Some(FilesNews::Closed(id));

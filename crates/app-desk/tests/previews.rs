@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 
-use app_core::Act;
 use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
@@ -13,6 +12,7 @@ use app_core::previews::{
     NotLoaded, PageKind, PageProblem, PageTo, PageView, PreviewsAct, PreviewsView, page_may_go,
 };
 use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
+use app_core::{Act, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Experiment, Machine, World, experiments};
 use ui_view::{FileLink, FilesProblem};
@@ -369,7 +369,7 @@ fn pages_are_offered_only_where_the_agent_can_be_previewed() {
     desk.w.settle();
     let tools = desk.app.screen().frame.tools.as_ref().unwrap();
     assert!(
-        matches!(tools.previews, kit::Offer::Disabled(())),
+        matches!(tools.previews, kit::Offer::Disabled(Why::NoPreview)),
         "the tools say why"
     );
     desk.web(PreviewsAct::AsPreview {

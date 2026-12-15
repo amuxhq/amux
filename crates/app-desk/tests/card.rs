@@ -350,6 +350,22 @@ fn a_bare_command_opens_the_list_it_names_and_a_pick_closes_it() {
 }
 
 #[test]
+fn its_settings_open_at_the_first_list_there_is_and_are_put_away() {
+    let desk = at_the_desk();
+    let nothing = &desk.card().runs_on;
+    assert!(nothing.models.is_empty() && nothing.efforts.is_empty());
+    assert_eq!(nothing.settings, Offer::Hidden, "there is nothing to show");
+    let mut desk = with_offers(desk);
+    assert_eq!(desk.card().stop_picking, Offer::Hidden);
+    let settings = desk.card().runs_on.settings.clone();
+    desk.press(&settings);
+    assert_eq!(desk.card().picking, Some(AgentSetting::Model));
+    let put_away = desk.card().stop_picking.clone();
+    desk.press(&put_away);
+    assert_eq!(desk.card().picking, None);
+}
+
+#[test]
 fn an_exited_agent_is_not_set() {
     let mut desk = to_be_set();
     let before = pick(desk.card(), &model("haiku"));
@@ -566,6 +582,18 @@ fn a_task_list_left_unfinished_is_under_way_only_while_the_agent_works() {
 fn it_is_this_devices_folder_only_on_the_agents_own_device() {
     assert!(at_the_desk().card().works_in.here);
     assert!(!far_away().card().works_in.here);
+}
+
+#[test]
+fn a_card_that_would_only_name_a_folder_elsewhere_is_not_worth_showing() {
+    assert!(at_the_desk().card().worth_showing, "its folder opens here");
+    let mut desk = far_away();
+    assert!(!desk.card().works_in.repository);
+    assert!(!desk.card().worth_showing);
+    let half = with_tasks(&[TaskListStatus::Completed, TaskListStatus::InProgress]);
+    desk.studio.agent_stands(&desk.agent, &half);
+    desk.w.settle();
+    assert!(desk.card().worth_showing, "it has a task list");
 }
 
 // --- the card that is pulled in ------------------------------------------------------------------

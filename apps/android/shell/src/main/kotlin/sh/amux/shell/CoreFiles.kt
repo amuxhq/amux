@@ -98,11 +98,7 @@ internal fun CoreFolder(
                 FolderAction.Refresh -> files?.refresh?.value?.let { press(it.press) }
                 is FolderAction.OpenFolder -> act(FilesAct.Folder(action.path))
                 is FolderAction.OpenFile -> act(FilesAct.Open(FileLink(action.path, null, null), aside = false))
-                is FolderAction.NewAgentHere -> {
-                    val row = rows?.firstOrNull { it.path == action.path }
-                    val inRepository = folder?.repository == true || row?.repository == true
-                    act(FilesAct.NewAgent(action.path, inRepository))
-                }
+                is FolderAction.NewAgentHere -> act(FilesAct.NewAgent(action.path))
             }
         },
     )

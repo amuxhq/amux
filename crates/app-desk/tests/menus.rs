@@ -3,7 +3,7 @@
 use app_core::files::{FilesOf, Finder, Listing};
 use app_core::kit::{KeysTarget, Offer};
 use app_core::review::ReviewAct;
-use app_core::{Act, FieldId, Page};
+use app_core::{Act, FieldId, Page, Why};
 use app_desk::{DeskCore, DeskIntent, Shows, SidebarAct, ToolsAct, WindowAct};
 use app_world::World;
 use wire::Filing;
@@ -60,7 +60,7 @@ fn the_window_shut_turns_off_what_would_change_a_place_nobody_sees() {
         &menu.next_agent,
         &menu.sidebar,
     ] {
-        assert_eq!(*item, Offer::Disabled(()));
+        assert_eq!(*item, Offer::Disabled(Why::WindowShut));
     }
     assert!(
         matches!(menu.new_agent, Offer::Ready(_)),
@@ -125,7 +125,10 @@ fn go_to_file_stands_over_the_chat_and_goes_when_another_agent_is_picked() {
     let files = home.app.screen().files.get(&of);
     assert!(files.is_none_or(|files| files.finds.is_empty()));
     home.go(DeskIntent::OpenPage(Page::Devices));
-    assert_eq!(home.frame().menu.go_to_file, Offer::Disabled(()));
+    assert_eq!(
+        home.frame().menu.go_to_file,
+        Offer::Disabled(Why::NothingInFront)
+    );
 }
 
 #[test]
@@ -145,12 +148,15 @@ fn find_in_a_review_gives_its_search_the_keys() {
 }
 
 #[test]
-fn next_and_previous_change_go_through_the_review_in_front_and_are_off_without_one() {
+fn next_and_previous_change_and_file_go_through_the_review_in_front_and_are_off_without_one() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
     home.open(&agent);
     let chat = home.frame().chat.clone().unwrap();
-    assert_eq!(home.frame().menu.next_change, Offer::Disabled(()));
+    assert_eq!(
+        home.frame().menu.next_change,
+        Offer::Disabled(Why::NothingInFront)
+    );
     home.go(DeskIntent::Tools(
         chat.clone(),
         ToolsAct::Open(Shows::Review),
@@ -160,10 +166,25 @@ fn next_and_previous_change_go_through_the_review_in_front_and_are_off_without_o
         home.frame().menu.next_change,
         Offer::Ready(DeskIntent::Act(next))
     );
+    let file = Act::Review(chat.clone(), ReviewAct::PreviousFile);
+    assert_eq!(
+        home.frame().menu.previous_file,
+        Offer::Ready(DeskIntent::Act(file))
+    );
     home.go(DeskIntent::Tools(chat, ToolsAct::Open(Shows::Files)));
-    assert_eq!(home.frame().menu.previous_change, Offer::Disabled(()));
+    assert_eq!(
+        home.frame().menu.previous_change,
+        Offer::Disabled(Why::NothingInFront)
+    );
+    assert_eq!(
+        home.frame().menu.next_file,
+        Offer::Disabled(Why::NothingInFront)
+    );
     home.go(DeskIntent::OpenPage(Page::Devices));
-    assert_eq!(home.frame().menu.next_change, Offer::Disabled(()));
+    assert_eq!(
+        home.frame().menu.next_change,
+        Offer::Disabled(Why::NothingInFront)
+    );
 }
 
 #[test]
@@ -199,7 +220,7 @@ fn while_setting_up_has_the_window_only_settings_can_be_reached() {
     let app = w.attach::<DeskCore>(laptop);
     w.settle();
     let menu = &app.screen().frame.menu;
-    let off = Offer::Disabled(());
+    let off = Offer::Disabled(Why::SettingUp);
     for item in [
         &menu.new_agent,
         &menu.find,

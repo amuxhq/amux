@@ -104,6 +104,86 @@ pub(crate) fn name_found(name: &str, words: &str) -> Option<(u32, Vec<FoundRun>)
     Some((distance, lit(name, 0..name.len(), &hits)))
 }
 
+/// The most places one search of a file names; it counts them all.
+const MOST_IN_FILE: usize = 1_000;
+
+/// Where the text of one file holds what was typed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct FoundInFile {
+    /// The first of them, in the order they come.
+    pub places: Vec<FoundPlace>,
+    /// How many there are.
+    pub count: u32,
+}
+
+/// One place words were found in a file: on a line, counted from 1, from
+/// `start` to `end` in it, counted in UTF-16 units as native text views
+/// count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct FoundPlace {
+    pub line: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Every place `text` holds `words`, as [`held_in`] finds them.
+pub fn find_in_text(text: &str, words: &str) -> FoundInFile {
+    let mut found = FoundInFile::default();
+    if words.is_empty() {
+        return found;
+    }
+    for (number, line) in (1..).zip(text.split('\n')) {
+        // Units are counted along the line, from one place to the next.
+        let (mut units, mut from) = (0, 0);
+        for at in held_in(line, words) {
+            found.count += 1;
+            if found.places.len() == MOST_IN_FILE {
+                continue;
+            }
+            units += line[from..at.start].encode_utf16().count() as u32;
+            let start = units;
+            units += line[at.clone()].encode_utf16().count() as u32;
+            from = at.end;
+            found.places.push(FoundPlace {
+                line: number,
+                start,
+                end: units,
+            });
+        }
+    }
+    found
+}
+
+/// Where `line` holds `words`, one after another: in either case while
+/// they are typed in small letters, as a search of a repository's text
+/// finds them.
+pub(crate) fn held_in<'a>(
+    line: &'a str,
+    words: &'a str,
+) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+    let (bytes, sought) = (line.as_bytes(), words.as_bytes());
+    let exact = sought.iter().any(u8::is_ascii_uppercase);
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        while !sought.is_empty() && at + sought.len() <= bytes.len() {
+            let part = &bytes[at..at + sought.len()];
+            // A byte that begins a letter never equals one inside another,
+            // and only ASCII letters change case: what matches starts and
+            // ends on letters.
+            let held = match exact {
+                true => part == sought,
+                false => part.eq_ignore_ascii_case(sought),
+            };
+            if held {
+                at += sought.len();
+                return Some(at - sought.len()..at);
+            }
+            at += 1;
+        }
+        None
+    })
+}
+
 /// A line found by the text in `matched`, as a row of a list shows it: from
 /// a little before the match, on one line, without its indentation.
 pub fn found_line(line: &str, matched: std::ops::Range<usize>) -> Vec<FoundRun> {
@@ -399,6 +479,21 @@ mod tests {
         let found = names.find("a", |path| path == "src/499a.rs", 3);
         let paths: Vec<&str> = found.iter().map(|name| name.path.as_str()).collect();
         assert_eq!(paths, ["src/499a.rs", "src/000a.rs", "src/001a.rs"]);
+    }
+
+    #[test]
+    fn a_file_is_searched_in_either_case_until_a_capital_is_typed() {
+        let text = "Open é.open(OPEN)\nnothing\n  open";
+        let places = |words| -> Vec<(u32, u32, u32)> {
+            let found = find_in_text(text, words).places.into_iter();
+            found.map(|at| (at.line, at.start, at.end)).collect()
+        };
+        assert_eq!(
+            places("open"),
+            [(1, 0, 4), (1, 7, 11), (1, 12, 16), (3, 2, 6)]
+        );
+        assert_eq!(places("OPEN"), [(1, 12, 16)]);
+        assert_eq!(places("é.o"), [(1, 5, 8)]);
     }
 
     #[test]

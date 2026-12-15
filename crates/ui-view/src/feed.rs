@@ -24,6 +24,7 @@
 //! splices [`feed_changes`] finds between two of them, keyed by row id.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -165,13 +166,38 @@ pub struct FeedCache {
     /// turn's id and its items' revisions for different words, so nothing
     /// built before the swap is reused after it.
     epoch: u64,
-    folded: HashMap<u64, (FoldedFrom, Vec<Arc<Row>>)>,
+    folded: ByOrder<(FoldedFrom, Vec<Arc<Row>>)>,
     /// The rows of items outside folded turns, by the item's order, which is
     /// its own for good. One built from its item alone (a prompt or prose
     /// outside runs and groups) says what it was built from, and is reused
     /// while that holds. The rest are built again each time, and only
     /// compared with what they were.
-    items: HashMap<u64, (Option<ItemFrom>, Arc<Row>)>,
+    items: ByOrder<(Option<ItemFrom>, Arc<Row>)>,
+}
+
+/// Rows by their item's order. Every build looks up and keeps each row it
+/// draws, so the default hasher's cost, there to resist keys chosen to
+/// collide, counts; orders are handed out by the transcript, and a multiply
+/// spreads them well enough.
+type ByOrder<T> = HashMap<u64, T, BuildHasherDefault<OrderHasher>>;
+
+#[derive(Default)]
+struct OrderHasher(u64);
+
+impl Hasher for OrderHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        bytes
+            .iter()
+            .for_each(|byte| self.write_u64(u64::from(*byte)));
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
 }
 
 /// What a folded turn's rows were built from.
@@ -179,7 +205,10 @@ pub struct FeedCache {
 struct FoldedFrom {
     revision: u64,
     unread: Option<Unread>,
-    items: Vec<Option<u64>>,
+    /// Each item the record names, by order and revision while it is held:
+    /// an order is the item's own for good and a lookup by it costs less
+    /// than one by key, which every build makes for every folded turn.
+    items: Vec<Option<(u64, u64)>>,
 }
 
 impl FoldedFrom {
@@ -190,13 +219,18 @@ impl FoldedFrom {
             return false;
         }
         let transcript = state.transcript();
-        let mut current = record
-            .opened_by
-            .iter()
+        let mut keys = (record.opened_by.iter())
             .chain(&record.steers)
-            .chain(&record.answer)
-            .map(|key| transcript.get(key).map(|held| held.item.revision));
-        self.items.iter().copied().eq(&mut current)
+            .chain(&record.answer);
+        let mut items = self.items.iter();
+        let same = keys.all(|key| match items.next() {
+            Some(Some((order, revision))) => transcript
+                .at(*order)
+                .is_some_and(|held| held.item.revision == *revision),
+            Some(None) => transcript.get(key).is_none(),
+            None => false,
+        });
+        same && items.next().is_none()
     }
 }
 
@@ -235,14 +269,19 @@ pub fn feed_rows(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
         cache.provider = provider;
         cache.epoch = state.epoch();
     }
+    // Each build draws about what the last one did: sized for that, the
+    // maps are not grown again item by item.
     let mut kept = std::mem::take(&mut cache.folded);
     let mut kept_items = std::mem::take(&mut cache.items);
+    cache.folded.reserve(kept.len());
+    cache.items.reserve(kept_items.len());
+    let drawn = kept_items.len() + kept.values().map(|(_, rows)| rows.len()).sum::<usize>();
     let mut out = Out {
         state,
         open: &open,
         groups: Groups::default(),
-        seen: HashSet::new(),
-        rows: Vec::new(),
+        seen: HashSet::with_capacity_and_hasher(drawn, Default::default()),
+        rows: Vec::with_capacity(drawn),
         kept: &mut kept,
         built: &mut cache.folded,
         kept_items: &mut kept_items,
@@ -267,16 +306,16 @@ struct Out<'a> {
     open: &'a HashSet<Key>,
     groups: Groups,
     /// The items drawn, by order: each once, whatever names it twice.
-    seen: HashSet<u64>,
+    seen: HashSet<u64, BuildHasherDefault<OrderHasher>>,
     rows: Vec<Arc<Row>>,
     /// Folded turns' rows from the last build, taken as they are reused.
-    kept: &'a mut HashMap<u64, (FoldedFrom, Vec<Arc<Row>>)>,
+    kept: &'a mut ByOrder<(FoldedFrom, Vec<Arc<Row>>)>,
     /// Folded turns' rows from this build, for the next.
-    built: &'a mut HashMap<u64, (FoldedFrom, Vec<Arc<Row>>)>,
+    built: &'a mut ByOrder<(FoldedFrom, Vec<Arc<Row>>)>,
     /// Items' rows from the last build, taken as they are reused.
-    kept_items: &'a mut HashMap<u64, (Option<ItemFrom>, Arc<Row>)>,
+    kept_items: &'a mut ByOrder<(Option<ItemFrom>, Arc<Row>)>,
     /// Items' rows from this build, for the next.
-    built_items: &'a mut HashMap<u64, (Option<ItemFrom>, Arc<Row>)>,
+    built_items: &'a mut ByOrder<(Option<ItemFrom>, Arc<Row>)>,
 }
 
 /// Whether a finished turn has items other than the ones it draws folded,
@@ -403,7 +442,11 @@ impl Out<'_> {
                 .iter()
                 .chain(&record.steers)
                 .chain(&record.answer)
-                .map(|key| transcript.get(key).map(|held| held.item.revision))
+                .map(|key| {
+                    transcript
+                        .get(key)
+                        .map(|held| (held.item.order, held.item.revision))
+                })
                 .collect(),
         }
     }
@@ -460,9 +503,7 @@ impl Out<'_> {
         let transcript = self.state.transcript();
         let gap = transcript.running_gap();
         if gap.is_none() && !opened {
-            for held in transcript.range(span) {
-                self.item(held, None);
-            }
+            self.running_items(turn, span, &[]);
             return;
         }
         let record = &turn.record;
@@ -483,8 +524,27 @@ impl Out<'_> {
         }
         self.earlier(turn, *span.start(), open, open && gap.is_some());
         let from = if open { *span.start() } else { newest };
-        for held in transcript.range(from..=*span.end()) {
-            if !record.opened_by.contains(&held.item.key) {
+        self.running_items(turn, from..=*span.end(), &record.opened_by);
+    }
+
+    /// The running turn's items in `range` but those `drawn` already. Most
+    /// are steps a run folds away, passed over by what the run says once
+    /// rather than each looked up on its own: the turn grows by a step
+    /// every moment it streams, and every change builds the feed again.
+    fn running_items(&mut self, turn: &HeldTurn, range: RangeInclusive<u64>, drawn: &[Key]) {
+        let transcript = self.state.transcript();
+        let mut run: Option<crate::run::FoldedRun> = None;
+        for held in transcript.range(range) {
+            let order = held.item.order;
+            if !run.as_ref().is_some_and(|run| run.span.contains(&order)) {
+                run = crate::run::FoldedRun::at(self.state, order, self.open);
+            }
+            // Its own turn is under way, so its run's word is final.
+            let ours = held.item.turn == turn.id();
+            if ours && run.as_ref().is_some_and(|run| run.hides(held)) {
+                continue;
+            }
+            if !drawn.contains(&held.item.key) {
                 self.item(held, None);
             }
         }

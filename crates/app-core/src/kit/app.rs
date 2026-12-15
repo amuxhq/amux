@@ -161,6 +161,11 @@ pub enum Effect {
     /// not allowed it.
     Listen,
     StopListening,
+    /// Quit the app.
+    Quit,
+    /// Ask the person whether the app may tell them things while they are
+    /// elsewhere; the system asks only the first time.
+    AskToNotify,
     /// Start again, as the version that took this one's place, on what is on
     /// screen now. `quietly` opens behind whatever else the person is in.
     Restart {

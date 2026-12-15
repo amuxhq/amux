@@ -882,6 +882,30 @@ fn every_running_shell_of_the_folder_is_listed_for_every_agent_in_it() {
 }
 
 #[test]
+fn a_shell_no_tab_shows_is_listed_and_opens_in_a_tab_in_front() {
+    let mut desk = at_the_desk();
+    desk.studio.starts_terminal(&desk.agent);
+    desk.until_drawn();
+    let terminals = desk.terminals();
+    assert!(terminals.tabs.is_empty(), "{:?}", terminals.tabs);
+    let [shell] = &terminals.shells[..] else {
+        panic!("the shell is listed: {:?}", terminals.shells);
+    };
+    let show = shell.show.clone();
+    desk.press_offer(&show);
+    let view = desk.screen().view;
+    let tools = desk
+        .app
+        .screen()
+        .frame
+        .tools
+        .clone()
+        .expect("the chat is on screen");
+    let front = tools.tabs.iter().find(|tab| tab.front);
+    assert_eq!(front.map(|tab| &tab.shows), Some(&Shows::Terminal(view)));
+}
+
+#[test]
 fn a_settled_agents_tabs_close_once_its_chat_is_left() {
     let mut desk = at_the_desk();
     desk.open_terminal();

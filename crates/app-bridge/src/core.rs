@@ -21,7 +21,7 @@ use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPar
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_values::{AttachConfig, BridgeError};
 use client::{Installation, Surface, SystemClock};
-use ui_view::{CodeScope, HighlightedCode, Markdown};
+use ui_view::{CodeScope, FoundInFile, HighlightedCode, Markdown};
 use wire::ByteKey;
 
 use crate::{front_door, shared_runtime};
@@ -79,6 +79,11 @@ impl ReadFile {
     pub fn scopes(&self) -> Vec<CodeScope> {
         self.0.scopes()
     }
+
+    /// Where its text holds what its search was given.
+    pub fn find(&self, words: String) -> FoundInFile {
+        self.0.find(&words)
+    }
 }
 
 /// Whether a page's web view may go to `url` by itself, asked before each
@@ -107,15 +112,20 @@ impl Drop for DeskApp {
     }
 }
 
-/// Starts the desktop app on amux on this machine.
+/// Starts the desktop app on amux on this machine. `opened_for_ask` says
+/// it was opened only to tell the person a device asks to pair.
 #[uniffi::export]
-pub fn desk_start(config: AttachConfig) -> Result<Arc<DeskApp>, BridgeError> {
-    let started = front_door(config).and_then(|door| attach_desk(&door));
+pub fn desk_start(config: AttachConfig, opened_for_ask: bool) -> Result<Arc<DeskApp>, BridgeError> {
+    let desk = DeskConfig {
+        opened_for_ask,
+        ..DeskConfig::default()
+    };
+    let started = front_door(config).and_then(|door| attach_desk(&door, desk));
     started.map(Arc::new).map_err(BridgeError::from)
 }
 
 /// Starts the desktop app on the daemon answering at `door`.
-pub fn attach_desk(door: &Path) -> Result<DeskApp, String> {
+pub fn attach_desk(door: &Path, desk: DeskConfig) -> Result<DeskApp, String> {
     let runtime = shared_runtime()?;
     let installation = runtime
         .block_on(Installation::connect(door, Surface::Mac))
@@ -127,7 +137,7 @@ pub fn attach_desk(door: &Path) -> Result<DeskApp, String> {
         Wake::new(),
     );
     Ok(DeskApp {
-        runner: Runner::start(seed()?, DeskConfig::default(), driver),
+        runner: Runner::start(seed()?, desk, driver),
     })
 }
 

@@ -146,7 +146,12 @@ impl Machine {
     pub fn repo(&self, path: &str) {
         let folder = self.home().join(path);
         fs::create_dir_all(&folder).expect("the repository's folder is made");
-        self.git(path, &["init", "--quiet", "--initial-branch=main"]);
+        // No template: git's sample hooks are files for every test to make
+        // and remove, and nothing here runs them.
+        self.git(
+            path,
+            &["init", "--quiet", "--initial-branch=main", "--template="],
+        );
         self.git(path, &["add", "--all"]);
         self.git(
             path,

@@ -419,15 +419,10 @@ pub fn checkout(dir: &Path) -> Option<Checkout> {
 pub fn working_tree(dir: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
     let dir = os::fs::canonical(dir).ok()?;
     let root = dir.ancestors().find(|dir| dir.join(".git").exists())?;
-    let dot_git = root.join(".git");
     let mut main = None;
-    if dot_git.is_file()
-        && let Ok(text) = std::fs::read_to_string(&dot_git)
-        && let Some(gitdir) = text.trim().strip_prefix("gitdir:")
-    {
+    if let Some(gitdir) = linked_dir(root) {
         // `<repository>/.git/worktrees/<name>`; a submodule's points under
         // `.git/modules` and is a repository of its own.
-        let gitdir = root.join(gitdir.trim());
         if let Some(worktrees) = gitdir.parent()
             && worktrees
                 .file_name()
@@ -440,6 +435,24 @@ pub fn working_tree(dir: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
         }
     }
     Some((root.to_owned(), main))
+}
+
+/// The private git directory of the working tree whose top is `root`, as
+/// [`working_tree`] names it, read from the file system alone: its `.git`
+/// folder, or where a linked worktree's or submodule's `.git` file points.
+pub fn private_dir(root: &Path) -> Option<PathBuf> {
+    let dot_git = root.join(".git");
+    match dot_git.is_dir() {
+        true => Some(dot_git),
+        false => os::fs::canonical(&linked_dir(root)?).ok(),
+    }
+}
+
+/// Where the `.git` file at the top of `root` points, uncanonical.
+fn linked_dir(root: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(root.join(".git")).ok()?;
+    let gitdir = text.trim().strip_prefix("gitdir:")?;
+    Some(root.join(gitdir.trim()))
 }
 
 /// Where the origin of the repository at `cwd` points, as
@@ -518,14 +531,15 @@ fn is_drive(letter: &str, rest: &str) -> bool {
 /// ran from, with which lines changed of the files `lines_of`. The person's
 /// index is not touched and nothing is stored.
 pub async fn changes(cwd: &Path, base: &Base, lines_of: &[String]) -> Result<Changes, GitError> {
-    let inside = run(cwd, None, &["rev-parse", "--is-inside-work-tree"], None).await?;
-    if !inside.status.success() || text(&inside.stdout) != "true" {
-        return Err(GitError::NotARepository);
-    }
-    let root = answer(cwd, &["rev-parse", "--show-toplevel"])
-        .await?
-        .map(PathBuf::from)
-        .ok_or(GitError::NotARepository)?;
+    // One git for both: inside the `.git` folder git is in a repository
+    // but no working tree, and fails to name a top.
+    let asked = ["rev-parse", "--is-inside-work-tree", "--show-toplevel"];
+    let inside = run(cwd, None, &asked, None).await?;
+    let said = text(&inside.stdout);
+    let root = match said.split_once('\n') {
+        Some(("true", root)) if inside.status.success() && !root.is_empty() => PathBuf::from(root),
+        _ => return Err(GitError::NotARepository),
+    };
     // Everything from here runs at the top: git names files from there,
     // and listing untracked files from a subfolder would see only that
     // subfolder, so an agent working in one would get a partial answer.
@@ -702,25 +716,23 @@ async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
 /// rule reports as the base can be asked for again and finds the same
 /// commit.
 async fn branch_refs(cwd: &Path, branch: &str) -> Result<Vec<String>, GitError> {
-    let mut found = Vec::new();
-    for name in [
-        format!("refs/heads/{branch}"),
-        format!("refs/remotes/origin/{branch}"),
-    ] {
-        if exists(cwd, &name).await? {
-            found.push(name);
-        }
-    }
+    let own = format!("refs/heads/{branch}");
+    let origin = format!("refs/remotes/origin/{branch}");
     let named = format!("refs/remotes/{branch}");
-    if found.is_empty() && exists(cwd, &named).await? {
-        found.push(named);
+    // One git for the three: this runs for every read of an agent's facts.
+    // A pattern also matches the refs under it, which are not these.
+    let listed = answer(
+        cwd,
+        &["for-each-ref", "--format=%(refname)", &own, &origin, &named],
+    )
+    .await?
+    .unwrap_or_default();
+    let exists = |name: &String| listed.lines().any(|line| line == name);
+    let found: Vec<String> = [own, origin].into_iter().filter(exists).collect();
+    if found.is_empty() && exists(&named) {
+        return Ok(vec![named]);
     }
     Ok(found)
-}
-
-async fn exists(cwd: &Path, name: &str) -> Result<bool, GitError> {
-    let found = answer(cwd, &["rev-parse", "--verify", "--quiet", name]).await?;
-    Ok(found.is_some())
 }
 
 /// Where HEAD left `base`: their merge base. None when the base does not
@@ -952,8 +964,14 @@ impl<'a> Scratch<'a> {
 
     /// The copy of the person's index alone, nothing marked in it.
     async fn copied(cwd: &'a Path) -> Result<Self, GitError> {
-        let own = text(&checked(cwd, None, &["rev-parse", "--absolute-git-dir"]).await?);
-        Self::copied_with_git_dir(cwd, Path::new(&own)).await
+        // The disk says where it is without a git of its own, as it does
+        // for every working tree but one git alone can find.
+        let read = working_tree(cwd).and_then(|(root, _)| private_dir(&root));
+        let own = match read {
+            Some(own) => own,
+            None => text(&checked(cwd, None, &["rev-parse", "--absolute-git-dir"]).await?).into(),
+        };
+        Self::copied_with_git_dir(cwd, &own).await
     }
 
     /// [`Self::copied`] when the repository's git directory is already known,

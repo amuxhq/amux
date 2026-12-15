@@ -7,7 +7,7 @@ use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
     ReviewSpot, ReviewWritingView, SeatAt, TextInstead, WrittenOf,
 };
-use app_core::{Act, FieldId, Offer, Why};
+use app_core::{Act, FieldId, Offer, Tool, Why};
 use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, World};
@@ -177,8 +177,7 @@ impl Reader {
 
     /// Shuts the review's tab.
     fn shuts(&mut self) {
-        let chat = self.chat.clone();
-        self.app.press_stale(DeskIntent::CloseReview(chat));
+        self.app.press_stale(DeskIntent::CloseTool(Tool::Review));
         self.w.settle();
     }
 

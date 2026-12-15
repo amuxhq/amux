@@ -203,8 +203,14 @@ impl Shape for Phone {
                     PhonePage::Tool(chat.clone(), Tool::Terminal(terminal)),
                 );
             }
+            News::OpenReview(chat) => {
+                place.open_chat(body, chat.clone());
+                place.over_chat(&chat, PhonePage::Tool(chat.clone(), Tool::Review));
+            }
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
+            // The phone's file pages come with its own files work.
+            News::Files(..) => {}
             // Settling follows the account in front, wherever it changed.
             News::Switched => {}
         }

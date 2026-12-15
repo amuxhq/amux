@@ -836,7 +836,8 @@ impl Review {
         self.hear_marks(chat, cx);
         self.hear_review(cx);
         self.follow(&row);
-        self.show(tools.contains(&Tool::Review), cx);
+        // A review stays open beside its chat, and is in sight with it.
+        self.show(open && tools.contains(&Tool::Review), cx);
         if self.link.cut.is_none() {
             self.read_review(chat, &row, open, cx);
         }

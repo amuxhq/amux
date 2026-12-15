@@ -5,16 +5,19 @@ uniffi::setup_scaffolding!("amux_app_desk");
 
 mod screen;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::composer::ComposerNews;
+use app_core::files::{FilesNews, FilesOf};
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
+use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use screen::{DeskChanges, DeskFrame, DeskPart};
+use wire::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -36,8 +39,19 @@ pub struct Place {
     chat: Option<ChatId>,
     pages: BTreeSet<Page>,
     /// The chats whose review stands beside them.
-    reviews: BTreeSet<ChatId>,
     not_made: Option<NotMade>,
+    /// What is open beside each chat. It stays until it is closed, whatever
+    /// chat they go to.
+    tools: BTreeMap<ChatId, Tools>,
+    /// The device whose files are looked through, over everything else.
+    device: Option<(FilesOf, Tools)>,
+}
+
+#[derive(Debug, Default)]
+struct Tools {
+    open: BTreeSet<Tool>,
+    /// The file beside the folders: the next one opened takes its place.
+    file: Option<u64>,
 }
 
 impl Place {
@@ -46,6 +60,53 @@ impl Place {
         self.chat = Some(chat);
         self.pages.remove(&Page::NewAgent);
     }
+
+    fn tools(&mut self, of: &FilesOf) -> Option<&mut Tools> {
+        match of {
+            FilesOf::Agent(chat) => Some(self.tools.entry(chat.clone()).or_default()),
+            FilesOf::Device { .. } => {
+                let device = self.device.as_mut().filter(|(device, _)| device == of);
+                device.map(|(_, tools)| tools)
+            }
+        }
+    }
+
+    fn heard_of(&mut self, body: &mut Body, of: &FilesOf, news: FilesNews) {
+        let (Some(tools), Some(files)) = (self.tools(of), body.files(of)) else {
+            return;
+        };
+        match news {
+            FilesNews::Folder(path) => {
+                files.look_at(&path);
+                tools.open.insert(Tool::Files);
+            }
+            FilesNews::File { id, aside } => {
+                tools.open.insert(Tool::File(id));
+                if !aside {
+                    tools.open.insert(Tool::Files);
+                    if let Some(was) = tools.file.replace(id) {
+                        files.close(was);
+                        tools.open.remove(&Tool::File(was));
+                    }
+                }
+            }
+            FilesNews::Closed(id) => {
+                tools.open.remove(&Tool::File(id));
+                tools.file = tools.file.filter(|file| *file != id);
+            }
+            FilesNews::Page(_) => {
+                tools.open.insert(Tool::Previews);
+            }
+            FilesNews::Change { .. } => {
+                tools.open.insert(Tool::Review);
+            }
+            FilesNews::NewAgent { .. } => {
+                self.device = None;
+                self.pages.insert(Page::NewAgent);
+            }
+            FilesNews::Refer { .. } => {}
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -53,10 +114,17 @@ pub enum DeskIntent {
     Act(Act),
     OpenChat(ChatId),
     CloseChat,
-    /// Shuts the chat's review. Opening it is the review's own.
-    CloseReview(ChatId),
     OpenPage(Page),
     ClosePage(Page),
+    /// Opens something beside the chat that is open.
+    OpenTool(Tool),
+    CloseTool(Tool),
+    /// Looks through a device's own files.
+    OpenFilesOf {
+        profile: ByteKey,
+        host: ByteKey,
+    },
+    CloseFiles,
 }
 
 impl From<Act> for DeskIntent {
@@ -91,12 +159,6 @@ impl Shape for Desk {
             DeskIntent::Act(act) => body.act(act, cx),
             DeskIntent::OpenChat(chat) => place.open(body, chat),
             DeskIntent::CloseChat => place.chat = None,
-            DeskIntent::CloseReview(chat) => {
-                if let Some(chat) = body.chats.get_mut(&chat) {
-                    chat.review.close();
-                }
-                place.reviews.remove(&chat);
-            }
             DeskIntent::OpenPage(page) => {
                 if page == Page::NewAgent {
                     place.not_made = None;
@@ -106,6 +168,29 @@ impl Shape for Desk {
             DeskIntent::ClosePage(page) => {
                 place.pages.remove(&page);
             }
+            DeskIntent::OpenTool(tool) => {
+                if let Some(chat) = place.chat.clone() {
+                    place.tools.entry(chat).or_default().open.insert(tool);
+                }
+            }
+            DeskIntent::CloseTool(tool) => {
+                let Some(chat) = place.chat.as_ref() else {
+                    return;
+                };
+                if let Some(tools) = place.tools.get_mut(chat) {
+                    tools.open.remove(&tool);
+                }
+                // A review closed opens afresh the next time.
+                if let (Tool::Review, Some(at)) = (tool, body.chats.get_mut(chat)) {
+                    at.review.close();
+                }
+            }
+            DeskIntent::OpenFilesOf { profile, host } => {
+                let mut tools = Tools::default();
+                tools.open.insert(Tool::Files);
+                place.device = Some((FilesOf::Device { profile, host }, tools));
+            }
+            DeskIntent::CloseFiles => place.device = None,
         }
     }
 
@@ -132,14 +217,24 @@ impl Shape for Desk {
             // The terminal comes up beside it once the window has tabs.
             News::OpenChat(chat) | News::OpenTerminal(chat, _) => place.open(body, chat),
             News::OpenReview(chat) => {
-                place.reviews.insert(chat);
+                place
+                    .tools
+                    .entry(chat)
+                    .or_default()
+                    .open
+                    .insert(Tool::Review);
             }
             News::Deleted(chat) => {
-                place.reviews.remove(&chat);
                 if place.chat.as_ref() == Some(&chat) {
                     place.chat = None;
                 }
             }
+            // The review goes to the file's changes as it comes up.
+            News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
+                let place = ReviewPlace { path, line };
+                body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
+            }
+            News::Files(of, news) => place.heard_of(body, &of, news),
             // Nothing on screen belongs to another account. What was written
             // for an agent there is kept.
             News::Switched => {
@@ -158,7 +253,9 @@ impl Shape for Desk {
         }
     }
 
-    fn settle(_: &mut Place, _: &mut Body, _: &mut Cx<'_>) -> bool {
+    fn settle(place: &mut Place, body: &mut Body, _: &mut Cx<'_>) -> bool {
+        // Nothing stays open beside a chat that is gone.
+        (place.tools).retain(|chat, _| body.chats.contains_key(chat));
         false
     }
 
@@ -172,24 +269,37 @@ impl Shape for Desk {
             // over it.
             in_front: facts.active
                 && !facts.locked
+                && place.device.is_none()
                 && place.pages.iter().all(|page| *page == Page::Fleet),
             ..Interest::default()
         };
-        let tools = |chat| {
-            let review = place.reviews.contains(chat).then_some(Tool::Review);
-            review.into_iter().collect()
-        };
-        let open = place.chat.iter();
-        let open = open.map(|chat| {
-            let interest = Interest {
-                tools: tools(chat),
-                ..interest.clone()
+        let with_tools = place.tools.iter().map(|(chat, tools)| {
+            let wanted = Interest {
+                keep: !tools.open.is_empty(),
+                tools: tools.open.clone(),
+                ..Interest::default()
             };
-            (chat.clone(), interest)
+            (chat.clone(), wanted)
+        });
+        let mut chats: BTreeMap<_, _> = with_tools.collect();
+        if let Some(chat) = &place.chat {
+            let open = chats.entry(chat.clone()).or_default();
+            *open = Interest {
+                keep: open.keep,
+                tools: std::mem::take(&mut open.tools),
+                ..interest
+            };
+        }
+        let device = place.device.iter().filter_map(|(of, tools)| match of {
+            FilesOf::Device { profile, host } => {
+                Some(((profile.0.clone(), host.0.clone()), tools.open.clone()))
+            }
+            FilesOf::Agent(_) => None,
         });
         Wanted {
             pages: place.pages.clone(),
-            chats: open.collect(),
+            chats,
+            devices: device.collect(),
         }
     }
 
@@ -201,6 +311,10 @@ impl Shape for Desk {
             waiting,
             not_made: place.not_made.clone(),
             chat: place.chat.clone(),
+            tools: (place.chat.as_ref())
+                .and_then(|chat| place.tools.get(chat))
+                .map_or_else(Vec::new, |tools| tools.open.iter().cloned().collect()),
+            device: place.device.as_ref().map(|(of, _)| of.clone()),
             usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
         }
     }

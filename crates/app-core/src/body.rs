@@ -11,18 +11,19 @@ use crate::accounts::{Accounts, Holder, LastSeen};
 use crate::act::{Act, Gone};
 use crate::asks::{Asks, Questions};
 use crate::card::Card;
-use crate::composer::{Around, Composer, ComposerNews};
+use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
 use crate::crashes::Crashes;
 use crate::devices::Devices;
 use crate::feed::Feed;
-use crate::files::Files;
+use crate::files::{AroundFiles, FileContent, Files, FilesNews, FilesOf, FilesPane};
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Follow, Have, HostFacts, Input, Interest, Kit, Ms, Output,
     Parts, ProfileId, Seed, Told,
 };
-use crate::new_agent::{Manner, NewAgent, NewAgentNews};
-use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen};
+use crate::message::MessageAct;
+use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
+use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::Previews;
 use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
@@ -93,6 +94,9 @@ pub struct Wanted {
     /// The pages on screen, of the profile in front where they are of one.
     pub pages: BTreeSet<Page>,
     pub chats: BTreeMap<ChatId, Interest>,
+    /// The devices whose files are looked through, by profile and host, with
+    /// what of them is on screen.
+    pub devices: DeviceFiles,
 }
 
 /// Something that happened in a feature, for the rest of the app.
@@ -112,6 +116,7 @@ pub enum News {
     Settled(ChatId),
     /// Its agent was deleted from here.
     Deleted(ChatId),
+    Files(FilesOf, FilesNews),
     /// Another profile is in front.
     Switched,
 }
@@ -140,6 +145,8 @@ pub struct Profile {
     pub devices: Devices,
     pub setup: Setup,
     pub usage: Usage,
+    /// Of the devices whose files are looked through, by host.
+    files: BTreeMap<Vec<u8>, Files>,
 }
 
 /// One chat's features, with what the person left in each.
@@ -169,6 +176,7 @@ impl Chat {
         self.around.gone = Some(gone);
         self.composer.let_go(cx);
         self.review.let_go(cx);
+        self.files.let_go(cx);
     }
 }
 
@@ -205,9 +213,12 @@ impl Body {
                     self.news.extend(chat.review.act(&id, act, cx));
                 }
             }
-            Act::Files(id, act) => self.in_chat(&id, |chat| chat.files.act(&id, act, cx)),
             Act::Terminals(id, act) => self.in_chat(&id, |chat| chat.terminals.act(&id, act, cx)),
             Act::Previews(id, act) => self.in_chat(&id, |chat| chat.previews.act(&id, act, cx)),
+            Act::Files(of, act) => {
+                let news = self.files(&of).and_then(|files| files.act(&of, act, cx));
+                self.news.extend(news.map(|news| News::Files(of, news)));
+            }
             Act::Fleet(id, act) => {
                 let news = self.profile(&id.0).fleet.act(&id.0, act, cx);
                 self.news.extend(news);
@@ -238,12 +249,44 @@ impl Body {
                 let ask = FleetAct::Rename(chat.agent.clone());
                 self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
             }
+            News::Files(FilesOf::Agent(chat), FilesNews::File { .. }) => {
+                self.in_chat(chat, |chat| chat.feed.stop_opening());
+            }
+            News::Files(FilesOf::Agent(chat), FilesNews::Refer { reference, at }) => {
+                let (reference, at) = (reference.clone(), *at);
+                let write = ComposerAct::Write(MessageAct::Refer { reference, at });
+                self.act(Act::Composer(chat.clone(), write), cx);
+            }
+            News::Files(
+                FilesOf::Device { profile, host },
+                FilesNews::NewAgent {
+                    path,
+                    in_repository,
+                },
+            ) => {
+                let there = NewAgentAct::InFolder {
+                    device: host.clone(),
+                    path: path.clone(),
+                    in_repository: Some(*in_repository),
+                };
+                self.act(Act::NewAgent(profile.clone(), there), cx);
+            }
             News::Deleted(id) => {
                 // Its row may still be listed for a moment.
                 self.in_chat(id, |chat| chat.lose(Gone::Deleted, cx));
                 forget_draft(id, cx);
             }
             _ => {}
+        }
+    }
+
+    /// The files of a chat, or of a device whose files are looked through.
+    pub fn files(&mut self, of: &FilesOf) -> Option<&mut Files> {
+        match of {
+            FilesOf::Agent(chat) => Some(&mut self.chats.get_mut(chat)?.files),
+            FilesOf::Device { profile, host } => {
+                self.profiles.get_mut(&profile.0)?.files.get_mut(&host.0)
+            }
         }
     }
 
@@ -272,7 +315,7 @@ impl Body {
         for (id, chat) in &mut self.chats {
             let interest = wanted.entry(id.clone()).or_default();
             chat.around.open = interest.session.open;
-            interest.keep |= chat.composer.holds() || chat.review.holds();
+            interest.keep |= chat.composer.holds() || chat.review.holds() || chat.files.holds();
             if interest.session.depth == Depth::Wide {
                 chat.left = None;
                 continue;
@@ -313,7 +356,7 @@ impl Body {
         wanted
     }
 
-    fn settle(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
+    fn settle(&mut self, pages: &BTreeSet<Page>, devices: &DeviceFiles, cx: &mut Cx<'_>) {
         self.news.extend(self.accounts.settle(cx));
         let current = self.accounts.current();
         self.settings
@@ -323,6 +366,7 @@ impl Body {
         self.settle_profiles(pages, cx);
         self.settle_seen_in_front(cx);
         self.settle_chats(cx);
+        self.settle_devices(devices, cx);
         self.settle_seen(cx);
     }
 
@@ -365,6 +409,25 @@ impl Body {
             profile.devices.settle(id, shown(Page::Devices), cx);
             profile.setup.settle(id, shown(Page::Setup), cx);
             profile.usage.settle(id, shown(Page::Usage), cx);
+        }
+    }
+
+    /// The files of the devices looked through. They are let go once they are
+    /// left, but for what is on its way here.
+    fn settle_devices(&mut self, shown: &DeviceFiles, cx: &mut Cx<'_>) {
+        for (profile, host) in shown.keys() {
+            let files = &mut self.profile(profile).files;
+            files.entry(host.clone()).or_default();
+        }
+        for (profile, at) in &mut self.profiles {
+            (at.files).retain(|host, files| {
+                let of = FilesOf::device(profile, host);
+                let tools = shown.get(&(profile.clone(), host.clone()));
+                let news = files.settle(&of, tools, cx).into_iter();
+                self.news
+                    .extend(news.map(|news| News::Files(of.clone(), news)));
+                tools.is_some() || files.holds()
+            });
         }
     }
 
@@ -414,7 +477,11 @@ impl Body {
             }
             chat.card.settle(id, tools, cx);
             chat.review.settle(id, tools, chat.around.open, cx);
-            chat.files.settle(id, tools, cx);
+            let files = FilesOf::Agent(id.clone());
+            let shown = chat.around.open.then_some(tools);
+            for one in chat.files.settle(&files, shown, cx) {
+                self.news.push(News::Files(files.clone(), one));
+            }
             chat.terminals.settle(id, tools, cx);
             chat.previews.settle(id, tools, cx);
             chat.around.covered = chat.asks.covers(id, cx.told());
@@ -500,8 +567,40 @@ impl Body {
         current.map_or_else(AgentRows::default, |(id, at)| at.fleet.rows(id, told))
     }
 
+    /// The files on screen, of the chats that are open and of devices.
+    fn files_on_screen(&self, wanted: &Wanted, told: &Told) -> BTreeMap<FilesOf, FilesPane> {
+        let open = wanted.chats.iter();
+        let open = open.filter(|(_, interest)| interest.session.open);
+        let chats = open.filter_map(|(id, interest)| {
+            let chat = self.chats.get(id)?;
+            let around = AroundFiles {
+                takes_words: chat.composer.takes_words(id, told),
+                of_another: told
+                    .session(id)
+                    .is_some_and(|session| session.state().native()),
+            };
+            let of = FilesOf::Agent(id.clone());
+            let pane = chat.files.pane(&of, &interest.tools, around, told)?;
+            Some((of, pane))
+        });
+        let devices = wanted
+            .devices
+            .iter()
+            .filter_map(|((profile, host), tools)| {
+                let files = self.profiles.get(profile)?.files.get(host)?;
+                let around = AroundFiles {
+                    takes_words: false,
+                    of_another: false,
+                };
+                let of = FilesOf::device(profile, host);
+                let pane = files.pane(&of, tools, around, told)?;
+                Some((of, pane))
+            });
+        chats.chain(devices).collect()
+    }
+
     /// A chat as it is on screen: absent until its agent is known.
-    fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
+    pub fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
         let chat = self.chats.get(id)?;
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
@@ -522,7 +621,6 @@ impl Body {
                 card: chat.card.view(id, told),
                 review: chat.review.view(id, chat.around.gone),
                 review_map: chat.review.map(),
-                files: chat.files.view(id, told),
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, told),
             },
@@ -530,6 +628,8 @@ impl Body {
     }
 }
 
+/// The devices whose files are looked through, with what is on screen.
+type DeviceFiles = BTreeMap<(ProfileId, Vec<u8>), BTreeSet<Tool>>;
 /// The daemon keeps what was being written to an agent until it is told
 /// not to, whatever becomes of the agent.
 fn forget_draft(chat: &ChatId, cx: &mut Cx<'_>) {
@@ -578,6 +678,15 @@ impl<S: Shape> Core<S> {
     pub fn blob(&self, hash: &[u8]) -> Option<Arc<[u8]>> {
         self.kit.told().blob(hash)
     }
+
+    /// What was read of a file, as a screen names it.
+    pub fn file(&self, content: &ByteKey) -> Option<Arc<FileContent>> {
+        let chats = self.body.chats.values().map(|chat| &chat.files);
+        let profiles = self.body.profiles.values();
+        let devices = profiles.flat_map(|profile| profile.files.values());
+        let mut files = chats.chain(devices);
+        files.find_map(|files| files.content(content))
+    }
 }
 
 impl<S: Shape> App for Core<S> {
@@ -605,11 +714,15 @@ impl<S: Shape> App for Core<S> {
         }
         for round in 0.. {
             assert!(round < ROUNDS, "the app never settles: {:?}", body.news);
-            let Wanted { pages, chats } = S::wanted(nav, body, kit.facts());
+            let Wanted {
+                pages,
+                chats,
+                devices,
+            } = S::wanted(nav, body, kit.facts());
             let interest = body.interest(chats, kit.told(), now);
             kit.begin_round(interest);
             let mut cx = kit.cx(now);
-            body.settle(&pages, &mut cx);
+            body.settle(&pages, &devices, &mut cx);
             let half_written = body.half_written(&pages);
             body.updates
                 .settle(half_written, S::RESTARTS_IN_FRONT, &mut cx);
@@ -640,6 +753,7 @@ impl<S: Shape> App for Core<S> {
             pages: body.pages(&wanted, told, kit.facts()),
             agents: body.agents(&wanted.pages, told),
             chats: panes.collect(),
+            files: body.files_on_screen(&wanted, told),
         }
     }
 

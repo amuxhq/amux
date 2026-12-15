@@ -8,6 +8,7 @@ mod comments;
 mod composer;
 mod crashes;
 mod feed;
+mod files;
 mod fleet;
 mod new_agent;
 mod reports;

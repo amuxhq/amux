@@ -124,7 +124,7 @@ object Bridge {
         sh.amux.appvalues.highlightFile(path = path, text = text)
 
     fun pastesAsAttachment(pasted: String): Boolean =
-        sh.amux.bridge.pastesAsAttachment(pasted = pasted)
+        sh.amux.uiview.pastesAsAttachment(pasted = pasted)
 
     /** [draft] with [words] quoted at its end, as every client quotes a reply. */
     fun quoteReply(draft: String, words: String): String =

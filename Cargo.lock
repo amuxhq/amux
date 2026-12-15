@@ -428,6 +428,7 @@ dependencies = [
 name = "app-values"
 version = "0.1.0"
 dependencies = [
+ "app-desk",
  "serde",
  "sha2",
  "thiserror 2.0.20",
@@ -1388,6 +1389,18 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "desk-stories"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-desk",
+ "app-test",
+ "app-world",
+ "ui-state",
+ "uniffi",
 ]
 
 [[package]]

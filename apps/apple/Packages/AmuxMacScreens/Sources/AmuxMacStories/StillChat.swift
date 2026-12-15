@@ -39,7 +39,6 @@ final class StillChat: ChatSurface {
     func take(_ data: Data, name: String, mime: String, image: Bool) -> DraftAttachment? {
         StillFiles.take(data, name: name, mime: mime, image: image, into: &files)
     }
-    func pastesAsAttachment(_ words: String) -> Bool { StillFiles.pastesAsAttachment(words) }
     func bytes(of blob: BlobRef) -> Data? { files[blob.hash] }
     func open(attachment: BlobRef) {}
     var previewed: URL?
@@ -432,8 +431,4 @@ enum StillFiles {
         files[blob.hash] = data
         return image ? .image(blob) : .file(blob)
     }
-
-    /// About where the clients' shared rule draws the line, which a story
-    /// has no runtime to ask.
-    static func pastesAsAttachment(_ words: String) -> Bool { DraftAttachment.lines(words) >= 8 }
 }

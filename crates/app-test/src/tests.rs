@@ -80,3 +80,47 @@ fn time_passes_through_each_moment_the_app_asked_for() {
     app.advance(1);
     assert_eq!(app.screen().pressed, 2);
 }
+
+/// Ticks each second, and shows its ticks through a memo that forgets to
+/// name them: a screen that goes stale on a wake.
+#[derive(Default)]
+struct Stale {
+    ticks: u32,
+    shown: app_core::kit::Memo<(), u32>,
+}
+
+impl App for Stale {
+    type Config = ();
+    type Intent = ();
+    type Screen = Count;
+
+    fn new(_: Seed, (): ()) -> Self {
+        Self::default()
+    }
+
+    fn step(&mut self, now: Ms, input: Input<()>, out: &mut Vec<Output>) {
+        if let Input::Due = input {
+            self.ticks += 1;
+        }
+        out.push(Output::Wake(Some(now + 1_000)));
+    }
+
+    fn screen(&self) -> Count {
+        Count {
+            pressed: *self.shown.get((), || self.ticks),
+            press: Offer::Ready(()),
+        }
+    }
+
+    fn check(&self) -> Result<(), Broken> {
+        Ok(())
+    }
+}
+
+#[test]
+#[should_panic(expected = "what a native app would show is not what the core shows")]
+fn a_screen_gone_stale_on_a_quiet_step_is_caught_when_it_is_read() {
+    let mut app = TestApp::<Stale>::bare(());
+    app.advance(1_000);
+    let _ = app.screen();
+}

@@ -127,12 +127,14 @@ impl Place {
             .and_then(|(_, tools)| tools.front())
             .map(|tab| &tab.shows);
         let terminal_shown = matches!(terminal, Some(Shows::Terminal(_)));
+        let files_shown = matches!(terminal, Some(Shows::Files));
         let terminals = tools
             .is_some_and(|(_, tools)| tools.last(|it| matches!(it, Shows::Terminal(_))).is_some());
         // A provider's subagent has tools once it has something to show.
         let offers_tools = chat.is_some_and(|chat| {
             !of_another(chat, told) || tools.is_some_and(|(_, tools)| tools.holds())
         });
+        let own_files = chat.is_some_and(|chat| !of_another(chat, told));
         let of = |act| chat.map(|chat| DeskIntent::Tools(chat.clone(), act));
         let tool = |may: bool, act| match of(act) {
             Some(intent) => when(on && may, intent),
@@ -146,7 +148,11 @@ impl Place {
         });
         MenuView {
             new_agent: ready(DeskIntent::OpenPage(Page::NewAgent)),
-            find: when(on, DeskIntent::Sidebar(SidebarAct::Find)),
+            find: match of(ToolsAct::Find) {
+                Some(find) if files_shown => ready(find),
+                _ => when(on, DeskIntent::Sidebar(SidebarAct::Find)),
+            },
+            go_to_file: tool(own_files, ToolsAct::GoToFile),
             sidebar_shown: self.sidebar_shown(),
             sidebar: when(on, DeskIntent::Sidebar(SidebarAct::Toggle)),
             tools_shown: shown.is_some(),

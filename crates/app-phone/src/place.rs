@@ -2,18 +2,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use app_core::composer::ClientCommand;
+use app_core::accounts::Holder;
+use app_core::card::CardAct;
+use app_core::files::{FilesNews, FilesOf};
 use app_core::fleet::Change;
 use app_core::kit::{
     Broken, ChatId, Depth, HostFacts, Interest, Offer, ProfileId, SessionWant, Told,
 };
 use app_core::new_agent::NotMade;
 use app_core::reports::ReportView;
-use app_core::{Body, FieldId, Gone, Page, Wanted};
+use app_core::{Act, Body, FieldId, Gone, Page, Tool, Wanted};
 
-use crate::screen::{
-    AccountNeeds, GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, SheetView, TabView,
-};
+use crate::screen::{GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, SheetView, TabView};
 use crate::{PhoneConfig, PhoneIntent, PhonePage, SheetKind, Showing, Tab};
 
 /// A page on a stack, by an id of its own: two pages of the same thing are
@@ -24,13 +24,11 @@ pub struct StackPage {
     pub page: PhonePage,
 }
 
+/// One of the whole app's, which stays whatever moves beneath it.
 #[derive(Debug)]
 struct Sheet {
     id: u64,
     kind: SheetKind,
-    /// The page it was raised over, which it goes with. None for one of the
-    /// whole app's, which stays whatever moves beneath it.
-    over: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -52,6 +50,12 @@ pub struct Place {
     not_made: Option<NotMade>,
     gone: Option<GoneNote>,
     keys: Option<KeysTo>,
+    /// Whether the account in front has an offer to answer.
+    offered: bool,
+    /// The files open on a page, each let go once its page has gone.
+    files: Vec<(FilesOf, u64)>,
+    /// A shell a notification named, for its chat once that is there.
+    asked: Option<(ChatId, String)>,
     ids: u64,
 }
 
@@ -67,6 +71,9 @@ impl Place {
             not_made: None,
             gone: None,
             keys: None,
+            offered: false,
+            files: Vec::new(),
+            asked: None,
             ids: 0,
         }
     }
@@ -116,11 +123,7 @@ impl Place {
 
     pub(crate) fn raise(&mut self, kind: SheetKind) {
         let id = self.next();
-        self.sheet = Some(Sheet {
-            id,
-            kind,
-            over: None,
-        });
+        self.sheet = Some(Sheet { id, kind });
     }
 
     fn show(&mut self, showing: Showing, sheet: SheetKind, page: PhonePage) {
@@ -190,7 +193,72 @@ impl Place {
             PhonePage::Message(_) | PhonePage::Tool(..) | PhonePage::Usage => {
                 self.push(Tab::Agents, page);
             }
+            PhonePage::DeviceFiles(..) => self.push(Tab::Devices, page),
         }
+    }
+
+    /// Goes where something done to files leads, from a page over their chat
+    /// or device. What comes once the person has gone elsewhere is let go.
+    pub(crate) fn heard_of(&mut self, body: &mut Body, of: FilesOf, news: FilesNews) {
+        let page = |tool| match &of {
+            FilesOf::Agent(chat) => PhonePage::Tool(chat.clone(), tool),
+            FilesOf::Device { .. } => PhonePage::DeviceFiles(of.clone(), tool),
+        };
+        match news {
+            FilesNews::Folder(path) => {
+                self.go_to(body, &of, page(Tool::Folder(path)));
+            }
+            FilesNews::File { id, .. } => match self.go_to(body, &of, page(Tool::File(id))) {
+                true => self.files.push((of, id)),
+                false => {
+                    if let Some(files) = body.files(&of) {
+                        files.close(id);
+                    }
+                }
+            },
+            FilesNews::Closed(id) => {
+                let closed = page(Tool::File(id));
+                for tab in [Tab::Agents, Tab::Devices] {
+                    self.stack_mut(tab).retain(|at| at.page != closed);
+                }
+            }
+            FilesNews::Page(_) => {
+                self.go_to(body, &of, page(Tool::Previews));
+            }
+            FilesNews::Change { .. } => {
+                self.go_to(body, &of, page(Tool::Review));
+            }
+            // The body has New Agent start there.
+            FilesNews::NewAgent { .. } => self.open(body, PhonePage::NewAgent),
+            // The words go into the message, which takes the keys itself.
+            FilesNews::Refer { .. } => {}
+        }
+    }
+
+    /// Goes to a page of these files: back to it where it stands among the
+    /// pages over their chat or device on top, a folder however it was asked
+    /// for, or over them. Says whether it is there.
+    fn go_to(&mut self, body: &mut Body, of: &FilesOf, page: PhonePage) -> bool {
+        let tab = match of {
+            FilesOf::Agent(_) => Tab::Agents,
+            FilesOf::Device { .. } => Tab::Devices,
+        };
+        let stack = self.stack(tab);
+        let run = stack.iter().rev().take_while(|at| at.page.of(of)).count();
+        if self.tab != tab || run == 0 {
+            return false;
+        }
+        let files = body.files(of);
+        let same = |there: &PhonePage| match (folder(there), folder(&page)) {
+            (Some(one), Some(other)) => files.as_ref().is_some_and(|it| it.same_folder(one, other)),
+            _ => *there == page,
+        };
+        let from = stack.len() - run;
+        match stack[from..].iter().rposition(|at| same(&at.page)) {
+            Some(at) => self.stack_mut(tab).truncate(from + at + 1),
+            None => self.push(tab, page),
+        }
+        true
     }
 
     /// Opens a chat, from a list or a notification: whatever else was asked
@@ -229,6 +297,22 @@ impl Place {
     pub(crate) fn over_chat(&mut self, chat: &ChatId, page: PhonePage) {
         if self.reading() == Some(chat) {
             self.push(Tab::Agents, page);
+        }
+    }
+
+    pub(crate) fn ask_terminal(&mut self, chat: ChatId, terminal: String) {
+        self.asked = Some((chat, terminal));
+    }
+
+    /// The shell a notification named, once its chat is there to show it.
+    pub(crate) fn asked_terminal(&mut self, body: &Body) -> Option<(ChatId, String)> {
+        (self.asked).take_if(|(chat, _)| body.chats.contains_key(chat))
+    }
+
+    /// A page whose view went, wherever it is.
+    pub(crate) fn drop_page(&mut self, page: &PhonePage) {
+        for tab in [Tab::Agents, Tab::Devices] {
+            self.stack_mut(tab).retain(|at| at.page != *page);
         }
     }
 
@@ -325,25 +409,15 @@ impl Place {
         self.keys = Some(KeysTo { field, ask });
     }
 
-    pub(crate) fn pick(&mut self, chat: ChatId, command: ClientCommand) {
-        let Some(top) = self.top().filter(|top| top.page.reads() == Some(&chat)) else {
-            return;
-        };
-        let over = Some(top.id);
-        let id = self.next();
-        self.sheet = Some(Sheet {
-            id,
-            kind: SheetKind::Pick(chat, command),
-            over,
-        });
-    }
-
     /// Made good after everything else has settled. Says whether it moved.
-    pub(crate) fn settle(&mut self, body: &Body, told: &Told) -> bool {
+    pub(crate) fn settle(&mut self, body: &mut Body, told: &Told) -> bool {
         let mut moved = match body.accounts.current() {
             Some(current) => self.account_is(current),
             None => false,
         };
+        let offered = body.accounts.around(Holder::App, told);
+        let offered = offered.is_some_and(|around| around.offer.is_some());
+        moved |= std::mem::replace(&mut self.offered, offered) != offered;
         // Nothing can be done on a page of an agent deleted elsewhere: its
         // pages go wherever they are, and the person is told.
         let mut deleted: BTreeSet<ChatId> = self
@@ -371,14 +445,18 @@ impl Place {
             self.forget(&chat);
             moved = true;
         }
-        if let Some(Sheet {
-            over: Some(over), ..
-        }) = &self.sheet
-            && !self.pages().any(|at| at.id == *over)
-        {
-            self.sheet = None;
-            moved = true;
-        }
+        let mut files = std::mem::take(&mut self.files);
+        files.retain(|(of, id)| {
+            let file = Tool::File(*id);
+            let there = self
+                .pages()
+                .any(|at| at.page.of(of) && tool(&at.page) == Some(&file));
+            if !there && let Some(files) = body.files(of) {
+                files.close(*id);
+            }
+            there
+        });
+        self.files = files;
         moved
     }
 
@@ -395,9 +473,18 @@ impl Place {
             pages.extend(sheet_page(&sheet.kind));
         }
         let mut chats: BTreeMap<ChatId, Interest> = BTreeMap::new();
+        let mut devices: BTreeMap<_, BTreeSet<Tool>> = BTreeMap::new();
         for tab in [Tab::Agents, Tab::Devices] {
             let shown = tab == self.tab;
             for at in self.stack(tab) {
+                // A device's files are kept on any stack, and read where they
+                // are on show.
+                if let PhonePage::DeviceFiles(FilesOf::Device { profile, host }, tool) = &at.page {
+                    let tools = (devices.entry((profile.0.clone(), host.0.clone()))).or_default();
+                    if shown {
+                        tools.insert(tool.clone());
+                    }
+                }
                 let Some(chat) = at.page.chat() else {
                     continue;
                 };
@@ -426,7 +513,7 @@ impl Place {
         Wanted {
             pages,
             chats,
-            devices: Default::default(),
+            devices,
         }
     }
 
@@ -438,7 +525,25 @@ impl Place {
             && facts.foreground
             && !facts.locked
             && self.sheet.is_none()
+            && !self.offer_up()
+            && self.card_over(body).is_none()
             && !matches!(report, Some(ReportView::Open(_)))
+    }
+
+    /// The chat on top, where its card or a list of its settings is pulled
+    /// in over it, with how that is put away.
+    fn card_over(&self, body: &Body) -> Option<(&ChatId, CardAct)> {
+        let chat = self.reading()?;
+        Some((chat, body.chats.get(chat)?.card.over_chat()?))
+    }
+
+    /// An account offer waits for what the person is busy with: a sheet, or
+    /// New Agent or Settings where they are pages.
+    fn offer_up(&self) -> bool {
+        let busy = self
+            .top()
+            .is_some_and(|top| matches!(top.page, PhonePage::NewAgent | PhonePage::Settings));
+        self.offered && self.sheet.is_none() && !busy
     }
 
     /// The page at the foot of the tab on show.
@@ -452,10 +557,6 @@ impl Place {
     pub(crate) fn frame(&self, body: &Body, told: &Told) -> PhoneFrame {
         let front = body.accounts.current();
         let at = front.and_then(|id| body.profiles.get(id));
-        let need_you = body.profiles.iter().map(|(profile, at)| AccountNeeds {
-            profile: profile.clone(),
-            need_you: at.fleet.need_you(),
-        });
         PhoneFrame {
             tab: self.tab,
             tabs: [Tab::Agents, Tab::Devices]
@@ -486,13 +587,20 @@ impl Place {
                 put_away: Offer::Ready(PhoneIntent::Leave(gone.id)),
             }),
             keys: self.keys.clone(),
-            need_you: need_you.collect(),
+            offer: self.offer_up(),
         }
     }
 
     fn back(&self, body: &Body, told: &Told) -> PhoneOffer {
+        // Only the offer's own buttons answer it.
+        if self.offer_up() {
+            return Offer::Disabled(());
+        }
         if let Some(sheet) = &self.sheet {
             return Offer::Ready(PhoneIntent::Leave(sheet.id));
+        }
+        if let Some((chat, put_away)) = self.card_over(body) {
+            return Offer::Ready(PhoneIntent::Act(Act::Card(chat.clone(), put_away)));
         }
         if let Some(top) = self.top() {
             return Offer::Ready(PhoneIntent::Leave(top.id));
@@ -519,10 +627,14 @@ impl Place {
         let wanted = self.wanted(body, facts);
         match self.top() {
             Some(top) => {
-                let shown = match (top.page.chat(), page_of(&top.page)) {
-                    (Some(chat), _) => wanted.chats.get(chat).is_some_and(|it| it.session.open),
-                    (None, Some(page)) => wanted.pages.contains(&page),
-                    (None, None) => false,
+                let shown = match (&top.page, top.page.chat(), page_of(&top.page)) {
+                    (PhonePage::DeviceFiles(FilesOf::Device { profile, host }, tool), ..) => {
+                        let tools = wanted.devices.get(&(profile.0.clone(), host.0.clone()));
+                        tools.is_some_and(|tools| tools.contains(tool))
+                    }
+                    (_, Some(chat), _) => wanted.chats.get(chat).is_some_and(|it| it.session.open),
+                    (_, None, Some(page)) => wanted.pages.contains(&page),
+                    _ => false,
                 };
                 if !shown {
                     return broken(format!("the page on top, {:?}, is not on screen", top.page));
@@ -533,29 +645,17 @@ impl Place {
             }
             None => {}
         }
-        if let Some(Sheet {
-            over: Some(over),
-            kind,
-            ..
-        }) = &self.sheet
-            && !self.pages().any(|at| at.id == *over)
-        {
-            return broken(format!("{kind:?} is up over a page that is gone"));
-        }
         for at in self.pages() {
-            let Some(chat) = at.page.chat() else {
-                continue;
-            };
-            if body.chats.get(chat).and_then(|it| it.gone()) == Some(Gone::Deleted) {
+            let chat = at.page.chat();
+            if chat.and_then(|chat| body.chats.get(chat)?.gone()) == Some(Gone::Deleted) {
                 return broken(format!(
                     "{:?} is on a stack, and its agent is deleted",
                     at.page
                 ));
             }
-            if body
-                .accounts
-                .current()
-                .is_some_and(|current| *current != chat.profile)
+            let front = body.accounts.current();
+            if let (Some(front), Some(profile)) = (front, at.page.profile())
+                && front != profile
             {
                 return broken(format!("{:?} is of an account not in front", at.page));
             }
@@ -570,7 +670,26 @@ fn page_of(page: &PhonePage) -> Option<Page> {
         PhonePage::Usage => Some(Page::Usage),
         PhonePage::NewAgent => Some(Page::NewAgent),
         PhonePage::Settings => Some(Page::Settings),
-        PhonePage::Chat(_) | PhonePage::Message(_) | PhonePage::Tool(..) => None,
+        PhonePage::Chat(_)
+        | PhonePage::Message(_)
+        | PhonePage::Tool(..)
+        | PhonePage::DeviceFiles(..) => None,
+    }
+}
+
+/// What of files, or of a chat, a page shows.
+fn tool(page: &PhonePage) -> Option<&Tool> {
+    match page {
+        PhonePage::Tool(_, tool) | PhonePage::DeviceFiles(_, tool) => Some(tool),
+        _ => None,
+    }
+}
+
+/// The folder a page shows, by the path it was asked for.
+fn folder(page: &PhonePage) -> Option<&str> {
+    match tool(page)? {
+        Tool::Folder(path) => Some(path),
+        _ => None,
     }
 }
 
@@ -579,6 +698,5 @@ fn sheet_page(sheet: &SheetKind) -> Option<Page> {
         SheetKind::NewAgent => Some(Page::NewAgent),
         SheetKind::Settings => Some(Page::Settings),
         SheetKind::Accounts => Some(Page::Accounts),
-        SheetKind::Pick(..) => None,
     }
 }

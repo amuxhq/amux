@@ -14,6 +14,7 @@ package_library(
         "//apps/apple/Packages/AmuxCore:AmuxWords",
         "//apps/apple/Packages/AmuxDesign:AmuxDesign",
         "//apps/apple/Packages/AmuxFeatures:AmuxFeatures",
+        "//apps/apple/Packages/AmuxMirror:AmuxMirror",
     ],
 )
 

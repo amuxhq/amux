@@ -399,6 +399,7 @@ CRATES = {
     "app-values": {
         "version": "0.1.0",
         "deps": [
+            "//crates/app-desk:app-desk",
             "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
@@ -571,6 +572,20 @@ CRATES = {
             "//crates/store:store",
             "//third-party/rust:tempfile"
         ]
+    },
+    "desk-stories": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/ui-state:ui-state",
+            "//third-party/rust:uniffi"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "exe-resource": {
         "version": "0.1.0",

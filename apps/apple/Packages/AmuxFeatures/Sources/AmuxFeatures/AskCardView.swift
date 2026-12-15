@@ -224,7 +224,7 @@ public struct AskCardView: View {
     private var stateLine: some View {
         switch card.state {
         case .rejected(let reason):
-            let why = ChatModel.refusal(reason)
+            let why = ChatWords.refusal(reason)
             Text(String(localized: "Not sent · \(why)"))
                 .designFont(.detail, design)
                 .foregroundStyle(design.accent.color)

@@ -183,8 +183,13 @@ impl Shape for Term {
             // Settling or deleting the chat the person is in goes back to
             // the list.
             News::Settled(chat) | News::Deleted(chat) => place.left(&chat),
-            // The terminal has no file tools.
-            News::Files(..) => {}
+            // The terminal has no file tools, and offers no shells: the
+            // person is in one already.
+            News::Files(..) | News::Terminals(..) => {}
+            // The body makes the offers; nothing here moves.
+            News::Paired { .. } => {}
+            // Nor a review yet.
+            News::OpenReview(_) => {}
             // A chat of an account no longer in front goes back to the list.
             News::Switched => {
                 let front = body.accounts.current();

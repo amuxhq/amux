@@ -16,15 +16,17 @@ mod screen;
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
-use app_core::composer::{ClientCommand, ComposerNews};
-use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, Told};
+use app_core::composer::ComposerNews;
+use app_core::files::FilesOf;
+use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::settings::Switch;
+use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
 pub use place::{Place, StackPage};
 pub use screen::{
-    AccountNeeds, GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView,
-    PhoneOffers, PhonePart, SheetView, TabView,
+    GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView, PhoneOffers,
+    PhoneOpened, PhonePart, SheetView, TabView,
 };
 
 /// The phone app's core.
@@ -91,6 +93,9 @@ pub enum PhonePage {
     Message(ChatId),
     /// Something of the chat's, over it.
     Tool(ChatId, Tool),
+    /// A folder or a file of a device's own files, looked through with no
+    /// agent: always `FilesOf::Device`.
+    DeviceFiles(FilesOf, Tool),
     Usage,
     NewAgent,
     Settings,
@@ -103,7 +108,27 @@ impl PhonePage {
             PhonePage::Chat(chat) | PhonePage::Message(chat) | PhonePage::Tool(chat, _) => {
                 Some(chat)
             }
-            PhonePage::Usage | PhonePage::NewAgent | PhonePage::Settings => None,
+            PhonePage::DeviceFiles(..)
+            | PhonePage::Usage
+            | PhonePage::NewAgent
+            | PhonePage::Settings => None,
+        }
+    }
+
+    /// The account it is of, if it is one's.
+    fn profile(&self) -> Option<&ProfileId> {
+        match self {
+            PhonePage::DeviceFiles(FilesOf::Device { profile, .. }, _) => Some(&profile.0),
+            page => page.chat().map(|chat| &chat.profile),
+        }
+    }
+
+    /// Whether it is of these files' chat or device.
+    fn of(&self, files: &FilesOf) -> bool {
+        match (self, files) {
+            (PhonePage::DeviceFiles(of, _), _) => of == files,
+            (page, FilesOf::Agent(chat)) => page.chat() == Some(chat),
+            (_, FilesOf::Device { .. }) => false,
         }
     }
 
@@ -123,8 +148,6 @@ pub enum SheetKind {
     Settings,
     /// The person's accounts, to switch between.
     Accounts,
-    /// The chat's picker for what a bare `/model` or `/effort` names.
-    Pick(ChatId, ClientCommand),
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -192,30 +215,46 @@ impl Shape for Phone {
                 }
             }
             News::Composer(chat, ComposerNews::TakeKeys) => place.take_keys(chat),
-            News::Composer(chat, ComposerNews::Pick(command)) => place.pick(chat, command),
-            News::Composer(_, ComposerNews::AskName) => {}
+            // The body has the card pick; it is drawn over the chat.
+            News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) => place.started(chat),
             News::NewAgent(NewAgentNews::NotMade(not_made)) => place.not_made(not_made),
             News::OpenChat(chat) => place.open_chat(body, chat),
             News::OpenTerminal(chat, terminal) => {
                 place.open_chat(body, chat.clone());
-                place.over_chat(
-                    &chat,
-                    PhonePage::Tool(chat.clone(), Tool::Terminal(terminal)),
-                );
+                place.ask_terminal(chat, terminal);
+            }
+            // A terminal shown opens as a page over its chat.
+            News::Terminals(chat, TerminalsNews::Shown(view)) => {
+                let page = PhonePage::Tool(chat.clone(), Tool::Terminal(view));
+                place.over_chat(&chat, page);
+            }
+            News::Terminals(chat, TerminalsNews::Gone(view)) => {
+                place.drop_page(&PhonePage::Tool(chat, Tool::Terminal(view)));
+            }
+            // Where each of these goes is built with the pages.
+            News::Terminals(_, TerminalsNews::Captured(_) | TerminalsNews::OpenFile { .. }) => {}
+            News::OpenReview(chat) => {
+                place.open_chat(body, chat.clone());
+                place.over_chat(&chat, PhonePage::Tool(chat.clone(), Tool::Review));
             }
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
-            // The phone's file pages come with its own files work.
-            News::Files(..) => {}
+            News::Files(of, news) => place.heard_of(body, of, news),
+            // The body makes the offers; nothing here moves.
+            News::Paired { .. } => {}
             // Settling follows the account in front, wherever it changed.
             News::Switched => {}
         }
     }
 
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
-        place.settle(body, cx.told())
+        let asked = place.asked_terminal(body);
+        if let Some((chat, terminal)) = asked.clone() {
+            body.act(Act::Terminals(chat, TerminalsAct::Show { terminal }), cx);
+        }
+        place.settle(body, cx.told()) || asked.is_some()
     }
 
     fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {

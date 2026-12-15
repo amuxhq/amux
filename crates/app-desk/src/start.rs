@@ -4,9 +4,8 @@
 //! into an update: that one opens the chat that was open, unless the person
 //! has done something in the meantime.
 
-use app_core::Body;
 use app_core::kit::{ChatId, Cx, Effect, Have};
-use app_core::AgentKey;
+use app_core::{AgentKey, Body};
 
 use crate::place::Place;
 

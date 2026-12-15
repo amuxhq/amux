@@ -2,6 +2,7 @@
 //! real daemon code in memory.
 
 mod coming;
+mod files;
 mod notices;
 mod stack;
 mod starting;

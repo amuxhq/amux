@@ -162,8 +162,8 @@ pub struct Selected {
 impl Parts for TermFrame {
     type Part = TermFrame;
 
-    fn moved(&self, was: Option<&Self>) -> Vec<TermFrame> {
-        match was == Some(self) {
+    fn moved(&self, was: &Self) -> Vec<TermFrame> {
+        match was == self {
             true => Vec::new(),
             false => vec![self.clone()],
         }

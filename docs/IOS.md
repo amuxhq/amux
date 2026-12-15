@@ -29,6 +29,7 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 | `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass, motion and thumb-target geometry |
 | `AmuxFeatures` | The screens, as functions of the state and actions they are handed, plus the registered UIKit leaves |
 | `AmuxPush` | What opening a push takes: push keys in the keychain, opening and decoding what a daemon sealed, and the words a notification says. No Rust and none of the other packages, because the notification extension links it |
+| `AmuxMirror` | A native copy of the screen an app's Rust core decides, brought level in order by what the core hands over (`DeskMirror`, with the pages and chats every app shares in `SharedMirror`), and the adapters for what a toolkit owns itself: the words being written (`CoreField`, over `NSTextView` and `UITextView`, input methods included), who has the keys (`FocusFollower`) and a stack of pages under a finger (`CoreStack`). Free of the bridge, so storybooks draw from it. `AmuxDesk` runs the desktop app's core with it, and `AmuxDeskScreens` holds screens that core made at build time (`crates/desk-stories`) for stories and tests |
 | `AmuxShell` | Tabs (Agents, Hosts) and the Settings sheet, routes, deep links and speech dictation |
 | `AmuxTestSupport` | The driving door's protocol and the scripted account, App Store and chat stand-ins |
 | `apps/apple/Amux` | The app target: entry point, `Composition` (which assembles every store and service), report capture, and under `Debug/` the door server and the component catalogue |
@@ -58,7 +59,7 @@ the screen. Both are what a cold launch's first frame is made of, and
 building both tabs and every row for a launch that showed one tab and
 ten rows was most of its time.
 
-The tabs are the bottom page of one stack, `PageStack`, and every page is
+The tabs are the bottom page of one stack, `CoreStack`, and every page is
 pushed over them: it covers the tab bar, New Agent and the list's title bar,
 and a swipe back uncovers them together. That stack is a
 `UINavigationController`. SwiftUI's `.toolbar(.hidden, for: .tabBar)` brings

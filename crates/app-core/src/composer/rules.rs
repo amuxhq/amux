@@ -84,6 +84,7 @@ impl Composer {
                     self.asked.extend(id);
                 }
             }
+            ComposerAct::Light(command) => self.lit = Some(command),
             ComposerAct::Recall => {
                 let last = cx.told().session(chat);
                 let last = last.and_then(|session| last_message(session.state()));
@@ -515,6 +516,11 @@ impl Composer {
     /// is written.
     pub fn put_back(&mut self, message: Message) {
         self.message.put_back_message(message);
+    }
+
+    /// Puts in an attachment made elsewhere, such as a terminal's output.
+    pub fn add(&mut self, attachment: wire::Attachment) {
+        self.message.add(attachment);
     }
 
     /// A message waiting here for its agent to be started.

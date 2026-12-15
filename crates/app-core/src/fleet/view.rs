@@ -149,7 +149,7 @@ pub struct AgentView {
 }
 
 impl NotDone {
-    pub(super) fn of(why: Failure) -> Self {
+    pub(crate) fn of(why: Failure) -> Self {
         match why {
             Failure::NotSent(NotSent::Unreachable) => Self::Unreachable,
             Failure::NotSent(NotSent::Lapsed(words)) => Self::NotCarried(words),

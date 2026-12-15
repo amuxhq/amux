@@ -2,6 +2,7 @@
 //! the test's own thread is the main thread, and another waits for the
 //! daemon and steps what it says.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
@@ -23,6 +24,7 @@ struct Window {
     app: Arc<DeskApp>,
     copy: Option<DeskScreen>,
     effects: Vec<Effect>,
+    kept: HashMap<String, Option<Vec<u8>>>,
     /// Says there is something to take.
     moved: Receiver<()>,
     core: Option<JoinHandle<()>>,
@@ -44,6 +46,7 @@ impl Window {
             app,
             copy: None,
             effects: Vec::new(),
+            kept: HashMap::new(),
             moved,
             core: Some(core),
         };
@@ -52,10 +55,25 @@ impl Window {
     }
 
     fn apply(&mut self, changes: DeskChanges) {
+        let whole = changes.opened.into_iter();
+        let whole = whole.map(|opened| ScreenMoved::Whole(opened.frame, opened.pages));
         let frame = changes.frame.into_iter().map(ScreenMoved::Frame);
         let shared = changes.shared.into_iter().map(ScreenMoved::Shared);
-        self.copy = DeskScreen::apply(self.copy.take(), frame.chain(shared).collect());
-        self.effects.extend(changes.effects);
+        self.copy = DeskScreen::apply(self.copy.take(), whole.chain(frame).chain(shared).collect());
+        // What the app keeps on this device is kept as the platform would,
+        // and the rest is for the test to look at.
+        for effect in changes.effects {
+            match effect {
+                Effect::Keep { name, bytes } => {
+                    self.kept.insert(name, bytes);
+                }
+                Effect::ReadKept { name } => {
+                    let bytes = self.kept.get(&name).cloned().flatten();
+                    self.app.kept(name, bytes);
+                }
+                effect => self.effects.push(effect),
+            }
+        }
     }
 
     fn send(&mut self, intent: impl Into<DeskIntent>) {

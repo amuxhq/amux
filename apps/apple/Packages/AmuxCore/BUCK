@@ -103,7 +103,7 @@ package_library(
     name = "AmuxWords",
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxWords/**/*.swift"]),
-    deps = [":AmuxValues", "//apps/apple/Packages/AmuxPush:AmuxPush"],
+    deps = [":AmuxAppCore", ":AmuxValues", "//apps/apple/Packages/AmuxPush:AmuxPush"],
 )
 
 # How a chat's list stacks its rows and keeps the reader's place, the same

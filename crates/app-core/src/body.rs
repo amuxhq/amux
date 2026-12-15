@@ -731,6 +731,7 @@ impl Body {
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
+            appearance: self.settings.appearance(),
             account: self.accounts.around(self.holder, told).map(|mut around| {
                 // Setting up asks about it on its own step.
                 if current.is_some_and(|(_, at)| at.setup.running()) {

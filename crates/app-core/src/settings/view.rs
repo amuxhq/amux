@@ -1,5 +1,5 @@
 use super::change::{Choice, is_on};
-use super::{Setting, Settings, SettingsAct, Switch};
+use super::{Appearance, Setting, Settings, SettingsAct, Switch};
 use crate::kit::Given;
 use crate::{Act, NotTaken, Offer, Why};
 
@@ -68,11 +68,42 @@ pub struct NightlyQuestion {
     pub no: Offer,
 }
 
+/// How the app is drawn on this device, with the way to each other way.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AppearanceView {
+    pub wearing: Appearance,
+    /// System, light and dark, in that order.
+    pub choices: Vec<AppearanceChoice>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AppearanceChoice {
+    pub appearance: Appearance,
+    pub choose: Offer,
+}
+
 fn of(act: SettingsAct) -> Offer {
     Offer::Ready(Act::Settings(act))
 }
 
 impl Settings {
+    /// None until the device has said what it keeps, and on an app that
+    /// does not keep it.
+    pub fn appearance(&self) -> Option<AppearanceView> {
+        let wearing = self.appearance?;
+        let all = [Appearance::System, Appearance::Light, Appearance::Dark];
+        Some(AppearanceView {
+            wearing,
+            choices: all
+                .into_iter()
+                .map(|appearance| AppearanceChoice {
+                    appearance,
+                    choose: of(SettingsAct::Wear(appearance)),
+                })
+                .collect(),
+        })
+    }
+
     pub fn view(&self) -> SettingsPage {
         SettingsPage {
             settings: self.lines(),

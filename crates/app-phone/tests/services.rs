@@ -3,6 +3,7 @@
 
 use app_core::accounts::{AccountsAct, Seller};
 use app_core::buying::{BuyingStage, ProView, Unconfirmed};
+use app_core::settings::Appearance;
 use app_core::kit::{
     CloudCall, CloudWent, Effect, HostNews, LocalNetwork, NotificationKey, Notifying, PushDevice,
     PushTransport, SignedPurchase, StoreNews, StorePlan, SystemPage,
@@ -491,5 +492,20 @@ fn what_the_store_says_of_a_purchase_that_did_not_happen_is_shown() {
             p.host(HostNews::Store(news));
             assert_eq!(pro_page(&p).stage, stage);
         }
+    });
+}
+
+#[test]
+fn how_the_phone_is_drawn_is_kept_on_it() {
+    on_each_phone(|mut p| {
+        let appearance = |p: &Pocket| p.app.screen().pages.appearance.clone().unwrap();
+        assert_eq!(appearance(&p).wearing, Appearance::System);
+        let dark = appearance(&p).choices[2].clone();
+        assert_eq!(dark.appearance, Appearance::Dark);
+        p.app.press(&dark.choose);
+        p.w.settle();
+        assert_eq!(appearance(&p).wearing, Appearance::Dark);
+        let p = p.killed();
+        assert_eq!(appearance(&p).wearing, Appearance::Dark);
     });
 }

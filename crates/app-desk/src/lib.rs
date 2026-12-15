@@ -1,23 +1,45 @@
 //! The desktop app, on macOS and Windows: one window with the list of
 //! agents, a chat, and the tools beside it.
+//!
+//! `place` is where the person is, `history` going back and forward,
+//! `tools` the tabs beside each chat, `sidebar` the list's own keys, `keys`
+//! which thing should have the keyboard, `menus` what the window offers and
+//! shows, `start` what the app comes back to.
 
 uniffi::setup_scaffolding!("amux_app_desk");
 
+mod files;
+mod history;
+mod keys;
+mod menus;
+mod place;
 mod screen;
+mod sidebar;
+mod start;
+mod tools;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::files::{FilesNews, FilesOf};
-use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
+use app_core::fleet::Walk as Arrow;
+use app_core::kit::{Broken, ChatId, Cx, Depth, HostFacts, Interest, Kit, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::{Act, Body, ByteKey, Core, News, Page, Screen, Shape, Tool, Wanted};
-pub use screen::{DeskChanges, DeskFrame, DeskPart};
+pub use history::Way;
+use keys::Owed;
+pub use place::{Place, Rail, Window};
+pub use screen::{
+    DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskPart, DeviceFilesView, MenuView,
+    PickerView, SidebarView, TabView, ToolsView, Windows,
+};
+pub use start::{CODE_USUAL, CodeStep};
+pub use tools::Shows;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -33,98 +55,75 @@ pub struct DeskConfig {
     pub holder: Holder,
 }
 
-/// Where the person is.
-#[derive(Debug, Default)]
-pub struct Place {
-    chat: Option<ChatId>,
-    pages: BTreeSet<Page>,
-    /// The chats whose review stands beside them.
-    not_made: Option<NotMade>,
-    /// What is open beside each chat. It stays until it is closed, whatever
-    /// chat they go to.
-    tools: BTreeMap<ChatId, Tools>,
-    /// The device whose files are looked through, over everything else.
-    device: Option<(FilesOf, Tools)>,
-}
-
-#[derive(Debug, Default)]
-struct Tools {
-    open: BTreeSet<Tool>,
-    /// The file beside the folders: the next one opened takes its place.
-    file: Option<u64>,
-}
-
-impl Place {
-    fn open(&mut self, body: &mut Body, chat: ChatId) {
-        body.accounts.switch(chat.profile.clone());
-        self.chat = Some(chat);
-        self.pages.remove(&Page::NewAgent);
-    }
-
-    fn tools(&mut self, of: &FilesOf) -> Option<&mut Tools> {
-        match of {
-            FilesOf::Agent(chat) => Some(self.tools.entry(chat.clone()).or_default()),
-            FilesOf::Device { .. } => {
-                let device = self.device.as_mut().filter(|(device, _)| device == of);
-                device.map(|(_, tools)| tools)
-            }
-        }
-    }
-
-    fn heard_of(&mut self, body: &mut Body, of: &FilesOf, news: FilesNews) {
-        let (Some(tools), Some(files)) = (self.tools(of), body.files(of)) else {
-            return;
-        };
-        match news {
-            FilesNews::Folder(path) => {
-                files.look_at(&path);
-                tools.open.insert(Tool::Files);
-            }
-            FilesNews::File { id, aside } => {
-                tools.open.insert(Tool::File(id));
-                if !aside {
-                    tools.open.insert(Tool::Files);
-                    if let Some(was) = tools.file.replace(id) {
-                        files.close(was);
-                        tools.open.remove(&Tool::File(was));
-                    }
-                }
-            }
-            FilesNews::Closed(id) => {
-                tools.open.remove(&Tool::File(id));
-                tools.file = tools.file.filter(|file| *file != id);
-            }
-            FilesNews::Page(_) => {
-                tools.open.insert(Tool::Previews);
-            }
-            FilesNews::Change { .. } => {
-                tools.open.insert(Tool::Review);
-            }
-            FilesNews::NewAgent { .. } => {
-                self.device = None;
-                self.pages.insert(Page::NewAgent);
-            }
-            FilesNews::Refer { .. } => {}
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeskIntent {
     Act(Act),
     OpenChat(ChatId),
-    CloseChat,
+    /// The New Agent page in the middle of the window, the list of agents
+    /// beside it, Devices or Usage in front, or the settings in their own
+    /// window.
     OpenPage(Page),
-    ClosePage(Page),
-    /// Opens something beside the chat that is open.
-    OpenTool(Tool),
-    CloseTool(Tool),
-    /// Looks through a device's own files.
+    Go(Way),
+    Sidebar(SidebarAct),
+    /// To the tool window of the chat it was offered for.
+    Tools(ChatId, ToolsAct),
+    Window(WindowAct),
+    Code(CodeStep),
+    PutAwayPicker,
+    /// Looks through a device's own files, over the Devices part.
     OpenFilesOf {
         profile: ByteKey,
         host: ByteKey,
     },
     CloseFiles,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SidebarAct {
+    /// Hides the list where it shows, brings it back where it does not.
+    Toggle,
+    /// The platform says whether it fits beside the chat and its tools.
+    Fits(bool),
+    /// Lists the settled agents in place of the others, or the others.
+    Settled(bool),
+    /// An arrow pressed in the list: the chat it comes to opens beside it,
+    /// and the keys stay in the list.
+    Walk(Arrow),
+    /// The next or previous agent from wherever the keys are.
+    Step(Arrow),
+    /// Down from the search into what it found.
+    IntoList,
+    /// Escape in the search: it is cleared, and the list has the keys.
+    LeaveSearch,
+    /// Find: the list with its search ready to type in.
+    Find,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ToolsAct {
+    /// Shows the tool window, or hides it.
+    Toggle,
+    /// Gives it the chat's room as well, or gives the chat back.
+    Wide(bool),
+    /// A tab to choose a tool in.
+    NewTab,
+    /// Opens this in a tab, or shows the tab that has it.
+    Open(Shows),
+    Show(u64),
+    Close(u64),
+    /// Shows the terminal looked at last, or hides the one showing.
+    Terminal,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum WindowAct {
+    /// The main window comes back as it was, as from the Dock.
+    Show,
+    /// The main window is closed. The app stays, with everything in it.
+    Close,
+    CloseSettings,
+    /// The platform says which window the person put in front.
+    Front(Window),
 }
 
 impl From<Act> for DeskIntent {
@@ -156,40 +155,35 @@ impl Shape for Desk {
     }
 
     fn go(place: &mut Place, body: &mut Body, intent: DeskIntent, cx: &mut Cx<'_>) {
+        let said = matches!(
+            intent,
+            DeskIntent::Sidebar(SidebarAct::Fits(_)) | DeskIntent::Window(WindowAct::Front(_))
+        );
+        if !said {
+            place.start.touched();
+        }
         match intent {
             DeskIntent::Act(act) => body.act(act, cx),
-            DeskIntent::OpenChat(chat) => place.open(body, chat),
-            DeskIntent::CloseChat => place.chat = None,
-            DeskIntent::OpenPage(page) => {
-                if page == Page::NewAgent {
-                    place.not_made = None;
-                }
-                place.pages.insert(page);
+            DeskIntent::OpenChat(chat) => {
+                place.open(body, chat, cx.told());
+                place.owe(Owed::Words, cx);
             }
-            DeskIntent::ClosePage(page) => {
-                place.pages.remove(&page);
+            DeskIntent::OpenPage(page) => place.open_page(body, page, cx),
+            DeskIntent::Go(way) => place.go(way, cx),
+            DeskIntent::Sidebar(act) => place.sidebar(body, act, cx),
+            DeskIntent::Tools(chat, act) => place.tools_act(body, chat, act, cx),
+            DeskIntent::Window(WindowAct::Show) => {
+                (place.main, place.window) = (true, Window::Main)
             }
-            DeskIntent::OpenTool(tool) => {
-                if let Some(chat) = place.chat.clone() {
-                    place.tools.entry(chat).or_default().open.insert(tool);
-                }
+            DeskIntent::Window(WindowAct::Close) => place.main = false,
+            DeskIntent::Window(WindowAct::CloseSettings) => {
+                (place.settings, place.window) = (false, Window::Main);
             }
-            DeskIntent::CloseTool(tool) => {
-                let Some(chat) = place.chat.as_ref() else {
-                    return;
-                };
-                if let Some(tools) = place.tools.get_mut(chat) {
-                    tools.open.remove(&tool);
-                }
-                // A review closed opens afresh the next time.
-                if let (Tool::Review, Some(at)) = (tool, body.chats.get_mut(chat)) {
-                    at.review.close();
-                }
-            }
+            DeskIntent::Window(WindowAct::Front(window)) => place.window = window,
+            DeskIntent::Code(step) => place.start.step_code(step, cx),
+            DeskIntent::PutAwayPicker => place.picker = None,
             DeskIntent::OpenFilesOf { profile, host } => {
-                let mut tools = Tools::default();
-                tools.open.insert(Tool::Files);
-                place.device = Some((FilesOf::Device { profile, host }, tools));
+                place.device_files(FilesOf::Device { profile, host });
             }
             DeskIntent::CloseFiles => place.device = None,
         }
@@ -202,121 +196,246 @@ impl Shape for Desk {
                     at.feed.to_newest(&chat, cx);
                 }
             }
+            News::Composer(chat, ComposerNews::Pick(command)) => {
+                if place.chat_shown() == Some(&chat) {
+                    place.picker = Some((chat, command));
+                }
+            }
+            // Words added to the message from a tool: the chat comes back
+            // beside the tool, its message taking the keys.
+            News::Composer(chat, ComposerNews::TakeKeys) => {
+                place.tools_of(&chat).widen(false);
+                if place.chat_shown() == Some(&chat) {
+                    place.owe(Owed::Words, cx);
+                }
+            }
+            // Nothing on screen belongs to another account: the place follows
+            // the profile in front as it settles.
+            News::Switched => {}
+            News::Composer(_, ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
-            News::NewAgent(NewAgentNews::Started(chat)) => place.open(body, chat),
-            // What was written is shown where the person was waiting for it.
-            // Anyone busy elsewhere is told, and stays where they are.
-            News::NewAgent(NewAgentNews::NotMade(not_made)) => {
-                if place.chat.as_ref() == Some(&not_made.chat) {
-                    place.chat = None;
-                    place.pages.insert(Page::NewAgent);
-                }
-                if !place.pages.contains(&Page::NewAgent) || !not_made.on_page {
-                    place.not_made = Some(not_made);
-                }
+            News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {
+                place.open(body, chat, cx.told());
+                place.owe(Owed::Words, cx);
             }
-            // The terminal comes up beside it once the window has tabs.
-            News::OpenChat(chat) | News::OpenTerminal(chat, _) => place.open(body, chat),
-            News::OpenReview(chat) => {
-                place
-                    .tools
-                    .entry(chat)
-                    .or_default()
-                    .open
-                    .insert(Tool::Review);
+            News::NewAgent(NewAgentNews::NotMade(not_made)) => place.not_made(not_made),
+            News::OpenTerminal(chat, terminal) => {
+                place.open(body, chat.clone(), cx.told());
+                place.tools_of(&chat).show(Shows::Terminal(terminal));
+                place.owe(Owed::Front, cx);
             }
+            // Its tabs go once it is left, and Back passes over it.
             News::Deleted(chat) => {
-                if place.chat.as_ref() == Some(&chat) {
-                    place.chat = None;
+                if let Some(walk) = place.walks.get_mut(&chat.profile)
+                    && walk.centre.as_ref() == Some(&chat)
+                {
+                    walk.visit(None);
                 }
             }
+            // The list stands beside the chat, which stays.
+            News::Settled(_) => {}
+            News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
             // The review goes to the file's changes as it comes up.
             News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
                 let place = ReviewPlace { path, line };
                 body.act(Act::Review(chat, ReviewAct::Open(Some(place))), cx);
             }
-            News::Files(of, news) => place.heard_of(body, &of, news),
-            // Nothing on screen belongs to another account. What was written
-            // for an agent there is kept.
-            News::Switched => {
-                let front = body.accounts.current();
-                place.chat.take_if(|chat| Some(&chat.profile) != front);
-                for page in [Page::NewAgent, Page::Devices, Page::Setup] {
-                    place.pages.remove(&page);
-                }
-            }
-            // The list stands beside the chat, so there is nowhere to go
-            // back to.
-            News::Settled(_) => {}
-            News::Composer(_, ComposerNews::AskName) => {}
-            // Where each of these goes is built with the window.
-            News::Composer(_, ComposerNews::Pick(_) | ComposerNews::TakeKeys) => {}
+            News::Files(of, news) => place.heard_of_files(body, of, news, cx),
         }
     }
 
-    fn settle(place: &mut Place, body: &mut Body, _: &mut Cx<'_>) -> bool {
-        // Nothing stays open beside a chat that is gone.
-        (place.tools).retain(|chat, _| body.chats.contains_key(chat));
-        false
+    fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
+        let resumed = place.settle_start(body, cx);
+        let moved = place.settle(body, cx);
+        place.settle_keys(body, cx);
+        resumed || moved
     }
 
     fn wanted(place: &Place, _: &Body, facts: &HostFacts) -> Wanted {
-        let interest = Interest {
-            session: SessionWant {
+        let mut chats = place.chats_kept();
+        if let Some(chat) = place.chat_shown() {
+            let interest = chats.entry(chat.clone()).or_default();
+            interest.session = SessionWant {
                 depth: Depth::Wide,
                 open: true,
-            },
-            // The list of agents stands beside the chat, every other page
-            // over it.
-            in_front: facts.active
-                && !facts.locked
-                && place.device.is_none()
-                && place.pages.iter().all(|page| *page == Page::Fleet),
-            ..Interest::default()
-        };
-        let with_tools = place.tools.iter().map(|(chat, tools)| {
-            let wanted = Interest {
-                keep: !tools.open.is_empty(),
-                tools: tools.open.clone(),
-                ..Interest::default()
             };
-            (chat.clone(), wanted)
-        });
-        let mut chats: BTreeMap<_, _> = with_tools.collect();
-        if let Some(chat) = &place.chat {
-            let open = chats.entry(chat.clone()).or_default();
-            *open = Interest {
-                keep: open.keep,
-                tools: std::mem::take(&mut open.tools),
-                ..interest
-            };
+            interest.in_front =
+                facts.active && !facts.locked && place.window == Window::Main && !place.covered();
         }
-        let device = place.device.iter().filter_map(|(of, tools)| match of {
+        let device = place.device_shown().and_then(|device| match &device.of {
             FilesOf::Device { profile, host } => {
-                Some(((profile.0.clone(), host.0.clone()), tools.open.clone()))
+                Some(((profile.0.clone(), host.0.clone()), device.tools()))
             }
             FilesOf::Agent(_) => None,
         });
         Wanted {
-            pages: place.pages.clone(),
+            pages: place.pages(),
             chats,
-            devices: device.collect(),
+            devices: device.into_iter().collect(),
         }
     }
 
     fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
-        let current = body.accounts.current();
-        let profile = current.and_then(|id| Some((id, body.profiles.get(id)?)));
-        let waiting = profile.and_then(|(_, at)| at.new_agent.begins());
-        DeskFrame {
-            waiting,
-            not_made: place.not_made.clone(),
-            chat: place.chat.clone(),
-            tools: (place.chat.as_ref())
-                .and_then(|chat| place.tools.get(chat))
-                .map_or_else(Vec::new, |tools| tools.open.iter().cloned().collect()),
-            device: place.device.as_ref().map(|(of, _)| of.clone()),
-            usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
+        place.frame(body, told)
+    }
+
+    fn leaving(place: &Place, _: &Body, cx: &mut Cx<'_>) {
+        place.keep_resume(cx);
+    }
+
+    fn check(place: &Place, body: &Body, kit: &Kit) -> Result<(), Broken> {
+        for (chat, interest) in place.chats_kept() {
+            let tabs = place.tools.get(&chat).into_iter().flat_map(|it| &it.tabs);
+            let tabbed: Vec<Tool> = tabs.flat_map(|tab| tab.tools()).collect();
+            let untabbed = interest.tools.iter();
+            let mut untabbed =
+                untabbed.filter(|tool| **tool != Tool::Card && !tabbed.contains(tool));
+            if let Some(tool) = untabbed.next() {
+                return Err(Broken(format!(
+                    "{tool:?} of {chat:?} is on screen with no tab"
+                )));
+            }
+        }
+        if let Some(wanted) = kit.keys().wanted()
+            && !place.shows(&wanted.target, body, kit.told())
+        {
+            return Err(Broken(format!(
+                "{:?} was asked to take the keys and is not on screen",
+                wanted.target
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl Place {
+    /// What each chat is wanted for by the window: the chat on screen with
+    /// what is beside it, and the others whose tabs wait.
+    fn chats_kept(&self) -> BTreeMap<ChatId, Interest> {
+        let mut chats = BTreeMap::new();
+        for (chat, tools) in &self.tools {
+            if tools.holds() {
+                let kept = Interest {
+                    keep: true,
+                    ..Interest::default()
+                };
+                chats.insert(chat.clone(), kept);
+            }
+        }
+        if let Some(chat) = self.chat_shown() {
+            let interest = chats.entry(chat.clone()).or_default();
+            if let Some(tools) = self.tools.get(chat) {
+                interest.tools = tools.shown();
+            }
+            if !self.covered() {
+                interest.tools.insert(Tool::Card);
+            }
+        }
+        chats
+    }
+
+    fn go(&mut self, way: Way, cx: &mut Cx<'_>) {
+        let told = cx.told();
+        let Some(walk) = self.front.as_ref().and_then(|it| self.walks.get_mut(it)) else {
+            return;
+        };
+        walk.go(way, |chat| Place::exists(chat, told));
+        self.rail = Rail::Agents;
+        self.owe(Owed::Words, cx);
+    }
+
+    fn open_page(&mut self, body: &mut Body, page: Page, cx: &mut Cx<'_>) {
+        match page {
+            Page::NewAgent => {
+                self.open_new_agent(body);
+                self.owe(Owed::Words, cx);
+            }
+            Page::Fleet => {
+                self.show(Rail::Agents);
+                self.bring_sidebar();
+            }
+            Page::Devices => self.show(Rail::Devices),
+            Page::Usage => self.show(Rail::Usage),
+            Page::Settings => (self.settings, self.window) = (true, Window::Settings),
+            // Always in the main window, beside the rest.
+            Page::Accounts => self.main = true,
+            // Setup takes the window by itself.
+            Page::Setup => {}
+        }
+    }
+
+    fn not_made(&mut self, not_made: NotMade) {
+        let profile = not_made.chat.profile.clone();
+        let waiting = self.front.as_ref() == Some(&profile) && self.new_agent_shown();
+        let walk = self.walks.entry(profile).or_default();
+        // What was written is shown where the person was waiting for it.
+        // Anyone busy elsewhere is told, and stays where they are.
+        let there = walk.centre.as_ref() == Some(&not_made.chat);
+        if there {
+            walk.visit(None);
+        }
+        if !(waiting || there) || !not_made.on_page {
+            walk.not_made = Some(not_made);
+        }
+    }
+
+    fn tools_act(&mut self, body: &mut Body, chat: ChatId, act: ToolsAct, cx: &mut Cx<'_>) {
+        let shown = self.chat_shown() == Some(&chat);
+        let tools = self.tools_of(&chat);
+        let terminal = |tools: &tools::Tools| {
+            let front = tools.front().map(|tab| &tab.shows);
+            matches!(front, Some(Shows::Terminal(_)))
+        };
+        let owed = match act {
+            ToolsAct::Toggle => {
+                tools.toggle();
+                None
+            }
+            ToolsAct::Wide(wide) => {
+                tools.widen(wide);
+                (!wide).then_some(Owed::Words)
+            }
+            ToolsAct::NewTab => {
+                tools.show(Shows::Choosing);
+                None
+            }
+            ToolsAct::Open(shows) => {
+                tools.show(shows);
+                terminal(tools).then_some(Owed::Front)
+            }
+            ToolsAct::Show(id) => {
+                tools.select(id);
+                terminal(tools).then_some(Owed::Front)
+            }
+            ToolsAct::Close(id) => {
+                let tab = tools.close(id);
+                // A review closed opens afresh the next time.
+                let review = tab.as_ref().is_some_and(|tab| tab.shows == Shows::Review);
+                if let Some(at) = body.chats.get_mut(&chat).filter(|_| review) {
+                    at.review.close();
+                }
+                let file = tab.and_then(|tab| tab.file());
+                let files = body.files(&FilesOf::Agent(chat.clone()));
+                if let (Some(file), Some(files)) = (file, files) {
+                    files.close(file);
+                }
+                None
+            }
+            ToolsAct::Terminal if tools.open && terminal(tools) => {
+                tools.shut();
+                None
+            }
+            ToolsAct::Terminal => {
+                let last = tools.last(|it| matches!(it, Shows::Terminal(_)));
+                let last = last.map(|tab| tab.shows.clone());
+                last.map(|shows| {
+                    tools.show(shows);
+                    Owed::Front
+                })
+            }
+        };
+        if let Some(owed) = owed.filter(|_| shown) {
+            self.owe(owed, cx);
         }
     }
 }

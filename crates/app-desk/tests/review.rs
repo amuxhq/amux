@@ -7,8 +7,8 @@ use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
     ReviewSpot, ReviewWritingView, SeatAt, TextInstead, WrittenOf,
 };
-use app_core::{Act, FieldId, Offer, Tool, Why};
-use app_desk::{DeskCore, DeskIntent};
+use app_core::{Act, FieldId, Offer, Why};
+use app_desk::{DeskCore, DeskIntent, Shows};
 use app_test::TestApp;
 use app_world::{Machine, World};
 use ui_view::{
@@ -177,7 +177,11 @@ impl Reader {
 
     /// Shuts the review's tab.
     fn shuts(&mut self) {
-        self.app.press_stale(DeskIntent::CloseTool(Tool::Review));
+        let frame = &self.app.screen().frame;
+        let tabs = &frame.tools.as_ref().expect("the chat is on screen").tabs;
+        let tab = tabs.iter().find(|tab| tab.shows == Shows::Review);
+        let close = tab.expect("the review is open").close.clone();
+        self.app.press(&close);
         self.w.settle();
     }
 

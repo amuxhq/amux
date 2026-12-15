@@ -3,7 +3,7 @@
 use app_core::Page;
 use app_core::fleet::FleetAct;
 use app_core::kit::{HostNews, Kind};
-use app_desk::{DeskCore, DeskIntent};
+use app_desk::{DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::Step;
 use ui_state::AgentKey;
@@ -102,7 +102,8 @@ fn what_finishes_under_another_page_is_unread_until_they_are_back() {
     home.finishes(&agent, "done");
     home.w.advance(10 * LOOK);
     assert!(unseen(&home.app, &agent));
-    home.app.press_stale(DeskIntent::ClosePage(Page::Settings));
+    home.app
+        .press_stale(DeskIntent::Window(WindowAct::CloseSettings));
     home.w.advance(LOOK);
     assert!(!unseen(&home.app, &agent));
 }
@@ -138,7 +139,7 @@ fn a_turn_that_finishes_as_they_leave_stays_unread() {
     let told = home.w.hold_request(&home.app, Kind::MarkSeen, &agent);
     home.w.advance(LOOK);
     home.w.until_held(&told);
-    home.app.press_stale(DeskIntent::CloseChat);
+    home.app.press_stale(DeskIntent::OpenPage(Page::NewAgent));
     home.finishes(&agent, "done again");
     home.w.release(told);
     home.w.settle();
@@ -183,7 +184,7 @@ fn an_agent_settled_by_them_has_nothing_unread() {
 fn a_chat_opened_again_as_it_closes_goes_on_hearing_its_agent() {
     let (mut home, agent, _there) = finished();
     home.open(&agent);
-    home.app.press_stale(DeskIntent::CloseChat);
+    home.app.press_stale(DeskIntent::OpenPage(Page::NewAgent));
     home.open(&agent);
     home.finishes(&agent, "still here");
     let chat = &home.app.screen().chats[&home.here.chat(&agent)];

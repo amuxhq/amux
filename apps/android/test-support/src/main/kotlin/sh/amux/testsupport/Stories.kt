@@ -141,7 +141,7 @@ import sh.amux.features.TerminalListContent
 import sh.amux.features.TerminalScreen
 import sh.amux.features.TerminalScreenState
 import sh.amux.appvalues.TerminalSelection
-import sh.amux.features.ReviewPlace
+import sh.amux.appcore.ReviewJump
 import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
 import sh.amux.features.ReviewCommentSheetContent
@@ -151,6 +151,7 @@ import sh.amux.core.runtime.ReviewSession
 import sh.amux.uiview.ReviewBanner
 import sh.amux.uiview.ReviewChip
 import sh.amux.uiview.ReviewPage
+import sh.amux.uiview.ReviewRowOf
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 
@@ -1483,7 +1484,11 @@ object Stories {
             ReviewStoryScreen(R.spread())
         },
         reviewStory("read-on", "Further into a file", "The file's head stays at the top and names the function being read.") {
-            ReviewStoryScreen(R.page(), place = ReviewPlace(R.OPEN, line = 109))
+            val page = R.page()
+            val row = page.rows.first { row ->
+                (row.of as? ReviewRowOf.Line)?.v1?.let { it.path == R.OPEN && (it.newLine?.toInt() ?: 0) >= 109 } == true
+            }
+            ReviewStoryScreen(page, jump = ReviewJump(1uL, row.key, 0))
         },
         reviewStory("map", "The files of a review", "Every file by its folder, with the functions changed in the one being read.", taps = listOf(ReviewTags.FILES)) {
             ReviewStoryScreen(R.spread())
@@ -1947,7 +1952,7 @@ object Stories {
     private fun ReviewStoryScreen(
         page: ReviewPage,
         selectTwoLines: Boolean = false,
-        place: ReviewPlace? = null,
+        jump: ReviewJump? = null,
         find: suspend (String) -> ReviewFound? = { null },
     ) {
         val (from, to) = R.twoLines(page)
@@ -1955,8 +1960,9 @@ object Stories {
             page = page,
             selected = if (selectTwoLines) minOf(from, to)..maxOf(from, to) else null,
             anchor = if (selectTwoLines) R.anchor else null,
+            jump = jump,
         )
-        ReviewScreen(state = state, onAction = {}, place = place, find = find)
+        ReviewScreen(state = state, onAction = {}, find = find)
     }
 
     // --- Files ----------------------------------------------------------------

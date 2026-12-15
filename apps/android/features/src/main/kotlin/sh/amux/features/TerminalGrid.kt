@@ -127,7 +127,8 @@ internal class TerminalTouches(
     val onMark: (mark: TerminalMarkView, at: IntOffset) -> Unit,
     /** A hold on a blank, where there is nothing to select. */
     val onHoldBlank: (at: IntOffset) -> Unit,
-    val wordAt: (TerminalPoint) -> TerminalSelection?,
+    /** A hold on the grid, which the terminal answers with what is there. */
+    val onHold: (TerminalPoint) -> Unit,
     val onWheel: (up: Boolean, line: Int, column: Int) -> Unit,
 )
 
@@ -144,6 +145,7 @@ internal fun TerminalGrid(
     header: TerminalHeader,
     lines: List<TerminalLine>,
     history: Map<Long, TerminalLine>,
+    held: TerminalHold?,
     viewport: TerminalViewport,
     focused: Boolean,
     touches: TerminalTouches,
@@ -165,6 +167,27 @@ internal fun TerminalGrid(
     }
 
     LaunchedEffect(header.id) { viewport.top = null }
+
+    // The terminal finds the word under a hold, and the selection is drawn
+    // when its answer to this hold comes, lifted or still held: one hold
+    // picks the word. A hold on the very point of the last one is answered
+    // already.
+    val holding = remember(header.id) { Holding() }
+    val answer by rememberUpdatedState(held)
+    fun heardBack() {
+        val press = holding.press ?: return
+        val found = answer?.takeIf { it.at == press.at } ?: return
+        holding.press = null
+        val word = found.word
+        if (word == null) {
+            heard.onHoldBlank(press.offset)
+            return
+        }
+        holding.word = word
+        viewport.selection = over(word, holding.finger ?: press.at)
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    LaunchedEffect(held) { heardBack() }
 
     // The history in view, and a screen either side of it, a page at a time.
     LaunchedEffect(viewport) {
@@ -264,20 +287,20 @@ internal fun TerminalGrid(
                 detectTapGestures { at -> tapped(at, viewport, place(), live, heard) }
             }
             .pointerInput(viewport) {
-                var word: TerminalSelection? = null
                 detectDragGesturesAfterLongPress(
                     onDragStart = { at ->
-                        word = heard.wordAt(place().pointAt(at))
-                        viewport.selection = word
-                        if (word != null) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } else {
-                            heard.onHoldBlank(IntOffset(at.x.roundToInt(), at.y.roundToInt()))
-                        }
+                        val point = place().pointAt(at)
+                        holding.press = Press(point, IntOffset(at.x.roundToInt(), at.y.roundToInt()))
+                        holding.word = null
+                        holding.finger = null
+                        heard.onHold(point)
+                        heardBack()
                     },
                     onDrag = { change, _ ->
                         change.consume()
-                        word?.let { viewport.selection = over(it, place().pointAt(change.position)) }
+                        val finger = place().pointAt(change.position)
+                        holding.finger = finger
+                        holding.word?.let { viewport.selection = over(it, finger) }
                     },
                 )
             },
@@ -297,6 +320,16 @@ internal fun TerminalGrid(
         }
         if (scroll.isScrollInProgress && !header.altScreen) scrollbar(place, faint)
     }
+}
+
+/** A hold waiting for the terminal to say what is under it. */
+private class Press(val at: TerminalPoint, val offset: IntOffset)
+
+/** The hold in hand: the press not yet answered, its word once it is, and where the finger has dragged to. */
+private class Holding {
+    var press: Press? = null
+    var word: TerminalSelection? = null
+    var finger: TerminalPoint? = null
 }
 
 /** The lines and what draws them, as one value the gestures read at each touch. */

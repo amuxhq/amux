@@ -5,6 +5,7 @@ use std::sync::Arc;
 use jiff::tz::TimeZone;
 use wire::ByteKey;
 
+use super::ProfileId;
 use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, CallId};
@@ -196,13 +197,15 @@ pub enum Effect {
         name: String,
     },
     /// Listen on a port of this device's loopback for a preview, opening
-    /// every connection on the device `host`, as [`Input::Proxy`] says.
+    /// every connection on the device `host` through `profile`, as
+    /// [`Input::Proxy`] says. The driver does this, never the platform.
     OpenProxy {
         proxy: u64,
+        profile: ProfileId,
         host: Vec<u8>,
     },
     /// Stop that listener, whether or not it listens yet; its connections
-    /// end.
+    /// end. The driver does this too.
     CloseProxy {
         proxy: u64,
     },

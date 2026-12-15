@@ -1,10 +1,13 @@
 package sh.amux.shell
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import sh.amux.appphone.SheetKind
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +21,16 @@ import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Listing
 import sh.amux.appcore.Tool
 import sh.amux.features.FilesTags
+import sh.amux.features.NewAgentTags
+import sh.amux.features.UsageTags
+import sh.amux.features.BrowserTags
+import sh.amux.features.TerminalTags
+import sh.amux.appcore.TerminalsAct
+import sh.amux.features.ReviewTags
+import sh.amux.appcore.ReviewAct
+import sh.amux.uiview.ReviewRowOf
+import sh.amux.features.SettingsTags
+import sh.amux.appcore.NewAgentAct
 import sh.amux.uiview.FileLink
 import sh.amux.uiview.FolderRowOf
 import sh.amux.appcore.ComposerAct
@@ -100,6 +113,49 @@ class PhoneShellTest {
     }
 
     @Test
+    fun theReviewDrawsTheCoresRowsAndPicksALineTapped() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            top?.v2 == Tool.Review && m.shared.chats[top.v1]?.reviewRows?.any { it.of is ReviewRowOf.Line } == true
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val line = mirror.shared.chats.getValue(top.v1).reviewRows.first {
+            (it.of as? ReviewRowOf.Line)?.v1?.text == "fn sign_out() {}"
+        }
+        compose.onNodeWithTag(ReviewTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(ReviewTags.line(line.key)).performClick()
+        assertEquals(listOf(PhoneIntent.Act(Act.Review(top.v1, ReviewAct.Select(line.key)))), sent)
+    }
+
+    @Test
+    fun aTerminalOnTopDrawsTheCoresScreenAndSaysItsSize() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            val lines = top?.let { m.shared.chats[it.v1]?.terminalLines }.orEmpty()
+            top?.v2 is Tool.Terminal && lines.any { line -> line.spans.any { "cargo test" in it.text } }
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val view = (top.v2 as Tool.Terminal).v1
+        compose.onNodeWithTag(TerminalTags.GRID).assertIsDisplayed()
+        val acts = sent.mapNotNull { ((it as? PhoneIntent.Act)?.v1 as? Act.Terminals)?.v2 }
+        assertTrue(acts.any { it is TerminalsAct.Sized && it.view == view })
+    }
+
+    @Test
+    fun aPageOnTopDrawsTheCoresAddressAndClosesThroughTheCore() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            top?.v2 is Tool.Page && m.shared.chats[top.v1]?.previews?.value?.pages?.isNotEmpty() == true
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val page = mirror.shared.chats.getValue(top.v1).previews.value!!.pages.single()
+        compose.onNodeWithTag(BrowserTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(BrowserTags.ADDRESS).assertTextContains(page.address)
+        compose.onNodeWithTag(BrowserTags.BACK).performClick()
+        assertTrue(sent.last() == mirror.frame.back.value.intent)
+    }
+
+    @Test
     fun theDevicesTabListsTheCoresDevices() {
         val mirror = draw(VISIT.at { m ->
             m.frame.tab.value == PhoneTab.DEVICES && m.frame.stack.value.isEmpty() && m.shared.pages.devices.value != null
@@ -108,6 +164,36 @@ class PhoneShellTest {
         for (row in mirror.shared.pages.devices.value!!.rows) {
             compose.onNodeWithTag(TestTags.hostsRow(row.host)).assertExists()
         }
+    }
+
+    @Test
+    fun theNewAgentPageSendsTheFirstMessageAsItIsTyped() {
+        draw(VISIT.at { m ->
+            m.frame.stack.value.lastOrNull()?.page == PhonePage.NewAgent && m.shared.pages.newAgent.value != null
+        })
+        compose.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(NewAgentTags.MESSAGE_FIELD).performTextInput("hi")
+        val written = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.NewAgent>().last().v2
+        assertEquals("hi", ((written as NewAgentAct.Write).v1 as MessageAct.Typed).words.text)
+    }
+
+    @Test
+    fun theAccountsSheetAddsAnAccountAsTheCoreOffers() {
+        val mirror = draw(VISIT.at { m -> m.frame.sheet.value?.kind == SheetKind.ACCOUNTS && m.shared.pages.accounts.value != null })
+        compose.onNodeWithTag(TestTags.ACCOUNTS_ADD).performClick()
+        assertEquals(listOf(PhoneIntent.Act(mirror.shared.pages.accounts.value!!.add.act!!)), sent)
+    }
+
+    @Test
+    fun settingsDrawFromTheCore() {
+        draw(VISIT.at { m -> m.frame.stack.value.lastOrNull()?.page == PhonePage.Settings && m.shared.pages.settings.value != null })
+        compose.onNodeWithTag(SettingsTags.SCREEN).assertIsDisplayed()
+    }
+
+    @Test
+    fun usageDrawsFromTheCore() {
+        draw(VISIT.at { m -> m.frame.stack.value.lastOrNull()?.page == PhonePage.Usage && m.shared.pages.usage.value != null })
+        compose.onNodeWithTag(UsageTags.SCREEN).assertIsDisplayed()
     }
 
     private companion object {

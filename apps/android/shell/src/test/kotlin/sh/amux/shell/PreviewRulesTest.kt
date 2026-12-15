@@ -33,7 +33,7 @@ class PreviewRulesTest {
 
     @Test
     fun theProxyCarriesOnlyNamesUnderLocalhostAndLeavesTheLiteralNamesOnThePhone() {
-        val rules = PreviewProxyRules.rules(port = 41000, also = null, reverseSupported = true)
+        val rules = PreviewProxyRules.rules(port = 41000, also = emptyList(), reverseSupported = true)
         val config = PreviewProxyRules.config(rules)
 
         assertEquals(listOf("socks5://127.0.0.1:41000"), config.proxyRules.map { it.url })
@@ -47,7 +47,7 @@ class PreviewRulesTest {
     @Test
     fun aLinkOpenedAsAPreviewAddsItsHostToWhatTheProxyCarries() {
         val config = PreviewProxyRules.config(
-            PreviewProxyRules.rules(port = 41000, also = "myapp.test", reverseSupported = true),
+            PreviewProxyRules.rules(port = 41000, also = listOf("myapp.test"), reverseSupported = true),
         )
         assertEquals(listOf("*.localhost", "myapp.test"), config.bypassRules)
     }
@@ -61,7 +61,7 @@ class PreviewRulesTest {
     @Test
     fun withoutReverseBypassTheImplicitRulesGoBeforeTheLiteralNames() {
         val config = PreviewProxyRules.config(
-            PreviewProxyRules.rules(port = 41000, also = "myapp.test", reverseSupported = false),
+            PreviewProxyRules.rules(port = 41000, also = listOf("myapp.test"), reverseSupported = false),
         )
         assertEquals(listOf("socks5://127.0.0.1:41000"), config.proxyRules.map { it.url })
         assertEquals(listOf("<-loopback>", "localhost", "127.0.0.1", "[::1]"), config.bypassRules)

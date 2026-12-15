@@ -81,6 +81,14 @@ impl ReadFile {
     }
 }
 
+/// Whether a page's web view may go to `url` by itself, asked before each
+/// navigation of the whole page; one it may not make is cancelled and told
+/// to the core as `PreviewsAct::Went`.
+#[uniffi::export]
+pub fn page_may_go(url: String) -> bool {
+    app_core::previews::page_may_go(&url)
+}
+
 fn seed() -> Result<Seed, String> {
     let mut seed = Seed::default();
     aws_lc_rs::rand::fill(&mut seed).map_err(|_| "this device gives no random numbers")?;

@@ -276,14 +276,17 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:futures-util",
             "//third-party/rust:tokio",
+            "//third-party/rust:tokio-util",
             "//third-party/rust:tonic"
         ],
         "when": {},
         "optional": {},
         "dev": [
             "//crates/net-harness:net-harness",
+            "//crates/node:node",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
             "//crates/ui-state:ui-state",
             "//third-party/rust:bytes",
             "//third-party/rust:http-body",
@@ -343,6 +346,7 @@ CRATES = {
     "app-runtime": {
         "version": "0.2.0",
         "deps": [
+            "//crates/app-driver:app-driver",
             "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/ui-runtime:ui-runtime",
@@ -352,8 +356,7 @@ CRATES = {
             "//third-party/rust:futures-util",
             "//third-party/rust:jiff",
             "//third-party/rust:prost",
-            "//third-party/rust:tokio",
-            "//third-party/rust:tokio-util"
+            "//third-party/rust:tokio"
         ],
         "when": {},
         "optional": {},

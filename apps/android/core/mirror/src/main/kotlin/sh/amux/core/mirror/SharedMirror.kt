@@ -143,6 +143,7 @@ class ChatMirror internal constructor(val id: ChatId, whole: ChatParts) {
     val reviewMap = Part(whole.reviewMap)
     val terminals = Part(whole.terminals)
     val previews = Part(whole.previews)
+    val bytes = Part(whole.bytes)
 
     /** Oldest first. */
     val rows: SnapshotStateList<Row> = rows()
@@ -167,6 +168,7 @@ class ChatMirror internal constructor(val id: ChatId, whole: ChatParts) {
             reviewMap = reviewMap.value,
             terminals = terminals.value,
             previews = previews.value,
+            bytes = bytes.value,
         )
 
     internal fun set(part: ChatPart) {
@@ -183,6 +185,7 @@ class ChatMirror internal constructor(val id: ChatId, whole: ChatParts) {
             is ChatPart.ReviewMap -> reviewMap.set(part.v1)
             is ChatPart.Terminals -> terminals.set(part.v1)
             is ChatPart.Previews -> previews.set(part.v1)
+            is ChatPart.Bytes -> bytes.set(part.v1)
         }
     }
 }

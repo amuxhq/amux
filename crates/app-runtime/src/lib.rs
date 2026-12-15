@@ -27,12 +27,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+pub use app_driver::proxies::{previews_live, previews_resume, previews_suspend};
 pub use app_values as values;
 pub use chat::Chat;
 use client::{Client, RpcError};
 pub use coalesce::{Batch, Coalescer, WakeFn};
 pub use files::FilesSession;
-pub use previews::{previews_live, previews_resume, previews_suspend};
 use prost::Message as _;
 pub use review::ReviewSession;
 pub use terminal::{TerminalSession, TerminalsFollow};

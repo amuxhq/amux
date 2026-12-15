@@ -65,7 +65,7 @@ pub(crate) fn answer(request: AccountRequest) -> AccountReply {
     runtime.block_on(reply(request))
 }
 
-async fn reply(request: AccountRequest) -> AccountReply {
+pub(crate) async fn reply(request: AccountRequest) -> AccountReply {
     let outcome = match request {
         AccountRequest::StartSignIn { cloud, login_hint } => {
             start_sign_in(&cloud, login_hint.as_deref()).map(AccountReply::SignInPage)

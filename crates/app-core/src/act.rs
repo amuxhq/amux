@@ -6,6 +6,7 @@ use wire::{AgentNameProblem, ByteKey};
 
 use crate::accounts::AccountsAct;
 use crate::asks::{AskField, AsksAct};
+use crate::buying::BuyingAct;
 use crate::card::CardAct;
 use crate::composer::ComposerAct;
 use crate::crashes::CrashesAct;
@@ -15,7 +16,9 @@ use crate::files::{FileAct, FileFind, FilesAct, FilesOf, FindAct, Finder};
 use crate::fleet::FleetAct;
 use crate::kit::{self, ChatId, Failure, NotSent, Words};
 use crate::message::MessageAct;
+use crate::network::NetworkAct;
 use crate::new_agent::{FoldersAct, NewAgentAct};
+use crate::notifications::NotificationsAct;
 use crate::previews::PreviewsAct;
 use crate::reports::ReportsAct;
 use crate::review::ReviewAct;
@@ -49,6 +52,12 @@ pub enum Act {
     Crashes(CrashesAct),
     Updates(UpdatesAct),
     Reports(ReportsAct),
+    /// What the phone can see of the network it is on.
+    Network(NetworkAct),
+    /// Whether the phone may notify the person.
+    Notifications(NotificationsAct),
+    /// Buying Pro in the phone's own store, for the account in front.
+    Buying(BuyingAct),
 }
 
 /// Why something on screen cannot be done just now. Each client words it.

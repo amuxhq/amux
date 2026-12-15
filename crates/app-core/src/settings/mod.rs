@@ -10,13 +10,13 @@ mod view;
 
 use change::Choice;
 pub use view::{
-    ExperimentLine, NightlyQuestion, RepositoryLine, SettingLines, SettingProblem, SettingsPage,
-    SwitchLine,
+    AppearanceChoice, AppearanceView, ExperimentLine, NightlyQuestion, RepositoryLine,
+    SettingLines, SettingProblem, SettingsPage, SwitchLine,
 };
 use wire::{GetSettingsResponse, PinFolderResponse, UpdateSettingsResponse};
 
 use crate::NotTaken;
-use crate::kit::{Asked, Cx, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
+use crate::kit::{Asked, Cx, Effect, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
 
 /// How often an open page looks at what is in force, which another app or
 /// an editor may change.
@@ -57,7 +57,22 @@ pub enum SettingsAct {
     AddFolders(Vec<String>),
     RemoveRepository(String),
     PutAwayProblem,
+    /// How the app is drawn on this device.
+    Wear(Appearance),
 }
+
+/// How an app is drawn: as the system is, or always light or dark. Each
+/// device keeps its own, as the person picked it there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Kept on the device under this name.
+const APPEARANCE: &str = "appearance";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Switch {
@@ -97,6 +112,12 @@ pub struct Settings {
     /// The person is writing another name.
     naming: bool,
     repository: Field,
+    /// What an installation the app hosts was last told of the sharing
+    /// switches: usage counts, then automatic reports.
+    shared: Option<(bool, bool)>,
+    /// None until what the device keeps is read.
+    appearance: Option<Appearance>,
+    appearance_asked: bool,
 }
 
 #[derive(Debug)]
@@ -130,7 +151,7 @@ enum Next {
 }
 
 impl Settings {
-    pub fn act(&mut self, act: SettingsAct, _: &mut Cx<'_>) {
+    pub fn act(&mut self, act: SettingsAct, cx: &mut Cx<'_>) {
         match act {
             SettingsAct::NameTyped { words, rev } => {
                 self.name.typed(words, rev);
@@ -168,6 +189,13 @@ impl Settings {
             }
             SettingsAct::RemoveRepository(path) => self.choose(Choice::Repository(path, false)),
             SettingsAct::PutAwayProblem => self.problem = None,
+            SettingsAct::Wear(appearance) => {
+                self.appearance = Some(appearance);
+                cx.effect(Effect::Keep {
+                    name: APPEARANCE.to_owned(),
+                    bytes: Some(vec![appearance as u8]),
+                });
+            }
         }
     }
 
@@ -226,24 +254,59 @@ impl Settings {
     }
 
     /// `front` is the profile in front: the folders agents start in are
-    /// kept by the device through one.
-    pub fn settle(&mut self, shown: bool, front: Option<&ProfileId>, cx: &mut Cx<'_>) {
+    /// kept by the device through one. `hosted` is for an app that runs
+    /// the installation itself, as a phone does: what it may share is read
+    /// as the app starts, and the installation is told of every change.
+    pub fn settle(
+        &mut self,
+        shown: bool,
+        hosted: bool,
+        front: Option<&ProfileId>,
+        cx: &mut Cx<'_>,
+    ) {
         if !shown {
             // As leaving the field does.
             self.take_name();
             self.nightly = false;
         }
         while self.send(front, cx) {}
-        if shown && cx.facts().foreground {
+        if (shown && cx.facts().foreground) || (hosted && self.read.is_none()) {
             self.follow(cx);
         } else {
             self.asking = None;
             self.ask_at = 0;
         }
+        if hosted {
+            self.read_appearance(cx);
+        }
+        if hosted && let Some(read) = &self.read {
+            let sharing = (read.telemetry, read.auto_reports);
+            if self.shared.replace(sharing) != Some(sharing) {
+                cx.effect(Effect::Sharing {
+                    telemetry: sharing.0,
+                    auto_reports: sharing.1,
+                });
+            }
+        }
         if !self.naming
             && let Some(now) = self.now()
         {
             self.name.give(Words::plain(now.host_name));
+        }
+    }
+
+    fn read_appearance(&mut self, cx: &mut Cx<'_>) {
+        if !std::mem::replace(&mut self.appearance_asked, true) {
+            cx.effect(Effect::ReadKept {
+                name: APPEARANCE.to_owned(),
+            });
+        }
+        if let Some(kept) = cx.kept(APPEARANCE) {
+            self.appearance = Some(match kept.as_deref() {
+                Some([1]) => Appearance::Light,
+                Some([2]) => Appearance::Dark,
+                _ => Appearance::System,
+            });
         }
     }
 

@@ -14,7 +14,7 @@ mod offers;
 mod signing;
 mod view;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use leaving::Leaving;
 use offers::Offers;
@@ -209,6 +209,11 @@ impl Accounts {
         self.current.as_ref()
     }
 
+    /// The accounts being signed out or taken off this device.
+    pub fn leaving(&self) -> BTreeSet<ProfileId> {
+        self.leaving.leaving().cloned().collect()
+    }
+
     pub fn act(&mut self, act: AccountsAct, holder: Holder, cx: &mut Cx<'_>) {
         match act {
             AccountsAct::Switch(profile) => self.switch(profile.0),
@@ -225,7 +230,7 @@ impl Accounts {
             AccountsAct::KeepOther => self.signing.keep_other(),
             AccountsAct::SignOut(profile) => {
                 self.solved(&profile.0, AccountChange::SignOut);
-                self.leaving.sign_out(profile.0, cx);
+                self.leaving.sign_out(profile.0);
             }
             AccountsAct::GetPro(profile) => self.open_page(profile.0, cx),
             AccountsAct::Remove(profile) => self.leaving.ask_to_remove(profile.0),
@@ -334,7 +339,9 @@ impl Accounts {
     }
 
     /// Says whether another profile came in front.
-    pub fn settle(&mut self, cx: &mut Cx<'_>) -> Option<News> {
+    /// `holds` says whether what needs an account's sign-in is still being
+    /// done, which signing it out waits for.
+    pub fn settle(&mut self, holds: &dyn Fn(&ProfileId) -> bool, cx: &mut Cx<'_>) -> Option<News> {
         cx.follow(Follow::Profiles);
         self.read(cx);
         if let Some((_, call)) = &mut self.page
@@ -366,7 +373,7 @@ impl Accounts {
         if let Some(signed_in) = self.signing.settle(&listed, front, cx) {
             self.awaited = Some(signed_in);
         }
-        let undone = self.leaving.settle(&listed, cx);
+        let undone = self.leaving.settle(&listed, holds, cx);
         self.problem = undone.or(self.problem.take());
         self.problem.take_if(|problem| {
             let profile = listed.iter().find(|one| one.id == problem.profile);

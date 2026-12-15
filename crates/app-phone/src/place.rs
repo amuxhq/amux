@@ -200,6 +200,7 @@ impl Place {
             PhonePage::Message(_) | PhonePage::Tool(..) | PhonePage::Usage => {
                 self.push(Tab::Agents, page);
             }
+            PhonePage::Pro => self.push(self.tab, page),
             PhonePage::DeviceFiles(..) => self.push(Tab::Devices, page),
         }
     }
@@ -704,6 +705,7 @@ impl Place {
 fn page_of(page: &PhonePage) -> Option<Page> {
     match page {
         PhonePage::Usage => Some(Page::Usage),
+        PhonePage::Pro => Some(Page::Pro),
         PhonePage::NewAgent => Some(Page::NewAgent),
         PhonePage::Settings => Some(Page::Settings),
         PhonePage::Chat(_)

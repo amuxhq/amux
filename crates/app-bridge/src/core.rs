@@ -227,6 +227,7 @@ mod phone {
     use wire::ByteKey;
 
     use super::{FileRead, ReadFile, seed};
+    use crate::installed::Installed;
     use crate::unix::StopLatch;
 
     /// The phone app, over the installation it hosts.
@@ -289,7 +290,8 @@ mod phone {
             phone.handle().clone(),
             Arc::new(SystemClock),
             Wake::new(),
-        );
+        )
+        .hosting(Arc::new(Installed(Arc::downgrade(phone.embedded()))));
         Ok(PhoneApp {
             runner: Runner::start(seed()?, shape, driver),
             phone: Mutex::new(Some(phone)),
@@ -347,9 +349,8 @@ mod phone {
             crate::feed(&phone, input)
         }
 
-        /// The whole set of devices the phone's own look round the local
-        /// network found, each time it moves: only the system may browse
-        /// there.
+        /// Everything the phone's own browser finds on the local network, the
+        /// whole set each time it changes: only the system may browse there.
         pub fn discovered(&self, found: Vec<Found>) {
             let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
             if let Some(phone) = phone {

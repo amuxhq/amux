@@ -40,7 +40,7 @@ use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
     DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskOpened, DeskPart, DeviceFilesView,
-    MenuView, PickerView, SidebarView, TabView, ToolsView, Windows,
+    MenuView, SidebarView, TabView, ToolsView, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
@@ -73,7 +73,6 @@ pub enum DeskIntent {
     Tools(ChatId, ToolsAct),
     Window(WindowAct),
     Code(CodeStep),
-    PutAwayPicker,
     /// Looks through a device's own files, over the Devices part.
     OpenFilesOf {
         profile: ByteKey,
@@ -198,7 +197,6 @@ impl Shape for Desk {
                     place.start.step_code(step, cx);
                 }
             }
-            DeskIntent::PutAwayPicker => place.picker = None,
             DeskIntent::OpenFilesOf { profile, host } => {
                 place.device_files(FilesOf::Device { profile, host });
             }
@@ -213,11 +211,6 @@ impl Shape for Desk {
                     at.feed.to_newest(&chat, cx);
                 }
             }
-            News::Composer(chat, ComposerNews::Pick(command)) => {
-                if place.chat_shown() == Some(&chat) {
-                    place.picker = Some((chat, command));
-                }
-            }
             // Words added to the message from a tool: the chat comes back
             // beside the tool, its message taking the keys.
             News::Composer(chat, ComposerNews::TakeKeys) => {
@@ -229,7 +222,7 @@ impl Shape for Desk {
             // Nothing on screen belongs to another account: the place follows
             // the profile in front as it settles.
             News::Switched => {}
-            News::Composer(_, ComposerNews::AskName) => {}
+            News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {
                 place.open(body, chat, cx.told());

@@ -350,6 +350,22 @@ fn a_bare_command_opens_the_list_it_names_and_a_pick_closes_it() {
 }
 
 #[test]
+fn its_settings_open_at_the_first_list_there_is_and_are_put_away() {
+    let desk = at_the_desk();
+    let nothing = &desk.card().runs_on;
+    assert!(nothing.models.is_empty() && nothing.efforts.is_empty());
+    assert_eq!(nothing.settings, Offer::Hidden, "there is nothing to show");
+    let mut desk = with_offers(desk);
+    assert_eq!(desk.card().stop_picking, Offer::Hidden);
+    let settings = desk.card().runs_on.settings.clone();
+    desk.press(&settings);
+    assert_eq!(desk.card().picking, Some(AgentSetting::Model));
+    let put_away = desk.card().stop_picking.clone();
+    desk.press(&put_away);
+    assert_eq!(desk.card().picking, None);
+}
+
+#[test]
 fn an_exited_agent_is_not_set() {
     let mut desk = to_be_set();
     let before = pick(desk.card(), &model("haiku"));

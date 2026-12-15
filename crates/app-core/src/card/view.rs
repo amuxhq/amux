@@ -21,6 +21,8 @@ pub struct CardView {
     pub runs_on: Shared<RunsOn>,
     /// The list of settings that is open to pick from.
     pub picking: Option<AgentSetting>,
+    /// Puts that list away.
+    pub stop_picking: Offer,
     /// The agent that started this one.
     pub parent: Option<RelatedAgent>,
     pub tasks: Option<TasksView>,
@@ -79,6 +81,8 @@ pub struct RunsOn {
     pub controls: ControlsSummary,
     /// For a single key.
     pub next: Offer,
+    /// Opens the first of the lists with anything in it, or closes it.
+    pub settings: Offer,
 }
 
 /// `pick` is there for what would change something.
@@ -248,6 +252,10 @@ impl Card {
             works_in: works_in(chat, state, told),
             runs_on: self.runs_on(chat, state),
             picking: self.picking,
+            stop_picking: match self.picking {
+                Some(_) => Offer::Ready(of(CardAct::StopPicking)),
+                None => Offer::Hidden,
+            },
             parent: (family.as_ref())
                 .and_then(|family| family.parent.as_ref())
                 .map(|parent| line(parent, None)),
@@ -318,7 +326,7 @@ impl Card {
             let permissions = view.permissions.iter();
             let permissions = permissions.filter(|one| one.settable || one.current);
             let next = ui_view::next_setting(state).filter(|_| running);
-            RunsOn {
+            let mut runs_on = RunsOn {
                 models: view.models.iter().map(model).collect(),
                 efforts: view.efforts.iter().map(effort).collect(),
                 permissions: permissions.map(permission).collect(),
@@ -328,7 +336,20 @@ impl Card {
                     Some(_) => Offer::Ready(Act::Card(chat.clone(), CardAct::NextSetting)),
                     None => Offer::Hidden,
                 },
+                settings: Offer::Hidden,
+            };
+            let first = [
+                (AgentSetting::Model, runs_on.models.is_empty()),
+                (AgentSetting::Effort, runs_on.efforts.is_empty()),
+                (AgentSetting::Permission, runs_on.permissions.is_empty()),
+                (AgentSetting::Mode, runs_on.modes.is_empty()),
+            ];
+            let first = first.into_iter().find(|(_, empty)| !empty);
+            if let Some((setting, _)) = first {
+                runs_on.settings =
+                    Offer::Ready(Act::Card(chat.clone(), CardAct::PickFrom(setting)));
             }
+            runs_on
         })
     }
 

@@ -10,8 +10,7 @@ use app_core::{Act, Body, Page};
 use crate::history::Way;
 use crate::place::Place;
 use crate::screen::{
-    DeskFrame, DeskOffer, DeviceFilesView, MenuView, PickerView, SidebarView, TabView, ToolsView,
-    Windows,
+    DeskFrame, DeskOffer, DeviceFilesView, MenuView, SidebarView, TabView, ToolsView, Windows,
 };
 use crate::start::CodeStep;
 use crate::tools::Shows;
@@ -53,11 +52,6 @@ impl Place {
             tools: self.tools_view(told),
             menu: self.menu(body, told),
             code_size: self.start.code_size,
-            picker: self.picker.as_ref().map(|(chat, command)| PickerView {
-                chat: chat.clone(),
-                command: *command,
-                put_away: ready(DeskIntent::PutAwayPicker),
-            }),
             device: self.device_shown().map(|device| DeviceFilesView {
                 of: device.of.clone(),
                 close: ready(DeskIntent::CloseFiles),

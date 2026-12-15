@@ -7,6 +7,7 @@ mod screen;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use app_core::asks::Questions;
 use app_core::composer::ComposerNews;
 use app_core::files::{FilesNews, FilesOf};
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
@@ -134,6 +135,7 @@ impl Shape for Desk {
     type Intent = DeskIntent;
     type Frame = DeskFrame;
 
+    const QUESTIONS: Questions = Questions::Together;
     const RESTARTS_IN_FRONT: bool = false;
 
     fn new(_: DeskConfig) -> Place {

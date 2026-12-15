@@ -1,0 +1,134 @@
+//! Answering what an agent asks: permissions, questions, plans, forms and
+//! sign-ins.
+//!
+//! The first ask an agent has open stands where its message would be
+//! written. It is answered once, by the person, and never by accident:
+//!
+//! - Whatever is done names the ask it was done to, so nothing reaches the
+//!   one that took its place.
+//! - Return and Escape answer only an ask that has been there to read.
+//! - What was entered stays while the ask is open, also after an answer that
+//!   was refused or that may not have arrived, and goes with it.
+//!
+//! What each kind of ask takes, and how its questions and forms are filled
+//! in, is `ui_view`'s; `rules` is what happens here, `view` what is shown.
+
+mod rules;
+mod view;
+
+use std::collections::BTreeMap;
+
+use ui_state::InputId;
+use ui_view::{AskCard, AskDraft, AskEvent};
+pub use view::{
+    AnswerOffer, AsksView, FormEntry, FormFieldView, LinkView, NoteView, PickOffer, QuestionOffers,
+    QuestionsView, ReplyView, SwitchView,
+};
+
+use crate::kit::{Field, Memo, Ms, Shared, Words};
+
+/// How an app puts the questions of one ask.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Questions {
+    /// One after another, with a look at all the answers before they go. A
+    /// lone plain question is answered by picking.
+    #[default]
+    OneByOne,
+    /// All on one card, with what the agent recommends picked. Picking only
+    /// picks: the answers go together.
+    Together,
+}
+
+/// What a person does to an ask. Each names the ask it is done to.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum AsksAct {
+    /// Something was pressed on the keyboard, whatever it was for. An app
+    /// says so for as long as the ask takes no keys.
+    KeyPressed,
+    /// A key nothing else on screen had a use for.
+    Key {
+        ask: String,
+        key: AnswerKey,
+    },
+    Do {
+        ask: String,
+        event: AskEvent,
+    },
+    /// Turns it down this way, asking first for the note that goes with it
+    /// where one may.
+    Refuse {
+        ask: String,
+        choice: u32,
+    },
+    Typed {
+        ask: String,
+        field: AskField,
+        words: Words,
+        rev: u64,
+    },
+    OpenLink {
+        ask: String,
+    },
+    /// An answer that may not have arrived, sent again.
+    Resend {
+        ask: String,
+    },
+    /// The same, given up: the ask is open again.
+    Discard {
+        ask: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AnswerKey {
+    /// The expected answer.
+    Return,
+    /// The way out: back, or the first refusal.
+    Escape,
+}
+
+/// Where words are written on an ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+pub enum AskField {
+    /// Why it was turned down.
+    Note,
+    /// The person's own words in place of an answer.
+    Reply,
+    /// A question's answer that is none of its options.
+    Other(u32),
+    QuestionNote(u32),
+    Form(u32),
+}
+
+#[derive(Debug, Default)]
+pub struct Asks {
+    entered: Option<Entered>,
+    /// The last answer sent, until it is known what became of it, and the
+    /// ask it is to.
+    given: Option<(String, InputId)>,
+    card: Memo<u64, Option<Shared<AskCard>>>,
+}
+
+/// What was entered on the ask that stands, until it closes.
+#[derive(Debug)]
+struct Entered {
+    /// Names the ask.
+    draft: AskDraft,
+    /// What it held before anybody touched it.
+    fresh: AskDraft,
+    fields: BTreeMap<AskField, Field>,
+    /// The refusal the note goes with.
+    refusing: Option<u32>,
+    keys: Keys,
+}
+
+/// Whether the ask takes keys. Somebody typing as it opens has not read it
+/// yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keys {
+    /// Nobody is looking at it.
+    Away,
+    /// It has been there since then with no key pressed.
+    Quiet(Ms),
+    Taken,
+}

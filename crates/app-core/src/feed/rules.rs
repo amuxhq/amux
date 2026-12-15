@@ -151,7 +151,7 @@ impl Feed {
 /// agent writes may have been put in its mouth by something it read, and any
 /// other kind of link hands a press to whichever program claims it, this one
 /// included.
-fn opens(url: &str) -> bool {
+pub(crate) fn opens(url: &str) -> bool {
     let scheme = url.split_once(':').map(|(scheme, _)| scheme);
     let schemes = ["https", "http", "mailto"];
     scheme.is_some_and(|scheme| schemes.iter().any(|one| scheme.eq_ignore_ascii_case(one)))

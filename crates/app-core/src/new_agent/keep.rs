@@ -37,7 +37,7 @@ enum Reading {
     Record,
     /// The files the record names that were not read yet, and those that
     /// were.
-    Files(Record, BTreeSet<Vec<u8>>, BTreeMap<Vec<u8>, FileBytes>),
+    Files(Box<Record>, BTreeSet<Vec<u8>>, BTreeMap<Vec<u8>, FileBytes>),
     Done,
 }
 
@@ -145,7 +145,7 @@ impl NewAgent {
                     name: file_name(profile, hash),
                 });
             }
-            self.keeping.reading = Reading::Files(record, files, BTreeMap::new());
+            self.keeping.reading = Reading::Files(Box::new(record), files, BTreeMap::new());
         }
         let Reading::Files(_, missing, here) = &mut self.keeping.reading else {
             return;
@@ -164,8 +164,8 @@ impl NewAgent {
             std::mem::replace(&mut self.keeping.reading, Reading::Done)
         {
             self.keeping.files = record.files();
-            self.keeping.kept = record.clone();
-            self.take_up(profile, record, &here, chats, cx);
+            self.keeping.kept = Record::clone(&record);
+            self.take_up(profile, *record, &here, chats, cx);
         }
     }
 

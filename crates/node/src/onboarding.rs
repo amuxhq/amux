@@ -26,6 +26,8 @@ use uuid::Uuid;
 use wire::answer_onboarding_request::Answer;
 use wire::{OnboardingStepId as Id, StepState};
 
+use crate::HostId;
+use crate::api::{At, Caller};
 use crate::daemon::Installation;
 use crate::handle::Host as _;
 use crate::profiles::ProfileId;
@@ -272,14 +274,31 @@ impl Onboarding {
         })
     }
 
-    /// An agent on this host was created on a paired device's request:
-    /// the first is kept, for home to say where it came from.
-    pub fn agent_from_device(
+    /// `caller` had `made` started on this host. A person's agent started
+    /// from a paired device, the phone or another computer, is what finishes
+    /// the first-agent step: the first such is kept, for home to say where
+    /// it came from. `name` is what this host calls a device.
+    pub fn agent_made(
         &self,
         profile: ProfileId,
-        agent: Uuid,
-        device: &str,
+        caller: &Caller,
+        made: &wire::Agent,
+        name: impl FnOnce(HostId) -> String,
     ) -> io::Result<()> {
+        let (
+            Caller::Person {
+                at: At::Paired(device),
+                ..
+            },
+            Ok(agent),
+        ) = (caller, Uuid::from_slice(&made.agent_id))
+        else {
+            return Ok(());
+        };
+        self.agent_from_device(profile, agent, &name(*device))
+    }
+
+    fn agent_from_device(&self, profile: ProfileId, agent: Uuid, device: &str) -> io::Result<()> {
         self.change(|stored| {
             let of = stored.profiles.entry(profile).or_default();
             if of.first_agent.is_some() {

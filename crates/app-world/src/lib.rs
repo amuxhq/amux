@@ -18,11 +18,14 @@
 
 mod answer;
 mod carry;
+mod cloud;
 mod ground;
 mod here;
 mod hold;
 mod inside;
+mod install;
 mod machine;
+mod pairing;
 mod provider;
 mod reports;
 mod says;
@@ -37,12 +40,15 @@ use std::task::{Context, Poll, Waker};
 
 use app_core::kit::{App, Handed, Kind, Ms};
 use app_test::{Disk, TestApp};
+use cloud::Cloud;
+pub use cloud::CloudAccount;
 use daemon_core::payload::Status;
 use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
-pub use models::net::{Step, Tool, ToolClass};
+pub use models::net::{Ask, Step, Tool, ToolClass};
+use node::account_service::AccountError;
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
 pub use settings::experiments::{self, Experiment};
@@ -72,7 +78,17 @@ impl World {
 
     /// The same, its daemon running these experiments.
     pub fn machine_running(&mut self, name: &str, running: &[&'static Experiment]) -> Machine {
-        let at = self.place.with(|inside| inside.add_machine(name, running));
+        self.add(name, running, false)
+    }
+
+    /// Adds a phone: it has a daemon of its own, and runs no agents.
+    pub fn phone(&mut self, name: &str) -> Machine {
+        self.add(name, &[], true)
+    }
+
+    fn add(&mut self, name: &str, running: &[&'static Experiment], phone: bool) -> Machine {
+        let add = |inside: &mut Inside| inside.add_machine(name, running, phone);
+        let at = self.place.with(add);
         self.settle();
         Machine::new(self.place, at)
     }
@@ -89,6 +105,20 @@ impl World {
         assert!(connected, "two that pair are connected");
     }
 
+    /// Puts the two on one local network, where each finds the other, paired
+    /// or not.
+    pub fn nearby(&mut self, a: Machine, b: Machine) {
+        self.place.with(|inside| inside.nearby(a.at, b.at));
+        self.settle();
+    }
+
+    /// Lets the person at `from` reach `to` over SSH, by its name. ssh puts
+    /// each of `asks` to them first, and goes on for one reply alone.
+    pub fn reaches_over_ssh(&mut self, from: Machine, to: Machine, asks: &[(&str, &str)]) {
+        self.place
+            .with(|inside| inside.reaches_over_ssh(from.at, to.at, asks));
+    }
+
     /// Changes an account as its provider has it, which the devices signed
     /// in to it know once they next ask.
     pub fn at_provider(
@@ -99,6 +129,43 @@ impl World {
     ) {
         self.place
             .with(|inside| change(inside.provider_account(provider, email)));
+    }
+
+    /// The person approves the newest sign-in code on show, as the account
+    /// under this email.
+    pub fn approve_sign_in(&mut self, email: &str) {
+        self.at_account_service(|cloud| cloud.answer(Ok(cloud.session(email))));
+    }
+
+    /// The person turns it down.
+    pub fn refuse_sign_in(&mut self) {
+        let refused = AccountError::Refused("access_denied".to_owned());
+        self.at_account_service(|cloud| cloud.answer(Err(refused)));
+    }
+
+    /// Changes an account as its service has it.
+    pub fn at_account(&mut self, email: &str, change: impl FnOnce(&mut CloudAccount)) {
+        self.at_account_service(|cloud| cloud.change(email, change));
+    }
+
+    /// The service ends every sign-in to the account.
+    pub fn end_sign_ins(&mut self, email: &str) {
+        self.at_account_service(|cloud| cloud.end_sessions(email));
+    }
+
+    /// Nobody reaches the account service from now on, or everybody again.
+    pub fn account_service_is_down(&mut self, down: bool) {
+        self.at_account_service(|cloud| cloud.goes_down(down));
+    }
+
+    fn at_account_service(&mut self, change: impl FnOnce(&Cloud)) {
+        self.place.with(|inside| {
+            change(&inside.cloud);
+            inside.accounts_moved();
+            inside.heard_net();
+        });
+        self.place.work();
+        self.settle();
     }
 
     /// What the account service does with reports from now on.
@@ -329,7 +396,9 @@ impl Place {
             None => return false,
             Some(Next::Net(lane)) => self.with(|inside| inside.deliver(lane)),
             Some(Next::Arrive(call)) => self.arrive(call),
+            Some(Next::Write(call)) => self.with(|inside| inside.write(call)),
             Some(Next::Hear(call)) => drop(self.with(|inside| inside.hear(call))),
+            Some(Next::Post(at)) => self.with(|inside| inside.post(at)),
             Some(Next::Due(app)) => self.with(|inside| inside.due(app)),
         }
         self.work();

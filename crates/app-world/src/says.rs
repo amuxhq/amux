@@ -41,15 +41,56 @@ impl Machine {
         self.says(agent, json!({ "type": "stands", "snapshot": hex(stands) }));
     }
 
+    /// The same of a subagent that runs inside it, by the agent's own name
+    /// for it.
+    pub fn stands_inside(&self, agent: &AgentKey, child: &str, stands: &wire::Snapshot) {
+        self.says(
+            agent,
+            json!({ "type": "stands", "child": child, "snapshot": hex(stands) }),
+        );
+    }
+
     /// What the agent offers to be set to.
     pub fn agent_offers(&self, agent: &AgentKey, offers: &wire::Catalogue) {
         self.says(agent, json!({ "type": "offers", "catalogue": hex(offers) }));
+    }
+
+    /// The agent runs on this model from here on.
+    pub fn agent_runs_on(&self, agent: &AgentKey, model: &str) {
+        self.says(agent, json!({ "type": "model", "model": model }));
+    }
+
+    /// The agent starts a subagent that runs inside it, with a chat of its
+    /// own. `child` is the agent's own name for it.
+    pub fn starts_inside(&self, agent: &AgentKey, child: &str) -> AgentKey {
+        let before = self.agents();
+        self.says(
+            agent,
+            json!({ "type": "sub_start", "child": child, "title": child }),
+        );
+        let mut now = self.agents().into_iter();
+        now.find(|one| !before.contains(one))
+            .expect("it has a chat of its own")
+    }
+
+    /// The one inside asks leave to run something, and waits.
+    pub fn asks_inside(&self, agent: &AgentKey, child: &str, key: &str) {
+        self.says(
+            agent,
+            json!({ "type": "sub_ask", "child": child, "id": key, "tool_name": "Bash" }),
+        );
+    }
+
+    /// The one inside is done.
+    pub fn ends_inside(&self, agent: &AgentKey, child: &str) {
+        self.says(agent, json!({ "type": "sub_end", "child": child }));
     }
 
     /// The agent's provider says `fact`, as `interpret::testkind` lists
     /// them.
     pub fn says(&self, agent: &AgentKey, fact: Value) {
         self.with(|inside| inside.net.provider_says(id(agent), &fact));
+        self.place.settle();
     }
 
     /// What people have had the agent do besides read a message, oldest

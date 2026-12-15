@@ -314,8 +314,17 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 (id, find.words.clone())
             })
         });
+        let asks = self
+            .chats
+            .iter()
+            .filter_map(|(id, chat)| Some((id, chat.asks.as_ref()?)));
+        let asks = asks.flat_map(|(id, asks)| {
+            let ask = &asks.card.key;
+            let named = move |(field, given)| (FieldId::Ask(id.clone(), ask.clone(), field), given);
+            asks.fields().into_iter().map(named)
+        });
         let fields = messages.chain(finds).chain(search).chain(name).chain(page);
-        fields.chain(settings).chain(report).collect()
+        fields.chain(asks).chain(settings).chain(report).collect()
     }
 }
 

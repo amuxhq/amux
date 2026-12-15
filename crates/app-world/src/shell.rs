@@ -1,5 +1,5 @@
-//! What a device's daemon keeps beside its core: the person's settings,
-//! what its providers offer, and the workspaces its agents run in.
+//! What one profile of a device keeps beside its core: what its providers
+//! offer, and the workspaces its agents run in.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -11,39 +11,56 @@ use std::sync::Arc;
 use daemon_core::HostId;
 use node::handle::Roots;
 use node::host_settings::HostSettings;
-use node::{Launch, Offers, SettingsOptions, Workspaces};
+use node::{Account, Launch, Offers, SignInOffers, Workspaces};
 use prost::Message as _;
 use settings::experiments::{Enabled, Experiment, InEffect};
 use uuid::Uuid;
 
-/// Every device's, by its id, for the world and for the work the devices'
+use crate::install::Install;
+
+/// Every profile's, by its id, for the world and for the work the devices'
 /// cores hand out.
 pub(crate) type Shells = Rc<RefCell<BTreeMap<HostId, Rc<Shell>>>>;
 
 pub(crate) struct Shell {
+    /// What a test calls it: its device, and which profile when it is not
+    /// the first.
     pub(crate) name: String,
     pub(crate) id: HostId,
+    pub(crate) install: Rc<Install>,
     pub(crate) roots: Roots,
     /// Where its reports are kept, one folder each.
     pub(crate) reports: PathBuf,
-    pub(crate) settings: HostSettings,
+    /// The device's, which its profiles share.
+    pub(crate) settings: Rc<HostSettings>,
     pub(crate) offers: Offers,
     pub(crate) workspaces: Arc<Workspaces>,
-    experiments: Enabled,
+    pub(crate) account: Arc<Account>,
+    /// The account offered to other devices, and theirs to this one, since
+    /// the daemon started.
+    pub(crate) sign_ins: RefCell<Rc<SignInOffers>>,
+    /// Whether the account pays, as the daemon's core was last told.
+    pub(crate) said_pays: Cell<Option<bool>>,
+    /// Which of the device's changes of settings it has taken in.
+    heard: Cell<u64>,
+    /// Folders its person used a provider in with no amux, newest first.
+    outside: RefCell<Vec<PathBuf>>,
+    /// What it says of a provider in place of its own account of it, or
+    /// beside those it has.
+    providers: RefCell<BTreeMap<String, wire::ProviderOnHost>>,
     /// The device's entry is to be said again, as something it is made of
     /// may have moved.
     pub(crate) moved: Cell<bool>,
 }
 
 impl Shell {
-    /// A device's daemon's, its files under `dir`.
-    pub(crate) fn new(name: &str, id: HostId, dir: &Path, running: &[&'static Experiment]) -> Self {
-        let home = dir.join("home");
-        fs::create_dir_all(&home).expect("a home for the machine");
-        let settings = HostSettings::new(SettingsOptions {
-            home: Some(home.clone()),
-            ..SettingsOptions::default()
-        });
+    /// A profile's, its files under `dir`.
+    pub(crate) fn new(name: &str, id: HostId, dir: &Path, install: Rc<Install>) -> Self {
+        let settings = install.settings.clone();
+        fs::create_dir_all(dir).expect("a folder for the profile");
+        let account = Account::open(dir).expect("a new profile has no account");
+        let id_of = Uuid::from_bytes(id.0);
+        install.accounts.borrow_mut().insert(id_of, account.clone());
         let providers = dir.join(node::PROVIDERS);
         fs::create_dir_all(&providers).expect("a folder for what the providers offer");
         for own in wire::agents::own() {
@@ -53,25 +70,30 @@ impl Shell {
         let worktrees = dir.join(node::WORKTREES);
         // No wt here, whatever the machine the test runs on has.
         let workspaces = Workspaces::new(Uuid::from_bytes(id.0), worktrees, Some(dir.join("wt")));
-        let experiments = Enabled::of(running);
         Self {
             name: name.to_owned(),
             id,
             roots: Roots {
                 agents: dir.join("agents"),
-                home: Some(home),
+                home: settings.home().map(Path::to_owned),
             },
-            offers: Offers::load(dir, &launch(&settings, &experiments)),
+            offers: Offers::load(dir, &launch(&settings, &install.experiments)),
             reports: dir.join("reports"),
             settings,
             workspaces: Arc::new(workspaces),
-            experiments,
+            sign_ins: RefCell::new(Rc::new(SignInOffers::new(account.clone()))),
+            said_pays: Cell::new(None),
+            account,
+            heard: Cell::new(install.changes.get()),
+            install,
+            outside: RefCell::default(),
+            providers: RefCell::default(),
             moved: Cell::new(true),
         }
     }
 
     pub(crate) fn runs(&self, experiment: &Experiment) -> bool {
-        self.experiments.is_on(experiment)
+        self.install.experiments.is_on(experiment)
     }
 
     /// Where a person's own files are.
@@ -79,27 +101,77 @@ impl Shell {
         self.roots.home.clone().expect("a device here has a home")
     }
 
-    /// What an agent starts with as the device is set up now.
-    pub(crate) fn launch(&self) -> Launch {
-        launch(&self.settings, &self.experiments)
-    }
-
-    /// The person's settings changed.
-    pub(crate) fn changed(&self) {
-        self.offers.remembered_changed(&self.launch());
+    /// What the daemon held in memory is gone with it.
+    pub(crate) fn started(&self) {
+        let offers = SignInOffers::new(self.account.clone());
+        self.sign_ins.replace(Rc::new(offers));
+        self.said_pays.set(None);
         self.moved.set(true);
     }
 
-    /// The name the person gave it, or its own.
+    /// What an agent starts with as the device is set up now.
+    pub(crate) fn launch(&self) -> Launch {
+        launch(&self.settings, &self.install.experiments)
+    }
+
+    /// The person's settings changed, for every profile of the device.
+    pub(crate) fn changed(&self) {
+        let changes = &self.install.changes;
+        changes.set(changes.get() + 1);
+    }
+
+    /// Whether the device's entry is to be said again, with what the
+    /// settings changed taken in.
+    pub(crate) fn has_moved(&self) -> bool {
+        let changes = self.install.changes.get();
+        if self.heard.replace(changes) != changes {
+            self.offers.remembered_changed(&self.launch());
+            return true;
+        }
+        self.moved.take()
+    }
+
+    /// Its person used a provider in `folder` with no amux.
+    pub(crate) fn used_outside(&self, folder: PathBuf) {
+        self.outside.borrow_mut().insert(0, folder);
+        self.moved.set(true);
+    }
+
+    pub(crate) fn says_of(&self, provider: &str, said: Option<wire::ProviderOnHost>) {
+        let mut providers = self.providers.borrow_mut();
+        match said {
+            Some(said) => providers.insert(provider.to_owned(), said),
+            None => providers.remove(provider),
+        };
+        self.moved.set(true);
+    }
+
+    fn providers(&self, launch: &Launch) -> Vec<wire::ProviderOnHost> {
+        if self.install.phone {
+            return Vec::new();
+        }
+        let mut said = self.providers.borrow().clone();
+        let mut providers = self.offers.on_host(launch);
+        for provider in &mut providers {
+            if let Some(said) = said.remove(&provider.provider) {
+                *provider = said;
+            }
+        }
+        providers.extend(said.into_values());
+        providers
+    }
+
+    /// What the device calls itself, in every profile: the name the person
+    /// gave it, or its own.
     pub(crate) fn name(&self) -> String {
         let given = self.settings.current().host_name;
-        given.unwrap_or_else(|| self.name.clone())
+        given.unwrap_or_else(|| self.install.name.clone())
     }
 
     /// The settings as an app reads them.
     pub(crate) fn wire_settings(&self) -> wire::Settings {
         let config = self.settings.current();
-        let running = InEffect::of(&self.experiments, &config.experiments);
+        let running = InEffect::of(&self.install.experiments, &config.experiments);
         let supervised = self.settings.supervised();
         node::host_settings::to_wire(&config, &self.name(), supervised, &running)
     }
@@ -114,14 +186,19 @@ impl Shell {
         let here = wire::trusted::Reach::Here(wire::Here {});
         let mut entry = wire::HostEntry::trusted_host(self.id.0, self.name(), here);
         let host = entry.host.get_or_insert_default();
+        host.account_signed_in = self.install.cloud.standing(&self.account).signed_in();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
-        host.set_platform(wire::Platform::Macos);
+        host.set_platform(self.install.platform());
         let made_by_amux = |folder: &Path| self.workspaces.made_by_amux(folder);
-        // Nobody here has used a provider outside amux.
-        let outside = Vec::new();
+        let nothing = store::RecentDirectories::default();
+        let outside = self.outside.borrow();
+        let mut outside = node::repositories::folders(&outside, &nothing, Vec::new(), |_| false);
+        for folder in &mut outside {
+            folder.set_kind(wire::FolderKind::History);
+        }
         wire::HostEntry {
             generation,
-            providers: self.offers.on_host(&launch),
+            providers: self.providers(&launch),
             folders: node::repositories::folders(
                 &launch.repositories,
                 recent,
@@ -171,6 +248,27 @@ fn offer(kind: wire::Kind) -> wire::ProviderOffer {
         never_asks,
         ..wire::OfferedPermission::default()
     };
+    let modes = match kind {
+        wire::Kind::Codex => Vec::new(),
+        // Planning is one of Claude's permissions, said as a mode.
+        _ => vec![
+            wire::OfferedMode {
+                value: "default".to_owned(),
+                display_name: wire::permissions::NORMAL_NAME.to_owned(),
+                normal: true,
+                ..wire::OfferedMode::default()
+            },
+            wire::OfferedMode {
+                value: wire::permissions::PLAN.to_owned(),
+                display_name: wire::permissions::PLAN_NAME.to_owned(),
+                plans: true,
+                holds_permission: true,
+                after_permission: "default".to_owned(),
+                not_planning: "default".to_owned(),
+                ..wire::OfferedMode::default()
+            },
+        ],
+    };
     let (models, permissions) = match kind {
         wire::Kind::Codex => (
             vec![
@@ -193,10 +291,19 @@ fn offer(kind: wire::Kind) -> wire::ProviderOffer {
             ],
         ),
     };
+    let first = |model: &wire::OfferedModel| model.default.then(|| model.value.clone());
+    let usual = |at: &wire::OfferedPermission| at.normal.then(|| at.value.clone());
+    let new_agent = wire::AgentSettings {
+        model: models.iter().find_map(first),
+        permission: permissions.iter().find_map(usual),
+        ..wire::AgentSettings::default()
+    };
     wire::ProviderOffer {
         catalogue: Some(wire::Catalogue {
+            new_agent: Some(new_agent),
             models,
             permissions,
+            modes,
             ..wire::Catalogue::default()
         }),
         signed_in: true,

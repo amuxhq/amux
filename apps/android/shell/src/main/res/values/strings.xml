@@ -32,4 +32,15 @@
         <item quantity="one">Paste %1$d line? It runs as soon as it arrives.</item>
         <item quantity="other">Paste %1$d lines? Each runs as soon as it arrives.</item>
     </plurals>
+    <string name="shell_page_nothing_listening">Nothing is running on port %1$d</string>
+    <string name="shell_page_nothing_listening_detail">Nothing on %1$s is listening on localhost:%2$d. Start the server there, or ask the agent to, then reload.</string>
+    <string name="shell_page_plan_lapsed">%1$s is reachable only through the relay</string>
+    <string name="shell_page_plan_lapsed_detail">Previews through the relay need a subscription. On the same network as %1$s, they connect directly.</string>
+    <string name="shell_page_not_the_device">%1$s isn’t on %2$s</string>
+    <string name="shell_page_not_the_device_detail">A preview reaches only %1$s’s own localhost and names under .localhost.</string>
+    <string name="shell_page_tunnels_off">Previews are off on %1$s</string>
+    <string name="shell_page_tunnels_off_detail">Switch on the Tunnels experiment in %1$s’s settings to preview its pages.</string>
+    <string name="shell_page_unreachable">%1$s can’t be reached</string>
+    <string name="shell_page_unreachable_detail">The preview loads again once %1$s is back online.</string>
+    <string name="shell_page_refused">%1$s didn’t load</string>
 </resources>

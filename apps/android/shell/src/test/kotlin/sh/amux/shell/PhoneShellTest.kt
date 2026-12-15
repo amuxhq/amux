@@ -1,6 +1,7 @@
 package sh.amux.shell
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import sh.amux.appphone.SheetKind
@@ -22,6 +23,7 @@ import sh.amux.appcore.Tool
 import sh.amux.features.FilesTags
 import sh.amux.features.NewAgentTags
 import sh.amux.features.UsageTags
+import sh.amux.features.BrowserTags
 import sh.amux.features.TerminalTags
 import sh.amux.appcore.TerminalsAct
 import sh.amux.features.ReviewTags
@@ -137,6 +139,20 @@ class PhoneShellTest {
         compose.onNodeWithTag(TerminalTags.GRID).assertIsDisplayed()
         val acts = sent.mapNotNull { ((it as? PhoneIntent.Act)?.v1 as? Act.Terminals)?.v2 }
         assertTrue(acts.any { it is TerminalsAct.Sized && it.view == view })
+    }
+
+    @Test
+    fun aPageOnTopDrawsTheCoresAddressAndClosesThroughTheCore() {
+        val mirror = draw(VISIT.at { m ->
+            val top = m.frame.stack.value.lastOrNull()?.page as? PhonePage.Tool
+            top?.v2 is Tool.Page && m.shared.chats[top.v1]?.previews?.value?.pages?.isNotEmpty() == true
+        })
+        val top = mirror.frame.stack.value.last().page as PhonePage.Tool
+        val page = mirror.shared.chats.getValue(top.v1).previews.value!!.pages.single()
+        compose.onNodeWithTag(BrowserTags.SCREEN).assertIsDisplayed()
+        compose.onNodeWithTag(BrowserTags.ADDRESS).assertTextContains(page.address)
+        compose.onNodeWithTag(BrowserTags.BACK).performClick()
+        assertTrue(sent.last() == mirror.frame.back.value.intent)
     }
 
     @Test

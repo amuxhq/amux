@@ -115,12 +115,12 @@ internal object PreviewProxyRules {
     /** The literal names that mean the phone itself. */
     val LITERAL_LOOPBACK: List<String> = listOf("localhost", "127.0.0.1", "[::1]")
 
-    fun rules(port: Int, also: String?, reverseSupported: Boolean): Rules {
+    fun rules(port: Int, also: List<String>, reverseSupported: Boolean): Rules {
         val proxy = "socks5://127.0.0.1:$port"
         return if (reverseSupported) {
             Rules(
                 proxy = proxy,
-                bypass = listOfNotNull("*.localhost", also),
+                bypass = listOf("*.localhost") + also,
                 reverse = true,
                 removeImplicit = false,
             )

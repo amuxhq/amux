@@ -9,9 +9,10 @@
 use std::path::{Path, PathBuf};
 
 use app_core::accounts::AccountsAct;
+use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
-use app_core::kit::Handed;
+use app_core::kit::{Handed, Input, ProxySaid};
 use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Tool};
 use app_phone::{
@@ -45,7 +46,7 @@ fn bytes(changes: &[PhoneChanges]) -> Vec<u8> {
 
 /// A visit that goes through every part of the phone's frame and of what
 /// it shares with the other apps: the list, a chat as it streams, its
-/// files, its review, a terminal, a notification, New Agent, the other tab, the accounts, Settings,
+/// files, its review, a terminal, a page of its device, a notification, New Agent, the other tab, the accounts, Settings,
 /// Usage, and the agent deleted.
 fn steps(to: &Path, name: &str, config: PhoneConfig) {
     let mut p = Pocket::new(config);
@@ -136,6 +137,17 @@ fn steps(to: &Path, name: &str, config: PhoneConfig) {
     seen.look(&p);
     p.back();
     seen.look(&p);
+    // A page of the agent's device over its chat, once its proxy listens.
+    let link = FeedAct::Link("http://localhost:5173/".to_owned());
+    p.go(Act::Feed(chat.clone(), link));
+    p.app.step(Input::Proxy {
+        proxy: 1,
+        said: ProxySaid::Listening(49152),
+    });
+    p.w.settle();
+    seen.look(&p);
+    p.back();
+    seen.look(&p);
     let notice = FleetAct::Notice {
         agent: other.clone(),
         terminal: None,
@@ -198,7 +210,12 @@ struct Pocket {
 impl Pocket {
     fn new(config: PhoneConfig) -> Self {
         let mut w = World::new(1);
-        let studio = w.machine_running("Studio", &[&experiments::TERMINALS]);
+        let running = [
+            &experiments::TERMINALS,
+            &experiments::WORKSPACES,
+            &experiments::TUNNELS,
+        ];
+        let studio = w.machine_running("Studio", &running);
         let phone = w.phone("Phone");
         w.pair(phone, studio);
         let app = w.attach_with::<PhoneCore>(phone, config);

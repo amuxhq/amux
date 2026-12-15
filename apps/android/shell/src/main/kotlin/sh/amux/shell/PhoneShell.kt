@@ -13,6 +13,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.Act
@@ -46,6 +47,13 @@ import sh.amux.features.TestTags
 import sh.amux.features.act
 import sh.amux.appphone.Tab as PhoneTab
 
+/** The web views of the chats' pages, for the life of the shell. */
+@Composable
+fun rememberPageWebs(): PageWebs {
+    val context = LocalContext.current
+    return remember(context) { PageWebs(context) }
+}
+
 /** What pressing it asks of the core, while it is offered and can be done. */
 val PhoneOfferView.intent: PhoneIntent?
     get() = (this as? PhoneOfferView.Ready)?.v1
@@ -64,12 +72,19 @@ fun PhoneShell(
     modifier: Modifier = Modifier,
     local: PhoneLocal = PhoneLocal(),
     onLocal: (SettingsAction) -> Unit = {},
+    webs: PageWebs = rememberPageWebs(),
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
     val go = remember(send) { { offer: PhoneOfferView -> offer.intent?.let(send) ?: Unit } }
     val press = remember(send) { { offer: Offer -> offer.act?.let { send(PhoneIntent.Act(it)) } ?: Unit } }
     val act = remember(send) { { act: Act -> send(PhoneIntent.Act(act)) } }
+    SideEffect { webs.act = act }
+    // A page's web view goes once the core no longer lists the page.
+    SideEffect {
+        val listed = mirror.shared.chats.flatMap { (id, chat) -> chat.previews.value?.pages.orEmpty().map { id to it.id } }
+        webs.keep(listed.toSet())
+    }
 
     // Every Back the system hands the app presses the core's: it puts away
     // the sheet, leaves the page on top, or steps back at a tab's foot.
@@ -80,7 +95,7 @@ fun PhoneShell(
     AmuxGround(modifier = modifier.testTag(TestTags.SHELL)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal)
+                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs)
             }
             if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
         }
@@ -129,6 +144,7 @@ private fun PhonePages(
     file: (ByteKey) -> ReadFile?,
     local: PhoneLocal,
     onLocal: (SettingsAction) -> Unit,
+    webs: PageWebs,
 ) {
     val frame = mirror.frame
     val goBack = { go(frame.back.value) }
@@ -155,6 +171,9 @@ private fun PhonePages(
             is PhonePage.Tool -> when (page.v2) {
                 Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
                     CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
+                }
+                is Tool.Page -> mirror.shared.chats[page.v1]?.let { chat ->
+                    CorePage(chat = chat, id = page.v1, page = (page.v2 as Tool.Page).v1, webs = webs, press = press, back = goBack)
                 }
                 is Tool.Terminal -> mirror.shared.chats[page.v1]?.let { chat ->
                     CoreTerminal(chat = chat, id = page.v1, view = (page.v2 as Tool.Terminal).v1, press = press, act = act, back = goBack)

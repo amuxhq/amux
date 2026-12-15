@@ -99,6 +99,17 @@ class PhoneShellTest {
         assertEquals(listOf(PhoneIntent.Act(Act.Files(of, open))), sent)
     }
 
+    @Test
+    fun theDevicesTabListsTheCoresDevices() {
+        val mirror = draw(VISIT.at { m ->
+            m.frame.tab.value == PhoneTab.DEVICES && m.frame.stack.value.isEmpty() && m.shared.pages.devices.value != null
+        })
+        compose.onNodeWithTag(TestTags.HOSTS_SCREEN).assertIsDisplayed()
+        for (row in mirror.shared.pages.devices.value!!.rows) {
+            compose.onNodeWithTag(TestTags.hostsRow(row.host)).assertExists()
+        }
+    }
+
     private companion object {
         val VISIT = PhoneVisit.of()
     }

@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import sh.amux.appcore.DeviceRow
 import sh.amux.appvalues.HostView
 import sh.amux.uiview.DeviceLine
 import sh.amux.uiview.DevicePlace
@@ -80,19 +81,36 @@ object DeviceWords {
      * Local", "Windows · seen yesterday". Until somebody has looked, a device
      * another one brought along says which: nobody paired it here.
      */
-    fun line(host: HostView, nowMs: Long): String {
-        val words = short(host, nowMs)
-        host.introducedBy?.let { by ->
-            if (host.isNew) return "Added by ${PlaceNames.host(by)} · $words"
-        }
-        val platform = host.platform?.label
-        return if (host.unpaired || platform == null) words else "$platform · $words"
+    fun line(host: HostView, nowMs: Long): String = line(
+        line = host.line,
+        lastSeenMs = host.lastSeenMs,
+        broughtBy = host.introducedBy.takeIf { host.isNew },
+        platform = host.platform.takeUnless { host.unpaired },
+        nowMs = nowMs,
+    )
+
+    /** The same, for a row of the core's device list. */
+    fun line(row: DeviceRow, nowMs: Long): String = line(
+        line = row.line,
+        lastSeenMs = row.lastSeenMs,
+        broughtBy = row.introducedBy.takeIf { row.new },
+        platform = row.platform.takeIf { row.place == DevicePlace.PAIRED || row.place == DevicePlace.THIS_DEVICE },
+        nowMs = nowMs,
+    )
+
+    private fun line(line: DeviceLine, lastSeenMs: Long?, broughtBy: String?, platform: Platform?, nowMs: Long): String {
+        val words = short(line, lastSeenMs, nowMs)
+        if (broughtBy != null) return "Added by ${PlaceNames.host(broughtBy)} · $words"
+        val label = platform?.label
+        return if (label == null) words else "$label · $words"
     }
 
     private val HostView.isNew: Boolean
         get() = fresh && introducedBy != null
 
-    private fun short(host: HostView, nowMs: Long): String = when (val line = host.line) {
+    private fun short(host: HostView, nowMs: Long): String = short(host.line, host.lastSeenMs, nowMs)
+
+    private fun short(line: DeviceLine, lastSeenMs: Long?, nowMs: Long): String = when (line) {
         DeviceLine.ThisDevice -> "This phone"
         DeviceLine.Local -> "Local"
         DeviceLine.Direct -> "Direct"
@@ -104,7 +122,7 @@ object DeviceWords {
         DeviceLine.NotYet -> "Hasn’t connected yet"
         DeviceLine.SignedOut -> "Offline · sign in to reach it"
         DeviceLine.Unpaired -> "Unpaired this phone"
-        DeviceLine.Offline -> seen(host, nowMs) ?: "Offline"
+        DeviceLine.Offline -> seen(lastSeenMs, nowMs) ?: "Offline"
         DeviceLine.OnAccount -> "On your account"
         DeviceLine.Nearby -> "Nearby"
         is DeviceLine.Through -> "Through ${PlaceNames.host(line.name)}"
@@ -112,7 +130,9 @@ object DeviceWords {
         DeviceLine.NotAround -> "Not around"
     }
 
-    private fun seen(host: HostView, nowMs: Long): String? = host.lastSeenMs?.let { "seen ${day(it, nowMs)}" }
+    private fun seen(lastSeenMs: Long?, nowMs: Long): String? = lastSeenMs?.let { "seen ${day(it, nowMs)}" }
+
+    private fun seen(host: HostView, nowMs: Long): String? = seen(host.lastSeenMs, nowMs)
 
     /**
      * When the two were last connected, for a device's own page; null when

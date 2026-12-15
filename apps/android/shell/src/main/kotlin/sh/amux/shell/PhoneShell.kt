@@ -39,6 +39,7 @@ import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
 import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
+import sh.amux.features.DevicesPage
 import sh.amux.features.TestTags
 import sh.amux.features.act
 import sh.amux.appphone.Tab as PhoneTab
@@ -125,7 +126,7 @@ private fun PhonePages(
         when (val page = top?.page) {
             null -> when (tab) {
                 PhoneTab.AGENTS -> AgentsFoot(mirror = mirror, go = go, press = press, act = act)
-                PhoneTab.DEVICES -> Unit
+                PhoneTab.DEVICES -> DevicesFoot(mirror = mirror, send = send, press = press)
             }
             // The chat over one of its files or its review is drawn as the
             // chat is; the core puts the keys in its field.
@@ -187,6 +188,20 @@ private fun FilesPage(
         is Tool.File -> CoreFile(files, of, tool.v1, device, send, back, file)
         else -> Unit
     }
+}
+
+@Composable
+private fun DevicesFoot(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, press: (Offer) -> Unit) {
+    val devices = mirror.shared.pages.devices.value ?: return
+    DevicesPage(
+        devices = devices,
+        nowMs = System.currentTimeMillis(),
+        press = press,
+        browse = { row ->
+            val of = FilesOf.Device(devices.profile, row.host)
+            send(PhoneIntent.Open(PhonePage.DeviceFiles(of, Tool.Folder(""))))
+        },
+    )
 }
 
 @Composable

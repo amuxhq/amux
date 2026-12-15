@@ -3,7 +3,7 @@ use app_core::fleet::AgentMenu;
 use app_core::kit::{ChatId, Effect, Offer, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
-use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, parts};
+use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, Why, parts};
 
 use crate::DeskIntent;
 use crate::place::Rail;
@@ -18,13 +18,13 @@ pub struct DeviceFilesView {
 }
 
 /// Something a person can do in the window, or that it cannot be done.
-pub type DeskOffer = Offer<DeskIntent>;
+pub type DeskOffer = Offer<DeskIntent, Why>;
 
 /// [`DeskOffer`] as Swift and Kotlin see it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeskOfferView {
     Hidden,
-    Disabled,
+    Disabled(Why),
     Ready(DeskIntent),
 }
 
@@ -32,12 +32,12 @@ uniffi::custom_type!(DeskOffer, DeskOfferView, {
     remote,
     lower: |offer| match offer {
         Offer::Hidden => DeskOfferView::Hidden,
-        Offer::Disabled(()) => DeskOfferView::Disabled,
+        Offer::Disabled(why) => DeskOfferView::Disabled(why),
         Offer::Ready(intent) => DeskOfferView::Ready(intent),
     },
     try_lift: |view| Ok(match view {
         DeskOfferView::Hidden => Offer::Hidden,
-        DeskOfferView::Disabled => Offer::Disabled(()),
+        DeskOfferView::Disabled(why) => Offer::Disabled(why),
         DeskOfferView::Ready(intent) => Offer::Ready(intent),
     }),
 });

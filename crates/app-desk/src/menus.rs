@@ -6,7 +6,7 @@ use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{ChatId, Have, Offer, Told};
 use app_core::review::ReviewAct;
-use app_core::{Act, Body, Page};
+use app_core::{Act, Body, Page, Why};
 
 use crate::history::Way;
 use crate::place::Place;
@@ -28,10 +28,11 @@ fn device_find(of: &FilesOf) -> DeskIntent {
     DeskIntent::Act(Act::Files(of.clone(), find))
 }
 
-fn when(may: bool, intent: DeskIntent) -> DeskOffer {
-    match may {
-        true => Offer::Ready(intent),
-        false => Offer::Disabled(()),
+/// Ready, unless there is a reason it cannot be done.
+fn unless(not: Option<Why>, intent: DeskIntent) -> DeskOffer {
+    match not {
+        None => Offer::Ready(intent),
+        Some(why) => Offer::Disabled(why),
     }
 }
 
@@ -126,7 +127,7 @@ impl Place {
             files: own(of(ToolsAct::Open(Shows::Files))),
             previews: match app_core::previews::target(chat, told).is_some() {
                 true => ready(of(ToolsAct::Browser)),
-                false => Offer::Disabled(()),
+                false => Offer::Disabled(Why::NoPreview),
             },
         })
     }
@@ -134,7 +135,12 @@ impl Place {
     fn menu(&self, body: &Body, told: &Told) -> MenuView {
         // Nothing changes a place nobody can see: not with the main window
         // shut, nor while setting up has it.
-        let on = self.main && !self.setting_up(body);
+        let setting_up = self.setting_up(body).then_some(Why::SettingUp);
+        let off = match self.main {
+            true => setting_up.clone(),
+            false => Some(Why::WindowShut),
+        };
+        let on = off.is_none();
         let chat = self.chat_shown().filter(|_| on);
         let tools = chat.and_then(|chat| Some((chat, self.tools.get(chat)?)));
         let shown = self.tools_shown();
@@ -149,7 +155,7 @@ impl Place {
         let review = chat.filter(|_| matches!(terminal, Some(Shows::Review)));
         let change = |act| match review {
             Some(chat) => ready(DeskIntent::Act(Act::Review(chat.clone(), act))),
-            None => Offer::Disabled(()),
+            None => Offer::Disabled(off.clone().unwrap_or(Why::NothingInFront)),
         };
         // Where there is no terminal yet, one starts once the device says
         // it runs them.
@@ -164,47 +170,64 @@ impl Place {
         });
         let own_files = chat.is_some_and(|chat| !of_another(chat, told));
         let of = |act| chat.map(|chat| DeskIntent::Tools(chat.clone(), act));
-        let tool = |may: bool, act| match of(act) {
-            Some(intent) => when(on && may, intent),
-            None => Offer::Disabled(()),
+        let tool = |not: Option<Why>, act| match of(act) {
+            Some(intent) => unless(not, intent),
+            None => Offer::Disabled(off.clone().unwrap_or(Why::NothingInFront)),
         };
+        let unless_not = |may: bool, why: Why| (!may).then_some(why);
         let walk = self.walk();
         let can = |way| walk.is_some_and(|walk| walk.can(way, |chat| Place::exists(chat, told)));
+        let go = |way| {
+            let nowhere = unless_not(can(way), Why::NowhereToGo);
+            unless(off.clone().or(nowhere), DeskIntent::Go(way))
+        };
         let agent = chat.and_then(|chat| {
             let fleet = &body.profiles.get(&chat.profile)?.fleet;
             fleet.agent(chat, told)?.menu
         });
         MenuView {
-            new_agent: when(!self.setting_up(body), DeskIntent::OpenPage(Page::NewAgent)),
+            new_agent: unless(setting_up, DeskIntent::OpenPage(Page::NewAgent)),
             find: match (of(ToolsAct::Find), self.device_shown()) {
                 (Some(find), _) if searched => ready(find),
-                (None, Some(device)) => when(on, device_find(&device.of)),
-                _ => when(on, DeskIntent::Sidebar(SidebarAct::Find)),
+                (None, Some(device)) => unless(off.clone(), device_find(&device.of)),
+                _ => unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Find)),
             },
-            go_to_file: tool(own_files, ToolsAct::GoToFile),
+            go_to_file: tool(unless_not(own_files, Why::NoFolder), ToolsAct::GoToFile),
             sidebar_shown: self.sidebar_shown(),
-            sidebar: when(on, DeskIntent::Sidebar(SidebarAct::Toggle)),
+            sidebar: unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Toggle)),
             tools_shown: shown.is_some(),
-            tools: tool(offers_tools, ToolsAct::Toggle),
+            tools: tool(unless_not(offers_tools, Why::NoFolder), ToolsAct::Toggle),
             tools_wide: self.covered(),
-            wide: tool(shown.is_some(), ToolsAct::Wide(!self.covered())),
+            wide: tool(
+                unless_not(shown.is_some(), Why::NothingInFront),
+                ToolsAct::Wide(!self.covered()),
+            ),
             terminal_shown,
-            terminal: tool(terminals || starts, ToolsAct::Terminal),
+            terminal: tool(
+                unless_not(terminals || starts, Why::NoTerminals),
+                ToolsAct::Terminal,
+            ),
             next_change: change(ReviewAct::NextChange),
             previous_change: change(ReviewAct::PreviousChange),
             next_file: change(ReviewAct::NextFile),
             previous_file: change(ReviewAct::PreviousFile),
-            larger: when(on, DeskIntent::Code(CodeStep::Larger)),
-            smaller: when(on, DeskIntent::Code(CodeStep::Smaller)),
-            usual_size: when(on, DeskIntent::Code(CodeStep::Usual)),
-            agents: when(on, DeskIntent::OpenPage(Page::Fleet)),
-            devices: when(on, DeskIntent::OpenPage(Page::Devices)),
-            usage: when(on, DeskIntent::OpenPage(Page::Usage)),
+            larger: unless(off.clone(), DeskIntent::Code(CodeStep::Larger)),
+            smaller: unless(off.clone(), DeskIntent::Code(CodeStep::Smaller)),
+            usual_size: unless(off.clone(), DeskIntent::Code(CodeStep::Usual)),
+            agents: unless(off.clone(), DeskIntent::OpenPage(Page::Fleet)),
+            devices: unless(off.clone(), DeskIntent::OpenPage(Page::Devices)),
+            usage: unless(off.clone(), DeskIntent::OpenPage(Page::Usage)),
             settings: ready(DeskIntent::OpenPage(Page::Settings)),
-            back: when(on && can(Way::Back), DeskIntent::Go(Way::Back)),
-            forward: when(on && can(Way::Forward), DeskIntent::Go(Way::Forward)),
-            next_agent: when(on, DeskIntent::Sidebar(SidebarAct::Step(Arrow::Down))),
-            previous_agent: when(on, DeskIntent::Sidebar(SidebarAct::Step(Arrow::Up))),
+            back: go(Way::Back),
+            forward: go(Way::Forward),
+            next_agent: unless(
+                off.clone(),
+                DeskIntent::Sidebar(SidebarAct::Step(Arrow::Down)),
+            ),
+            previous_agent: unless(
+                off.clone(),
+                DeskIntent::Sidebar(SidebarAct::Step(Arrow::Up)),
+            ),
             agent,
         }
     }

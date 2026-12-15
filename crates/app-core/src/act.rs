@@ -82,6 +82,8 @@ pub enum Why {
     OutOfReach,
     /// The agent's device does not run terminals.
     NoTerminals,
+    /// None was chosen to start in; or the agent has none of its own, as a
+    /// provider's subagent works in its parent's.
     NoFolder,
     /// The device has not said which agents it runs.
     NoAgent,
@@ -94,6 +96,16 @@ pub enum Why {
     NotAName(AgentNameProblem),
     /// Nothing can be written to the agent.
     TakesNoMessage,
+    /// The window it would act in is shut.
+    WindowShut,
+    /// Setting up comes first.
+    SettingUp,
+    /// What it acts on is not in front: no chat, review or tool is.
+    NothingInFront,
+    /// There is no place before, or after, this one.
+    NowhereToGo,
+    /// The agent works in no workspace whose device shows its pages.
+    NoPreview,
 }
 
 /// Why this device's amux did not do what was asked of it.

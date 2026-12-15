@@ -5,7 +5,7 @@
 use app_core::accounts::AccountsAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::Offer;
-use app_core::{Act, FieldId, Page};
+use app_core::{Act, FieldId, Page, Why};
 use app_desk::{DeskIntent, Rail, Way, WindowAct};
 use wire::ByteKey;
 
@@ -77,7 +77,10 @@ fn back_and_forward_go_through_the_chats_and_the_new_agent_page() {
     home.go_forward();
     home.go_forward();
     assert_eq!(home.centre(), Some(two));
-    assert!(matches!(home.frame().menu.forward, Offer::Disabled(())));
+    assert!(matches!(
+        home.frame().menu.forward,
+        Offer::Disabled(Why::NowhereToGo)
+    ));
 }
 
 #[test]
@@ -90,7 +93,10 @@ fn picking_somewhere_new_after_going_back_leaves_nothing_ahead() {
     home.open(&two);
     home.go_back();
     home.open(&three);
-    assert!(matches!(home.frame().menu.forward, Offer::Disabled(())));
+    assert!(matches!(
+        home.frame().menu.forward,
+        Offer::Disabled(Why::NowhereToGo)
+    ));
     home.go_back();
     assert_eq!(home.centre(), Some(one));
 }
@@ -110,7 +116,10 @@ fn back_remembers_fifty_places() {
         let back = home.frame().menu.back.clone();
         home.press_desk(&back);
     }
-    assert!(matches!(home.frame().menu.back, Offer::Disabled(())));
+    assert!(matches!(
+        home.frame().menu.back,
+        Offer::Disabled(Why::NowhereToGo)
+    ));
 }
 
 #[test]
@@ -130,7 +139,10 @@ fn back_passes_over_deleted_agents_and_is_off_with_none_left() {
     // page is left to go to.
     home.go_back();
     assert!(home.on_new_agent_page());
-    assert!(matches!(home.frame().menu.back, Offer::Disabled(())));
+    assert!(matches!(
+        home.frame().menu.back,
+        Offer::Disabled(Why::NowhereToGo)
+    ));
 }
 
 #[test]
@@ -183,7 +195,7 @@ fn another_profile_has_its_own_place_and_the_first_is_kept_behind_the_new_agent_
     home.w.settle();
     assert!(home.on_new_agent_page());
     assert!(
-        matches!(home.frame().menu.back, Offer::Disabled(())),
+        matches!(home.frame().menu.back, Offer::Disabled(Why::NowhereToGo)),
         "never to another's agents"
     );
     home.go(DeskIntent::OpenChat(work.chat(&theirs)));

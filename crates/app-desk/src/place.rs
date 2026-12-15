@@ -5,9 +5,7 @@ use std::collections::BTreeMap;
 
 use app_core::fleet::FleetAct;
 use app_core::kit::{ChatId, Cx, Have, ProfileId, Told};
-use app_core::{Act, Body, Page};
-use app_core::{Attention, attention};
-use app_core::{ByteKey, Filing};
+use app_core::{Act, Attention, Body, ByteKey, Filing, Page, attention};
 
 use crate::files::DeviceFiles;
 use crate::history::Walk;
@@ -55,6 +53,9 @@ pub struct Place {
     /// A chat's picker for one of its settings, over its message.
     pub(crate) picker: Option<(ChatId, app_core::composer::ClientCommand)>,
     pub(crate) device: Option<DeviceFiles>,
+    /// The agent of the chat on screen waited for the person, as last
+    /// settled.
+    waited: bool,
 }
 
 impl Default for Place {
@@ -74,6 +75,7 @@ impl Default for Place {
             start: Start::default(),
             picker: None,
             device: None,
+            waited: false,
         }
     }
 }
@@ -238,6 +240,16 @@ impl Place {
         }
         self.listed = listed;
         let shown = self.chat_shown().cloned();
+        // An agent that comes to wait for the person is never hidden by its
+        // chat's tools.
+        let waits_now = shown.as_ref().is_some_and(|chat| waits(chat, cx.told()));
+        if waits_now && !self.waited && self.covered() {
+            if let Some(chat) = &shown {
+                self.tools_of(chat).widen(false);
+            }
+            moved = true;
+        }
+        self.waited = waits_now;
         let before = self.tools.len();
         self.tools
             .retain(|chat, _| Some(chat) == shown.as_ref() || !put_away(chat, cx.told()));

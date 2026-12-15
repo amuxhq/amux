@@ -8,8 +8,7 @@
 //! when nothing has them and the chat's field or question comes.
 
 use app_core::kit::{Cx, KeysTarget, Told};
-use app_core::{Body, FieldId};
-use app_core::ByteKey;
+use app_core::{Body, ByteKey, FieldId};
 
 use crate::place::Place;
 use crate::tools::Shows;

@@ -3,10 +3,7 @@
 
 use app_core::fleet::{AgentRow, FleetAct, Walk as Arrow};
 use app_core::kit::{ChatId, Cx, Shared, Told};
-use app_core::{Act, Body};
-use app_core::AgentKey;
-use app_core::SectionKind;
-use app_core::ByteKey;
+use app_core::{Act, AgentKey, Body, ByteKey, SectionKind};
 
 use crate::SidebarAct;
 use crate::keys::Owed;

@@ -31,7 +31,7 @@ use app_core::kit::{
 };
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::settings::Switch;
-use app_core::{Act, Body, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
+use app_core::{Act, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
@@ -41,7 +41,6 @@ pub use screen::{
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
-use app_core::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;

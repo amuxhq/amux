@@ -140,7 +140,8 @@ fn a_chat_held_here_opens_at_once_while_its_device_is_away_and_says_so() {
 fn a_chat_opened_again_as_it_closes_goes_on_hearing_of_changes() {
     let mut desk = at_the_desk();
     let chat = desk.chat.clone();
-    desk.app.press_stale(DeskIntent::OpenPage(app_core::Page::NewAgent));
+    desk.app
+        .press_stale(DeskIntent::OpenPage(app_core::Page::NewAgent));
     desk.app.press_stale(DeskIntent::OpenChat(chat));
     desk.agent_says("still here");
     assert_eq!(desk.read(), ["still here"]);

@@ -1,5 +1,6 @@
 package sh.amux.words
 
+import sh.amux.uiview.ActivityNotice
 import sh.amux.appcore.Dictation
 import sh.amux.appcore.Gone
 import sh.amux.push.PushWords
@@ -653,6 +654,39 @@ object ChatWords {
             subject = null,
             time = if (elapsed > 0L) duration((elapsed / 1_000L) * 1_000L) else null,
         )
+    }
+
+    /** The feed's last line on what the agent does, as the core names it. */
+    fun activityNotice(notice: ActivityNotice, nowMs: Long): ActivityParts {
+        val since = notice.since
+        val elapsedMs = if (nowMs > 0L && since > 0L) maxOf(0L, nowMs - since) else 0L
+        val elapsed = duration((elapsedMs / 1_000L) * 1_000L)
+        return when (notice) {
+            is ActivityNotice.Working -> ActivityParts("Working", null, elapsed)
+            is ActivityNotice.Thinking -> ActivityParts("Thinking", null, null)
+            is ActivityNotice.Running -> ActivityParts("Running", null, elapsed)
+            is ActivityNotice.SubagentsWorking ->
+                ActivityParts("Waiting on subagents", null, if (elapsedMs > 0L) elapsed else null)
+            is ActivityNotice.SubagentsWaiting -> ActivityParts(
+                "${subagentGroup(notice.summary.total.toInt())} · " +
+                    notice.summary.parts.joinToString(" · ") { it.standing.countWords(it.count.toInt()) },
+                null,
+                null,
+            )
+            is ActivityNotice.BackgroundJobs -> ActivityParts(
+                if (notice.count == 1u) "1 background job running" else "${notice.count} background jobs running",
+                null,
+                null,
+            )
+            is ActivityNotice.Compacting -> ActivityParts("Compacting", null, null)
+            is ActivityNotice.SafetyCheck -> ActivityParts("Running safety checks", null, null)
+            is ActivityNotice.Retrying -> {
+                val left = notice.retryAtMs?.let { it - nowMs } ?: 0L
+                val of = notice.maxAttempts?.takeIf { it > 0u }
+                val words = if (of != null) "Retrying · attempt ${notice.attempt} of $of" else "Retrying · attempt ${notice.attempt}"
+                ActivityParts(words, null, if (left > 0L) "in ${duration(left)}" else null)
+            }
+        }
     }
 
     fun activityParts(
@@ -1554,3 +1588,17 @@ object ChatWords {
         return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
     }
 }
+
+/** When what the notice says began. */
+val ActivityNotice.since: Long
+    get() = when (this) {
+        is ActivityNotice.Working -> sinceMs
+        is ActivityNotice.Thinking -> sinceMs
+        is ActivityNotice.Running -> sinceMs
+        is ActivityNotice.SubagentsWorking -> sinceMs
+        is ActivityNotice.SubagentsWaiting -> sinceMs
+        is ActivityNotice.BackgroundJobs -> sinceMs
+        is ActivityNotice.Compacting -> sinceMs
+        is ActivityNotice.SafetyCheck -> sinceMs
+        is ActivityNotice.Retrying -> sinceMs
+    }

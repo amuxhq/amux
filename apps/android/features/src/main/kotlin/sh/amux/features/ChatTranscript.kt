@@ -268,7 +268,7 @@ internal fun ChatTranscriptList(
             contentType = { _, id -> chatRowContentType(rowSource.peekRow(id)) },
         ) { index, rowId ->
             val carries = live?.takeIf { it.row == rowId }
-            CompositionLocalProvider(LocalLiveStep provides activity?.takeIf { carries?.timed == true }) {
+            CompositionLocalProvider(LocalLiveStep provides activity?.takeIf { carries?.timed == true }?.sinceMs) {
                 ChatTranscriptRowItem(
                 rowId = rowId,
                 pulsing = carries?.timed == false,

@@ -460,6 +460,13 @@ impl Place {
                 tools.shut();
                 None
             }
+            // A review in front is searched in its own field.
+            ToolsAct::Find if tools.front().is_some_and(|tab| tab.shows == Shows::Review) => {
+                if shown {
+                    cx.give_keys(KeysTarget::Field(FieldId::ReviewSearch(chat)));
+                }
+                return;
+            }
             ToolsAct::Find | ToolsAct::GoToFile => {
                 let finder = match act {
                     ToolsAct::Find => Finder::In(Listing::Tree),
@@ -476,10 +483,18 @@ impl Place {
             ToolsAct::Terminal => {
                 let last = tools.last(|it| matches!(it, Shows::Terminal(_)));
                 let last = last.map(|tab| tab.shows.clone());
-                last.map(|shows| {
-                    tools.show(shows);
-                    Owed::Front
-                })
+                match last {
+                    Some(shows) => {
+                        tools.show(shows);
+                        Some(Owed::Front)
+                    }
+                    // With none, the shell used last comes up in a tab of its
+                    // own, or a new one, as the terminals say.
+                    None => {
+                        body.act(Act::Terminals(chat, TerminalsAct::Open), cx);
+                        return;
+                    }
+                }
             }
         };
         if let Some(owed) = owed.filter(|_| shown) {

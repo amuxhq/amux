@@ -12,32 +12,49 @@ pub enum Shows {
     /// The tools there are to open one from.
     Choosing,
     Review,
+    /// The folders, with a file beside them.
     Files,
+    /// A file opened aside, by itself.
+    File(u64),
     Terminal(u64),
     Previews,
-}
-
-impl Shows {
-    /// What of the chat the tab puts on screen.
-    pub fn tools(&self) -> BTreeSet<Tool> {
-        let tool = match self {
-            Shows::Choosing => return BTreeSet::new(),
-            Shows::Review => Tool::Review,
-            Shows::Files => Tool::Files,
-            Shows::Terminal(terminal) => Tool::Terminal(*terminal),
-            Shows::Previews => Tool::Previews,
-        };
-        BTreeSet::from([tool])
-    }
 }
 
 #[derive(Debug)]
 pub(crate) struct Tab {
     pub id: u64,
     pub shows: Shows,
+    /// The file open beside the folders, in a tab of files.
+    pub file: Option<u64>,
     /// When it was last shown, counted in shows: the one in front is the
     /// one shown last.
     looked: u64,
+}
+
+impl Tab {
+    /// What of the chat the tab puts on screen.
+    pub fn tools(&self) -> BTreeSet<Tool> {
+        let tool = match self.shows {
+            Shows::Choosing => return BTreeSet::new(),
+            Shows::Review => Tool::Review,
+            Shows::Files => {
+                let file = self.file.map(Tool::File);
+                return [Tool::Files].into_iter().chain(file).collect();
+            }
+            Shows::File(file) => Tool::File(file),
+            Shows::Terminal(terminal) => Tool::Terminal(terminal),
+            Shows::Previews => Tool::Previews,
+        };
+        BTreeSet::from([tool])
+    }
+
+    /// The file it shows.
+    pub fn file(&self) -> Option<u64> {
+        match self.shows {
+            Shows::File(file) => Some(file),
+            _ => self.file,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -79,7 +96,7 @@ impl Tools {
     /// What is on screen while the tool window is.
     pub fn shown(&self) -> BTreeSet<Tool> {
         match self.front() {
-            Some(tab) if self.open => tab.shows.tools(),
+            Some(tab) if self.open => tab.tools(),
             _ => BTreeSet::new(),
         }
     }
@@ -111,9 +128,36 @@ impl Tools {
         self.tabs.push(Tab {
             id: self.made,
             shows,
+            file: None,
             looked: 0,
         });
         self.look(self.tabs.len() - 1);
+    }
+
+    /// Shows a file opened: in a tab of its own when it is aside, else in
+    /// place of the one beside the folders in the Files tab. What it takes
+    /// the place of is given back, being on screen nowhere now.
+    pub fn file(&mut self, file: u64, aside: bool) -> Option<u64> {
+        self.open = true;
+        if aside {
+            self.show(Shows::File(file));
+            return None;
+        }
+        self.show(Shows::Files);
+        let front = self.tabs.iter_mut().max_by_key(|tab| tab.looked)?;
+        front.file.replace(file)
+    }
+
+    /// A file closed from inside its tab takes a tab of its own with it,
+    /// and leaves the folders where it was beside them.
+    pub fn file_closed(&mut self, file: u64) {
+        let aside = self.tabs.iter().find(|tab| tab.shows == Shows::File(file));
+        if let Some(id) = aside.map(|tab| tab.id) {
+            self.close(id);
+        }
+        for tab in &mut self.tabs {
+            tab.file.take_if(|it| *it == file);
+        }
     }
 
     /// Shows one of the tabs open.
@@ -126,7 +170,7 @@ impl Tools {
 
     /// Closes a tab: the one after it shows in its place, else the one
     /// before. The last to close shuts the window.
-    pub fn close(&mut self, id: u64) -> Option<Shows> {
+    pub fn close(&mut self, id: u64) -> Option<Tab> {
         let at = self.tabs.iter().position(|tab| tab.id == id)?;
         let front = self.front().is_some_and(|tab| tab.id == id);
         let tab = self.tabs.remove(at);
@@ -135,7 +179,7 @@ impl Tools {
         } else if front {
             self.look(at.min(self.tabs.len() - 1));
         }
-        Some(tab.shows)
+        Some(tab)
     }
 
     /// Shows or hides the tool window. One opened with nothing in it shows

@@ -9,7 +9,8 @@ use app_core::{Body, Page};
 use crate::history::Way;
 use crate::place::Place;
 use crate::screen::{
-    DeskFrame, DeskOffer, MenuView, PickerView, SidebarView, TabView, ToolsView, Windows,
+    DeskFrame, DeskOffer, DeviceFilesView, MenuView, PickerView, SidebarView, TabView, ToolsView,
+    Windows,
 };
 use crate::start::CodeStep;
 use crate::tools::Shows;
@@ -55,6 +56,10 @@ impl Place {
                 chat: chat.clone(),
                 command: *command,
                 put_away: ready(DeskIntent::PutAwayPicker),
+            }),
+            device: self.device_shown().map(|device| DeviceFilesView {
+                of: device.of.clone(),
+                close: ready(DeskIntent::CloseFiles),
             }),
             usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
             waiting: profile.and_then(|(_, at)| at.new_agent.begins()),

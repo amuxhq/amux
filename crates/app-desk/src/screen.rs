@@ -1,3 +1,4 @@
+use app_core::files::FilesOf;
 use app_core::fleet::AgentMenu;
 use app_core::kit::{ChatId, Effect, Offer, Shared};
 use app_core::new_agent::NotMade;
@@ -8,6 +9,12 @@ use ui_state::AgentKey;
 use crate::DeskIntent;
 use crate::place::Rail;
 use crate::tools::Shows;
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DeviceFilesView {
+    pub of: FilesOf,
+    pub close: DeskOffer,
+}
 
 /// Something a person can do in the window, or that it cannot be done.
 pub type DeskOffer = Offer<DeskIntent>;
@@ -52,6 +59,8 @@ parts! {
         code_size: CodeSize(u32),
         /// A chat's picker for one of its settings, over its message.
         picker: Picker(Option<PickerView>),
+        /// The device whose files are looked through, over the Devices part.
+        device: Device(Option<DeviceFilesView>),
         /// What is left of the provider accounts of the profile in front,
         /// in sight without the page: the one nearest its limit, and the
         /// rest beside it.

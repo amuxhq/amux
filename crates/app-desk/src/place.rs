@@ -9,6 +9,7 @@ use app_core::{Act, Body, Page};
 use ui_state::Attention;
 use wire::{ByteKey, Filing};
 
+use crate::files::DeviceFiles;
 use crate::history::Walk;
 use crate::keys::Keys;
 use crate::start::Start;
@@ -53,6 +54,7 @@ pub struct Place {
     pub(crate) start: Start,
     /// A chat's picker for one of its settings, over its message.
     pub(crate) picker: Option<(ChatId, ui_view::ClientCommand)>,
+    pub(crate) device: Option<DeviceFiles>,
 }
 
 impl Default for Place {
@@ -71,6 +73,7 @@ impl Default for Place {
             keys: Keys::default(),
             start: Start::default(),
             picker: None,
+            device: None,
         }
     }
 }

@@ -8,6 +8,7 @@
 
 uniffi::setup_scaffolding!("amux_app_desk");
 
+mod files;
 mod history;
 mod keys;
 mod menus;
@@ -22,6 +23,7 @@ use std::collections::BTreeMap;
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::composer::ComposerNews;
+use app_core::files::FilesOf;
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{Broken, ChatId, Cx, Depth, HostFacts, Interest, Kit, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
@@ -31,11 +33,12 @@ pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
-    DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskPart, MenuView, PickerView, SidebarView,
-    TabView, ToolsView, Windows,
+    DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskPart, DeviceFilesView, MenuView,
+    PickerView, SidebarView, TabView, ToolsView, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
+use wire::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -66,6 +69,12 @@ pub enum DeskIntent {
     Window(WindowAct),
     Code(CodeStep),
     PutAwayPicker,
+    /// Looks through a device's own files, over the Devices part.
+    OpenFilesOf {
+        profile: ByteKey,
+        host: ByteKey,
+    },
+    CloseFiles,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -160,7 +169,7 @@ impl Shape for Desk {
             DeskIntent::OpenPage(page) => place.open_page(body, page, cx),
             DeskIntent::Go(way) => place.go(way, cx),
             DeskIntent::Sidebar(act) => place.sidebar(body, act, cx),
-            DeskIntent::Tools(chat, act) => place.tools_act(chat, act, cx),
+            DeskIntent::Tools(chat, act) => place.tools_act(body, chat, act, cx),
             DeskIntent::Window(WindowAct::Show) => {
                 (place.main, place.window) = (true, Window::Main)
             }
@@ -171,6 +180,10 @@ impl Shape for Desk {
             DeskIntent::Window(WindowAct::Front(window)) => place.window = window,
             DeskIntent::Code(step) => place.start.step_code(step, cx),
             DeskIntent::PutAwayPicker => place.picker = None,
+            DeskIntent::OpenFilesOf { profile, host } => {
+                place.device_files(FilesOf::Device { profile, host });
+            }
+            DeskIntent::CloseFiles => place.device = None,
         }
     }
 
@@ -219,6 +232,7 @@ impl Shape for Desk {
             }
             // The list stands beside the chat, which stays.
             News::Settled(_) => {}
+            News::Files(of, news) => place.heard_of_files(body, of, news, cx),
         }
     }
 
@@ -240,9 +254,16 @@ impl Shape for Desk {
             interest.in_front =
                 facts.active && !facts.locked && place.window == Window::Main && !place.covered();
         }
+        let device = place.device_shown().and_then(|device| match &device.of {
+            FilesOf::Device { profile, host } => {
+                Some(((profile.0.clone(), host.0.clone()), device.tools()))
+            }
+            FilesOf::Agent(_) => None,
+        });
         Wanted {
             pages: place.pages(),
             chats,
+            devices: device.into_iter().collect(),
         }
     }
 
@@ -257,7 +278,7 @@ impl Shape for Desk {
     fn check(place: &Place, body: &Body, kit: &Kit) -> Result<(), Broken> {
         for (chat, interest) in place.chats_kept() {
             let tabs = place.tools.get(&chat).into_iter().flat_map(|it| &it.tabs);
-            let tabbed: Vec<Tool> = tabs.flat_map(|tab| tab.shows.tools()).collect();
+            let tabbed: Vec<Tool> = tabs.flat_map(|tab| tab.tools()).collect();
             let untabbed = interest.tools.iter();
             let mut untabbed =
                 untabbed.filter(|tool| **tool != Tool::Card && !tabbed.contains(tool));
@@ -350,7 +371,7 @@ impl Place {
         }
     }
 
-    fn tools_act(&mut self, chat: ChatId, act: ToolsAct, cx: &mut Cx<'_>) {
+    fn tools_act(&mut self, body: &mut Body, chat: ChatId, act: ToolsAct, cx: &mut Cx<'_>) {
         let shown = self.chat_shown() == Some(&chat);
         let tools = self.tools_of(&chat);
         let terminal = |tools: &tools::Tools| {
@@ -379,7 +400,11 @@ impl Place {
                 terminal(tools).then_some(Owed::Front)
             }
             ToolsAct::Close(id) => {
-                tools.close(id);
+                let file = tools.close(id).and_then(|tab| tab.file());
+                let files = body.files(&FilesOf::Agent(chat.clone()));
+                if let (Some(file), Some(files)) = (file, files) {
+                    files.close(file);
+                }
                 None
             }
             ToolsAct::Terminal if tools.open && terminal(tools) => {

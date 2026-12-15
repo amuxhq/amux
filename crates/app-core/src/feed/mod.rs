@@ -20,6 +20,7 @@ use ui_view::{ChatAgents, FoldState};
 pub use view::{FeedMoved, FeedRows, FeedView};
 use wire::{BlobRef, ByteKey};
 
+use crate::Offer;
 use crate::kit::{Memo, Ms};
 
 /// Where a reader is in a chat's history.
@@ -68,6 +69,8 @@ pub enum FeedAct {
     Fetch(ByteKey),
     /// To open a picture or file, once it is here.
     Open(BlobRef),
+    /// They no longer want the one being opened.
+    DropOpening,
     /// A link an agent wrote.
     Link(String),
 }
@@ -78,6 +81,17 @@ pub enum NotRead {
     /// Only this device has the older messages, and it cannot be reached.
     Unreachable(String),
     Failed,
+}
+
+/// A picture or file the person asked to see. It opens once it is here, for
+/// as long as they are still where they asked.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Opening {
+    pub file: BlobRef,
+    /// Why it could not be brought here.
+    pub failed: Option<String>,
+    pub again: Offer,
+    pub put_away: Offer,
 }
 
 #[derive(Debug, Default)]
@@ -92,8 +106,7 @@ pub struct Feed {
     to_newest: u64,
     at: Option<Spot>,
     messages: messages::Messages,
-    /// Opens once its bytes are here.
-    opening: Option<BlobRef>,
+    opening: Option<Opening>,
     built: RefCell<view::Built>,
     agents: Memo<(u64, u64), ChatAgents>,
 }

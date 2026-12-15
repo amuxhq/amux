@@ -428,7 +428,11 @@ impl Place {
         {
             interest.in_front = true;
         }
-        Wanted { pages, chats }
+        Wanted {
+            pages,
+            chats,
+            devices: Default::default(),
+        }
     }
 
     /// Whether what is on top is before the person's eyes: the app on

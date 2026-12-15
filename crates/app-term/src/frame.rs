@@ -1,0 +1,158 @@
+//! What the terminal client shows around the pages and chats every app has:
+//! what fills the terminal, who has the keys, and what stands over it.
+
+use app_core::kit::{ChatId, Parts};
+use app_core::{Act, FieldId, Gone, Page, Tool};
+
+use crate::TermIntent;
+
+pub type Offer = app_core::kit::Offer<TermIntent, app_core::Why>;
+
+impl From<Act> for TermIntent {
+    fn from(act: Act) -> Self {
+        Self::Act(act)
+    }
+}
+
+/// The terminal's frame. It is small and changes as a whole, so it is
+/// handed over whole each time it changes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TermFrame {
+    pub at: At,
+    /// Who has the keys.
+    pub keys: Keys,
+    /// The field that takes what is typed once nothing else stands in the
+    /// way: the leader waiting does, for every key but Ctrl+C, which always
+    /// clears this field first.
+    pub field: Option<FieldId>,
+    pub leader: Leader,
+    /// The keys of this place, over it.
+    pub help: Option<HelpOf>,
+    /// One Ctrl+C was pressed with nothing to clear: a second leaves.
+    pub quitting: bool,
+    /// The person left amux.
+    pub ended: bool,
+    pub notice: Option<Notice>,
+    /// Moves each time a problem is to be reported: the next frame drawn is
+    /// the one the report is of.
+    pub freeze: u64,
+    /// Words dragged over go to the clipboard as they are let go.
+    pub copy_on_select: bool,
+    /// The person has words selected in a chat.
+    pub selected: Option<Selected>,
+    /// The terminal is too narrow for a tool beside the chat.
+    pub narrow: bool,
+}
+
+/// What fills the terminal.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum At {
+    /// The list of agents, with what is open over it.
+    #[default]
+    Home,
+    /// The first message to an agent being set up, in an empty chat.
+    NewAgent,
+    Chat(ChatAt),
+    /// A page of its own over everything, such as settings or usage.
+    Page(Page),
+}
+
+/// A chat and what stands beside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatAt {
+    pub chat: ChatId,
+    /// What stands beside the chat: how its agent runs, its jobs and its
+    /// subagents.
+    pub overview: bool,
+    pub tool: Option<ToolAt>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolAt {
+    pub tool: Tool,
+    /// It takes the whole width under the chat's header.
+    pub full: bool,
+}
+
+/// Who has the keys.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Keys {
+    /// The list of agents.
+    #[default]
+    List,
+    /// A text field: what is typed goes into it.
+    Field(FieldId),
+    /// A question asked before something is done: only its own keys answer
+    /// it.
+    Question,
+    /// The question a chat's agent asks.
+    Ask(ChatId),
+    /// A chat with nowhere to write.
+    Chat(ChatId),
+    Overview(ChatId),
+    Tool(ChatId, Tool),
+    /// A page of its own.
+    Page(Page),
+    /// The devices, over the list.
+    Devices,
+    Help,
+    /// The next key is a command.
+    Leader,
+    /// A chat closed under the person: nothing takes their keys until they
+    /// stop for a moment.
+    Held,
+    /// A report of a problem being written over the frozen screen.
+    Report,
+}
+
+/// Where the leader key stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Leader {
+    #[default]
+    Off,
+    /// Pressed: the next key is the command.
+    Waiting,
+    /// Pressed a while ago, so what can follow is shown.
+    Panel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpOf {
+    Home,
+    Chat,
+}
+
+/// Something said in the footer for a while.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// The agent of the chat was already settled, so it stays.
+    AlreadySettled,
+    /// The chat closed: its agent was deleted, or its device unpaired.
+    Gone(Gone),
+    /// A subagent's changes are its parent's to review.
+    ReviewedFromParent,
+}
+
+/// Words selected in a chat, and what the keys do with them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Selected {
+    /// `r`: quoted in the message, where one can be written.
+    pub quote: Offer,
+    /// `c`: copied, where copying as they are let go is off.
+    pub copy: Offer,
+}
+
+impl Parts for TermFrame {
+    type Part = TermFrame;
+
+    fn moved(&self, was: Option<&Self>) -> Vec<TermFrame> {
+        match was == Some(self) {
+            true => Vec::new(),
+            false => vec![self.clone()],
+        }
+    }
+
+    fn set(&mut self, part: TermFrame) {
+        *self = part;
+    }
+}

@@ -205,6 +205,8 @@ impl Shape for Phone {
             }
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
+            // The phone's file pages come with its own files work.
+            News::Files(..) => {}
             // Settling follows the account in front, wherever it changed.
             News::Switched => {}
         }

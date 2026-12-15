@@ -1,7 +1,8 @@
+use app_core::files::FilesOf;
 use app_core::kit::{ChatId, Effect, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
-use app_core::{ScreenMoved, SharedMoved, parts};
+use app_core::{ScreenMoved, SharedMoved, Tool, parts};
 
 parts! {
     /// The window.
@@ -9,6 +10,10 @@ parts! {
     DeskFrame by DeskPart {
         /// The chat in the middle of it.
         chat: Chat(Option<ChatId>),
+        /// What is open beside it.
+        tools: Tools(Vec<Tool>),
+        /// The device whose files are looked through, over the rest.
+        device: Device(Option<FilesOf>),
         /// What is left of the provider accounts of the profile in front,
         /// in sight without the page: the one nearest its limit, and the
         /// rest beside it.

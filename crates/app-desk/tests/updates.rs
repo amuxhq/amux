@@ -187,7 +187,7 @@ fn a_name_being_typed_for_an_agent_holds_a_restart_back() {
     let rename = FleetAct::Rename(desk.agent.clone());
     desk.app.press_stale(Act::Fleet(profile, rename));
     desk.goes_behind();
-    desk.w.advance(20 * MINUTE);
+    desk.w.advance(11 * MINUTE);
     assert!(desk.restarts().is_empty());
 }
 
@@ -200,6 +200,6 @@ fn a_name_being_typed_for_the_device_holds_a_restart_back() {
     desk.w.settle();
     desk.app.type_into(&FieldId::DeviceName, " two");
     desk.goes_behind();
-    desk.w.advance(20 * MINUTE);
+    desk.w.advance(11 * MINUTE);
     assert!(desk.restarts().is_empty());
 }

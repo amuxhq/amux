@@ -31,7 +31,7 @@ private struct MainWindow: View {
     var body: some View {
         let pages = mirror.shared.pages
         Group {
-            if let setup = pages.setup {
+            if let setup = pages.setup, setup.step != nil {
                 SetupPart(setup: setup, pages: pages)
             } else {
                 DeskScreen(mirror: mirror) {
@@ -47,7 +47,7 @@ private struct MainWindow: View {
         .onChange(of: pages.keys, initial: true) { _, wanted in
             if let wanted { keys.follow(wanted.target, request: wanted.asked) }
         }
-        .modifier(OverEverything(pages: pages))
+        .modifier(OverEverything(pages: pages, frame: mirror.frame))
         .modifier(AskNotices(pages: pages))
     }
 

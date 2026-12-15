@@ -69,9 +69,9 @@ final class MacPlatform: DeskPlatform {
         case .endSession(let service, let token):
             Task.detached { _ = accountRequest(request: .signOut(cloud: service, token: token)) }
         case .deleteAccount:
-            // The account service is asked by whoever holds the profile's
-            // sign-in, which the Mac does not.
-            desk?.host(.account(.deletion(.lost)))
+            // The desk never offers to delete an account: the daemon holds
+            // its sign-in, not the app.
+            break
         case .keep(let name, let bytes):
             keep(name, bytes)
         case .readKept(let name):

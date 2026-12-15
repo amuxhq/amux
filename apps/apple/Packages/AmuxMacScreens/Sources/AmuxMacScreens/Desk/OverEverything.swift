@@ -11,10 +11,10 @@ import SwiftUI
 public struct OverEverything: ViewModifier {
     let pages: Parts<Pages>
     /// The window's frame, which says of an agent that was not started.
-    let frame: Parts<DeskFrame>?
+    let frame: Parts<DeskFrame>
     @Environment(\.desk) private var desk
 
-    public init(pages: Parts<Pages>, frame: Parts<DeskFrame>? = nil) {
+    public init(pages: Parts<Pages>, frame: Parts<DeskFrame>) {
         self.pages = pages
         self.frame = frame
     }
@@ -24,7 +24,7 @@ public struct OverEverything: ViewModifier {
         let report = pages.report
         content
             .overlay(alignment: .bottom) {
-                if let frame, let notMade = frame.notMade {
+                if let notMade = frame.notMade {
                     NotMadeBanner(notMade: notMade, open: frame.menu.newAgent)
                         .padding(16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))

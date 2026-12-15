@@ -84,6 +84,10 @@ public struct DeskSidebar: View {
         }
     }
 
+    /// The shortest sidebar whose offer keeps its picture: under this it
+    /// would leave the list two agents.
+    private static let pictured: CGFloat = 560
+
     // MARK: - The rows
 
     private func agents(_ list: AgentListView, _ side: SidebarView) -> some View {
@@ -114,6 +118,7 @@ public struct DeskSidebar: View {
                     }
                     .scrollIndicators(.automatic)
                 }
+                SetupOfferCard(mirror: mirror, pictured: height >= Self.pictured)
                 if let working { atWorkRows(working, atWork, side) }
             }
             .focusable()

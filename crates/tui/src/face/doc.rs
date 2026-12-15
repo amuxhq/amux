@@ -31,10 +31,13 @@ pub(crate) enum Stop {
     Field(FieldId, Option<TermIntent>),
 }
 
+/// What clicks along a doc's lines do: the line, its columns, the click.
+pub(crate) type Spots = Vec<(usize, (usize, usize), Click)>;
+
 #[derive(Default)]
 pub(crate) struct Doc {
     pub(crate) lines: Vec<Line<'static>>,
-    spots: Vec<(usize, (usize, usize), Click)>,
+    spots: Spots,
     stops: Vec<(usize, Stop)>,
     /// Where the caret of the field walked to is.
     caret: Option<(usize, usize)>,
@@ -54,6 +57,12 @@ impl Doc {
     /// A new line, starting at the margin.
     pub(crate) fn line(&mut self) -> &mut Self {
         self.lines.push(Line::from(Span::raw(" ".repeat(MARGIN))));
+        self
+    }
+
+    /// A new line from the first column, for what draws inside a box.
+    pub(crate) fn bare(&mut self) -> &mut Self {
+        self.lines.push(Line::default());
         self
     }
 
@@ -194,6 +203,15 @@ impl Doc {
         self.spot(from, to, Click::Field(id))
     }
 
+    /// The whole current line, pressed by a click along it or by Enter
+    /// once walked to.
+    pub(crate) fn press_line(&mut self, intent: TermIntent) -> &mut Self {
+        let row = self.lines.len().saturating_sub(1);
+        self.stops.push((row, Stop::Press(intent.clone())));
+        let width = self.width;
+        self.spot(0, width, Click::Do(intent))
+    }
+
     pub(crate) fn stops(&self) -> Vec<Stop> {
         self.stops.iter().map(|(_, stop)| stop.clone()).collect()
     }
@@ -215,6 +233,12 @@ impl Doc {
         {
             *first = Span::styled(format!("{}›", " ".repeat(MARGIN - 1)), theme.attention());
         }
+    }
+
+    /// The lines, what clicks along them do, and where the caret is, for
+    /// drawing inside something else.
+    pub(crate) fn into_parts(self) -> (Vec<Line<'static>>, Spots, Option<(usize, usize)>) {
+        (self.lines, self.spots, self.caret)
     }
 
     /// Paints the lines from `top`, `height` of them, at `area`.

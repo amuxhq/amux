@@ -10,6 +10,7 @@
 //! [`Key`].
 
 mod accounts;
+mod asks;
 mod card;
 mod chat;
 mod compose;
@@ -78,6 +79,8 @@ pub(crate) enum Click {
     Row(app_core::AgentKey),
     /// A field on a page: a click puts the caret in it.
     Field(FieldId),
+    /// What an agent asks to run or change, shown whole or cut again.
+    Whole(ChatId),
 }
 
 /// A place on the last frame a click lands on.
@@ -128,6 +131,8 @@ struct PageAt {
     stops: Vec<doc::Stop>,
     walk: Option<usize>,
     top: usize,
+    /// What a letter or digit presses there.
+    keys: Vec<(char, TermIntent)>,
 }
 
 /// Which page: another one starts at its top with nothing walked to.
@@ -135,6 +140,8 @@ struct PageAt {
 enum PageOf {
     Page(app_core::Page),
     Devices,
+    /// What a chat's agent asks, by the ask's key.
+    Ask(ChatId, String),
 }
 
 /// The fields a page draws, with the one walked to.
@@ -355,6 +362,12 @@ impl Face {
                     return out;
                 }
             }
+            Keys::Ask(chat) => {
+                if let Some(out) = self.ask_key(chat, event, key) {
+                    self.pressed(chat, &out);
+                    return out;
+                }
+            }
             Keys::Help => match key.code {
                 Code::Up | Code::Char('k') if !key.ctrl => {
                     self.help_scroll = self.help_scroll.saturating_sub(1);
@@ -483,6 +496,98 @@ impl Face {
         Some(Vec::new())
     }
 
+    /// A key on what an agent asks, once it takes keys: the arrows walk its
+    /// answers and fields, Enter presses the one walked to, a digit or
+    /// letter presses what it names, and a field walked to takes what is
+    /// typed. Enter with nothing walked to, Esc and Ctrl keys are the
+    /// core's.
+    fn ask_key(&mut self, chat: &ChatId, event: KeyEvent, key: Key) -> Option<Vec<Out>> {
+        let walked = self.walked();
+        let page = self.page.as_ref()?;
+        if !matches!(&page.of, PageOf::Ask(at, _) if at == chat) {
+            return None;
+        }
+        if key.code == Code::Esc || (key.ctrl && key.code != Code::Char('c')) {
+            return None;
+        }
+        if let Some(doc::Stop::Field(id, enter)) = &walked {
+            match key.code {
+                Code::Enter if !event.modifiers.contains(KeyModifiers::SHIFT) => {
+                    return enter.clone().map(|intent| vec![intent.into()]);
+                }
+                Code::Up | Code::Down | Code::Tab | Code::BackTab => {}
+                Code::PageUp | Code::PageDown => return None,
+                Code::Char('c') if key.ctrl => {
+                    let held = self.fields.get_mut(id)?;
+                    if held.editor.kill_all() {
+                        return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                    }
+                    return None;
+                }
+                _ => {
+                    let held = self.fields.get_mut(id)?;
+                    if key.alt || !held.editor.key(event) {
+                        return Some(Vec::new());
+                    }
+                    return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                }
+            }
+        }
+        if key.ctrl {
+            return None;
+        }
+        let page = self.page.as_mut()?;
+        let last = page.stops.len().checked_sub(1);
+        match key.code {
+            Code::Down | Code::Tab | Code::Char('j') => {
+                page.walk = last.map(|last| page.walk.map_or(0, |at| (at + 1).min(last)));
+            }
+            Code::Up | Code::BackTab | Code::Char('k') => {
+                page.walk = last.map(|_| page.walk.map_or(0, |at| at.saturating_sub(1)));
+            }
+            Code::Enter => {
+                return match walked {
+                    Some(doc::Stop::Press(intent)) => Some(vec![intent.into()]),
+                    _ => None,
+                };
+            }
+            Code::Char('f') => {
+                let face = self.chats.entry(chat.clone()).or_default();
+                face.ask.whole = !face.ask.whole;
+                face.ask.patch_top = 0;
+            }
+            Code::PageUp | Code::PageDown => {
+                let face = self.chats.get_mut(chat)?;
+                if !face.ask.whole {
+                    return None;
+                }
+                let rows = usize::from(self.size.1 / 2).max(1);
+                face.ask.patch_top = match key.code {
+                    Code::PageUp => face.ask.patch_top.saturating_sub(rows),
+                    _ => face.ask.patch_top + rows,
+                };
+            }
+            Code::Char(c) => {
+                let pressed = page.keys.iter().find(|(held, _)| *held == c);
+                return Some(pressed.map(|(_, intent)| vec![intent.clone().into()]).unwrap_or_default());
+            }
+            _ => {}
+        }
+        Some(Vec::new())
+    }
+
+    /// Notes which answer was pressed, for the line shown while it goes.
+    fn pressed(&mut self, chat: &ChatId, out: &[Out]) {
+        let Some(face) = self.chats.get_mut(chat) else {
+            return;
+        };
+        for out in out {
+            if let Out::Do(TermIntent::Act(act)) = out {
+                face.ask.pressed(act);
+            }
+        }
+    }
+
     /// Paging a chat's rows is the face's: where a list is scrolled is not
     /// the core's to keep.
     fn scroll_key(&mut self, key: Key) -> Option<Vec<Out>> {
@@ -518,7 +623,7 @@ impl Face {
         let frame = &self.screen.frame;
         let field = match &frame.keys {
             Keys::Field(id) if frame.leader == Leader::Off => Some(id.clone()),
-            Keys::Page(_) | Keys::Devices => self.walked_field(),
+            Keys::Page(_) | Keys::Devices | Keys::Ask(_) => self.walked_field(),
             _ => None,
         };
         let Some(id) = field else {
@@ -578,7 +683,19 @@ impl Face {
 
     fn click(&mut self, click: Click) -> Vec<Out> {
         match click {
-            Click::Do(intent) => vec![intent.into()],
+            Click::Do(intent) => {
+                let out = vec![intent.into()];
+                if let Some(chat) = chat::open(&self.screen) {
+                    self.pressed(&chat, &out);
+                }
+                out
+            }
+            Click::Whole(chat) => {
+                let face = self.chats.entry(chat).or_default();
+                face.ask.whole = !face.ask.whole;
+                face.ask.patch_top = 0;
+                Vec::new()
+            }
             Click::Key(key) => vec![TermIntent::Key(key).into()],
             Click::Row(agent) => self.home.open(&self.screen, agent),
             Click::Field(id) => {
@@ -669,7 +786,9 @@ impl Face {
             self.spots.extend(drawn);
             return out;
         }
-        self.page = None;
+        if !matches!(self.screen.frame.at, app_term::At::Chat(_)) {
+            self.page = None;
+        }
         match self.screen.frame.at.clone() {
             app_term::At::Home | app_term::At::Page(_) => {
                 let drawn = home::draw(self, paint, area, footer, now_ms);
@@ -710,6 +829,7 @@ impl Face {
                 stops: Vec::new(),
                 walk: None,
                 top: 0,
+                keys: Vec::new(),
             });
         }
         let fields = Fields {
@@ -741,6 +861,7 @@ impl Face {
                 }
             }
             PageOf::Page(page) => pages::placeholder(&mut doc, *page),
+            PageOf::Ask(..) => {}
         }
         let page = self.page.as_mut().expect("made above");
         page.stops = doc.stops();

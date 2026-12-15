@@ -25,7 +25,6 @@ use ui_view::{ChatProblem, ControlsSummary, Lands, RowState, Underway};
 
 use super::layout::{Anchor, Block, Frame, Laid, Rows};
 use super::{Click, Face, Out, Spot};
-use crate::chat::ask::AskUi;
 use crate::chat::composer::QueueEntry;
 use crate::chat::draw::{ROUNDED, framed, marked_edge_in};
 use crate::chat::feed::{self, FeedHit};
@@ -65,8 +64,8 @@ pub struct ChatFace {
     told: Option<(bool, Option<Reading>)>,
     /// Asked for older rows, until more arrive.
     asked_older: bool,
-    /// The ask's own drawing, which keeps nothing the core decides.
-    ask: AskUi,
+    /// What the terminal keeps of the ask in front.
+    pub(super) ask: super::asks::AskFace,
 }
 
 impl ChatFace {
@@ -370,19 +369,13 @@ pub(super) fn draw(
     let ask_shown = pane
         .asks
         .as_ref()
-        .filter(|asks| crate::chat::ask::boxed(&asks.card));
+        .filter(|asks| super::asks::boxed(&asks.card));
+    if ask_shown.is_none() {
+        face.page = None;
+    }
     if let Some(asks) = ask_shown {
-        let chat_face = face.chats.entry(chat.clone()).or_default();
         let above = bottom.len();
-        let (lines, at_cursor) = ask_box(
-            &mut chat_face.ask,
-            asks,
-            &summary,
-            height,
-            above,
-            width,
-            theme,
-        );
+        let (lines, at_cursor) = ask_box(face, chat, asks, &summary, height, above, width);
         cursor = at_cursor;
         for (line, spots) in lines {
             bottom.push(line);
@@ -1023,55 +1016,126 @@ fn hint_key(name: &str) -> Option<Key> {
 
 type AskLines = Vec<(Line<'static>, Vec<((usize, usize), Click)>)>;
 
+/// Draws the ask inside the box, walked as the face keeps it: on an ask
+/// that is new, the arrows start at the answer Enter gives (the refusal,
+/// where approving must be deliberate), and a field that opens is walked
+/// to.
+fn draw_ask(
+    face: &mut Face,
+    chat: &ChatId,
+    asks: &AsksView,
+    rows: usize,
+    width: usize,
+) -> super::asks::Drawn {
+    let of = super::PageOf::Ask(chat.clone(), asks.card.key.clone());
+    let fresh = face.page.as_ref().map(|page| &page.of) != Some(&of);
+    if fresh {
+        face.page = Some(super::PageAt {
+            of,
+            stops: Vec::new(),
+            walk: None,
+            top: 0,
+            keys: Vec::new(),
+        });
+    }
+    let theme = face.theme;
+    let walk_to = |stops: &[super::doc::Stop], offer: Option<&app_core::Offer>| {
+        let act = offer.and_then(|offer| offer.ready())?;
+        let intent = TermIntent::Act(act.clone());
+        stops
+            .iter()
+            .position(|stop| *stop == super::doc::Stop::Press(intent.clone()))
+    };
+    for _ in 0..2 {
+        let fields = super::Fields {
+            held: &face.fields,
+            walked: face.walked_field(),
+        };
+        let chat_face = face.chats.entry(chat.clone()).or_default();
+        let drawn = super::asks::draw(asks, chat, &fields, &mut chat_face.ask, rows, width, theme);
+        let stops = drawn.doc.stops();
+        let ids: Vec<FieldId> = stops
+            .iter()
+            .filter_map(|stop| match stop {
+                super::doc::Stop::Field(id, _) => Some(id.clone()),
+                super::doc::Stop::Press(_) => None,
+            })
+            .collect();
+        let opened = ids
+            .iter()
+            .position(|id| !chat_face.ask.fields.contains(id) && !fresh);
+        chat_face.ask.fields = ids.clone();
+        let page = face.page.as_mut().expect("made above");
+        page.stops = stops.clone();
+        page.keys = drawn.keys.clone();
+        if fresh && page.walk.is_none() {
+            let main = asks.main.as_ref().map(|main| &main.press);
+            let esc = asks.refusals.first().map(|no| &no.press);
+            let lead = if asks.card.default_to_no { esc } else { main };
+            page.walk = walk_to(&stops, lead);
+        }
+        if let Some(at) = opened {
+            let id = &ids[at];
+            page.walk = stops
+                .iter()
+                .position(|stop| matches!(stop, super::doc::Stop::Field(field, _) if field == id));
+            continue;
+        }
+        page.walk = page
+            .walk
+            .filter(|_| !stops.is_empty())
+            .map(|at| at.min(stops.len() - 1));
+        return drawn;
+    }
+    let fields = super::Fields {
+        held: &face.fields,
+        walked: face.walked_field(),
+    };
+    let chat_face = face.chats.entry(chat.clone()).or_default();
+    super::asks::draw(asks, chat, &fields, &mut chat_face.ask, rows, width, theme)
+}
+
 /// The question in the composer's box, its edge in the attention ink, and
 /// where the caret is when it has a field.
 fn ask_box(
-    ui: &mut AskUi,
+    face: &mut Face,
+    chat: &ChatId,
     asks: &AsksView,
     summary: &ControlsSummary,
     rows: usize,
     above: usize,
     width: usize,
-    theme: Theme,
 ) -> (AskLines, Option<(usize, usize)>) {
-    let card = &asks.card;
-    ui.sync(card);
-    ui.set_room(rows);
+    let theme = face.theme;
     let inner = width.saturating_sub(2 * MARGIN + 4).max(1);
-    let drawn = ui.box_lines(card, inner, theme);
-    let (lines, _, _) = framed(
-        drawn.lines,
-        theme.attention(),
-        &ROUNDED,
-        summary,
-        width,
-        theme,
-    );
-    let choices = crate::chat::ask::choice_order(card);
-    let offers: Vec<&app_core::asks::AnswerOffer> = asks
-        .main
-        .iter()
-        .chain(asks.others.iter())
-        .chain(asks.refusals.iter())
-        .collect();
-    let mut out: AskLines = lines.into_iter().map(|line| (line, Vec::new())).collect();
-    for (row, (from, to), spot) in drawn.spots {
-        let crate::chat::ask::BoxSpot::Choice(at) = spot else {
-            continue;
-        };
-        let Some(choice) = choices.get(at).and_then(|i| card.choices.get(*i)) else {
-            continue;
-        };
-        let offer = offers.iter().find(|offer| offer.outcome == choice.outcome);
-        if let Some(act) = offer.and_then(|offer| offer.press.ready())
-            && let Some((_, spots)) = out.get_mut(row + 1)
+    let drawn = draw_ask(face, chat, asks, rows, inner);
+    let walk = face.page.as_ref().and_then(|page| page.walk);
+    let walked_row = walk.and_then(|at| drawn.doc.stop_line(at));
+    let walked = walk.and_then(|at| face.page.as_ref()?.stops.get(at).cloned());
+    let (mut lines, spots, caret) = drawn.doc.into_parts();
+    // The line walked to is marked where it starts, or, among offers on
+    // one line, the one walked to is lit.
+    if let Some(row) = walked_row
+        && let Some(line) = lines.get_mut(row)
+    {
+        let leads = line.spans.first().is_some_and(|span| span.content == "  ");
+        if leads {
+            line.spans[0] = Span::styled("› ", theme.attention());
+        } else if let Some(super::doc::Stop::Press(intent)) = &walked
+            && let Some((_, (from, to), _)) = spots
+                .iter()
+                .find(|(at, _, click)| *at == row && *click == Click::Do(intent.clone()))
         {
-            let columns = (MARGIN + 2 + from, MARGIN + 2 + to);
-            spots.push((columns, Click::Do(TermIntent::Act(act.clone()))));
+            text::highlight(line, *from, *to, theme.attention().add_modifier(ratatui::style::Modifier::REVERSED));
         }
     }
-    let cursor = drawn
-        .cursor
-        .map(|(row, col)| (above + 1 + row, MARGIN + 2 + col));
+    let (lines, _, _) = framed(lines, theme.attention(), &ROUNDED, summary, width, theme);
+    let mut out: AskLines = lines.into_iter().map(|line| (line, Vec::new())).collect();
+    for (row, (from, to), click) in spots {
+        if let Some((_, spots)) = out.get_mut(row + 1) {
+            spots.push(((MARGIN + 2 + from, MARGIN + 2 + to), click));
+        }
+    }
+    let cursor = caret.map(|(row, col)| (above + 1 + row, MARGIN + 2 + col));
     (out, cursor)
 }

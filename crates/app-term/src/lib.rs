@@ -13,6 +13,7 @@ mod place;
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
+use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::kit::{ChatId, Cx, Depth, Effect, HostFacts, Interest, ProfileId, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
@@ -124,6 +125,7 @@ impl Shape for Term {
     type Frame = TermFrame;
 
     const QUESTIONS: Questions = Questions::OneByOne;
+    const OVERVIEW: Overview = Overview::Pane;
     const RESTARTS_IN_FRONT: bool = true;
 
     fn new(config: TermConfig) -> Place {

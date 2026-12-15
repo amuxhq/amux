@@ -1,14 +1,10 @@
 //! Answering what an agent asks.
 
-use app_core::accounts::Holder;
-use app_core::asks::{AnswerKey, AskField, AsksAct, AsksView, FormEntry, Questions};
+use app_core::asks::{AnswerKey, AskField, AsksAct, AsksView, FormEntry};
 use app_core::composer::Notice;
-use app_core::kit::{Cx, Effect, HostFacts, Kind, Offer, Told};
-use app_core::new_agent::Manner;
-use app_core::{Act, Body, Core, FieldId, News, Shape, Wanted, Why};
-use app_desk::{Desk as DeskShape, DeskConfig, DeskFrame, DeskIntent, Place};
-use app_test::TestApp;
-use app_world::{Machine, Step, World};
+use app_core::kit::{Effect, HostNews, Kind, Offer};
+use app_core::{Act, FieldId, Why};
+use app_world::{Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
 use ui_view::{AskMode, CardState, ChoiceOutcome, FieldProblem, QuestionAnswerSummary};
 use wire::claude_answer::Of as Answer;
@@ -19,6 +15,7 @@ use wire::{
     claude_input, permission_answer,
 };
 
+use crate::elsewhere::{Phone, on_a_phone};
 use crate::support::{Desk, far_away, while_it_works};
 
 /// Long enough for an ask to have been read.
@@ -38,10 +35,9 @@ impl Desk {
         self.w.settle();
     }
 
-    fn press(&mut self, offer: impl Fn(&AsksView) -> Offer<Act, Why>) {
+    fn answer(&mut self, offer: impl Fn(&AsksView) -> Offer<Act, Why>) {
         let offer = offer(self.ask());
-        self.app.press(&offer);
-        self.w.settle();
+        self.press(&offer);
     }
 
     fn answers(&self) -> Vec<Answer> {
@@ -62,7 +58,7 @@ impl Desk {
     }
 
     fn choose(&mut self, question: usize, option: usize) {
-        self.press(|ask| picks(ask, question, option));
+        self.answer(|ask| picks(ask, question, option));
     }
 
     fn picked(&self, question: usize) -> Vec<bool> {
@@ -197,7 +193,7 @@ fn a_half_written_message_waits_behind_an_ask_and_comes_back_after() {
     let mut desk = while_it_works();
     desk.type_words("and then the tests");
     desk.asked("one", to_run("ls"));
-    desk.press(main);
+    desk.answer(main);
     assert_eq!(desk.answers(), [allowed(None)]);
     assert_eq!(desk.pane().asks, None);
     assert_eq!(desk.written(), "and then the tests");
@@ -225,7 +221,7 @@ fn a_return_meant_for_a_message_does_not_answer_an_ask_that_just_appeared() {
     assert!(!desk.ask().takes_keys);
     desk.w.advance(1);
     assert!(desk.ask().takes_keys);
-    desk.press(|ask| ask.by_return.clone());
+    desk.answer(|ask| ask.by_return.clone());
     assert_eq!(desk.answers(), [allowed(None)]);
 }
 
@@ -242,7 +238,7 @@ fn an_ask_that_takes_keys_goes_on_taking_them() {
 fn a_click_answers_an_ask_that_just_appeared() {
     let mut desk = while_it_works();
     desk.asked("one", to_run("ls"));
-    desk.press(main);
+    desk.answer(main);
     assert_eq!(desk.answers(), [allowed(None)]);
 }
 
@@ -285,9 +281,9 @@ fn the_next_ask_shows_by_itself_with_nothing_of_the_first() {
     assert_eq!((desk.ask().card.position, desk.ask().card.count), (1, 2));
     assert_eq!(desk.ask().card.key, "one");
     desk.choose(0, 1);
-    desk.press(|ask| ask.questions.as_ref().unwrap().each[0].add_note.clone());
+    desk.answer(|ask| ask.questions.as_ref().unwrap().each[0].add_note.clone());
     desk.write_in(AskField::QuestionNote(0), "not dark");
-    desk.press(send);
+    desk.answer(send);
     assert_eq!((desk.ask().card.position, desk.ask().card.count), (1, 1));
     assert_eq!(desk.ask().card.key, "two");
     assert_eq!(desk.picked(0), [false, false]);
@@ -396,7 +392,7 @@ fn what_is_always_allowed_is_what_was_offered() {
         desk.ask().main.as_ref().unwrap().outcome,
         ChoiceOutcome::AllowOnce
     );
-    desk.press(|ask| ask.others[1].press.clone());
+    desk.answer(|ask| ask.others[1].press.clone());
     assert_eq!(desk.answers(), [allowed(Some(1))]);
 }
 
@@ -419,7 +415,7 @@ fn no_key_allows_an_ask_that_is_to_be_refused_unless_told_otherwise() {
         key: AnswerKey::Return,
     });
     assert_eq!(desk.answers(), []);
-    desk.press(|ask| ask.others[0].press.clone());
+    desk.answer(|ask| ask.others[0].press.clone());
     assert_eq!(desk.answers(), [allowed(None)]);
 }
 
@@ -428,17 +424,17 @@ fn a_refusal_takes_a_reason_that_may_be_left_out() {
     let mut desk = while_it_works();
     desk.asked("one", to_run("ls"));
     desk.w.advance(READ_MS);
-    desk.press(|ask| ask.by_escape.clone());
+    desk.answer(|ask| ask.by_escape.clone());
     assert_eq!(desk.ask().mode, AskMode::DenyNote);
-    desk.press(|ask| ask.by_escape.clone());
+    desk.answer(|ask| ask.by_escape.clone());
     assert_eq!(desk.ask().mode, AskMode::Normal);
     assert_eq!(desk.answers(), []);
-    desk.press(refusal);
-    desk.press(note_send);
+    desk.answer(refusal);
+    desk.answer(note_send);
     desk.asked("two", to_run("ls"));
-    desk.press(refusal);
+    desk.answer(refusal);
     desk.write_in(AskField::Note, " use the other folder ");
-    desk.press(note_send);
+    desk.answer(note_send);
     assert_eq!(desk.answers(), [denied(""), denied("use the other folder")]);
 }
 
@@ -446,12 +442,12 @@ fn a_refusal_takes_a_reason_that_may_be_left_out() {
 fn the_note_goes_with_the_refusal_that_was_pressed() {
     let mut desk = while_it_works();
     desk.asked("one", to_run("ls"));
-    desk.press(|ask| ask.refusals[1].press.clone());
+    desk.answer(|ask| ask.refusals[1].press.clone());
     let note = desk.ask().note.as_ref().unwrap();
     assert_eq!(note.send.outcome, ChoiceOutcome::DenyAndStop);
     assert_eq!(note.others[0].outcome, ChoiceOutcome::Deny);
-    desk.press(|ask| ask.back.clone());
-    desk.press(|ask| ask.refuse.clone());
+    desk.answer(|ask| ask.back.clone());
+    desk.answer(|ask| ask.refuse.clone());
     let note = desk.ask().note.as_ref().unwrap();
     assert_eq!(note.send.outcome, ChoiceOutcome::Deny);
 }
@@ -460,12 +456,12 @@ fn the_note_goes_with_the_refusal_that_was_pressed() {
 fn a_plan_goes_back_only_with_what_to_change() {
     let mut desk = while_it_works();
     desk.asked("one", plan());
-    desk.press(refusal);
+    desk.answer(refusal);
     assert_eq!(note_send(desk.ask()), Offer::Disabled(Why::NothingWritten));
     desk.write_in(AskField::Note, "  ");
     assert_eq!(note_send(desk.ask()), Offer::Disabled(Why::NothingWritten));
     desk.write_in(AskField::Note, "smaller steps");
-    desk.press(note_send);
+    desk.answer(note_send);
     let sent = Answer::Plan(wire::PlanAnswer {
         choice: PlanChoice::KeepPlanning as i32,
         note: Some("smaller steps".to_owned()),
@@ -489,10 +485,10 @@ fn an_approved_plan_changes_the_permission_only_if_the_person_says() {
         matches!(&switch.with, ChoiceOutcome::ApprovePlan { mode, .. } if mode == "auto"),
         "it names the new permission"
     );
-    desk.press(main);
+    desk.answer(main);
     desk.asked("two", plan());
-    desk.press(|ask| ask.switch.as_ref().unwrap().turn.clone());
-    desk.press(main);
+    desk.answer(|ask| ask.switch.as_ref().unwrap().turn.clone());
+    desk.answer(main);
     assert_eq!(
         desk.answers(),
         [
@@ -516,7 +512,7 @@ fn several_options_go_with_the_persons_own_words() {
     desk.choose(0, 1);
     desk.write_in(AskField::Other(0), "mauve");
     assert_eq!(desk.picked(0), [true, false, true]);
-    desk.press(send);
+    desk.answer(send);
     let sent = QuestionResponse {
         selected: vec![0, 2],
         other: Some("mauve".to_owned()),
@@ -552,7 +548,7 @@ fn the_options_the_agent_recommends_are_picked_on_a_card_of_them_all() {
     // Picking only picks.
     desk.choose(0, 0);
     assert_eq!(desk.answers(), []);
-    desk.press(send);
+    desk.answer(send);
     let skipped = QuestionResponse::default();
     assert_eq!(desk.answers(), [responses(vec![picked(0), skipped])]);
 }
@@ -567,8 +563,8 @@ fn skipping_one_question_keeps_the_answers_to_the_others() {
     desk.choose(0, 1);
     assert_eq!(skip_all(desk.ask()), Offer::Hidden);
     desk.app.press_stale(stale.ready().unwrap().clone());
-    desk.press(|ask| ask.questions.as_ref().unwrap().each[1].skip.clone());
-    desk.press(send);
+    desk.answer(|ask| ask.questions.as_ref().unwrap().each[1].skip.clone());
+    desk.answer(send);
     let skipped = QuestionResponse::default();
     let sent = vec![picked(1), skipped.clone(), skipped];
     assert_eq!(desk.answers(), [responses(sent)]);
@@ -578,7 +574,7 @@ fn skipping_one_question_keeps_the_answers_to_the_others() {
 fn every_question_can_be_skipped_while_none_is_answered() {
     let mut desk = while_it_works();
     desk.asked("one", three_questions());
-    desk.press(|ask| ask.questions.as_ref().unwrap().skip_all.clone());
+    desk.answer(|ask| ask.questions.as_ref().unwrap().skip_all.clone());
     let skipped = vec![QuestionResponse::default(); 3];
     assert_eq!(desk.answers(), [responses(skipped)]);
 }
@@ -588,9 +584,9 @@ fn a_note_goes_with_the_answer_to_its_question() {
     let mut desk = while_it_works();
     desk.asked("one", three_questions());
     desk.choose(1, 0);
-    desk.press(|ask| ask.questions.as_ref().unwrap().each[1].add_note.clone());
+    desk.answer(|ask| ask.questions.as_ref().unwrap().each[1].add_note.clone());
     desk.write_in(AskField::QuestionNote(1), "for now");
-    desk.press(send);
+    desk.answer(send);
     let noted = QuestionResponse {
         note: Some("for now".to_owned()),
         ..picked(0)
@@ -605,11 +601,11 @@ fn words_in_place_of_an_answer_go_with_what_was_answered_so_far() {
     let mut desk = while_it_works();
     desk.asked("one", three_questions());
     desk.choose(0, 1);
-    desk.press(|ask| ask.reply.clone());
+    desk.answer(|ask| ask.reply.clone());
     let reply = |ask: &AsksView| ask.replying.as_ref().unwrap().send.clone();
     assert_eq!(reply(desk.ask()), Offer::Disabled(Why::NothingWritten));
     desk.write_in(AskField::Reply, "what do you mean?");
-    desk.press(reply);
+    desk.answer(reply);
     let [Answer::Reply(sent)] = &desk.answers()[..] else {
         panic!("one reply was sent: {:?}", desk.answers());
     };
@@ -628,7 +624,7 @@ fn a_secret_answer_is_shown_nowhere() {
     desk.write_in(AskField::Other(0), "hunter2");
     let each = &desk.ask().questions.as_ref().unwrap().each;
     assert_eq!(each[0].summary, QuestionAnswerSummary::SecretAnswered);
-    desk.press(send);
+    desk.answer(send);
     let sent = QuestionResponse {
         other: Some("hunter2".to_owned()),
         ..Default::default()
@@ -675,11 +671,11 @@ fn a_form_starts_with_its_defaults_and_goes_only_once_it_is_right() {
     let copies = desk.ask_field(AskField::Form(1));
     desk.app.write_over(&copies, "3");
     desk.write_in(AskField::Form(0), "c");
-    desk.press(|ask| match &ask.form[3].entry {
+    desk.answer(|ask| match &ask.form[3].entry {
         FormEntry::OneOf { options, .. } => options[1].pick.clone(),
         other => panic!("it is one of two: {other:?}"),
     });
-    desk.press(main);
+    desk.answer(main);
     let [Answer::Form(sent)] = &desk.answers()[..] else {
         panic!("one form was sent: {:?}", desk.answers());
     };
@@ -698,7 +694,7 @@ fn a_form_starts_with_its_defaults_and_goes_only_once_it_is_right() {
 fn a_form_can_be_declined_unfilled() {
     let mut desk = while_it_works();
     desk.asked("one", form());
-    desk.press(refusal);
+    desk.answer(refusal);
     let [Answer::Form(sent)] = &desk.answers()[..] else {
         panic!("it was declined: {:?}", desk.answers());
     };
@@ -726,10 +722,10 @@ fn a_page_on_the_agents_own_device_opens_only_there() {
     desk.asked("one", link(local));
     assert_eq!(desk.ask().link.as_ref().unwrap().only_on, None);
     desk.app.effects();
-    desk.press(|ask| ask.link.as_ref().unwrap().open.clone());
+    desk.answer(|ask| ask.link.as_ref().unwrap().open.clone());
     assert_eq!(desk.app.effects(), [Effect::OpenUrl(local.to_owned())]);
     assert!(desk.ask().link.as_ref().unwrap().opened);
-    desk.press(main);
+    desk.answer(main);
     assert_eq!(desk.answers().len(), 1);
 }
 
@@ -800,7 +796,7 @@ fn an_answer_refused_because_its_device_is_away_is_not_sent_later() {
     desk.w.advance(60_000);
     desk.choose(0, 1);
     desk.write_in(AskField::Other(1), "about a dozen");
-    desk.press(send);
+    desk.answer(send);
     let CardState::Rejected(why) = &desk.ask().card.state else {
         panic!("it was refused: {:?}", desk.ask().card.state);
     };
@@ -810,7 +806,7 @@ fn an_answer_refused_because_its_device_is_away_is_not_sent_later() {
     desk.w.mend(studio, here);
     desk.w.advance(60_000);
     assert_eq!(desk.answers(), []);
-    desk.press(send);
+    desk.answer(send);
     assert_eq!(desk.answers().len(), 1);
     assert_eq!(desk.pane().asks, None);
 }
@@ -837,7 +833,13 @@ fn an_answer_that_may_not_have_arrived_is_sent_again_only_by_the_person() {
     assert_eq!(send(desk.ask()), Offer::Disabled(Why::NotConfirmed));
     desk.w.advance(600_000);
     assert_eq!(desk.answers(), []);
-    desk.press(|ask| ask.resend.clone());
+    let resend = desk.ask().resend.clone();
+    let held = desk.hold_request(Kind::SendInput);
+    desk.app.press(&resend);
+    desk.w.until_held(&held);
+    desk.app.press(&resend);
+    desk.w.release(held);
+    desk.w.settle();
     let skipped = QuestionResponse::default();
     let sent = vec![picked(1), skipped.clone(), skipped];
     assert_eq!(desk.answers(), [responses(sent)]);
@@ -847,11 +849,11 @@ fn an_answer_that_may_not_have_arrived_is_sent_again_only_by_the_person() {
 #[test]
 fn an_answer_put_aside_leaves_the_ask_open_with_what_was_entered() {
     let mut desk = unconfirmed();
-    desk.press(|ask| ask.discard.clone());
+    desk.answer(|ask| ask.discard.clone());
     assert_eq!(desk.ask().card.state, CardState::Open);
     assert_eq!(desk.picked(0), [false, true]);
     desk.choose(0, 0);
-    desk.press(send);
+    desk.answer(send);
     let skipped = QuestionResponse::default();
     let sent = vec![picked(0), skipped.clone(), skipped];
     assert_eq!(desk.answers(), [responses(sent)]);
@@ -897,6 +899,23 @@ fn a_half_written_answer_stays_while_its_ask_is_open() {
 }
 
 #[test]
+fn a_half_written_answer_holds_an_update_back_until_it_is_sent() {
+    let mut desk = while_it_works();
+    desk.asked("one", questions(vec![question("Which?", &["A", "B"])]));
+    desk.app.host(HostNews::Update(Some("0.12.0".to_owned())));
+    desk.app.host(HostNews::Active(false));
+    desk.write_in(AskField::Other(0), "neither");
+    let restarts = |desk: &mut Desk| {
+        desk.w.advance(60 * 60_000);
+        let mut effects = desk.app.effects().into_iter();
+        effects.any(|effect| matches!(effect, Effect::Restart { .. }))
+    };
+    assert!(!restarts(&mut desk));
+    desk.answer(send);
+    assert!(restarts(&mut desk));
+}
+
+#[test]
 fn a_half_written_answer_goes_when_its_ask_is_answered_while_nobody_is_there() {
     let mut desk = far_away();
     desk.say("start");
@@ -914,87 +933,21 @@ fn a_half_written_answer_goes_when_its_ask_is_answered_while_nobody_is_there() {
 
 // --- one question after another ---------------------------------------------------------
 
-/// An app that puts questions one after another, as the phones and the
-/// terminal do.
-enum Steps {}
-
-impl Shape for Steps {
-    type Config = DeskConfig;
-    type Nav = Place;
-    type Intent = DeskIntent;
-    type Frame = DeskFrame;
-
-    const QUESTIONS: Questions = Questions::OneByOne;
-    const RESTARTS_IN_FRONT: bool = false;
-
-    fn new(config: DeskConfig) -> Place {
-        DeskShape::new(config)
-    }
-
-    fn holder(config: &DeskConfig) -> Holder {
-        DeskShape::holder(config)
-    }
-
-    fn manner(config: &DeskConfig) -> Manner {
-        DeskShape::manner(config)
-    }
-
-    fn go(place: &mut Place, body: &mut Body, intent: DeskIntent, cx: &mut Cx<'_>) {
-        DeskShape::go(place, body, intent, cx);
-    }
-
-    fn said(place: &mut Place, body: &mut Body, news: News, cx: &mut Cx<'_>) {
-        DeskShape::said(place, body, news, cx);
-    }
-
-    fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
-        DeskShape::settle(place, body, cx)
-    }
-
-    fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {
-        DeskShape::wanted(place, body, facts)
-    }
-
-    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
-        DeskShape::frame(place, body, told)
-    }
-}
-
-struct Phone {
-    w: World,
-    studio: Machine,
-    agent: AgentKey,
-    app: TestApp<Core<Steps>>,
-}
-
-/// A chat whose agent asks this, in such an app.
+/// The phone with this asked in the chat that is open.
 fn asked_on_a_phone(ask: Ask) -> Phone {
-    let mut w = World::new(1);
-    let studio = w.machine("studio");
-    let agent = studio.agent("fix-login");
-    let mut app = w.attach::<Core<Steps>>(studio);
-    app.press_stale(DeskIntent::OpenChat(studio.chat(&agent)));
-    w.settle();
-    studio.agent_asks(&agent, "one", ask);
-    Phone {
-        w,
-        studio,
-        agent,
-        app,
-    }
+    let phone = on_a_phone();
+    phone.studio.agent_asks(&phone.agent, "one", ask);
+    phone
 }
 
 impl Phone {
     fn ask(&self) -> &AsksView {
-        let chat = self.studio.chat(&self.agent);
-        let pane = &self.app.screen().chats[&chat];
-        pane.asks.as_ref().expect("an ask stands")
+        self.pane().asks.as_ref().expect("an ask stands")
     }
 
-    fn press(&mut self, offer: impl Fn(&AsksView) -> Offer<Act, Why>) {
+    fn answer(&mut self, offer: impl Fn(&AsksView) -> Offer<Act, Why>) {
         let offer = offer(self.ask());
-        self.app.press(&offer);
-        self.w.settle();
+        self.press(&offer);
     }
 
     fn answers(&self) -> Vec<Answer> {
@@ -1012,7 +965,7 @@ impl Phone {
 fn a_tap_answers_a_lone_plain_question() {
     let mut phone = asked_on_a_phone(questions(vec![question("Which?", &["red", "blue"])]));
     assert!(phone.ask().questions.as_ref().unwrap().picking_answers);
-    phone.press(|ask| picks(ask, 0, 1));
+    phone.answer(|ask| picks(ask, 0, 1));
     assert_eq!(phone.answers(), [responses(vec![picked(1)])]);
 }
 
@@ -1024,7 +977,7 @@ fn previews_can_be_read_before_choosing_and_choosing_waits_for_a_send() {
     let mut phone = asked_on_a_phone(questions(vec![asked]));
     let each = |ask: &AsksView| ask.questions.as_ref().unwrap().each[0].clone();
     assert_eq!(each(phone.ask()).preview, Some(0));
-    phone.press(|ask| each(ask).options[1].look.clone());
+    phone.answer(|ask| each(ask).options[1].look.clone());
     assert_eq!(each(phone.ask()).preview, Some(1));
     assert!(
         each(phone.ask())
@@ -1032,9 +985,9 @@ fn previews_can_be_read_before_choosing_and_choosing_waits_for_a_send() {
             .iter()
             .all(|option| !option.picked)
     );
-    phone.press(|ask| picks(ask, 0, 0));
+    phone.answer(|ask| picks(ask, 0, 0));
     assert_eq!(phone.answers(), []);
-    phone.press(|ask| each(ask).next);
+    phone.answer(|ask| each(ask).next);
     assert_eq!(phone.answers(), [responses(vec![picked(0)])]);
 }
 
@@ -1043,14 +996,14 @@ fn an_answer_changed_afterwards_leads_back_to_the_review() {
     let mut phone = asked_on_a_phone(three_questions());
     let each = |ask: &AsksView, at: usize| ask.questions.as_ref().unwrap().each[at].clone();
     assert_eq!(phone.at(), Some(0));
-    phone.press(|ask| picks(ask, 0, 0));
+    phone.answer(|ask| picks(ask, 0, 0));
     assert_eq!(phone.at(), Some(1));
-    phone.press(|ask| each(ask, 1).skip);
+    phone.answer(|ask| each(ask, 1).skip);
     assert_eq!(phone.at(), Some(2));
-    phone.press(|ask| ask.back.clone());
+    phone.answer(|ask| ask.back.clone());
     assert_eq!(phone.at(), Some(1));
-    phone.press(|ask| each(ask, 2).go);
-    phone.press(|ask| picks(ask, 2, 1));
+    phone.answer(|ask| each(ask, 2).go);
+    phone.answer(|ask| picks(ask, 2, 1));
     assert_eq!(phone.at(), None);
     let summaries = || {
         let all = phone.ask().questions.as_ref().unwrap();
@@ -1063,10 +1016,10 @@ fn an_answer_changed_afterwards_leads_back_to_the_review() {
     let skipped = QuestionAnswerSummary::Skipped;
     let shown: Vec<_> = summaries();
     assert_eq!(shown, [answered("red"), skipped, answered("later")]);
-    phone.press(|ask| each(ask, 0).go);
-    phone.press(|ask| picks(ask, 0, 1));
+    phone.answer(|ask| each(ask, 0).go);
+    phone.answer(|ask| picks(ask, 0, 1));
     assert_eq!(phone.at(), None);
-    phone.press(send);
+    phone.answer(send);
     let sent = vec![picked(1), QuestionResponse::default(), picked(1)];
     assert_eq!(phone.answers(), [responses(sent)]);
 }
@@ -1076,8 +1029,8 @@ fn an_answer_of_ones_own_is_asked_for_first() {
     let mut phone = asked_on_a_phone(questions(vec![question("Which?", &["red", "blue"])]));
     let each = |ask: &AsksView| ask.questions.as_ref().unwrap().each[0].clone();
     assert_eq!(each(phone.ask()).other, None);
-    phone.press(|ask| each(ask).something_else);
+    phone.answer(|ask| each(ask).something_else);
     assert!(each(phone.ask()).other.is_some());
-    phone.press(|ask| each(ask).something_else);
+    phone.answer(|ask| each(ask).something_else);
     assert_eq!(each(phone.ask()).other, None);
 }

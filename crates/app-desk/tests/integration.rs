@@ -4,9 +4,11 @@
 mod accounts;
 mod agents;
 mod asks;
+mod card;
 mod comments;
 mod composer;
 mod crashes;
+mod elsewhere;
 mod feed;
 mod files;
 mod fleet;

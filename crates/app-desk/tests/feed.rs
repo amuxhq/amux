@@ -3,8 +3,10 @@
 use app_core::feed::{FeedAct, NotRead, Spot};
 use app_core::kit::{Effect, Kind, Offer, Older};
 use app_core::{Act, Gone};
+use app_desk::{DeskCore, DeskIntent};
 use app_world::Step;
-use ui_view::ChatProblem;
+use ui_view::{AttachmentView, ChatProblem, ProsePart, RowKind, TurnLine};
+use wire::BlobRef;
 
 use crate::support::{
     Desk, at_a_long_chat, at_the_desk, far_away, far_away_after_a_long_chat, text, tool,
@@ -25,12 +27,9 @@ impl Desk {
 
     fn row(&self, words: &str) -> String {
         let at = self.read().iter().position(|row| row.contains(words));
-        let drawn = self.pane().rows.iter().filter(|row| {
-            matches!(
-                row.kind,
-                ui_view::RowKind::Prompt { .. } | ui_view::RowKind::Prose { .. }
-            )
-        });
+        let rows = self.pane().rows.iter();
+        let drawn =
+            rows.filter(|row| matches!(row.kind, RowKind::Prompt { .. } | RowKind::Prose { .. }));
         let ids: Vec<String> = drawn.map(|row| row.id.clone()).collect();
         ids[at.unwrap_or_else(|| panic!("no row says {words}: {:?}", self.read()))].clone()
     }
@@ -41,6 +40,30 @@ impl Desk {
             self.say(&format!("question {n}"));
             self.agent_says(&format!("answer {n}"));
         }
+    }
+
+    /// The line each finished turn has, oldest first.
+    fn turns(&self) -> Vec<TurnLine> {
+        let rows = self.pane().rows.iter();
+        rows.filter_map(|row| match &row.kind {
+            RowKind::TurnLine(line) => Some(line.clone()),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// The file their message holds, as it is drawn.
+    fn sent_file(&self) -> BlobRef {
+        let rows = self.pane().rows.iter();
+        let mut parts = rows.flat_map(|row| match &row.kind {
+            RowKind::Prompt { text, .. } => &text[..],
+            _ => &[],
+        });
+        let file = parts.find_map(|part| match part {
+            ProsePart::Attachment(AttachmentView::File(file)) => Some(file.clone()),
+            _ => None,
+        });
+        file.expect("a message holds a file")
     }
 
     fn landed_on(&self) -> Option<String> {
@@ -93,6 +116,34 @@ fn rows_stay_through_a_dropped_connection_and_the_gap_is_filled_once() {
     desk.w.advance(60_000);
     assert_eq!(desk.read(), ["> hello", "one", "two"]);
     assert_eq!(desk.pane().feed.problem, None);
+}
+
+#[test]
+fn a_chat_held_here_opens_at_once_while_its_device_is_away_and_says_so() {
+    let mut desk = far_away();
+    desk.talk(1);
+    let mut desk = desk.quit();
+    let (a, b) = (desk.studio, desk.here);
+    desk.w.cut(a, b);
+    desk.w.advance(60_000);
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    assert_eq!(desk.read(), ["> question 1", "answer 1"]);
+    let problem = desk.pane().feed.problem.clone();
+    assert!(
+        matches!(&problem, Some(ChatProblem::HostAway { host, .. }) if host.as_deref() == Some("studio")),
+        "{problem:?}"
+    );
+}
+
+#[test]
+fn a_chat_opened_again_as_it_closes_goes_on_hearing_of_changes() {
+    let mut desk = at_the_desk();
+    let chat = desk.chat.clone();
+    desk.app.press_stale(DeskIntent::CloseChat);
+    desk.app.press_stale(DeskIntent::OpenChat(chat));
+    desk.agent_says("still here");
+    assert_eq!(desk.read(), ["still here"]);
 }
 
 #[test]
@@ -166,6 +217,24 @@ fn a_chat_left_while_reading_back_opens_where_it_was_left() {
 }
 
 #[test]
+fn older_rows_come_above_until_the_start_of_the_chat() {
+    let mut desk = at_a_long_chat();
+    desk.scroll_to("question 60", 4);
+    let mut held = desk.read();
+    loop {
+        desk.feed(FeedAct::Older);
+        let read = desk.read();
+        assert!(read.ends_with(&held), "nothing below moves");
+        if read.len() == held.len() {
+            break;
+        }
+        held = read;
+    }
+    assert_eq!(held[0], "> the first thing");
+    assert!(!desk.pane().feed.following);
+}
+
+#[test]
 fn older_messages_on_a_device_that_is_away_are_not_the_start_of_the_chat() {
     let mut desk = far_away_after_a_long_chat();
     let (a, b) = (desk.studio, desk.here);
@@ -227,6 +296,19 @@ fn a_mark_whose_device_is_away_names_it_and_moves_nobody() {
 }
 
 #[test]
+fn a_mark_is_given_up_once_they_go_elsewhere() {
+    let mut desk = at_a_long_chat();
+    let first = desk.pane().ruler.marks[0].order;
+    let page = desk.hold_reply(Kind::ListEntries);
+    desk.feed(FeedAct::Message(first));
+    desk.feed(FeedAct::ToNewest);
+    desk.w.release(page);
+    desk.w.settle();
+    assert_eq!(desk.pane().feed.jump, None);
+    assert!(desk.pane().feed.following);
+}
+
+#[test]
 fn going_back_is_first_to_the_question_being_answered_then_one_by_one() {
     let mut desk = at_the_desk();
     desk.talk(3);
@@ -284,6 +366,106 @@ fn a_turn_folds_for_one_who_watched_it_end_and_not_for_one_reading_it() {
     }
 }
 
+#[test]
+fn a_turn_whose_device_is_away_stays_folded_says_so_and_can_be_tried_again() {
+    let mut desk = far_away_after_a_long_chat();
+    let (a, b) = (desk.studio, desk.here);
+    let first = desk.pane().ruler.marks[0].order;
+    desk.feed(FeedAct::Message(first));
+    let turn = desk.turns()[0].clone();
+    assert!(turn.work && !turn.open);
+    desk.w.cut(a, b);
+    desk.w.advance(60_000);
+    desk.feed(FeedAct::Turn(turn.turn));
+    let turn = desk.turns()[0].clone();
+    assert!(turn.unreachable && !turn.open, "{turn:?}");
+    desk.w.mend(a, b);
+    desk.w.advance(60_000);
+    desk.feed(FeedAct::Turn(turn.turn));
+    let turn = desk.turns()[0].clone();
+    assert!(turn.open && !turn.unreachable, "{turn:?}");
+    assert!(desk.read().contains(&"having a look".to_owned()));
+}
+
+#[test]
+fn a_turn_closed_before_its_steps_came_stays_closed() {
+    let mut desk = far_away_after_a_long_chat();
+    let first = desk.pane().ruler.marks[0].order;
+    desk.feed(FeedAct::Message(first));
+    let turn = desk.turns()[0].turn;
+    let steps = desk.hold_reply(Kind::ListItems);
+    desk.feed(FeedAct::Turn(turn));
+    assert!(desk.turns()[0].loading);
+    desk.feed(FeedAct::Turn(turn));
+    desk.w.release(steps);
+    desk.w.settle();
+    assert!(!desk.turns()[0].open);
+    assert!(!desk.read().contains(&"having a look".to_owned()));
+}
+
+#[test]
+fn a_turn_opened_stays_open_through_a_dropped_connection() {
+    let mut desk = far_away();
+    desk.say("go");
+    desk.agent_does(&[
+        text("working on it"),
+        tool(),
+        text("all done"),
+        Step::TurnEnd,
+    ]);
+    let turn = desk.turns()[0].turn;
+    desk.feed(FeedAct::Turn(turn));
+    let (a, b) = (desk.studio, desk.here);
+    desk.w.cut(a, b);
+    desk.w.advance(60_000);
+    desk.w.mend(a, b);
+    desk.w.advance(60_000);
+    assert!(desk.turns()[0].open);
+    assert!(desk.read().contains(&"working on it".to_owned()));
+}
+
+// --- pictures and files ------------------------------------------------------------------
+
+/// At a device whose chat holds a file that was sent from another, which
+/// this one has not fetched.
+fn a_file_sent_from_elsewhere() -> Desk {
+    let mut desk = far_away();
+    desk.pick("notes.txt", 5, None);
+    desk.file_is(Ok(b"notes"));
+    desk.say("read this");
+    desk.app = desk.w.attach::<DeskCore>(desk.studio);
+    let chat = desk.studio.chat(&desk.agent);
+    desk.open(&chat);
+    desk.chat = chat;
+    desk.app.effects();
+    desk
+}
+
+#[test]
+fn a_file_pressed_while_it_is_on_its_way_opens_once_when_it_is_here() {
+    let mut desk = a_file_sent_from_elsewhere();
+    let file = desk.sent_file();
+    let fetch = desk.hold_reply(Kind::GetBlob);
+    desk.feed(FeedAct::Open(file.clone()));
+    desk.app.effects();
+    desk.w.release(fetch);
+    desk.w.settle();
+    assert_eq!(desk.app.effects(), [Effect::ShowFile(file)]);
+}
+
+#[test]
+fn a_file_that_could_not_be_fetched_is_fetched_again_when_pressed() {
+    let mut desk = a_file_sent_from_elsewhere();
+    let file = desk.sent_file();
+    let fetch = desk.hold_request(Kind::GetBlob);
+    desk.feed(FeedAct::Open(file.clone()));
+    desk.w.lose(fetch);
+    desk.w.settle();
+    assert_eq!(desk.app.effects(), []);
+    desk.feed(FeedAct::Open(file.clone()));
+    assert_eq!(desk.app.effects(), [Effect::ShowFile(file)]);
+}
+
 // --- links and what is gone ----------------------------------------------------------------
 
 #[test]
@@ -314,4 +496,43 @@ fn what_was_read_stays_up_when_its_agent_is_deleted() {
     desk.w.settle();
     assert_eq!(desk.read(), ["> hello", "hi"]);
     assert_eq!(desk.pane().gone, Some(Gone::Deleted));
+}
+
+#[test]
+fn a_chat_of_an_agent_that_exited_stays_up_and_says_how_it_ended() {
+    let mut desk = at_the_desk();
+    desk.say("hello");
+    desk.agent_does(&[text("hi"), Step::Exit { code: 3 }]);
+    assert_eq!(desk.read(), ["> hello", "hi"]);
+    let problem = desk.pane().feed.problem.clone();
+    assert!(
+        matches!(problem, Some(ChatProblem::Exited(_))),
+        "{problem:?}"
+    );
+    assert!(matches!(desk.composer().restart, Offer::Ready(_)));
+}
+
+#[test]
+fn a_chat_whose_device_was_unpaired_does_not_say_its_agent_was_deleted() {
+    let mut desk = far_away();
+    desk.say("hello");
+    desk.here.unpair(desk.studio);
+    desk.w.settle();
+    assert_eq!(desk.pane().gone, Some(Gone::Unlinked));
+    assert_eq!(desk.read(), ["> hello"]);
+}
+
+#[test]
+fn what_was_being_written_is_there_once_its_device_is_paired_again() {
+    let mut desk = far_away();
+    desk.type_words("half a message");
+    desk.w.advance(10_000);
+    let (studio, here, chat) = (desk.studio, desk.here, desk.chat.clone());
+    here.unpair(studio);
+    desk.w.settle();
+    desk.leave();
+    desk.w.pair(studio, here);
+    desk.w.advance(60_000);
+    desk.open(&chat);
+    assert_eq!(desk.written(), "half a message");
 }

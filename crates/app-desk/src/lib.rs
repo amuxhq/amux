@@ -9,15 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
+use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::files::{FilesNews, FilesOf};
 use app_core::kit::{ChatId, Cx, Depth, HostFacts, Interest, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
-use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
+use app_core::{Act, Body, ByteKey, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use screen::{DeskChanges, DeskFrame, DeskPart};
-use wire::ByteKey;
 
 /// The desktop app's core.
 pub type DeskCore = Core<Desk>;
@@ -140,6 +140,7 @@ impl Shape for Desk {
     type Frame = DeskFrame;
 
     const QUESTIONS: Questions = Questions::Together;
+    const OVERVIEW: Overview = Overview::Beside;
     const RESTARTS_IN_FRONT: bool = false;
 
     fn new(_: DeskConfig) -> Place {

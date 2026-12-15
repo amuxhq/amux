@@ -773,13 +773,17 @@ impl Place {
         if let Some(chat) = self.chat().cloned() {
             let gone = body.chats.get(&chat).and_then(app_core::Chat::gone);
             if let Some(why) = gone {
-                let name = body.pane(&chat, cx.told()).map(|pane| pane.agent.name.clone());
+                let name = body
+                    .pane(&chat, cx.told())
+                    .map(|pane| pane.agent.name.clone());
                 let fleet = cx.told().fleet_so_far(&chat.profile);
                 let device = fleet.and_then(|fleet| fleet.host(&chat.agent.host));
                 let notice = Notice::Gone {
                     why,
                     name: name.unwrap_or_default(),
-                    device: device.map(|host| host.name().to_owned()).unwrap_or_default(),
+                    device: device
+                        .map(|host| host.name().to_owned())
+                        .unwrap_or_default(),
                 };
                 self.say(notice, cx.now);
                 self.closed_under(cx.now);

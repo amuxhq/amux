@@ -322,6 +322,19 @@ impl World {
         self.settle();
     }
 
+    /// What `of` tells `told` of its agents waits on the way, as on a slow
+    /// link: the link stays up, and `told` goes on reading `of`'s agents as
+    /// caught up with what it heard before.
+    pub fn lag(&mut self, of: Machine, told: Machine) {
+        self.place.with(|inside| inside.lag(of.at, told.at, true));
+    }
+
+    /// What waited of `of`'s agents reaches `told`, and so does the rest.
+    pub fn catch_up(&mut self, of: Machine, told: Machine) {
+        self.place.with(|inside| inside.lag(of.at, told.at, false));
+        self.settle();
+    }
+
     /// The machine's daemon dies and is started again. Its agents go on
     /// without it.
     pub fn restart_daemon(&mut self, machine: Machine) {

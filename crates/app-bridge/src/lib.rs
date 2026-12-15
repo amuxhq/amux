@@ -24,6 +24,8 @@ uniffi::setup_scaffolding!("amux_bridge");
 mod account;
 mod core;
 #[cfg(unix)]
+mod installed;
+#[cfg(unix)]
 mod unix;
 
 pub use core::{DeskApp, FileRead, ReadFile, attach_desk, desk_start};

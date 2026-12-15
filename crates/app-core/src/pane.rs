@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use crate::accounts::{AccountView, AccountsView, LeavingQuestion};
 use crate::act::{FieldId, Gone};
 use crate::asks::AsksView;
+use crate::buying::ProView;
 use crate::card::CardView;
 use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
@@ -17,12 +18,14 @@ use crate::feed::{BytesView, FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
 use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, Tally, move_rows, rows_moved};
+use crate::network::NetworkView;
 use crate::new_agent::{NewAgentView, UnsureStart};
+use crate::notifications::NotificationsView;
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
-use crate::settings::SettingsPage;
+use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
 use crate::updates::UpdateView;
@@ -38,6 +41,8 @@ pub enum Page {
     Usage,
     Accounts,
     Settings,
+    /// Buying Pro in a phone's own store.
+    Pro,
 }
 
 /// Something of one chat that is on screen beside its words, or over them.
@@ -69,6 +74,10 @@ parts! {
         usage: Usage(Option<UsagePage>),
         accounts: Accounts(Option<AccountsView>),
         settings: Settings(Option<SettingsPage>),
+        /// How a phone is drawn, wherever the person is; absent on a
+        /// computer, which follows its system.
+        appearance: Appearance(Option<AppearanceView>),
+        pro: Pro(Option<ProView>),
         /// The account in front, and what there is to say about signing in
         /// wherever the person is. Absent until there is a profile.
         account: Account(Option<AccountView>),
@@ -88,6 +97,11 @@ parts! {
         export: Export(Option<ExportView>),
         /// On screen whenever another amux is in place of this one.
         update: Update(Option<UpdateView>),
+        /// What a phone can see of the network it is on, wherever devices
+        /// are found; absent on a computer.
+        network: Network(Option<NetworkView>),
+        /// Whether a phone may notify; absent on a computer.
+        notifications: Notifications(Option<NotificationsView>),
         /// What should take the keyboard once it is on screen.
         keys: Keys(Option<KeysWanted>),
     }

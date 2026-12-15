@@ -120,6 +120,9 @@ pub enum EmbeddedError {
     Rebind(ProfileId, io::Error),
 }
 
+/// The installation's settings, in its data directory.
+const SETTINGS_FILE: &str = "config.toml";
+
 /// One installation with every profile it hosts, in process.
 pub struct EmbeddedRuntime {
     // Held for its shutdown and to find a profile's runtime.
@@ -197,8 +200,16 @@ impl EmbeddedRuntime {
                 None => node::Telemetry::Off,
             },
         };
+        // The person's settings outlive the app's process, as a computer's
+        // config file does; one never written yet is the defaults.
+        let settings_file = config.data_dir_path().join(SETTINGS_FILE);
         let options = StartOptions {
-            settings: Default::default(),
+            settings: node::SettingsOptions {
+                initial: settings::InstallationConfig::from_file(&settings_file)
+                    .unwrap_or_default(),
+                file: Some(settings_file),
+                ..Default::default()
+            },
             data_dir: config.data_dir_path(),
             // The phone has no boot id to read; each start is its own boot.
             boot_id: Some(uuid::Uuid::new_v4().to_string()),
@@ -501,6 +512,13 @@ impl EmbeddedRuntime {
         Ok(Bearer { bearer })
     }
 
+    /// The account service a profile is signed in to and its session
+    /// there, for a caller that calls it as the account: none while the
+    /// profile is signed in nowhere.
+    pub fn account_session(&self, profile: ProfileId) -> Option<(String, String)> {
+        self.edge(profile).ok()?.account_session()
+    }
+
     /// Says whether a profile wants notifications, and the public key they
     /// are sealed to. Nothing keeps it, so the app says it at every start.
     pub fn want_notifications(
@@ -515,12 +533,20 @@ impl EmbeddedRuntime {
     /// Asks the account service again what the account buys, over the
     /// relay link, so a purchase lifts the relay's tier now rather than at
     /// the link's next scheduled refresh.
-    pub async fn refresh_entitlement(&self, profile: ProfileId) -> Result<(), EmbeddedError> {
-        self.edge(profile)?
-            .refresh_entitlement()
-            .await
-            .map(|_| ())
-            .map_err(EmbeddedError::Relay)
+    /// The answer holds only the profile's link, so a refresh still going
+    /// never keeps the installation from shutting down.
+    pub fn refresh_entitlement(
+        &self,
+        profile: ProfileId,
+    ) -> impl Future<Output = Result<(), EmbeddedError>> + Send + 'static {
+        let edge = self.edge(profile);
+        async move {
+            edge?
+                .refresh_entitlement()
+                .await
+                .map(|_| ())
+                .map_err(EmbeddedError::Relay)
+        }
     }
 
     /// Stops serving and flushes the store; the installation is marked

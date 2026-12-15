@@ -79,6 +79,8 @@ class PagesMirror internal constructor(whole: Pages) {
     val usage = Part(whole.usage)
     val accounts = Part(whole.accounts)
     val settings = Part(whole.settings)
+    val pro = Part(whole.pro)
+    val appearance = Part(whole.appearance)
     val account = Part(whole.account)
     val devicesAround = Part(whole.devicesAround)
     val agents = Part(whole.agents)
@@ -86,6 +88,8 @@ class PagesMirror internal constructor(whole: Pages) {
     val report = Part(whole.report)
     val export = Part(whole.export)
     val update = Part(whole.update)
+    val network = Part(whole.network)
+    val notifications = Part(whole.notifications)
     val keys = Part(whole.keys)
 
     val whole: Pages
@@ -97,6 +101,8 @@ class PagesMirror internal constructor(whole: Pages) {
             usage = usage.value,
             accounts = accounts.value,
             settings = settings.value,
+            pro = pro.value,
+            appearance = appearance.value,
             account = account.value,
             devicesAround = devicesAround.value,
             agents = agents.value,
@@ -104,6 +110,8 @@ class PagesMirror internal constructor(whole: Pages) {
             report = report.value,
             export = export.value,
             update = update.value,
+            network = network.value,
+            notifications = notifications.value,
             keys = keys.value,
         )
 
@@ -116,6 +124,8 @@ class PagesMirror internal constructor(whole: Pages) {
             is PagePart.Usage -> usage.set(part.v1)
             is PagePart.Accounts -> accounts.set(part.v1)
             is PagePart.Settings -> settings.set(part.v1)
+            is PagePart.Pro -> pro.set(part.v1)
+            is PagePart.Appearance -> appearance.set(part.v1)
             is PagePart.Account -> account.set(part.v1)
             is PagePart.DevicesAround -> devicesAround.set(part.v1)
             is PagePart.Agents -> agents.set(part.v1)
@@ -123,6 +133,8 @@ class PagesMirror internal constructor(whole: Pages) {
             is PagePart.Report -> report.set(part.v1)
             is PagePart.Export -> export.set(part.v1)
             is PagePart.Update -> update.set(part.v1)
+            is PagePart.Network -> network.set(part.v1)
+            is PagePart.Notifications -> notifications.set(part.v1)
             is PagePart.Keys -> keys.set(part.v1)
         }
     }

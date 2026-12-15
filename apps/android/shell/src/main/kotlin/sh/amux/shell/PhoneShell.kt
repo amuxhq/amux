@@ -222,6 +222,10 @@ private fun PhonePages(
             PhonePage.Usage -> mirror.shared.pages.usage.value?.let { page ->
                 CoreUsage(page, press, goBack)
             }
+            // TODO: draw PaywallScreen from mirror.shared.pages.pro, and run
+            // the store's effects (StorePlans, Buy, RestorePurchases,
+            // FinishPurchase) with Play Billing.
+            PhonePage.Pro -> {}
         }
     }
 }

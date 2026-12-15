@@ -217,6 +217,11 @@ impl Told {
     }
 
     /// The hosts and agents a profile sees.
+    /// The profiles whose fleets are followed.
+    pub fn fleets(&self) -> impl Iterator<Item = &ProfileId> {
+        self.fleets.keys()
+    }
+
     pub fn fleet(&self, profile: &ProfileId) -> Have<&FleetState> {
         let Some(fleet) = self.fleets.get(profile) else {
             return Have::Off;

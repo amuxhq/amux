@@ -95,6 +95,14 @@ final class MacPlatform: DeskPlatform {
             PageRequests.shared.pageFile?(request, answer)
         case .keepPreviewData(let profile, let workspaces):
             PageRequests.shared.keepData?(profile, workspaces)
+        case .browse, .openSettings, .shareText, .readPushToken, .notificationKey,
+            .forgetNotificationKey, .storePlans, .buy, .restorePurchases, .finishPurchase,
+            .sharing, .wantNotifications, .registerDevice, .removeDevice, .recordPurchase,
+            .refreshEntitlement:
+            // A phone's own services: the core asks for them only after a
+            // phone reports its network, its notifications or opens the Pro
+            // page. The Mac's daemon holds its account and settings itself.
+            break
         }
     }
 

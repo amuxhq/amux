@@ -38,8 +38,8 @@ pub struct TermConfig {
     pub manner: Manner,
     /// The leader's letter: `a` makes Ctrl+A the leader.
     pub leader: char,
-    /// The profile the client was started for; the first there is when
-    /// none was named.
+    /// The profile the client was started for. Without one, the accounts
+    /// put in front the one there was last time, or the best there is.
     pub profile: Option<ProfileId>,
     /// An agent, by its id, whose chat opens once it is listed: the one
     /// asked for when amux started, or the one it was in before an update

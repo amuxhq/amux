@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use app_core::asks::{AnswerKey, AsksAct};
 use app_core::composer::ComposerAct;
 use app_core::fleet::{AgentQuestion, FleetAct, Walk};
-use app_core::kit::{ChatId, Cx, Follow, Have, Ms, ProfileId, Told};
+use app_core::kit::{ChatId, Cx, Have, Ms, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentAct};
 use app_core::reports::ReportsAct;
 use app_core::{Act, Body, ChatPane, FieldId, Offer, Page, Tool};
@@ -43,7 +43,7 @@ pub const REPORT_KEY: char = 'b';
 pub struct Place {
     /// The leader's letter: `a` makes Ctrl+A the leader.
     leader: char,
-    /// The profile asked for, where one was.
+    /// The profile the client was started for, until it is in front.
     profile: Option<ProfileId>,
     /// An agent, by its id, whose chat opens once it is listed.
     open: Option<Vec<u8>>,
@@ -761,8 +761,11 @@ impl Place {
     pub(crate) fn settle(&mut self, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let mut moved = false;
         self.layout.settle(cx);
-        if body.accounts.current().is_none() {
-            moved |= self.pick_profile(body, cx);
+        // The profile the client was started for comes in front once;
+        // after that the person may switch.
+        if let Some(profile) = self.profile.take() {
+            body.accounts.switch(profile);
+            moved = true;
         }
         if let Some(id) = self.open.clone()
             && let Some(profile) = body.accounts.current().cloned()
@@ -785,33 +788,8 @@ impl Place {
                 moved = true;
             }
         }
-        if let At::Page(page, _) = &self.at
-            && !matches!(page, Page::Settings | Page::Usage)
-        {
-            // Nothing else is a page of its own here.
-        }
         self.timers(cx);
         moved
-    }
-
-    fn pick_profile(&mut self, body: &mut Body, cx: &mut Cx<'_>) -> bool {
-        if let Some(profile) = self.profile.clone() {
-            body.accounts.switch(profile);
-            return true;
-        }
-        cx.follow(Follow::Profiles);
-        let first = cx
-            .told()
-            .profiles()
-            .newest()
-            .and_then(|at| at.profiles.first());
-        match first {
-            Some(profile) => {
-                body.accounts.switch(profile.id.clone());
-                true
-            }
-            None => false,
-        }
     }
 
     fn timers(&mut self, cx: &mut Cx<'_>) {

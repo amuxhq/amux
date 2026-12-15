@@ -70,16 +70,18 @@ private final class SystemNotices: NSObject, UNUserNotificationCenterDelegate {
             center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
         let device = PlaceNames.host(ask.name)
-        let content = UNMutableNotificationContent()
-        content.title = AskWords.wants(device)
-        content.body = [AskWords.check(device, shows: ask.number), ask.otherProfile.map(AskWords.asks)]
+        let id = Self.id(ask)
+        let title = AskWords.wants(device)
+        let body = [AskWords.check(device, shows: ask.number), ask.otherProfile.map { AskWords.asks($0) }]
             .compactMap { $0 }.joined(separator: " ")
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: Self.id(ask), content: content, trigger: nil)
         Task {
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
             do {
-                try await center.add(request)
-                Self.log.notice("notified: \(content.title, privacy: .private)")
+                try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+                Self.log.notice("notified: \(title, privacy: .private)")
             } catch {
                 // Not allowed, most often: Devices shows the ask.
                 Self.log.notice("could not notify: \(error.localizedDescription, privacy: .public)")

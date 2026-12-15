@@ -204,6 +204,12 @@ impl Machine {
         self.said_again();
     }
 
+    /// From now on the device answers reviews as a host that does not say
+    /// which of the row's counters a summary covers.
+    pub fn names_no_review_counter(&self) {
+        self.here().shell.no_review_counter.set(true);
+    }
+
     /// What the device says of one of its providers.
     pub fn provider(&self, id: &str) -> Option<wire::ProviderOnHost> {
         let here = self.here();

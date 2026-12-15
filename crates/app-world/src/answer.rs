@@ -260,10 +260,24 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             carried!(GetChanges, changes::get_changes(&here, &who, *request))
         }
         Request::OpenReview(request) => {
-            carried!(OpenReview, reviews::open(&here, &who, *request))
+            let named = !here.shell.no_review_counter.get();
+            one(async move {
+                let mut opened = reviews::open(&here, &who, *request).await?;
+                if let Some(summary) = opened.review.as_mut().filter(|_| !named) {
+                    summary.counter = None;
+                }
+                Ok(Response::OpenReview(Box::new(opened)))
+            })
         }
         Request::EditReview(request) => {
-            carried!(EditReview, reviews::edit(&here, &who, *request))
+            let named = !here.shell.no_review_counter.get();
+            one(async move {
+                let mut edited = reviews::edit(&here, &who, *request).await?;
+                if let Some(summary) = edited.review.as_mut().filter(|_| !named) {
+                    summary.counter = None;
+                }
+                Ok(Response::EditReview(Box::new(edited)))
+            })
         }
         Request::GetReviewFiles(request) => Box::pin(
             async move { reviews::get_files(&here, &who, *request).await }

@@ -290,6 +290,25 @@ fn nothing_can_be_set_before_the_agent_says_what_it_offers() {
 }
 
 #[test]
+fn what_an_agent_offers_comes_once_its_device_is_back() {
+    let mut desk = far_away();
+    let offers_read = desk.hold_request(Kind::GetBlob);
+    let mut desk = with_offers(desk);
+    desk.w.lose(offers_read);
+    let models = &desk.card().runs_on.models;
+    assert!(!models.iter().any(|one| one.choice.value == "haiku"));
+    let (a, b) = (desk.studio, desk.here);
+    desk.w.cut(a, b);
+    desk.w.advance(60_000);
+    desk.w.mend(a, b);
+    desk.w.advance(60_000);
+    assert!(matches!(
+        pick(desk.card(), &model("haiku")),
+        Offer::Ready(_)
+    ));
+}
+
+#[test]
 fn picking_the_permission_it_would_go_back_to_ends_the_planning() {
     let mut desk = to_be_set();
     desk.set(SettingChange::Mode("plan".to_owned()));

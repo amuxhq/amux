@@ -295,6 +295,19 @@ fn a_mark_whose_device_is_away_names_it_and_moves_nobody() {
 }
 
 #[test]
+fn a_mark_is_given_up_once_they_go_elsewhere() {
+    let mut desk = at_a_long_chat();
+    let first = desk.pane().ruler.marks[0].order;
+    let page = desk.hold_reply(Kind::ListEntries);
+    desk.feed(FeedAct::Message(first));
+    desk.feed(FeedAct::ToNewest);
+    desk.w.release(page);
+    desk.w.settle();
+    assert_eq!(desk.pane().feed.jump, None);
+    assert!(desk.pane().feed.following);
+}
+
+#[test]
 fn going_back_is_first_to_the_question_being_answered_then_one_by_one() {
     let mut desk = at_the_desk();
     desk.talk(3);

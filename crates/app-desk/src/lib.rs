@@ -34,13 +34,14 @@ use app_core::previews::{PreviewsAct, PreviewsNews};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
+use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
     DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskOpened, DeskPart, DeviceFilesView,
-    MenuView, NotMadeNotice, PickerView, SidebarView, TabView, ToolsView, Windows,
+    MenuView, NotMadeNotice, PickerView, SidebarView, TabView, ToolsView, UsageAt, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
@@ -76,6 +77,9 @@ pub enum DeskIntent {
     PutAwayPicker,
     /// Puts away the word of an agent that was not started.
     PutAwayNotMade,
+    /// Opens Usage at one provider account of the profile in front, by
+    /// its key.
+    UsageAt(ByteKey),
     CloseFiles,
 }
 
@@ -196,6 +200,13 @@ impl Shape for Desk {
                 }
             }
             DeskIntent::PutAwayPicker => place.picker = None,
+            DeskIntent::UsageAt(account) => {
+                if let Some(profile) = body.accounts.current().cloned() {
+                    let open = UsageAct::OpenAccount(account);
+                    body.act(Act::Usage(ByteKey(profile), open), cx);
+                    place.show(Rail::Usage);
+                }
+            }
             DeskIntent::PutAwayNotMade => {
                 if let Some(walk) = place.walk_mut() {
                     walk.not_made = None;

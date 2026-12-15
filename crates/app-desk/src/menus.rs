@@ -11,7 +11,7 @@ use crate::history::Way;
 use crate::place::Place;
 use crate::screen::{
     DeskFrame, DeskOffer, DeviceFilesView, MenuView, NotMadeNotice, PickerView, SidebarView,
-    TabView, ToolsView, Windows,
+    TabView, ToolsView, UsageAt, Windows,
 };
 use crate::start::CodeStep;
 use crate::tools::Shows;
@@ -40,6 +40,7 @@ impl Place {
         let current = body.accounts.current();
         let profile = current.and_then(|id| Some((id, body.profiles.get(id)?)));
         let walk = self.walk();
+        let usage = profile.and_then(|(id, at)| at.usage.accounts(id, told));
         DeskFrame {
             windows: Windows {
                 main: self.main,
@@ -62,7 +63,15 @@ impl Place {
                 of: device.of.clone(),
                 close: ready(DeskIntent::CloseFiles),
             }),
-            usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
+            usage: usage.clone(),
+            usage_at: usage
+                .iter()
+                .flat_map(|usage| &usage.accounts)
+                .map(|account| UsageAt {
+                    account: account.key.clone(),
+                    open: ready(DeskIntent::UsageAt(account.key.clone())),
+                })
+                .collect(),
             waiting: profile.and_then(|(_, at)| at.new_agent.begins()),
             not_made: walk
                 .and_then(|walk| walk.not_made.clone())

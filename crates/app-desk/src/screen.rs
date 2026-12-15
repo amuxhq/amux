@@ -64,12 +64,20 @@ parts! {
         /// in sight without the page: the one nearest its limit, and the
         /// rest beside it.
         usage: Usage(Option<Shared<UsageView>>),
+        /// Opens Usage at each of those accounts.
+        usage_at: UsageAt(Vec<UsageAt>),
         /// How the message waiting on the New Agent page begins.
         waiting: Waiting(Option<String>),
         /// An agent that was not started, while the person was busy with
         /// something else.
         not_made: NotMade(Option<NotMadeNotice>),
     }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct UsageAt {
+    pub account: app_core::ByteKey,
+    pub open: DeskOffer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

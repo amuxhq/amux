@@ -138,6 +138,7 @@ impl Shape for Desk {
             // The list stands beside the chat, so there is nowhere to go
             // back to.
             News::Settled(_) => {}
+            News::Paired { .. } => {}
             News::Composer(_, ComposerNews::AskName) => {}
             // Where each of these goes is built with the window.
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::TakeKeys) => {}

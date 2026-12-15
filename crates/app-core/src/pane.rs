@@ -12,7 +12,7 @@ use crate::asks::AsksView;
 use crate::card::CardView;
 use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
-use crate::devices::DevicesView;
+use crate::devices::{DevicesAround, DevicesView};
 use crate::feed::{FeedMoved, FeedRows, FeedView, RulerView};
 use crate::files::FilesView;
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
@@ -65,6 +65,9 @@ parts! {
         /// The account in front, and what there is to say about signing in
         /// wherever the person is. Absent until there is a profile.
         account: Account(Option<AccountView>),
+        /// Devices asking to pair with any profile here, and whether the
+        /// device list has one not looked at yet, wherever the person is.
+        devices_around: DevicesAround(DevicesAround),
         /// What there is to say about the agents wherever the person is, once
         /// there is a profile.
         agents: Agents(Option<AgentsView>),
@@ -258,6 +261,15 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             _ => None,
         });
         let account = account.map(|typed| (FieldId::AccountEmail, typed));
+        let devices = self.pages.devices.as_ref();
+        let adding = devices.and_then(|page| Some((page, page.adding.as_ref()?)));
+        let reply = adding.and_then(|(page, adding)| {
+            let question = adding.question.as_ref()?;
+            Some((
+                FieldId::SshReply(page.profile.clone()),
+                question.reply.clone(),
+            ))
+        });
         let report = match &self.pages.report {
             Some(ReportView::Open(report)) => Some(report),
             Some(ReportView::Offered { .. }) | None => None,
@@ -294,6 +306,6 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         });
         let fields = messages.chain(search).chain(name).chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        fields.chain(report).collect()
+        fields.chain(reply).chain(report).collect()
     }
 }

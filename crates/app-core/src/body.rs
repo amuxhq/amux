@@ -13,7 +13,7 @@ use crate::asks::{Asks, Questions};
 use crate::card::Card;
 use crate::composer::{Around, Composer, ComposerNews};
 use crate::crashes::Crashes;
-use crate::devices::Devices;
+use crate::devices::{Devices, DevicesAround};
 use crate::feed::Feed;
 use crate::files::Files;
 use crate::fleet::{AgentRows, Fleet, FleetAct};
@@ -106,6 +106,11 @@ pub enum News {
     Deleted(ChatId),
     /// Another profile is in front.
     Switched,
+    /// A device was paired with this profile from here, just now.
+    Paired {
+        profile: ProfileId,
+        host: Vec<u8>,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -220,6 +225,9 @@ impl Body {
                 let ask = FleetAct::Rename(chat.agent.clone());
                 self.act(Act::Fleet(ByteKey(chat.profile.clone()), ask), cx);
             }
+            News::Paired { profile, host } => {
+                self.accounts.paired(profile.clone(), host.clone());
+            }
             News::Deleted(id) => {
                 // Its row may still be listed for a moment.
                 self.in_chat(id, |chat| chat.lose(Gone::Deleted, cx));
@@ -331,6 +339,15 @@ impl Body {
             cx.follow(Follow::Inventory(current.clone()));
             self.profile(current);
         }
+        // A device may ask to pair with any profile, open here or not.
+        let asks = cx.told().pairing_asks().newest();
+        let asked: Vec<ProfileId> = asks
+            .into_iter()
+            .flat_map(|told| told.asks.iter().map(|ask| ask.profile_id.clone()))
+            .collect();
+        for id in &asked {
+            self.profile(id);
+        }
         for (id, profile) in &mut self.profiles {
             let in_front = current.as_ref() == Some(id);
             let shown = |page| in_front && pages.contains(&page);
@@ -342,7 +359,8 @@ impl Body {
             let shows = shown(Page::NewAgent);
             let news = (profile.new_agent).settle(id, shows, &self.manner, &mut self.chats, cx);
             self.news.extend(news.into_iter().map(News::NewAgent));
-            profile.devices.settle(id, shown(Page::Devices), cx);
+            let news = profile.devices.settle(id, shown(Page::Devices), cx);
+            self.news.extend(news);
             profile.setup.settle(id, shown(Page::Setup), cx);
             profile.usage.settle(id, shown(Page::Usage), cx);
         }
@@ -462,12 +480,36 @@ impl Body {
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
             account: self.accounts.around(self.holder, told),
+            devices_around: self.devices_around(told),
             agents: current.map(|(id, at)| at.fleet.around(id, reading, told)),
             crashes: self.crashes.view(),
             report: self.reports.view(front),
             export: has(Page::Settings).map(|()| self.reports.export(front)),
             update: self.updates.view(facts, fleet),
         }
+    }
+
+    /// The asks to pair waiting in every profile, each naming its profile
+    /// where it is not the one in front.
+    fn devices_around(&self, told: &Told) -> DevicesAround {
+        let front = self.accounts.current();
+        let mut around = DevicesAround::default();
+        for (id, profile) in &self.profiles {
+            let label = || {
+                let listed = crate::accounts::profile(id, told);
+                let named = listed.map(|listed| match listed.label.is_empty() {
+                    true => &listed.email,
+                    false => &listed.label,
+                });
+                named.cloned().unwrap_or_default()
+            };
+            let other = (front != Some(id)).then(label);
+            profile.devices.around(id, other, told, &mut around);
+        }
+        around.new = front
+            .and_then(|id| Some((id, self.profiles.get(id)?)))
+            .is_some_and(|(id, at)| at.devices.new_on_list(id, told));
+        around
     }
 
     /// The rows of the list of agents, while it is on screen.

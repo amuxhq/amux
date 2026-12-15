@@ -7,6 +7,7 @@ mod asks;
 mod comments;
 mod composer;
 mod crashes;
+mod devices;
 mod feed;
 mod fleet;
 mod new_agent;

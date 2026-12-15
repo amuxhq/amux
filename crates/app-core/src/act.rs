@@ -143,6 +143,8 @@ pub enum FieldId {
     AgentName(ChatId),
     /// The email of an account, typed to delete it.
     AccountEmail,
+    /// In one profile, by its id: what ssh asked as a machine is added.
+    SshReply(ByteKey),
     /// On the ask this names, which a chat's agent has open.
     Ask(ChatId, String, AskField),
 }
@@ -158,6 +160,9 @@ impl FieldId {
             FieldId::DeviceName => Act::Settings(SettingsAct::NameTyped { words, rev }),
             FieldId::NewRepository => Act::Settings(SettingsAct::RepositoryTyped { words, rev }),
             FieldId::AccountEmail => Act::Accounts(AccountsAct::EmailTyped { words, rev }),
+            FieldId::SshReply(profile) => {
+                Act::Devices(profile.clone(), DevicesAct::ReplyTyped { words, rev })
+            }
             FieldId::ReportNote => Act::Reports(ReportsAct::NoteTyped { words, rev }),
             FieldId::ReportMark(mark) => Act::Reports(ReportsAct::MarkTyped {
                 mark: *mark,

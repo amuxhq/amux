@@ -584,6 +584,18 @@ fn it_is_this_devices_folder_only_on_the_agents_own_device() {
     assert!(!far_away().card().works_in.here);
 }
 
+#[test]
+fn a_card_that_would_only_name_a_folder_elsewhere_is_not_worth_showing() {
+    assert!(at_the_desk().card().worth_showing, "its folder opens here");
+    let mut desk = far_away();
+    assert!(!desk.card().works_in.repository);
+    assert!(!desk.card().worth_showing);
+    let half = with_tasks(&[TaskListStatus::Completed, TaskListStatus::InProgress]);
+    desk.studio.agent_stands(&desk.agent, &half);
+    desk.w.settle();
+    assert!(desk.card().worth_showing, "it has a task list");
+}
+
 // --- the card that is pulled in ------------------------------------------------------------------
 
 impl<const PANE: bool> Other<PANE> {

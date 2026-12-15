@@ -37,6 +37,10 @@ pub struct CardView {
     pub over: Vec<RelatedAgent>,
     /// The parts with something in them, in the card's order.
     pub sections: Vec<SectionLine>,
+    /// It says something the chat's own title does not: a repository, a
+    /// folder to open here, the agent that started this one, or a part with
+    /// something in it. A card that would only name a folder is not.
+    pub worth_showing: bool,
     /// The one thing most worth knowing of what is under way: what the edge
     /// of a card that is pulled in says.
     pub live: Option<LiveWork>,
@@ -242,24 +246,32 @@ impl Card {
             jobs: &jobs,
             subagents: &subagents,
         };
+        let works_in = works_in(chat, state, told);
+        let parent = (family.as_ref())
+            .and_then(|family| family.parent.as_ref())
+            .map(|parent| line(parent, None));
+        let sections = self.sections(chat, cards, &shown);
+        let opens_here = works_in.here && !works_in.folder.is_empty();
         Some(CardView {
+            worth_showing: works_in.repository
+                || opens_here
+                || parent.is_some()
+                || !sections.is_empty(),
             open,
             turn: match cards.way {
                 Overview::Beside => Offer::Hidden,
                 _ if open => Offer::Ready(of(CardAct::Close)),
                 _ => Offer::Ready(of(CardAct::Open)),
             },
-            works_in: works_in(chat, state, told),
+            works_in,
             runs_on: self.runs_on(chat, state),
             picking: self.picking,
             stop_picking: match self.picking {
                 Some(_) => Offer::Ready(of(CardAct::StopPicking)),
                 None => Offer::Hidden,
             },
-            parent: (family.as_ref())
-                .and_then(|family| family.parent.as_ref())
-                .map(|parent| line(parent, None)),
-            sections: self.sections(chat, cards, &shown),
+            parent,
+            sections,
             live: self.live_work(chat, told),
             speaks: self.speaking.is_some(),
             teaches: self.speaking.is_some_and(|speaking| speaking.teaches),

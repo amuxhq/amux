@@ -98,6 +98,21 @@ fn a_chat_says_it_is_loading_only_after_a_moment() {
 }
 
 #[test]
+fn an_empty_chat_says_it_has_nothing_yet_once_it_has_caught_up() {
+    let mut desk = at_the_desk();
+    desk.app = desk.w.relaunch(desk.app);
+    let opening = desk.hold_request(Kind::Session);
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    assert!(!desk.pane().feed.nothing_yet, "not yet told");
+    desk.w.release(opening);
+    desk.w.settle();
+    assert!(desk.pane().feed.nothing_yet);
+    desk.say("hello");
+    assert!(!desk.pane().feed.nothing_yet);
+}
+
+#[test]
 fn rows_stay_through_a_dropped_connection_and_the_gap_is_filled_once() {
     let mut desk = far_away();
     desk.say("hello");

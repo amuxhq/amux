@@ -34,6 +34,7 @@ use place::Stretch;
 pub use rows::{ReviewMoved, ReviewRows};
 use sheet::Sheet;
 use ui_view::{ReviewChip, ReviewFound, ReviewView, SentReviewRef};
+pub use ui_view::{ReviewRow, ReviewRowOf};
 use view::Seat;
 pub use view::{
     ReviewCode, ReviewCommentOffers, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView,

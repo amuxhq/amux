@@ -3,14 +3,17 @@
 //! On the New Agent page it holds everything the agent starts with; in a
 //! chat, what its agent lets a client change while it runs.
 
+use app_core::card::{EffortChoice, ModeChoice, ModelChoice, PermissionChoice, SettingsView};
+use app_core::devices::Reach;
 use app_core::kit::{ChatId, Cx, ProfileId, Told};
-use app_core::new_agent::{FoldersAct, Manner, NewAgentAct, NewAgentView};
+use app_core::new_agent::{
+    FolderChoice, FoldersAct, Manner, NewAgentAct, NewAgentPick, NewAgentView,
+};
 use app_core::{Act, Body, FieldId};
-use ui_view::{EffortChoice, FolderChoice, ModeChoice, ModelChoice, NewAgentPick, PermissionChoice, Reach, SettingsView};
 
+use crate::TermIntent;
 use crate::frame::Offer;
 use crate::keys::{Code, Key};
-use crate::TermIntent;
 
 /// A setting the flyover changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,9 +92,15 @@ pub struct Choice {
 /// What a choice is, for the terminal to say.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
-    Device { name: String, reach: Reach },
+    Device {
+        name: String,
+        reach: Reach,
+    },
     /// Signed out on its device, with what its provider says to do.
-    Agent { name: String, signed_out: Option<String> },
+    Agent {
+        name: String,
+        signed_out: Option<String>,
+    },
     Model(ModelChoice),
     Effort(EffortChoice),
     Permission(PermissionChoice),
@@ -288,10 +297,18 @@ pub(crate) fn view(
                 Setting::Controls => {
                     let permissions = runs_on.permissions.iter().map(|permission| {
                         let current = permission.choice.current;
-                        line(What::Permission(permission.choice.clone()), current, &permission.pick)
+                        line(
+                            What::Permission(permission.choice.clone()),
+                            current,
+                            &permission.pick,
+                        )
                     });
                     let modes = runs_on.modes.iter().map(|mode| {
-                        line(What::Mode(mode.choice.clone()), mode.choice.current, &mode.pick)
+                        line(
+                            What::Mode(mode.choice.clone()),
+                            mode.choice.current,
+                            &mode.pick,
+                        )
                     });
                     permissions.chain(modes).collect()
                 }

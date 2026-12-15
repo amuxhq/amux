@@ -28,8 +28,8 @@ use super::select::{self, FeedDrawn, On, Selection};
 use super::{Click, Face, Out, Spot};
 use crate::chat::composer::QueueEntry;
 use crate::chat::draw::{ROUNDED, framed, marked_edge_in};
-use crate::chat::selection::{Point, ScreenCells};
 use crate::chat::feed::{self, FeedHit};
+use crate::chat::selection::{Point, ScreenCells};
 use crate::chat::words;
 use crate::text::{self, push};
 use crate::theme::Theme;
@@ -101,7 +101,9 @@ impl ChatFace {
     pub(super) fn turn_clicked(&mut self, turn: u64) {
         let line = self.rows.rows.iter().find_map(|row| match &row.kind {
             ui_view::RowKind::TurnLine(line) if line.turn == turn => Some((&row.id, line.open)),
-            ui_view::RowKind::EarlierWork { turn: of, open, .. } if *of == turn => Some((&row.id, *open)),
+            ui_view::RowKind::EarlierWork { turn: of, open, .. } if *of == turn => {
+                Some((&row.id, *open))
+            }
             _ => None,
         });
         match line {
@@ -427,7 +429,15 @@ pub(super) fn draw(
         _ => (None, None),
     };
     let hover = face.chats.get(chat).and_then(|at| at.waiting_hover);
-    let waiting_hint = queue(&mut bottom, chat, composer, &host, (picked, hover), width, theme);
+    let waiting_hint = queue(
+        &mut bottom,
+        chat,
+        composer,
+        &host,
+        (picked, hover),
+        width,
+        theme,
+    );
     let mut cursor = None;
     let field = face.screen.frame.field.clone();
     let keys = face.screen.frame.keys.clone();
@@ -519,7 +529,10 @@ pub(super) fn draw(
         hint = more(&[], leader);
     } else {
         if !at.overview
-            && let Some(line) = pane.card.as_ref().and_then(|card| edge_row(card, width, theme))
+            && let Some(line) = pane
+                .card
+                .as_ref()
+                .and_then(|card| edge_row(card, width, theme))
         {
             bottom.push(line);
             bottom.spot(None, Face::go(Go::Overview));
@@ -786,7 +799,9 @@ pub(super) fn draw(
             let mut drawn = places.iter().flatten();
             let end = match edge {
                 Some(..0) => drawn.next().map(|(place, line, _)| (place, line, 0)),
-                Some(_) => drawn.last().map(|(place, line, _)| (place, line, usize::MAX)),
+                Some(_) => drawn
+                    .last()
+                    .map(|(place, line, _)| (place, line, usize::MAX)),
                 None => None,
             };
             if let Some((place, line, col)) = end {
@@ -906,10 +921,16 @@ pub(super) fn draw(
         }
     }
     if let Some(hits) = &pictures {
-        let feed = Rect::new(area.x, area.y + feed_top as u16, feed_width as u16, feed_height as u16);
+        let feed = Rect::new(
+            area.x,
+            area.y + feed_top as u16,
+            feed_width as u16,
+            feed_height as u16,
+        );
         // A tool lying over the feed covers what the pictures would show.
         let covered = side && !beside;
-        face.thumbs.draw(paint, chat, feed, hits, 0..feed_height, covered, theme);
+        face.thumbs
+            .draw(paint, chat, feed, hits, 0..feed_height, covered, theme);
     }
     if let Some((row, col)) = cursor {
         paint.set_cursor_position(ratatui::layout::Position::new(
@@ -1152,7 +1173,9 @@ fn queue(
     if entries.is_empty() {
         return None;
     }
-    let hint = picked.and_then(|at| entries.get(at)).map(|(entry, _)| entry.hint());
+    let hint = picked
+        .and_then(|at| entries.get(at))
+        .map(|(entry, _)| entry.hint());
     let more = entries.len().saturating_sub(QUEUED_SHOWN);
     for (at, (entry, offers)) in entries.iter().enumerate().skip(more) {
         let lit = picked == Some(at) || hover == Some(at);
@@ -1250,7 +1273,11 @@ fn notice_words(notice: &app_core::composer::Notice) -> String {
         },
         Notice::NoLongerWaiting => "The agent had already started on it.".to_owned(),
         Notice::NotConfirmed => "The connection dropped before the agent answered.".to_owned(),
-        Notice::NoSuchCommand { command, offered, hint } => {
+        Notice::NoSuchCommand {
+            command,
+            offered,
+            hint,
+        } => {
             let name = match command.starts_with('/') {
                 true => command.clone(),
                 false => format!("/{command}"),
@@ -1267,10 +1294,17 @@ fn notice_words(notice: &app_core::composer::Notice) -> String {
                 .collect();
             match runs.is_empty() {
                 true => format!("This agent does not run {name} here."),
-                false => format!("This agent does not run {name} here. It runs {}.", runs.join(", ")),
+                false => format!(
+                    "This agent does not run {name} here. It runs {}.",
+                    runs.join(", ")
+                ),
             }
         }
-        Notice::NoSuchValue { command, value, offered } => {
+        Notice::NoSuchValue {
+            command,
+            value,
+            offered,
+        } => {
             let what = match command {
                 ClientCommand::Effort => "effort level",
                 _ => "model",
@@ -1320,13 +1354,21 @@ fn edge_row(card: &app_core::card::CardView, width: usize, theme: Theme) -> Opti
     groups.push("ctrl+o".to_owned());
     let room = width.saturating_sub(MARGIN);
     let fixed = MARGIN
-        + groups.iter().map(|words| text::str_width(words)).sum::<usize>()
+        + groups
+            .iter()
+            .map(|words| text::str_width(words))
+            .sum::<usize>()
         + GAP * (groups.len() - 1);
     let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
     if let Some(name) = name {
         let name_room = room.saturating_sub(fixed + 2);
         if name_room >= NAME_MIN {
-            push(&mut line, text::ellipsize(&name, name_room), theme.muted(), room);
+            push(
+                &mut line,
+                text::ellipsize(&name, name_room),
+                theme.muted(),
+                room,
+            );
             push(&mut line, "  ", theme.faint(), room);
         }
     }
@@ -1551,7 +1593,10 @@ fn draw_ask(
             // A link leads with opening it, which is what it asks for.
             let open = asks.link.as_ref().map(|link| &link.open);
             // Questions read over before they go lead with sending them.
-            let send = asks.questions.as_ref().filter(|questions| questions.reviewing);
+            let send = asks
+                .questions
+                .as_ref()
+                .filter(|questions| questions.reviewing);
             let send = send.map(|questions| &questions.send);
             let leads = match asks.card.default_to_no {
                 true => vec![esc],
@@ -1579,8 +1624,13 @@ fn draw_ask(
         }
         // What was walked to stays walked to as stops come and go before
         // it: picking an option can make the question's tabs pressable.
-        let kept = was.as_ref().and_then(|was| stops.iter().position(|stop| stop == was));
-        page.walk = kept.or(page.walk.filter(|_| !stops.is_empty()).map(|at| at.min(stops.len() - 1)));
+        let kept = was
+            .as_ref()
+            .and_then(|was| stops.iter().position(|stop| stop == was));
+        page.walk = kept.or(page
+            .walk
+            .filter(|_| !stops.is_empty())
+            .map(|at| at.min(stops.len() - 1)));
         return drawn;
     }
     let fields = super::Fields {
@@ -1648,7 +1698,14 @@ fn ask_box(
                 .iter()
                 .find(|(at, _, click)| *at == row && *click == Click::Do(intent.clone()))
         {
-            text::highlight(line, *from, *to, theme.attention().add_modifier(ratatui::style::Modifier::REVERSED));
+            text::highlight(
+                line,
+                *from,
+                *to,
+                theme
+                    .attention()
+                    .add_modifier(ratatui::style::Modifier::REVERSED),
+            );
         }
     }
     let (lines, _, _) = framed(lines, theme.attention(), &ROUNDED, summary, width, theme);

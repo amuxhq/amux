@@ -2,9 +2,8 @@
 //! on the one walked to, and what its header offers.
 
 use app_core::kit::{ChatId, Cx};
-use app_core::review::{ReviewAct, ReviewQuestion};
+use app_core::review::{ReviewAct, ReviewQuestion, ReviewRow, ReviewRowOf};
 use app_core::{Act, Body, Offer};
-use ui_view::{ReviewRow, ReviewRowOf};
 
 use crate::keys::{Code, Key};
 
@@ -96,9 +95,8 @@ pub(crate) fn key(body: &mut Body, chat: &ChatId, key: Key, cx: &mut Cx<'_>) -> 
         }),
         Code::Char('s') => {
             let header = page.header.as_ref();
-            let other = header.and_then(|header| {
-                (header.views.iter()).find(|tab| tab.view != header.view)
-            });
+            let other =
+                header.and_then(|header| (header.views.iter()).find(|tab| tab.view != header.view));
             other.map(|tab| ReviewAct::View(tab.view))
         }
         Code::Char('w') => return pressed(body, &page.to_message, cx),

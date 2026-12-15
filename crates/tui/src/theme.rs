@@ -500,7 +500,7 @@ impl Theme {
         }
     }
 
-    fn color(self, token: Token) -> Color {
+    pub fn color(self, token: Token) -> Color {
         token.resolve(self.mode)
     }
 
@@ -739,7 +739,7 @@ impl Theme {
 /// and only have to be visible.
 const READABLE_BODY: f64 = 7.0;
 const READABLE_LABEL: f64 = 4.5;
-const READABLE_TRIM: f64 = 3.0;
+pub const READABLE_TRIM: f64 = 3.0;
 
 /// How far apart two foregrounds have to be before a reader can see that
 /// one of them is emphasised.
@@ -1130,8 +1130,7 @@ const ANSI_FACES: [(Color, (u8, u8, u8)); 16] = [
 ];
 
 /// The conventional RGB value of one terminal face.
-#[cfg(test)]
-fn ansi_rgb(face: Color) -> (u8, u8, u8) {
+pub fn ansi_rgb(face: Color) -> (u8, u8, u8) {
     Faces(ANSI_FACES).rgb_of_face(face)
 }
 
@@ -1330,74 +1329,6 @@ mod tests {
         assert_eq!(nearest_ansi((250, 10, 10)), Color::LightRed);
         assert_eq!(nearest_ansi((10, 240, 245)), Color::LightCyan);
         assert_eq!(nearest_ansi((248, 248, 248)), Color::White);
-    }
-
-    /// The palettes are only a claim until something paints with them: walk
-    /// the cells of real frames and hold every painted glyph to the floor
-    /// below.
-    #[cfg(feature = "testing")]
-    #[test]
-    fn every_theme_paints_a_readable_frame() {
-        use crate::seen::Seen;
-        use wire::claude_ask::Body as Ask;
-
-        for theme in [
-            Theme::dark(ColorMode::TrueColor),
-            Theme::dark(ColorMode::Ansi),
-            Theme::light(ColorMode::TrueColor),
-            Theme::light(ColorMode::Ansi),
-        ] {
-            let surface = match theme.mode {
-                ColorMode::TrueColor => theme.tokens.background.rgb,
-                ColorMode::Ansi => ansi_rgb(theme.tokens.background.ansi),
-            };
-            let painted = |color: Color| match color {
-                Color::Rgb(red, green, blue) => (red, green, blue),
-                Color::Reset => surface,
-                face => ansi_rgb(face),
-            };
-            let mut w = app_world::World::new(1);
-            let here = w.machine("studio");
-            let mut seen = Seen::with(w, here, app_term::TermConfig::default(), theme);
-            let agent = seen.agent("fix-login");
-            seen.here.agent_says(&agent, "The **login** works: `just test` passes.");
-            seen.w.settle();
-            let home = seen.draw().clone();
-            seen.open(&agent);
-            seen.here.say(&agent, "and the docs");
-            seen.w.settle();
-            let working = seen.draw().clone();
-            let ask = wire::ClaudePermissionAsk {
-                tool_name: "Bash".to_owned(),
-                description: "rm -r build".to_owned(),
-                ..Default::default()
-            };
-            seen.here.agent_asks(&agent, "one", Ask::Permission(ask));
-            seen.w.advance(600);
-            let asking = seen.draw().clone();
-            for (state, buffer) in [("home", home), ("working", working), ("asking", asking)] {
-                for cell in buffer.content() {
-                    if cell.symbol().trim().is_empty() {
-                        continue;
-                    }
-                    // A hairline rule separates and is never read, so it sits
-                    // below the floor on purpose.
-                    if cell.symbol() == "─" && cell.fg == theme.color(theme.tokens.hairline) {
-                        continue;
-                    }
-                    let ratio = contrast(painted(cell.fg), painted(cell.bg));
-                    assert!(
-                        ratio >= READABLE_TRIM,
-                        "{state} {:?} {:?} paints {:?} at {ratio:.1}:1, {:?} on {:?}",
-                        theme.tokens.background.rgb,
-                        theme.mode,
-                        cell.symbol(),
-                        cell.fg,
-                        cell.bg
-                    );
-                }
-            }
-        }
     }
 
     // --- the two shipped palettes -------------------------------------

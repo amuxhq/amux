@@ -2,7 +2,7 @@
 
 use app_world::World;
 use crossterm::event::KeyCode;
-use tui::seen::Seen;
+use shot::seen::Seen;
 
 /// amux run for the first time on a device.
 fn first_run() -> Seen {
@@ -51,14 +51,23 @@ fn the_qr_code_fits_the_window_or_it_says_how_to_make_room() {
     seen.code(KeyCode::Esc);
     seen.resize(140, 60);
     let roomy = seen.text();
-    assert!(roomy.contains("Scan the QR code") && roomy.contains("Or ask from the app"), "{roomy}");
+    assert!(
+        roomy.contains("Scan the QR code") && roomy.contains("Or ask from the app"),
+        "{roomy}"
+    );
     let whole = code_rows(&roomy);
     assert!(whole > 0, "{roomy}");
     seen.resize(80, 24);
     let usual = seen.text();
-    assert!(usual.contains("Get the app") && usual.contains("Pair from the app"), "{usual}");
+    assert!(
+        usual.contains("Get the app") && usual.contains("Pair from the app"),
+        "{usual}"
+    );
     let page = code_rows(&usual);
-    assert!(page > 0 && page < whole, "the page's smaller code:\n{usual}");
+    assert!(
+        page > 0 && page < whole,
+        "the page's smaller code:\n{usual}"
+    );
     seen.resize(60, 24);
     let small = seen.text();
     assert_eq!(code_rows(&small), 0, "{small}");

@@ -407,7 +407,10 @@ impl Place {
         let Some(profile) = body.accounts.current() else {
             return false;
         };
-        let running = body.profiles.get(profile).is_some_and(|at| at.setup.running());
+        let running = body
+            .profiles
+            .get(profile)
+            .is_some_and(|at| at.setup.running());
         running && matches!(self.at, At::Home(_))
     }
 
@@ -429,10 +432,16 @@ impl Place {
             return;
         };
         // The daemon holds the account here, as `Term::holder` says.
-        let around = body.accounts.around(app_core::accounts::Holder::Daemon, cx.told());
+        let around = body
+            .accounts
+            .around(app_core::accounts::Holder::Daemon, cx.told());
         let signing_in = around.and_then(|around| around.signing_in);
         match key.code {
-            Code::Esc if signing_in.as_ref().is_some_and(|one| one.cancel.ready().is_some()) => {
+            Code::Esc
+                if signing_in
+                    .as_ref()
+                    .is_some_and(|one| one.cancel.ready().is_some()) =>
+            {
                 let cancel = signing_in.map(|one| one.cancel).unwrap_or(Offer::Hidden);
                 press(body, &cancel, cx);
             }
@@ -917,20 +926,36 @@ impl Place {
     }
 
     pub(crate) fn act(&mut self, body: &mut Body, act: Act, cx: &mut Cx<'_>) {
-        self.quit_at = None;
-        self.armed = false;
-        // A click calls off a leader left waiting, as a paste does.
-        self.leader_at = None;
-        self.panel = false;
-        // Typing, or a click, goes back to the message from what waits.
-        if let Some(chat) = self.chat().cloned()
-            && let Some(panes) = self.panes.get_mut(&chat)
-        {
-            panes.tray = None;
-        }
-        // A choice clicked in a list picks it, which closes the list.
-        if self.flyover.as_ref().is_some_and(|(_, open)| !open.written()) {
-            self.flyover = None;
+        // Passive viewport reports come from drawing rather than a person's
+        // click or key, so they must not cancel an armed leader chord, quit
+        // window, tray selection or flyover.
+        let passive = matches!(
+            act,
+            Act::Feed(
+                _,
+                app_core::feed::FeedAct::Older | app_core::feed::FeedAct::Reading { .. }
+            ) | Act::Review(_, app_core::review::ReviewAct::Reading { .. })
+        );
+        if !passive {
+            self.quit_at = None;
+            self.armed = false;
+            // A click calls off a leader left waiting, as a paste does.
+            self.leader_at = None;
+            self.panel = false;
+            // Typing, or a click, goes back to the message from what waits.
+            if let Some(chat) = self.chat().cloned()
+                && let Some(panes) = self.panes.get_mut(&chat)
+            {
+                panes.tray = None;
+            }
+            // A choice clicked in a list picks it, which closes the list.
+            if self
+                .flyover
+                .as_ref()
+                .is_some_and(|(_, open)| !open.written())
+            {
+                self.flyover = None;
+            }
         }
         if let Some(chat) = self.chat().cloned()
             && let Act::Composer(at, ComposerAct::Write(_)) = &act
@@ -1132,12 +1157,12 @@ impl Place {
                         full: self.full || narrow,
                     }),
                     waiting_picked: self.tray(body, told),
-                    steps: told.session(chat).and_then(|session| {
-                        match ui_view::next_setting(session.state())? {
-                            ui_view::SettingChange::Mode(_) => Some(Steps::Mode),
+                    steps: told.session(chat).and_then(
+                        |session| match app_core::card::next_setting(session.state())? {
+                            app_core::card::SettingChange::Mode(_) => Some(Steps::Mode),
                             _ => Some(Steps::Permission),
-                        }
-                    }),
+                        },
+                    ),
                 })
             }
         };
@@ -1286,7 +1311,7 @@ impl Place {
 /// and Backspace do to it: those queued behind the turn, then this
 /// client's on their way into the queue or that may not have arrived.
 fn waiting(composer: &app_core::composer::ComposerView) -> Vec<(Offer, Offer)> {
-    use ui_view::{Lands, Underway};
+    use app_core::composer::{Lands, Underway};
     let queued = composer.queue.iter();
     let queued = queued.map(|queued| (queued.send_now.clone(), queued.withdraw.clone()));
     let underway = composer.underway.iter().filter_map(|underway| {

@@ -28,8 +28,18 @@ fn labels(term: &Term) -> Vec<String> {
 }
 
 fn chosen_model(term: &Term) -> String {
-    let page = term.app.screen().pages.new_agent.as_ref().expect("the page");
-    let agent = page.agents.iter().find(|agent| agent.chosen).expect("an agent");
+    let page = term
+        .app
+        .screen()
+        .pages
+        .new_agent
+        .as_ref()
+        .expect("the page");
+    let agent = page
+        .agents
+        .iter()
+        .find(|agent| agent.chosen)
+        .expect("an agent");
     let settings = agent.settings.as_deref().expect("its settings");
     let model = settings.models.iter().find(|model| model.current);
     model.map(|model| model.value.clone()).unwrap_or_default()
@@ -42,7 +52,10 @@ fn ctrl_s_then_m_lists_the_new_agents_models_and_a_number_picks_one() {
     term.press('m');
     assert_eq!(*term.keys(), Keys::Flyover);
     let models = labels(&term);
-    let sonnet = models.iter().position(|model| model == "sonnet").expect("sonnet is offered");
+    let sonnet = models
+        .iter()
+        .position(|model| model == "sonnet")
+        .expect("sonnet is offered");
     term.press(char::from_digit(sonnet as u32 + 1, 10).unwrap());
     assert_eq!(term.frame().flyover, None);
     assert_eq!(chosen_model(&term), "sonnet");
@@ -57,7 +70,11 @@ fn the_arrows_move_in_the_list_and_enter_picks_where_they_stopped() {
     term.press('m');
     let models = labels(&term);
     let at = models.iter().position(|model| *model == was).unwrap();
-    let next = if at + 1 < models.len() { Code::Down } else { Code::Up };
+    let next = if at + 1 < models.len() {
+        Code::Down
+    } else {
+        Code::Up
+    };
     term.code(next);
     term.code(Code::Enter);
     assert_ne!(chosen_model(&term), was);
@@ -73,7 +90,10 @@ fn esc_closes_the_flyover_and_changes_nothing() {
     term.code(Code::Esc);
     assert_eq!(term.frame().flyover, None);
     assert_eq!(chosen_model(&term), was);
-    assert!(term.frame().at == app_term::At::NewAgent, "Esc went no further");
+    assert!(
+        term.frame().at == app_term::At::NewAgent,
+        "Esc went no further"
+    );
 }
 
 #[test]
@@ -115,7 +135,11 @@ fn a_key_after_the_settings_key_that_is_no_setting_reaches_the_draft() {
     assert_eq!(term.frame().setting_keys, Vec::<char>::new());
     assert_eq!(term.written(&term.message()), "z");
     term.press('m');
-    assert_eq!(term.frame().flyover, None, "the settings key waits one key only");
+    assert_eq!(
+        term.frame().flyover,
+        None,
+        "the settings key waits one key only"
+    );
 }
 
 #[test]
@@ -135,11 +159,17 @@ fn ctrl_s_then_m_in_a_chat_lists_its_agents_models_and_a_number_asks_for_one() {
     term.w.settle();
     term.ctrl('s');
     term.press('m');
-    assert_eq!(term.frame().flyover.as_ref().map(|at| at.of), Some(Setting::Model));
+    assert_eq!(
+        term.frame().flyover.as_ref().map(|at| at.of),
+        Some(Setting::Model)
+    );
     assert_eq!(labels(&term), ["opus", "haiku"]);
     term.press('2');
     assert_eq!(term.frame().flyover, None);
-    assert!(!term.here.asked_of(&agent).is_empty(), "the agent was asked");
+    assert!(
+        !term.here.asked_of(&agent).is_empty(),
+        "the agent was asked"
+    );
 }
 
 #[test]
@@ -151,7 +181,10 @@ fn shift_tab_steps_the_new_agents_permission_as_in_a_chat() {
         let settings = agent.settings.as_deref().unwrap();
         let current = settings.permissions.iter().find(|one| one.current);
         let mode = settings.modes.iter().find(|one| one.current);
-        (current.map(|one| one.value.clone()), mode.map(|one| one.value.clone()))
+        (
+            current.map(|one| one.value.clone()),
+            mode.map(|one| one.value.clone()),
+        )
     };
     let was = permission(&term);
     term.code(Code::BackTab);

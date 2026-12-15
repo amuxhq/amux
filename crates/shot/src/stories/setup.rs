@@ -4,11 +4,11 @@ use app_core::accounts::SignInOfferView;
 use app_core::setup::SetupScreen;
 use crossterm::event::KeyCode;
 use tui::Theme;
-use tui::seen::Seen;
 use ui_view::SetupStep;
 
 use super::Shown;
 use super::world::{ADA, first_run, press, step, walk_home, walk_to, with_phone};
+use crate::seen::Seen;
 
 pub fn welcome(theme: Theme) -> Shown {
     first_run(theme).into()
@@ -142,7 +142,13 @@ pub fn sign_in_offer(theme: Theme) -> Shown {
     let (mut seen, mut phone) = with_phone(theme, None, Some(ADA));
     walk_to(&mut seen, SetupStep::PairPhone);
     phone.pairs(&mut seen);
-    let offer = phone.app.screen().pages.account.as_ref().and_then(|account| account.offer.clone());
+    let offer = phone
+        .app
+        .screen()
+        .pages
+        .account
+        .as_ref()
+        .and_then(|account| account.offer.clone());
     if let Some(SignInOfferView::MayMake { make, .. }) = offer {
         phone.app.press(&make);
         seen.w.settle();
@@ -187,7 +193,8 @@ pub fn repositories_add(theme: Theme) -> Shown {
 /// a trial to start.
 pub fn home_cards(theme: Theme) -> Shown {
     let (mut seen, mut phone) = with_phone(theme, Some(ADA), None);
-    seen.w.at_account(ADA, |account| account.trial_days = Some(7));
+    seen.w
+        .at_account(ADA, |account| account.trial_days = Some(7));
     walk_to(&mut seen, SetupStep::PairPhone);
     phone.pairs(&mut seen);
     walk_home(&mut seen);

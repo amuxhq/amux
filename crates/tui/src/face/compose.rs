@@ -428,7 +428,11 @@ mod tests {
         lines
             .iter()
             .map(|line| {
-                let words: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
+                let words: String = line
+                    .spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect();
                 words.chars().skip(2).collect()
             })
             .collect()
@@ -455,7 +459,11 @@ mod tests {
         assert!(style_at(&editor, 4).add_modifier.contains(Modifier::BOLD));
         assert!(!style_at(&editor, 2).add_modifier.contains(Modifier::BOLD));
         assert_eq!(style_at(&editor, 2).fg, THEME.faint().fg, "a mark recedes");
-        assert!(style_at(&editor, 16).add_modifier.contains(Modifier::ITALIC));
+        assert!(
+            style_at(&editor, 16)
+                .add_modifier
+                .contains(Modifier::ITALIC)
+        );
     }
 
     #[test]
@@ -466,7 +474,11 @@ mod tests {
         let sums = drafted("2 * 3 * 4 and **open", 0);
         for at in 0..20 {
             let style = style_at(&sums, at);
-            assert!(!style.add_modifier.intersects(Modifier::ITALIC | Modifier::BOLD));
+            assert!(
+                !style
+                    .add_modifier
+                    .intersects(Modifier::ITALIC | Modifier::BOLD)
+            );
         }
     }
 
@@ -501,7 +513,11 @@ mod tests {
             12,
             "a click on the count opens at the first row it hides"
         );
-        assert_eq!(shown(&drafted(words, 3), 40).len(), 8, "the cursor is in it");
+        assert_eq!(
+            shown(&drafted(words, 3), 40).len(),
+            8,
+            "the cursor is in it"
+        );
     }
 
     #[test]
@@ -520,11 +536,18 @@ mod tests {
         editor.remove_chars(from, to);
         assert_eq!(editor.text(), "reply");
         let editor = drafted(&words, start + 2);
-        assert_eq!(folded_quote_above(&editor, &[], 40), None, "mid-reply it is a Backspace");
+        assert_eq!(
+            folded_quote_above(&editor, &[], 40),
+            None,
+            "mid-reply it is a Backspace"
+        );
     }
 
     #[test]
     fn a_click_past_a_wrapped_row_lands_after_its_last_character() {
-        assert_eq!(cursor_at(&drafted("abcdefghijklmnop", 0), &[], 12, 0, 11), 10);
+        assert_eq!(
+            cursor_at(&drafted("abcdefghijklmnop", 0), &[], 12, 0, 11),
+            10
+        );
     }
 }

@@ -96,10 +96,7 @@ fn capture(out: &Path, only: Option<&str>) -> anyhow_free::Result {
             for (width, height) in sizes {
                 let buffer = drawn(&mut scene, width, height, theme)?;
                 let stem = format!("{}.{width}x{height}.{palette}", story.id);
-                std::fs::write(
-                    out.join(format!("{stem}.txt")),
-                    tui::seen::text(&buffer),
-                )?;
+                std::fs::write(out.join(format!("{stem}.txt")), shot::seen::text(&buffer))?;
                 let raster = shot::rasterize(&buffer, theme)?;
                 shot::write_png(&raster, &out.join(format!("{stem}.png")))?;
                 index.push_str(&format!("- [{stem}]({stem}.png) ([text]({stem}.txt))\n"));

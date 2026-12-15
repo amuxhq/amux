@@ -31,7 +31,11 @@ fn up_from_an_empty_message_picks_the_newest_waiting_and_the_arrows_move_among_t
     assert_eq!(picked(&term), Some(0));
     term.code(Code::Down);
     term.code(Code::Down);
-    assert_eq!(picked(&term), None, "down past the newest is the message again");
+    assert_eq!(
+        picked(&term),
+        None,
+        "down past the newest is the message again"
+    );
     assert_eq!(term.typing(), Some(term.message()));
 }
 

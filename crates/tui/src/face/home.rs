@@ -205,7 +205,14 @@ pub(super) fn draw(
             }
             Item::Finish(finish) => {
                 let words = format!("Finish setting up ({})", finish.left);
-                rows.push(setup_line("○", &words, &finish.finish, &finish.dismiss, width, theme));
+                rows.push(setup_line(
+                    "○",
+                    &words,
+                    &finish.finish,
+                    &finish.dismiss,
+                    width,
+                    theme,
+                ));
             }
             Item::Card(card) => {
                 let words = match &card.card {

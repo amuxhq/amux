@@ -14,7 +14,11 @@ mod view;
 
 pub use kept::Cards;
 use ui_state::{AgentKey, InputId, Refusal};
-use ui_view::{ClientCommand, SettingChange};
+use ui_view::ClientCommand;
+pub use ui_view::{
+    EffortChoice, ModeChoice, ModelChoice, PermissionChoice, SettingChange, SettingsView,
+    next_setting,
+};
 pub use view::{
     CardView, EffortLine, JobLine, LiveWork, ModeLine, ModelLine, NotDoneView, PermissionLine,
     RelatedAgent, RunsOn, SectionLine, StopQuestion, Urgent, WorksIn,

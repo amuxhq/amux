@@ -7,12 +7,6 @@ description = "amux terminal client: the fleet and the chat, composed from the v
 publish = false
 autotests = false
 
-[features]
-default = []
-# The client drawn in memory, over devices in memory, for tests and the
-# storybook.
-testing = ["dep:app-test", "dep:app-world"]
-
 # The terminal's core decides everything (app-term, run by app-driver);
 # code is coloured by ui-code; the TUI draws and keeps only what is the
 # terminal's own.
@@ -20,8 +14,6 @@ testing = ["dep:app-test", "dep:app-world"]
 app-core = { workspace = true }
 app-driver = { workspace = true }
 app-term = { workspace = true }
-app-test = { workspace = true, optional = true }
-app-world = { workspace = true, optional = true }
 attachments = { workspace = true }
 aws-lc-rs = { workspace = true }
 client = { workspace = true }
@@ -62,13 +54,13 @@ source-tree = { workspace = true }
 app-world = { workspace = true }
 app-core = { workspace = true }
 crossterm = { workspace = true }
+shot = { workspace = true }
 ui-state = { workspace = true }
 wire = { workspace = true }
 
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
-required-features = ["testing"]
 
 [lints]
 workspace = true

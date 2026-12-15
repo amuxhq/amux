@@ -183,7 +183,10 @@ fn a_chat_opens_at_once_and_the_last_one_opened_is_the_one_that_shows() {
     let opens: Vec<_> = [&first, &second]
         .into_iter()
         .map(|agent| {
-            let row = term.rows().into_iter().find(|row| row.row.card.agent == *agent);
+            let row = term
+                .rows()
+                .into_iter()
+                .find(|row| row.row.card.agent == *agent);
             row.and_then(|row| row.menu.open.ready().cloned()).unwrap()
         })
         .collect();
@@ -211,7 +214,11 @@ fn a_refused_start_brings_back_its_page_and_holds_the_keys_a_moment() {
     std::fs::rename(&folder, here.home().join("api-moved")).unwrap();
     term.code(Code::Enter);
     assert_eq!(term.frame().at, app_term::At::NewAgent);
-    assert_eq!(*term.keys(), Keys::Held, "an Enter meant for the chat starts nothing");
+    assert_eq!(
+        *term.keys(),
+        Keys::Held,
+        "an Enter meant for the chat starts nothing"
+    );
     term.w.advance(500);
     assert_eq!(term.typing(), Some(page.clone()));
     assert!(term.written(&page).starts_with("fix the login"));

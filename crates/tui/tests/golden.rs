@@ -8,15 +8,15 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-
 use std::sync::LazyLock;
 
+use shot::goldens::Component;
+use shot::seen::capture;
 use tui::Theme;
-use tui::goldens::Component;
-use tui::seen::capture;
 
 /// Drawn once: the asks' worlds take a while to make.
-static COMPONENTS: LazyLock<Vec<Component>> = LazyLock::new(|| tui::goldens::components(Theme::default()));
+static COMPONENTS: LazyLock<Vec<Component>> =
+    LazyLock::new(|| shot::goldens::components(Theme::default()));
 
 fn components(_: Theme) -> &'static [Component] {
     &COMPONENTS

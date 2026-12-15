@@ -7,12 +7,12 @@ use app_core::{Act, ByteKey, FieldId};
 use app_world::{Machine, Step, World};
 use crossterm::event::KeyCode;
 use tui::Theme;
-use tui::seen::Seen;
 use ui_state::AgentKey;
 use wire::claude_ask::Body as Ask;
 
 use super::Shown;
 use super::world::{command, lonely, read, term, text, walk_home};
+use crate::seen::Seen;
 
 /// A day's agents on three devices, one of them away: one asking, one at
 /// work, idle ones, a family with work inside, and one settled.
@@ -26,7 +26,8 @@ fn day(theme: Theme) -> (Seen, Machine) {
     let mut seen = term(w, here, theme);
 
     let asking = seen.agent("fix-login");
-    seen.here.say(&asking, "Clear the build and run the tests again.");
+    seen.here
+        .say(&asking, "Clear the build and run the tests again.");
     let ask = wire::ClaudePermissionAsk {
         tool_name: "Bash".to_owned(),
         input: Some(wire::ClaudeToolInput {
@@ -38,23 +39,35 @@ fn day(theme: Theme) -> (Seen, Machine) {
     seen.here.agent_asks(&asking, "one", Ask::Permission(ask));
 
     let working = seen.agent("spec-review");
-    seen.here.say(&working, "Review the store spec against the code.");
+    seen.here
+        .say(&working, "Review the store spec against the code.");
     seen.here.agent_does(
         &working,
-        &[read("docs/STORE.md"), command("just test //crates/store:", "ok"), Step::Pause { ms: 600_000 }],
+        &[
+            read("docs/STORE.md"),
+            command("just test //crates/store:", "ok"),
+            Step::Pause { ms: 600_000 },
+        ],
     );
 
     let idle = seen.agent("tidy-docs");
     seen.here.say(&idle, "Tidy the user guide's headings.");
-    seen.here.agent_says(&idle, "The headings now follow one style, and the links still resolve.");
+    seen.here.agent_says(
+        &idle,
+        "The headings now follow one style, and the links still resolve.",
+    );
 
     let planner = seen.agent("planner");
     seen.here.say(&planner, "Plan the relay's next release.");
     seen.here.starts_inside(&planner, "survey-redraws");
 
     let exited = seen.agent("lint-fix");
-    seen.here.say(&exited, "Fix the lint warnings in the relay.");
-    seen.here.agent_does(&exited, &[text("Fixed all eleven."), Step::Exit { code: 1 }]);
+    seen.here
+        .say(&exited, "Fix the lint warnings in the relay.");
+    seen.here.agent_does(
+        &exited,
+        &[text("Fixed all eleven."), Step::Exit { code: 1 }],
+    );
 
     let settled = seen.agent("old-work");
     seen.here.agent_says(&settled, "Merged.");
@@ -99,7 +112,9 @@ pub fn no_matches(theme: Theme) -> Shown {
 
 fn named(seen: &Seen, name: &str) -> AgentKey {
     let agents = seen.here.agents();
-    let found = agents.into_iter().find(|agent| seen.here.name_of(agent) == name);
+    let found = agents
+        .into_iter()
+        .find(|agent| seen.here.name_of(agent) == name);
     found.unwrap_or_else(|| panic!("{name} is listed"))
 }
 
@@ -178,12 +193,32 @@ fn devices(seen: &mut Seen, act: DevicesAct) {
 }
 
 fn adds_nova(seen: &mut Seen) {
-    let ssh = seen.app.screen().pages.devices.as_ref().map(|devices| devices.ssh.clone());
-    let nova = ssh.into_iter().flatten().find(|machine| machine.name == "nova");
+    let ssh = seen
+        .app
+        .screen()
+        .pages
+        .devices
+        .as_ref()
+        .map(|devices| devices.ssh.clone());
+    let nova = ssh
+        .into_iter()
+        .flatten()
+        .find(|machine| machine.name == "nova");
     if let Some(nova) = nova {
         super::world::press(seen, &nova.add);
     } else {
         devices(seen, DevicesAct::Add("nova".to_owned()));
+    }
+    let confirm = seen
+        .app
+        .screen()
+        .pages
+        .devices
+        .as_ref()
+        .and_then(|devices| devices.choosing.as_ref())
+        .map(|choosing| choosing.add.clone());
+    if let Some(confirm) = confirm {
+        super::world::press(seen, &confirm);
     }
 }
 
@@ -203,7 +238,9 @@ fn answers_ssh(seen: &mut Seen, words: &str) {
     seen.app.type_into(&FieldId::SshReply(profile), words);
     let devices = seen.app.screen().pages.devices.as_ref();
     let adding = devices.and_then(|devices| devices.adding.as_ref());
-    let send = adding.and_then(|adding| adding.question.as_ref()).map(|question| question.send.clone());
+    let send = adding
+        .and_then(|adding| adding.question.as_ref())
+        .map(|question| question.send.clone());
     if let Some(send) = send {
         super::world::press(seen, &send);
     }
@@ -214,7 +251,10 @@ fn answers_ssh(seen: &mut Seen, words: &str) {
 /// way shows with the ones to come.
 pub fn add_steps(theme: Theme) -> Shown {
     let asks = [
-        ("The authenticity of host 'nova' can't be established. Continue connecting (yes/no)?", "yes"),
+        (
+            "The authenticity of host 'nova' can't be established. Continue connecting (yes/no)?",
+            "yes",
+        ),
         ("ada@nova's password:", "hunter2"),
     ];
     let mut seen = over_ssh(theme, &asks);
@@ -256,7 +296,13 @@ fn nearby(theme: Theme, ssh: bool) -> (Seen, Machine) {
 }
 
 fn pairs_with(seen: &mut Seen, name: &str) {
-    let rows = seen.app.screen().pages.devices.as_ref().map(|devices| devices.rows.clone());
+    let rows = seen
+        .app
+        .screen()
+        .pages
+        .devices
+        .as_ref()
+        .map(|devices| devices.rows.clone());
     let row = rows.into_iter().flatten().find(|row| row.name == name);
     if let Some(row) = row {
         super::world::press(seen, &row.pair);
@@ -300,7 +346,12 @@ fn asked(theme: Theme) -> (Seen, app_test::TestApp<app_desk::DeskCore>) {
     seen.here.agent_says(&agent, "The login works again.");
     there.press_stale(app_desk::DeskIntent::OpenPage(app_core::Page::Devices));
     seen.w.settle();
-    let rows = there.screen().pages.devices.as_ref().map(|devices| devices.rows.clone());
+    let rows = there
+        .screen()
+        .pages
+        .devices
+        .as_ref()
+        .map(|devices| devices.rows.clone());
     let studio = rows.into_iter().flatten().find(|row| row.name == "studio");
     let studio = studio.expect("the den lists the studio");
     there.press(&studio.pair);

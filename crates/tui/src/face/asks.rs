@@ -16,11 +16,11 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ui_view::{
     AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldProblem, FileChangeView,
-    FileRow, FormField, LineKind, QuestionAnswerSummary, QuestionView, 
+    FileRow, FormField, LineKind, QuestionAnswerSummary, QuestionView,
 };
 
-use super::{Click, Fields};
 use super::doc::Doc;
+use super::{Click, Fields};
 use crate::text::{self, push, push_right};
 use crate::theme::Theme;
 
@@ -217,7 +217,9 @@ impl At<'_> {
         let card = &*self.asks.card;
         let (theme, width) = (self.theme, self.width);
         self.doc.bare();
-        self.doc.put("● ", theme.attention()).put(words, theme.text());
+        self.doc
+            .put("● ", theme.attention())
+            .put(words, theme.text());
         if card.count > 1 {
             let line = self.doc.lines.last_mut().expect("a line was just made");
             let count = format!("{} of {}", card.position, card.count);
@@ -293,7 +295,10 @@ impl At<'_> {
                 network,
                 hosts,
             } => {
-                self.wrapped(&crate::words::access_words(read, write, *network, hosts), theme.code());
+                self.wrapped(
+                    &crate::words::access_words(read, write, *network, hosts),
+                    theme.code(),
+                );
                 reason.clone()
             }
             AskBody::Edit {
@@ -396,7 +401,12 @@ impl At<'_> {
             lines.len()
         };
         for (mark, style, body) in lines.iter().skip(top).take(take) {
-            let line = self.doc.bare().lines.last_mut().expect("a line was just made");
+            let line = self
+                .doc
+                .bare()
+                .lines
+                .last_mut()
+                .expect("a line was just made");
             push(line, format!("{mark} "), *style, width);
             text::push_runs(line, body, width);
             text::fill(line, *style, width);
@@ -533,7 +543,11 @@ impl At<'_> {
         // The terminal numbers every answer: one that already switches is
         // pressed as itself, so the tick would only say it again.
         let asks = self.asks;
-        let numbered = asks.main.iter().chain(&asks.others).any(|answer| answer.outcome == switch.with);
+        let numbered = asks
+            .main
+            .iter()
+            .chain(&asks.others)
+            .any(|answer| answer.outcome == switch.with);
         if numbered {
             return;
         }
@@ -598,7 +612,12 @@ impl At<'_> {
             };
             self.doc.bare().put(said, theme.muted());
             self.doc.bare().put("  ", theme.muted());
-            self.field(AskField::Note, "a note for the agent", &note.send.press, false);
+            self.field(
+                AskField::Note,
+                "a note for the agent",
+                &note.send.press,
+                false,
+            );
             self.doc.bare();
         }
         let send = label(&note.send);
@@ -665,7 +684,12 @@ impl At<'_> {
         }
         let (question, offers) = (&questions[step], &view.each[step]);
         for part in words_rows(&question.question, self.width, theme.text(), theme) {
-            let line = self.doc.bare().lines.last_mut().expect("a line was just made");
+            let line = self
+                .doc
+                .bare()
+                .lines
+                .last_mut()
+                .expect("a line was just made");
             push_spans(line, part, self.width);
         }
         self.doc.bare();
@@ -704,7 +728,10 @@ impl At<'_> {
             self.doc.bare();
             for line in preview.lines().take(PREVIEW_LINES) {
                 let shown = text::ellipsize(line, self.width.saturating_sub(2));
-                self.doc.bare().put("  ", theme.code()).put(shown, theme.code());
+                self.doc
+                    .bare()
+                    .put("  ", theme.code())
+                    .put(shown, theme.code());
             }
         }
         self.doc.bare().bare();
@@ -803,8 +830,7 @@ impl At<'_> {
             .put("  ", theme.attention())
             .put(format!("{}. ", at + 1), ink);
         if many {
-            self.doc
-                .put(if pick.picked { "[x] " } else { "[ ] " }, ink);
+            self.doc.put(if pick.picked { "[x] " } else { "[ ] " }, ink);
         }
         let label = words_line(&option.label, ink, theme);
         let width = self.width;
@@ -840,8 +866,12 @@ impl At<'_> {
         let theme = self.theme;
         let width = self.width;
         for (question, each) in questions.iter().zip(&view.each) {
-            for part in words_rows(&question.question, width.saturating_sub(2), theme.faint(), theme)
-            {
+            for part in words_rows(
+                &question.question,
+                width.saturating_sub(2),
+                theme.faint(),
+                theme,
+            ) {
                 let line = self.doc.bare().put("  ", theme.faint()).lines.last_mut();
                 push_spans(line.expect("a line was just made"), part, width);
             }
@@ -907,7 +937,10 @@ impl At<'_> {
                 }
                 FormEntry::Toggle { on, turn } => {
                     let mark = if *on { "[x] yes" } else { "[ ] no" };
-                    self.doc.bare().put("  ", theme.muted()).put(mark, theme.text());
+                    self.doc
+                        .bare()
+                        .put("  ", theme.muted())
+                        .put(mark, theme.text());
                     if let Offer::Ready(act) = turn {
                         self.doc.press_line(TermIntent::Act(act.clone()));
                     }
@@ -993,12 +1026,16 @@ impl At<'_> {
 }
 
 fn choice_of<'a>(card: &'a AskCard, outcome: &ChoiceOutcome) -> Option<&'a Choice> {
-    card.choices.iter().find(|choice| choice.outcome == *outcome)
+    card.choices
+        .iter()
+        .find(|choice| choice.outcome == *outcome)
 }
 
 /// An outcome in words, as the choice the agent offered with it says it.
 fn outcome_words(card: &AskCard, outcome: &ChoiceOutcome) -> String {
-    choice_of(card, outcome).map(choice_label).unwrap_or_default()
+    choice_of(card, outcome)
+        .map(choice_label)
+        .unwrap_or_default()
 }
 
 /// An answer in the box's words.

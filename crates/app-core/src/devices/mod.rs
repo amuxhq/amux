@@ -15,7 +15,8 @@ use asked::Asked;
 use asking::{Asking, Pairing};
 use code::Code;
 use ssh::Ssh;
-use ui_view::{Device, DeviceLine, DevicePlace, PairEnd, Reach};
+pub use ui_view::Reach;
+use ui_view::{Device, DeviceLine, DevicePlace, PairEnd};
 pub use view::{
     AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
     CodeView, DeviceRow, DeviceTool, DeviceToolState, DevicesAround, DevicesProblem, DevicesView,

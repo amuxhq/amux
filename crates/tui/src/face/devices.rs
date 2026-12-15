@@ -377,7 +377,8 @@ pub(super) fn ask(doc: &mut Doc, ask: &AskView) {
 pub(super) fn ask_number(doc: &mut Doc, ask: &AskView) {
     let theme = doc.theme;
     doc.blank();
-    doc.line().put(format!("   {}", ask.number), theme.emphasis());
+    doc.line()
+        .put(format!("   {}", ask.number), theme.emphasis());
     doc.blank();
     doc.para(
         "Paired, it can run agents on this computer as you.",

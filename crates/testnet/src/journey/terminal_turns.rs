@@ -201,7 +201,11 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.frame(&pane, "reopened")?;
     journey.keys(&pane, &["C-End"])?;
-    journey.wait(&pane, |frame| frame.contains("Claude exited"), "the newest row")?;
+    journey.wait(
+        &pane,
+        |frame| frame.contains("Claude exited"),
+        "the newest row",
+    )?;
 
     // A second agent, never prompted, opens on an empty chat.
     journey.home(&pane)?;

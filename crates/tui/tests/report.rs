@@ -1,7 +1,7 @@
 //! Reporting a problem over a frozen copy of the screen.
 
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
-use tui::seen::Seen;
+use shot::seen::Seen;
 
 /// Home with an agent, then the report key.
 fn reporting() -> Seen {
@@ -16,7 +16,10 @@ fn the_report_opens_over_the_screen_as_it_was() {
     let mut seen = reporting();
     let text = seen.text();
     assert!(text.contains("Report a problem"), "{text}");
-    assert!(text.contains("fix-login"), "the frozen screen is under it:\n{text}");
+    assert!(
+        text.contains("fix-login"),
+        "the frozen screen is under it:\n{text}"
+    );
     assert!(text.contains("What went wrong?"), "{text}");
 }
 
@@ -46,6 +49,13 @@ fn the_note_and_the_frozen_screen_are_sent() {
     assert_eq!(sent.len(), 1, "{}", seen.text());
     let frame = String::from_utf8(sent[0].files["frame.txt"].clone()).expect("text");
     assert!(frame.contains("fix-login"), "{frame}");
-    assert!(!frame.contains("Report a problem"), "the screen as it was, not the report");
-    assert!(sent[0].header().contains("The row says nothing"), "{}", sent[0].header());
+    assert!(
+        !frame.contains("Report a problem"),
+        "the screen as it was, not the report"
+    );
+    assert!(
+        sent[0].header().contains("The row says nothing"),
+        "{}",
+        sent[0].header()
+    );
 }

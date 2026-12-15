@@ -346,7 +346,11 @@ mod tests {
         };
         let live = ui_view::GroupState::default();
         let line = super::quiet_activity(&activity, &live, now_ms, 80, Theme::default());
-        let words: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
+        let words: String = line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
         words.trim().to_owned()
     }
 

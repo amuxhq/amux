@@ -110,7 +110,12 @@ pub(super) fn lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'stati
     for (key, words) in rows {
         let mut line = Line::from(Span::raw("  "));
         if words.is_empty() && !key.is_empty() {
-            push(&mut line, &key, theme.muted().add_modifier(Modifier::BOLD), width);
+            push(
+                &mut line,
+                &key,
+                theme.muted().add_modifier(Modifier::BOLD),
+                width,
+            );
             push(&mut line, " ", theme.muted(), width);
             let rule = width.saturating_sub(text::line_width(&line) + 2);
             push(&mut line, "─".repeat(rule), theme.hairline(), width);

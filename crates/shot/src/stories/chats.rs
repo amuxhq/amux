@@ -8,7 +8,6 @@ use app_world::{Machine, Step, Tool, ToolClass, World};
 use crossterm::event::KeyCode;
 use serde_json::json;
 use tui::Theme;
-use tui::seen::Seen;
 use ui_state::AgentKey;
 use ui_view::{LineKind, ReviewRowOf};
 use wire::claude_ask::Body as Ask;
@@ -21,6 +20,7 @@ use wire::{
 
 use super::Shown;
 use super::world::{command, edit, lonely, read, term, text};
+use crate::seen::Seen;
 
 const ASKED: &str = "Make the relay retry after a dropped link, a few times with a backoff.";
 
@@ -28,8 +28,14 @@ const ASKED: &str = "Make the relay retry after a dropped link, a few times with
 /// retry loop in the middle of a long file, a test changed, a file added.
 fn relay(here: Machine) {
     here.write("relay/src/link.rs", &link(false));
-    here.write("relay/tests/link.rs", "#[test]\nfn dials_once() {\n    assert!(dial().is_ok());\n}\n");
-    here.write("relay/README.md", "# relay\n\nForwards packets between paired devices.\n");
+    here.write(
+        "relay/tests/link.rs",
+        "#[test]\nfn dials_once() {\n    assert!(dial().is_ok());\n}\n",
+    );
+    here.write(
+        "relay/README.md",
+        "# relay\n\nForwards packets between paired devices.\n",
+    );
     here.repo("relay");
     agent_changes(here);
 }
@@ -54,7 +60,9 @@ fn link(retries: bool) -> String {
     }
     out.push_str("}\n\nimpl Link {\n");
     for n in 0..12 {
-        out.push_str(&format!("    pub fn field_{n}(&self) -> u32 {{\n        self.field_{n}\n    }}\n"));
+        out.push_str(&format!(
+            "    pub fn field_{n}(&self) -> u32 {{\n        self.field_{n}\n    }}\n"
+        ));
     }
     out.push_str("    pub fn connect(&mut self) -> Result<(), Error> {\n");
     if retries {
@@ -160,15 +168,35 @@ fn offers() -> Catalogue {
         ],
         commands: vec![
             command("clear", "", "Clear the conversation and start afresh", ""),
-            command("compact", "[instructions]", "Summarise the conversation to free context", ""),
+            command(
+                "compact",
+                "[instructions]",
+                "Summarise the conversation to free context",
+                "",
+            ),
             command("context", "", "Show what fills the context window", ""),
             command("cost", "", "Show what this session has cost", ""),
             command("init", "", "Write a CLAUDE.md for this repository", ""),
             command("release-notes", "", "Show what changed in this version", ""),
-            command("resume", "[conversation]", "Go back to an earlier conversation", ""),
+            command(
+                "resume",
+                "[conversation]",
+                "Go back to an earlier conversation",
+                "",
+            ),
             command("review", "[pr]", "Review a pull request", ""),
-            command("ship:release", "<version>", "Tag, build and publish a release", "ship"),
-            command("ship:revert", "<sha>", "Revert a landed change and say why", "ship"),
+            command(
+                "ship:release",
+                "<version>",
+                "Tag, build and publish a release",
+                "ship",
+            ),
+            command(
+                "ship:revert",
+                "<sha>",
+                "Revert a landed change and say why",
+                "ship",
+            ),
         ],
         ..Default::default()
     }
@@ -228,7 +256,8 @@ pub fn working(theme: Theme) -> Shown {
 pub fn conversation(theme: Theme) -> Shown {
     let (mut seen, agent) = in_relay(theme);
     a_turn(&mut seen, &agent);
-    seen.here.say(&agent, "How long does it wait in all, at most?");
+    seen.here
+        .say(&agent, "How long does it wait in all, at most?");
     seen.here.agent_does(
         &agent,
         &[
@@ -257,7 +286,8 @@ A hard-wrapped file\nkeeps its lines\nas they were written.";
 
 pub fn markdown(theme: Theme) -> Shown {
     let (mut seen, agent) = chatting(theme);
-    seen.here.say(&agent, "Show me every form of markdown you can write.");
+    seen.here
+        .say(&agent, "Show me every form of markdown you can write.");
     seen.here.agent_says(&agent, MARKDOWN);
     seen.w.settle();
     seen.into()
@@ -266,7 +296,8 @@ pub fn markdown(theme: Theme) -> Shown {
 pub fn formatted(theme: Theme) -> Shown {
     let (mut seen, agent) = chatting(theme);
     with_offers(&mut seen, &agent, "bypassPermissions");
-    seen.here.say(&agent, "Show me every form of markdown you can write.");
+    seen.here
+        .say(&agent, "Show me every form of markdown you can write.");
     seen.here.agent_says(&agent, MARKDOWN);
     seen.w.settle();
     seen.into()
@@ -296,7 +327,10 @@ pub fn asking(theme: Theme) -> Shown {
     let question = Question {
         header: "Store".to_owned(),
         question: "Where should the relay keep its retry budget?".to_owned(),
-        options: vec![sqlite, option("Postgres", "The shared database the cloud runs.")],
+        options: vec![
+            sqlite,
+            option("Postgres", "The shared database the cloud runs."),
+        ],
         allow_other: true,
         ..Default::default()
     };
@@ -312,20 +346,31 @@ pub fn asking(theme: Theme) -> Shown {
 /// asking and one done.
 fn parent(theme: Theme) -> (Seen, AgentKey, Vec<AgentKey>) {
     let (mut seen, agent) = in_relay(theme);
-    seen.here.say(&agent, "Find every place the relay dials, and check each retries.");
-    seen.here.agent_does(&agent, &[text("I'll split this four ways.")]);
+    seen.here.say(
+        &agent,
+        "Find every place the relay dials, and check each retries.",
+    );
+    seen.here
+        .agent_does(&agent, &[text("I'll split this four ways.")]);
     let mut children = Vec::new();
     for child in ["link-dial", "relay-accept", "phone-wake", "cloud-connect"] {
         children.push(seen.here.starts_inside(&agent, child));
     }
     let say = |seen: &Seen, child: &str, words: &str| {
         seen.here.says(&agent, json!({ "type": "sub_text", "child": child, "id": format!("{child}-said"), "delta": words }));
-        seen.here.says(&agent, json!({ "type": "sub_text_done", "child": child, "id": format!("{child}-said") }));
+        seen.here.says(
+            &agent,
+            json!({ "type": "sub_text_done", "child": child, "id": format!("{child}-said") }),
+        );
     };
     say(&seen, "link-dial", "Reading relay/src/link.rs.");
     say(&seen, "relay-accept", "Reading relay/src/accept.rs.");
     seen.here.asks_inside(&agent, "phone-wake", "wake-ask");
-    say(&seen, "cloud-connect", "cloud/src/connect.rs dials once and gives up; it needs the same loop.");
+    say(
+        &seen,
+        "cloud-connect",
+        "cloud/src/connect.rs dials once and gives up; it needs the same loop.",
+    );
     seen.here.ends_inside(&agent, "cloud-connect");
     seen.w.settle();
     (seen, agent, children)
@@ -356,7 +401,8 @@ Nothing outside `relay/` changes.";
 pub fn plan(theme: Theme) -> Shown {
     let (mut seen, agent) = in_relay(theme);
     seen.here.say(&agent, ASKED);
-    seen.here.agent_does(&agent, &[read("relay/src/link.rs"), text(PLAN)]);
+    seen.here
+        .agent_does(&agent, &[read("relay/src/link.rs"), text(PLAN)]);
     let ask = Ask::Plan(wire::PlanAsk {
         choices: vec![
             wire::PlanChoice::Start as i32,
@@ -459,7 +505,10 @@ pub fn away(theme: Theme) -> Shown {
     seen.w.settle();
     seen.open(&agent);
     studio.say(&agent, ASKED);
-    studio.agent_says(&agent, "The link now dials up to three times. The relay's tests pass.");
+    studio.agent_says(
+        &agent,
+        "The link now dials up to three times. The relay's tests pass.",
+    );
     seen.w.settle();
     seen.w.cut(studio, laptop);
     seen.w.advance(60_000);
@@ -472,7 +521,8 @@ pub fn exited(theme: Theme) -> Shown {
     let (mut seen, agent) = in_relay(theme);
     a_turn(&mut seen, &agent);
     seen.here.say(&agent, "That's all, thanks.");
-    seen.here.agent_does(&agent, &[text("You're welcome."), Step::Exit { code: 0 }]);
+    seen.here
+        .agent_does(&agent, &[text("You're welcome."), Step::Exit { code: 0 }]);
     seen.w.settle();
     seen.into()
 }
@@ -498,7 +548,10 @@ pub fn signed_out(theme: Theme) -> Shown {
 fn overview_open(theme: Theme) -> Seen {
     let (mut seen, agent) = in_relay(theme);
     seen.here.say(&agent, ASKED);
-    seen.here.agent_does(&agent, &[text("Three things to do; the relay is serving meanwhile.")]);
+    seen.here.agent_does(
+        &agent,
+        &[text("Three things to do; the relay is serving meanwhile.")],
+    );
     let job = |key: &str, command: &str, started: i64| BackgroundJob {
         key: key.to_owned(),
         command: command.to_owned(),
@@ -616,7 +669,9 @@ fn line(seen: &Seen, chat: &ChatId, reads: &str) -> String {
         }
         _ => None,
     });
-    found.next().unwrap_or_else(|| panic!("{reads:?} is not on the review"))
+    found
+        .next()
+        .unwrap_or_else(|| panic!("{reads:?} is not on the review"))
 }
 
 /// Writes a comment on the line that reads so, and saves it.
@@ -624,10 +679,13 @@ fn comment(seen: &mut Seen, reads: &str, words: &str) {
     let chat = seen.chat().expect("a chat is open");
     let row = line(seen, &chat, reads);
     review(seen, ReviewAct::CommentOn(row));
-    seen.app.type_into(&FieldId::ReviewComment(chat.clone()), words);
+    seen.app
+        .type_into(&FieldId::ReviewComment(chat.clone()), words);
     let shown = seen.app.screen().chats[&chat].parts.review.clone();
     let page = shown.and_then(|shown| shown.page);
-    let save = page.and_then(|page| page.writing).map(|writing| writing.save);
+    let save = page
+        .and_then(|page| page.writing)
+        .map(|writing| writing.save);
     if let Some(save) = save {
         seen.app.press(&save);
     }
@@ -646,13 +704,21 @@ fn reviewing(theme: Theme) -> (Seen, AgentKey) {
 
 pub fn review_page(theme: Theme) -> Shown {
     let (mut seen, _) = reviewing(theme);
-    comment(&mut seen, "+    Duration::from_millis(100 << attempt.min(6))", "Cap the wait: 6.4 s is long for a phone.");
+    comment(
+        &mut seen,
+        "+    Duration::from_millis(100 << attempt.min(6))",
+        "Cap the wait: 6.4 s is long for a phone.",
+    );
     seen.into()
 }
 
 pub fn review_since_last(theme: Theme) -> Shown {
     let (mut seen, agent) = reviewing(theme);
-    comment(&mut seen, "+    Duration::from_millis(100 << attempt.min(6))", "Cap the wait: 6.4 s is long for a phone.");
+    comment(
+        &mut seen,
+        "+    Duration::from_millis(100 << attempt.min(6))",
+        "Cap the wait: 6.4 s is long for a phone.",
+    );
     seen.code(KeyCode::Esc);
     seen.code(KeyCode::Esc);
     seen.code(KeyCode::Enter);
@@ -665,14 +731,25 @@ pub fn review_since_last(theme: Theme) -> Shown {
     seen.chord('r');
     seen.w.settle();
     seen.press('f');
-    comment(&mut seen, "+    Duration::from_millis(100 << attempt.min(4))", "Good.");
+    comment(
+        &mut seen,
+        "+    Duration::from_millis(100 << attempt.min(4))",
+        "Good.",
+    );
     seen.into()
 }
 
 pub fn review_drafts_stale(theme: Theme) -> Shown {
     let (mut seen, agent) = reviewing(theme);
-    comment(&mut seen, "+    Duration::from_millis(100 << attempt.min(6))", "Cap the wait: 6.4 s is long for a phone.");
-    seen.here.write("relay/README.md", "# relay\n\nForwards packets between paired devices, retrying a dropped link.\n");
+    comment(
+        &mut seen,
+        "+    Duration::from_millis(100 << attempt.min(6))",
+        "Cap the wait: 6.4 s is long for a phone.",
+    );
+    seen.here.write(
+        "relay/README.md",
+        "# relay\n\nForwards packets between paired devices, retrying a dropped link.\n",
+    );
     seen.here.agent_says(&agent, "README updated too.");
     seen.w.advance(2_000);
     seen.into()
@@ -692,12 +769,19 @@ pub fn review_empty(theme: Theme) -> Shown {
 /// of the review sent is the nearest.
 pub fn review_round(theme: Theme) -> Shown {
     let (mut seen, agent) = reviewing(theme);
-    comment(&mut seen, "+    Duration::from_millis(100 << attempt.min(6))", "Cap the wait: 6.4 s is long for a phone.");
+    comment(
+        &mut seen,
+        "+    Duration::from_millis(100 << attempt.min(6))",
+        "Cap the wait: 6.4 s is long for a phone.",
+    );
     seen.code(KeyCode::Esc);
     seen.code(KeyCode::Esc);
     seen.code(KeyCode::Enter);
     seen.w.settle();
-    seen.here.agent_says(&agent, "Capped at 1.6 s: the wait stops doubling after the fourth try.");
+    seen.here.agent_says(
+        &agent,
+        "Capped at 1.6 s: the wait stops doubling after the fourth try.",
+    );
     seen.w.settle();
     seen.into()
 }
@@ -706,11 +790,14 @@ pub fn review_offer(theme: Theme) -> Shown {
     let (mut seen, _) = reviewing(theme);
     let chat = seen.chat().expect("a chat is open");
     let row = line(&seen, &chat, "-        self.dial()?;");
-    review(&mut seen, ReviewAct::Reading {
-        at: Some(app_core::review::ReviewSpot { row, below: 8 }),
-        files: vec!["src/link.rs".to_owned()],
-        jump: 0,
-    });
+    review(
+        &mut seen,
+        ReviewAct::Reading {
+            at: Some(app_core::review::ReviewSpot { row, below: 8 }),
+            files: vec!["src/link.rs".to_owned()],
+            jump: 0,
+        },
+    );
     seen.into()
 }
 

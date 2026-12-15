@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use app_core::Act;
 use app_core::feed::FeedAct;
 use app_core::kit::{HostNews, Seed};
-use app_core::Act;
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_term::{TermConfig, TermCore, TermIntent};
 use client::{Installation, SystemClock};
@@ -226,8 +226,6 @@ impl Client {
         }
     }
 
-
-
     /// Something on screen moves with the clock.
     pub fn moving(&self) -> bool {
         self.face.moving()
@@ -255,7 +253,8 @@ impl Client {
             if let app_core::kit::Effect::ShowFile(file) = &effect {
                 let bytes = self.runner.with(|core| core.blob(&file.hash));
                 if let Some(Err(error)) = bytes.map(|bytes| crate::open::show(&file.name, &bytes)) {
-                    self.face.notice(format!("could not open the file: {error}"));
+                    self.face
+                        .notice(format!("could not open the file: {error}"));
                 }
                 continue;
             }

@@ -1,5 +1,5 @@
 //! The terminal client drawing app-term's screens: each test puts a person
-//! at a terminal in memory (`tui::seen`), drives it with keys and clicks
+//! at a terminal in memory (`shot::seen`), drives it with keys and clicks
 //! as a terminal would, and reads what is drawn.
 
 mod asks;
@@ -10,3 +10,4 @@ mod pages;
 mod report;
 mod selection;
 mod setup;
+mod theme;

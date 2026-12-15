@@ -292,8 +292,7 @@ thread_local! {
 }
 
 /// Has paths read from this home folder on this thread.
-#[cfg(feature = "testing")]
-pub(crate) fn set_home(home: &std::path::Path) {
+pub fn set_home(home: &std::path::Path) {
     HOME.with(|held| *held.borrow_mut() = Some(home.to_string_lossy().into_owned()));
 }
 

@@ -5,8 +5,8 @@
 
 use app_core::accounts::{AccountView, SignInOfferView};
 use app_core::setup::{
-    SetupAgentState, SetupPairing, SetupPairingWay, SetupReachable, SetupRepositories,
-    SetupScreen, SetupSignIn, SetupStepView, SetupTick, SetupWelcome,
+    SetupAgentState, SetupPairing, SetupPairingWay, SetupReachable, SetupRepositories, SetupScreen,
+    SetupSignIn, SetupStepView, SetupTick, SetupWelcome,
 };
 use app_core::{FieldId, Offer};
 use app_term::TermIntent;
@@ -47,7 +47,9 @@ pub(super) fn draw(
         doc.line().offer("ok", &problem.put_away);
     }
     doc.blank();
-    doc.line().offer("continue", &step.next).offer("later", &step.later);
+    doc.line()
+        .offer("continue", &step.next)
+        .offer("later", &step.later);
 }
 
 /// `amux` and the four parts by name: the one on screen dotted, those
@@ -59,7 +61,9 @@ fn steps(doc: &mut Doc, step: &SetupStepView) {
         SetupOrder::AccountFirst { .. } => ("Account", "Phone"),
     };
     let parts = ["Welcome", second, third, "Repositories"];
-    doc.line().put("amux", theme.emphasis()).put("   ", theme.faint());
+    doc.line()
+        .put("amux", theme.emphasis())
+        .put("   ", theme.faint());
     let now = usize::from(step.part);
     for (at, name) in parts.into_iter().enumerate() {
         let (mark, mark_ink, ink) = match (at + 1).cmp(&now) {
@@ -121,7 +125,9 @@ fn welcome(
     doc.heading("This computer");
     doc.line().put("Name", theme.muted()).pad_to(MARGIN + 10);
     fields.put(doc, FieldId::SetupName(profile.clone()), "", next);
-    doc.line().pad_to(MARGIN + 10).put("as your phone will see it  ", theme.faint());
+    doc.line()
+        .pad_to(MARGIN + 10)
+        .put("as your phone will see it  ", theme.faint());
     doc.offer("keep the old name", &welcome.keep_name);
     doc.blank();
     doc.heading("Agents");
@@ -298,7 +304,8 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
                 }
                 if pairing.way_round {
                     side.blank();
-                    side.line().put("Phone can't find this computer?", theme.emphasis());
+                    side.line()
+                        .put("Phone can't find this computer?", theme.emphasis());
                     side.para(
                         "They need to be on the same network. Guest or office Wi-Fi, or a VPN, can keep them apart.",
                         MARGIN,
@@ -323,7 +330,11 @@ fn pairing(doc: &mut Doc, pairing: &SetupPairing, rows: usize) {
                 let theme = side.theme;
                 side.blank();
                 side.line().put("Pair from the app", theme.emphasis());
-                side.para("Open it and press Pair next to this computer.", MARGIN, theme.muted());
+                side.para(
+                    "Open it and press Pair next to this computer.",
+                    MARGIN,
+                    theme.muted(),
+                );
                 side.blank();
                 waiting(side);
             };
@@ -493,7 +504,11 @@ fn sign_in(
                 decline,
                 ..
             } => {
-                let who = if email.is_empty() { account_name } else { email };
+                let who = if email.is_empty() {
+                    account_name
+                } else {
+                    email
+                };
                 title(
                     doc,
                     &format!("Sign in as {who}?"),
@@ -522,13 +537,17 @@ fn sign_in(
                 );
                 account_table(doc);
                 doc.para("Your phone will ask you to confirm.", MARGIN, theme.muted());
-                doc.line().offer("sign it in", make).offer("not now", not_now);
+                doc.line()
+                    .offer("sign it in", make)
+                    .offer("not now", not_now);
             }
         }
         return;
     }
     if sign_in.signed_in {
-        doc.line().put("✓ ", theme.ok()).put("Signed in", theme.emphasis());
+        doc.line()
+            .put("✓ ", theme.ok())
+            .put("Signed in", theme.emphasis());
         doc.blank();
     } else {
         let why = match (&step.paired, step.order) {

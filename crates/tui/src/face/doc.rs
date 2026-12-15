@@ -90,10 +90,11 @@ impl Doc {
             (first + row, (from + shift, to + shift), click)
         };
         self.spots.extend(side.spots.into_iter().map(moved));
-        self.stops
-            .extend(side.stops.into_iter().map(|(row, column, stop)| {
+        self.stops.extend(
+            side.stops.into_iter().map(|(row, column, stop)| {
                 (first + row, column.map(|column| column + shift), stop)
-            }));
+            }),
+        );
         if let Some((row, col)) = side.caret {
             self.caret = Some((first + row, col + shift));
         }
@@ -182,7 +183,8 @@ impl Doc {
                 let to = self.at();
                 let intent = TermIntent::Act(act.clone());
                 let row = self.lines.len().saturating_sub(1);
-                self.stops.push((row, Some(from), Stop::Press(intent.clone())));
+                self.stops
+                    .push((row, Some(from), Stop::Press(intent.clone())));
                 self.spot(from, to, Click::Do(intent));
                 self.put(" ", theme.muted())
             }

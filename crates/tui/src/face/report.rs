@@ -3,7 +3,7 @@
 //! core holds all of it and sends it; the terminal keeps the frozen cells
 //! to draw under it, a drag under way, and which note the keys write.
 
-use app_core::reports::{Area, OpenReport, Records, ReportStanding, ReportsAct, ReportView};
+use app_core::reports::{Area, OpenReport, Records, ReportStanding, ReportView, ReportsAct};
 use app_core::{Act, FieldId};
 use app_term::TermIntent;
 use ratatui::Frame as Paint;
@@ -160,11 +160,16 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
     doc.put("─".repeat(fill), theme.hairline());
     doc.blank();
     let enter = report.send.ready().map(|act| TermIntent::Act(act.clone()));
-    match face.marking.and_then(|id| report.marks.iter().position(|mark| mark.id == id)) {
+    match face
+        .marking
+        .and_then(|id| report.marks.iter().position(|mark| mark.id == id))
+    {
         Some(at) => {
             let mark = &report.marks[at];
-            doc.line()
-                .put(format!("Mark {}: what is wrong here?", at + 1), theme.muted());
+            doc.line().put(
+                format!("Mark {}: what is wrong here?", at + 1),
+                theme.muted(),
+            );
             doc.line();
             fields.put(doc, FieldId::ReportMark(mark.id), "", None);
             doc.line();
@@ -172,7 +177,8 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
                 true => "show it again",
                 false => "black it out",
             };
-            doc.offer(hidden, &mark.hide).offer("remove the mark", &mark.remove);
+            doc.offer(hidden, &mark.hide)
+                .offer("remove the mark", &mark.remove);
         }
         None => {
             doc.line().put("What went wrong?", theme.muted());
@@ -191,7 +197,9 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
     let records = match report.records {
         Records::OnTheirWay => "This device's records are being gathered to go with it.",
         Records::Here => "This device's records go with it.",
-        Records::Missing => "Only the screen goes with it: this device's records could not be gathered.",
+        Records::Missing => {
+            "Only the screen goes with it: this device's records could not be gathered."
+        }
     };
     doc.para(records, MARGIN, theme.faint());
     match &report.standing {
@@ -222,7 +230,8 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
             doc.put("enter keep the note   esc no note", theme.muted());
         }
         None => {
-            doc.offer("send", &report.send).offer("close", &report.close);
+            doc.offer("send", &report.send)
+                .offer("close", &report.close);
             doc.put("  drag to mark", theme.faint());
         }
     }

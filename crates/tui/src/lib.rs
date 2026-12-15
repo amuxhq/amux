@@ -12,18 +12,14 @@ pub mod clipboard;
 pub(crate) mod code;
 pub mod dotted;
 pub mod face;
-#[cfg(feature = "testing")]
-pub mod goldens;
-mod host;
-mod open;
+pub mod host;
 pub(crate) mod markdown;
+mod open;
 pub(crate) mod panel;
 mod platform;
 pub mod qr;
 pub mod report;
 pub mod run;
-#[cfg(feature = "testing")]
-pub mod seen;
 pub mod terminal;
 pub(crate) mod text;
 pub mod theme;
@@ -33,5 +29,6 @@ mod words;
 
 pub use run::{Client, Host, TuiConfig, run};
 pub use terminal::{TerminalGuard, query_terminal_colors};
+pub use text::set_home;
 pub use theme::{ColorMode, TerminalColors, Theme, detect_color_mode};
 pub use update::{Ended, SelfUpdate};

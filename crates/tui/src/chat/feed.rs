@@ -586,11 +586,7 @@ pub(crate) fn turn_words(turn: &TurnLine) -> String {
 
 /// The words a finished turn closes with, under the row that carries
 /// them: why it failed, in the failure ink, or that its provider exited.
-pub(crate) fn turn_closing(
-    closing: &TurnClosing,
-    width: usize,
-    theme: Theme,
-) -> Vec<Line<'static>> {
+pub fn turn_closing(closing: &TurnClosing, width: usize, theme: Theme) -> Vec<Line<'static>> {
     let ink = if closing.failed {
         theme.error()
     } else {

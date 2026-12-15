@@ -6,7 +6,7 @@ use app_core::FieldId;
 use app_core::kit::Effect;
 use app_term::{Go, TermIntent};
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
-use tui::seen::Seen;
+use shot::seen::Seen;
 use ui_state::AgentKey;
 
 const PARAGRAPH: &str = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
@@ -67,10 +67,16 @@ fn a_drag_over_wrapped_words_copies_them_as_one_line_without_the_margin() {
     let start = at(&mut seen, "alpha");
     let end = at(&mut seen, "lima");
     assert_ne!(start.1, end.1, "the paragraph wraps:\n{}", seen.text());
-    assert_eq!(drag(&mut seen, (0, start.1), (end.0 + 3, end.1)), [PARAGRAPH]);
+    assert_eq!(
+        drag(&mut seen, (0, start.1), (end.0 + 3, end.1)),
+        [PARAGRAPH]
+    );
     let keys = keys(&mut seen);
     assert!(keys.contains("copied"), "{keys}");
-    assert!(keys.contains("r reply") && keys.contains("esc clear"), "{keys}");
+    assert!(
+        keys.contains("r reply") && keys.contains("esc clear"),
+        "{keys}"
+    );
 }
 
 #[test]
@@ -139,7 +145,11 @@ fn another_key_lets_the_selection_go_and_reaches_the_draft() {
     seen.typed("x");
     assert_eq!(message(&seen, &agent), "x");
     seen.press('r');
-    assert_eq!(message(&seen, &agent), "xr", "the selection is gone, so r is typed");
+    assert_eq!(
+        message(&seen, &agent),
+        "xr",
+        "the selection is gone, so r is typed"
+    );
 }
 
 #[test]
@@ -149,7 +159,10 @@ fn with_copying_off_the_clipboard_waits_for_c() {
     let start = at(&mut seen, "bravo");
     assert!(drag(&mut seen, start, (start.0 + 4, start.1)).is_empty());
     let keys = keys(&mut seen);
-    assert!(keys.contains("c copy") && !keys.contains("copied"), "{keys}");
+    assert!(
+        keys.contains("c copy") && !keys.contains("copied"),
+        "{keys}"
+    );
     seen.press('c');
     assert_eq!(copied(&mut seen), ["bravo"]);
 }
@@ -163,7 +176,9 @@ fn a_click_acts_on_the_release_and_a_drag_from_the_same_place_does_not() {
     assert!(seen.effects.is_empty(), "nothing on the press");
     seen.mouse(MouseEventKind::Up(MouseButton::Left), link.0, link.1);
     assert!(
-        seen.effects.iter().any(|effect| matches!(effect, Effect::OpenUrl(_))),
+        seen.effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::OpenUrl(_))),
         "{:?}",
         seen.effects
     );
@@ -193,7 +208,10 @@ fn a_drag_held_past_the_top_of_the_feed_reaches_rows_scrolled_in() {
     seen.draw();
     let copied = copied(&mut seen);
     let lines = copied.first().map_or(0, |words| words.lines().count());
-    assert!(lines > usize::from(height), "only {lines} lines were copied");
+    assert!(
+        lines > usize::from(height),
+        "only {lines} lines were copied"
+    );
 }
 
 #[test]
@@ -214,7 +232,8 @@ fn the_selected_words_are_lit_and_nothing_else_is() {
 fn files_open() -> Box<Seen> {
     let mut seen = Box::new(Seen::at_home());
     seen.here.write("relay/README.md", "# relay\n");
-    seen.here.write("relay/src/link.rs", "fn dial() {\n    step(1);\n}\n");
+    seen.here
+        .write("relay/src/link.rs", "fn dial() {\n    step(1);\n}\n");
     seen.here.repo("relay");
     let agent = seen.here.agent_in("fix-login", "~/relay");
     seen.w.settle();
@@ -245,7 +264,8 @@ fn a_drag_from_a_side_pane_item_selects_it_instead_of_opening_it() {
 /// The review of a change to one file, at the terminal's full width.
 fn reviewing() -> Box<Seen> {
     let mut seen = Box::new(Seen::at_home());
-    seen.here.write("relay/src/flags.rs", "pub struct Flags {\n}\n");
+    seen.here
+        .write("relay/src/flags.rs", "pub struct Flags {\n}\n");
     seen.here.repo("relay");
     let agent = seen.here.agent_in("fix-login", "~/relay");
     seen.here.write(
@@ -267,7 +287,10 @@ fn the_review_copies_code_without_its_gutter() {
     // The review takes the whole width, its gutter from the left edge.
     let left = 0;
     let end = x + code.len() as u16 - 1;
-    assert_eq!(drag(&mut seen, (left, y), (end, y)), [format!("    {code}")]);
+    assert_eq!(
+        drag(&mut seen, (left, y), (end, y)),
+        [format!("    {code}")]
+    );
     seen.code(KeyCode::Esc);
     assert!(seen.shows(code), "esc let go of the words, not the review");
 }

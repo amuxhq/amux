@@ -1385,7 +1385,12 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.read_ask(
         &pane,
-        &["linear needs details", "Title · required", "Team · required", "Estimate"],
+        &[
+            "linear needs details",
+            "Title · required",
+            "Team · required",
+            "Estimate",
+        ],
     )?;
     journey.frame(&pane, "form")?;
     journey.type_text(&pane, FORM_TITLE)?;
@@ -1393,7 +1398,10 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["(•) FOX", "( ) CORE"])?;
     journey.keys(&pane, &["Tab", "Tab"])?;
     journey.type_text(&pane, "3")?;
-    journey.wait_terms(&pane, &[&format!("▎ {FORM_TITLE}"), "(•) FOX", "▎ 3", "1. Submit"])?;
+    journey.wait_terms(
+        &pane,
+        &[&format!("▎ {FORM_TITLE}"), "(•) FOX", "▎ 3", "1. Submit"],
+    )?;
     journey.frame(&pane, "form-review")?;
     // Enter in a field submits the form.
     journey.keys(&pane, &["Enter"])?;
@@ -1994,10 +2002,7 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["The FAQ is rewritten."])?;
     let before = journey.capture(&pane)?;
     journey.keys(&pane, &["C-a", "b"])?;
-    journey.wait_terms(
-        &pane,
-        &["Report a problem", "What went wrong?", "[send]"],
-    )?;
+    journey.wait_terms(&pane, &["Report a problem", "What went wrong?", "[send]"])?;
     // A drag over the reply, as the terminal reports a mouse: press, move,
     // let go, in cells counted from one.
     let screen: Vec<&str> = before.lines().collect();
@@ -2031,7 +2036,11 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.click(&pane, "[close]")?;
     journey.wait_terms(&pane, &["Throw away what you wrote?"])?;
     journey.click(&pane, "[throw away]")?;
-    journey.wait(&pane, |frame| !frame.contains("Report a problem"), "the report closed")?;
+    journey.wait(
+        &pane,
+        |frame| !frame.contains("Report a problem"),
+        "the report closed",
+    )?;
     let reports = journey.ready.root.join("laptop/data/reports");
     let bundles: Vec<PathBuf> = std::fs::read_dir(&reports)
         .map_err(|error| format!("{}: {error}", reports.display()))?
@@ -2313,10 +2322,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Down", "Enter"])?;
     let waiting = journey.wait_terms(
         &pane,
-        &[
-            "Sign in with any browser",
-            "Waiting for you to sign in",
-        ],
+        &["Sign in with any browser", "Waiting for you to sign in"],
     )?;
     let code = between(&waiting, "approve it there.", "█")
         .map(|code| code.trim().to_owned())
@@ -2550,7 +2556,10 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     if frame.contains("▾ 4 subagents") {
         journey.click(&pane, "▾ 4 subagents")?;
     }
-    journey.wait_terms(&pane, &["▸ 4 subagents · 1 running · 1 waiting on you · 2 done"])?;
+    journey.wait_terms(
+        &pane,
+        &["▸ 4 subagents · 1 running · 1 waiting on you · 2 done"],
+    )?;
     journey.frame(&pane, "grouped")?;
     journey.click(&pane, "▸ 4 subagents")?;
     journey.wait_terms(

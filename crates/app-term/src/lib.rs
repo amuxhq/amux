@@ -25,10 +25,10 @@ use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
+pub use flyover::{Choice, Flyover, Setting, What};
 pub use frame::{
     Answer, At, ChatAt, HelpOf, Keys, Leader, Notice, Offer, Selected, Steps, TermFrame, ToolAt,
 };
-pub use flyover::{Choice, Flyover, Setting, What};
 pub use keys::{Code, Key};
 use place::Place;
 pub use place::{REPORT_KEY, SETTINGS_KEY, USAGE_KEY};

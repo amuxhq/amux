@@ -4,11 +4,13 @@
 
 use app_core::FieldId;
 use crossterm::event::KeyCode;
-use tui::seen::Seen;
+use shot::seen::Seen;
 use ui_state::AgentKey;
 use wire::claude_ask::Body as Ask;
 use wire::claude_tool_input::Of;
-use wire::{ClaudePermissionAsk, ClaudeToolInput, Question, QuestionAsk, QuestionOption, ShellInput};
+use wire::{
+    ClaudePermissionAsk, ClaudeToolInput, Question, QuestionAsk, QuestionOption, ShellInput,
+};
 
 fn to_run(command: &str) -> ClaudePermissionAsk {
     ClaudePermissionAsk {
@@ -68,10 +70,19 @@ fn walked(seen: &mut Seen) -> String {
 fn a_command_asked_for_draws_its_answers_and_the_way_to_refuse() {
     let (mut seen, _) = asking(Ask::Permission(to_run("rm -r build")));
     let text = seen.text();
-    for words in ["Wants to run", "rm -r build", "1. Yes", "esc", "ctrl+x interrupt"] {
+    for words in [
+        "Wants to run",
+        "rm -r build",
+        "1. Yes",
+        "esc",
+        "ctrl+x interrupt",
+    ] {
         assert!(text.contains(words), "{words:?}:\n{text}");
     }
-    assert!(walked(&mut seen).contains("1. Yes"), "the likely answer is walked to");
+    assert!(
+        walked(&mut seen).contains("1. Yes"),
+        "the likely answer is walked to"
+    );
 }
 
 #[test]
@@ -84,7 +95,11 @@ fn the_arrows_walk_the_answers_and_enter_gives_the_one_walked_to() {
     assert!(!answered(&seen, &agent), "walking answers nothing");
     seen.code(KeyCode::Enter);
     assert!(answered(&seen, &agent));
-    assert!(!seen.shows("Wants to run"), "the ask is gone:\n{}", seen.text());
+    assert!(
+        !seen.shows("Wants to run"),
+        "the ask is gone:\n{}",
+        seen.text()
+    );
 }
 
 #[test]
@@ -159,11 +174,18 @@ fn ctrl_c_in_an_asks_field_clears_that_field_and_never_the_draft() {
     seen.w.advance(600);
     seen.press('2');
     seen.paste("MariaDB");
-    assert!(seen.shows("MariaDB"), "the paste went to the ask's field:\n{}", seen.text());
+    assert!(
+        seen.shows("MariaDB"),
+        "the paste went to the ask's field:\n{}",
+        seen.text()
+    );
     seen.ctrl('c');
     assert!(!seen.shows("MariaDB"), "{}", seen.text());
     let chat = seen.chat().expect("in the chat");
-    assert_eq!(seen.app.written(&FieldId::Message(chat)).text, "half a thought");
+    assert_eq!(
+        seen.app.written(&FieldId::Message(chat)).text,
+        "half a thought"
+    );
 }
 
 #[test]
@@ -183,7 +205,11 @@ fn a_long_questions_way_out_and_keys_stay_on_a_short_screen() {
     for _ in 1..9 {
         seen.code(KeyCode::Down);
     }
-    assert!(walked(&mut seen).contains("Choice number 9"), "the walk stays in sight:\n{}", seen.text());
+    assert!(
+        walked(&mut seen).contains("Choice number 9"),
+        "the walk stays in sight:\n{}",
+        seen.text()
+    );
     assert!(seen.shows("ctrl+x interrupt"));
 }
 

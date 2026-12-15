@@ -248,7 +248,11 @@ pub fn decode_picture(bytes: &[u8], pixels: (u32, u32)) -> Option<image::Dynamic
 impl Face {
     /// A face for a terminal drawing in `theme`, whose leader is Ctrl and
     /// `leader`, drawing pictures with `pictures` where it can.
-    pub fn new(theme: Theme, leader: char, pictures: Option<ratatui_image::picker::Picker>) -> Self {
+    pub fn new(
+        theme: Theme,
+        leader: char,
+        pictures: Option<ratatui_image::picker::Picker>,
+    ) -> Self {
         Self {
             screen: TermScreen::default(),
             theme,
@@ -340,7 +344,9 @@ impl Face {
 
     /// A drag held past the feed's edge, which scrolls it while held.
     pub fn edging(&self) -> bool {
-        self.selection.as_ref().is_some_and(|selection| selection.edge.is_some())
+        self.selection
+            .as_ref()
+            .is_some_and(|selection| selection.edge.is_some())
     }
 
     pub fn theme(&self) -> Theme {
@@ -585,7 +591,12 @@ impl Face {
                 }
                 // Setting up starts in a field, where Esc still goes on
                 // or puts the step off.
-                Code::Esc if self.page.as_ref().is_some_and(|page| matches!(page.of, PageOf::Setup(_))) => {
+                Code::Esc
+                    if self
+                        .page
+                        .as_ref()
+                        .is_some_and(|page| matches!(page.of, PageOf::Setup(_))) =>
+                {
                     return None;
                 }
                 Code::Esc => {
@@ -682,7 +693,12 @@ impl Face {
         let page = self.page.as_mut()?;
         let last = page.stops.len().checked_sub(1);
         match key.code {
-            Code::Down | Code::Tab | Code::Char('j') | Code::Up | Code::BackTab | Code::Char('k') => {
+            Code::Down
+            | Code::Tab
+            | Code::Char('j')
+            | Code::Up
+            | Code::BackTab
+            | Code::Char('k') => {
                 page.walk = match key.code {
                     Code::Down | Code::Tab | Code::Char('j') => {
                         last.map(|last| page.walk.map_or(0, |at| (at + 1).min(last)))
@@ -696,7 +712,10 @@ impl Face {
                     let doc::Stop::Press(intent) = stop else {
                         return None;
                     };
-                    looks.iter().find(|(pick, _)| pick == intent).map(|(_, look)| look.clone())
+                    looks
+                        .iter()
+                        .find(|(pick, _)| pick == intent)
+                        .map(|(_, look)| look.clone())
                 });
                 return Some(look.into_iter().map(Out::from).collect());
             }
@@ -724,7 +743,11 @@ impl Face {
             }
             Code::Char(c) => {
                 let pressed = page.keys.iter().find(|(held, _)| *held == c);
-                return Some(pressed.map(|(_, intent)| vec![intent.clone().into()]).unwrap_or_default());
+                return Some(
+                    pressed
+                        .map(|(_, intent)| vec![intent.clone().into()])
+                        .unwrap_or_default(),
+                );
             }
             _ => {}
         }
@@ -879,7 +902,10 @@ impl Face {
                 Vec::new()
             }
             MouseEventKind::Up(MouseButton::Left)
-                if self.selection.as_ref().is_some_and(|selection| !selection.let_go) =>
+                if self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|selection| !selection.let_go) =>
             {
                 self.press = None;
                 self.release()
@@ -909,7 +935,10 @@ impl Face {
                     _ => None,
                 };
                 for (chat, face) in &mut self.chats {
-                    face.waiting_hover = waiting.as_ref().filter(|(on, _)| on == chat).map(|(_, at)| *at);
+                    face.waiting_hover = waiting
+                        .as_ref()
+                        .filter(|(on, _)| on == chat)
+                        .map(|(_, at)| *at);
                 }
                 match self.spot(at) {
                     Some(Click::Row(agent)) => {
@@ -1011,9 +1040,10 @@ impl Face {
         };
         let shown = match &selection.on {
             select::On::Feed(chat, _) => chat::open(&self.screen).as_ref() == Some(chat),
-            select::On::Tool(_, cells) => {
-                self.tool_at.as_ref().is_some_and(|(rect, ..)| *rect == cells.rect)
-            }
+            select::On::Tool(_, cells) => self
+                .tool_at
+                .as_ref()
+                .is_some_and(|(rect, ..)| *rect == cells.rect),
         };
         if !shown {
             return self.let_go_of_selection();
@@ -1216,7 +1246,12 @@ impl Face {
         let setting_up = self.screen.frame.keys == Keys::Setup;
         let page = match &self.screen.frame.at {
             app_term::At::Home if setting_up => {
-                let step = self.screen.pages.setup.as_ref().and_then(|setup| setup.step.as_ref());
+                let step = self
+                    .screen
+                    .pages
+                    .setup
+                    .as_ref()
+                    .and_then(|setup| setup.step.as_ref());
                 Some(PageOf::Setup(step.map(|step| step.step)))
             }
             app_term::At::Page(page) => Some(PageOf::Page(*page)),
@@ -1313,10 +1348,19 @@ impl Face {
             PageOf::Page(page) => pages::placeholder(&mut doc, *page),
             PageOf::Setup(_) => {
                 let setup = pages.setup.as_ref();
-                if let Some((setup, step)) = setup.and_then(|setup| Some((setup, setup.step.as_ref()?))) {
+                if let Some((setup, step)) =
+                    setup.and_then(|setup| Some((setup, setup.step.as_ref()?)))
+                {
                     // The rows the page has, under nothing but the keys.
                     let rows = usize::from(area.height).saturating_sub(2);
-                    setup::draw(&mut doc, &setup.profile, step, pages.account.as_ref(), &fields, rows);
+                    setup::draw(
+                        &mut doc,
+                        &setup.profile,
+                        step,
+                        pages.account.as_ref(),
+                        &fields,
+                        rows,
+                    );
                 }
             }
             PageOf::Ask(..) => {}
@@ -1442,7 +1486,7 @@ impl Face {
         paint.render_widget(Paragraph::new(shown), area);
     }
 
-    pub(crate) fn leader(&self) -> char {
+    pub fn leader(&self) -> char {
         self.leader
     }
 

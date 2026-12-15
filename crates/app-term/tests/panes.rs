@@ -3,9 +3,9 @@
 use app_core::composer::ComposerAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::message::MessageAct;
-use ui_view::FileLink;
 use app_core::{Act, Tool};
 use app_term::{Code, Go, Keys, TermIntent};
+use ui_view::FileLink;
 
 use crate::support::in_a_chat;
 
@@ -126,7 +126,10 @@ fn a_file_opened_from_files_shows_beside_the_chat_and_esc_closes_it() {
         last_line: None,
     };
     let chat = term.chat_of(&agent);
-    term.act(Act::Files(FilesOf::Agent(chat), FilesAct::Open { link, aside: true }));
+    term.act(Act::Files(
+        FilesOf::Agent(chat),
+        FilesAct::Open { link, aside: true },
+    ));
     let tool = term.chat_at().tool.clone().map(|at| at.tool);
     assert!(matches!(tool, Some(Tool::File(_))), "{tool:?}");
     term.code(Code::Esc);

@@ -379,8 +379,7 @@ CRATES = {
     "app-term": {
         "version": "0.1.0",
         "deps": [
-            "//crates/app-core:app-core",
-            "//crates/ui-view:ui-view"
+            "//crates/app-core:app-core"
         ],
         "when": {},
         "optional": {},
@@ -388,6 +387,7 @@ CRATES = {
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
             "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
             "//crates/wire:wire"
         ]
     },
@@ -1234,11 +1234,13 @@ CRATES = {
             "//third-party/rust:clap",
             "//third-party/rust:crossterm",
             "//third-party/rust:fontdue",
+            "//third-party/rust:jiff",
             "//third-party/rust:png",
             "//third-party/rust:prost",
             "//third-party/rust:ratatui",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
             "//third-party/rust:thiserror"
         ],
         "when": {},
@@ -1438,15 +1440,11 @@ CRATES = {
                 "//third-party/rust:signal-hook"
             ]
         },
-        "optional": {
-            "testing": [
-                "//crates/app-test:app-test",
-                "//crates/app-world:app-world"
-            ]
-        },
+        "optional": {},
         "dev": [
             "//crates/app-core:app-core",
             "//crates/app-world:app-world",
+            "//crates/shot:shot",
             "//crates/source-tree:source-tree",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",

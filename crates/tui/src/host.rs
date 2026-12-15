@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 
 use app_core::Act;
 use app_core::kit::{Effect, FileBytes};
+use app_core::message::Picked;
 use app_core::reports::{Area, FrameSize, Frozen, Picture, ReportsAct};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::theme::Theme;
-use app_core::message::Picked;
 
 /// The person's machine, as the core asks things of it.
 pub struct Host {
@@ -38,7 +38,7 @@ enum Attached {
 }
 
 /// What became of an effect the core asked for.
-pub(crate) enum Done {
+pub enum Done {
     Nothing,
     /// Read for the core, to hand back on its own turn.
     Kept(String, Option<Vec<u8>>),
@@ -59,7 +59,7 @@ impl Host {
         }
     }
 
-    pub(crate) fn effect(&mut self, effect: Effect) -> Done {
+    pub fn effect(&mut self, effect: Effect) -> Done {
         match effect {
             Effect::OpenUrl(url) => match open_url(&url) {
                 Ok(()) => Done::Nothing,
@@ -199,7 +199,7 @@ impl Host {
     /// Holds the screen frozen for a report as the two files the report
     /// carries, and says what begins it. They stay until amux ends, as the
     /// report may be sent again.
-    pub(crate) fn freeze(&mut self, frame: Buffer, theme: Theme, build: &str) -> Act {
+    pub fn freeze(&mut self, frame: Buffer, theme: Theme, build: &str) -> Act {
         let size = FrameSize::Cells {
             width: u32::from(frame.area.width),
             height: u32::from(frame.area.height),
@@ -243,11 +243,20 @@ impl Host {
         let whole = |at: f64| at.max(0.0).round() as u16;
         let hidden: Vec<Rect> = hidden
             .iter()
-            .map(|area| Rect::new(whole(area.x), whole(area.y), whole(area.width), whole(area.height)))
+            .map(|area| {
+                Rect::new(
+                    whole(area.x),
+                    whole(area.y),
+                    whole(area.width),
+                    whole(area.height),
+                )
+            })
             .collect();
         let frame = crate::report::blanked(frame, &hidden);
         FileBytes::of(match cells {
-            true => serde_json::to_vec(&crate::report::frame_cells(&frame, *theme)).unwrap_or_default(),
+            true => {
+                serde_json::to_vec(&crate::report::frame_cells(&frame, *theme)).unwrap_or_default()
+            }
             false => crate::report::frame_text(&frame).into_bytes(),
         })
     }

@@ -5,12 +5,10 @@
 //! window or a terminal, and nothing the core asks of the platform (a
 //! browser, the clipboard) is carried out: it is kept to look at.
 
-use app_core::kit::{Effect, Handed as _, Input, Ms};
 use app_core::Act;
 use app_core::fleet::FleetAct;
-use app_core::kit::ChatId;
+use app_core::kit::{ChatId, Effect, Handed as _, Input, Ms};
 use app_term::{At, TermConfig, TermCore, TermFrame, TermIntent, TermScreen};
-use ui_state::AgentKey;
 use app_test::TestApp;
 use app_world::{Machine, World};
 use crossterm::event::{
@@ -19,10 +17,10 @@ use crossterm::event::{
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-
-use crate::face::{Face, Out};
-use crate::host::{Done, Host};
-use crate::theme::Theme;
+use tui::face::{Face, Out};
+use tui::host::{Done, Host};
+use tui::theme::Theme;
+use ui_state::AgentKey;
 
 /// The build the devices in memory run, which the terminal is too.
 const VERSION: &str = "0.1.0";
@@ -72,7 +70,7 @@ impl Seen {
         let leader = config.leader;
         // Paths read from the device's home, and times in UTC, so what is
         // drawn is the same on every machine and in every time zone.
-        crate::chat::feed::TIMES_IN_UTC.store(true, std::sync::atomic::Ordering::Relaxed);
+        tui::chat::feed::TIMES_IN_UTC.store(true, std::sync::atomic::Ordering::Relaxed);
         let app = w.attach_with::<TermCore>(here, config);
         let kept = tempfile::tempdir().expect("a folder to keep in");
         let mut seen = Self {
@@ -88,7 +86,8 @@ impl Seen {
             w,
         };
         seen.w.settle();
-        seen.app.host(app_core::kit::HostNews::Version(VERSION.into()));
+        seen.app
+            .host(app_core::kit::HostNews::Version(VERSION.into()));
         let outs = seen.face.resize(SIZE.0, SIZE.1);
         seen.out(outs);
         seen
@@ -247,7 +246,7 @@ impl Seen {
     pub fn draw(&mut self) -> &Buffer {
         // Drawing can say what it found (a size, a field walked to), which
         // can change the screen: a terminal draws again after each.
-        crate::text::set_home(&self.home);
+        tui::set_home(&self.home);
         for _ in 0..4 {
             self.level();
             let now = self.app.now();

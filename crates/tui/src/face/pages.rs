@@ -153,10 +153,14 @@ pub(super) fn new_agent(
     if let Some(drawn) = flyover {
         let wide = drawn.lines.iter().map(text::line_width).max().unwrap_or(0);
         let of = face.screen.frame.flyover.as_ref().map(|at| at.of);
-        let under = choice_spots.iter().find_map(|(from, _, click)| match click {
-            Click::Do(TermIntent::Go(Go::Setting(setting))) if Some(*setting) == of => Some(*from),
-            _ => None,
-        });
+        let under = choice_spots
+            .iter()
+            .find_map(|(from, _, click)| match click {
+                Click::Do(TermIntent::Go(Go::Setting(setting))) if Some(*setting) == of => {
+                    Some(*from)
+                }
+                _ => None,
+            });
         let most = width.saturating_sub(MARGIN + wide);
         let left = under.map_or(most, |from| from.saturating_sub(2).min(most));
         let first = laid.lines.len();
@@ -195,7 +199,13 @@ pub(super) fn new_agent(
         None => {
             let esc = Key::plain(Code::Esc);
             let enter = Key::plain(Code::Enter);
-            let pairs = match face.screen.frame.flyover.as_ref().map(|at| at.field.is_some()) {
+            let pairs = match face
+                .screen
+                .frame
+                .flyover
+                .as_ref()
+                .map(|at| at.field.is_some())
+            {
                 Some(true) => vec![("enter", "save", enter), ("esc", "back", esc)],
                 Some(false) => vec![
                     ("enter", "pick", enter),
@@ -218,7 +228,14 @@ pub(super) fn new_agent(
         }
     }
     let field = face.screen.frame.field.as_ref();
-    let in_flyover = field.is_some() && field == face.screen.frame.flyover.as_ref().and_then(|at| at.field.as_ref());
+    let in_flyover = field.is_some()
+        && field
+            == face
+                .screen
+                .frame
+                .flyover
+                .as_ref()
+                .and_then(|at| at.field.as_ref());
     let spots = laid.paint(paint, area);
     if field == Some(&id) {
         paint.set_cursor_position(Position::new(
@@ -268,7 +285,11 @@ fn edge(
                 let words = crate::words::permission_words(permission);
                 runs.push((words, setting(Setting::Controls)));
             }
-            if let Some(mode) = settings.modes.iter().find(|mode| mode.current && !mode.normal) {
+            if let Some(mode) = settings
+                .modes
+                .iter()
+                .find(|mode| mode.current && !mode.normal)
+            {
                 runs.push((crate::words::mode_words(mode), setting(Setting::Controls)));
             }
         }
@@ -281,7 +302,10 @@ fn edge(
     if view.new_workspace == Some(true) {
         let off = NewAgentAct::NewWorkspace(false);
         let act = app_core::Act::NewAgent(view.profile.clone(), off);
-        place.push(("new workspace".to_owned(), Some(Click::Do(TermIntent::Act(act)))));
+        place.push((
+            "new workspace".to_owned(),
+            Some(Click::Do(TermIntent::Act(act))),
+        ));
     }
     let mut groups = vec![vec![(name, setting(Setting::Name))]];
     groups.push(runs);
@@ -342,7 +366,8 @@ fn edge(
 /// What Shift+Tab steps, as its key names it: the mode where the agent has
 /// modes and no permission to pick, otherwise the permission.
 fn steps(view: &NewAgentView) -> Option<&'static str> {
-    let app_core::Offer::Ready(app_core::Act::NewAgent(_, NewAgentAct::Pick { pick, .. })) = &view.step
+    let app_core::Offer::Ready(app_core::Act::NewAgent(_, NewAgentAct::Pick { pick, .. })) =
+        &view.step
     else {
         return None;
     };

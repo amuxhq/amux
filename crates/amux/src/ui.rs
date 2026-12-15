@@ -90,7 +90,8 @@ async fn open(
             profile: Some(profile.id.clone()),
             service,
             open: initial_chat,
-            idle_before_restart: i64::try_from(idle_before_restart().as_millis()).unwrap_or(i64::MAX),
+            idle_before_restart: i64::try_from(idle_before_restart().as_millis())
+                .unwrap_or(i64::MAX),
         },
         version: node::version().to_owned(),
         kept: config.root.join("tui"),

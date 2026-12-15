@@ -71,10 +71,18 @@ fn words(choice: &Choice) -> (String, String, bool) {
                 model.older.then_some("older"),
                 Some(model.description.as_str()),
             ];
-            let detail: Vec<&str> = detail.into_iter().flatten().filter(|part| !part.is_empty()).collect();
+            let detail: Vec<&str> = detail
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect();
             (model.display_name.clone(), detail.join(" · "), false)
         }
-        What::Effort(effort) => (crate::words::effort_name(&effort.value), String::new(), false),
+        What::Effort(effort) => (
+            crate::words::effort_name(&effort.value),
+            String::new(),
+            false,
+        ),
         What::Permission(permission) => {
             let detail = if permission.never_asks {
                 "acts without asking"
@@ -126,7 +134,12 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
                 .and_then(|page| page.name_problem)
         {
             let mut why = Line::from(Span::raw("  "));
-            push(&mut why, crate::words::name_problem(problem), theme.warning(), wide);
+            push(
+                &mut why,
+                crate::words::name_problem(problem),
+                theme.warning(),
+                wide,
+            );
             rows.push(why);
             clicks.push(None);
         }
@@ -157,14 +170,22 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
             };
             if let Some(heading) = heading {
                 let mut line = Line::from(Span::raw("  "));
-                push(&mut line, heading, theme.muted().add_modifier(Modifier::BOLD), wide);
+                push(
+                    &mut line,
+                    heading,
+                    theme.muted().add_modifier(Modifier::BOLD),
+                    wide,
+                );
                 rows.push(line);
                 clicks.push(None);
             }
         }
         let picks = choice.pick.ready().is_some();
         let lit = walk == Some(at) && picks;
-        let mut row = Line::from(Span::styled(if lit { "› " } else { "  " }, theme.attention()));
+        let mut row = Line::from(Span::styled(
+            if lit { "› " } else { "  " },
+            theme.attention(),
+        ));
         if numbered {
             push(&mut row, format!("{}. ", at + 1), theme.muted(), wide);
         }
@@ -181,7 +202,11 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
             push(&mut row, " ✓", theme.faint(), wide);
         }
         if !detail.is_empty() {
-            let ink = if caution { theme.warning() } else { theme.faint() };
+            let ink = if caution {
+                theme.warning()
+            } else {
+                theme.faint()
+            };
             push(&mut row, format!(" · {detail}"), ink, wide);
         }
         rows.push(row);

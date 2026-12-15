@@ -125,4 +125,3 @@ pub(crate) fn legend(keys: &[(&str, &str)], theme: Theme) -> Line<'static> {
     }
     line
 }
-

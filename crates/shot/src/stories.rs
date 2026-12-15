@@ -4,14 +4,14 @@
 //! A story is one whole screen a person reaches, in one state that changes
 //! how the screen is put together; one piece in one variant (a row kind, an
 //! ask card, a message inside an otherwise identical screen) is a component
-//! golden in `tui::goldens` instead. Which stories there are, their order
+//! golden in `crate::goldens` instead. Which stories there are, their order
 //! and what each shows is `tests/stories.json`, the list the phone's
 //! storybook is held to as well: [`all`] draws exactly its terminal
 //! stories, in its order, and a test fails when the two differ.
 //!
 //! Each story builds its devices, agents and accounts with app-world, runs
 //! amux's own daemon and agent code on them, and puts a person at the
-//! terminal (`tui::seen`) who presses what a person would to get there. The
+//! terminal (`crate::seen`) who presses what a person would to get there. The
 //! first segment of a name is its group.
 
 use std::any::Any;
@@ -21,7 +21,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use serde::Deserialize;
 use tui::Theme;
-use tui::seen::Seen;
+
+use crate::seen::Seen;
 
 /// The storybook the clients are held to.
 const LIST: &str = include_str!("../../../tests/stories.json");
@@ -165,8 +166,14 @@ pub fn all() -> Vec<Story> {
         story("onboarding.welcome-rename", setup::welcome_rename),
         story("onboarding.pair", setup::pair),
         story("onboarding.pair-cant-find", setup::pair_cant_find),
-        story("onboarding.pair-through-account", setup::pair_through_account),
-        story("onboarding.pair-account-first-tailscale", setup::pair_account_first_tailscale),
+        story(
+            "onboarding.pair-through-account",
+            setup::pair_through_account,
+        ),
+        story(
+            "onboarding.pair-account-first-tailscale",
+            setup::pair_account_first_tailscale,
+        ),
         story("onboarding.pair-free-plan", setup::pair_free_plan),
         story("onboarding.pair-over-ssh", setup::pair_over_ssh),
         story("onboarding.pairing", setup::pairing),

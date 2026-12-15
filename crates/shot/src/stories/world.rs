@@ -12,8 +12,9 @@ use app_world::{Machine, Step, Tool, ToolClass, World};
 use crossterm::event::KeyCode;
 use serde_json::json;
 use tui::Theme;
-use tui::seen::Seen;
 use ui_view::SetupStep;
+
+use crate::seen::Seen;
 
 pub const ADA: &str = "ada@example.com";
 
@@ -90,7 +91,11 @@ pub struct Phone {
 
 /// The device, run for the first time, with a phone on the same network.
 /// Either may be signed in already.
-pub fn with_phone(theme: Theme, here_account: Option<&str>, phone_account: Option<&str>) -> (Seen, Phone) {
+pub fn with_phone(
+    theme: Theme,
+    here_account: Option<&str>,
+    phone_account: Option<&str>,
+) -> (Seen, Phone) {
     let mut w = World::new(1);
     let here = w.machine("studio");
     here.first_run();
@@ -133,7 +138,9 @@ impl Phone {
     pub fn pairs(&mut self, seen: &mut Seen) {
         self.scans(seen);
         let devices = self.app.screen().pages.devices.as_ref();
-        let stage = devices.and_then(|devices| devices.pairing.as_ref()).map(|pairing| pairing.stage.clone());
+        let stage = devices
+            .and_then(|devices| devices.pairing.as_ref())
+            .map(|pairing| pairing.stage.clone());
         let Some(PairingStage::Compare { yes, .. }) = stage else {
             panic!("the phone is pairing: {stage:?}");
         };

@@ -1,13 +1,16 @@
 //! A chat: its header, its feed and its composer.
 
 use crossterm::event::{KeyCode, KeyModifiers};
-use tui::seen::Seen;
+use shot::seen::Seen;
 
 #[test]
 fn the_chat_header_names_the_agent_and_home_takes_you_back() {
     let (mut seen, _) = Seen::in_a_chat();
     let text = seen.text();
-    let header = text.lines().find(|line| line.contains("fix-login")).unwrap_or_default();
+    let header = text
+        .lines()
+        .find(|line| line.contains("fix-login"))
+        .unwrap_or_default();
     assert!(header.contains("[Home]"), "{text}");
     seen.click_on("[Home]");
     assert_eq!(seen.chat(), None, "{}", seen.text());
@@ -16,7 +19,11 @@ fn the_chat_header_names_the_agent_and_home_takes_you_back() {
 #[test]
 fn an_empty_caught_up_chat_says_to_write_to_the_agent() {
     let (mut seen, _) = Seen::in_a_chat();
-    assert!(seen.shows("Nothing here yet. Write to the agent below to start."), "{}", seen.text());
+    assert!(
+        seen.shows("Nothing here yet. Write to the agent below to start."),
+        "{}",
+        seen.text()
+    );
 }
 
 #[test]
@@ -48,7 +55,12 @@ fn a_scrolled_reader_keeps_its_place_as_rows_arrive_and_follows_again_at_the_bot
     assert!(!read.contains("line 40"), "{read}");
     seen.here.agent_says(&agent, "line 41");
     seen.w.settle();
-    let feed = |text: &str| text.lines().filter(|line| line.contains("line ")).map(str::to_owned).collect::<Vec<_>>();
+    let feed = |text: &str| {
+        text.lines()
+            .filter(|line| line.contains("line "))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(feed(&seen.text()), feed(&read), "the place is kept");
     for _ in 0..4 {
         seen.code(KeyCode::PageDown);
@@ -90,13 +102,19 @@ fn ctrl_home_goes_to_the_oldest_row_and_ctrl_end_back_to_the_newest() {
     seen.key(KeyCode::Home, KeyModifiers::CONTROL);
     assert!(seen.shows("row-001"), "{}", seen.text());
     seen.key(KeyCode::End, KeyModifiers::CONTROL);
-    assert!(seen.shows("row-120") && !seen.shows("row-001"), "{}", seen.text());
+    assert!(
+        seen.shows("row-120") && !seen.shows("row-001"),
+        "{}",
+        seen.text()
+    );
 }
 
 #[test]
 fn work_clicked_open_shows_from_its_start_under_its_line() {
     use app_world::{Step, Tool, ToolClass};
-    let text = |words: &str| Step::Text { chunks: vec![words.to_owned()] };
+    let text = |words: &str| Step::Text {
+        chunks: vec![words.to_owned()],
+    };
     let (mut seen, agent) = Seen::in_a_chat();
     seen.here.say(&agent, "go");
     let mut steps: Vec<Step> = (1..=30).map(|n| text(&format!("step {n}"))).collect();
@@ -122,7 +140,10 @@ fn work_clicked_open_shows_from_its_start_under_its_line() {
 #[test]
 fn a_tool_opening_beside_the_feed_wraps_its_newest_words_into_the_room_left() {
     let (mut seen, agent) = Seen::in_a_chat();
-    seen.here.agent_says(&agent, "The relay retries now, backing off up to five seconds.");
+    seen.here.agent_says(
+        &agent,
+        "The relay retries now, backing off up to five seconds.",
+    );
     seen.w.settle();
     assert!(seen.shows("five seconds."), "{}", seen.text());
     seen.chord('f');
@@ -136,7 +157,10 @@ fn a_click_in_the_message_puts_the_caret_where_it_lands() {
     seen.click_on("world");
     seen.typed("big ");
     let chat = seen.chat_of(&agent);
-    assert_eq!(seen.app.written(&app_core::FieldId::Message(chat)).text, "hello big world");
+    assert_eq!(
+        seen.app.written(&app_core::FieldId::Message(chat)).text,
+        "hello big world"
+    );
 }
 
 #[test]
@@ -152,7 +176,8 @@ fn a_sent_quote_draws_on_a_rail() {
 #[test]
 fn a_sent_message_reads_as_markdown_and_opens_its_links() {
     let (mut seen, agent) = Seen::in_a_chat();
-    seen.here.say(&agent, "a **bold** word, [docs](https://example.com)");
+    seen.here
+        .say(&agent, "a **bold** word, [docs](https://example.com)");
     seen.w.settle();
     assert!(!seen.text().contains("**"), "{}", seen.text());
     let (x, y) = seen.find("bold").expect("drawn");
@@ -161,7 +186,9 @@ fn a_sent_message_reads_as_markdown_and_opens_its_links() {
     seen.effects.clear();
     seen.click_on("docs");
     assert!(
-        seen.effects.iter().any(|effect| matches!(effect, app_core::kit::Effect::OpenUrl(_))),
+        seen.effects
+            .iter()
+            .any(|effect| matches!(effect, app_core::kit::Effect::OpenUrl(_))),
         "{:?}",
         seen.effects
     );

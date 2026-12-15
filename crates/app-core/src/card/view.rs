@@ -9,6 +9,7 @@ use super::rules::{offers, runs};
 use super::{AgentSetting, AskedOfAgent, Card, CardAct, Cards, Overview, Section};
 use crate::feed::FeedAct;
 use crate::kit::{ChatId, Memo, Shared, Told};
+use crate::review::ReviewAct;
 use crate::{Act, Offer};
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -57,7 +58,7 @@ pub struct CardView {
 }
 
 /// Where the agent works.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct WorksIn {
     /// Whole; empty while it is not known.
     pub folder: String,
@@ -72,6 +73,8 @@ pub struct WorksIn {
     /// inside another changes is the other's.
     pub reviews: bool,
     pub changes: Option<ChangeTotals>,
+    /// Brings up the review, where there is one.
+    pub review: Offer,
 }
 
 /// What it runs on, as it says itself, and what can be picked.
@@ -523,6 +526,7 @@ fn works_in(chat: &ChatId, state: &SessionState, told: &Told) -> WorksIn {
     let branch = git.and_then(|git| git.branch.clone());
     let fleet = told.fleet_so_far(&chat.profile);
     let here = fleet.and_then(|fleet| fleet.here());
+    let reviews = git.is_some() && !state.native();
     WorksIn {
         folder: agent.folder.clone(),
         here: here.is_some_and(|here| here.host_id() == chat.agent.host),
@@ -531,7 +535,11 @@ fn works_in(chat: &ChatId, state: &SessionState, told: &Told) -> WorksIn {
             .and_then(|git| git.base_branch.clone())
             .filter(|base| Some(base) != branch.as_ref()),
         branch,
-        reviews: git.is_some() && !state.native(),
+        reviews,
         changes: ui_view::change_totals(state).filter(|_| ui_view::lists_changes(state)),
+        review: match reviews {
+            true => Offer::Ready(Act::Review(chat.clone(), ReviewAct::Open(None))),
+            false => Offer::Hidden,
+        },
     }
 }

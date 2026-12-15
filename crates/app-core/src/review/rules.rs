@@ -980,9 +980,12 @@ impl Review {
     }
 
     fn show(&mut self, on: bool, cx: &mut Cx<'_>) {
-        if !on {
+        // The review is put on screen only after what asked for it, so a
+        // round goes once the review was on screen and is no longer.
+        if self.up && !on {
             self.leave_round(cx);
         }
+        self.up = on;
         let shown = on && self.round.is_none();
         if shown == self.page.shown {
             return;

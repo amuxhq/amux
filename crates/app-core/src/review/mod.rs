@@ -156,6 +156,8 @@ pub struct Review {
     link: Link,
     page: Page,
     round: Option<round::Round>,
+    /// The review was on screen when last settled.
+    up: bool,
     writing: Option<Writing>,
     /// The comment's words. One field for every comment, so that a native
     /// one is told of each change of what is written.

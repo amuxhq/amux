@@ -2,10 +2,10 @@
 
 use std::ops::{Deref, DerefMut};
 
-use app_core::kit::{ChatId, Kind};
+use app_core::kit::{ChatId, Effect, HostNews, Kind};
 use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
-    ReviewSpot, ReviewWritingView, SeatAt, WrittenOf,
+    ReviewSpot, ReviewWritingView, SeatAt, TextInstead, WrittenOf,
 };
 use app_core::{Act, FieldId, Offer, Why};
 use app_desk::{DeskCore, DeskIntent};
@@ -13,6 +13,7 @@ use app_test::TestApp;
 use app_world::{Machine, World};
 use ui_view::{
     LineKind, ReviewBanner, ReviewCommentState, ReviewHeader, ReviewRow, ReviewRowOf, ReviewView,
+    SentReviewRef,
 };
 use wire::ByteKey;
 
@@ -89,6 +90,25 @@ fn in_rust() -> Reader {
     let after = "fn check(name: &str) -> bool {\n    !name.is_empty()\n}\n";
     on.studio.write("code/login.rs", after);
     on
+}
+
+/// A comment on c.txt sent to a busy agent, which then took it, and what
+/// the message that sent it names.
+fn sent_while_busy(mut on: Reader) -> (Reader, SentReviewRef) {
+    on.say("start");
+    on.opens();
+    on.comments("+new", "say more");
+    on.press_send();
+    on.w.settle();
+    let input_id = on.queued()[0].row.input_id.clone();
+    on.agent_says("done");
+    let review = on.studio.row_of(&on.agent).review.expect("it has a review");
+    let sent = SentReviewRef {
+        review_id: ByteKey(review.review_id),
+        round: 1,
+        input_id,
+    };
+    (on, sent)
 }
 
 /// What another device's page reads.
@@ -1276,4 +1296,204 @@ fn a_sent_comment_whose_lines_changed_folds_away_with_its_code() {
     };
     assert!(comment.folded);
     assert_eq!(comment.snippet[0].text, "new");
+}
+
+// --- sending, and looking back -----------------------------------------------
+
+#[test]
+fn the_message_box_on_every_device_counts_the_comments_waiting() {
+    let mut on = at_the_desk();
+    let mut other = on.another();
+    on.opens();
+    on.comments("+new", "say more");
+    on.comments("+TWO", "why?");
+    assert_eq!(on.composer().comments, Some(2));
+    on.w.settle();
+    let there = &other.screen().chats[&on.chat].composer;
+    assert_eq!(there.comments, Some(2));
+    drop(other.effects());
+}
+
+#[test]
+fn the_page_leads_to_the_message_while_comments_wait() {
+    let mut on = at_the_desk();
+    on.opens();
+    assert_eq!(on.page().to_message, Offer::Hidden);
+    on.comments("+new", "say more");
+    let to_message = Act::Review(on.chat.clone(), ReviewAct::ToMessage);
+    assert_eq!(on.page().to_message, Offer::Ready(to_message));
+}
+
+#[test]
+fn the_comments_waiting_are_dropped_only_once_the_person_says_yes() {
+    let mut on = far_away();
+    on.opens();
+    on.comments("+new", "say more");
+    on.shuts();
+    let discard = on.shown().discard.clone();
+    on.press(&discard);
+    on.does(ReviewAct::PutAway);
+    assert_eq!(on.composer().comments, Some(1));
+    on.goes_away();
+    on.press(&discard);
+    on.does(ReviewAct::GoAhead);
+    let trouble = on.shown().trouble.as_ref().expect("it says why");
+    assert_eq!(trouble.what, Doing::Discard);
+    assert_eq!(on.composer().comments, Some(1));
+    on.comes_back();
+    on.press(&discard);
+    assert!(matches!(
+        on.shown().question,
+        Some(ReviewQuestion::Discard { comments: 1, .. })
+    ));
+    on.does(ReviewAct::GoAhead);
+    assert_eq!(on.composer().comments, None);
+}
+
+#[test]
+fn a_message_carries_every_comment_once_and_then_they_are_sent() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    on.say("please");
+    assert_eq!(on.heard(), ["please\u{fffc}"]);
+    assert_eq!(on.composer().comments, None);
+    assert_eq!(on.notes(), ["\"say more\" (1)"]);
+}
+
+#[test]
+fn a_comment_changed_before_the_agent_took_it_waits_for_the_next_message() {
+    let mut on = at_the_desk();
+    on.say("start");
+    on.opens();
+    on.comments("+new", "say more");
+    on.press_send();
+    on.w.settle();
+    let id = on.comment_id("say more");
+    on.does(ReviewAct::Edit(id));
+    let field = on.field();
+    on.app.write_over(&field, "say much more");
+    on.saves();
+    on.agent_says("done");
+    assert_eq!(on.notes(), ["\"say much more\""]);
+    assert_eq!(on.composer().comments, Some(1));
+}
+
+#[test]
+fn an_open_page_keeps_its_list_once_sent_and_the_next_look_starts_since_then() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    on.say("please");
+    assert_eq!(on.header().view, ReviewView::All);
+    assert_eq!(on.notes(), ["\"say more\" (1)"]);
+    on.shuts();
+    on.agent_writes("b.txt", "one\nTWO\nthree\n");
+    on.opens();
+    assert_eq!(on.header().view, ReviewView::SinceLast);
+}
+
+#[test]
+fn a_sent_round_opens_whole_and_read_only_with_a_way_to_the_review_now() {
+    let (mut on, sent) = sent_while_busy(at_the_desk());
+    on.agent_writes("b.txt", "one\nTWO\nthree\n");
+    on.does(ReviewAct::OpenRound {
+        sent,
+        text: "what the agent read".to_owned(),
+    });
+    let round = on.shown().round.clone().expect("the round is up");
+    assert_eq!((round.number, round.text), (1, None));
+    assert!(on.reads().contains(&"\"say more\" (1)".to_owned()));
+    assert!(!on.reads().contains(&"+three".to_owned()), "as it was sent");
+    on.press(&round.to_review);
+    assert!(on.shown().round.is_none());
+    assert!(on.reads().contains(&"+three".to_owned()));
+}
+
+#[test]
+fn a_round_the_review_no_longer_holds_shows_the_text_the_agent_read() {
+    let (mut on, sent) = sent_while_busy(at_the_desk());
+    on.does(ReviewAct::AskStartOver);
+    on.does(ReviewAct::GoAhead);
+    on.does(ReviewAct::OpenRound {
+        sent,
+        text: "what the agent read".to_owned(),
+    });
+    let round = on.shown().round.clone().expect("the round is up");
+    assert_eq!(round.text.as_deref(), Some("what the agent read"));
+    assert_eq!(round.why, Some(TextInstead::NotHeld));
+}
+
+#[test]
+fn a_round_from_a_device_out_of_reach_shows_the_text_and_says_why() {
+    let (mut on, sent) = sent_while_busy(far_away());
+    on.shuts();
+    on.leave();
+    on.w.advance(10 * 60_000);
+    on.goes_away();
+    let chat = on.chat.clone();
+    on.open(&chat);
+    on.does(ReviewAct::OpenRound {
+        sent,
+        text: "what the agent read".to_owned(),
+    });
+    let round = on.shown().round.clone().expect("the round is up");
+    assert_eq!(round.text.as_deref(), Some("what the agent read"));
+    assert_eq!(round.why, Some(TextInstead::Unreachable));
+}
+
+#[test]
+fn a_round_left_with_its_chat_is_not_raised_again() {
+    let (mut on, sent) = sent_while_busy(at_the_desk());
+    on.does(ReviewAct::OpenRound {
+        sent,
+        text: "what the agent read".to_owned(),
+    });
+    on.leave();
+    let chat = on.chat.clone();
+    on.open(&chat);
+    let round = on
+        .pane()
+        .parts
+        .review
+        .as_ref()
+        .and_then(|shown| shown.round.as_ref());
+    assert!(round.is_none());
+}
+
+// --- what else goes on ----------------------------------------------------------
+
+#[test]
+fn a_half_written_comment_holds_a_restart_back_until_it_is_saved() {
+    let mut on = at_the_desk();
+    on.app.host(HostNews::Update(Some("0.12.0".to_owned())));
+    on.opens();
+    on.writes("+new", "half");
+    on.app.host(HostNews::Active(false));
+    drop(on.app.effects());
+    on.w.advance(60 * 60_000);
+    let restarts = |on: &mut Reader| {
+        let effects = on.app.effects().into_iter();
+        effects
+            .filter(|effect| matches!(effect, Effect::Restart { .. }))
+            .count()
+    };
+    assert_eq!(restarts(&mut on), 0);
+    on.saves();
+    on.w.advance(10 * 60_000);
+    assert_eq!(restarts(&mut on), 1);
+}
+
+#[test]
+fn the_words_of_a_comment_outlive_its_agent_and_nothing_more_is_asked() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+new", "say more");
+    let agent = on.agent.clone();
+    on.studio.delete(&agent);
+    on.w.settle();
+    assert!(matches!(on.writing().save, Offer::Disabled(Why::Gone(_))));
+    assert_eq!(on.words(), "say more");
+    on.does(ReviewAct::Save);
+    assert_eq!(on.calls("EditReview"), 0);
 }

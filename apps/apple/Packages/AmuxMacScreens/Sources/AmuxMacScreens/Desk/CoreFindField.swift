@@ -13,8 +13,8 @@ struct CoreFindField: View {
     let prompt: String
     var hint = ""
     var move: @MainActor (Int) -> Void = { _ in }
-    /// Return, with ⌘ held or not.
-    var enter: @MainActor (_ aside: Bool) -> Void = { _ in }
+    /// Return, with the modifier keys held.
+    var enter: @MainActor (EventModifiers) -> Void = { _ in }
     var escape: @MainActor () -> Void = {}
     @Environment(\.desk) private var desk
     @FocusState private var focused: Bool
@@ -31,7 +31,7 @@ struct CoreFindField: View {
                 .onKeyPress(.downArrow) { move(1); return .handled }
                 .onKeyPress(.upArrow) { move(-1); return .handled }
                 .onKeyPress(keys: [.return], phases: .down) { press in
-                    enter(press.modifiers.contains(.command))
+                    enter(press.modifiers)
                     return .handled
                 }
                 .onKeyPress(.escape) { escape(); return .handled }

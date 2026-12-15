@@ -47,16 +47,21 @@ public struct FileText {
     public var code: () -> HighlightedCode
     public var prose: () -> Markdown
     public var scopes: () -> [CodeScope]
+    /// Where its text holds some words. It reads the whole file, so it is
+    /// asked off the main thread.
+    public var find: @Sendable (String) -> FoundInFile
 
     public init(
         text: @escaping () -> String, bytes: @escaping () -> Data, code: @escaping () -> HighlightedCode,
-        prose: @escaping () -> Markdown, scopes: @escaping () -> [CodeScope]
+        prose: @escaping () -> Markdown, scopes: @escaping () -> [CodeScope],
+        find: @escaping @Sendable (String) -> FoundInFile = { _ in FoundInFile(places: [], count: 0) }
     ) {
         self.text = text
         self.bytes = bytes
         self.code = code
         self.prose = prose
         self.scopes = scopes
+        self.find = find
     }
 }
 

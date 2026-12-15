@@ -157,7 +157,7 @@ public struct FilesPane: View {
                 }
                 .buttonStyle(HoverButtonStyle(radius: Radius.tag))
                 .disabled(file.showChange.ready == nil)
-                .help(FilesWords.showInReview)
+                .help(file.showChange.why.map(ChatWords.why) ?? FilesWords.showInReview)
                 .accessibilityLabel(FilesWords.showInReview)
             }
             Spacer(minLength: 6)
@@ -167,6 +167,12 @@ public struct FilesPane: View {
                 BarButton(
                     symbol: .code, help: source ? FilesWords.showReading : FilesWords.showSource, active: source, size: 15
                 ) { desk.press(file.turn) }
+            }
+            if file.find.shown {
+                BarButton(
+                    symbol: .search, help: file.find.why.map(ChatWords.why) ?? String(localized: "Find in file"), size: 15,
+                    disabled: file.find.ready == nil
+                ) { desk.press(file.find) }
             }
             refresh
             take(file)
@@ -206,14 +212,16 @@ public struct FilesPane: View {
             BarButton(symbol: .folder, help: "Show in Finder", size: 15) { desk.act(reveal) }
         }
         if file.save.shown {
-            BarButton(symbol: .arrowDownToLine, help: "Save a copy…", size: 15, disabled: file.save.ready == nil) {
-                desk.press(file.save)
-            }
+            BarButton(
+                symbol: .arrowDownToLine, help: file.save.why.map(ChatWords.why) ?? "Save a copy…", size: 15,
+                disabled: file.save.ready == nil
+            ) { desk.press(file.save) }
         }
         if file.share.shown {
-            BarButton(symbol: .share, help: "Share…", size: 15, disabled: file.share.ready == nil) {
-                desk.press(file.share)
-            }
+            BarButton(
+                symbol: .share, help: file.share.why.map(ChatWords.why) ?? "Share…", size: 15,
+                disabled: file.share.ready == nil
+            ) { desk.press(file.share) }
         }
     }
 }
@@ -360,9 +368,9 @@ struct FoldersList: View {
                 field: .findFiles(of, .in(.tree)), given: search.words, prompt: FilesWords.search(repository: repository),
                 hint: "⌘F",
                 move: { cursor = rows.step(from: cursor, by: $0) },
-                enter: { aside in
+                enter: { held in
                     let row = rows.first { $0.id == cursor } ?? (found ? rows.first(where: \.stops) : nil)
-                    if let row { press(row, aside: aside) }
+                    if let row { press(row, aside: held.contains(.command)) }
                 },
                 escape: { desk.press(search.close) })
         } else if let find, find.shown {
@@ -406,6 +414,9 @@ struct FoldersList: View {
         guard let path = row.target, !row.id.hasPrefix("m/") else { return nil }
         let menu = NSMenu()
         let folder = row.open != nil || row.icon == .folder
+        if folder, files.parts.folders.first?.agentsInFolders == true {
+            menu.addItem(ActionItem(FilesWords.newAgentHere) { [desk, of] in desk.act(.files(of, .newAgent(path))) })
+        }
         if !folder, case .agent = of {
             menu.addItem(ActionItem("Open in New Tab") { [desk, of] in
                 desk.act(.files(of, .open(link: FileLink(path: path, line: nil, lastLine: nil), aside: true)))
@@ -557,8 +568,53 @@ private struct FileBody: View {
     @Environment(\.desk) private var desk
     @Environment(\.codeHighlighting) private var highlighting
     @State private var kept = FileKept()
+    /// Where the search of the file finds its words, and which of those
+    /// places is gone to.
+    @State private var found: FoundInFile?
+    @State private var at = 0
 
     var body: some View {
+        VStack(spacing: 0) {
+            if let search = file.search {
+                FileSearchBar(of: of, file: file.id, search: search, found: found, at: $at)
+            }
+            drawn
+        }
+        .task(id: Searched(words: file.search?.words.words.text ?? "", content: read(file.shows))) {
+            await find()
+        }
+    }
+
+    /// What a search runs on: its words, in one read of the file.
+    private struct Searched: Equatable {
+        let words: String
+        let content: ByteKey?
+    }
+
+    private func read(_ shows: FileShows) -> ByteKey? {
+        switch shows {
+        case .lines(let key), .prose(let key): key
+        default: nil
+        }
+    }
+
+    /// Works out where the file holds the search's words, away from the
+    /// main thread, once the typing pauses.
+    private func find() async {
+        let words = file.search?.words.words.text ?? ""
+        guard !words.isEmpty, let key = read(file.shows), let text = desk.file(key) else {
+            (found, at) = (nil, 0)
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
+        let finding = text.find
+        let places = await Task.detached(priority: .userInitiated) { finding(words) }.value
+        guard !Task.isCancelled else { return }
+        (found, at) = (places, 0)
+    }
+
+    private var drawn: some View {
         Group {
             switch file.shows {
             case .lines(let key):
@@ -609,7 +665,10 @@ private struct FileBody: View {
     }
 
     private func lines(_ content: FileText) -> some View {
-        KeptView(view: kept.lines) { [desk, of, file] view in
+        // Read as the pane is drawn, so a search's places redraw it.
+        let lit = file.search == nil ? [] : found?.places ?? []
+        let at = at
+        return KeptView(view: kept.lines) { [desk, of, file] view in
             view.pick = { line, stretch in
                 desk.act(.files(of, .file(file.id, .pick(line: UInt32(line), stretch: stretch))))
             }
@@ -630,6 +689,7 @@ private struct FileBody: View {
                     picked: file.picked.map { Int($0.first)...Int($0.last) },
                     marks: FileMarks(path: file.path, changed: file.changed, lines: file.marks), size: size,
                     code: content.code))
+            view.light(lit, at: at)
         }
     }
 
@@ -641,6 +701,58 @@ private struct FileBody: View {
                 ActButton(FilesWords.addToMessage, file.refer).buttonStyle(PillButtonStyle(prominent: true, small: true))
             }
         }
+    }
+}
+
+/// The search of an open file's text, while the core has it open: its
+/// words, which the core keeps, how many places hold them, and the way from
+/// one place to the next. Return goes to the next and Shift-Return to the
+/// one before; Escape closes it.
+private struct FileSearchBar: View {
+    let of: FilesOf
+    let file: UInt64
+    let search: FileSearchView
+    let found: FoundInFile?
+    @Binding var at: Int
+
+    var body: some View {
+        let places = found?.places.count ?? 0
+        HStack(spacing: 4) {
+            CoreFindField(
+                field: .fileSearch(of, file), given: search.words, prompt: String(localized: "Find in file"),
+                hint: Self.count(found, at: at),
+                move: step,
+                enter: { held in step(held.contains(.shift) ? -1 : 1) },
+                escape: { desk.press(search.close) })
+            BarButton(symbol: .chevronUp, help: String(localized: "Previous match"), size: 14, disabled: places == 0) {
+                step(-1)
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+            BarButton(symbol: .chevronDown, help: String(localized: "Next match"), size: 14, disabled: places == 0) {
+                step(1)
+            }
+            .keyboardShortcut("g", modifiers: .command)
+            ActButton(search.close) { Text("Done") }.buttonStyle(PillButtonStyle(small: true))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    @Environment(\.desk) private var desk
+
+    /// To the next place, or back, round from the last to the first.
+    private func step(_ by: Int) {
+        let places = found?.places.count ?? 0
+        guard places > 0 else { return }
+        at = ((at + by) % places + places) % places
+    }
+
+    /// "3 of 12", or that nothing holds the words.
+    static func count(_ found: FoundInFile?, at: Int) -> String {
+        guard let found else { return "" }
+        guard found.count > 0 else { return String(localized: "No matches") }
+        return String(localized: "\(at + 1) of \(found.count)")
     }
 }
 
@@ -701,6 +813,9 @@ final class FileTextView: NSScrollView {
     /// where the reader left it.
     private var going: (line: Int, under: CGFloat, below: CGFloat)?
     private var place: (line: Int, into: CGFloat) = (1, 0)
+    /// Where a search of the file found its words, and the place gone to.
+    private var lit: [FoundPlace] = []
+    private var litAt = 0
     private var width: CGFloat = 0
     private var moving = false
 
@@ -723,8 +838,6 @@ final class FileTextView: NSScrollView {
         words.autoresizingMask = [.width]
         words.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         words.textContainerInset = NSSize(width: 0, height: Self.margin)
-        words.usesFindBar = true
-        words.isIncrementalSearchingEnabled = true
         words.setAccessibilityIdentifier("file.lines")
         words.pick = { [weak self] line, extending in self?.pick(line, extending) }
         words.escape = { [weak self] in
@@ -790,6 +903,37 @@ final class FileTextView: NSScrollView {
         numbered.indent(text)
         held.setAttributedString(text)
         colour()
+        paintLit()
+    }
+
+    /// Lights the places a search found, the one gone to the most, and
+    /// brings that one into sight.
+    func light(_ places: [FoundPlace], at: Int) {
+        guard places != lit || at != litAt else { return }
+        (lit, litAt) = (places, at)
+        paintLit()
+        guard lit.indices.contains(at), let went = range(of: lit[at]) else { return }
+        words.scrollRangeToVisible(went)
+        words.showFindIndicator(for: went)
+    }
+
+    /// A place found, in the file's text.
+    private func range(of place: FoundPlace) -> NSRange? {
+        let line = Int(place.line)
+        guard numbered.starts.indices.contains(line - 1) else { return nil }
+        let start = numbered.starts[line - 1] + Int(place.start)
+        let end = numbered.starts[line - 1] + Int(place.end)
+        guard end <= held.length, start <= end else { return nil }
+        return NSRange(location: start, length: end - start)
+    }
+
+    private func paintLit() {
+        numbered.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: held.length))
+        for (index, place) in lit.enumerated() {
+            guard let range = range(of: place) else { continue }
+            let ink = index == litAt ? NSColor.findHighlightColor : NSColor.findHighlightColor.withAlphaComponent(0.35)
+            numbered.addTemporaryAttribute(.backgroundColor, value: ink, forCharacterRange: range)
+        }
     }
 
     private func colour() {

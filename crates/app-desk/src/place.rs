@@ -192,8 +192,23 @@ impl Place {
         }
     }
 
-    pub(crate) fn pages(&self) -> std::collections::BTreeSet<Page> {
+    pub(crate) fn pages(&self, body: &Body) -> std::collections::BTreeSet<Page> {
         let mut pages = std::collections::BTreeSet::new();
+        if self.settings {
+            pages.insert(Page::Settings);
+        }
+        // Setting up takes the main window while it runs, and home offers
+        // what was put off once it is over.
+        if self.main {
+            pages.insert(Page::Setup);
+        }
+        let front = self
+            .front
+            .as_ref()
+            .and_then(|front| body.profiles.get(front));
+        if front.is_some_and(|front| front.setup.running()) {
+            return pages;
+        }
         if self.main {
             pages.insert(Page::Accounts);
         }
@@ -213,9 +228,6 @@ impl Place {
                     pages.insert(Page::Usage);
                 }
             }
-        }
-        if self.settings {
-            pages.insert(Page::Settings);
         }
         pages
     }

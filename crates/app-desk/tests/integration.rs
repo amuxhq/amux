@@ -20,6 +20,7 @@ mod reports;
 mod review;
 mod seen;
 mod settings;
+mod setup;
 mod sidebar;
 mod support;
 mod tabs;

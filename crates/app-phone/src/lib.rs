@@ -243,7 +243,7 @@ impl Shape for Phone {
             News::Deleted(chat) => place.forget(&chat),
             News::Files(of, news) => place.heard_of(body, of, news),
             // The body makes the offers; nothing here moves.
-            News::Paired { .. } => {}
+            News::Paired { .. } | News::OfferAccount { .. } => {}
             // Settling follows the account in front, wherever it changed.
             News::Switched => {}
         }

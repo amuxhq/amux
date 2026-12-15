@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use app_core::asks::{AnswerKey, AsksAct};
+use app_core::card::CardAct;
 use app_core::composer::ComposerAct;
 use app_core::fleet::{AgentQuestion, FleetAct, Walk};
 use app_core::kit::{ChatId, Cx, Have, Ms, ProfileId, Told};
@@ -94,7 +95,6 @@ pub(crate) enum HomeAt {
 /// What stands in one chat beside its words, and which part has the keys.
 #[derive(Clone, Debug, Default)]
 struct Panes {
-    overview: bool,
     tool: Option<Tool>,
     keys: Pane,
 }
@@ -147,9 +147,7 @@ impl Place {
 
     pub(crate) fn open(&mut self, body: &mut Body, chat: ChatId) {
         body.accounts.switch(chat.profile.clone());
-        let overview = self.layout.overview(&chat);
         let panes = self.panes.entry(chat.clone()).or_default();
-        panes.overview = overview;
         panes.keys = Pane::Composer;
         self.at = At::Chat(chat);
         self.help = None;
@@ -204,7 +202,7 @@ impl Place {
                 self.leader_at = Some(cx.now);
                 self.panel = true;
             }
-            Go::Overview => self.overview(cx),
+            Go::Overview => self.overview(body, cx),
             Go::Composer => self.give(Pane::Composer),
             Go::Tool(tool) => self.tool(tool),
             Go::ToolSize => self.full = !self.full,
@@ -229,32 +227,32 @@ impl Place {
     }
 
     /// Opens the overview with the keys; gives it the keys; shuts it.
-    fn overview(&mut self, cx: &mut Cx<'_>) {
+    /// The card keeps whether each chat's overview is open, here and in the
+    /// next run; a tool open in its place hides it without shutting it.
+    fn overview(&mut self, body: &mut Body, cx: &mut Cx<'_>) {
         let Some(chat) = self.chat().cloned() else {
             return;
         };
+        let open = body.card_open(&chat);
         let panes = self.panes.entry(chat.clone()).or_default();
-        if panes.tool.take().is_some() || !panes.overview {
-            panes.overview = true;
+        let card = |act| Act::Card(chat.clone(), act);
+        if panes.tool.take().is_some() || !open {
             panes.keys = Pane::Overview;
+            if !open {
+                body.act(card(CardAct::Open), cx);
+            }
         } else if panes.keys != Pane::Overview {
             panes.keys = Pane::Overview;
         } else {
-            panes.overview = false;
             panes.keys = Pane::Composer;
+            body.act(card(CardAct::Close), cx);
         }
-        let open = panes.overview;
-        self.layout.set_overview(&chat, open, cx);
     }
 
     fn tool(&mut self, tool: Tool) {
         let Some(panes) = self.panes() else {
             return;
         };
-        if panes.tool.is_none() {
-            // A tool takes the overview's place.
-            panes.overview = false;
-        }
         panes.tool = Some(tool);
         panes.keys = Pane::Tool;
     }
@@ -390,7 +388,7 @@ impl Place {
             SETTINGS_KEY => self.page(Page::Settings),
             USAGE_KEY => self.page(Page::Usage),
             'd' => self.ended = true,
-            'o' => self.overview(cx),
+            'o' => self.overview(body, cx),
             'n' => {
                 let profile = chat.profile.clone().into();
                 body.act(Act::NewAgent(profile, NewAgentAct::Like(chat.agent)), cx);
@@ -599,7 +597,7 @@ impl Place {
             return;
         };
         if key == Key::ctrl('o') {
-            self.overview(cx);
+            self.overview(body, cx);
             return;
         }
         // Stopping is always there, whatever stands over the chat.
@@ -866,7 +864,7 @@ impl Place {
                 let panes = self.panes.get(chat).cloned().unwrap_or_default();
                 crate::At::Chat(ChatAt {
                     chat: chat.clone(),
-                    overview: panes.overview,
+                    overview: panes.tool.is_none() && body.card_open(chat),
                     tool: panes.tool.map(|tool| ToolAt {
                         tool,
                         full: self.full || narrow,

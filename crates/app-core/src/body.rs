@@ -621,6 +621,11 @@ impl Body {
     }
 
     /// A chat as it is on screen: absent until its agent is known.
+    /// Whether the chat's card is open, where it is a pane a person opens.
+    pub fn card_open(&self, chat: &ChatId) -> bool {
+        self.cards.is_open(chat)
+    }
+
     pub fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
         let chat = self.chats.get(id)?;
         Some(ChatPane {

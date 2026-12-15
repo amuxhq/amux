@@ -21,7 +21,6 @@ use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use frame::{Answer, At, ChatAt, HelpOf, Keys, Leader, Notice, Offer, Selected, TermFrame, ToolAt};
 pub use keys::{Code, Key};
-pub use layout::CHATS_KEPT;
 use place::Place;
 pub use place::{REPORT_KEY, SETTINGS_KEY, USAGE_KEY};
 

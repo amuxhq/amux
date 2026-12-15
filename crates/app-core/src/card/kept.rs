@@ -93,7 +93,7 @@ impl Cards {
     }
 
     /// Whether the pane of this chat is open.
-    pub(super) fn is_open(&self, chat: &ChatId) -> bool {
+    pub fn is_open(&self, chat: &ChatId) -> bool {
         self.layout(chat).is_some_and(|layout| layout.open)
     }
 

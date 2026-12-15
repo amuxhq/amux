@@ -95,6 +95,10 @@ pub enum ReviewAct {
     },
     NextChange,
     PreviousChange,
+    /// To the head of the file after the one being read, or before it, in
+    /// the page's order.
+    NextFile,
+    PreviousFile,
     Search {
         words: Words,
         rev: u64,

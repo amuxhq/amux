@@ -987,6 +987,21 @@ fn the_next_change_is_found_across_files() {
     assert_eq!(on.jumped_to(), "-two");
 }
 
+#[test]
+fn the_next_and_previous_file_go_through_the_files_in_the_pages_order() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::NextFile);
+    assert_eq!(on.jumped_to(), "# b.txt");
+    on.looks_at("+TWO");
+    on.does(ReviewAct::NextFile);
+    assert_eq!(on.jumped_to(), "# c.txt");
+    on.looks_at("+new");
+    on.does(ReviewAct::PreviousFile);
+    assert_eq!(on.jumped_to(), "# b.txt");
+}
+
 // --- writing comments ---------------------------------------------------------
 
 #[test]

@@ -180,6 +180,8 @@ impl Place {
             terminal: tool(terminals || starts, ToolsAct::Terminal),
             next_change: change(ReviewAct::NextChange),
             previous_change: change(ReviewAct::PreviousChange),
+            next_file: change(ReviewAct::NextFile),
+            previous_file: change(ReviewAct::PreviousFile),
             larger: when(on, DeskIntent::Code(CodeStep::Larger)),
             smaller: when(on, DeskIntent::Code(CodeStep::Smaller)),
             usual_size: when(on, DeskIntent::Code(CodeStep::Usual)),

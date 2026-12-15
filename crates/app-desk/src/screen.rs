@@ -164,6 +164,9 @@ pub struct MenuView {
     /// To the next or previous change of the review in front.
     pub next_change: DeskOffer,
     pub previous_change: DeskOffer,
+    /// To the next or previous file of the review in front.
+    pub next_file: DeskOffer,
+    pub previous_file: DeskOffer,
     pub sidebar_shown: bool,
     pub sidebar: DeskOffer,
     pub tools_shown: bool,
@@ -197,6 +200,8 @@ impl Default for MenuView {
             go_to_file: off(),
             next_change: off(),
             previous_change: off(),
+            next_file: off(),
+            previous_file: off(),
             sidebar_shown: false,
             sidebar: off(),
             tools_shown: false,

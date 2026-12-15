@@ -145,7 +145,7 @@ fn find_in_a_review_gives_its_search_the_keys() {
 }
 
 #[test]
-fn next_and_previous_change_go_through_the_review_in_front_and_are_off_without_one() {
+fn next_and_previous_change_and_file_go_through_the_review_in_front_and_are_off_without_one() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
     home.open(&agent);
@@ -160,8 +160,14 @@ fn next_and_previous_change_go_through_the_review_in_front_and_are_off_without_o
         home.frame().menu.next_change,
         Offer::Ready(DeskIntent::Act(next))
     );
+    let file = Act::Review(chat.clone(), ReviewAct::PreviousFile);
+    assert_eq!(
+        home.frame().menu.previous_file,
+        Offer::Ready(DeskIntent::Act(file))
+    );
     home.go(DeskIntent::Tools(chat, ToolsAct::Open(Shows::Files)));
     assert_eq!(home.frame().menu.previous_change, Offer::Disabled(()));
+    assert_eq!(home.frame().menu.next_file, Offer::Disabled(()));
     home.go(DeskIntent::OpenPage(Page::Devices));
     assert_eq!(home.frame().menu.next_change, Offer::Disabled(()));
 }

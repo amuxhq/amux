@@ -107,6 +107,7 @@ private fun CoreReviewPage(
             null -> null
         },
         jump = view.jump,
+        editable = view.comments.filter { it.edit.act != null }.map { it.id }.toSet(),
     )
     // The screen writes a comment in its own sheet and hands over the words
     // once saved; the core is told to begin one, and the words go into it
@@ -154,11 +155,11 @@ private fun CoreReviewPage(
                     press(offer)
                     saving = action.text
                 }
-                is ReviewAction.Reword -> {
-                    review(ReviewAct.Edit(action.id))
+                is ReviewAction.Reword -> view.comments.firstOrNull { it.id == action.id }?.let { offers ->
+                    press(offers.edit)
                     saving = action.text
                 }
-                is ReviewAction.Delete -> review(ReviewAct.Delete(action.id))
+                is ReviewAction.Delete -> view.comments.firstOrNull { it.id == action.id }?.let { press(it.delete) }
             }
         },
         find = { words ->

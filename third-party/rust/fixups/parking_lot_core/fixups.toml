@@ -7,3 +7,6 @@
 # above-listed licenses.
 
 buildscript.run = true
+# Optimised in development builds too, as Cargo.toml's
+# [profile.dev.package] says.
+rustc_flags = ["-Copt-level=3"]

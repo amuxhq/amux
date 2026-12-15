@@ -391,6 +391,9 @@ impl Daemon {
             self.stop_reaching(host, out);
             self.unfollow(host, out);
         }
+        // Told before its agents go, so that nobody takes one of them for
+        // deleted: what was written to it is still theirs.
+        self.publish_host_set(out);
         if let Err(error) = self.drop_untrusted(out) {
             tracing::warn!(%error, "dropping an untrusted host's replicas failed");
         }

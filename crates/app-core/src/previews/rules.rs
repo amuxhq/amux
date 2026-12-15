@@ -259,8 +259,8 @@ impl Page {
         }
         let number = self.go.as_ref().map_or(1, |go| go.number + 1);
         self.go = Some(PageGo { number, to });
-        self.reloaded = false;
         if !self.retrying {
+            self.reloaded = false;
             self.failure = None;
         }
     }

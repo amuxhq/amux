@@ -15,8 +15,10 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import java.io.File
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import sh.amux.appcore.HostNews
 import sh.amux.appcore.LocalNetwork
@@ -31,6 +33,7 @@ import sh.amux.bridge.previewsLive
 import sh.amux.core.mirror.PhoneCore
 import sh.amux.core.runtime.AndroidLocalDiscovery
 import sh.amux.core.runtime.AndroidNetworkWatch
+import sh.amux.core.runtime.HostId
 import sh.amux.core.runtime.InstallationPaths
 import sh.amux.core.runtime.LocalNetworkSight
 import sh.amux.shell.AndroidSpeechDictation
@@ -46,9 +49,9 @@ import sh.amux.shell.PageWebs
 class PhoneHost(
     private val context: Context,
     private val version: String,
-    private val deviceName: String,
+    private val deviceName: String = defaultDeviceName(),
     /** The account service's address. */
-    cloud: String,
+    cloud: String = CLOUD_PRODUCTION,
     /** Whether the phone looks round its local network itself; a test tells it what is there instead. */
     private val discovers: Boolean = true,
 ) {
@@ -62,6 +65,8 @@ class PhoneHost(
         private set
 
     private var app: PhoneApp? = null
+    private var lifecycleObserver: DefaultLifecycleObserver? = null
+    private var closed = false
     private val discovery = if (discovers) AndroidLocalDiscovery(context, handOver = { found -> app?.discovered(found) }) else null
 
     val platform = PhonePlatform(
@@ -106,12 +111,23 @@ class PhoneHost(
             ),
         )
         feeding.execute {
+            if (closed) return@execute
             val started = runCatching { phoneStart(start, PhoneConfig(newAgent = Showing.PAGE, settings = Showing.PAGE, systemBack = true)) }
-            main.post { started.fold(::running, { state = State.Failed(it.message ?: it.javaClass.simpleName) }) }
+            main.post {
+                if (closed) {
+                    started.getOrNull()?.stop()
+                    return@post
+                }
+                started.fold(::running, { state = State.Failed(it.message ?: it.javaClass.simpleName) })
+            }
         }
     }
 
     private fun running(app: PhoneApp) {
+        if (closed) {
+            app.stop()
+            return
+        }
         this.app = app
         platform.app = app
         val core = PhoneCore(app, post = { main.post(it) }, run = platform::run)
@@ -128,9 +144,38 @@ class PhoneHost(
         } else {
             scope.launch { discovery.sight.collect { core.host(HostNews.LocalNetwork(it.seen())) } }
         }
-        ProcessLifecycleOwner.get().lifecycle.addObserver(Following(core))
+        val observer = Following(core)
+        lifecycleObserver = observer
+        ProcessLifecycleOwner.get().lifecycle.addObserver(observer)
         network.start { feed(Lifecycle.NETWORK_CHANGED) }
         platform.store.unfinished()
+    }
+
+    /** Stops the core and its background watchers; called when replaced by a fresh launch in tests. */
+    fun close() {
+        closed = true
+        lifecycleObserver?.let {
+            runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(it) }
+            lifecycleObserver = null
+        }
+        runCatching { discovery?.stop() }
+        runCatching { network.stop() }
+        scope.cancel()
+        val runningApp = app
+        app = null
+        feeding.execute {
+            runCatching { runningApp?.stop() }
+        }
+        feeding.shutdown()
+    }
+
+    /** Whether the person currently has [host]/[agent]'s chat before their eyes. */
+    fun isViewingChat(host: String, agent: String): Boolean {
+        val core = (state as? State.Running)?.core ?: return false
+        val reading = core.mirror.shared.pages.agents.value?.notices?.reading ?: return false
+        val expectedHost = HostId.parse(host)?.bytes ?: return false
+        val expectedAgent = runCatching { HostId(UUID.fromString(agent.trim())).bytes }.getOrNull() ?: return false
+        return reading.agent.host == expectedHost && reading.agent.agent == expectedAgent
     }
 
     /** Where the push service reaches the phone now, as it tells the app. */
@@ -186,6 +231,7 @@ class PhoneHost(
     }
 
     private fun feed(input: Lifecycle) {
+        if (closed) return
         feeding.execute { runCatching { app?.lifecycle(input) }.onFailure { Log.w(TAG, "$input not carried", it) } }
     }
 
@@ -219,10 +265,16 @@ class PhoneHost(
         LocalNetworkSight.BrowseFailed -> LocalNetwork.FAILED
     }
 
-    private companion object {
-        const val TAG = "amux-phone"
-        const val PREFS = "amux-phone"
-        const val CRASHES_SEEN = "crashes-seen"
-        const val PREVIEW_GRACE_MS = 25_000L
+    companion object {
+        const val CLOUD_PRODUCTION: String = "https://amux.sh"
+        private const val TAG = "amux-phone"
+        private const val PREFS = "amux-phone"
+        private const val CRASHES_SEEN = "crashes-seen"
+        private const val PREVIEW_GRACE_MS = 25_000L
+
+        fun defaultDeviceName(): String {
+            val model = Build.MODEL?.trim().orEmpty()
+            return model.ifEmpty { "Android" }
+        }
     }
 }

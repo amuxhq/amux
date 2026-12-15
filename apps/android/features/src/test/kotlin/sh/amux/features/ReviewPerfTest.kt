@@ -10,53 +10,30 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import sh.amux.appvalues.ActOutcome
-import sh.amux.appvalues.ChatDelta
-import sh.amux.appvalues.Draft
-import sh.amux.appvalues.KeysMoved
-import sh.amux.appvalues.PageOutcome
-import sh.amux.appvalues.ReviewChange
-import sh.amux.appvalues.ReviewChoice
-import sh.amux.appvalues.ReviewOutcome
-import sh.amux.appvalues.SendOutcome
-import sh.amux.core.runtime.ChatModel
-import sh.amux.core.runtime.ChatSource
-import sh.amux.core.runtime.RuntimeFailure
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.uistate.InputState
 import sh.amux.uiview.FileStatus
-import sh.amux.uiview.FormValue
 import sh.amux.uiview.LineKind
-import sh.amux.uiview.QuestionResponse
 import sh.amux.uiview.ReviewAnchor
 import sh.amux.uiview.ReviewBreak
 import sh.amux.uiview.ReviewLines
 import sh.amux.uiview.CodeScope
 import sh.amux.uiview.ReviewCodeLine
 import sh.amux.uiview.ReviewFileHead
-import sh.amux.uiview.ReviewFilePatch
 import sh.amux.uiview.ReviewHeader
 import sh.amux.uiview.ReviewPage
-import sh.amux.uiview.ReviewPagePatch
 import sh.amux.uiview.ReviewRow
 import sh.amux.uiview.ReviewRowOf
 import sh.amux.uiview.ReviewRun
 import sh.amux.uiview.ReviewView
 import sh.amux.uiview.ReviewViewTab
-import sh.amux.uiview.Row
-import sh.amux.uiview.SettingChange
 import sh.amux.uiview.TokenKind
-import sh.amux.wire.BlobRef
-import sh.amux.wire.ByteKey
 import java.io.File
 
 /**
@@ -91,40 +68,7 @@ class ReviewPerfTest {
             results += MetricRow(name, metric, med, max, unit, values.size)
         }
 
-        // 1. ReviewSession.apply(patch) micro-benchmark (single-file fold 5x).
-        run {
-            val scope = TestScope(StandardTestDispatcher())
-            val source = BenchChatSource(workload.page)
-            val model = ChatModel(source, scope)
-            model.openReviewPage()
-            val firstPath = workload.firstPath
-            val fullFirst = workload.fileRowsByPath.getValue(firstPath)
-            val foldedHead = foldHead(fullFirst.first(), folded = true)
-            val openHead = foldHead(fullFirst.first(), folded = false)
-
-            fun deltaOf(patch: ReviewPagePatch) = ChatDelta(
-                chat = 0uL,
-                rows = emptyList(),
-                keys = KeysMoved.Reload(emptyList()),
-                reviewPatch = patch,
-            )
-
-            // Warmup JIT.
-            model.apply(deltaOf(singleFilePatch(workload.page, firstPath, listOf(foldedHead))))
-            model.apply(deltaOf(singleFilePatch(workload.page, firstPath, listOf(openHead) + fullFirst.drop(1))))
-
-            val patchTimes = mutableListOf<Double>()
-            for (i in 0 until 5) {
-                val rows = if (i % 2 == 0) listOf(foldedHead) else listOf(openHead) + fullFirst.drop(1)
-                val patch = singleFilePatch(workload.page, firstPath, rows)
-                val t0 = System.nanoTime()
-                model.apply(deltaOf(patch))
-                patchTimes += (System.nanoTime() - t0) / 1_000_000.0
-            }
-            record("session.apply(fold patch)", "latency", patchTimes, "ms")
-        }
-
-        // 2. Initial Compose render & layout of ReviewScreen.
+        // 1. Initial Compose render & layout of ReviewScreen.
         var state by mutableStateOf(ReviewScreenState(page = workload.page))
         val openStart = System.nanoTime()
         composeRule.setContent {
@@ -267,16 +211,6 @@ class ReviewPerfTest {
         val head = (row.of as ReviewRowOf.File).v1
         return row.copy(of = ReviewRowOf.File(head.copy(folded = folded)))
     }
-
-    private fun singleFilePatch(page: ReviewPage, path: String, rows: List<ReviewRow>): ReviewPagePatch =
-        ReviewPagePatch(
-            header = page.header,
-            banners = page.banners,
-            empty = page.empty,
-            toFetch = page.toFetch,
-            opening = false,
-            files = listOf(ReviewFilePatch(path = path, rows = rows)),
-        )
 
     private fun buildPageWithFile0(page: ReviewPage, oldFile0Count: Int, newFile0Rows: List<ReviewRow>): ReviewPage {
         val nextRows = ArrayList<ReviewRow>(page.rows.size - oldFile0Count + newFile0Rows.size)
@@ -427,46 +361,5 @@ class ReviewPerfTest {
             opening = false,
         )
         return Workload(page = page, fileRowsByPath = byPath, firstPath = "crates/module_00/src/file_000.rs")
-    }
-
-    private class BenchChatSource(private val page: ReviewPage) : ChatSource {
-        override fun reviewPage(): ReviewPage = page
-        override suspend fun openReview(baseBranch: String?, refresh: Boolean): ReviewOutcome = ReviewOutcome.Done
-        override suspend fun reviewFiles(paths: List<String>): ReviewOutcome = ReviewOutcome.Done
-        override suspend fun reviewLines(path: String, start: UInt, end: UInt): ReviewOutcome = ReviewOutcome.Done
-        override suspend fun editReview(changes: List<ReviewChange>): ReviewOutcome = ReviewOutcome.Done
-        override fun chooseInReview(choice: ReviewChoice) {}
-        override fun reviewAnchor(from: Int, to: Int): ReviewAnchor? = null
-        override fun closeReview() {}
-        override fun opening(): ChatDelta = ChatDelta(
-            chat = 0uL,
-            rows = emptyList(),
-            keys = KeysMoved.Reload(emptyList()),
-            review = page,
-        )
-        override fun follow(following: Boolean) {}
-        override fun rowsFor(keys: List<String>): List<Row> = emptyList()
-        override suspend fun send(draft: Draft): Result<SendOutcome> =
-            Result.success(SendOutcome(inputId = ByteKey.of(1), state = InputState.Sent))
-        override suspend fun answer(ask: String, choice: Int, note: String?): ActOutcome? = ActOutcome.Done
-        override suspend fun answerQuestions(ask: String, responses: List<QuestionResponse>): ActOutcome? = ActOutcome.Done
-        override suspend fun replyInstead(ask: String, text: String, soFar: List<QuestionResponse>): ActOutcome? = ActOutcome.Done
-        override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome? = ActOutcome.Done
-        override fun toggleRun(member: String) {}
-        override fun toggleGroup(member: String) {}
-        override fun toggleTurn(turn: ULong) {}
-        override suspend fun withdraw(inputId: ByteKey): ActOutcome? = ActOutcome.Done
-        override fun draftOf(inputId: ByteKey): Draft? = null
-        override suspend fun sendNow(inputId: ByteKey): ActOutcome? = ActOutcome.Done
-        override suspend fun resend(inputId: ByteKey): SendOutcome? = null
-        override fun discard(inputId: ByteKey) {}
-        override suspend fun interrupt(): ActOutcome? = ActOutcome.Done
-        override suspend fun stopJob(key: String): ActOutcome? = ActOutcome.Done
-        override suspend fun changeSetting(setting: SettingChange): ActOutcome? = ActOutcome.Done
-        override suspend fun resume(draft: Draft): ActOutcome? = ActOutcome.Done
-        override suspend fun pageOlder(): PageOutcome? = PageOutcome.Arrived(0u)
-        override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
-            Result.failure(RuntimeFailure("no blobs"))
-        override fun blob(hash: ByteKey): ByteArray? = null
     }
 }

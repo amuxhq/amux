@@ -191,6 +191,9 @@ class PageWebs(private val context: Context) {
         /** Goes where the core says, once for each number; a preview once its proxy is set. */
         fun follow(go: PageGo?, kind: PageKind) {
             if (go == null || go.number <= went) return
+            val preview = kind as? PageKind.Preview
+            val port = preview?.port
+            if (preview != null && port == null) return
             went = go.number
             val load = {
                 when (val to = go.to) {
@@ -199,16 +202,13 @@ class PageWebs(private val context: Context) {
                     PageTo.Again -> view.reload()
                 }
             }
-            val preview = kind as? PageKind.Preview
-            val port = preview?.port
             when {
                 preview == null -> load()
-                port == null -> Unit
                 !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) -> {
                     val why = context.getString(R.string.shell_browser_no_proxy)
                     tell(PreviewsAct.NotLoaded(id, null, sh.amux.appcore.NotLoaded.Failed(why)))
                 }
-                else -> proxy(port.toInt(), preview.names, load)
+                else -> proxy(port!!.toInt(), preview.names, load)
             }
         }
 
@@ -223,6 +223,11 @@ class PageWebs(private val context: Context) {
         }
 
         private inner class Client : WebViewClient() {
+            // Chromium calls onPageFinished for its built-in error page right
+            // after onReceivedError; ignore that finished callback so the core
+            // keeps the failure and its retry timer alive.
+            private var failed = false
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame || request.url.host == PAGE_HOST) return false
                 val url = request.url.toString()
@@ -258,12 +263,13 @@ class PageWebs(private val context: Context) {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                failed = false
                 tell(PreviewsAct.Started(id))
                 history()
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
-                tell(PreviewsAct.Loaded(id))
+                if (!failed) tell(PreviewsAct.Loaded(id))
                 history()
             }
 
@@ -274,6 +280,7 @@ class PageWebs(private val context: Context) {
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
+                failed = true
                 val said = error.description.toString()
                 // Another load took its place, or the person stopped it.
                 val why = if ("ERR_ABORTED" in said) {

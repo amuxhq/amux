@@ -11,12 +11,12 @@ import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import sh.amux.core.runtime.CloudError
-import sh.amux.core.runtime.CloudException
-import sh.amux.core.runtime.WebAuthPresenter
+
+/** Thrown when the browser could not open a sign-in address. */
+class OAuthException(message: String) : Exception(message)
 
 /**
- * Browser authorization hand-off for [sh.amux.core.runtime.AmuxCloudService].
+ * Browser authorization hand-off for phone sign-in.
  *
  * Opens the PKCE authorization URL in Chrome Custom Tabs (falling back to
  * `ACTION_VIEW` if no Custom Tabs provider is installed) and awaits the
@@ -29,7 +29,7 @@ class OAuthBrowser internal constructor(
     private val resumeGraceMs: Long,
     private val launchUrl: (Uri) -> Unit,
     private val scheduleGraceCheck: (delayMs: Long, action: () -> Unit) -> () -> Unit,
-) : WebAuthPresenter {
+) {
 
     constructor(
         contextProvider: () -> Context,
@@ -70,7 +70,7 @@ class OAuthBrowser internal constructor(
     val hasPendingSession: Boolean
         get() = synchronized(lock) { pending?.deferred?.isActive == true }
 
-    override suspend fun present(url: String, callbackScheme: String): String {
+    suspend fun present(url: String, callbackScheme: String): String {
         val uri = try {
             Uri.parse(url)
         } catch (_: Exception) {
@@ -78,7 +78,7 @@ class OAuthBrowser internal constructor(
         }
         val scheme = uri?.scheme?.lowercase()
         if (uri == null || (scheme != "https" && scheme != "http") || uri.host.isNullOrBlank()) {
-            throw CloudException(CloudError.Refused("invalid sign-in address"))
+            throw OAuthException("invalid sign-in address")
         }
 
         val normalizedScheme = callbackScheme.trim().lowercase()
@@ -110,11 +110,11 @@ class OAuthBrowser internal constructor(
                     cancelGraceTimer = null
                 }
             }
-            val cloudError = CloudException(
-                CloudError.Refused(err.message?.takeIf { it.isNotBlank() } ?: "could not open browser"),
+            val errOut = OAuthException(
+                err.message?.takeIf { it.isNotBlank() } ?: "could not open browser",
             )
-            session.deferred.completeExceptionally(cloudError)
-            throw cloudError
+            session.deferred.completeExceptionally(errOut)
+            throw errOut
         }
 
         return try {

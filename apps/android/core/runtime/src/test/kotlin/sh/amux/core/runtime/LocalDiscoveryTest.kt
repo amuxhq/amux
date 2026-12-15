@@ -145,4 +145,76 @@ class LocalDiscoveryTest {
 
         assertEquals(before, discovery.sight.value)
     }
+
+    @Test
+    fun nsdDiscoveryTrackerParsesTxtFormatsAddressesAndTracksLoss() {
+        val emissions = mutableListOf<List<Found>>()
+        val tracker = NsdDiscoveryTracker { emissions.add(it) }
+
+        val attrs = mapOf(
+            "hid" to hostId.toString().toByteArray(StandardCharsets.UTF_8),
+            "name" to "desk".toByteArray(StandardCharsets.UTF_8),
+            "scope" to "".toByteArray(StandardCharsets.UTF_8),
+            "os" to "macos".toByteArray(StandardCharsets.UTF_8),
+        )
+        val ipv4 = InetAddress.getByName("192.168.1.10")
+        val linkLocalV6 = InetAddress.getByName("fe80::1")
+        val globalV6 = InetAddress.getByName("2001:db8::1")
+
+        tracker.onServiceUpdated(
+            serviceName = "desk (2)",
+            attributes = attrs,
+            addresses = listOf(ipv4, linkLocalV6, globalV6),
+            port = 41999,
+        )
+
+        assertEquals(1, emissions.size)
+        val found = emissions.last().single()
+        assertEquals(hostId.bytes, found.hostId)
+        assertEquals("desk", found.name)
+        assertEquals("macos", found.os)
+        assertEquals(listOf("192.168.1.10:41999", "[2001:db8:0:0:0:0:0:1]:41999"), found.addrs)
+
+        tracker.onServiceUpdated(
+            serviceName = "desk (2)",
+            attributes = attrs + ("os" to "linux".toByteArray(StandardCharsets.UTF_8)),
+            addresses = listOf(ipv4),
+            port = 41999,
+        )
+        assertEquals("linux", emissions.last().single().os)
+
+        tracker.onServiceLost("desk (2)")
+        assertTrue(emissions.last().isEmpty())
+    }
+
+    @Test
+    fun nsdDiscoveryTrackerPublishesEmptySnapshotOnForgetAndIgnoresStaleGenerations() {
+        val emissions = mutableListOf<List<Found>>()
+        val tracker = NsdDiscoveryTracker { emissions.add(it) }
+        val attrs = mapOf(
+            "hid" to hostId.toString().toByteArray(StandardCharsets.UTF_8),
+            "name" to "desk".toByteArray(StandardCharsets.UTF_8),
+            "scope" to "".toByteArray(StandardCharsets.UTF_8),
+            "os" to "macos".toByteArray(StandardCharsets.UTF_8),
+        )
+        val ipv4 = InetAddress.getByName("192.168.1.10")
+
+        val gen1 = tracker.beginSession()
+        tracker.onServiceUpdated("desk", attrs, listOf(ipv4), 41999, generation = gen1)
+        assertEquals(1, emissions.last().size)
+
+        tracker.forget()
+        assertTrue(tracker.current().isEmpty())
+        assertTrue(emissions.last().isEmpty())
+        val countAfterForget = emissions.size
+
+        val gen2 = tracker.beginSession()
+        tracker.onServiceUpdated("desk", attrs, listOf(ipv4), 41999, generation = gen1)
+        assertEquals(countAfterForget, emissions.size)
+        assertTrue(tracker.current().isEmpty())
+
+        tracker.onServiceUpdated("desk", attrs, listOf(ipv4), 41999, generation = gen2)
+        assertEquals(1, tracker.current().size)
+        assertEquals("desk", emissions.last().single().name)
+    }
 }

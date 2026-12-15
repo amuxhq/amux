@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -39,10 +41,12 @@ import sh.amux.appphone.PhonePage
 import sh.amux.appphone.SheetKind
 import sh.amux.appphone.StackPage
 import sh.amux.core.mirror.PhoneMirror
+import sh.amux.features.AmuxAttentionDot
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
+import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.wire.ByteKey
 import sh.amux.features.AccountUi
@@ -465,6 +469,21 @@ private fun PhoneTabBar(mirror: PhoneMirror, go: (PhoneOfferView) -> Unit) {
                     modifier = Modifier.testTag(if (agents) TestTags.TAB_AGENTS else TestTags.TAB_HOSTS),
                 )
             }
+        }
+    }
+}
+
+/**
+ * A tab's icon, with a dot and nothing to read while something there asks for
+ * a look: an agent needs the person, or a device is new. [dot] is what
+ * TalkBack says of it.
+ */
+@Composable
+internal fun TabIcon(icon: AmuxIcon, selected: Boolean, dot: String?) {
+    Box {
+        Icon(icon = icon, solid = selected, contentDescription = dot)
+        if (dot != null) {
+            AmuxAttentionDot(modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-2).dp))
         }
     }
 }

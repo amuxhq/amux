@@ -76,7 +76,6 @@ import sh.amux.features.PaywallPlanPeriod
 import sh.amux.features.PaywallPlanUi
 import sh.amux.features.PaywallScreen
 import sh.amux.features.PaywallScreenState
-import sh.amux.core.runtime.NativeChatBridge
 import sh.amux.features.ChatScreenCallbacks
 import sh.amux.uiview.LiveRow
 import sh.amux.uiview.AskDraft
@@ -97,8 +96,21 @@ import sh.amux.features.SettingsScreenState
 import sh.amux.features.StaticChatRowSource
 import sh.amux.features.StoreFailureScreen
 import sh.amux.features.UsageScreen
-import sh.amux.shell.ShellFrame
-import sh.amux.shell.Tab
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import sh.amux.features.AmuxAttentionDot
+import sh.amux.design.AmuxHairline
+import sh.amux.design.AmuxIcon
+import sh.amux.design.Icon
+import sh.amux.features.TestTags
 import sh.amux.uistate.ActivityKind
 import sh.amux.uiview.ActivityRange
 import sh.amux.uiview.PairEnd
@@ -147,7 +159,6 @@ import sh.amux.features.ReviewScreenState
 import sh.amux.features.ReviewCommentSheetContent
 import sh.amux.features.ReviewRoundContent
 import sh.amux.features.ReviewPlaceholderScreen
-import sh.amux.core.runtime.ReviewSession
 import sh.amux.uiview.ReviewBanner
 import sh.amux.uiview.ReviewChip
 import sh.amux.uiview.ReviewPage
@@ -1096,7 +1107,7 @@ object Stories {
             title = "Agents tab in the app frame",
             description = "The busy fleet as the app draws it: in the app's frame, with the tab bar that moves between Agents and Devices, and the dots that say an agent needs you and a device is new.",
         ) {
-            ShellFrame(tab = Tab.Agents, showsTabBar = true, onSelectTab = {}, needsYou = true, newDevices = true) {
+            StoryShellFrame(agentsSelected = true, needsYou = true, newDevices = true) {
                 AgentsHome(state = StoryFleet.busy(away = true), onAction = {})
             }
         },
@@ -1106,7 +1117,7 @@ object Stories {
             title = "Devices tab in the app frame",
             description = "The paired devices as the app draws them: in the app's frame, with Devices selected in the tab bar.",
         ) {
-            ShellFrame(tab = Tab.Hosts, showsTabBar = true, onSelectTab = {}) {
+            StoryShellFrame(agentsSelected = false) {
                 HostsTab(state = hostsTabState(F.machines), onAction = {})
             }
         },
@@ -1512,7 +1523,16 @@ object Stories {
             ReviewStoryScreen(R.spread())
         },
         reviewStory("opening", "Review opening", "The page before the review's summary arrives.") {
-            ReviewStoryScreen(ReviewSession.OPENING)
+            ReviewStoryScreen(
+                ReviewPage(
+                    banners = emptyList(),
+                    rows = emptyList(),
+                    toFetch = emptyList(),
+                    opening = true,
+                    empty = null,
+                    header = null,
+                ),
+            )
         },
         reviewStory("large-text", "Review page (large text)", "The review page at Android's largest text size.", fontScale = LARGEST_FONT_SCALE) {
             ReviewStoryScreen(R.page())
@@ -2061,9 +2081,70 @@ object Stories {
         ChatScreen(
             state = chat.state,
             rowSource = chat.source,
-            callbacks = ChatScreenCallbacks(askReducer = NativeChatBridge),
+            callbacks = ChatScreenCallbacks(askReducer = TestAskReducer),
             clock = STORY_CLOCK,
         )
+    }
+
+    @Composable
+    private fun StoryShellFrame(
+        agentsSelected: Boolean,
+        needsYou: Boolean = false,
+        newDevices: Boolean = false,
+        content: @Composable () -> Unit,
+    ) {
+        val colors = AmuxTheme.colors
+        AmuxGround(modifier = Modifier.testTag(TestTags.SHELL)) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentColor = colors.ink,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    Column {
+                        AmuxHairline(color = colors.hairline.copy(alpha = 0.7f))
+                        NavigationBar(containerColor = colors.raised, contentColor = colors.ink) {
+                            val itemColors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = colors.ink,
+                                selectedTextColor = colors.ink,
+                                unselectedIconColor = colors.inkMuted,
+                                unselectedTextColor = colors.inkMuted,
+                                indicatorColor = colors.sunken,
+                            )
+                            NavigationBarItem(
+                                selected = agentsSelected,
+                                onClick = {},
+                                icon = {
+                                    Box {
+                                        Icon(icon = AmuxIcon.Home, solid = agentsSelected, contentDescription = null)
+                                        if (needsYou) AmuxAttentionDot(Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-2).dp))
+                                    }
+                                },
+                                label = { Text("Agents", style = AmuxTheme.typography.caption) },
+                                colors = itemColors,
+                                modifier = Modifier.testTag(TestTags.TAB_AGENTS),
+                            )
+                            NavigationBarItem(
+                                selected = !agentsSelected,
+                                onClick = {},
+                                icon = {
+                                    Box {
+                                        Icon(icon = AmuxIcon.Devices, solid = !agentsSelected, contentDescription = null)
+                                        if (newDevices) AmuxAttentionDot(Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-2).dp))
+                                    }
+                                },
+                                label = { Text("Devices", style = AmuxTheme.typography.caption) },
+                                colors = itemColors,
+                                modifier = Modifier.testTag(TestTags.TAB_HOSTS),
+                            )
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
+                    content()
+                }
+            }
+        }
     }
 
     /**

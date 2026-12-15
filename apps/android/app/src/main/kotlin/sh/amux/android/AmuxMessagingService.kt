@@ -22,18 +22,16 @@ class AmuxMessagingService : FirebaseMessagingService() {
     @Suppress("DEPRECATION")
     override fun onNewToken(token: String) {
         if (token.isBlank()) return
-        (application as? AmuxApplication)?.phone?.pushToken(token)
-        val comp = (application as? AmuxApplication)?.compositionOrNull ?: return
-        comp.pushRegistrar.updateToken(token.toByteArray(Charsets.UTF_8))
+        (application as? AmuxApplication)?.phoneOrNull?.pushToken(token)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val comp = (application as? AmuxApplication)?.compositionOrNull
+        val phone = (application as? AmuxApplication)?.phoneOrNull
         PushNotificationDelivery.deliver(
             context = this,
             data = message.data,
             keys = AndroidPushKeyStore(this),
-            isViewingChat = { host, agent -> comp?.isViewingChat(host, agent) == true },
+            isViewingChat = { host, agent -> phone?.isViewingChat(host, agent) == true },
         )
     }
 }

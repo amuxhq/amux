@@ -5,10 +5,8 @@ import android.app.NotificationManager
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
-import java.util.UUID
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,19 +15,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import sh.amux.core.runtime.AgentKey
-import sh.amux.core.runtime.HostId
-import sh.amux.core.runtime.NoOpNetworkWatcher
-import sh.amux.core.runtime.StubBillingStoreFront
 import sh.amux.push.Hpke
 import sh.amux.push.InMemoryPushKeyStore
 import sh.amux.push.OpenedPush
 import sh.amux.push.PushKeyFailure
 import sh.amux.push.PushPrivateKey
 import sh.amux.push.Said
-import sh.amux.shell.Route
-import sh.amux.testsupport.ScriptedCloudService
-import sh.amux.testsupport.ScriptedWebAuth
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -158,7 +149,6 @@ class PushNotificationDeliveryTest {
             store.removeKey(host)
             assertEquals(null, store.key(host))
 
-            // Corrupted ciphertext must raise PushKeyFailure rather than returning null.
             File(dir, "$host.key").writeBytes(byteArrayOf(1, 2, 3))
             val failed = runCatching { store.key(host) }.exceptionOrNull()
             assertTrue(failed is PushKeyFailure)
@@ -192,60 +182,5 @@ class PushNotificationDeliveryTest {
         PushNotificationDelivery.clearForChat(app, host, agent)
         val posted = shadowManager.allNotifications.single()
         assertEquals("t1", posted.extras.getString(PushNotificationDelivery.EXTRA_PUSH_TERMINAL))
-    }
-
-    @Test
-    fun notificationTapRoutesToConversationOrFleet() {
-        val tempRoot = Files.createTempDirectory("amux-tap-test").toFile()
-        val app = RuntimeEnvironment.getApplication()
-        val comp = Composition(
-            context = app,
-            overrides = CompositionOverrides(
-                cloud = ScriptedCloudService(),
-                billing = StubBillingStoreFront(),
-                authPresenter = ScriptedWebAuth(),
-                useSystemDiscovery = false,
-                useSystemPush = false,
-                networkWatch = NoOpNetworkWatcher,
-                autoStart = false,
-                attachProcessLifecycle = false,
-                installationDir = File(tempRoot, "install"),
-                accountsFile = File(tempRoot, "accounts.json"),
-                prefsName = "amux_tap_${tempRoot.name}",
-            ),
-        )
-        try {
-            val host = "11111111-2222-3333-4444-555555555555"
-            val agent = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-            comp.handleNotificationTap(host = host, agent = agent)
-            shadowOf(app.mainLooper).idle()
-
-            val expected = Route.Conversation(
-                AgentKey(HostId.parse(host)!!, UUID.fromString(agent)),
-            )
-            assertEquals(expected, comp.router.snapshot.topRoute)
-            assertTrue(comp.isViewingChat(host, agent))
-
-            // A finished command's opens its terminal, over the chat it goes back to.
-            comp.handleNotificationTap(host = host, agent = agent, terminal = "t1")
-            shadowOf(app.mainLooper).idle()
-            val first = comp.router.snapshot.topRoute as Route.Terminal
-            assertEquals(expected.agent to "t1", first.agent to first.id)
-            // The page may have moved on to another terminal since: the next one opens it afresh.
-            comp.handleNotificationTap(host = host, agent = agent, terminal = "t1")
-            shadowOf(app.mainLooper).idle()
-            val second = comp.router.snapshot.topRoute as Route.Terminal
-            assertEquals("t1", second.id)
-            assertNotEquals(first, second)
-            comp.router.pop()
-            assertEquals(expected, comp.router.snapshot.topRoute)
-
-            comp.handleNotificationTap(host = null, agent = null)
-            shadowOf(app.mainLooper).idle()
-            assertEquals(null, comp.router.snapshot.topRoute)
-        } finally {
-            comp.shutdown()
-            tempRoot.deleteRecursively()
-        }
     }
 }

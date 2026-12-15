@@ -34,7 +34,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import sh.amux.core.runtime.NativeChatBridge
+import sh.amux.testsupport.TestAskReducer as NativeChatBridge
 import sh.amux.design.AmuxFonts
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance

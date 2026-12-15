@@ -13,21 +13,28 @@
 # their source names and isn't rewritten to R8's. Only the names and calls
 # are kept: the serializers and the JNI surface they reach stay exactly as
 # proguard-rules.pro leaves them, which is what the test proves.
--keep class sh.amux.core.runtime.Runtime {
+-keep class sh.amux.bridge.PhoneApp {
     public *;
-}
--keep class sh.amux.core.runtime.Runtime$Companion {
-    public *;
-}
--keep class sh.amux.core.runtime.RuntimeFailure {
-    public java.lang.String getDescription();
 }
 -keep class sh.amux.bridge.Amux_bridgeKt {
     public static java.lang.String version();
+    public static sh.amux.bridge.PhoneApp phoneStart(...);
+}
+-keep class sh.amux.appphone.PhoneConfig {
+    public <init>(...);
+}
+-keep class sh.amux.appphone.Showing {
+    public *;
+}
+-keep class sh.amux.appphone.PhoneChanges {
+    public *;
+}
+-keep class sh.amux.appphone.PhoneOpened {
+    public *;
+}
+-keep class sh.amux.appcore.Pages {
+    public *;
 }
 -keep class sh.amux.appvalues.StartConfig {
     public <init>(...);
-}
--keep class sh.amux.appvalues.ProfileView {
-    public java.lang.String getId();
 }

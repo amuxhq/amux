@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.PixelCopy
 import android.view.View
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -46,7 +44,6 @@ class ReportFreezerTest {
             pixelCopyRequester = { _, dest, listener, _ ->
                 pixelCopyBitmap = dest
                 lateListener = listener
-                // Intentionally never invoke listener before timeout.
             },
             timeoutMs = 10L,
             drawFallback = { _, canvas -> canvas.drawColor(Color.LTGRAY) },
@@ -59,7 +56,6 @@ class ReportFreezerTest {
         assertNotSame("fallback must allocate its own bitmap instead of reusing PixelCopy bitmap", copyBmp, fallback)
         assertFalse("PixelCopy bitmap must stay unrecycled until its callback finishes", copyBmp.isRecycled)
 
-        // Late callback arrives after fallback already completed: must recycle PixelCopy's bitmap without crashing.
         lateListener!!.onPixelCopyFinished(PixelCopy.SUCCESS)
         assertTrue("late callback must recycle abandoned PixelCopy bitmap", copyBmp.isRecycled)
         assertFalse("fallback bitmap must remain valid for background PNG encoding", fallback.isRecycled)
@@ -86,46 +82,5 @@ class ReportFreezerTest {
 
         assertNull("both capture paths failed -> bitmap must be null so report records frame absent", captured.bitmap)
         assertTrue("failed PixelCopy bitmap must be recycled", pixelCopyBitmap!!.isRecycled)
-    }
-
-    @Test
-    fun pixelCopySuccessEncodesPngOffMainThreadAndBindsCaptureAccount() {
-        runBlocking {
-            val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-            val activity = controller.get()
-            val decor = activity.window.decorView
-            decor.measure(
-                View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
-            )
-            decor.layout(0, 0, 120, 200)
-            val composition = (activity.application as AmuxApplication).composition
-            composition.report.dismiss()
-
-            val freezer = ReportFreezer(
-                activity = activity,
-                compositionProvider = { composition },
-                pixelCopyRequester = { _, dest, listener, _ ->
-                    dest.eraseColor(Color.WHITE)
-                    listener.onPixelCopyFinished(PixelCopy.SUCCESS)
-                },
-            )
-
-            assertTrue(composition.report.offer(freezer))
-            val initialCapture = composition.report.state.value.capture
-            assertNotNull(initialCapture)
-            assertNotNull("framePng deferred should encode off main thread", initialCapture!!.framePng)
-
-            val encoded = initialCapture.framePng!!.await()
-            assertTrue("encoded PNG must be non-empty", encoded.isNotEmpty())
-            // PNG magic signature: 89 50 4E 47
-            assertEquals(0x89.toByte(), encoded[0])
-            assertEquals(0x50.toByte(), encoded[1])
-            assertEquals(0x4E.toByte(), encoded[2])
-            assertEquals(0x47.toByte(), encoded[3])
-
-            composition.report.dismiss()
-            controller.pause().stop().destroy()
-        }
     }
 }

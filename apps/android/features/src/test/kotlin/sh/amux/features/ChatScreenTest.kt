@@ -468,7 +468,7 @@ class ChatScreenTest {
                     rowSource = StaticChatRowSource(rows),
                     callbacks = ChatScreenCallbacks(
                         onAskAction = { askActions += it },
-                        askReducer = sh.amux.core.runtime.NativeChatBridge,
+                        askReducer = sh.amux.testsupport.TestAskReducer,
                     ),
                 )
             }
@@ -522,7 +522,7 @@ class ChatScreenTest {
                 ChatScreen(
                     state = state,
                     rowSource = StaticChatRowSource(rows),
-                    callbacks = ChatScreenCallbacks(askReducer = sh.amux.core.runtime.NativeChatBridge),
+                    callbacks = ChatScreenCallbacks(askReducer = sh.amux.testsupport.TestAskReducer),
                 )
             }
         }

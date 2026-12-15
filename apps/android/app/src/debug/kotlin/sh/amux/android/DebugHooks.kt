@@ -14,28 +14,9 @@ import sh.amux.testsupport.TestSupport
 internal object DebugHooks {
     val enabled: Boolean = TestSupport.enabled
 
-    @Volatile
-    var compositionOverrides: CompositionOverrides? = null
-
-
-    fun onApplicationCreated(application: AmuxApplication, composition: Composition) {
-        @Suppress("UNUSED_VARIABLE")
-        val ignoredApp = application
-        @Suppress("UNUSED_VARIABLE")
-        val ignoredComposition = composition
-    }
-
-    fun hasDoorConfig(intent: Intent?): Boolean =
-        intent?.hasExtra(sh.amux.testsupport.DoorArgs.EXTRA_START_CONFIG) == true
-
-    fun onActivityCreated(activity: Activity, composition: Composition) {
+    fun onActivityCreated(activity: Activity) {
         TestSupport.attach(activity)
-        DoorHost.attach(activity, composition)
-    }
-
-    fun onPhoneActivityCreated(activity: Activity) {
-        TestSupport.attach(activity)
-        DoorHost.attachPhone(activity)
+        DoorHost.attach(activity)
     }
 
     fun onNewIntent(activity: Activity, intent: Intent?) {

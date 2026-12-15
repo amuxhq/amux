@@ -1,6 +1,5 @@
 package sh.amux.shell
 
-import sh.amux.core.runtime.FilesOf
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -10,79 +9,6 @@ import androidx.webkit.ProxyConfig
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
-import sh.amux.appvalues.PreviewProblem
-import sh.amux.core.runtime.Bridge
-import sh.amux.uistate.AgentKey
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.PreviewTarget
-import sh.amux.words.OpenableLink
-
-/**
- * What a preview opens: an address on the workspace's device, or an
- * `.html` file the agent named, served from its files.
- */
-sealed interface BrowserOpening {
-    /**
-     * An address the preview's proxy carries to the workspace's device.
-     * [also] is a name of the developer's own (`myapp.test`) the proxy
-     * carries besides the names under `.localhost`, for a link opened as a
-     * preview from its menu.
-     */
-    data class Address(val url: String, val also: String? = null) : BrowserOpening
-
-    /** An `.html` file the agent named, read off its device with everything it loads. */
-    data class Page(val link: FileLink) : BrowserOpening
-}
-
-/**
- * Where a link or file the person taps in a chat opens: the agent's
- * preview, when the link means the agent's machine (or the file is a page),
- * or elsewhere as before.
- */
-internal object PreviewEntry {
-    /**
-     * A chat link that names the agent's machine (`localhost`, a loopback
-     * address, `0.0.0.0`, a name under `.localhost`), re-pointed onto the
-     * workspace's name: opened in the preview when the agent has one.
-     */
-    fun forLink(
-        url: String,
-        target: PreviewTarget?,
-        previewLink: (url: String, name: String) -> String?,
-    ): BrowserOpening.Address? {
-        val name = target?.name ?: return null
-        return previewLink(url, name)?.let { BrowserOpening.Address(it) }
-    }
-
-    /**
-     * Any other web link, opened as written from its menu: its host joins
-     * the names the proxy carries to the device.
-     */
-    fun asPreview(link: OpenableLink): BrowserOpening.Address? {
-        val scheme = link.uri.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return null
-        val host = link.uri.host?.takeIf { it.isNotEmpty() } ?: return null
-        val also = host.trimEnd('.').lowercase().takeUnless { it == "localhost" || it.endsWith(".localhost") }
-        return BrowserOpening.Address(link.url, also)
-    }
-
-    /** A file link that names a page, which opens in the browser rather than as text. */
-    fun forFile(link: FileLink, opensAsPage: (FileLink) -> Boolean): BrowserOpening.Page? =
-        if (opensAsPage(link)) BrowserOpening.Page(link) else null
-
-    /** Where a file link opens: in the browser when it names a page, else in the file viewer. */
-    fun fileRoute(agent: AgentKey, link: FileLink): Route =
-        forFile(link, Bridge::opensAsPage)?.let { Route.Browser(agent, it) } ?: Route.File(FilesOf(agent), link)
-}
-
-/**
- * Whether the preview's failed connection was one for the page at this
- * address, not for something else a page asked for. [port] is -1 for the
- * scheme's own, as a URI reads it.
- */
-internal fun PreviewProblem.isAbout(scheme: String?, host: String?, port: Int): Boolean =
-    host.equals(this.host, ignoreCase = true) &&
-        (if (port != -1) port else if (scheme.equals("https", ignoreCase = true)) 443 else 80) == this.port.toInt()
 
 /**
  * The web view's proxy settings for a preview whose SOCKS5 listener is on

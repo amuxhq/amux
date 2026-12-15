@@ -38,15 +38,6 @@ const PINNED_AVD: &str = "amux-android-1";
 const DEVICE_DOOR_PORT: u16 = 19876;
 const EMULATOR_HOST_IP: &str = "10.0.2.2";
 const SCRATCH_DIR: &str = "/tmp/amux-android-journey";
-
-/// Whether the app runs on its phone core, said once as a suite starts.
-static PHONE_CORE: OnceLock<bool> = OnceLock::new();
-
-/// Runs every launch of this suite on the app's phone core, or on its old
-/// runtime.
-pub(crate) fn on_phone_core(on: bool) {
-    let _ = PHONE_CORE.set(on);
-}
 const SCRATCH_LOCK: &str = "/tmp/amux-android-journey.lock";
 const RUST_LOG: &str = "info,link_layer::link=debug,node::services::reachability=debug,link_layer::routing=debug,node::sources=debug,link_layer::dispatcher=debug,node::edge::peer=debug";
 
@@ -806,7 +797,6 @@ fn build_start_config(
         "use_system_discovery": false,
         "fresh_start": fresh_start,
         "notifications_dismissed": true,
-        "phone_core": PHONE_CORE.get().copied().unwrap_or(false),
     });
     if let Some(cloud_url) = &ready.cloud_url {
         obj["cloud_url"] = json!(rewrite_url_for_emulator(cloud_url));

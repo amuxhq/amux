@@ -767,6 +767,50 @@ fn connections_cut_while_the_app_was_away_load_the_page_again_and_say_why() {
 }
 
 #[test]
+fn cut_reload_that_hits_reconnecting_link_retries_and_keeps_reloaded_banner() {
+    let mut desk = far_away();
+    desk.follow("http://localhost:5173/");
+    let proxy = desk.listening();
+    let url = desk.going_to();
+    desk.loads(&url);
+    desk.proxy_says(proxy, ProxySaid::Cut);
+    assert!(desk.page().reloaded);
+
+    let host = url
+        .strip_prefix("http://")
+        .unwrap()
+        .split(':')
+        .next()
+        .unwrap()
+        .to_owned();
+    let page = desk.page().id;
+    desk.web(PreviewsAct::Started { page });
+    desk.proxy_says(
+        proxy,
+        ProxySaid::Failed {
+            host,
+            port: 5173,
+            refused: None,
+        },
+    );
+    desk.web(PreviewsAct::NotLoaded {
+        page,
+        url: Some(url.clone()),
+        why: NotLoaded::Failed("net::ERR_SOCKS_CONNECTION_FAILED".into()),
+    });
+    assert_eq!(desk.page().failure, Some(PageProblem::Unreachable));
+    assert!(desk.page().reloaded);
+
+    let before_retry = desk.number();
+    desk.w.advance(500);
+    assert_eq!(desk.number(), before_retry + 1);
+    assert!(desk.page().reloaded);
+    desk.loads(&url);
+    assert_eq!(desk.page().failure, None);
+    assert!(desk.page().reloaded);
+}
+
+#[test]
 fn away_with_no_connection_cut_leaves_the_page_exactly_as_it_was() {
     let mut desk = far_away();
     desk.on_a_page("/");

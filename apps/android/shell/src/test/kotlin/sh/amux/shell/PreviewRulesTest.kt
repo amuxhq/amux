@@ -5,31 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import sh.amux.appvalues.PreviewProblem
-import sh.amux.appvalues.PreviewProblemKind
-import sh.amux.core.runtime.Bridge
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.PreviewTarget
-import sh.amux.uiview.TypedAddress
-import sh.amux.wire.ByteKey
-import sh.amux.words.OpenableLink
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PreviewRulesTest {
-    private val target = PreviewTarget(
-        hostId = ByteKey(ByteArray(16) { 7 }),
-        device = "desk",
-        workspaceId = "7c2e0a4e-0000-4000-8000-000000000001",
-        name = "site-7c2e.localhost",
-        label = "site",
-    )
+    private val workspaceId = "7c2e0a4e-0000-4000-8000-000000000001"
 
     @Test
     fun theProxyCarriesOnlyNamesUnderLocalhostAndLeavesTheLiteralNamesOnThePhone() {
@@ -52,12 +37,6 @@ class PreviewRulesTest {
         assertEquals(listOf("*.localhost", "myapp.test"), config.bypassRules)
     }
 
-    /**
-     * Without reverse bypass, the implicit `<-loopback>` rule must be the
-     * first bypass rule: Chromium lets a later rule override an earlier one,
-     * so `<-loopback>` last sends the literal names through the proxy too
-     * (measured on WebView 133 and Chrome 158).
-     */
     @Test
     fun withoutReverseBypassTheImplicitRulesGoBeforeTheLiteralNames() {
         val config = PreviewProxyRules.config(
@@ -68,78 +47,6 @@ class PreviewRulesTest {
         assertFalse(config.isReverseBypassEnabled)
     }
 
-    @Test
-    fun aLinkToTheAgentsMachineOpensInItsPreviewOnTheWorkspacesName() {
-        val opened = PreviewEntry.forLink("http://localhost:41873/", target, Bridge::previewLink)
-        assertEquals(BrowserOpening.Address("http://site-7c2e.localhost:41873/"), opened)
-        assertEquals(
-            BrowserOpening.Address("http://site-7c2e.localhost:8000/docs"),
-            PreviewEntry.forLink("http://0.0.0.0:8000/docs", target, Bridge::previewLink),
-        )
-        assertEquals(
-            BrowserOpening.Address("http://api.site-7c2e.localhost:3000/"),
-            PreviewEntry.forLink("http://api.site-7c2e.localhost:3000/", target, Bridge::previewLink),
-        )
-    }
-
-    @Test
-    fun otherLinksAndAgentsWithNoPreviewGoToTheSystemsBrowser() {
-        assertNull(PreviewEntry.forLink("https://amux.sh/docs", target, Bridge::previewLink))
-        assertNull(PreviewEntry.forLink("http://localhost:41873/", null, Bridge::previewLink))
-    }
-
-    @Test
-    fun anyWebLinkOpensAsAPreviewFromItsMenuAsWritten() {
-        assertEquals(
-            BrowserOpening.Address("http://myapp.test:3000/", also = "myapp.test"),
-            PreviewEntry.asPreview(OpenableLink.parse("http://myapp.test:3000/")!!),
-        )
-        assertEquals(
-            BrowserOpening.Address("http://site-7c2e.localhost:5173/", also = null),
-            PreviewEntry.asPreview(OpenableLink.parse("http://site-7c2e.localhost:5173/")!!),
-        )
-        assertNull(PreviewEntry.asPreview(OpenableLink.parse("mailto:ada@example.com")!!))
-    }
-
-    @Test
-    fun anHtmlFileOpensAsAPageAndAnyOtherAsAFile() {
-        val report = FileLink(path = "report.html")
-        assertEquals(BrowserOpening.Page(report), PreviewEntry.forFile(report, Bridge::opensAsPage))
-        assertNull(PreviewEntry.forFile(report.copy(line = 12u), Bridge::opensAsPage))
-        assertNull(PreviewEntry.forFile(FileLink(path = "src/main.rs"), Bridge::opensAsPage))
-    }
-
-    @Test
-    fun aFailedConnectionIsThePagesOnlyWhenItAskedForThePagesAddress() {
-        val problem = PreviewProblem(
-            kind = PreviewProblemKind.NOTHING_LISTENING,
-            host = "site-7c2e.localhost",
-            port = 80u,
-            title = "",
-            detail = "",
-        )
-        assertTrue(problem.isAbout("http", "Site-7c2e.localhost", -1))
-        assertFalse(problem.isAbout("https", "site-7c2e.localhost", -1))
-        assertFalse(problem.isAbout("http", "site-7c2e.localhost", 5173))
-        assertFalse(problem.isAbout("http", "api.localhost", 80))
-    }
-
-    @Test
-    fun aPagesFilesAreAddressedUnderTheReservedHostAndBack() {
-        val url = Bridge.pageUrl(PAGE_BASE, "/Users/ada/site/report.html")
-        assertEquals("https://amux-page.invalid/Users/ada/site/report.html", url)
-        assertEquals("/Users/ada/site/logo.svg", Bridge.pagePath("/Users/ada/site/logo.svg"))
-    }
-
-    @Test
-    fun theAddressFieldReadsTheWorkspacesNameAsLocalhostAndSendsOtherPlacesAway() {
-        assertEquals("localhost:41873", Bridge.shownAddress("http://site-7c2e.localhost:41873/", target.name))
-        assertEquals(TypedAddress.Preview("http://site-7c2e.localhost:5173/"), Bridge.typedAddress("5173", target.name))
-        assertEquals(TypedAddress.Elsewhere("http://example.com"), Bridge.typedAddress("example.com", target.name))
-        assertNull(Bridge.typedAddress(" ", target.name))
-    }
-
-    /** A field left unanswered would open no picker again. */
     @Test
     fun aPagesFileFieldIsAnsweredOnceWhetherOrNotAFileWasPicked() {
         val files = PageFilePick()
@@ -167,7 +74,6 @@ class PreviewRulesTest {
         assertEquals("the one asked before is let go", listOf(null, null), said)
     }
 
-    /** Names in memory, as the preferences keep them. */
     private class Recorded : PreviewProfiles.Record {
         val names = mutableMapOf<String, MutableSet<String>>()
         override fun recorded(account: String): Set<String> = names[account].orEmpty().toSet()
@@ -181,12 +87,11 @@ class PreviewRulesTest {
 
     @Test
     fun oneWorkspaceUnderTwoAccountsKeepsTwoProfiles() {
-        val workspace = target.workspaceId
-        val ada = PreviewProfiles.name("ada", workspace)
-        val bob = PreviewProfiles.name("bob", workspace)
+        val ada = PreviewProfiles.name("ada", workspaceId)
+        val bob = PreviewProfiles.name("bob", workspaceId)
 
         assertFalse(ada == bob)
-        assertEquals("the same account and workspace name one profile", ada, PreviewProfiles.name("ada", workspace))
+        assertEquals("the same account and workspace name one profile", ada, PreviewProfiles.name("ada", workspaceId))
         assertFalse(ada == PreviewProfiles.name("ada", "another-workspace"))
         assertEquals("a UUID, valid as a profile's name", ada, java.util.UUID.fromString(ada).toString())
     }

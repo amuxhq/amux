@@ -32,12 +32,11 @@ fn looking() -> Desk {
     Desk::open_at(w, studio, laptop, agent)
 }
 
-/// The same, all on the device the person is at.
-fn looking_here() -> Desk {
-    let mut w = World::new(1);
-    let studio = w.machine("studio");
-    let agent = repository(studio);
-    Desk::open_at(w, studio, studio, agent)
+/// The same, with the files on screen.
+fn with_files() -> Desk {
+    let mut desk = looking();
+    desk.show_files();
+    desk
 }
 
 /// An agent at work in a folder that is in no repository, on another
@@ -46,31 +45,46 @@ fn reading() -> Desk {
     let mut w = World::new(1);
     let studio = w.machine("studio");
     let laptop = w.machine("laptop");
-    let notes = "# Notes\n\nLogging in is in [login](../src/login.rs).\n";
-    studio.write("code/docs/notes.md", notes);
-    studio.write("code/src/login.rs", LOGIN);
-    studio.write("code/src/main.rs", "fn main() {}\n");
-    let agent = studio.agent_in("fix-login", "~/code/src");
+    let agent = in_a_folder(studio);
     w.pair(studio, laptop);
     Desk::open_at(w, studio, laptop, agent)
 }
 
+/// The same, all on the device the person is at.
+fn reading_here() -> Desk {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    let agent = in_a_folder(studio);
+    Desk::open_at(w, studio, studio, agent)
+}
+
+/// The same, with the files on screen.
+fn reading_files() -> Desk {
+    let mut desk = reading();
+    desk.show_files();
+    desk
+}
+
+/// Files in no repository, and an agent at work in `~/code/src`.
+fn in_a_folder(studio: Machine) -> ui_state::AgentKey {
+    write_code(studio);
+    studio.agent_in("fix-login", "~/code/src")
+}
+
+/// The same files made a repository, the agent at work in the same folder.
 fn repository(studio: Machine) -> ui_state::AgentKey {
-    let notes = "# Notes\n\nLogging in is in [login](../src/login.rs).\n";
+    write_code(studio);
     studio.write("code/README.md", "# Code\n");
-    studio.write("code/docs/notes.md", notes);
-    studio.write("code/src/login.rs", LOGIN);
-    studio.write("code/src/main.rs", "fn main() {}\n");
-    studio.write("code/src/web/page.ts", "export {};\n");
     studio.repo("code");
     studio.agent_in("fix-login", "~/code/src")
 }
 
-/// The same, with the files on screen.
-fn with_files() -> Desk {
-    let mut desk = looking();
-    desk.show_files();
-    desk
+fn write_code(studio: Machine) {
+    let notes = "# Notes\n\nLogging in is in [login](../src/login.rs).\n";
+    studio.write("code/docs/notes.md", notes);
+    studio.write("code/src/login.rs", LOGIN);
+    studio.write("code/src/main.rs", "fn main() {}\n");
+    studio.write("code/src/web/page.ts", "export {};\n");
 }
 
 impl Desk {
@@ -327,7 +341,7 @@ fn a_devices_own_files_start_at_home_with_nothing_marked_as_changed() {
 
 #[test]
 fn an_agent_is_started_in_a_folder_of_a_device_from_its_files() {
-    let mut desk = looking();
+    let mut desk = reading();
     desk.show_studio();
     let of = desk.of_studio();
     let code = desk.at("code");
@@ -383,7 +397,7 @@ fn what_the_agent_changes_next_shows_without_being_asked_for() {
 
 #[test]
 fn a_devices_own_folders_move_only_when_they_are_read_again() {
-    let mut desk = looking();
+    let mut desk = reading();
     desk.show_studio();
     let of = desk.of_studio();
     desk.agent_changed("later.txt", "");
@@ -400,8 +414,8 @@ fn a_devices_own_folders_move_only_when_they_are_read_again() {
 
 #[test]
 fn folders_stay_open_and_a_file_where_it_was_while_the_person_is_elsewhere() {
-    let mut desk = with_files();
-    desk.press_folder("code/docs");
+    let mut desk = reading_files();
+    desk.press_folder("code/src/web");
     desk.open_file("login.rs");
     let left = FileAt { row: 2, below: -3 };
     desk.on_file(FileAct::At(left));
@@ -417,9 +431,9 @@ fn folders_stay_open_and_a_file_where_it_was_while_the_person_is_elsewhere() {
 
 #[test]
 fn opening_a_file_opens_the_tree_down_to_it() {
-    let mut desk = with_files();
+    let mut desk = reading_files();
     desk.open_file("web/page.ts");
-    assert!(desk.tree().contains(&"    page.ts".to_owned()));
+    assert!(desk.tree().contains(&"  page.ts".to_owned()));
 }
 
 #[test]
@@ -442,33 +456,33 @@ fn a_folder_of_the_path_above_opens_in_the_tree_and_one_outside_becomes_its_top(
 
 #[test]
 fn a_folder_that_cannot_be_listed_says_why_in_its_place_and_is_asked_for_when_opened_again() {
-    let mut desk = with_files();
-    desk.studio.write("aside/notes.md", "");
-    let (docs, aside) = (desk.at("code/docs"), desk.at("aside/docs"));
+    let mut desk = reading_files();
+    desk.studio.write("aside/page.ts", "");
+    let (docs, aside) = (desk.at("code/src/web"), desk.at("aside/web"));
     fs::rename(&docs, &aside).expect("it is moved away");
-    desk.press_folder("code/docs");
+    desk.press_folder("code/src/web");
     let rows = desk.tree();
     assert_eq!(rows[1], "  Problem { problem: Gone }");
-    assert!(rows.contains(&"  login.rs".to_owned()), "the rest is there");
+    assert!(rows.contains(&"login.rs".to_owned()), "the rest is there");
     fs::rename(&aside, &docs).expect("it is back");
-    desk.press_folder("code/docs");
-    desk.press_folder("code/docs");
-    assert_eq!(desk.tree()[1], "  notes.md");
+    desk.press_folder("code/src/web");
+    desk.press_folder("code/src/web");
+    assert_eq!(desk.tree()[1], "  page.ts");
 }
 
 #[test]
 fn files_opened_while_the_device_is_away_list_themselves_once_it_is_back() {
-    let mut desk = looking();
+    let mut desk = reading();
     desk.cut();
     desk.show_files();
     assert_eq!(desk.tree(), ["Problem { problem: Offline }"]);
     desk.mend();
-    assert!(desk.tree().contains(&"  login.rs".to_owned()));
+    assert!(desk.tree().contains(&"login.rs".to_owned()));
 }
 
 #[test]
 fn reading_again_while_the_device_is_away_keeps_what_was_listed_and_says_so() {
-    let mut desk = with_files();
+    let mut desk = reading_files();
     let was = desk.tree();
     desk.cut();
     assert_eq!(desk.tree(), was);
@@ -486,14 +500,13 @@ fn reading_again_while_the_device_is_away_keeps_what_was_listed_and_says_so() {
 
 #[test]
 fn a_folder_that_went_is_said_to_be_gone_when_it_is_read_again() {
-    let mut desk = with_files();
-    desk.press_folder("code/docs");
-    fs::remove_dir_all(desk.at("code/src/web")).expect("it was there");
+    let mut desk = reading_files();
     desk.press_folder("code/src/web");
-    fs::remove_dir_all(desk.at("code/docs")).expect("it was there");
+    assert!(desk.tree().contains(&"  page.ts".to_owned()));
+    fs::remove_dir_all(desk.at("code/src/web")).expect("it was there");
     desk.file_act(FilesAct::Refresh);
     let rows = desk.tree();
-    assert!(!rows.contains(&"  notes.md".to_owned()), "{rows:?}");
+    assert!(!rows.contains(&"  page.ts".to_owned()), "{rows:?}");
 }
 
 #[test]
@@ -522,7 +535,7 @@ fn reading_again_reads_the_folders_the_counts_the_search_and_the_file() {
 
 #[test]
 fn a_folder_gone_to_opens_in_the_files_beside_the_chat() {
-    let mut desk = looking();
+    let mut desk = reading();
     let docs = desk.at("code/docs");
     desk.file_act(FilesAct::Folder(docs));
     assert_eq!(desk.tabs(), [Shows::Files]);
@@ -661,7 +674,7 @@ fn a_line_found_opens_its_file_there_and_the_search_is_still_there_to_come_back_
 
 #[test]
 fn a_search_over_the_chat_opens_a_file_and_is_gone() {
-    let mut desk = looking();
+    let mut desk = reading();
     desk.find(&Finder::Over, FindAct::Open);
     desk.type_search(&Finder::Over, "mai");
     assert_eq!(desk.names_found(), ["main.rs"]);
@@ -677,7 +690,7 @@ fn a_search_over_the_chat_opens_a_file_and_is_gone() {
 
 #[test]
 fn a_search_over_the_chat_left_leaves_nothing_behind() {
-    let mut desk = looking();
+    let mut desk = reading();
     desk.find(&Finder::Over, FindAct::Open);
     let close = desk.found().close.clone();
     desk.app.press(&close);
@@ -760,7 +773,7 @@ fn an_html_file_opens_as_a_page_unless_a_line_is_named_or_it_cannot_be_read() {
 
 #[test]
 fn a_devices_own_html_file_opens_as_a_file() {
-    let mut desk = looking();
+    let mut desk = reading();
     desk.studio.write("demo.html", "<p>Hello</p>\n");
     desk.show_studio();
     let (of, link) = (desk.of_studio(), FileLink::whole(&desk.at("demo.html")));
@@ -893,7 +906,7 @@ fn of_two_readings_the_one_asked_for_last_stands() {
 
 #[test]
 fn another_file_takes_the_place_of_one_still_being_read_and_aside_it_has_its_own() {
-    let mut desk = with_files();
+    let mut desk = reading_files();
     let first = desk.w.hold_reply(&desk.app, Kind::ReadFile, desk.studio);
     desk.open_file("login.rs");
     assert_eq!(desk.file().shows, FileShows::Reading);
@@ -957,7 +970,7 @@ fn lines_picked_join_what_is_being_written_and_are_let_go() {
 
 #[test]
 fn lines_picked_are_copied_as_they_are_where_no_agent_can_be_told_of_them() {
-    let mut desk = looking();
+    let mut desk = reading();
     desk.show_studio();
     let of = desk.of_studio();
     let link = FileLink {
@@ -1126,7 +1139,7 @@ fn a_file_is_shared_under_its_name_as_a_whole() {
 
 #[test]
 fn a_file_on_this_device_opens_in_an_editor_and_shows_in_its_folder() {
-    let mut desk = looking_here();
+    let mut desk = reading_here();
     fs::write(desk.at("code/src/all.zip"), b"PK\0\0").expect("it is written");
     desk.open_file("login.rs");
     assert_eq!(desk.file().save, Offer::Hidden);
@@ -1142,7 +1155,7 @@ fn a_file_on_this_device_opens_in_an_editor_and_shows_in_its_folder() {
     let path = desk.at("code/src/all.zip");
     assert_eq!(desk.app.effects(), [Effect::RevealFile(path)]);
 
-    let mut desk = looking();
+    let mut desk = reading();
     desk.open_file("login.rs");
     let file = desk.file();
     assert_eq!((&file.edit, &file.reveal), (&Offer::Hidden, &Offer::Hidden));

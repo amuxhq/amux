@@ -5,7 +5,7 @@ use app_core::terminals::{
     TerminalCaptureOf, TerminalCopyOf, TerminalKeyPress, TerminalProblem, TerminalRowKey,
     TerminalScreenView, TerminalSized, TerminalState, TerminalsAct, TerminalsDid, TerminalsView,
 };
-use app_core::{Act, Offer, Why};
+use app_core::{Act, Offer, Tool, Why};
 use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, Terminal, World, experiments};
@@ -107,14 +107,14 @@ impl Desk {
         shell
     }
 
-    fn hide_terminal(&mut self) {
-        self.app.press_stale(DeskIntent::HideTerminal(self.chat.clone()));
+    /// Another tool's tab chosen: the terminal goes out of sight.
+    fn hide_terminal(&mut self, view: u64) {
+        self.app.press_stale(DeskIntent::CloseTool(Tool::Terminal(view)));
         self.until_drawn();
     }
 
     fn show_terminal(&mut self, view: u64) {
-        let show = DeskIntent::ShowTerminal(self.chat.clone(), view);
-        self.app.press_stale(show);
+        self.app.press_stale(DeskIntent::OpenTool(Tool::Terminal(view)));
     }
 
     fn tabs(&self) -> Vec<u64> {

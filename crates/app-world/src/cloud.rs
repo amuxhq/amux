@@ -40,6 +40,11 @@ pub struct CloudAccount {
     pub trial_days: Option<u32>,
 }
 
+/// What the service knows the account under this email by.
+pub(crate) fn subject(email: &str) -> String {
+    format!("the account of {email}")
+}
+
 type Approval = Result<String, AccountError>;
 
 #[derive(Clone, Default)]
@@ -172,7 +177,7 @@ impl AccountService for Cloud {
         let email = state.owner(session_token)?;
         let account = &state.accounts[&email];
         Ok(UserInfo {
-            sub: format!("the account of {email}"),
+            sub: subject(&email),
             name: Some(account.name.clone().unwrap_or_else(|| email.clone())),
             trial_days: account.trial_days,
             email: Some(email),

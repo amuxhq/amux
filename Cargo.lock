@@ -286,10 +286,12 @@ name = "app-core"
 version = "0.1.0"
 dependencies = [
  "attachments",
+ "highlight",
  "jiff",
  "prost",
  "serde_json",
  "sha2",
+ "ui-code",
  "ui-state",
  "ui-view",
  "uniffi",
@@ -360,6 +362,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-phone"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-test",
+ "app-world",
+ "serde_json",
+ "ui-state",
+ "ui-view",
+ "uniffi",
+ "wire",
+]
+
+[[package]]
 name = "app-runtime"
 version = "0.2.0"
 dependencies = [
@@ -382,6 +398,18 @@ dependencies = [
  "tokio-util",
  "tonic",
  "ui-runtime",
+ "ui-state",
+ "ui-view",
+ "wire",
+]
+
+[[package]]
+name = "app-term"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-test",
+ "app-world",
  "ui-state",
  "ui-view",
  "wire",

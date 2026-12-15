@@ -6,7 +6,7 @@ use app_core::reports::{
     Area, FrameSize, Frozen, OpenReport, Picture, Records, ReportStanding, ReportView, ReportsAct,
 };
 use app_core::{Act, FieldId, NotTaken, Offer, Page, Why};
-use app_desk::{DeskCore, DeskIntent};
+use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, SentReport, Service, World};
 use serde_json::Value;
@@ -392,12 +392,13 @@ fn a_report_goes_as_whoever_it_was_frozen_under() {
 fn a_report_begun_with_no_profile_goes_once_there_is_one() {
     let mut w = World::new(1);
     let laptop = w.machine("laptop");
-    let app = w.attach::<DeskCore>(laptop);
+    let (app, profiles) = w.attach_holding(laptop, DeskConfig::default(), Kind::Profiles);
     let mut p = Person { w, laptop, app };
     p.act(ReportsAct::Begin(a_frozen_screen(1)));
     p.write("nothing opens");
     assert_eq!(p.report().send, Offer::Disabled(Why::NotRunning));
-    p.in_front(p.laptop.profile());
+    p.w.release(profiles);
+    p.w.settle();
     p.send();
     let why = &p.header()["parts"]["dump"]["absent"]["reason"];
     assert_eq!(why, "nothing was running to gather them from");

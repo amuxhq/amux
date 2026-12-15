@@ -141,7 +141,21 @@ impl Sqlite {
     /// A store with the same schema that lives only in memory: gone when
     /// it is dropped, for exploring the store's own transitions.
     pub fn open_in_memory(own_host: impl Into<Vec<u8>>) -> Result<Self, OpenError> {
-        let conn = Connection::open_in_memory()?;
+        // Running the migrations is most of what opening costs, and tests
+        // and the models open thousands of stores: each starts from a copy
+        // of one migrated store instead.
+        static MIGRATED: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        let image = match MIGRATED.get() {
+            Some(image) => image,
+            None => {
+                let mut conn = Connection::open_in_memory()?;
+                migrate(&mut conn, ":memory:", MIGRATIONS)?;
+                let image = conn.serialize(rusqlite::MAIN_DB)?.to_vec();
+                MIGRATED.get_or_init(|| image)
+            }
+        };
+        let mut conn = Connection::open_in_memory()?;
+        conn.deserialize_read_exact(rusqlite::MAIN_DB, image.as_slice(), image.len(), false)?;
         Self::with_connection(conn, ":memory:", own_host.into())
     }
 

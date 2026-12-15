@@ -115,7 +115,7 @@ impl Ground for Files {
 
     fn shell(&mut self, host: HostId, work: ShellWork) {
         if let ShellWork::RecentDirectory = work {
-            self.shell_of(host).moved.set(true);
+            self.shell_of(host).folders_moved();
         }
     }
 }

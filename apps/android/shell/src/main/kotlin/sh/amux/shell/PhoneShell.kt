@@ -218,6 +218,7 @@ private fun ChatOnTop(
         act = act,
         open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
         blob = blob,
+        openAgent = { agent -> send(PhoneIntent.Open(PhonePage.Chat(ChatId(profile = id.profile, agent = agent)))) },
     )
 }
 

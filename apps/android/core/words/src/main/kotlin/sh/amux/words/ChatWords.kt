@@ -718,6 +718,9 @@ object ChatWords {
 
     // The composer
 
+    /** A file of the chat's that could not be brought here to open, and why. */
+    fun notOpened(name: String, why: String): String = "Couldn\u2019t open ${name.ifEmpty { "the file" }}. $why"
+
     /** Why a chat can no longer be served. */
     fun gone(gone: Gone, host: String): String = when (gone) {
         Gone.DELETED -> "This agent was deleted."

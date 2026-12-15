@@ -62,6 +62,15 @@ import sh.amux.wire.BlobRef
 import sh.amux.appcore.Older
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import sh.amux.appcore.ComposerAct
+import sh.amux.appcore.FilesAct
+import sh.amux.appcore.FilesOf
+import sh.amux.appcore.MessageAct
+import sh.amux.appcore.Opening
+import sh.amux.appcore.ReviewAct
+import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Composer
 import sh.amux.uistate.Waiting
 import sh.amux.uiview.Reach
@@ -87,6 +96,8 @@ fun ChatPage(
     blob: (ByteKey) -> ByteArray?,
     modifier: Modifier = Modifier,
     platform: ComposerPlatform = ComposerPlatform(),
+    /** Opens another agent's chat, as a subagent's row does. */
+    openAgent: (AgentKey) -> Unit = {},
 ) {
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
@@ -112,11 +123,12 @@ fun ChatPage(
             ) {
                 ChatHead(chat, press)
                 Box(Modifier.weight(1f)) {
-                    ChatFeed(chat = chat, listState = listState, act = act, blob = blob)
+                    ChatFeed(chat = chat, listState = listState, act = act, blob = blob, openAgent = openAgent)
                     NewActivity(chat = chat, act = act, modifier = Modifier.align(Alignment.BottomCenter))
                 }
                 Column(Modifier.navigationBarsPadding().onSizeChanged { dockPx = it.height }) {
                     HeldSettle(chat, press)
+                    chat.feed.value.opening?.let { opening -> NotOpened(opening, press) }
                     chat.card.value?.notDone?.let { notDone -> NotDone(notDone, press) }
                     val asks = chat.asks.value
                     asks?.let {
@@ -276,6 +288,39 @@ private fun ChatHead(chat: ChatMirror, press: (Offer) -> Unit) {
     }
 }
 
+/** A file of the chat's that could not be brought here to open, with the way to try again. */
+@Composable
+private fun NotOpened(opening: Opening, press: (Offer) -> Unit) {
+    val why = opening.failed ?: return
+    val colors = AmuxTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Space.m, vertical = Space.xs)
+            .testTag(ChatScreenTags.FILE_NOT_OPENED),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Text(
+            text = ChatWords.notOpened(opening.file.name, why),
+            style = AmuxTheme.typography.detail,
+            color = colors.removed,
+            modifier = Modifier.weight(1f),
+        )
+        AmuxActionButton(
+            label = stringResource(R.string.action_try_again),
+            kind = ActionButtonKind.Outline,
+            onClick = { press(opening.again) },
+            enabled = opening.again.act != null,
+        )
+        AmuxEdgeIconButton(
+            icon = AmuxIcon.X,
+            contentDescription = stringResource(R.string.action_close),
+            onClick = { press(opening.putAway) },
+        )
+    }
+}
+
 /** A settle that waits for the agent's device, with the way to take it back. */
 @Composable
 private fun HeldSettle(chat: ChatMirror, press: (Offer) -> Unit) {
@@ -294,7 +339,13 @@ private fun HeldSettle(chat: ChatMirror, press: (Offer) -> Unit) {
  * Where the reader is goes back to the core as they move.
  */
 @Composable
-private fun ChatFeed(chat: ChatMirror, listState: LazyListState, act: (Act) -> Unit, blob: (ByteKey) -> ByteArray?) {
+private fun ChatFeed(
+    chat: ChatMirror,
+    listState: LazyListState,
+    act: (Act) -> Unit,
+    blob: (ByteKey) -> ByteArray?,
+    openAgent: (AgentKey) -> Unit,
+) {
     val id = chat.id
     val rows = chat.rows
     val feed = chat.feed.value
@@ -302,8 +353,23 @@ private fun ChatFeed(chat: ChatMirror, listState: LazyListState, act: (Act) -> U
     val agents = remember(feed.agents) { feed.agents.agents.associateBy { it.agent.agent } }
     val groups = remember(feed.agents) { feed.agents.groups.associate { it.first to it.state } }
     val host = chat.agent.value.card?.host.orEmpty()
-    val callbacks = remember(id) {
+    val clipboard = LocalClipboardManager.current
+    val goTo by rememberUpdatedState(openAgent)
+    // Selected words are quoted into the message while there is one to write.
+    val takesReplies = chat.composer.value.field != null
+    val callbacks = remember(id, takesReplies) {
         ChatRowCallbacks(
+            onOpenAgent = { goTo(it) },
+            onOpenImage = { hash, label ->
+                tell(Act.Feed(id, FeedAct.Open(BlobRef(hash = hash, name = label, mime = "image/png", size = 0uL))))
+            },
+            onOpenFile = { link -> tell(Act.Files(FilesOf.Agent(id), FilesAct.Open(link, aside = false))) },
+            onCopyCode = { code -> clipboard.setText(AnnotatedString(code)) },
+            onReply = if (takesReplies) {
+                { words -> tell(Act.Composer(id, ComposerAct.Write(MessageAct.Quote(words, null)))) }
+            } else {
+                null
+            },
             onToggleRun = { tell(Act.Feed(id, FeedAct.Run(it))) },
             onToggleGroup = { tell(Act.Feed(id, FeedAct.Group(it))) },
             onToggleExpand = { tell(Act.Feed(id, FeedAct.Detail(it))) },
@@ -314,6 +380,11 @@ private fun ChatFeed(chat: ChatMirror, listState: LazyListState, act: (Act) -> U
                     is AttachmentView.Image -> view.v1
                     is AttachmentView.Video -> view.v1
                     is AttachmentView.File -> view.v1
+                    is AttachmentView.Terminal -> view.v1.file
+                    is AttachmentView.SentReview -> {
+                        tell(Act.Review(id, ReviewAct.OpenRound(view.review, view.text)))
+                        null
+                    }
                     // The rest are drawn whole in the row and open nothing.
                     else -> null
                 }

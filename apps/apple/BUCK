@@ -403,19 +403,13 @@ swift_library(
     name = "AmuxMacBench-module",
     module_name = "AmuxMacBench",
     srcs = glob(["Mac/Sources/*.swift"], exclude = ["Mac/Sources/AmuxMacApp.swift"]) + [
-        "Mac/Tests/AskNotices.swift",
+        "Mac/Tests/BenchSupport.swift",
         "Mac/Tests/ChatBench.swift",
-        "Mac/Tests/ChatPerf.swift",
         "Mac/Tests/NeverSaw.swift",
         "Mac/Tests/ReaderWheel.swift",
-        "Mac/Tests/ReviewPerf.swift",
-        "Mac/Tests/SetupWalk.swift",
         "Mac/Tests/TypingBench.swift",
     ],
-    deps = _MAC_PACKAGES + [
-        _PACKAGES + "AmuxMirror:AmuxDesk",
-        _PACKAGES + "AmuxMirror:AmuxMirror",
-    ],
+    deps = _MAC_PACKAGES,
     xctest = True,
     default_target_platform = _MAC_MEASURED,
 )

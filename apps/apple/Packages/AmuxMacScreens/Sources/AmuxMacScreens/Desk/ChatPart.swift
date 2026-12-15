@@ -104,7 +104,7 @@ public final class Feeds {
 
     nonisolated public init() {}
 
-    func kept(_ mirror: ChatMirror, desk: DeskDoing) -> (chat: CoreChat, feed: ChatFeedView) {
+    public func kept(_ mirror: ChatMirror, desk: DeskDoing) -> (chat: CoreChat, feed: ChatFeedView) {
         if let at = recent.firstIndex(where: { $0.mirror === mirror }) {
             let one = recent.remove(at: at)
             recent.append(one)

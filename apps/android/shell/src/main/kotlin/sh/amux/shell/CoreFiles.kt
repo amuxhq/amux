@@ -1,5 +1,8 @@
 package sh.amux.shell
 
+import sh.amux.features.FileFindUi
+import sh.amux.uiview.FoundInFile
+import sh.amux.appcore.FileFind
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -125,6 +128,17 @@ internal fun CoreFile(
         val now = view ?: return@LaunchedEffect
         withContext(Dispatchers.Default) { pageOf(now, file) }?.let { page = it }
     }
+    // What the search finds is worked out here, off the main thread, from
+    // the text the core holds: a file can be megabytes.
+    val search = view?.search
+    val words = search?.words?.words?.text.orEmpty()
+    val content = (view?.shows as? FileShows.Lines)?.v1 ?: (view?.shows as? FileShows.Prose)?.v1
+    var found by remember { mutableStateOf<FoundInFile?>(null) }
+    LaunchedEffect(content, words, search != null) {
+        found = null
+        if (search == null || content == null || words.isEmpty()) return@LaunchedEffect
+        found = withContext(Dispatchers.Default) { file(content)?.use { it.find(words) } }
+    }
     val uris = LocalUriHandler.current
     val context = LocalContext.current
     val act = { it: FilesAct -> send(PhoneIntent.Act(Act.Files(of, it))) }
@@ -144,6 +158,8 @@ internal fun CoreFile(
             marks = view?.let { FileMarks(it.path, it.changed, it.marks) },
             problem = (view?.shows as? FileShows.Not)?.v1 ?: view?.notAgain,
             pick = if (view?.refer?.shown == true) FilePick.Message else FilePick.Copy,
+            canFind = view?.find?.act != null,
+            find = search?.let { FileFindUi(words, found) },
         ),
         onAction = { action ->
             when (action) {
@@ -159,6 +175,9 @@ internal fun CoreFile(
                 is FileAction.Copy -> ShellPlatform.copyToClipboard(context, action.text)
                 is FileAction.OpenLink -> uris.openUri(action.link.url)
                 is FileAction.OpenFile -> act(FilesAct.Open(action.link, aside = false))
+                FileAction.Find -> fileAct(FileAct.Find(FileFind.Open))
+                is FileAction.FindTyped -> search?.let { fileAct(FileAct.Find(FileFind.Typed(Words(action.words, emptyList()), it.words.rev))) }
+                FileAction.FindClose -> search?.close?.act?.let { send(PhoneIntent.Act(it)) }
             }
         },
     )

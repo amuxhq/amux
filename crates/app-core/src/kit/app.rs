@@ -249,6 +249,12 @@ pub enum HostNews {
     /// What became of an account, after [`Effect::SignIn`] or
     /// [`Effect::DeleteAccount`].
     Account(AccountNews),
+    /// What has the keyboard now: taken for the request numbered `asked`,
+    /// or put there by the person (`None`). Nothing having it is said too.
+    Keys {
+        at: Option<super::KeysTarget>,
+        asked: Option<u64>,
+    },
 }
 
 /// A time zone. It crosses from the platform by its IANA name.

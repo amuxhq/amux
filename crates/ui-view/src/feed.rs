@@ -25,6 +25,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use serde::Serialize;
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
@@ -143,14 +144,17 @@ pub fn earlier_work_id(turn: u64) -> Key {
     format!("earlier-work:{turn}")
 }
 
-/// The rows of folded finished turns as a feed last built them, for the
-/// next build of the same chat to reuse. A finished turn never changes, and
-/// folded it draws its opener, its steers, its line and its final message,
-/// each built from the turn's record and those few items; a long chat holds
-/// dozens of such turns, and a client builds the feed again on every change
-/// to the chat while a turn streams in. A turn's rows are reused while its
-/// record's revision, how its work was read and the revisions of the items
-/// it draws are what they were built from.
+/// The rows of a feed as last built, for the next build of the same chat to
+/// reuse: a client builds the feed again on every change to the chat while a
+/// turn streams in, and a long chat holds hundreds of rows that did not
+/// change. An item's row that reads as it did is the same row (see
+/// [`feed_rows`]), so telling it from the last one looks inside neither.
+///
+/// A finished turn never changes, and folded it draws its opener, its
+/// steers, its line and its final message, each built from the turn's record
+/// and those few items. Its rows are reused while its record's revision, how
+/// its work was read and the revisions of the items it draws are what they
+/// were built from.
 #[derive(Debug, Default)]
 pub struct FeedCache {
     /// The provider the rows were built for: a line names it when the
@@ -161,11 +165,13 @@ pub struct FeedCache {
     /// turn's id and its items' revisions for different words, so nothing
     /// built before the swap is reused after it.
     epoch: u64,
-    folded: HashMap<u64, (FoldedFrom, Vec<Row>)>,
-    /// Standalone pure rows (prompts and prose outside runs/groups) from the
-    /// last build, reused while their item revision, settled flag, open-ask
-    /// state, and steer override match.
-    items: HashMap<Key, (ItemFrom, Row)>,
+    folded: HashMap<u64, (FoldedFrom, Vec<Arc<Row>>)>,
+    /// The rows of items outside folded turns, by the item's order, which is
+    /// its own for good. One built from its item alone (a prompt or prose
+    /// outside runs and groups) says what it was built from, and is reused
+    /// while that holds. The rest are built again each time, and only
+    /// compared with what they were.
+    items: HashMap<u64, (Option<ItemFrom>, Arc<Row>)>,
 }
 
 /// What a folded turn's rows were built from.
@@ -208,10 +214,18 @@ pub fn feed(state: &SessionState, fold: &FoldState) -> Feed {
     feed_with(state, fold, &mut FeedCache::default())
 }
 
-/// [`feed`], reusing the rows of folded finished turns `cache` holds from
-/// an earlier build of the same chat, and keeping this build's for the
-/// next.
+/// [`feed`], reusing the rows `cache` holds from an earlier build of the
+/// same chat, and keeping this build's for the next.
 pub fn feed_with(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) -> Feed {
+    let rows = feed_rows(state, fold, cache).into_iter();
+    Feed {
+        rows: rows.map(Arc::unwrap_or_clone).collect(),
+    }
+}
+
+/// [`feed_with`], the row of an item that reads as it did in the last build
+/// being that same row.
+pub fn feed_rows(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) -> Vec<Arc<Row>> {
     let mut open: HashSet<Key> = fold.runs.clone();
     open.extend(fold.groups.iter().cloned());
     let provider = state.provider_name();
@@ -243,7 +257,7 @@ pub fn feed_with(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
             }
         }
     }
-    Feed { rows: out.rows }
+    out.rows
 }
 
 /// The feed being built.
@@ -252,17 +266,17 @@ struct Out<'a> {
     /// The runs and groups the reader opened.
     open: &'a HashSet<Key>,
     groups: Groups,
-    /// Each row id once, whatever names an item twice.
-    seen: HashSet<Key>,
-    rows: Vec<Row>,
+    /// The items drawn, by order: each once, whatever names it twice.
+    seen: HashSet<u64>,
+    rows: Vec<Arc<Row>>,
     /// Folded turns' rows from the last build, taken as they are reused.
-    kept: &'a mut HashMap<u64, (FoldedFrom, Vec<Row>)>,
+    kept: &'a mut HashMap<u64, (FoldedFrom, Vec<Arc<Row>>)>,
     /// Folded turns' rows from this build, for the next.
-    built: &'a mut HashMap<u64, (FoldedFrom, Vec<Row>)>,
-    /// Standalone pure rows from the last build, taken as they are reused.
-    kept_items: &'a mut HashMap<Key, (ItemFrom, Row)>,
-    /// Standalone pure rows from this build, for the next.
-    built_items: &'a mut HashMap<Key, (ItemFrom, Row)>,
+    built: &'a mut HashMap<u64, (FoldedFrom, Vec<Arc<Row>>)>,
+    /// Items' rows from the last build, taken as they are reused.
+    kept_items: &'a mut HashMap<u64, (Option<ItemFrom>, Arc<Row>)>,
+    /// Items' rows from this build, for the next.
+    built_items: &'a mut HashMap<u64, (Option<ItemFrom>, Arc<Row>)>,
 }
 
 /// Whether a finished turn has items other than the ones it draws folded,
@@ -274,15 +288,25 @@ fn has_work(turn: &HeldTurn) -> bool {
         .is_some_and(|span| span.count() > turn.shown().count())
 }
 
+/// The orders of the items `rows` draw: a turn's line draws none.
+fn items_of(rows: &[Arc<Row>]) -> impl Iterator<Item = u64> {
+    let items = rows
+        .iter()
+        .filter(|row| !matches!(row.kind, RowKind::TurnLine(_)));
+    items.map(|row| row.order)
+}
+
 impl Out<'_> {
     /// The item's row, when it draws. `steered` overrides a steer's mark:
     /// a folded turn draws its steers as plain bubbles.
     fn item(&mut self, held: &Held, steered: Option<bool>) {
-        if self.seen.contains(&held.item.key) {
+        let order = held.item.order;
+        if self.seen.contains(&order) || crate::run::folded_unbuilt(self.state, held, self.open) {
             return;
         }
+        let transcript = self.state.transcript();
         let settled = matches!(self.state.phase(), ui_state::PhaseView::Exited { .. })
-            || self.state.transcript().turn_ended(held.item.order);
+            || transcript.turn_ended(order);
         let asked = self
             .state
             .open_asks()
@@ -294,14 +318,12 @@ impl Out<'_> {
             asked,
             steered,
         };
-        if let Some((was, cached)) = self.kept_items.remove(&held.item.key)
-            && was == from
-            && self.state.transcript().run_at(held.item.order).is_none()
+        let was = self.kept_items.remove(&order);
+        if let Some((Some(built_from), row)) = &was
+            && *built_from == from
+            && transcript.run_span(order).is_none()
         {
-            self.seen.insert(cached.id.clone());
-            self.rows.push(cached.clone());
-            self.built_items
-                .insert(held.item.key.clone(), (from, cached));
+            self.draw(order, Some(from), row.clone());
             return;
         }
         let Some(mut row) = row(self.state, held, self.open, &mut self.groups) else {
@@ -313,11 +335,16 @@ impl Out<'_> {
         let alone = row.run.is_none()
             && row.group.is_none()
             && matches!(row.kind, RowKind::Prompt { .. } | RowKind::Prose { .. });
-        if alone {
-            self.built_items
-                .insert(held.item.key.clone(), (from, row.clone()));
-        }
-        self.seen.insert(row.id.clone());
+        let row = match was {
+            Some((_, was)) if *was == row => was,
+            _ => Arc::new(row),
+        };
+        self.draw(order, alone.then_some(from), row);
+    }
+
+    fn draw(&mut self, order: u64, from: Option<ItemFrom>, row: Arc<Row>) {
+        self.seen.insert(order);
+        self.built_items.insert(order, (from, row.clone()));
         self.rows.push(row);
     }
 
@@ -338,9 +365,9 @@ impl Out<'_> {
         }
         if let Some((was, rows)) = self.kept.remove(&turn.id())
             && was.matches(self.state, turn)
-            && rows.iter().all(|row| !self.seen.contains(&row.id))
+            && items_of(&rows).all(|order| !self.seen.contains(&order))
         {
-            self.seen.extend(rows.iter().map(|row| row.id.clone()));
+            self.seen.extend(items_of(&rows));
             self.rows.extend(rows.iter().cloned());
             self.built.insert(turn.id(), (was, rows));
             return;
@@ -421,7 +448,7 @@ impl Out<'_> {
             } else {
                 line
             };
-            self.rows[under].closing = Some(closing);
+            Arc::make_mut(&mut self.rows[under]).closing = Some(closing);
         }
     }
 
@@ -464,10 +491,8 @@ impl Out<'_> {
     }
 
     fn earlier(&mut self, turn: &HeldTurn, order: u64, open: bool, loading: bool) {
-        let id = earlier_work_id(turn.id());
-        self.seen.insert(id.clone());
-        self.rows.push(Row {
-            id,
+        self.rows.push(Arc::new(Row {
+            id: earlier_work_id(turn.id()),
             order,
             at_ms: turn.record.started_at_ms,
             kind: RowKind::EarlierWork {
@@ -485,7 +510,7 @@ impl Out<'_> {
             reads: None,
             group: None,
             closing: None,
-        });
+        }));
     }
 
     fn line(&mut self, turn: &HeldTurn, work: bool, open: bool, loading: bool) {
@@ -498,10 +523,8 @@ impl Out<'_> {
             TurnOutcome::Unspecified => TurnEnding::Ended,
         };
         let ended = record.ended_at_ms.unwrap_or(record.started_at_ms);
-        let id = turn_line_id(turn.id());
-        self.seen.insert(id.clone());
-        self.rows.push(Row {
-            id,
+        self.rows.push(Arc::new(Row {
+            id: turn_line_id(turn.id()),
             order: record.first_order,
             at_ms: ended,
             kind: RowKind::TurnLine(TurnLine {
@@ -522,7 +545,7 @@ impl Out<'_> {
             reads: None,
             group: None,
             closing: None,
-        });
+        }));
     }
 }
 

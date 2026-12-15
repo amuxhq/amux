@@ -4,15 +4,19 @@ use std::fs;
 use std::path::PathBuf;
 
 use app_core::fleet::{AgentQuestion, Change, FleetAct, NotDone};
-use app_core::kit::{Kind, Words};
+use app_core::kit::{CallId, Failure, Input, Kind, NotSent, Output, Request, Words};
 use app_core::{Act, FieldId, Offer, Why};
-use app_desk::DeskIntent;
+use app_desk::{DeskCore, DeskIntent};
+use app_test::TestApp;
 use app_world::{Held, World, experiments};
 use ui_state::{AgentKey, DeleteWarning};
 use ui_view::{RowState, SectionKind, SettleTurn};
+use wire::host_entry::Standing;
+use wire::inventory_event::Of;
+use wire::trusted::Reach;
 use wire::{AgentNameProblem, ByteKey, Filing};
 
-use crate::support::{Home, around, at_home, home_from_afar, names, row, told_of};
+use crate::support::{Home, around, at_home, home_from_afar, names, row, tell, told_of};
 
 impl Home {
     fn settle_agent(&mut self, agent: &AgentKey) {
@@ -243,6 +247,64 @@ fn a_settle_waits_for_a_device_that_is_away_and_says_so() {
     assert_eq!(home.filed(&agent), Filing::Closed);
     assert_eq!(home.names(), [""; 0]);
     assert_eq!(home.around().trouble, None);
+}
+
+#[test]
+fn a_settle_waits_until_its_device_was_away_and_is_back() {
+    let agent = wire::Agent {
+        agent_id: vec![7; 16],
+        host_id: vec![8; 16],
+        ..Default::default()
+    };
+    let key = ui_state::agent_key(&agent);
+    let its_device = |reach| {
+        Of::Host(wire::HostEntry {
+            host: Some(wire::Host {
+                host_id: vec![8; 16],
+                ..Default::default()
+            }),
+            standing: Some(Standing::Trusted(wire::Trusted {
+                current: matches!(reach, Reach::Online(_)),
+                reach: Some(reach),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+    };
+    let sent = |app: &TestApp<DeskCore>| -> Vec<CallId> {
+        let calls = app.asked().iter().filter_map(|asked| match asked {
+            Output::Call {
+                call,
+                request: Request::SetFiling(_),
+                ..
+            } => Some(*call),
+            _ => None,
+        });
+        calls.collect()
+    };
+    let mut app = told_of(agent);
+    tell(&mut app, its_device(Reach::Online(wire::Online::default())));
+    let profile = ByteKey(vec![1]);
+    for act in [
+        FleetAct::Settle(key.clone()),
+        FleetAct::SettleNow(key.clone()),
+    ] {
+        app.press_stale(Act::Fleet(profile.clone(), act));
+    }
+    // The link is down before the list says so.
+    app.step(Input::Answer {
+        call: sent(&app)[0],
+        result: Err(Failure::NotSent(NotSent::Unreachable)),
+    });
+    assert_eq!(sent(&app).len(), 1, "it is not tried over and over");
+    assert!(row(&app, &key).row.card.close_held);
+    tell(
+        &mut app,
+        its_device(Reach::Offline(wire::Offline::default())),
+    );
+    assert_eq!(sent(&app).len(), 1);
+    tell(&mut app, its_device(Reach::Online(wire::Online::default())));
+    assert_eq!(sent(&app).len(), 2);
 }
 
 #[test]

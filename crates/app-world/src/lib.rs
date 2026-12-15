@@ -18,6 +18,7 @@
 
 mod answer;
 mod carry;
+mod cloud;
 mod ground;
 mod here;
 mod hold;
@@ -40,12 +41,15 @@ use std::task::{Context, Poll, Waker};
 
 use app_core::kit::{App, Handed, Kind, Ms};
 use app_test::{Disk, TestApp};
+use cloud::Cloud;
+pub use cloud::CloudAccount;
 use daemon_core::payload::Status;
 use hold::Way;
 pub use hold::{At, Held};
 use inside::{Inside, Next};
 pub use machine::Machine;
 pub use models::net::{Ask, Step, Tool, ToolClass};
+use node::account_service::AccountError;
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
 pub use settings::experiments::{self, Experiment};
@@ -127,6 +131,43 @@ impl World {
     ) {
         self.place
             .with(|inside| change(inside.provider_account(provider, email)));
+    }
+
+    /// The person approves the newest sign-in code on show, as the account
+    /// under this email.
+    pub fn approve_sign_in(&mut self, email: &str) {
+        self.at_account_service(|cloud| cloud.answer(Ok(cloud.session(email))));
+    }
+
+    /// The person turns it down.
+    pub fn refuse_sign_in(&mut self) {
+        let refused = AccountError::Refused("access_denied".to_owned());
+        self.at_account_service(|cloud| cloud.answer(Err(refused)));
+    }
+
+    /// Changes an account as its service has it.
+    pub fn at_account(&mut self, email: &str, change: impl FnOnce(&mut CloudAccount)) {
+        self.at_account_service(|cloud| cloud.change(email, change));
+    }
+
+    /// The service ends every sign-in to the account.
+    pub fn end_sign_ins(&mut self, email: &str) {
+        self.at_account_service(|cloud| cloud.end_sessions(email));
+    }
+
+    /// Nobody reaches the account service from now on, or everybody again.
+    pub fn account_service_is_down(&mut self, down: bool) {
+        self.at_account_service(|cloud| cloud.goes_down(down));
+    }
+
+    fn at_account_service(&mut self, change: impl FnOnce(&Cloud)) {
+        self.place.with(|inside| {
+            change(&inside.cloud);
+            inside.accounts_moved();
+            inside.heard_net();
+        });
+        self.place.work();
+        self.settle();
     }
 
     /// What the account service does with reports from now on.
@@ -359,6 +400,7 @@ impl Place {
             Some(Next::Arrive(call)) => self.arrive(call),
             Some(Next::Write(call)) => self.with(|inside| inside.write(call)),
             Some(Next::Hear(call)) => drop(self.with(|inside| inside.hear(call))),
+            Some(Next::Post(at)) => self.with(|inside| inside.post(at)),
             Some(Next::Due(app)) => self.with(|inside| inside.due(app)),
         }
         self.work();

@@ -173,6 +173,13 @@ pub(super) fn process_memory(pid: Pid) -> io::Result<MemorySample> {
     })
 }
 
+pub(super) fn thread_time() -> io::Result<std::time::Duration> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "a Windows thread's time is too coarse to read",
+    ))
+}
+
 pub(super) fn machine_model() -> io::Result<String> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

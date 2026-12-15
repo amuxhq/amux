@@ -1,7 +1,7 @@
 //! Telling the people who make amux that something is wrong.
 
 use app_core::accounts::AccountsAct;
-use app_core::kit::{Address, Effect, FileBytes, Input, Kind, Output, Request};
+use app_core::kit::{Effect, FileBytes, Input, Kind, Output, Request};
 use app_core::reports::{
     Area, FrameSize, Frozen, OpenReport, Picture, Records, ReportStanding, ReportView, ReportsAct,
 };
@@ -11,6 +11,8 @@ use app_test::TestApp;
 use app_world::{Machine, SentReport, Service, World};
 use serde_json::Value;
 use wire::ByteKey;
+
+use crate::support::at_the_desk;
 
 struct Person {
     w: World,
@@ -178,6 +180,7 @@ fn a_report_goes_with_what_was_written_and_marked() {
     assert_eq!(header["marks"][0]["note"], "here");
     assert_eq!(header["marks"][0]["width"], 30.5);
     assert_eq!(header["detail"], "in a chat");
+    assert_eq!(header["image_frame"]["scale"], 2);
     let sent = p.sent();
     assert_eq!(sent.files["frame.png"], b"pixels");
     assert!(sent.records);
@@ -226,6 +229,26 @@ fn a_report_is_frozen_with_the_records_of_that_moment() {
     p.w.release(held);
     p.w.settle();
     assert_eq!(p.report().records, Records::Here);
+}
+
+#[test]
+fn a_reports_records_hold_no_word_of_the_chats_open() {
+    let mut desk = at_the_desk();
+    desk.say("count the zebras");
+    desk.agent_says("one zebra");
+    let begin = ReportsAct::Begin(a_frozen_screen(1));
+    desk.app.press_stale(Act::Reports(begin));
+    let chats = desk.app.asked().iter().find_map(|output| match output {
+        Output::Call {
+            request: Request::Dump(dump),
+            ..
+        } => Some(dump.sessions.clone()),
+        _ => None,
+    });
+    let chats = chats.expect("the records are asked for");
+    assert_eq!(chats.len(), 1);
+    let word = |bytes: &[u8]| bytes.windows(5).any(|at| at == b"zebra");
+    assert!(!word(&chats[0]));
 }
 
 #[test]
@@ -289,8 +312,12 @@ fn a_report_is_sent_once_however_often_send_is_pressed() {
         p.app.press_stale(send.clone());
     }
     assert_eq!(p.report().send, Offer::Disabled(Why::Working));
+    let held = p.w.hold_request(&p.app, Kind::SubmitReport, p.laptop);
     p.picture_is(1, Ok(b"pixels"));
+    p.w.until_held(&held);
     p.app.press_stale(send);
+    p.picture_is(1, Ok(b"pixels"));
+    p.w.release(held);
     p.w.settle();
     p.sent();
 }
@@ -351,24 +378,14 @@ fn a_report_goes_without_a_picture_that_cannot_be_read_and_says_so() {
 #[test]
 fn a_report_goes_as_whoever_it_was_frozen_under() {
     let mut p = reporting();
-    let laptop = p.laptop.profile();
     p.write("the list jumps");
-    let another = AccountsAct::Switch(ByteKey(vec![9; 16]));
-    p.app.press_stale(Act::Accounts(another));
-    assert_eq!(p.report().of_another, Some(ByteKey(laptop.clone())));
-    let send = p.report().send.clone();
-    p.app.press(&send);
-    let read = Ok(FileBytes::of(b"pixels".to_vec()));
-    p.app.step(Input::FileRead { source: 1, read });
-    let sent_to = p.app.asked().iter().find_map(|output| match output {
-        Output::Call {
-            to: Address::Profile(profile),
-            request: Request::SubmitReport(_),
-            ..
-        } => Some(profile.clone()),
-        _ => None,
-    });
-    assert_eq!(sent_to, Some(laptop));
+    let work = p.laptop.add_profile("work");
+    p.in_front(work.profile());
+    let whose = p.report().of_another.clone();
+    assert_eq!(whose, Some(ByteKey(p.laptop.profile())));
+    p.send();
+    assert_ne!(work.host_id(), p.laptop.host_id());
+    assert_eq!(p.sent().from, p.laptop.host_id());
 }
 
 #[test]

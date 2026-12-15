@@ -4,6 +4,7 @@
 
 mod asks;
 mod chat;
+mod golden;
 mod home;
 mod pages;
 mod report;

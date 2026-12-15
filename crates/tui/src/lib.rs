@@ -12,6 +12,8 @@ pub mod clipboard;
 pub(crate) mod code;
 pub mod dotted;
 pub mod face;
+#[cfg(feature = "testing")]
+pub mod goldens;
 mod host;
 pub(crate) mod markdown;
 pub(crate) mod panel;

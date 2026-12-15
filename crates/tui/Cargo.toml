@@ -58,6 +58,7 @@ libc = { workspace = true }
 signal-hook = { workspace = true }
 
 [dev-dependencies]
+source-tree = { workspace = true }
 app-world = { workspace = true }
 app-core = { workspace = true }
 crossterm = { workspace = true }

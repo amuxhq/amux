@@ -5205,6 +5205,7 @@ dependencies = [
  "serde_json",
  "settings",
  "signal-hook",
+ "source-tree",
  "tempfile",
  "tokio",
  "ui-code",

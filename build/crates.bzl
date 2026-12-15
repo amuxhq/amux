@@ -1432,6 +1432,7 @@ CRATES = {
         "dev": [
             "//crates/app-core:app-core",
             "//crates/app-world:app-world",
+            "//crates/source-tree:source-tree",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:crossterm"

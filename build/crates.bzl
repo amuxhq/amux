@@ -1209,8 +1209,13 @@ CRATES = {
     "shot": {
         "version": "0.4.0",
         "deps": [
-            "//crates/interpret:interpret",
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-term:app-term",
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
             "//crates/os:os",
+            "//crates/provider-script:provider-script",
             "//crates/settings:settings",
             "//crates/source-tree:source-tree",
             "//crates/tui:tui",
@@ -1221,6 +1226,7 @@ CRATES = {
             "//third-party/rust:crossterm",
             "//third-party/rust:fontdue",
             "//third-party/rust:png",
+            "//third-party/rust:prost",
             "//third-party/rust:ratatui",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",

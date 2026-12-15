@@ -16,7 +16,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use tui::Theme;
 use tui::dotted::DOTTED;
-use tui::vocabulary::components;
+use tui::goldens::components;
 
 /// Pixel width of one terminal cell.
 pub const CELL_WIDTH: u32 = 10;
@@ -495,7 +495,7 @@ mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::style::{Color, Modifier};
-    use tui::vocabulary::components;
+    use tui::goldens::components;
     use tui::{ColorMode, Theme};
 
     use super::{CELL_HEIGHT, CELL_WIDTH, Fonts, ShotError, rasterize, report_frame};

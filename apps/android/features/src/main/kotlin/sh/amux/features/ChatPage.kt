@@ -231,6 +231,9 @@ private fun ChatPageBar(
                 close()
                 run()
             }
+        // Stand-in: the core says neither whether the card is worth
+        // showing nor whether the agent's settings may be picked, so both
+        // are read off what the card holds until it offers them.
         if (card != null) item(stringResource(R.string.chat_menu_overview), AmuxIcon.Info, ChatScreenTags.MENU_OVERVIEW) { press(card.turn) }
         if (card?.runsOn?.let { it.models.isNotEmpty() || it.efforts.isNotEmpty() || it.permissions.isNotEmpty() || it.modes.isNotEmpty() } == true) {
             item(stringResource(R.string.chat_menu_settings), AmuxIcon.Settings, ChatScreenTags.MENU_SETTINGS) { openSettings(chat, act) }
@@ -355,10 +358,12 @@ private fun ChatFeed(
     val host = chat.agent.value.card?.host.orEmpty()
     val clipboard = LocalClipboardManager.current
     val goTo by rememberUpdatedState(openAgent)
-    // Selected words are quoted into the message while there is one to write.
+    // Stand-in until the core offers quoting: selected words are quoted
+    // into the message while there is one to write.
     val takesReplies = chat.composer.value.field != null
     val callbacks = remember(id, takesReplies) {
         ChatRowCallbacks(
+            // Stand-in until the core offers a way to each agent a row holds.
             onOpenAgent = { goTo(it) },
             onOpenImage = { hash, label ->
                 tell(Act.Feed(id, FeedAct.Open(BlobRef(hash = hash, name = label, mime = "image/png", size = 0uL))))

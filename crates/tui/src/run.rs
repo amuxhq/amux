@@ -172,6 +172,9 @@ impl Client {
     /// Draws the screen, and tells the core what drawing found.
     pub fn draw(&mut self, frame: &mut ratatui::Frame<'_>) {
         let now = jiff::Timestamp::now().as_millisecond();
+        let runner = &self.runner;
+        self.face
+            .hold_files(|key| runner.with(|core| core.file(key)));
         let said = self.face.draw(frame, now);
         self.out(said);
     }

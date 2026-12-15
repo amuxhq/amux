@@ -5,8 +5,6 @@ use app_core::Tool;
 use app_core::kit::ChatId;
 use ratatui::Frame as Paint;
 use ratatui::layout::Rect;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 use super::{Face, Out, Spot};
 
@@ -20,11 +18,12 @@ pub(super) fn draw(
 ) -> (Vec<Spot>, Vec<Out>) {
     match tool {
         Tool::Review => super::review::draw(face, chat, paint, area),
-        _ => {
-            let theme = face.theme();
-            let lines = vec![Line::from(Span::styled("  Files", theme.muted()))];
-            paint.render_widget(Paragraph::new(lines), area);
-            (Vec::new(), Vec::new())
-        }
+        Tool::Files | Tool::Folder(_) | Tool::File(_) => (
+            super::files::draw(face, chat, tool, paint, area),
+            Vec::new(),
+        ),
+        // The terminal client opens no terminals or previews of its own:
+        // the person's own terminal is where they are.
+        _ => (Vec::new(), Vec::new()),
     }
 }

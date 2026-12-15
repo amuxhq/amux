@@ -16,6 +16,7 @@ mod compose;
 mod devices;
 mod doc;
 pub(crate) mod field;
+mod files;
 mod home;
 pub(crate) mod layout;
 mod pages;
@@ -114,6 +115,10 @@ pub struct Face {
     /// The page on screen, the things on it the arrows reach, the one
     /// they are on, and where it is scrolled to.
     page: Option<PageAt>,
+    pub(crate) files: files::FilesFace,
+    /// Where the tool beside the chat was drawn, and which it is: the wheel
+    /// over it, and paging while it has the keys, scroll it.
+    pub(crate) tool_at: Option<(Rect, ChatId, app_core::Tool)>,
 }
 
 /// Where the keyboard is on a page that is a list of things to press.
@@ -183,6 +188,8 @@ impl Face {
             press: None,
             said: None,
             page: None,
+            files: files::FilesFace::default(),
+            tool_at: None,
         }
     }
 
@@ -208,6 +215,14 @@ impl Face {
             }
             _ => None,
         }
+    }
+
+    /// Keeps the contents of the files on screen, read from the core.
+    pub fn hold_files(
+        &mut self,
+        read: impl Fn(&app_core::ByteKey) -> Option<std::sync::Arc<app_core::files::FileContent>>,
+    ) {
+        self.files.hold(&self.screen.files, read);
     }
 
     /// Something on screen moves with the clock: an agent at work, or a
@@ -473,6 +488,17 @@ impl Face {
     fn scroll_key(&mut self, key: Key) -> Option<Vec<Out>> {
         let chat = chat::open(&self.screen)?;
         let lines = isize::try_from(self.size.1 / 2).unwrap_or(1).max(1);
+        if let Keys::Tool(..) = self.screen.frame.keys
+            && matches!(key.code, Code::PageUp | Code::PageDown)
+        {
+            let delta = if key.code == Code::PageUp {
+                -lines
+            } else {
+                lines
+            };
+            self.scroll_tool(delta);
+            return Some(Vec::new());
+        }
         let delta = match key.code {
             Code::PageUp if !key.ctrl => -lines,
             Code::PageDown if !key.ctrl => lines,
@@ -567,12 +593,21 @@ impl Face {
         }
     }
 
-    fn wheel(&mut self, _at: (u16, u16), down: bool) -> Vec<Out> {
+    fn wheel(&mut self, (x, y): (u16, u16), down: bool) -> Vec<Out> {
         let lines = crate::wheel::lines(match down {
             true => crate::wheel::Direction::Down,
             false => crate::wheel::Direction::Up,
         }) as isize;
         let delta = if down { lines } else { -lines };
+        if let Some((area, ..)) = &self.tool_at
+            && x >= area.x
+            && x < area.x + area.width
+            && y >= area.y
+            && y < area.y + area.height
+        {
+            self.scroll_tool(delta);
+            return Vec::new();
+        }
         if let Some(chat) = chat::open(&self.screen)
             && let Some(face) = self.chats.get_mut(&chat)
         {
@@ -588,6 +623,23 @@ impl Face {
         Vec::new()
     }
 
+    fn scroll_tool(&mut self, delta: isize) {
+        let Some((_, chat, tool)) = self.tool_at.clone() else {
+            return;
+        };
+        match tool {
+            app_core::Tool::Review => {
+                if let Some(face) = self.chats.get_mut(&chat) {
+                    face.review.scroll(delta);
+                }
+            }
+            tool => {
+                let of = app_core::files::FilesOf::Agent(chat);
+                self.files.scroll(&of, &tool, delta);
+            }
+        }
+    }
+
     // --- drawing --------------------------------------------------------------
 
     /// Draws the screen, and says what drawing found the core must hear:
@@ -600,6 +652,7 @@ impl Face {
             out.extend(self.resize(area.width, area.height));
         }
         self.spots.clear();
+        self.tool_at = None;
         let theme = self.theme;
         let footer = self.footer(usize::from(area.width));
         if self.screen.frame.help.is_some() {

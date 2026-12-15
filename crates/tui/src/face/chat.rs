@@ -673,6 +673,7 @@ pub(super) fn draw(
         paint.render_widget(Clear, rect);
         let mut over = match &at.tool {
             Some(tool) => {
+                face.tool_at = Some((rect, chat.clone(), tool.tool.clone()));
                 let (spots, said) = super::tools::draw(face, chat, &tool.tool, paint, rect, now_ms);
                 outs.extend(said);
                 spots

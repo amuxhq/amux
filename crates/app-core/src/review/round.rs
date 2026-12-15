@@ -31,7 +31,7 @@ pub(super) struct Round {
 pub(super) enum At {
     Finding(Outcome<OpenReviewResponse>),
     Listing {
-        round: ReviewSummary,
+        round: Box<ReviewSummary>,
         files: Vec<ChangedFile>,
         stream: Listening<GetReviewFilesResponse>,
     },
@@ -106,7 +106,7 @@ impl Round {
                 return false;
             };
             round.files = std::mem::take(files);
-            let mut sheet = Sheet::new(Arc::new(std::mem::take(round)));
+            let mut sheet = Sheet::new(Arc::new(std::mem::take(&mut **round)));
             if let Some(why) = ended {
                 self.fell(&mut sheet, &why);
             }
@@ -180,7 +180,7 @@ impl Round {
         self.at = At::Listing {
             stream: sheet::list(chat, &sheet.summary, cx),
             files: Vec::new(),
-            round: (*sheet.summary).clone(),
+            round: Box::new((*sheet.summary).clone()),
         };
     }
 

@@ -148,6 +148,10 @@ pub struct ReviewSpot {
     pub below: i32,
 }
 
+/// What a comment's seat is worked out from: the rows made, the comment and
+/// the lines picked.
+type SeatKey = (u64, Vec<u8>, Option<(u32, u32)>);
+
 #[derive(Debug, Default)]
 pub struct Review {
     /// The review's entry on the agent's row, as last seen.
@@ -173,7 +177,7 @@ pub struct Review {
     /// Counts up whenever rows are made, for what is worked out from them.
     drawn: u64,
     found: Memo<(u64, String), ReviewFound>,
-    seat: Memo<(u64, Vec<u8>, Option<(u32, u32)>), Seat>,
+    seat: Memo<SeatKey, Seat>,
 }
 
 /// A review and how often it has changed, which starts again with each

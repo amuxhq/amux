@@ -28,10 +28,10 @@ fn number(line: &ReviewCodeLine, removed: bool) -> Option<u32> {
 }
 
 /// The lines of one side among `rows`, each with its number and its row.
-fn side<'a>(
-    rows: &'a [Arc<ReviewRow>],
+fn side(
+    rows: &[Arc<ReviewRow>],
     removed: bool,
-) -> impl DoubleEndedIterator<Item = (u32, &'a str, &'a ReviewRow)> + Clone {
+) -> impl DoubleEndedIterator<Item = (u32, &str, &ReviewRow)> + Clone {
     rows.iter().filter_map(move |row| match &row.of {
         ReviewRowOf::Line(line) => Some((number(line, removed)?, line.text.as_str(), &**row)),
         _ => None,
@@ -47,11 +47,7 @@ pub(super) fn nearest(rows: &[Arc<ReviewRow>], at: u32) -> Option<&ReviewRow> {
 }
 
 /// The row of the line with this number on one side of a file.
-pub(super) fn line<'a>(
-    rows: &'a [Arc<ReviewRow>],
-    removed: bool,
-    at: u32,
-) -> Option<&'a ReviewRow> {
+pub(super) fn line(rows: &[Arc<ReviewRow>], removed: bool, at: u32) -> Option<&ReviewRow> {
     let mut lines = side(rows, removed);
     lines
         .find(|(number, ..)| *number == at)

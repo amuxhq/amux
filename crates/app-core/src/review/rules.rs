@@ -536,7 +536,7 @@ impl Review {
 
     fn begin(&mut self, cx: &mut Cx<'_>) {
         if self.busy_writing() {
-            return self.to_writing();
+            return self.back_to_writing();
         }
         if self.writing.as_ref().is_some_and(Writing::is_new) {
             // The field is on the rows picked already.
@@ -556,7 +556,7 @@ impl Review {
         if let Some(writing) = &self.writing
             && (same(writing) || half_written(writing))
         {
-            return self.to_writing();
+            return self.back_to_writing();
         }
         let sheet = self.page.sheet.as_ref();
         let comments = sheet.map(|sheet| &sheet.summary.comments);
@@ -573,7 +573,7 @@ impl Review {
     }
 
     /// Brings the field back in sight: it has words that would be lost.
-    fn to_writing(&mut self) {
+    fn back_to_writing(&mut self) {
         let seat = self.seat().and_then(|seat| seat.row.clone());
         if let Some((row, writing)) = seat.zip(self.writing.as_ref()) {
             self.page.go(writing.path.clone(), To::Row(row));
@@ -636,8 +636,8 @@ impl Review {
                 self.take(now, true, cx);
             }
             Err(why) => {
-                let refused = |code| matches!(&why, Failure::Refused(no) if no.code() == code);
-                writing.lost = refused(ErrorCode::FailedPrecondition);
+                let gone = ErrorCode::FailedPrecondition;
+                writing.lost = matches!(&why, Failure::Refused(no) if no.code() == gone);
                 self.page.turned = false;
                 if let Failure::Unsure(_) = why {
                     writing.tried = Some(words);
@@ -736,7 +736,7 @@ impl Review {
                     // What is here is read meanwhile. A page with nothing on
                     // it still waits for its first look.
                     self.newest.version = None;
-                    self.page.look = Some(look).filter(|_| self.page.sheet.is_none());
+                    self.page.look = self.page.sheet.is_none().then_some(look);
                 } else if let Failure::Refused(no) = why {
                     self.page.failed = Some(match no.code() {
                         ErrorCode::FailedPrecondition => Unseen::NoRepository,
@@ -788,7 +788,7 @@ impl Review {
             self.page.stale = true;
             return;
         }
-        for lost in next.sheet.hear(cx).1 {
+        if let Some(lost) = next.sheet.hear(cx).1.into_iter().next() {
             let (Lost::Files(_, why) | Lost::Lines(_, why)) = lost;
             // The page that was there stays, and can be asked to move again.
             self.page.behind = true;

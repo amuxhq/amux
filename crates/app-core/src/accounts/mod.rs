@@ -341,11 +341,7 @@ impl Accounts {
     /// Says whether another profile came in front.
     /// `holds` says whether what needs an account's sign-in is still being
     /// done, which signing it out waits for.
-    pub fn settle(
-        &mut self,
-        holds: &dyn Fn(&ProfileId) -> bool,
-        cx: &mut Cx<'_>,
-    ) -> Option<News> {
+    pub fn settle(&mut self, holds: &dyn Fn(&ProfileId) -> bool, cx: &mut Cx<'_>) -> Option<News> {
         cx.follow(Follow::Profiles);
         self.read(cx);
         if let Some((_, call)) = &mut self.page

@@ -6,11 +6,11 @@ use jiff::tz::TimeZone;
 use wire::ByteKey;
 
 use super::ProfileId;
+use super::calls::{Request, Response};
 use super::device::{
     CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, SignedPurchase,
     StoreNews, SystemPage,
 };
-use super::calls::{Request, Response};
 use super::failure::Failure;
 use super::flight::{Address, CallId};
 use crate::accounts::AccountNews;
@@ -385,7 +385,10 @@ pub enum HostNews {
     /// How listening goes, after [`Effect::Listen`].
     Hearing(Hearing),
     /// How a file being brought here goes, after [`Effect::CopyOut`].
-    CopyOut { copy: ByteKey, said: CopySaid },
+    CopyOut {
+        copy: ByteKey,
+        said: CopySaid,
+    },
     /// What became of an account, after [`Effect::SignIn`] or
     /// [`Effect::DeleteAccount`].
     Account(AccountNews),

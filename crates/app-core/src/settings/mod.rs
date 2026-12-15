@@ -10,8 +10,8 @@ mod view;
 
 use change::Choice;
 pub use view::{
-    AppearanceChoice, AppearanceView, ExperimentLine, NightlyQuestion, RepositoryLine, SettingLines, SettingProblem, SettingsPage,
-    SwitchLine,
+    AppearanceChoice, AppearanceView, ExperimentLine, NightlyQuestion, RepositoryLine,
+    SettingLines, SettingProblem, SettingsPage, SwitchLine,
 };
 use wire::{GetSettingsResponse, PinFolderResponse, UpdateSettingsResponse};
 

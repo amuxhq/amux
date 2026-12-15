@@ -3,13 +3,13 @@
 
 use app_core::accounts::{AccountsAct, Seller};
 use app_core::buying::{BuyingStage, ProView, Unconfirmed};
-use app_core::settings::Appearance;
 use app_core::kit::{
     CloudCall, CloudWent, Effect, HostNews, LocalNetwork, NotificationKey, Notifying, PushDevice,
     PushTransport, SignedPurchase, StoreNews, StorePlan, SystemPage,
 };
-use app_core::{Act, Offer, Why};
 use app_core::network::{INSTALL_LINK, NetworkView, Sight};
+use app_core::settings::Appearance;
+use app_core::{Act, Offer, Why};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, PhonePage};
 use app_test::TestApp;
 use app_world::World;
@@ -99,7 +99,9 @@ fn a_phone_says_why_it_looks_on_the_network_before_the_system_asks() {
         app.press(&view.send_link);
         w.settle();
         let shared = app.effects().into_iter();
-        let shared: Vec<_> = shared.filter(|e| matches!(e, Effect::ShareText(_))).collect();
+        let shared: Vec<_> = shared
+            .filter(|e| matches!(e, Effect::ShareText(_)))
+            .collect();
         assert_eq!(shared, [Effect::ShareText(INSTALL_LINK.to_owned())]);
 
         // Only while somebody is in front.
@@ -391,7 +393,12 @@ fn a_purchase_is_recorded_before_the_store_finishes_it_and_pro_is_read_at_once()
         let mut p = at_the_store(p.config);
         let profile = p.profile().0;
         let page = pro_page(&p);
-        let chosen: Vec<_> = page.plans.unwrap().into_iter().filter(|line| line.chosen).collect();
+        let chosen: Vec<_> = page
+            .plans
+            .unwrap()
+            .into_iter()
+            .filter(|line| line.chosen)
+            .collect();
         assert!(chosen[0].plan.yearly, "yearly is chosen first");
         p.app.press(&page.buy);
         p.w.settle();
@@ -445,7 +452,10 @@ fn a_purchase_the_service_has_not_taken_is_held_and_offered_again() {
             went: CloudWent::Unreached("offline".into()),
         });
         let page = pro_page(&p);
-        assert_eq!(page.stage, BuyingStage::Unconfirmed(Unconfirmed::Unreachable));
+        assert_eq!(
+            page.stage,
+            BuyingStage::Unconfirmed(Unconfirmed::Unreachable)
+        );
         assert_eq!(page.buy, Offer::Hidden, "buying again would charge twice");
         assert_eq!(buying(&mut p), [], "nothing is finished with the store");
 
@@ -468,7 +478,10 @@ fn a_purchase_the_service_has_not_taken_is_held_and_offered_again() {
             went: CloudWent::Done,
         });
         let page = pro_page(&p);
-        assert_eq!(page.stage, BuyingStage::Unconfirmed(Unconfirmed::SwitchingOn));
+        assert_eq!(
+            page.stage,
+            BuyingStage::Unconfirmed(Unconfirmed::SwitchingOn)
+        );
         p.app.press(&page.retry);
         p.w.settle();
         assert_eq!(buying(&mut p), [Effect::RefreshEntitlement { profile }]);
@@ -483,7 +496,10 @@ fn what_the_store_says_of_a_purchase_that_did_not_happen_is_shown() {
             (StoreNews::Cancelled, BuyingStage::Ready),
             (StoreNews::Pending, BuyingStage::AwaitingApproval),
             (StoreNews::NothingToRestore, BuyingStage::NothingToRestore),
-            (StoreNews::Failed("no".into()), BuyingStage::Failed("no".into())),
+            (
+                StoreNews::Failed("no".into()),
+                BuyingStage::Failed("no".into()),
+            ),
         ] {
             let restore = pro_page(&p).restore;
             p.app.press(&restore);

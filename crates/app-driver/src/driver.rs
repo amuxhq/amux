@@ -185,7 +185,9 @@ impl<I: Send + 'static> Driver<I> {
     /// profile's account, with the sign-in its installation holds.
     fn host(&self, hosted: &Arc<dyn Hosted>, effect: Effect) -> Option<Effect> {
         let as_account = |call: CloudCall, profile: &ProfileId, made: AccountCall| {
-            let went = hosted.session(profile).map(|session| hosted.account(session, made));
+            let went = hosted
+                .session(profile)
+                .map(|session| hosted.account(session, made));
             self.answer(async move {
                 let went = match went {
                     Some(went) => went.await,

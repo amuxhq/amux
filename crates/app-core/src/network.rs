@@ -49,14 +49,22 @@ pub struct NetworkView {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum Sight {
     /// Why amux looks at the network, before the system asks.
-    Unexplained { look: Offer },
+    Unexplained {
+        look: Offer,
+    },
     Looking,
     /// Nobody let amux look: only the system's settings undo it.
-    Refused { open_settings: Offer },
+    Refused {
+        open_settings: Offer,
+    },
     /// Wi-Fi is off, or joins no network.
-    NoNetwork { open_settings: Offer },
+    NoNetwork {
+        open_settings: Offer,
+    },
     /// The system would not look.
-    Failed { look_again: Offer },
+    Failed {
+        look_again: Offer,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -121,7 +129,8 @@ impl Network {
         if let Some(bytes) = cx.kept(EXPLAINED) {
             self.explained = Kept::Read(bytes.is_some());
         }
-        if self.explained == Kept::Read(false) && seen == LocalNetwork::Unasked
+        if self.explained == Kept::Read(false)
+            && seen == LocalNetwork::Unasked
             && paired_anywhere(cx.told())
         {
             self.act(NetworkAct::Look, cx);

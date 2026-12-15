@@ -99,9 +99,9 @@ impl Notifications {
     /// Whether a profile's notifications are still being taken away, which
     /// asks the service with the sign-in it is about to lose.
     pub fn holds(&self, profile: &ProfileId) -> bool {
-        self.profiles.get(profile).is_some_and(|one| {
-            one.calling || self.keys.get(&one.host) == Some(&Key::Asked)
-        })
+        self.profiles
+            .get(profile)
+            .is_some_and(|one| one.calling || self.keys.get(&one.host) == Some(&Key::Asked))
     }
 
     /// `leaving` are the profiles about to sign out or be taken off, whose
@@ -186,7 +186,13 @@ impl Notifications {
         }
     }
 
-    fn settle_one(&mut self, profile: ProfileId, host: Vec<u8>, wanted: Option<bool>, cx: &mut Cx<'_>) {
+    fn settle_one(
+        &mut self,
+        profile: ProfileId,
+        host: Vec<u8>,
+        wanted: Option<bool>,
+        cx: &mut Cx<'_>,
+    ) {
         let key = self.keys.entry(host.clone()).or_insert_with(|| {
             cx.effect(Effect::NotificationKey {
                 host: host.clone(),

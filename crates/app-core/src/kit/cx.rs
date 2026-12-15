@@ -11,8 +11,10 @@ use super::app::{
     Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, ProxySaid, Seed,
     Zone,
 };
-use super::device::{CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, StoreNews};
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
+use super::device::{
+    CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, StoreNews,
+};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
 use super::keys::{Keyboard, KeysTarget};

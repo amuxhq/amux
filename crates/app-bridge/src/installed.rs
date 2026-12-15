@@ -52,7 +52,10 @@ impl Hosted for Installed {
     }
 
     fn account(&self, session: Session, call: AccountCall) -> BoxFuture<'static, CloudWent> {
-        let Session { service: cloud, token } = session;
+        let Session {
+            service: cloud,
+            token,
+        } = session;
         let request = match call {
             AccountCall::RegisterDevice { host, device } => {
                 let Some(host) = host_name(&host) else {

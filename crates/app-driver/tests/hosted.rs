@@ -80,7 +80,10 @@ fn signed_in() -> Arc<Told> {
         service: "https://amux.sh".to_owned(),
         token: "token-a".to_owned(),
     };
-    told.signed_in.lock().unwrap().push((PROFILE.to_vec(), session));
+    told.signed_in
+        .lock()
+        .unwrap()
+        .push((PROFILE.to_vec(), session));
     told
 }
 
@@ -109,7 +112,9 @@ fn deleting_an_account_is_asked_as_its_profile_and_heard_by_the_core() {
     }));
     assert_eq!(
         outside.came(),
-        Input::Host(HostNews::Account(AccountNews::Deletion(DeletionWent::Deleted)))
+        Input::Host(HostNews::Account(AccountNews::Deletion(
+            DeletionWent::Deleted
+        )))
     );
     assert_eq!(told.said(), ["delete ada@example.com as token-a"]);
 }

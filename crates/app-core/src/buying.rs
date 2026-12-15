@@ -11,13 +11,17 @@
 //! read again at once, rather than when the relay link next renews.
 
 use crate::accounts::Standing;
-use crate::kit::{CloudCall, CloudWent, Cx, Effect, ProfileId, SignedPurchase, StoreNews, StorePlan};
+use crate::kit::{
+    CloudCall, CloudWent, Cx, Effect, ProfileId, SignedPurchase, StoreNews, StorePlan,
+};
 use crate::{Act, Offer, Why};
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum BuyingAct {
     /// The yearly plan, or the monthly.
-    Choose { yearly: bool },
+    Choose {
+        yearly: bool,
+    },
     Buy,
     /// Puts back a subscription the store's account already has, as on a
     /// new phone.

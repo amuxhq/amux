@@ -24,8 +24,8 @@ use crate::kit::{
 };
 use crate::message::MessageAct;
 use crate::network::Network;
-use crate::notifications::Notifications;
 use crate::new_agent::{Manner, NewAgent, NewAgentAct, NewAgentNews};
+use crate::notifications::Notifications;
 use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
 use crate::reports::Reports;

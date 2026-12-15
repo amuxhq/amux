@@ -1,6 +1,7 @@
 //! Pages, tabs, sheets and Back.
 
 use app_core::accounts::SignInOfferView;
+use app_core::card::{AgentSetting, CardAct};
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::Offer;
 use app_core::{Act, FieldId, Gone, Tool};
@@ -233,7 +234,7 @@ fn an_agent_deleted_elsewhere_takes_its_pages_and_the_person_is_told() {
 }
 
 #[test]
-fn a_picker_raised_over_a_chat_goes_with_it() {
+fn a_picker_or_the_card_over_the_chat_covers_it_and_back_puts_it_away_first() {
     on_each_phone(|mut p| {
         let agent = p.agent("fix-login");
         let model = |value: &str| wire::OfferedModel {
@@ -254,14 +255,24 @@ fn a_picker_raised_over_a_chat_goes_with_it() {
         let send = p.app.screen().chats[&p.chat(&agent)].composer.send.clone();
         p.app.press(&send);
         p.w.settle();
-        let Some(SheetKind::Pick(chat, _)) = p.sheet() else {
-            panic!("the picker is up: {:?}", p.sheet());
-        };
-        assert_eq!(chat, p.chat(&agent));
+        let chat = p.chat(&agent);
+        let card = |p: &Pocket| p.app.screen().chats[&chat].parts.card.clone();
+        assert_eq!(
+            card(&p).and_then(|card| card.picking),
+            Some(AgentSetting::Model)
+        );
         assert_eq!(p.reading(), None, "the chat is covered");
-        p.studio.delete(&agent);
-        p.w.settle();
-        assert_eq!((p.sheet(), p.stack()), (None, vec![]));
+        p.back();
+        assert_eq!(card(&p).and_then(|card| card.picking), None);
+        assert_eq!(p.stack(), [PhonePage::Chat(chat.clone())]);
+        assert_eq!(p.reading(), Some(chat.clone()));
+
+        p.go(Act::Card(chat.clone(), CardAct::Open));
+        assert!(card(&p).is_some_and(|card| card.open));
+        assert_eq!(p.reading(), None, "the chat is covered");
+        p.back();
+        assert!(card(&p).is_some_and(|card| !card.open));
+        assert_eq!(p.stack(), [PhonePage::Chat(chat.clone())]);
     });
 }
 

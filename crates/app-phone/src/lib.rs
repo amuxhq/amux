@@ -15,9 +15,10 @@ mod screen;
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
-use app_core::composer::{ClientCommand, ComposerNews};
+use app_core::card::Overview;
+use app_core::composer::ComposerNews;
 use app_core::files::FilesOf;
-use app_core::kit::{Broken, ChatId, Cx, HostFacts, ProfileId, Told};
+use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
@@ -146,8 +147,6 @@ pub enum SheetKind {
     Settings,
     /// The person's accounts, to switch between.
     Accounts,
-    /// The chat's picker for what a bare `/model` or `/effort` names.
-    Pick(ChatId, ClientCommand),
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -175,6 +174,7 @@ impl Shape for Phone {
     type Frame = PhoneFrame;
 
     const QUESTIONS: Questions = Questions::OneByOne;
+    const OVERVIEW: Overview = Overview::PulledIn;
     const RESTARTS_IN_FRONT: bool = false;
 
     fn new(config: PhoneConfig) -> Place {
@@ -214,8 +214,8 @@ impl Shape for Phone {
                 }
             }
             News::Composer(chat, ComposerNews::TakeKeys) => place.take_keys(chat),
-            News::Composer(chat, ComposerNews::Pick(command)) => place.pick(chat, command),
-            News::Composer(_, ComposerNews::AskName) => {}
+            // The body has the card pick; it is drawn over the chat.
+            News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) => place.started(chat),
             News::NewAgent(NewAgentNews::NotMade(not_made)) => place.not_made(not_made),
@@ -247,7 +247,7 @@ impl Shape for Phone {
         place.frame(body, told)
     }
 
-    fn check(place: &Place, body: &Body, facts: &HostFacts) -> Result<(), Broken> {
-        place.check(body, facts)
+    fn check(place: &Place, body: &Body, kit: &Kit) -> Result<(), Broken> {
+        place.check(body, kit.facts())
     }
 }

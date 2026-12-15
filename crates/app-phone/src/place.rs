@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use app_core::accounts::Holder;
-use app_core::composer::ClientCommand;
+use app_core::card::CardAct;
 use app_core::files::{FilesNews, FilesOf};
 use app_core::fleet::Change;
 use app_core::kit::{
@@ -11,7 +11,7 @@ use app_core::kit::{
 };
 use app_core::new_agent::NotMade;
 use app_core::reports::ReportView;
-use app_core::{Body, FieldId, Gone, Page, Tool, Wanted};
+use app_core::{Act, Body, FieldId, Gone, Page, Tool, Wanted};
 
 use crate::screen::{GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, SheetView, TabView};
 use crate::{PhoneConfig, PhoneIntent, PhonePage, SheetKind, Showing, Tab};
@@ -24,13 +24,11 @@ pub struct StackPage {
     pub page: PhonePage,
 }
 
+/// One of the whole app's, which stays whatever moves beneath it.
 #[derive(Debug)]
 struct Sheet {
     id: u64,
     kind: SheetKind,
-    /// The page it was raised over, which it goes with. None for one of the
-    /// whole app's, which stays whatever moves beneath it.
-    over: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -122,11 +120,7 @@ impl Place {
 
     pub(crate) fn raise(&mut self, kind: SheetKind) {
         let id = self.next();
-        self.sheet = Some(Sheet {
-            id,
-            kind,
-            over: None,
-        });
+        self.sheet = Some(Sheet { id, kind });
     }
 
     fn show(&mut self, showing: Showing, sheet: SheetKind, page: PhonePage) {
@@ -396,19 +390,6 @@ impl Place {
         self.keys = Some(KeysTo { field, ask });
     }
 
-    pub(crate) fn pick(&mut self, chat: ChatId, command: ClientCommand) {
-        let Some(top) = self.top().filter(|top| top.page.reads() == Some(&chat)) else {
-            return;
-        };
-        let over = Some(top.id);
-        let id = self.next();
-        self.sheet = Some(Sheet {
-            id,
-            kind: SheetKind::Pick(chat, command),
-            over,
-        });
-    }
-
     /// Made good after everything else has settled. Says whether it moved.
     pub(crate) fn settle(&mut self, body: &mut Body, told: &Told) -> bool {
         let mut moved = match body.accounts.current() {
@@ -443,14 +424,6 @@ impl Place {
                 });
             }
             self.forget(&chat);
-            moved = true;
-        }
-        if let Some(Sheet {
-            over: Some(over), ..
-        }) = &self.sheet
-            && !self.pages().any(|at| at.id == *over)
-        {
-            self.sheet = None;
             moved = true;
         }
         let mut files = std::mem::take(&mut self.files);
@@ -534,7 +507,15 @@ impl Place {
             && !facts.locked
             && self.sheet.is_none()
             && !self.offer_up()
+            && self.card_over(body).is_none()
             && !matches!(report, Some(ReportView::Open(_)))
+    }
+
+    /// The chat on top, where its card or a list of its settings is pulled
+    /// in over it, with how that is put away.
+    fn card_over(&self, body: &Body) -> Option<(&ChatId, CardAct)> {
+        let chat = self.reading()?;
+        Some((chat, body.chats.get(chat)?.card.over_chat()?))
     }
 
     /// An account offer waits for what the person is busy with: a sheet, or
@@ -599,6 +580,9 @@ impl Place {
         if let Some(sheet) = &self.sheet {
             return Offer::Ready(PhoneIntent::Leave(sheet.id));
         }
+        if let Some((chat, put_away)) = self.card_over(body) {
+            return Offer::Ready(PhoneIntent::Act(Act::Card(chat.clone(), put_away)));
+        }
         if let Some(top) = self.top() {
             return Offer::Ready(PhoneIntent::Leave(top.id));
         }
@@ -641,15 +625,6 @@ impl Place {
                 return broken(format!("the foot of {:?} is not on screen", self.tab));
             }
             None => {}
-        }
-        if let Some(Sheet {
-            over: Some(over),
-            kind,
-            ..
-        }) = &self.sheet
-            && !self.pages().any(|at| at.id == *over)
-        {
-            return broken(format!("{kind:?} is up over a page that is gone"));
         }
         for at in self.pages() {
             let chat = at.page.chat();
@@ -704,6 +679,5 @@ fn sheet_page(sheet: &SheetKind) -> Option<Page> {
         SheetKind::NewAgent => Some(Page::NewAgent),
         SheetKind::Settings => Some(Page::Settings),
         SheetKind::Accounts => Some(Page::Accounts),
-        SheetKind::Pick(..) => None,
     }
 }

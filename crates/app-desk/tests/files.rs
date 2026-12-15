@@ -9,8 +9,8 @@ use app_core::files::{
     FindView, Finder, LineRange, Listing,
 };
 use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, Kind, Offer};
-use app_core::{Act, FieldId, Tool, Why};
-use app_desk::DeskIntent;
+use app_core::{Act, FieldId, Why};
+use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, World};
 use ui_view::{
     AttachmentView, FileLink, FilesProblem, FolderRow, FolderRowOf, FoundRun, LinesChanged,
@@ -80,7 +80,29 @@ impl Desk {
     }
 
     fn show_files(&mut self) {
-        self.go(DeskIntent::OpenTool(Tool::Files));
+        self.go(self.tools(ToolsAct::Open(Shows::Files)));
+    }
+
+    fn tools(&self, act: ToolsAct) -> DeskIntent {
+        DeskIntent::Tools(self.chat.clone(), act)
+    }
+
+    /// What the tabs beside the chat show, the one in front first.
+    fn tabs(&self) -> Vec<Shows> {
+        let frame = &self.app.screen().frame;
+        let tabs = frame.tools.as_ref().map_or(&[][..], |tools| &tools.tabs);
+        let (front, rest): (Vec<_>, Vec<_>) = tabs.iter().partition(|tab| tab.front);
+        let tabs = front.into_iter().chain(rest);
+        tabs.map(|tab| tab.shows.clone()).collect()
+    }
+
+    fn close_files(&mut self) {
+        let frame = &self.app.screen().frame;
+        let tabs = &frame.tools.as_ref().expect("the chat is on screen").tabs;
+        let tab = tabs.iter().find(|tab| tab.shows == Shows::Files);
+        let close = tab.expect("files are open").close.clone();
+        self.app.press(&close);
+        self.w.settle();
     }
 
     fn of(&self) -> FilesOf {
@@ -499,15 +521,16 @@ fn reading_again_reads_the_folders_the_counts_the_search_and_the_file() {
 }
 
 #[test]
-fn a_folder_has_a_page_of_its_own_where_an_app_has_pages() {
+fn a_folder_gone_to_opens_in_the_files_beside_the_chat() {
     let mut desk = looking();
-    let code = desk.at("code");
-    let tool = Tool::Folder(code.clone());
-    desk.go(DeskIntent::OpenTool(tool));
-    let pane = desk.looked();
-    let rows = &pane.rows[&Listing::Folder(code)];
-    assert_eq!(drawn(rows), ["> docs", "> src", "README.md"]);
-    assert_eq!(pane.folders[0].name, "code");
+    let docs = desk.at("code/docs");
+    desk.file_act(FilesAct::Folder(docs));
+    assert_eq!(desk.tabs(), [Shows::Files]);
+    assert_eq!(
+        desk.tree(),
+        ["notes.md"],
+        "outside the agent's folder, it is the top"
+    );
 }
 
 // --- searching ------------------------------------------------------------------
@@ -568,7 +591,8 @@ fn words_typed_on_keep_the_lines_that_still_hold_them_and_take_no_answer_to_the_
 fn a_search_typed_before_the_repository_is_known_runs_once_it_is() {
     let mut desk = looking();
     let first = desk.w.hold_reply(&desk.app, Kind::ListFolder, desk.studio);
-    desk.app.press_stale(DeskIntent::OpenTool(Tool::Files));
+    desk.app
+        .press_stale(desk.tools(ToolsAct::Open(Shows::Files)));
     desk.w.until_held(&first);
     desk.search("login");
     desk.w.advance(1000);
@@ -727,7 +751,7 @@ fn an_html_file_opens_as_a_page_unless_a_line_is_named_or_it_cannot_be_read() {
     desk.studio.write("code/src/demo.html", "<p>Hello</p>\n");
     desk.open_file("demo.html");
     assert!(desk.app.screen().files.is_empty());
-    assert_eq!(desk.app.screen().frame.tools, [Tool::Previews]);
+    assert_eq!(desk.tabs(), [Shows::Previews]);
     desk.open_link(line("demo.html", 1));
     assert_eq!(desk.reads(), "<p>Hello</p>\n");
     desk.open_file("gone.html");
@@ -879,10 +903,10 @@ fn another_file_takes_the_place_of_one_still_being_read_and_aside_it_has_its_own
     assert_eq!(desk.reads(), "fn main() {}\n");
     let link = FileLink::whole("login.rs");
     desk.file_act(FilesAct::Open { link, aside: true });
-    let names: Vec<&str> = (desk.looked().open.iter())
-        .map(|file| file.name.as_str())
-        .collect();
-    assert_eq!(names, ["main.rs", "login.rs"]);
+    assert_eq!(desk.file().name, "login.rs");
+    assert_eq!(desk.tabs(), [Shows::File(desk.file().id), Shows::Files]);
+    desk.show_files();
+    assert_eq!(desk.file().name, "main.rs", "still beside the folders");
 }
 
 #[test]
@@ -961,7 +985,7 @@ fn a_changed_files_counts_lead_to_its_change() {
     desk.agent_changed("code/src/login.rs", "fn other() {}\n");
     let show = desk.file().show_change.clone();
     desk.app.press(&show);
-    assert!(desk.app.screen().frame.tools.contains(&Tool::Review));
+    assert_eq!(desk.tabs()[0], Shows::Review);
 }
 
 #[test]
@@ -1061,7 +1085,7 @@ fn a_copy_goes_on_after_the_chat_is_left() {
     let held = desk.w.hold_reply(&desk.app, Kind::ReadFile, desk.studio);
     save_to(&mut desk, "/tmp/all.zip");
     desk.w.until_held(&held);
-    desk.go(DeskIntent::CloseTool(Tool::Files));
+    desk.close_files();
     desk.leave();
     desk.w.advance(60 * 60 * 1000);
     desk.w.release(held);

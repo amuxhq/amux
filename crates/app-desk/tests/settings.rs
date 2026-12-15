@@ -6,7 +6,7 @@ use app_core::settings::{
     ExperimentLine, Setting, SettingLines, SettingsAct, SettingsPage, Switch,
 };
 use app_core::{Act, FieldId, NotTaken, Offer, Page, Why};
-use app_desk::{DeskCore, DeskIntent};
+use app_desk::{DeskCore, DeskIntent, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, World};
 use wire::{ByteKey, ExperimentList, UpdateSettingsRequest};
@@ -57,7 +57,8 @@ impl Person {
     }
 
     fn close(&mut self) {
-        self.app.press_stale(DeskIntent::ClosePage(Page::Settings));
+        self.app
+            .press_stale(DeskIntent::Window(WindowAct::CloseSettings));
         self.w.settle();
     }
 

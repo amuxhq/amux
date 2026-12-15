@@ -187,8 +187,9 @@ impl Asks {
             .is_some_and(|card| card.state != CardState::Dismissed)
     }
 
-    /// Whether letting the chat go would lose a half-written answer.
-    pub fn holds(&self) -> bool {
+    /// Whether an answer was begun and not sent: letting the chat go would
+    /// lose it.
+    pub fn half_written(&self) -> bool {
         self.entered.as_ref().is_some_and(Entered::begun)
     }
 

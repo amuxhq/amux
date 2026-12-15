@@ -12,7 +12,7 @@ use app_core::previews::{
     NotLoaded, PageKind, PageProblem, PageTo, PageView, PreviewsAct, PreviewsView, page_may_go,
 };
 use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
-use app_core::{Act, Offer};
+use app_core::Act;
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Experiment, Machine, World, experiments};
 use ui_view::{FileLink, FilesProblem};

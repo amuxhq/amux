@@ -8,7 +8,7 @@ use app_core::accounts::{DeletionWent, Seller};
 use app_core::kit::{CloudWent, ProfileId, PushDevice, SignedPurchase};
 use app_driver::{AccountCall, Hosted, Session};
 use app_embedded::EmbeddedRuntime;
-use app_runtime::values::{
+use app_values::{
     AccountFailure, AccountReply, AccountRequest, DeletionAnswer, PurchaseSource, PushEnvironment,
     PushRegistration, PushTransport, StorePurchase,
 };

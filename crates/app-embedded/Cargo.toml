@@ -10,7 +10,7 @@ autotests = false
 [dependencies]
 log-file = { workspace = true }
 analytics = { workspace = true }
-app-runtime = { workspace = true }
+app-values = { workspace = true }
 client = { workspace = true }
 node = { workspace = true }
 os = { workspace = true }
@@ -23,6 +23,9 @@ uuid = { workspace = true, features = ["v4"] }
 wire = { workspace = true, features = ["grpc"] }
 
 [dev-dependencies]
+app-core = { workspace = true }
+app-driver = { workspace = true }
+app-phone = { workspace = true }
 futures-util = { workspace = true }
 ui-state = { workspace = true }
 patience = { workspace = true }

@@ -5,7 +5,6 @@
 use std::sync::{Arc, Condvar, Mutex};
 
 use app_embedded::{Cores, EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
-use app_runtime::{AppRuntime, Wake};
 use client::{Surface, SystemClock};
 
 fn config(dir: &std::path::Path) -> StartConfig {
@@ -58,18 +57,6 @@ fn loopback() -> EdgeOverrides {
     }
 }
 
-async fn app(embedded: &EmbeddedRuntime, profile: ProfileId) -> AppRuntime {
-    let wake = Arc::new(|_: Wake| {});
-    AppRuntime::open(
-        embedded.node(profile).unwrap(),
-        Arc::new(SystemClock),
-        embedded.host_id(profile).unwrap(),
-        wake,
-    )
-    .await
-    .unwrap()
-}
-
 /// The one profile a fresh installation has.
 async fn only_profile(embedded: &EmbeddedRuntime) -> ProfileId {
     let profiles = embedded
@@ -103,9 +90,18 @@ async fn a_phone_dump_carries_the_runtimes_log_redacted() {
     .unwrap();
     tracing::warn!("a relay call failed: Authorization: Bearer {KEY}");
     let profile = only_profile(&embedded).await;
-    let app = app(&embedded, profile).await;
 
-    let bundle = app.dump("from the phone").await.unwrap();
+    let response = embedded
+        .node(profile)
+        .unwrap()
+        .admin()
+        .dump(wire::DumpRequest {
+            reason: "from the phone".to_owned(),
+            ..wire::DumpRequest::default()
+        })
+        .await
+        .unwrap();
+    let bundle = std::path::PathBuf::from(response.report_path);
     let carried = std::fs::read_to_string(bundle.join(node::DAEMON_LOG)).unwrap();
     assert!(carried.contains("a relay call failed"), "{carried}");
     assert!(!carried.contains(KEY), "{carried}");
@@ -113,6 +109,5 @@ async fn a_phone_dump_carries_the_runtimes_log_redacted() {
         std::fs::read_to_string(&log).unwrap().contains(KEY),
         "the log itself is what the runtime wrote"
     );
-    drop(app);
     embedded.shutdown().await.unwrap();
 }

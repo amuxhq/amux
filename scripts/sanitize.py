@@ -45,7 +45,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = ["address", "thread"]
 # Every test target of these crates.
-WHOLE = ["app-bridge", "app-values", "app-runtime", "app-embedded", "store", "journal", "agent-dir"]
+WHOLE = ["app-bridge", "app-values", "app-driver", "app-embedded", "store", "journal", "agent-dir"]
 # Only the library tests: the node's and the terminal client's integration
 # suites start full testnets and would blow past the sanitizer job's runtime
 # budget; the daemon and provider processes are already exercised under the
@@ -57,8 +57,7 @@ LIBRARY = ["node", "tui"]
 # only other crates turn on in a whole-workspace build.
 FEATURES = {"tui": ["fixtures"]}
 # Tests that bound the time their acts take and the memory this process
-# holds, which a sanitizer multiplies. app-runtime's `previews` suite reaches
-# the same proxy under it.
+# holds, which a sanitizer multiplies.
 MEASURING = ["a_large_page_through_a_preview_leaves_the_phones_chats_responsive"]
 
 

@@ -170,7 +170,7 @@ async fn a_report_is_sent_signed_in_or_not_and_a_checks_dump_goes_on_its_own() {
         .dump(DumpRequest {
             reason: "the client's transcript: a test".to_owned(),
             automatic: true,
-            check: ui_runtime::TRANSCRIPT_CHECK.to_owned(),
+            check: app_core::kit::TRANSCRIPT_CHECK.to_owned(),
             ..DumpRequest::default()
         })
         .await
@@ -187,10 +187,10 @@ async fn a_report_is_sent_signed_in_or_not_and_a_checks_dump_goes_on_its_own() {
     let header = json(automatic.file("report.json").unwrap());
     assert_eq!(header["kind"], "automatic");
     assert_eq!(header["core"], "transcript");
-    assert_eq!(header["check"], ui_runtime::TRANSCRIPT_CHECK);
+    assert_eq!(header["check"], app_core::kit::TRANSCRIPT_CHECK);
     assert!(automatic.file("frame.png").is_none() && automatic.file("frame.txt").is_none());
     let manifest = carried_manifest(automatic.file("dump.pb.zst").unwrap());
-    assert_eq!(manifest["trigger"], ui_runtime::TRANSCRIPT_CHECK);
+    assert_eq!(manifest["trigger"], app_core::kit::TRANSCRIPT_CHECK);
     assert_eq!(
         automatic.file("dump.pb.zst").unwrap(),
         node::archive(&saved).unwrap(),
@@ -224,7 +224,7 @@ async fn a_report_is_sent_signed_in_or_not_and_a_checks_dump_goes_on_its_own() {
             _ => None,
         })
         .collect();
-    assert_eq!(counted, [ui_runtime::TRANSCRIPT_CHECK]);
+    assert_eq!(counted, [app_core::kit::TRANSCRIPT_CHECK]);
 
     drop(runtime);
     net.shutdown().await.unwrap();

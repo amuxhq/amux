@@ -3,6 +3,9 @@ load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
 DEPS = cargo_deps()
 
 TEST_DEPS = [
+    "//crates/app-core:app-core",
+    "//crates/app-driver:app-driver",
+    "//crates/app-phone:app-phone",
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
     "//crates/net-harness:net-harness",

@@ -61,13 +61,12 @@ which version is running.
 | --- | --- |
 | `installer` | Steps 1 and 2. Finds the installation and its front door; `ensure` starts amux, or installs it, checking the download against the release's signed manifest. It touches nothing already running, so a client calls it at every launch. |
 | `client` | Typed calls to the front door (`Installation`) and to each profile (`Client`), with every socket detail below handled. What this machine's amux answers itself is `inventory()`, `sessions()`, `drafts()` and `admin()`; acting on an agent is `agent(&row)`, and on a machine, such as starting an agent there, `host(&host_id)`, so every call goes to the machine it is for. |
-| `ui-runtime` | The drivers: `Fleet` follows a profile's agents and `Session` one chat. They hold the streams, reconnect when amux restarts and start over when they fall behind. |
-| `ui-state`, `ui-view` | Optional. `ui-state` is the drivers' model; `ui-view` turns it into what a screen shows (the fleet's sections and rows, a chat's rows and ask cards) as plain values, and leaves wording, layout and theme to the client. The terminal client and the iPhone app draw these. |
+| `app-core`, `app-driver` | Optional. `app-core` is the pure state-machine core shared by amux's own clients (fleet, chats, composer, asks, reviews, files, terminals, devices); `app-driver` drives a core against a daemon over `client`. |
 
 Take as many as the client wants. `installer` stands apart. A client with
 its own model of the fleet takes `client` alone and reads
-`client.inventory().subscribe()` itself; `ui-runtime` on top of it handles the streams;
-`ui-view` adds the ready-made rows.
+`client.inventory().subscribe()` itself; `app-core` and `app-driver` on top
+handle reconnects, folding, drafts and screen diffs.
 
 The crates are not published to crates.io. Depend on them from Git, pinned
 to the tag of the amux release whose daemon the client talks to:
@@ -76,9 +75,8 @@ to the tag of the amux release whose daemon the client talks to:
 [dependencies]
 client = { git = "https://github.com/amuxhq/amux", tag = "vX.Y.Z" }
 installer = { git = "https://github.com/amuxhq/amux", tag = "vX.Y.Z" }
-ui-runtime = { git = "https://github.com/amuxhq/amux", tag = "vX.Y.Z" }
-ui-state = { git = "https://github.com/amuxhq/amux", tag = "vX.Y.Z" }
-ui-view = { git = "https://github.com/amuxhq/amux", tag = "vX.Y.Z" }
+wire = { git = "https://github.com/amuxhq/amux", tag = "vX.Y.Z" }
+futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -93,20 +91,20 @@ A whole client in one file. It makes sure amux is running, opens the
 installation's first profile, and prints its agents again each time they
 change.
 
-<!-- source: crates/ui-runtime/examples/fleet.rs -->
+<!-- source: crates/client/examples/fleet.rs -->
 ```rust
 //! A whole amux client in one file: it makes sure amux is running, opens
-//! the installation's first profile and prints its fleet, again each time
+//! the installation's first profile and prints its agents, again each time
 //! the fleet changes. docs/guide/build/build-a-client.md walks through it.
 //!
-//! cargo run -p ui-runtime --example fleet
+//! cargo run -p client --example fleet
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use client::{Installation, Surface, SystemClock};
-use ui_runtime::Fleet;
-use ui_view::{FleetView, SecondLine};
+use client::{Installation, Surface};
+use futures_util::StreamExt as _;
+use wire::inventory_event::Of;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -129,74 +127,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let profiles = installation.list_profiles().await?;
     let profile = profiles.first().ok_or("the installation has no profiles")?;
     let client = installation.open_profile(profile).await?;
-    // Which host is this machine: the views say whether each agent's host
-    // can be reached from here.
-    let local_host = client.admin().get_device_identity().await?.host_id;
 
-    // 3. Follow the fleet. The driver keeps the stream open, reconnects
-    // when amux restarts and starts over when it falls behind.
-    let fleet = Fleet::connect(client, SystemClock).await?;
-    let mut changed = fleet.changed();
-    let mut shown = None;
-    loop {
-        // A change the list does not show (an agent's progress within a
-        // step) wakes this too; print only what looks different.
-        let now = view(&fleet, &local_host);
-        if shown.as_ref() != Some(&now) {
-            print(&now);
-            shown = Some(now);
+    // 3. Follow the fleet's inventory stream: every current host and agent
+    // lands before CaughtUp, then each change as it happens.
+    let mut stream = client.inventory().subscribe().await?;
+    let mut hosts: BTreeMap<Vec<u8>, String> = BTreeMap::new();
+    let mut agents: BTreeMap<(Vec<u8>, Vec<u8>), wire::Agent> = BTreeMap::new();
+    let mut caught_up = false;
+    while let Some(event) = stream.next().await {
+        match event?.of {
+            Some(Of::Host(host)) => {
+                hosts.insert(host.host_id().to_vec(), host.name().to_owned());
+            }
+            Some(Of::HostRemoved(gone)) => {
+                hosts.remove(&gone.host_id);
+            }
+            Some(Of::Agent(agent)) => {
+                agents.insert((agent.host_id.clone(), agent.agent_id.clone()), agent);
+            }
+            Some(Of::AgentRemoved(gone)) => {
+                agents.remove(&(gone.host_id, gone.agent_id));
+            }
+            Some(Of::CaughtUp(_)) => caught_up = true,
+            Some(Of::Lagged(_)) => break,
+            None => continue,
         }
-        if let Some(error) = fleet.ended() {
-            return Err(error.into());
-        }
-        changed.changed().await?;
-    }
-}
-
-/// The fleet as amux's own clients list it: sections of families, each row
-/// with the line under its name.
-fn view(fleet: &Fleet, local_host: &[u8]) -> FleetView {
-    // Read each session before the fleet, never holding both at once.
-    let lines: HashMap<_, _> = fleet
-        .sessions()
-        .into_iter()
-        .map(|session| {
-            let state = session.state();
-            (
-                ui_state::agent_key(state.agent()),
-                ui_view::session_line(&state),
-            )
-        })
-        .collect();
-    let state = fleet.state();
-    ui_view::fleet_view(&state, local_host, &lines, &|_| true)
-}
-
-fn print(view: &FleetView) {
-    println!("\n{} need you, {} working", view.need_you, view.working);
-    for section in &view.sections {
-        println!("{:?}", section.kind);
-        for row in &section.rows {
-            let card = &row.card;
-            let line = second_line(&row.second_line);
-            println!("  {} on {}: {line}", card.name, card.host);
+        if caught_up {
+            print(&hosts, &agents);
         }
     }
+    Ok(())
 }
 
-fn second_line(line: &SecondLine) -> String {
-    match line {
-        SecondLine::Said(said) => format!("says {said:?}"),
-        SecondLine::Step(step) => step.words.clone(),
-        SecondLine::LastSaid(said) => said.clone(),
-        SecondLine::Exited(cause) => format!("exited: {cause:?}"),
-        SecondLine::HostRevoked => "its host no longer trusts this machine".into(),
-        SecondLine::Blank => String::new(),
+fn print(hosts: &BTreeMap<Vec<u8>, String>, agents: &BTreeMap<(Vec<u8>, Vec<u8>), wire::Agent>) {
+    println!("\n{} agent(s)", agents.len());
+    for agent in agents.values() {
+        let host = hosts
+            .get(&agent.host_id)
+            .map(String::as_str)
+            .unwrap_or("unknown");
+        println!("  {} on {} ({:?})", agent.name, host, agent.lifecycle());
     }
 }
 ```
 
-From a checkout, `cargo run -p ui-runtime --example fleet` runs it. With
+From a checkout, `cargo run -p client --example fleet` runs it. With
 `AMUX_CONFIG` naming a development installation it only attaches;
 without, it acts on the person's own installation, and installs amux if it
 is missing.
@@ -207,10 +182,10 @@ What it leaves out, and where to find it:
   choose, and follows `subscribe_profiles` so the list stays current.
 - **Signing in.** Listing agents needs no account. `Installation::sign_in`
   streams the sign-in ([step 4](#4-sign-in)).
-- **Opening a chat.** `Fleet::open` gives the agent's `Session`, and
-  `ui_view::feed` turns its state into the chat's rows. Pair every
-  open with `Fleet::close`.
-- **Acting on agents.** `Fleet::stop`, and `client.agent(&row)` for one
+- **Opening a chat.** `client.sessions().subscribe(&agent_id, tail)` streams
+  one agent's chat, or `app-core` + `app-driver` handle folding, paging and
+  drafts for you.
+- **Acting on agents.** `client.agent(&row)` for one
   agent: `send_input`, `send_message`, `rename`, `set_filing`, `resume`,
   `preview_delete`, `delete`, `put_blob` and `changes`, which are the
   protocol's calls of those names. A new agent starts from the machine

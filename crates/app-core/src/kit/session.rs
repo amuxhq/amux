@@ -44,7 +44,7 @@ const TURN_PAGE: u32 = 200;
 /// Prefixes the reason of a report a transcript that failed its own check
 /// asks for, and names that check.
 const TRANSCRIPT_DUMP: &str = "the client's transcript: ";
-const TRANSCRIPT_CHECK: &str = "transcript.window";
+pub const TRANSCRIPT_CHECK: &str = "transcript.window";
 
 /// How much of a chat is followed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

@@ -46,9 +46,12 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATES = [
     "crates/ui-state",
     "crates/ui-view",
-    "crates/ui-runtime",
+    "crates/app-core",
+    "crates/app-desk",
+    "crates/app-phone",
+    "crates/app-term",
+    "crates/app-driver",
     "crates/tui",
-    "crates/app-runtime",
 ]
 
 # The Apple apps, whose Swift is searched too.
@@ -136,23 +139,6 @@ ALLOWED: list[Allowed] = [
     Allowed("apps/apple/Packages/AmuxCore/Sources/AmuxWords/ProviderMarks.swift", "source", r'case "',
             "a table of the provider marks the apps may carry, keyed by the host's provider id; "
             "a lookup, not a decision"),
-    # The host the tests' and the storybook's agents run on.
-    *(
-        Allowed("crates/tui/src/sessions.rs", function, f"{KIND}|{ID}",
-                "storybook fixtures: the host offers Claude and Codex, and lists what each kind "
-                "can do, as a daemon describes them")
-        for function in ("agent", "offered", "offered_providers")
-    ),
-    # The storybook, which draws each kind's vocabulary from fixtures of it.
-    *(
-        Allowed("crates/tui/src/vocabulary.rs", function, f"{KIND}|{ID}",
-                "storybook fixtures: each kind's vocabulary drawn from an authored agent of that kind")
-        for function in (
-            "around_a_chat", "authored_agent", "authored_home", "card", "cards", "chat_markdown",
-            "components", "control_chats", "group", "native_composers", "provider_of",
-            "story_snapshot",
-        )
-    ),
 ]
 
 

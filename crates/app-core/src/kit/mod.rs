@@ -42,7 +42,7 @@ pub use screen::{
     Control, Handed, Keyed, Memo, Offer, Parts, RowsMoved, Shared, Tally, memos_off, move_rows,
     rows_moved, without_memos,
 };
-pub use session::{Blob, Depth, Older, SessionFollow, SessionWant};
+pub use session::{Blob, Depth, Older, SessionFollow, SessionWant, TRANSCRIPT_CHECK};
 pub use told::{Follow, Have, Told};
 pub use trace::Trace;
 

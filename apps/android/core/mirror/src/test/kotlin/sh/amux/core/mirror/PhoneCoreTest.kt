@@ -93,5 +93,6 @@ class PhoneCoreTest {
         override fun kept(name: String, bytes: ByteArray?) = Unit
         override fun lifecycle(input: Lifecycle) = Unit
         override fun discovered(found: List<Found>) = Unit
+        override fun warm(host: ByteKey, agent: ByteKey, inBackground: Boolean, timeoutMs: UInt): Boolean = false
     }
 }

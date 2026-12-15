@@ -5,9 +5,10 @@ DEPS = cargo_deps()
 # What only the specifications use: the clients they watch a net through.
 TEST_DEPS = [
     "//crates/analytics:analytics",
-    "//crates/app-runtime:app-runtime",
+    "//crates/app-core:app-core",
+    "//crates/app-driver:app-driver",
+    "//crates/app-phone:app-phone",
     "//crates/interpret:interpret",
-    "//crates/ui-runtime:ui-runtime",
     "//crates/ui-state:ui-state",
     "//crates/ui-view:ui-view",
 ]

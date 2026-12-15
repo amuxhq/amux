@@ -14,11 +14,30 @@ use app_core::message::{MessageAct, Picked};
 use app_core::{Act, ChatPane, ScreenMoved};
 use app_desk::{DeskChanges, DeskConfig, DeskIntent, DeskScreen};
 use app_driver::Woken;
-use net_harness::Net;
+use net_harness::{AgentDecl, FakeKind, Net, PATIENCE, Topology};
+use provider_fakes::script::Step;
 use ui_state::AgentKey;
 use ui_view::RowKind;
 
-use super::{PATIENCE, topology};
+fn topology() -> Topology {
+    let steps = vec![
+        Step::Text {
+            chunks: vec!["turn one".to_owned()],
+        },
+        Step::TurnEnd,
+        Step::Text {
+            chunks: vec!["ran it".to_owned()],
+        },
+        Step::TurnEnd,
+    ];
+    let worker = AgentDecl::new("worker", "desk")
+        .kind(FakeKind::Claude)
+        .steps(steps)
+        .prompt("go");
+    Topology::new()
+        .host("desk")
+        .agent(worker)
+}
 
 struct Window {
     app: Arc<DeskApp>,

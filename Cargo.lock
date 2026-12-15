@@ -252,13 +252,11 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "app-bridge"
 version = "0.2.0"
 dependencies = [
- "analytics",
  "app-core",
  "app-desk",
  "app-driver",
  "app-embedded",
  "app-phone",
- "app-runtime",
  "app-values",
  "aws-lc-rs",
  "base64 0.22.1",
@@ -273,8 +271,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "settings",
- "tempfile",
  "tls",
  "tokio",
  "ui-state",
@@ -345,7 +341,10 @@ name = "app-embedded"
 version = "0.2.0"
 dependencies = [
  "analytics",
- "app-runtime",
+ "app-core",
+ "app-driver",
+ "app-phone",
+ "app-values",
  "client",
  "futures-util",
  "log-file",
@@ -378,34 +377,6 @@ dependencies = [
  "ui-state",
  "ui-view",
  "uniffi",
- "wire",
-]
-
-[[package]]
-name = "app-runtime"
-version = "0.2.0"
-dependencies = [
- "agent-dir",
- "app-driver",
- "app-values",
- "client",
- "futures-util",
- "jiff",
- "models",
- "net-harness",
- "node",
- "prost",
- "provider-fakes",
- "serde_json",
- "settings",
- "sha2",
- "tempfile",
- "terminal",
- "tokio",
- "tonic",
- "ui-runtime",
- "ui-state",
- "ui-view",
  "wire",
 ]
 
@@ -1014,6 +985,7 @@ dependencies = [
  "agent-dir",
  "futures-util",
  "hyper-util",
+ "installer",
  "net-harness",
  "patience",
  "prost",
@@ -2745,7 +2717,9 @@ version = "0.1.0"
 dependencies = [
  "agent-dir",
  "analytics",
- "app-runtime",
+ "app-core",
+ "app-driver",
+ "app-phone",
  "bytes",
  "client",
  "daemon-core",
@@ -2778,7 +2752,6 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
- "ui-runtime",
  "ui-state",
  "ui-view",
  "uuid",
@@ -3160,7 +3133,6 @@ dependencies = [
  "app-phone",
  "app-test",
  "app-world",
- "ui-state",
  "ui-view",
  "uniffi",
  "wire",
@@ -5245,32 +5217,6 @@ version = "0.1.0"
 dependencies = [
  "highlight",
  "ui-view",
-]
-
-[[package]]
-name = "ui-runtime"
-version = "0.5.0"
-dependencies = [
- "client",
- "futures-util",
- "highlight",
- "installer",
- "jiff",
- "net-harness",
- "os",
- "prost",
- "provider-fakes",
- "replay-support",
- "serde_json",
- "sha2",
- "thiserror 2.0.20",
- "tokio",
- "tonic",
- "tower",
- "ui-state",
- "ui-view",
- "uuid",
- "wire",
 ]
 
 [[package]]

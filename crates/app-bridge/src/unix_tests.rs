@@ -1,96 +1,50 @@
 //! The wait a watcher makes on the wake descriptor and the stop latch.
 
+use std::io::Write as _;
+use std::os::fd::AsRawFd as _;
+use std::os::unix::net::UnixStream;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use crate::*;
-
-struct TempDir(std::path::PathBuf);
-
-impl TempDir {
-    fn new(prefix: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&path).expect("temp dir");
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn start_config(dir: &TempDir) -> StartConfig {
-    StartConfig {
-        data_dir: dir.0.to_string_lossy().into_owned(),
-        device_name: "test-phone".into(),
-        log_path: None,
-        discovery_scope: String::new(),
-        lan: false,
-        lan_bind: None,
-        relay_tcp: None,
-        relay_quic: None,
-        relay_root: None,
-        telemetry: false,
-        auto_reports: false,
-    }
-}
+use super::StopLatch;
 
 #[test]
 fn a_ring_wakes_the_wait_and_a_stop_ends_it() {
-    let dir = TempDir::new("app-bridge-wake");
-    let runtime = runtime_start(start_config(&dir)).expect("start runtime");
+    let (wake_reader, mut wake_writer) = UnixStream::pair().expect("wake pipe");
+    wake_reader.set_nonblocking(true).expect("nonblocking");
+    let latch = Arc::new(StopLatch::new().expect("stop latch"));
 
-    let _ = runtime.step();
-    runtime.ring();
-    assert_eq!(runtime.wait_wake(5_000), 1);
+    assert_eq!(latch.wait(wake_reader.as_raw_fd(), 0), 0);
+    wake_writer.write_all(&[1]).expect("ring");
+    assert_eq!(latch.wait(wake_reader.as_raw_fd(), 5_000), 1);
 
     let (ended, end) = std::sync::mpsc::channel();
-    let watched = Arc::clone(&runtime);
+    let watched = Arc::clone(&latch);
+    let fd = wake_reader.as_raw_fd();
     let watcher = std::thread::spawn(move || {
-        loop {
-            let ready = watched.wait_wake(-1);
-            if ready < 0 {
-                let _ = ended.send(ready);
-                return;
-            }
-        }
+        // Drain the ring first so wait blocks until the latch fires.
+        let mut buf = [0u8; 8];
+        let _ = std::io::Read::read(&mut &wake_reader, &mut buf);
+        let ready = watched.wait(fd, -1);
+        let _ = ended.send(ready);
     });
-    runtime.stop();
-    assert_eq!(
-        end.recv_timeout(Duration::from_secs(30)),
-        Ok(-1),
-        "the stop ends the wait"
-    );
-    watcher.join().expect("watcher");
-    assert_eq!(runtime.wait_wake(0), -1);
-}
-
-#[test]
-fn an_interrupt_ends_the_wait_even_after_a_step_drained_the_wake() {
-    let dir = TempDir::new("app-bridge-interrupt");
-    let runtime = runtime_start(start_config(&dir)).expect("start runtime");
-
-    runtime.interrupt_wake();
-    let _ = runtime.step();
-    let (ended, end) = std::sync::mpsc::channel();
-    let watched = Arc::clone(&runtime);
-    let watcher = std::thread::spawn(move || {
-        let _ = ended.send(watched.wait_wake(-1));
-    });
+    std::thread::sleep(Duration::from_millis(20));
+    latch.set();
     assert_eq!(
         end.recv_timeout(Duration::from_secs(5)),
         Ok(-1),
-        "the interrupt still ends the wait"
+        "the stop latch ends the wait"
     );
     watcher.join().expect("watcher");
-    runtime.interrupt_wake();
-    assert_eq!(runtime.wait_wake(-1), -1);
-    runtime.stop();
-    assert_eq!(runtime.wait_wake(0), -1);
+    assert_eq!(latch.wait(fd, 0), -1);
+}
+
+#[test]
+fn a_set_latch_always_returns_stopped() {
+    let (wake_reader, mut wake_writer) = UnixStream::pair().expect("wake pipe");
+    let latch = StopLatch::new().expect("stop latch");
+    wake_writer.write_all(&[1]).expect("ring");
+    latch.set();
+    assert_eq!(latch.wait(wake_reader.as_raw_fd(), -1), -1);
+    assert_eq!(latch.wait(-1, -1), -1);
 }

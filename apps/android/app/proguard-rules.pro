@@ -28,6 +28,6 @@
 -keep class sh.amux.appvalues.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.bridge.UniffiLib { *; }
 -keep class sh.amux.bridge.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.bridge.AmuxRuntime { *; }
+-keep class sh.amux.bridge.PhoneApp { *; }
 -keep class sh.amux.**$ByValue { *; }
 -keep class sh.amux.**$ByReference { *; }

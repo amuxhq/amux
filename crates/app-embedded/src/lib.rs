@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use app_runtime::values::{Bearer, BillingInterval, Found, PaywallFrom};
-pub use app_runtime::values::{ProfileView, StartConfig, UsageEvent};
+use app_values::{Bearer, BillingInterval, Found, PaywallFrom};
+pub use app_values::{ProfileView, StartConfig, UsageEvent};
 use client::{Client, Clock, Installation, Surface};
 use node::{
     CloudOptions, Daemon, DiscoveryFactory, EdgeOptions, LanOptions, ProfileRefusal,
@@ -92,8 +92,8 @@ fn usage_event(event: UsageEvent) -> analytics::Event {
         },
         UsageEvent::SignInOfferShown { role } => analytics::Event::SignInOffer {
             role: match role {
-                app_runtime::values::OfferRole::Offerer => analytics::OfferRole::Offerer,
-                app_runtime::values::OfferRole::Receiver => analytics::OfferRole::Receiver,
+                app_values::OfferRole::Offerer => analytics::OfferRole::Offerer,
+                app_values::OfferRole::Receiver => analytics::OfferRole::Receiver,
             },
             outcome: analytics::OfferOutcome::Shown,
         },

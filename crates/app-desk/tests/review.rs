@@ -1060,6 +1060,33 @@ fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
 }
 
 #[test]
+fn a_comment_on_code_the_device_no_longer_keeps_follows_its_code_not_its_line_number() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+changed 30", "why?");
+    // Two refreshes elsewhere, and the device keeps only the code they
+    // took: this page's is gone.
+    let mut other = on.another();
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
+    on.w.settle();
+    for above in ["one line more\n", "two lines more\nand another\n"] {
+        on.agent_writes("a.txt", &format!("{above}{}", numbered(60, &[30])));
+        other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Refresh));
+        on.w.settle();
+    }
+    on.saves();
+    assert!(on.writing().lost);
+    on.refreshes();
+    assert_eq!(on.writing().under, Some(on.row("+changed 30")));
+    assert_eq!(on.writing().at, SeatAt::Lines);
+    on.saves();
+    let a = on.file("a.txt");
+    let at = a.iter().position(|row| row == "+changed 30").unwrap();
+    assert_eq!(a[at + 1], "\"why?\"");
+    drop(other.effects());
+}
+
+#[test]
 fn a_new_comment_the_device_cannot_take_keeps_its_words_and_says_why() {
     let mut on = far_away();
     on.opens();

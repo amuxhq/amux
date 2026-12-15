@@ -1057,7 +1057,7 @@ final class FileProseView: NSScrollView {
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
     private final class FlippedView: NSView {
-        override var isFlipped: Bool { true }
+        nonisolated override var isFlipped: Bool { true }
     }
 
     func show(
@@ -1108,7 +1108,7 @@ struct MacProse: NSViewRepresentable {
         func open(web url: URL) { NSWorkspace.shared.open(url) }
         var previewDevice: String? { nil }
         func openAsPreview(_ url: URL) {}
-        override var isFlipped: Bool { true }
+        nonisolated override var isFlipped: Bool { true }
 
         override init(frame: NSRect) {
             super.init(frame: frame)

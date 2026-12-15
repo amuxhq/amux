@@ -60,8 +60,8 @@ private final class ReviewStickyHeaderView: NSView {
     var use: (ReviewHeadFace.Part, ReviewFileHead) -> Void = { _, _ in }
     var contextMenu: (ReviewFileHead, String) -> NSMenu? = { _, _ in nil }
 
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
+    nonisolated override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func viewDidMoveToWindow() {
@@ -163,8 +163,8 @@ private final class ReviewCanvasLayer: CALayer {
 private final class ReviewCanvasView: NSView {
     var onDraw: ((CGContext, NSRect, Bool) -> Void)?
 
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
+    nonisolated override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override init(frame frameRect: NSRect) {
@@ -259,8 +259,8 @@ private final class ReviewDocumentView: NSView {
 
     private var tracking: NSTrackingArea?
 
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
+    nonisolated override var isFlipped: Bool { true }
+    nonisolated override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func accessibilityChildren() -> [Any]? {
@@ -322,7 +322,7 @@ private final class ReviewDocumentView: NSView {
 
 @MainActor
 private final class FlippedContainerView: NSView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     /// Pass hits outside child subviews through to underlying containers and the
     /// document canvas so `stickyContainer` never intercepts clicks meant for
@@ -496,7 +496,7 @@ final class ReviewFeedView: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    public override class var isCompatibleWithResponsiveScrolling: Bool { true }
+    public nonisolated override class var isCompatibleWithResponsiveScrolling: Bool { true }
     public override var acceptsFirstResponder: Bool { true }
 
     deinit {

@@ -85,7 +85,7 @@ class MacFeedCell: NSView {
     /// lay out subviews directly without bubbling `needsLayout` to the root
     /// SwiftUI `NSHostingView`.
     var contentDirty = false
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(kind: MacFeedCellKind) {
         self.cellKind = kind
@@ -487,8 +487,8 @@ private final class MacIconView: NSView {
     private var tintColor: NSColor = Palette.nsTextSecondary
     private var rotated: Bool = false
 
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
+    nonisolated override var isFlipped: Bool { true }
+    nonisolated override var isOpaque: Bool { false }
 
     func configure(name: AmuxIcon, size: CGFloat, tint: NSColor, rotated: Bool = false) {
         let changed = iconName != name || iconSize != size || tintColor !== tint || self.rotated != rotated
@@ -525,7 +525,7 @@ private final class MacIconView: NSView {
 @MainActor
 private final class MacColorView: NSView {
     private var color: NSColor
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(color: NSColor, cornerRadius: CGFloat = 0) {
         self.color = color
@@ -561,7 +561,7 @@ class MacWellView: NSView {
     var fillColor: NSColor
     var borderColor: NSColor?
     var cornerRadius: CGFloat
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(fill: NSColor, border: NSColor? = nil, cornerRadius: CGFloat = Radius.well) {
         self.fillColor = fill
@@ -602,7 +602,7 @@ class MacWellView: NSView {
 private final class MacWorkingDotView: NSView {
     private let dot = CALayer()
     private var pulsing = false
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -668,7 +668,7 @@ private final class MacRichTextSegmentView: NSView {
     private var lastMeasuredWidth: CGFloat = -1
     private var cachedHeight: CGFloat = 0
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -896,7 +896,7 @@ private final class MacTableBlockView: NSView {
     private var table: NativeTable?
     private var lastData: ([TableAlign], [[InlineRun]], [[[InlineRun]]])?
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -947,7 +947,7 @@ private final class MacTableBlockView: NSView {
 /// A flipped plain view: the page a table's cells are laid out on.
 @MainActor
 private final class MacFlippedView: NSView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 }
 
 /// Native blockquote: a bar, and the quote's blocks in secondary ink beside it.
@@ -956,7 +956,7 @@ private final class MacQuoteBlockView: NSView {
     private let bar = MacColorView(color: Palette.nsLine, cornerRadius: 1.5)
     private let inner = MacProseBlockListView()
     private var theme: NativeProseTheme { MacFeedTypography.proseTheme(quiet: true) }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1047,7 +1047,7 @@ final class MacProseBlockListView: NSView {
     private var entries: [Entry] = []
     private var placements: [NativeProsePlacement] = []
     private var quiet = false
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     private var theme: NativeProseTheme { MacFeedTypography.proseTheme(quiet: quiet) }
 
@@ -1152,7 +1152,7 @@ final class MacProseBlockListView: NSView {
 private final class MacAttachedView: NSView {
     private let pictures: MacPicturesView?
     private let chip: MacSelectableTextView?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(_ view: AttachmentView, links: MessageLinks) {
         if let blob = view.pictured, Thumbnails.shape(blob, bytes: links.bytes) != .unreadable {
@@ -1867,7 +1867,7 @@ final class MacGridLineView: NSView {
     private var hovering = false
     private var tracking: NSTrackingArea?
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

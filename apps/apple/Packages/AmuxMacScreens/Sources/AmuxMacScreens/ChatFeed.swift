@@ -140,7 +140,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// Watching the wheel would otherwise turn off AppKit's responsive
     /// scrolling, which draws ahead of a flick; the feed only notes who is
     /// moving it and hands every event on.
-    public override class var isCompatibleWithResponsiveScrolling: Bool { true }
+    public nonisolated override class var isCompatibleWithResponsiveScrolling: Bool { true }
 
     /// The chat it draws and what its rows read from around it. A feed
     /// draws one chat for as long as it lives, though that chat may come
@@ -964,11 +964,14 @@ struct FeedActions {
 
 /// The rows' document: top-down, as a chat is laid out.
 private final class FeedDocument: NSView {
-    override var isFlipped: Bool { true }
+    // AppKit asks this of every view between a row and the window each time
+    // it maps a point or draws, many times a frame; overridden on the main
+    // actor, each answer would first check which thread asked.
+    nonisolated override var isFlipped: Bool { true }
 }
 
 private final class FeedClip: NSClipView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 }
 
 /// Where a feed's rows stand, from the feed's left edge.

@@ -74,6 +74,17 @@ pub trait Shape {
     /// How this app starts agents.
     fn manner(config: &Self::Config) -> Manner;
 
+    /// The account service a daemon's sign-in goes to; empty is the
+    /// daemon's own.
+    fn service(_config: &Self::Config) -> String {
+        String::new()
+    }
+
+    /// How long the app is left untouched before an update restarts it.
+    fn idle_before_restart(_config: &Self::Config) -> Ms {
+        crate::updates::IDLE_MS
+    }
+
     /// The person did something: gets about, or hands it to the feature it
     /// is for with [`Body::act`].
     fn go(nav: &mut Self::Nav, body: &mut Body, intent: Self::Intent, cx: &mut Cx<'_>);
@@ -833,6 +844,11 @@ impl Body {
         chats.chain(devices).collect()
     }
 
+    /// Whether the chat's card is open, where it is a pane a person opens.
+    pub fn card_open(&self, chat: &ChatId) -> bool {
+        self.cards.is_open(chat)
+    }
+
     /// A chat as it is on screen: absent until its agent is known.
     pub fn pane(&self, id: &ChatId, told: &Told) -> Option<ChatPane> {
         let chat = self.chats.get(id)?;
@@ -978,9 +994,11 @@ impl<S: Shape> App for Core<S> {
             let body = Body {
                 manner: S::manner(&config),
                 holder: S::holder(&config),
+                accounts: Accounts::at(S::service(&config)),
                 questions: S::QUESTIONS,
                 pages: S::PAGES,
                 cards: Cards::new(S::OVERVIEW),
+                updates: Updates::new(S::idle_before_restart(&config)),
                 ..Body::default()
             };
             (body, S::new(config))

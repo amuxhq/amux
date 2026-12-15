@@ -17,6 +17,7 @@ app-bridge = { workspace = true }
 app-core = { workspace = true }
 app-desk = { workspace = true }
 app-driver = { workspace = true }
+app-term = { workspace = true }
 app-values = { workspace = true }
 clap = { workspace = true }
 client = { workspace = true }
@@ -29,7 +30,6 @@ tempfile = { workspace = true }
 test-chats = { workspace = true }
 tokio = { workspace = true }
 tui = { workspace = true }
-ui-runtime = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
 uniffi = { workspace = true }

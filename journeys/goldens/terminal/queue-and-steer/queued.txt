@@ -1,5 +1,5 @@
 
-  worker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                     [Diff] │ [Home]
+  worker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                              [Home]
 
 
 
@@ -22,7 +22,7 @@
 
     Starting the long run.
 
-  ● Soak
+  ● Soak · <t>
   │   $ scripts/soak --for 1h
 
     Also log the peak.                                                                              queued

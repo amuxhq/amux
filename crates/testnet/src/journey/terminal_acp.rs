@@ -287,7 +287,10 @@ pub(crate) fn permission(journey: &mut TerminalJourney) -> Proved {
         &["rm -rf build", "1. Yes", "2. Always allow", "3. No"],
     )?;
     journey.frame(&pane, "reject-asked")?;
+    // No asks for the note that may go with it; Enter sends it without one.
     journey.keys(&pane, &["3"])?;
+    journey.wait_terms(&pane, &["Why (optional):"])?;
+    journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
         |frame| at_rest(frame, &[LEFT_ALONE]) && !frame.contains("Always allow"),

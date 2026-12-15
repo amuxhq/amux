@@ -1,8 +1,5 @@
 
-  filer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
-
-
-
+  filer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
 
 
 
@@ -19,16 +16,19 @@
   │ ● linear needs details                                                                                 │
   │ Linear needs a few details before it can create the issue.                                             │
   │                                                                                                        │
-  │ ‹  ✓ Title   ✓ Team   ✓ Estimate   Review  ›                                                           │
+  │ Title · required                                                                                       │
+  │ One line, as it will read in the backlog.                                                              │
+  │   ▎ Reconnect flake in e2e                                                                             │
   │                                                                                                        │
-  │   Title                                                                                                │
-  │     → Reconnect flake in e2e                                                                           │
-  │   Team                                                                                                 │
-  │     → FOX                                                                                              │
-  │   Estimate                                                                                             │
-  │     → 3                                                                                                │
+  │ Team · required                                                                                        │
+  │   (•) FOX                                                                                              │
+  │   ( ) CORE                                                                                             │
   │                                                                                                        │
-  │ › Submit                                                                                               │
+  │ Estimate                                                                                               │
+  │ › ▎ 3                                                                                                  │
+  │                                                                                                        │
+  │   1. Submit                                                                                            │
+  │   2. Decline  esc                                                                                      │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter send   ←/→ questions   ctrl+x interrupt   ctrl+a more
+  enter send   esc back   ctrl+x interrupt   ctrl+a more

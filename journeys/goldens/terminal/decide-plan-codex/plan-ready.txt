@@ -1,5 +1,5 @@
 
-  planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                              [Diff] │ [Home]
+  planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                       [Home]
 
 
 
@@ -28,7 +28,7 @@
   │ ● Plan ready                                                                                           │
   │                                                                                                        │
   │ › 1. Yes, implement this plan                                                                          │
-  │   2. No, keep planning  esc · tab to add a note                                                        │
+  │   2. No, keep planning  esc                                                                            │
   ╰──────────────────────────────────────────────────────────────────── gpt-fake (Medium) · custom · plan ─╯
 
-  enter choose   ctrl+a more
+  enter choose   esc back   ctrl+a more

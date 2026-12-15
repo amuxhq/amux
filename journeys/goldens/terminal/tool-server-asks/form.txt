@@ -1,10 +1,5 @@
 
-  filer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
-
-
-
-
-
+  filer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
 
 
 
@@ -21,14 +16,19 @@
   │ ● linear needs details                                                                                 │
   │ Linear needs a few details before it can create the issue.                                             │
   │                                                                                                        │
-  │ ‹  Title   Team   Estimate   Review  ›                                                                 │
-  │                                                                                                        │
   │ Title · required                                                                                       │
   │ One line, as it will read in the backlog.                                                              │
+  │ › ▎                                                                                                    │
   │                                                                                                        │
-  │ ›                                                                                                      │
+  │ Team · required                                                                                        │
+  │   ( ) FOX                                                                                              │
+  │   ( ) CORE                                                                                             │
   │                                                                                                        │
-  │   Decline  esc                                                                                         │
+  │ Estimate                                                                                               │
+  │   ▎                                                                                                    │
+  │                                                                                                        │
+  │   1. Submit                                                                                            │
+  │   2. Decline  esc                                                                                      │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter answer   tab next   esc clear   ctrl+x interrupt
+  esc back   ctrl+x interrupt   ctrl+a more

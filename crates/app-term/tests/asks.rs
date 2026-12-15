@@ -78,3 +78,14 @@ fn ctrl_x_stops_the_turn_while_a_question_waits() {
     assert!(!answered(&term, &agent));
     assert_eq!(term.typing(), Some(FieldId::Message(term.chat().unwrap())));
 }
+
+#[test]
+fn the_settings_key_under_an_ask_opens_no_hidden_picker() {
+    let (mut term, agent) = at_work();
+    asks(&mut term, &agent);
+    term.w.advance(500);
+    term.ctrl('s');
+    term.press('m');
+    assert_eq!(term.frame().flyover, None);
+    assert!(matches!(term.keys(), Keys::Ask(_)));
+}

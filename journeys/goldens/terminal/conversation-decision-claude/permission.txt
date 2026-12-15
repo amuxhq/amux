@@ -1,6 +1,5 @@
 
-  decision-claude │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                   [Diff] │ [Home]
-
+  decision-claude │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                            [Home]
 
 
 
@@ -28,7 +27,8 @@
   │                                                                                                        │
   │ › 1. Yes                                                                                               │
   │   2. Yes, and always allow Bash in this project                                                        │
-  │   3. No  esc · tab to add a note                                                                       │
+  │   3. No, and stop                                                                                      │
+  │   4. No  esc                                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter choose   ctrl+x interrupt   ctrl+a more
+  enter choose   esc back   ctrl+x interrupt   ctrl+a more

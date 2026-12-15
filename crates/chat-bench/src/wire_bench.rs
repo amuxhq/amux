@@ -76,13 +76,13 @@ async fn size(recorder: &mut Recorder, name: &str, chat: &Chat) -> Result<()> {
     let mark = last_mark(chat);
     let desk_socket = served.profile_socket("desk").await?;
     let laptop_socket = served.profile_socket("laptop").await?;
-    let desk = served.host("desk")?.host_id.as_bytes().to_vec();
-    let laptop = served.host("laptop")?.host_id.as_bytes().to_vec();
+    let door = served.host("desk")?.front_door.clone();
+    let laptop_door = served.host("laptop")?.front_door.clone();
 
     // The copy, watching the fleet, brought up to date with a chat it last
     // saw empty.
     let copy_proxy = Counted::start(&laptop_socket)?;
-    let mut copy = Screen::connect(&copy_proxy.path, laptop.clone()).await?;
+    let mut copy = Screen::connect(&laptop_door, &copy_proxy.path).await?;
     copy.until("the copy's fleet to list the chat", OPEN_PATIENCE, |s| {
         s.lists(&id)
     })
@@ -102,7 +102,7 @@ async fn size(recorder: &mut Recorder, name: &str, chat: &Chat) -> Result<()> {
 
     // Opened on its own host.
     let proxy = Counted::start(&desk_socket)?;
-    let mut screen = Screen::connect(&proxy.path, desk.clone()).await?;
+    let mut screen = Screen::connect(&door, &proxy.path).await?;
     screen
         .until("the fleet to list the chat", OPEN_PATIENCE, |s| {
             s.lists(&id)

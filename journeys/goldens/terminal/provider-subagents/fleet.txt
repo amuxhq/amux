@@ -1,13 +1,13 @@
 
-  amux                                                                       usage · 2 working · 1 needs you
+  amux                                                                               2 working · 1 needs you
 
   + New Agent
 
-
   ▾ Needs you 1 ────────────────────────────────────────────────────────────────────────────────────────────
-
   › ● lead  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                     [x]
       wants to run du -sh ~/.local/share/amux/journal
+
+
 
 
 

@@ -136,6 +136,7 @@ CRATES = {
         ],
         "when": {
             "cfg(unix)": [
+                "//crates/app-term:app-term",
                 "//crates/tui:tui"
             ]
         },
@@ -378,7 +379,8 @@ CRATES = {
     "app-term": {
         "version": "0.1.0",
         "deps": [
-            "//crates/app-core:app-core"
+            "//crates/app-core:app-core",
+            "//crates/ui-view:ui-view"
         ],
         "when": {},
         "optional": {},
@@ -386,7 +388,6 @@ CRATES = {
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
             "//crates/ui-state:ui-state",
-            "//crates/ui-view:ui-view",
             "//crates/wire:wire"
         ]
     },
@@ -468,13 +469,13 @@ CRATES = {
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
+            "//crates/app-term:app-term",
             "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
             "//crates/os:os",
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
-            "//crates/ui-runtime:ui-runtime",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
@@ -1217,8 +1218,13 @@ CRATES = {
     "shot": {
         "version": "0.4.0",
         "deps": [
-            "//crates/interpret:interpret",
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-term:app-term",
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
             "//crates/os:os",
+            "//crates/provider-script:provider-script",
             "//crates/settings:settings",
             "//crates/source-tree:source-tree",
             "//crates/tui:tui",
@@ -1229,6 +1235,7 @@ CRATES = {
             "//third-party/rust:crossterm",
             "//third-party/rust:fontdue",
             "//third-party/rust:png",
+            "//third-party/rust:prost",
             "//third-party/rust:ratatui",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
@@ -1396,30 +1403,30 @@ CRATES = {
     "tui": {
         "version": "0.5.0",
         "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-driver:app-driver",
+            "//crates/app-term:app-term",
             "//crates/attachments:attachments",
             "//crates/client:client",
             "//crates/os:os",
             "//crates/settings:settings",
             "//crates/ui-code:ui-code",
-            "//crates/ui-runtime:ui-runtime",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:arboard",
+            "//third-party/rust:aws-lc-rs",
             "//third-party/rust:base64",
             "//third-party/rust:crossterm",
             "//third-party/rust:futures-util",
             "//third-party/rust:image",
             "//third-party/rust:jiff",
             "//third-party/rust:png",
-            "//third-party/rust:prost",
             "//third-party/rust:qrcode",
             "//third-party/rust:ratatui",
             "//third-party/rust:ratatui-image",
-            "//third-party/rust:serde",
             "//third-party/rust:serde_json",
-            "//third-party/rust:sha2",
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
             "//third-party/rust:unicode-segmentation",
@@ -1431,17 +1438,19 @@ CRATES = {
                 "//third-party/rust:signal-hook"
             ]
         },
-        "optional": {},
+        "optional": {
+            "testing": [
+                "//crates/app-test:app-test",
+                "//crates/app-world:app-world"
+            ]
+        },
         "dev": [
-            "//crates/interpret:interpret",
-            "//crates/net-harness:net-harness",
-            "//crates/node:node",
-            "//crates/provider-fakes:provider-fakes",
+            "//crates/app-core:app-core",
+            "//crates/app-world:app-world",
             "//crates/source-tree:source-tree",
-            "//third-party/rust:prost",
-            "//third-party/rust:tokio",
-            "//third-party/rust:tonic",
-            "//third-party/rust:tower"
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:crossterm"
         ]
     },
     "ui-code": {

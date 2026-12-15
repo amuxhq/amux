@@ -52,6 +52,17 @@ pub fn save(name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Saves a file of the chat's, already named as it is saved, and hands it
+/// to the system: straight to its app when it only shows its content,
+/// otherwise into view in its folder.
+pub fn show(name: &str, bytes: &[u8]) -> io::Result<()> {
+    let path = save(name, bytes)?;
+    match opening(name) {
+        Opening::Open => crate::platform::system_open(&path.to_string_lossy()),
+        Opening::Reveal => crate::platform::reveal(&path),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

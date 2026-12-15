@@ -729,13 +729,11 @@ impl TerminalJourney {
         ))
     }
 
-    /// Unfolds home's Exited section, the last thing on home while it is
-    /// folded.
-    /// Unfolds the Settled section at the foot of home.
+    /// Unfolds the Settled section at the foot of home, by a click on its
+    /// heading: the arrows walk only the agents.
     pub(crate) fn open_settled(&mut self, pane: &str) -> Result<String, String> {
-        self.keys(pane, &["G"])?;
-        self.wait_terms(pane, &["▸ Settled ", "enter show"])?;
-        self.keys(pane, &["Enter"])?;
+        self.wait_terms(pane, &["▸ Settled "])?;
+        self.click(pane, "▸ Settled")?;
         self.wait_terms(pane, &["▾ Settled "])
     }
 

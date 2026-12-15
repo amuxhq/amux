@@ -1,103 +1,14 @@
-//! Text, status lines, key-hint legends and control cycling helpers for an
-//! open chat.
+//! The words a chat says around its rows: how an agent ended, what stands
+//! in the way of sending, and the notices over its composer.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
-use ui_state::{Composer, JobStop, PhaseView, Refusal, SessionState, Waiting};
-use ui_view::{ExitCause, FREE_PLAN_AWAY, Offline, Reach, RowKind};
+use ui_state::{Composer, JobStop};
+use ui_view::{ExitCause, FREE_PLAN_AWAY, Reach, RowKind};
 
-use super::{ChatEffect, ROUNDED, feed, framed};
-#[cfg(feature = "fixtures")]
-use super::{boxed_composer, hint_line, marked_edge_in};
-use crate::editor::Editor;
+use super::draw::{ROUNDED, framed};
+use super::feed;
 use crate::text::{self, push};
 use crate::theme::Theme;
-
-/// Why a slash command was not sent: the agent does not run it, and what it
-/// does run.
-pub(super) fn refused_command_words(
-    state: &SessionState,
-    command: &str,
-    offered: &[String],
-    hint: Option<&str>,
-) -> String {
-    let agent = state.provider_name();
-    if let Some(hint) = hint {
-        return format!("{agent} takes a skill as a mention: type {hint}");
-    }
-    let commands: Vec<String> = offered.iter().map(|name| format!("/{name}")).collect();
-    if commands.is_empty() {
-        format!("{agent} does not run /{command} here")
-    } else {
-        format!(
-            "{agent} does not run /{command} here; it runs {}",
-            commands.join(" ")
-        )
-    }
-}
-
-/// Takes a queued prompt back; its words return to the composer (after any
-/// draft there, on a new line).
-pub(super) fn withdraw_effect(state: &SessionState, input_id: &[u8]) -> Option<ChatEffect> {
-    state
-        .queue()
-        .into_iter()
-        .find(|row| row.entry.input_id == input_id)
-        .map(|row| ChatEffect::Withdraw {
-            id: input_id.to_vec(),
-            text: row.entry.text.clone(),
-            attachments: row.entry.attachments.clone(),
-        })
-}
-
-/// Where the chat stands, only when that is a problem the person should
-/// see: the host away, reconnecting, catching up, a rebuilt history on its
-/// way, or the agent exited. Working, idle and needs-you show in the feed.
-pub(super) fn problem_words(
-    state: &SessionState,
-    reach: Reach,
-    host: &str,
-    theme: Theme,
-) -> Option<(String, ratatui::style::Style)> {
-    let problem = ui_view::chat_problem(state, reach, Some(host))?;
-    let away_words = |host: Option<&str>, away: ui_view::AwayReason| {
-        let host = host.unwrap_or("its device");
-        match away {
-            ui_view::AwayReason::DeviceSignedOut => {
-                format!("{host} away · this device is signed out")
-            }
-            ui_view::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
-            ui_view::AwayReason::RelayNeedsPro => format!("{host} away · {FREE_PLAN_AWAY}"),
-            ui_view::AwayReason::Offline => format!("{host} away · not current"),
-        }
-    };
-    let (words, style) = match &problem {
-        ui_view::ChatProblem::ExitedAway { exit, host, away } => {
-            let ended = match exit {
-                ui_view::AgentExit::Failed { .. } => "ended",
-                ui_view::AgentExit::Settled => "settled",
-                ui_view::AgentExit::Finished => "finished",
-                ui_view::AgentExit::Stopped => "stopped",
-            };
-            (
-                format!("{ended} · {}", away_words(host.as_deref(), *away)),
-                theme.warning(),
-            )
-        }
-        ui_view::ChatProblem::Exited(exit) => (exit_badge_words(exit), theme.faint()),
-        ui_view::ChatProblem::HostAway { host, away } => {
-            (away_words(host.as_deref(), *away), theme.warning())
-        }
-        ui_view::ChatProblem::Detached { host } => (
-            away_words(host.as_deref(), ui_view::AwayReason::Offline),
-            theme.warning(),
-        ),
-        ui_view::ChatProblem::Reconnecting => ("reconnecting".to_owned(), theme.warning()),
-        ui_view::ChatProblem::CatchingUp => ("catching up".to_owned(), theme.faint()),
-        ui_view::ChatProblem::Refreshing => ("refreshing".to_owned(), theme.faint()),
-    };
-    Some((words, style))
-}
 
 fn exit_badge_words(exit: &ui_view::AgentExit) -> String {
     match exit {
@@ -108,34 +19,18 @@ fn exit_badge_words(exit: &ui_view::AgentExit) -> String {
     }
 }
 
-/// Why a setting cannot change from here, as a notice: the agent has not
-/// offered any yet.
-pub(super) fn unchangeable_words(item: crate::setup::Item) -> String {
-    use crate::setup::Item;
-    let what = match item {
-        Item::Model => "models",
-        Item::Effort => "efforts",
-        _ => "permissions",
-    };
-    format!("the agent has not offered its {what} yet")
-}
-
 /// "finished", "stopped", "settled", or why it failed ("Claude exited:
 /// exit code 1"): how an exited agent's feed ends. An agent the person
 /// settled says so, since that is what they did; why one failed outranks
 /// it, and nobody stopped one that failed, so it is not said to be stopped.
-pub(super) fn exit_words(cause: &ExitCause, settled: bool) -> String {
+pub(crate) fn exit_words(cause: &ExitCause, settled: bool) -> String {
     exit_badge_words(&ui_view::AgentExit::of(cause, settled))
-}
-
-pub(super) fn settled(state: &SessionState) -> bool {
-    state.agent().filing() == wire::Filing::Closed
 }
 
 /// Whether the feed already says `words`, how the agent ended: the newest
 /// turn closes with them, as a turn the provider exited under does
 /// ("Claude exited: exit code 1").
-pub(super) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
+pub(crate) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
     rows.iter()
         .rev()
         .find_map(|row| match (&row.closing, &row.kind) {
@@ -149,7 +44,7 @@ pub(super) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
 /// A provider subagent's composer: no field, since it takes no messages,
 /// only who runs it, and how its stop stands once one went (stopping, or
 /// the provider's refusal).
-pub(super) fn native_box(
+pub(crate) fn native_box(
     who: &str,
     stop: &JobStop,
     controls: &ui_view::ControlsSummary,
@@ -178,66 +73,11 @@ pub(super) fn native_box(
     framed(body, theme.hairline(), &ROUNDED, controls, width, theme).0
 }
 
-/// The keys under a subagent's composer: its stop while one can go.
-pub(super) fn native_hint(stop: &JobStop, leader: char) -> Hint {
-    let more = format!("ctrl+{leader}");
-    let mut pairs = Vec::new();
-    if stop.key().is_some() {
-        pairs.push(("ctrl+x", "stop"));
-    }
-    pairs.push((more.as_str(), "more"));
-    Hint::Keys(keys(&pairs))
-}
-
-/// A provider subagent's composer and the keys under it, its edge naming
-/// `model`, as the component catalogue draws it.
-#[cfg(feature = "fixtures")]
-pub(crate) fn native_composer_lines(
-    who: &str,
-    stop: &JobStop,
-    model: &str,
-    width: usize,
-    theme: Theme,
-) -> Vec<Line<'static>> {
-    let edge = ui_view::ControlsSummary {
-        model: Some(model.to_owned()),
-        ..Default::default()
-    };
-    let mut lines = native_box(who, stop, &edge, width, theme);
-    lines.push(Line::default());
-    lines.push(hint_line(&native_hint(stop, 'a'), width, theme).0);
-    lines
-}
-
-/// The sign-in notice over an empty composer, as the component catalogue
-/// draws it.
-#[cfg(feature = "fixtures")]
-pub(crate) fn sign_in_composer_lines(
-    host: &str,
-    sign_in: &ui_view::SignInView,
-    name: &str,
-    width: usize,
-    theme: Theme,
-) -> Vec<Line<'static>> {
-    let mut lines = sign_in_notice(host, sign_in, width, theme);
-    lines.push(Line::default());
-    lines.extend(composer_lines(
-        &Editor::default(),
-        &Composer::Send,
-        name,
-        host,
-        Reach::Online(wire::RouteKind::Direct),
-        width,
-        theme,
-    ));
-    lines
-}
-
 /// The notice for an agent whose account needs signing in: who, the
 /// account and what went wrong, how to sign in, and that sending tries
 /// again. Nothing here can sign in for you, so there are no choices; the
 /// provider's next good answer takes the notice away.
-pub(super) fn sign_in_notice(
+pub(crate) fn sign_in_notice(
     host: &str,
     sign_in: &ui_view::SignInView,
     width: usize,
@@ -312,7 +152,7 @@ pub(crate) const START_UNKNOWN: &str = "It isn’t known whether the agent start
 /// The notice above the composer of a new agent nobody here knows to have
 /// started: what happened, and that the chat goes on by itself if it did,
 /// so starting it again may make a second.
-pub(super) fn start_unknown_notice(host: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
+pub(crate) fn start_unknown_notice(host: &str, width: usize, theme: Theme) -> Vec<Line<'static>> {
     const INDENT: usize = 4;
     let mut head = Line::from(vec![
         Span::raw(" ".repeat(INDENT - 2)),
@@ -349,7 +189,7 @@ fn sign_in_steps(who: &str, hint: &str) -> Vec<(String, bool)> {
 
 /// Why the composer cannot send while the link to the agent's host is
 /// down, for the box's edge; None when it can.
-pub(super) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Option<String> {
+pub(crate) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Option<String> {
     Some(match ui_view::composer_wait(composer, reach, Some(host))? {
         ui_view::ComposerWait::HostAway { host, away } => {
             let host = host.as_deref().unwrap_or("");
@@ -372,7 +212,7 @@ pub(super) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Op
 /// In place of the composer once an agent that cannot be resumed has
 /// exited: its program cannot reopen the conversation, so there is nothing
 /// to type into, and nothing is passed off as a resume.
-pub(super) fn ended_box(
+pub(crate) fn ended_box(
     who: &str,
     controls: &ui_view::ControlsSummary,
     width: usize,
@@ -388,83 +228,6 @@ pub(super) fn ended_box(
     framed(body, theme.hairline(), &ROUNDED, controls, width, theme).0
 }
 
-/// What the plain composer's top edge says stands in the way of sending,
-/// most pressing first, with its ink: the last prompt refused, the link to
-/// the host down, an exited agent that Enter resumes, a usage limit reached
-/// (sending stays open).
-pub(super) fn edge_title(
-    not_sent: Option<&str>,
-    composer: &Composer,
-    host: &str,
-    reach: Reach,
-    limit: Option<String>,
-    theme: Theme,
-) -> Option<(String, ratatui::style::Style)> {
-    if let Some(reason) = not_sent {
-        return Some((reason.to_owned(), theme.error()));
-    }
-    waiting_words(composer, host, reach)
-        .map(|words| (words, theme.faint()))
-        .or_else(|| match composer {
-            Composer::Resume => Some(("Enter resumes".to_owned(), theme.muted())),
-            _ => None,
-        })
-        .or_else(|| limit.map(|words| (words, theme.warning())))
-}
-
-/// The plain composer as the chat draws it for `name` on `host`: the draft
-/// or the invitation in its box, and its top edge saying what stands in the
-/// way. For the vocabulary.
-#[cfg(feature = "fixtures")]
-pub(crate) fn composer_lines(
-    editor: &Editor,
-    composer: &Composer,
-    name: &str,
-    host: &str,
-    reach: Reach,
-    width: usize,
-    theme: Theme,
-) -> Vec<Line<'static>> {
-    let invite = format!("Message {name}");
-    let edge = ui_view::ControlsSummary::default();
-    let mut lines = boxed_composer(editor, &invite, &edge, true, width, theme).lines;
-    if let Some((words, ink)) = edge_title(None, composer, host, reach, None, theme)
-        && let Some(top) = lines.first_mut()
-    {
-        *top = marked_edge_in(&words, ink, theme.muted(), &ROUNDED, width);
-    }
-    lines
-}
-
-/// Why the agent or its host refused an input, in words: the refusal's own
-/// when it has them.
-pub(crate) fn refusal_words(refusal: &Refusal) -> String {
-    if let Some(detail) = &refusal.detail {
-        return detail.clone();
-    }
-    match refusal.reason {
-        ui_state::RefusalReason::Exited => "it had exited",
-        ui_state::RefusalReason::AgentClosed => "it was settled",
-        ui_state::RefusalReason::Exiting => "it was exiting",
-        ui_state::RefusalReason::Draining => "its device is shutting down",
-        ui_state::RefusalReason::HostUnreachable => "its device is away",
-        ui_state::RefusalReason::Unsupported => "this agent can't take it",
-        ui_state::RefusalReason::ClosedAsk => "the ask had already closed",
-        ui_state::RefusalReason::NotQueued => "it was no longer queued",
-        ui_state::RefusalReason::TooLong => "it is longer than the agent takes",
-        ui_state::RefusalReason::Unspecified => "it was refused",
-    }
-    .to_owned()
-}
-
-/// Whether the chat has a draft to type into. A provider subagent's has
-/// none: its composer is no text box, so a key, a paste or a quote there
-/// would land in a draft nobody sees, one that later swallows Ctrl+C and
-/// `?` while the screen shows nothing to clear.
-pub(super) fn has_draft(state: &SessionState) -> bool {
-    !matches!(state.composer(), Composer::Native { .. })
-}
-
 /// While the agent works, one quiet line that it is, and for how long at
 /// `now_ms`, in whole seconds once there is one. What it is doing shows as
 /// live steps in the feed, so a call in flight is the turn's work, timed
@@ -472,7 +235,7 @@ pub(super) fn has_draft(state: &SessionState) -> bool {
 /// waits on the person, the line says how they stand, as their group's row
 /// does, from `live`: the subagents the chat's rows opened that are still
 /// live.
-pub(super) fn quiet_activity(
+pub(crate) fn quiet_activity(
     activity: &ui_state::Activity,
     live: &ui_view::GroupState,
     now_ms: i64,
@@ -567,94 +330,33 @@ pub(super) fn quiet_activity(
     line
 }
 
-/// The keys under the composer, by what is happening, few enough to read
-/// at a glance and always ending with the way to more (the leader's
-/// panel). What everyone knows (Enter sends, pasting attaches) is not
-/// said; Enter is named only when it does something else.
-pub(super) fn turn_hint(state: &SessionState, editor: &Editor, reach: Reach, leader: char) -> Hint {
-    let working = state.phase() == PhaseView::Working;
-    // Where plan shares the permission's cycle, the key steps the
-    // permission, plan among its steps.
-    let plan_with_permission = ui_view::plan_after(state).is_some();
-    let shift_tab = ui_view::next_setting(state).map(|change| match change {
-        ui_view::SettingChange::Mode(_) if !plan_with_permission => ("shift+tab", "mode"),
-        _ => ("shift+tab", "permission"),
-    });
-    let more = format!("ctrl+{leader}");
-    let mut pairs = Vec::new();
-    // Not current, Enter sends nothing: the draft stays until it can go.
-    let waits = |until| Hint::Keys(keys(&[("enter", until)]));
-    match state.composer() {
-        Composer::Send => {
-            if working {
-                pairs.push(("enter", "queue"));
-                pairs.push(("ctrl+x", "interrupt"));
-            } else if !editor.is_empty() && !crate::terminal::shift_enter_reported() {
-                // Shift+Enter is the newline everyone expects; where the
-                // terminal cannot tell it from Enter, say the key that works.
-                pairs.push(("ctrl+j", "newline"));
-            }
-            pairs.extend(shift_tab);
-        }
-        Composer::Resume => pairs.push(("enter", "resume")),
-        Composer::Native { .. } | Composer::Ended => {}
-        Composer::Waiting(Waiting::Detached) if reach == Reach::Offline(Offline::SignedOut) => {
-            return waits("can't send until this device signs in");
-        }
-        Composer::Waiting(Waiting::Detached) if reach == Reach::Offline(Offline::Revoked) => {
-            return waits("can't send until you pair again");
-        }
-        Composer::Waiting(Waiting::Detached) => {
-            return waits("can't send until its device is back");
-        }
-        Composer::Waiting(Waiting::Reconnecting) => {
-            return waits("can't send until amux is back");
-        }
-        Composer::Waiting(Waiting::CatchingUp) => {
-            return waits("can't send until caught up");
-        }
+#[cfg(test)]
+mod tests {
+    use crate::theme::Theme;
+
+    fn retrying(now_ms: i64, retry_at_ms: Option<i64>) -> String {
+        let activity = ui_state::Activity {
+            kind: ui_state::ActivityKind::Retrying {
+                attempt: 6,
+                max_attempts: 10,
+                retry_at_ms,
+            },
+            since_ms: 1_000,
+            turn_since_ms: 1_000,
+        };
+        let live = ui_view::GroupState::default();
+        let line = super::quiet_activity(&activity, &live, now_ms, 80, Theme::default());
+        let words: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
+        words.trim().to_owned()
     }
-    pairs.push((&more, "more"));
-    Hint::Keys(keys(&pairs))
-}
 
-/// A key legend as (key, action) pairs, most needed first.
-pub(crate) type Keys = Vec<(String, String)>;
-
-pub(crate) fn keys(pairs: &[(&str, &str)]) -> Keys {
-    pairs
-        .iter()
-        .map(|(key, action)| ((*key).to_owned(), (*action).to_owned()))
-        .collect()
-}
-
-/// What the line under the composer says: a key legend, or words that are
-/// not one.
-pub(super) enum Hint {
-    Keys(Keys),
-    /// A word on what just happened, then keys.
-    Noted(&'static str, Keys),
-    Sentence(String),
-}
-
-/// The key a legend names, as the event pressing it sends: `enter`,
-/// `shift+tab`, `ctrl+x`, a letter.
-pub(super) fn key_event(key: &str) -> Option<KeyEvent> {
-    let (modifiers, name) = match key.split_once('+') {
-        Some(("ctrl", name)) => (KeyModifiers::CONTROL, name),
-        Some(("shift", "tab")) => {
-            return Some(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-        }
-        Some(_) => return None,
-        None => (KeyModifiers::NONE, key),
-    };
-    let code = match name {
-        "enter" => KeyCode::Enter,
-        "esc" => KeyCode::Esc,
-        "end" => KeyCode::End,
-        "↑" => KeyCode::Up,
-        name if name.chars().count() == 1 => KeyCode::Char(name.chars().next()?),
-        _ => return None,
-    };
-    Some(KeyEvent::new(code, modifiers))
+    #[test]
+    fn a_retry_says_when_the_next_attempt_is() {
+        assert_eq!(
+            retrying(3_000, Some(22_000)),
+            "Retrying · attempt 6 of 10 · in 19s"
+        );
+        assert_eq!(retrying(22_000, Some(22_000)), "Retrying · attempt 6 of 10");
+        assert_eq!(retrying(3_000, None), "Retrying · attempt 6 of 10");
+    }
 }

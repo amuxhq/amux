@@ -1,5 +1,5 @@
 
-  soaker │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                            [Diff] │ [Home]
+  soaker │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                     [Home]
 
 
 
@@ -26,9 +26,9 @@
     Working · <t>
 
     Then log the peak.                                                                              queued
-    And email me.                                                                               [Withdraw]
+    And email me.                                                                       queued  [Withdraw]
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message soaker                                                                                       │
   ╰────────────────────────────────────────────────────────────────────────────────── fake-model (Medium) ─╯
 
-  backspace withdraw   ↑/↓ queued   esc back
+  backspace withdraw   ↑/↓ queued   esc back   ctrl+a more

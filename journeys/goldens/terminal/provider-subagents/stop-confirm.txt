@@ -1,19 +1,19 @@
 
   Read the store's migrations │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                         [Home]
-  ↑ lead
 
 
 
 
 
 
-                         ╭─ Stop ───────────────────────────────────────────────────╮
-                         │                                                          │
-                         │ Stop Read the store's migrations? Its parent carries on. │
-                         │                                                          │
-                         │ [Stop]  [Cancel]                                         │
-                         │ ←→ choose   enter press   esc cancel                     │
-                         ╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
 
 
 
@@ -27,8 +27,8 @@
   ● Dump the store's schema · <t>
   │   $ sqlite3 store.db .schema
 
-  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ Claude runs this subagent · it takes no messages                                                       │
-  ╰─────────────────────────────────────────────────────────────────────────────────────────────── Fake 1 ─╯
+  Stop Read the store's migrations? Its parent carries on.
 
-  ctrl+x stop   ctrl+a more
+  [stop] [cancel]
+
+  enter stop   esc cancel   ctrl+a more

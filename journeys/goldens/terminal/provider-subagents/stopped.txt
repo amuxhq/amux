@@ -1,6 +1,6 @@
 
   Read the store's migrations │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk               stopped │ [Home]
-  ↑ lead
+
 
 
 

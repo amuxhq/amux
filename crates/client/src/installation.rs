@@ -62,6 +62,19 @@ impl Installation {
         }
     }
 
+    /// The same front door, with every profile opened by `open` instead:
+    /// for a client whose profile calls must ride something other than the
+    /// socket the profile names, such as a proxy counting their bytes.
+    pub fn opening(
+        self,
+        open: impl Fn(&[u8]) -> Result<Client, RpcError> + Send + Sync + 'static,
+    ) -> Installation {
+        Installation {
+            open: Some(Arc::new(open)),
+            ..self
+        }
+    }
+
     fn stub(&self) -> InstallationServiceClient<Conn> {
         crate::stub!(
             InstallationServiceClient<Conn>,

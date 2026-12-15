@@ -1,5 +1,5 @@
 
-  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk      ended while amux was stopped │ [Diff] │ [Home]
+  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk               ended while amux was stopped │ [Home]
 
 
     Remember this recovery turn.                                                                     hh:mm

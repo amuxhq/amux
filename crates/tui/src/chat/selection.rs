@@ -10,7 +10,9 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use unicode_segmentation::UnicodeSegmentation as _;
 
-pub use super::layout::Place;
+/// Where a row sits in a chat, for a selection: its place in the feed and
+/// its part of that row.
+pub type Place = (u64, u8);
 pub use crate::text::Join;
 use crate::text::str_width;
 

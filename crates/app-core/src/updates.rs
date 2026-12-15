@@ -8,7 +8,7 @@ use crate::kit::{Cx, Ms};
 use crate::{Act, Offer};
 
 /// How long untouched before it restarts by itself.
-const IDLE_MS: Ms = 10 * 60 * 1000;
+pub const IDLE_MS: Ms = 10 * 60 * 1000;
 
 /// What a person does to it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -24,8 +24,10 @@ pub struct UpdateView {
     pub restart: Offer,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Updates {
+    /// How long untouched before it restarts by itself.
+    idle: Ms,
     /// When it last restarted by itself: an app that is still here waits its
     /// whole turn again.
     tried: Ms,
@@ -33,7 +35,21 @@ pub struct Updates {
     due: Option<bool>,
 }
 
+impl Default for Updates {
+    fn default() -> Self {
+        Self::new(IDLE_MS)
+    }
+}
+
 impl Updates {
+    pub fn new(idle: Ms) -> Self {
+        Self {
+            idle,
+            tried: 0,
+            due: None,
+        }
+    }
+
     pub fn act(&mut self, act: UpdatesAct, cx: &mut Cx<'_>) {
         match act {
             UpdatesAct::Restart => {
@@ -51,7 +67,7 @@ impl Updates {
         if facts.update.is_none() || half_written || (seen && !anywhere) {
             return;
         }
-        let (quietly, at) = (!facts.active, facts.touched.max(self.tried) + IDLE_MS);
+        let (quietly, at) = (!facts.active, facts.touched.max(self.tried) + self.idle);
         if cx.now < at {
             cx.wake(at);
             return;

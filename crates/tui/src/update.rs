@@ -2,14 +2,12 @@
 //!
 //! An update installs the new amux binary in place of the old one and then
 //! starts this machine's daemon from it, so a daemon reporting another
-//! version than this client's means the binary is new and runs. After
-//! [`SelfUpdate::idle`] with no input, the client ends as a quit does,
+//! version than this client's means the binary is new and runs. Once the
+//! client has been left alone long enough, the core ends it as a quit does,
 //! keeping drafts, and its caller starts the new binary open on the same
-//! chat. Only the composer's draft is kept across that; anything else half
-//! typed (a rename, a filter) is let go, as the person has been away.
+//! chat.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// The binary this client was started from, to start again once a newer
 /// one has replaced it.
@@ -19,17 +17,14 @@ pub struct SelfUpdate {
     /// The file at `binary` when this client started: none when it could
     /// not be read, and then the client never restarts.
     started_from: Option<FileId>,
-    /// How long without input before the client restarts.
-    pub idle: Duration,
 }
 
 impl SelfUpdate {
     /// `binary` as it is now, read before anything could replace it.
-    pub fn new(binary: PathBuf, idle: Duration) -> SelfUpdate {
+    pub fn new(binary: PathBuf) -> SelfUpdate {
         SelfUpdate {
             started_from: FileId::of(&binary),
             binary,
-            idle,
         }
     }
 
@@ -80,7 +75,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let binary = dir.path().join("amux");
         std::fs::write(&binary, b"old").unwrap();
-        let update = SelfUpdate::new(binary.clone(), Duration::from_secs(1));
+        let update = SelfUpdate::new(binary.clone());
         assert!(!update.replaced());
         // Written over in place, as nothing that installs amux does, the file
         // is the same one.
@@ -96,7 +91,7 @@ mod tests {
     fn a_binary_that_could_not_be_read_at_the_start_is_never_replaced() {
         let dir = tempfile::tempdir().unwrap();
         let binary = dir.path().join("amux");
-        let update = SelfUpdate::new(binary.clone(), Duration::from_secs(1));
+        let update = SelfUpdate::new(binary.clone());
         std::fs::write(&binary, b"new").unwrap();
         assert!(!update.replaced());
     }

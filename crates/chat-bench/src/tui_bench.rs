@@ -49,7 +49,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
         long.bytes() / 1_000
     ));
     let socket = served.profile_socket("desk").await?;
-    let desk = served.host("desk")?.host_id.as_bytes().to_vec();
+    let door = served.host("desk")?.front_door.clone();
     let chats = [
         ("long", served.agent_id("long")?, last_mark(&long)),
         ("short", served.agent_id("short")?, last_mark(&short)),
@@ -59,7 +59,7 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
     let mut kept = None;
     for (name, id, mark) in &chats {
         let proxy = Counted::start(&socket)?;
-        let mut screen = Screen::connect(&proxy.path, desk.clone()).await?;
+        let mut screen = Screen::connect(&door, &proxy.path).await?;
         screen
             .until("the fleet to list the chat", OPEN_PATIENCE, |s| s.lists(id))
             .await?;

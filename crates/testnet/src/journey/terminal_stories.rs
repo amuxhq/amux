@@ -725,7 +725,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.wait(&pane, at_home, "home")?;
     journey.keys(&pane, &["h"])?;
-    journey.wait_terms(&pane, &["Ready to pair", "desk", "nearby", "enter pair"])?;
+    journey.wait_terms(&pane, &["Ready to pair", "desk", "nearby", "[pair]"])?;
     journey.frame(&pane, "found-not-paired")?;
     let hosts = journey.launch("devices", "laptop", &["devices"])?;
     let listing = journey.wait_terms(&hosts, &["AMUX_EXIT_0"])?;
@@ -773,10 +773,11 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     }
 
     // The running client's overlay says so, and the desk's work is there.
-    // The net's machines share one network, so the desk reads local.
+    // The net's machines share one network, so the desk reads local; it is
+    // marked new until the list has been looked at.
     journey.wait(
         &pane,
-        |frame| !frame.contains("Ready to pair") && spaced(frame, "desk", "local"),
+        |frame| !frame.contains("Ready to pair") && spaced(frame, "desk •", "local"),
         "the desk paired in the overlay",
     )?;
     journey.frame(&pane, "paired")?;
@@ -869,8 +870,8 @@ fn attachment_or_review(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, "Please check ")?;
     journey.paste(&pane, &pasted())?;
     journey.wait_terms(&pane, &["Please check [pasted-1 · 12 lines]"])?;
-    // The chip is followed by a space of its own.
-    journey.type_text(&pane, "against ")?;
+    // A chip takes no space after it by itself; the person types one.
+    journey.type_text(&pane, " against ")?;
     journey.keys(&pane, &["C-a", "r"])?;
     journey.wait_terms(&pane, &["Since main", "0 of 1 read", "+2 −1"])?;
     let mut on_line = false;
@@ -991,7 +992,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
         None,
     )?;
     let other = journey.launch("other", "laptop", &["--profile", "work"])?;
-    journey.wait_terms(&other, &["no agents yet"])?;
+    journey.wait_terms(&other, &["No agents yet"])?;
     journey.keys(&other, &["h"])?;
     journey.wait(
         &other,
@@ -1030,13 +1031,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.home(&pane)?;
     journey.keys(&pane, &["h"])?;
-    journey.wait_terms(
-        &pane,
-        &[
-            "signed out · amux login",
-            "offline · this device is signed out",
-        ],
-    )?;
+    journey.wait_terms(&pane, &["offline · this device is signed out"])?;
     journey.frame(&pane, "blocked-hosts")?;
     journey.keys(&pane, &["Escape"])?;
     journey.open_chat(&pane, "guarded")?;
@@ -1124,10 +1119,11 @@ fn decide_plan(journey: &mut TerminalJourney) -> Proved {
         ],
     )?)?;
     journey.frame(&pane, "plan")?;
-    // Esc reaches the way out; Tab opens the note it carries.
-    journey.keys(&pane, &["Escape", "Tab"])?;
+    // Esc takes the way out, which asks for the note it carries.
+    journey.keys(&pane, &["Escape"])?;
+    journey.wait_terms(&pane, &["Why (needed):", "No, keep planning"])?;
     journey.type_text(&pane, PLAN_NOTE)?;
-    journey.wait_terms(&pane, &[&format!("No, keep planning: {PLAN_NOTE}")])?;
+    journey.wait_terms(&pane, &[PLAN_NOTE])?;
     journey.keys(&pane, &["Enter"])?;
     no_plan_file(&journey.read_ask(
         &pane,
@@ -1224,9 +1220,10 @@ fn decide_plan_codex(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, ROTATE_PROMPT)?;
     journey.keys(&pane, &["Enter"])?;
     journey.read_ask(&pane, &["Plan ready", "2. Delete logs older than a week."])?;
-    journey.keys(&pane, &["Escape", "Tab"])?;
+    journey.keys(&pane, &["Escape"])?;
+    journey.wait_terms(&pane, &["Why (needed):", "No, keep planning"])?;
     journey.type_text(&pane, ROTATE_NOTE)?;
-    journey.wait_terms(&pane, &[&format!("No, keep planning: {ROTATE_NOTE}")])?;
+    journey.wait_terms(&pane, &[ROTATE_NOTE])?;
     journey.keys(&pane, &["Enter"])?;
     journey.wait_terms(
         &pane,
@@ -1294,24 +1291,24 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Down"])?;
     journey.wait_terms(&pane, &["Relay ──────────", "Palette  terminal"])?;
     journey.frame(&pane, "other-preview")?;
-    journey.keys(&pane, &["2"])?;
+    // An option with a preview is picked where it is; next goes on.
+    journey.keys(&pane, &["2", "n"])?;
     journey.wait_terms(
         &pane,
         &["Where should the screen open from?", "3. Something else"],
     )?;
+    // Something else is written where the option stood.
     journey.keys(&pane, &["3"])?;
     journey.type_text(&pane, OTHER)?;
-    journey.wait_terms(&pane, &[&format!("Something else: {OTHER}")])?;
+    journey.wait_terms(&pane, &[&format!("3. ▎ {OTHER}")])?;
     journey.keys(&pane, &["Enter"])?;
-    // The third is skipped from the row under the options.
-    journey.wait_terms(&pane, &[SKIPPED, "Skip", "Reply instead"])?;
-    journey.keys(&pane, &["Down", "Down", "Down"])?;
-    journey.wait_terms(&pane, &["› Skip"])?;
-    journey.keys(&pane, &["Enter"])?;
+    // The third is skipped by the key its button names.
+    journey.wait_terms(&pane, &[SKIPPED, "[skip]", "[reply instead]"])?;
+    journey.keys(&pane, &["s"])?;
     journey.wait_terms(
         &pane,
         &[
-            "Send answers",
+            "[send answers]",
             "→ Stacked",
             &format!("→ {OTHER}"),
             "→ skipped",
@@ -1333,13 +1330,12 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.read_ask(
         &pane,
-        &["Which palette should it open in?", "Reply instead"],
+        &["Which palette should it open in?", "[reply instead]"],
     )?;
-    journey.keys(&pane, &["Escape"])?;
-    journey.wait_terms(&pane, &["› Reply instead"])?;
-    journey.keys(&pane, &["Enter"])?;
+    // Replied to by the key its button names.
+    journey.keys(&pane, &["w"])?;
     journey.type_text(&pane, QUESTION_REPLY)?;
-    journey.wait_terms(&pane, &[&format!("Reply instead: {QUESTION_REPLY}")])?;
+    journey.wait_terms(&pane, &[&format!("▎ {QUESTION_REPLY}")])?;
     journey.frame(&pane, "reply-instead")?;
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
@@ -1382,24 +1378,24 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
 
 fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
-    // A tool server's form, field by field in the order the server wrote.
+    // A tool server's form, its fields on one page in the order the server
+    // wrote, walked with Tab.
     journey.open_chat(&pane, "filer")?;
     journey.type_text(&pane, "File the reconnect flake.")?;
     journey.keys(&pane, &["Enter"])?;
-    journey.read_ask(&pane, &["linear needs details", "Title · required"])?;
+    journey.read_ask(
+        &pane,
+        &["linear needs details", "Title · required", "Team · required", "Estimate"],
+    )?;
     journey.frame(&pane, "form")?;
     journey.type_text(&pane, FORM_TITLE)?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["Team · required", "1. FOX"])?;
-    journey.keys(&pane, &["1"])?;
-    journey.wait_terms(&pane, &["Estimate"])?;
+    journey.keys(&pane, &["Tab", "Enter"])?;
+    journey.wait_terms(&pane, &["(•) FOX", "( ) CORE"])?;
+    journey.keys(&pane, &["Tab", "Tab"])?;
     journey.type_text(&pane, "3")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(
-        &pane,
-        &["Submit", &format!("→ {FORM_TITLE}"), "→ FOX", "→ 3"],
-    )?;
+    journey.wait_terms(&pane, &[&format!("▎ {FORM_TITLE}"), "(•) FOX", "▎ 3", "1. Submit"])?;
     journey.frame(&pane, "form-review")?;
+    // Enter in a field submits the form.
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
@@ -1429,7 +1425,7 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
         ],
     )?;
     journey.frame(&pane, "link")?;
-    journey.keys(&pane, &["Down", "Enter"])?;
+    journey.keys(&pane, &["2"])?;
     journey.wait(
         &pane,
         |frame| {
@@ -1448,7 +1444,7 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "link-opened")?;
     journey.quit_client(&pane)?;
     Ok(vec![
-        "the form asked for title, team and estimate in the server's order and showed them for review".to_owned(),
+        "the form asked for title, team and estimate on one page in the server's order, and showed them filled in before it was sent".to_owned(),
         format!(
             "Claude received the form accepted with {{'title': {}, 'team': 'FOX', 'estimate': 3}}",
             quoted(FORM_TITLE)
@@ -1481,7 +1477,13 @@ fn queue_and_steer(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
-        |frame| spaced(frame, STEER, "queued") && spaced(frame, WITHDRAWN, "queued"),
+        // The running step counts its time from its first second: waited
+        // for, the frame is the same however long the queueing took.
+        |frame| {
+            spaced(frame, STEER, "queued")
+                && spaced(frame, WITHDRAWN, "queued")
+                && frame.contains("● Soak · ")
+        },
         "two queued",
     )?;
     journey.frame(&pane, "queued")?;
@@ -1994,7 +1996,7 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["C-a", "b"])?;
     journey.wait_terms(
         &pane,
-        &["Report a problem", "What went wrong?", "enter send"],
+        &["Report a problem", "What went wrong?", "[send]"],
     )?;
     // A drag over the reply, as the terminal reports a mouse: press, move,
     // let go, in cells counted from one.
@@ -2023,7 +2025,13 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     // The laptop is signed in to no account, so the report is kept and the
     // client says why it did not go.
-    journey.wait_terms(&pane, &["report saved in", "not sent"])?;
+    journey.wait_terms(&pane, &["Not sent:", "A copy is on"])?;
+    // Kept, the report stays open to be sent again; closed, the chat is back.
+    // What was written is asked about before it goes, though a copy is kept.
+    journey.click(&pane, "[close]")?;
+    journey.wait_terms(&pane, &["Throw away what you wrote?"])?;
+    journey.click(&pane, "[throw away]")?;
+    journey.wait(&pane, |frame| !frame.contains("Report a problem"), "the report closed")?;
     let reports = journey.ready.root.join("laptop/data/reports");
     let bundles: Vec<PathBuf> = std::fs::read_dir(&reports)
         .map_err(|error| format!("{}: {error}", reports.display()))?
@@ -2043,6 +2051,7 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     let expected_mark = json!({
         "x": col, "y": row, "width": 21, "height": 1,
         "note": "This says rewritten but nothing changed.",
+        "redact": false,
     });
     if header["marks"] != json!([expected_mark])
         || header["note"] != "The reply claims work it did not do."
@@ -2230,11 +2239,12 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         &pane,
         &[
             "Welcome to amux",
-            "desk   as your phone will see it",
-            "Send a report automatically when something goes wrong",
-            "enter continue",
-            "Claude    2.1.283   ✓ signed in",
-            "Codex     0.157.0   ✓ signed in",
+            "▎ desk",
+            "as your phone will see it",
+            "[ ] Send a report automatically when something goes wrong",
+            "[continue]",
+            "2.1.283 (Claude Code) ✓ signed in",
+            "codex-cli 0.157.0 ✓ signed in",
         ],
     )?;
     if welcome.contains("Install and sign in") {
@@ -2252,7 +2262,11 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     if on_a_mac {
         journey.frame(&pane, "welcome")?;
     }
-    journey.keys(&pane, &["Space", "Enter"])?;
+    // The arrows walk from the name to the reports box, Enter ticks it,
+    // and Enter on continue goes on.
+    journey.keys(&pane, &["Down", "Down", "Enter"])?;
+    journey.wait_terms(&pane, &["[x] Send a report automatically"])?;
+    journey.keys(&pane, &["Down", "Enter"])?;
 
     // Then pairing, once the daemon has made a code.
     let at_code = |frame: &str| {
@@ -2283,42 +2297,33 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     }
     journey.type_text(&asking, "y")?;
     journey.keys(&asking, &["Enter"])?;
-    journey.keys(&pane, &["y"])?;
+    // The ask opens on its pair button.
+    journey.keys(&pane, &["Enter"])?;
     journey.wait_terms(&asking, &["✓ Paired with desk", "AMUX_EXIT_0"])?;
-    let keep = journey.wait_terms(&pane, &["Keep it reachable", "✓ Paired with laptop"])?;
-    if keep.contains("Start amux when you log in") {
-        return Err(format!(
-            "a desk with no supervisor offered to start at login:\n{keep}"
-        ));
-    }
-    // The net's hosts never hold the machine running them awake.
-    journey.keys(&pane, &["Space", "Enter"])?;
+    // The laptop is no phone, so the step stays for one, and is put off.
+    // Keeping the desk reachable is asked only once a phone has paired.
+    journey.wait_terms(&pane, &["laptop paired too."])?;
+    journey.keys(&pane, &["Escape"])?;
 
-    // Signing in, with the laptop just paired ticked to sign in too.
-    journey.wait_terms(
-        &pane,
-        &[
-            "laptop already connects on this network",
-            "[x] Also sign in laptop",
-            "enter sign in",
-        ],
-    )?;
+    // Signing in.
+    journey.wait_terms(&pane, &["Reach this computer from anywhere", "[sign in]"])?;
     if on_a_mac {
         journey.frame(&pane, "sign-in")?;
     }
-    journey.keys(&pane, &["Enter"])?;
+    journey.keys(&pane, &["Down", "Enter"])?;
     let waiting = journey.wait_terms(
         &pane,
         &[
-            "Check that your browser shows this code",
-            "Waiting for your browser",
+            "Sign in with any browser",
+            "Waiting for you to sign in",
         ],
     )?;
-    let code = between(&waiting, "approve it there.", "●")
+    let code = between(&waiting, "approve it there.", "█")
         .map(|code| code.trim().to_owned())
         .filter(|code| !code.is_empty())
         .ok_or_else(|| format!("no code to check:\n{waiting}"))?;
-    journey.frame(&pane, "sign-in-waiting")?;
+    // No frame of this screen is kept: its QR code holds the net's port,
+    // which differs from run to run.
     let approval = format!("/device?userCode={code}");
     // The browser is spawned and not waited for, so the words can reach the
     // screen before it has written anything down.
@@ -2341,26 +2346,13 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         },
         Some("approved"),
     )?;
-    let offer = journey.request(
-        Control::AnswerOffer {
-            host: "laptop".to_owned(),
-            accept: true,
-        },
-        Some("laptop-took-the-offer"),
-    )?;
-    if offer["from"] != "desk" || offer["signed_in_as"] != "jordan@example.com" {
-        return Err(format!(
-            "the laptop was not signed in by the desk's offer: {offer}"
-        ));
-    }
+    // Only a phone is offered the account it signed in to; the laptop
+    // is no phone.
 
     // Repositories next. Quit there; the next `amux` resumes at the first
-    // step still to do. The laptop is no phone, so connecting one is still
-    // to do and is skipped; the steps done are not asked again.
-    journey.wait_terms(
-        &pane,
-        &["Where should agents work?", "+   Add a repository…"],
-    )?;
+    // step still to do. Connecting a phone was put off, and the steps done
+    // and put off are not asked again.
+    journey.wait_terms(&pane, &["Where should agents work?", "[continue]"])?;
     let midway = journey.request(
         Control::Onboarding {
             host: "desk".to_owned(),
@@ -2369,18 +2361,16 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.interrupt_client(&pane)?;
     let again = journey.launch_with("again", "desk", &args, &env)?;
-    journey.wait(&again, at_code, "pairing again, the phone still to connect")?;
-    journey.keys(&again, &["Escape"])?;
 
     // The chat and the repository it ran in, offered ticked once the desk
-    // has listed the chats, and kept, with a folder of the person's own.
+    // has listed the chats, and kept. Folders of the person's own are added
+    // in Settings.
     journey.wait(
         &again,
         |frame| {
             [
-                "Your agents ran here lately",
-                "+   Add a repository…",
-                "[x] app",
+                "Where should agents work?",
+                "/code/app",
                 "[x] Bring in 1 recent chat",
             ]
             .iter()
@@ -2391,18 +2381,13 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     if on_a_mac {
         journey.frame(&again, "repositories")?;
     }
-    let work = desk.join("work").display().to_string();
-    journey.keys(&again, &["Down", "Enter"])?;
-    journey.type_text(&again, &work)?;
-    journey.keys(&again, &["Enter"])?;
-    journey.wait_terms(&again, &["[x] ", "enter finish"])?;
     journey.keys(&again, &["Enter"])?;
 
     // Home, with nothing to wait on: the first agent is home's business.
     journey.wait(&again, at_home, "home once the repositories are kept")?;
 
-    // An agent the laptop starts on the desk, as the phone would, lands
-    // home selected and says where it was started from.
+    // An agent the laptop starts on the desk, as the phone would, opens,
+    // and home says where it was started from.
     journey.request(
         Control::Create {
             from: "laptop".to_owned(),
@@ -2411,20 +2396,22 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         },
         Some("created-from-the-laptop"),
     )?;
+    journey.wait_terms(&again, &["first-agent │", "Message first-agent"])?;
+    journey.keys(&again, &["C-a", "s"])?;
     // Connecting a phone is still to do, so the offer to finish stays.
     let home = journey.wait(
         &again,
         |frame| {
             at_home(frame)
-                && frame.contains("Started from laptop")
-                && super::terminal::selected_row(frame, "first-agent")
+                && frame.contains("Your first agent was started from laptop")
+                && frame.contains("first-agent")
                 && frame.contains("Finish setting up (1)")
                 // The chat brought in, asleep below what it last said.
                 && frame.contains("Rosehaven")
                 // An agent counts as working until it has started.
                 && !frame.contains("1 working")
         },
-        "home with the first agent selected, saying where it was started from",
+        "home with the first agent, saying where it was started from",
     )?;
     journey.frame(&again, "started-from")?;
     if home.contains("Start one from") {
@@ -2459,7 +2446,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         .as_array()
         .map(|paths| paths.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    if repositories != [kept.as_str(), work.as_str()] || done["auto_reports"] != true {
+    if repositories != [kept.as_str()] || done["auto_reports"] != true {
         return Err(format!(
             "the desk does not keep what setting up chose: {done}"
         ));
@@ -2468,11 +2455,11 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
     Ok(vec![
         "a first `amux` opened setting up on Welcome, before home; reports were ticked there".to_owned(),
         format!("pairing showed a code of {code_rows} rows"),
-        format!("the laptop's ask took the code's place, both showed {number}, and two yeses paired them"),
-        format!("signing in opened the browser at the approval page for {code}; approved, the laptop was offered the account and signed in as jordan@example.com"),
+        format!("the laptop's ask took the code's place, both showed {number}, and two yeses paired them; the laptop, no phone, left the step for one"),
+        format!("signing in opened the browser at the approval page for {code}, and approved, went on"),
         "quit at repositories, the next `amux` resumed past the steps done".to_owned(),
-        "the repository Claude Code ran in was offered ticked and kept beside a typed folder".to_owned(),
-        "an agent the other machine started on the desk landed home selected, with `Started from laptop`, and no card took the laptop for a phone".to_owned(),
+        "the repository Claude Code ran in was offered ticked and kept".to_owned(),
+        "an agent the other machine started on the desk opened, home said it was started from the laptop, and no card took the laptop for a phone".to_owned(),
         "the desk keeps welcome, sign-in, repositories and first agent done, pairing a phone skipped, reports on".to_owned(),
     ])
 }
@@ -2487,8 +2474,11 @@ const FIXTURES: &str = "Look for stale fixtures";
 fn lead_with_calls_listed(journey: &mut TerminalJourney, pane: &str) -> Result<String, String> {
     journey.home(pane)?;
     journey.open_chat(pane, "lead")?;
-    journey.wait_terms(pane, &["▸ 4 subagents"])?;
-    journey.click(pane, "▸ 4 subagents")?;
+    // A group stays open while its turn runs, and folds with it.
+    let frame = journey.wait_terms(pane, &[" 4 subagents"])?;
+    if frame.contains("▸ 4 subagents") {
+        journey.click(pane, "▸ 4 subagents")?;
+    }
     journey.wait_terms(pane, &["▾ 4 subagents", MIGRATIONS])
 }
 
@@ -2546,16 +2536,21 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, "Survey the four areas in parallel.")?;
     journey.keys(&pane, &["Enter"])?;
     // Two finished, one waits on its ask, the last runs.
-    journey.wait_terms(
+    let frame = journey.wait_terms(
         &pane,
         &[
-            "▸ 4 subagents · 1 running · 1 waiting on you · 2 done",
+            " 4 subagents · 1 running · 1 waiting on you · 2 done",
             "rotates it at 64 MB",
             // The line over the composer says how long from its first
             // second on.
             "  2 subagents · 1 running · 1 waiting on you · ",
         ],
     )?;
+    // The group may be open while its turn runs; folded, it is one line.
+    if frame.contains("▾ 4 subagents") {
+        journey.click(&pane, "▾ 4 subagents")?;
+    }
+    journey.wait_terms(&pane, &["▸ 4 subagents · 1 running · 1 waiting on you · 2 done"])?;
     journey.frame(&pane, "grouped")?;
     journey.click(&pane, "▸ 4 subagents")?;
     journey.wait_terms(
@@ -2655,7 +2650,8 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     )?;
     // Opened, the turn shows the group saying how its subagents ended.
     journey.click(&pane, "Worked for")?;
-    journey.wait_terms(&pane, &["▸ 4 subagents · 3 done · 1 stopped"])?;
+    // The group was opened above, and stays open.
+    journey.wait_terms(&pane, &["▾ 4 subagents · 3 done · 1 stopped"])?;
     journey.frame(&pane, "lead-done")?;
 
     let agents = journey.inventory("desk", Some("subagents"))?;

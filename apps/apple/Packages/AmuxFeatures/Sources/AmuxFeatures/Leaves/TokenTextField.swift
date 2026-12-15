@@ -303,19 +303,39 @@ final class DraftTextView: UITextView, UITextViewDelegate {
 
     /// The words' markdown shown as it will read: only styles, over the
     /// characters as typed (`draftRuns`, the reading every client shares).
+    ///
+    /// Only characters whose style changed are touched: any attribute set
+    /// has the text laid out again from there, and setting the whole of a
+    /// long message's on every key had each key lay out all of it.
     private func restyle() {
-        let whole = NSRange(location: 0, length: words.length)
+        var at = 0
         words.beginEditing()
-        // Over the chips too, which keep their attachment.
-        words.addAttributes(plain, range: whole)
         for run in draftRuns(text: words.string) {
-            let start = Int(run.start)
+            let start = max(Int(run.start), at)
             let end = min(Int(run.end), words.length)
             guard start < end else { continue }
-            words.addAttributes(style(run.ink), range: NSRange(location: start, length: end - start))
+            if at < start { style(NSRange(location: at, length: start - at), plain) }
+            style(NSRange(location: start, length: end - start), plain.merging(style(run.ink)) { $1 })
+            at = end
         }
+        if at < words.length { style(NSRange(location: at, length: words.length - at), plain) }
         words.endEditing()
         typingAttributes = plain
+    }
+
+    /// Gives `range` the style `wanted` wherever it has another; the chips
+    /// keep their attachment.
+    private func style(_ range: NSRange, _ wanted: [NSAttributedString.Key: Any]) {
+        var at = range.location
+        while at < NSMaxRange(range) {
+            var same = NSRange()
+            let has = words.attributes(at: at, longestEffectiveRange: &same, in: range)
+            let differs = wanted.contains { key, value in
+                (has[key] as? NSObject)?.isEqual(value) != true
+            }
+            if differs { words.addAttributes(wanted, range: same) }
+            at = NSMaxRange(same)
+        }
     }
 
     private func style(_ ink: DraftInk) -> [NSAttributedString.Key: Any] {

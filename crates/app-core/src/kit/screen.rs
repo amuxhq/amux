@@ -18,6 +18,13 @@ pub enum Offer<A, W = ()> {
     Ready(A),
 }
 
+/// Nothing to do, until something is offered.
+impl<A, W> Default for Offer<A, W> {
+    fn default() -> Self {
+        Offer::Hidden
+    }
+}
+
 impl<A, W> Offer<A, W> {
     pub fn ready(&self) -> Option<&A> {
         match self {
@@ -55,6 +62,11 @@ pub trait Handed: Clone + PartialEq {
     /// The text fields on it.
     fn fields(&self) -> Vec<(FieldId, Given)> {
         Vec::new()
+    }
+
+    /// What it asks to take the keyboard.
+    fn keys(&self) -> Option<super::KeysWanted> {
+        None
     }
 }
 

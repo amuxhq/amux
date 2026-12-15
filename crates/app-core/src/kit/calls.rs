@@ -94,6 +94,8 @@ macro_rules! with_calls {
 
             Listen Host Terminals1 follow_terminals Terminals(wire::experimental::TerminalFollowRequest) -> wire::experimental::TerminalList;
             Change Host Terminals1 create_terminal CreateTerminal(wire::experimental::TerminalCreateRequest) -> wire::experimental::TerminalSummary;
+            Change Host Terminals1 end_terminal EndTerminal(wire::experimental::TerminalRequest) -> wire::experimental::TerminalEndResponse;
+            Change Host Terminals1 close_terminal CloseTerminal(wire::experimental::TerminalCloseRequest) -> wire::experimental::TerminalCloseResponse;
             Change Host Terminals1 rename_terminal RenameTerminal(wire::experimental::TerminalRenameRequest) -> wire::experimental::TerminalSummary;
             Change Host Terminals1 capture_terminal CaptureTerminal(wire::experimental::TerminalCaptureRequest) -> wire::experimental::TerminalCaptureResponse;
             Converse Host Terminals1 attach_terminal AttachTerminal(wire::experimental::TerminalClientMessage) -> wire::experimental::TerminalHostMessage;
@@ -210,6 +212,8 @@ of_agent!(
     wire::experimental::WorkspacesPreviewDeleteRequest,
     wire::experimental::TerminalFollowRequest,
     wire::experimental::TerminalCreateRequest,
+    wire::experimental::TerminalRequest,
+    wire::experimental::TerminalCloseRequest,
     wire::experimental::TerminalRenameRequest,
     wire::experimental::TerminalCaptureRequest,
 );

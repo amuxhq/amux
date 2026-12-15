@@ -13,9 +13,9 @@ use tokio::sync::mpsc;
 use tonic::Code;
 use wire::experimental::{
     TERMINAL_CAPTURE, TerminalAppearance, TerminalCaptureRequest, TerminalClientMessage,
-    TerminalClosed, TerminalCreateRequest, TerminalFollowRequest, TerminalFrame,
-    TerminalHostMessage, TerminalInput, TerminalList, TerminalOpen, TerminalRenameRequest,
-    TerminalRequest, TerminalSize, TerminalState, terminal_capture_request,
+    TerminalCloseRequest, TerminalClosed, TerminalCreateRequest, TerminalFollowRequest,
+    TerminalFrame, TerminalHostMessage, TerminalInput, TerminalList, TerminalOpen,
+    TerminalRenameRequest, TerminalRequest, TerminalSize, TerminalState, terminal_capture_request,
     terminal_client_message, terminal_host_message, terminal_input, terminals1_client,
 };
 
@@ -505,7 +505,7 @@ async fn closing_ends_a_terminal_nobody_uses() {
         .unwrap()
         .into_inner()
         .id;
-    let close = TerminalRequest {
+    let close = TerminalCloseRequest {
         agent_id: agent.id.as_bytes().to_vec(),
         terminal_id: id.clone(),
     };

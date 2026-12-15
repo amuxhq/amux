@@ -30,6 +30,7 @@ mod provider;
 mod reports;
 mod says;
 mod shell;
+mod terminals;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -53,6 +54,7 @@ use node::account_service::AccountError;
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
 pub use settings::experiments::{self, Experiment};
+pub use terminals::Terminal;
 
 /// How much may happen before everything has come to rest. Far more than any
 /// test's story, so running out means two things answer each other for ever.
@@ -244,10 +246,20 @@ impl World {
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
+        self.relaunch_with(app, A::Config::default())
+    }
+
+    /// The same, for an app made in a way of its own.
+    pub fn relaunch_with<A>(&mut self, app: TestApp<A>, config: A::Config) -> TestApp<A>
+    where
+        A: App + 'static,
+        A::Screen: Handed + Debug,
+        A::Intent: Debug + Clone + 'static,
+    {
         let (at, calls) = self.place.with(|inside| inside.close(&app));
         drop(calls);
         self.place
-            .with(|inside| inside.attach(at, A::Config::default(), app.disk()))
+            .with(|inside| inside.attach(at, config, app.disk()))
     }
 
     /// The same, its first call of `kind` held as [`World::attach_holding`]

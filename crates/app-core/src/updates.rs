@@ -4,7 +4,7 @@
 
 use ui_state::FleetState;
 
-use crate::kit::{Cx, Effect, Ms};
+use crate::kit::{Cx, Ms};
 use crate::{Act, Offer};
 
 /// How long untouched before it restarts by itself.
@@ -29,6 +29,8 @@ pub struct Updates {
     /// When it last restarted by itself: an app that is still here waits its
     /// whole turn again.
     tried: Ms,
+    /// A restart decided on, and whether it is a quiet one.
+    due: Option<bool>,
 }
 
 impl Updates {
@@ -36,7 +38,7 @@ impl Updates {
         match act {
             UpdatesAct::Restart => {
                 if cx.facts().update.is_some() {
-                    cx.effect(Effect::Restart { quietly: false });
+                    self.due = Some(false);
                 }
             }
         }
@@ -55,7 +57,13 @@ impl Updates {
             return;
         }
         self.tried = cx.now;
-        cx.effect(Effect::Restart { quietly });
+        self.due = Some(quietly);
+    }
+
+    /// The restart decided on, once: the app restarts once it has kept what
+    /// it is to come back to.
+    pub fn due(&mut self) -> Option<bool> {
+        self.due.take()
     }
 
     /// `fleet` is the profile's in front, whose own device says which amux

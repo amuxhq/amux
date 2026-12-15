@@ -19,8 +19,8 @@ use std::fmt::Debug;
 use std::rc::Rc;
 
 use app_core::kit::{
-    App, Control, Effect, Given, Handed, HostNews, Input, Ms, Offer, Output, Seed, Shared, Words,
-    without_memos,
+    App, Control, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output, Seed,
+    Shared, Words, without_memos,
 };
 use app_core::{Act, FieldId};
 use kept::Kept;
@@ -58,6 +58,13 @@ struct Inside<A: App> {
     effects: Vec<Effect>,
     /// What the app keeps on this device between its runs.
     disk: Disk,
+    /// What has the keyboard, as a platform would say.
+    keys: Option<KeysTarget>,
+    /// The last request for the keyboard carried out.
+    obeyed: u64,
+    /// Requests for the keyboard wait, as they do for a view that is not
+    /// drawn yet.
+    keys_wait: bool,
     wake: Option<Ms>,
     story: Story,
 }
@@ -108,6 +115,9 @@ where
                 asked: Rc::default(),
                 effects: Vec::new(),
                 disk,
+                keys: None,
+                obeyed: 0,
+                keys_wait: false,
                 wake: None,
                 story,
             })),
@@ -229,6 +239,12 @@ where
         self
     }
 
+    /// Looks at what a native app takes from the core beside its screen:
+    /// what is too large to be on one.
+    pub fn beside<R>(&self, look: impl FnOnce(&A) -> R) -> R {
+        look(&self.inside.borrow().core)
+    }
+
     /// What a native app shows now.
     pub fn screen(&self) -> &A::Screen {
         let inside = self.inside.borrow();
@@ -239,6 +255,30 @@ where
     /// What the app keeps on its device, for its next run.
     pub fn disk(&self) -> Disk {
         self.inside.borrow().disk.clone()
+    }
+
+    /// What has the keyboard.
+    pub fn keys(&self) -> Option<KeysTarget> {
+        self.inside.borrow().keys.clone()
+    }
+
+    /// The person clicks into something, or somewhere that takes no keys.
+    pub fn click_into(&mut self, at: Option<KeysTarget>) -> &mut Self {
+        let mut inside = self.inside();
+        inside.keys.clone_from(&at);
+        inside.step(Input::Host(HostNews::Keys { at, asked: None }));
+        drop(inside);
+        self
+    }
+
+    /// From now on the app's requests for the keyboard are carried out
+    /// (`false`), or wait until this is called again with `false`.
+    pub fn keys_wait(&mut self, wait: bool) -> &mut Self {
+        let mut inside = self.inside();
+        inside.keys_wait = wait;
+        inside.keys_follow();
+        drop(inside);
+        self
     }
 
     /// What the app asked of the platform since this was last read, but for
@@ -298,10 +338,40 @@ where
             panic!("{}", broken.0);
         }
         self.fields_follow();
+        self.keys_follow();
         for name in read {
             let bytes = self.disk.get(&name).cloned();
             self.step(Input::Kept { name, bytes });
         }
+    }
+
+    /// As a native window does: each request for the keyboard is carried out
+    /// once, and a field that goes takes the keys with it.
+    fn keys_follow(&mut self) {
+        let screen = self.copy.as_ref().expect("a started app has a screen");
+        if let Some(KeysTarget::Field(id)) = &self.keys
+            && !screen.fields().iter().any(|(field, _)| field == id)
+        {
+            self.keys = None;
+            self.step(Input::Host(HostNews::Keys {
+                at: None,
+                asked: None,
+            }));
+            return;
+        }
+        let screen = self.copy.as_ref().expect("a started app has a screen");
+        let Some(wanted) = screen.keys().filter(|it| it.asked > self.obeyed) else {
+            return;
+        };
+        if self.keys_wait {
+            return;
+        }
+        self.obeyed = wanted.asked;
+        self.keys = Some(wanted.target.clone());
+        self.step(Input::Host(HostNews::Keys {
+            at: Some(wanted.target),
+            asked: Some(wanted.asked),
+        }));
     }
 
     /// As native fields do: one that comes on screen takes the words, and

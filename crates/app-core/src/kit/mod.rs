@@ -16,18 +16,23 @@ mod cx;
 mod failure;
 mod field;
 mod flight;
+mod keys;
 mod line;
 mod screen;
 mod session;
 mod told;
 mod trace;
 
-pub use app::{App, Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed, Zone};
+pub use app::{
+    App, Broken, CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed,
+    Zone,
+};
 pub use calls::{Kind, Request, Response};
 pub use cx::{AtAgent, AtPlace, Cx, HostFacts, Interest, Kit};
 pub use failure::{Failure, NotSent};
 pub use field::{FILE, Field, FileId, Given, Words};
 pub use flight::{Address, Asked, CallId, Landing, Listening, Outcome, Talking};
+pub use keys::{Keyboard, KeysTarget, KeysWanted};
 pub use screen::{
     Control, Handed, Keyed, Memo, Offer, Parts, RowsMoved, Shared, memos_off, move_rows,
     rows_moved, without_memos,

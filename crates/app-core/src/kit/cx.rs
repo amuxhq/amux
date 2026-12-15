@@ -5,12 +5,15 @@ use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 use ui_state::{AgentKey, FleetMsg, InputId, InputOutcome};
-use wire::Input as AgentInput;
+use wire::{ByteKey, Input as AgentInput};
 
-use super::app::{Broken, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed, Zone};
+use super::app::{
+    Broken, CopySaid, Effect, FileBytes, Hearing, HostNews, Input, Ms, Output, Seed, Zone,
+};
 use super::calls::{Ask, Carried, Change, Converse, Host, Installation, Listen, OfAgent, Profile};
 use super::failure::Failure;
 use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
+use super::keys::{Keyboard, KeysTarget};
 use super::session::{Depth, SessionWant};
 use super::told::{Follow, Told};
 use super::{ChatId, ProfileId};
@@ -41,6 +44,9 @@ pub struct HostFacts {
     /// When the person last did anything in the app, or it came to them or
     /// went from them.
     pub touched: Ms,
+    /// When the person last pressed, clicked or scrolled in it since it
+    /// started.
+    pub pressed: Option<Ms>,
     /// This build's.
     pub version: String,
     /// What there is to restart into.
@@ -55,6 +61,7 @@ impl Default for HostFacts {
             foreground: true,
             zone: Zone(jiff::tz::TimeZone::UTC),
             touched: 0,
+            pressed: None,
             version: String::new(),
             update: None,
         }
@@ -73,9 +80,11 @@ pub struct Kit {
     read: BTreeMap<u64, Result<FileBytes, String>>,
     kept: BTreeMap<String, Option<Vec<u8>>>,
     hearing: Vec<Hearing>,
+    copied: Vec<(ByteKey, CopySaid)>,
     accounts: Vec<AccountNews>,
     crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
+    keys: Keyboard,
     wants: Wants,
 }
 
@@ -98,9 +107,11 @@ impl Kit {
             read: BTreeMap::new(),
             kept: BTreeMap::new(),
             hearing: Vec::new(),
+            copied: Vec::new(),
             accounts: Vec::new(),
             crashed: Vec::new(),
             armed: None,
+            keys: Keyboard::default(),
             wants: Wants::default(),
         }
     }
@@ -111,6 +122,10 @@ impl Kit {
 
     pub fn facts(&self) -> &HostFacts {
         &self.facts
+    }
+
+    pub fn keys(&self) -> &Keyboard {
+        &self.keys
     }
 
     /// Files what came in, and hands back what the person did for the app
@@ -134,13 +149,17 @@ impl Kit {
             Input::Host(HostNews::Locked(locked)) => {
                 (self.facts.locked, self.facts.touched) = (locked, now);
             }
-            Input::Host(HostNews::Touched) => self.facts.touched = now,
+            Input::Host(HostNews::Touched) => {
+                (self.facts.touched, self.facts.pressed) = (now, Some(now));
+            }
+            Input::Host(HostNews::Keys { at, asked }) => self.keys.took(at, asked),
             Input::Host(HostNews::Version(version)) => self.facts.version = version,
             Input::Host(HostNews::Update(version)) => self.facts.update = version,
             Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
             Input::Host(HostNews::Zone(zone)) => self.facts.zone = zone,
             Input::Host(HostNews::Crashed(crash)) => self.crashed.push(crash),
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
+            Input::Host(HostNews::CopyOut { copy, said }) => self.copied.push((copy, said)),
             Input::Host(HostNews::Account(news)) => self.accounts.push(news),
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);
@@ -198,6 +217,7 @@ impl Kit {
         self.read.clear();
         self.kept.clear();
         self.hearing.clear();
+        self.copied.clear();
         out.extend(self.flight.drain());
     }
 
@@ -242,6 +262,27 @@ impl Cx<'_> {
 
     pub fn facts(&self) -> &HostFacts {
         &self.kit.facts
+    }
+
+    pub fn keys(&self) -> &Keyboard {
+        &self.kit.keys
+    }
+
+    /// Asks the platform to give `target` the keyboard once it is on
+    /// screen, in place of whatever was asked before.
+    pub fn give_keys(&mut self, target: KeysTarget) {
+        self.kit.keys.ask(target);
+    }
+
+    /// What was asked to take the keyboard is no longer on screen.
+    pub fn withdraw_keys(&mut self) {
+        self.kit.keys.withdraw();
+    }
+
+    /// What had the keyboard is no longer on screen, as the platform is
+    /// about to say.
+    pub fn keys_lost(&mut self) {
+        self.kit.keys.lost();
     }
 
     fn at<Place>(&mut self, to: Address) -> AtPlace<'_, Place> {
@@ -381,6 +422,14 @@ impl Cx<'_> {
     /// the one who is being listened to.
     pub fn hearing(&mut self) -> Vec<Hearing> {
         std::mem::take(&mut self.kit.hearing)
+    }
+
+    /// What the platform said of a file being brought here since this was
+    /// last asked.
+    pub fn copied(&mut self, copy: &ByteKey) -> Option<CopySaid> {
+        let copied = &mut self.kit.copied;
+        let at = copied.iter().position(|(one, _)| one == copy)?;
+        Some(copied.remove(at).1)
     }
 
     /// What the platform said of signing in and of deleting an account since

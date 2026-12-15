@@ -26,6 +26,7 @@ use crate::pairing::Ssh;
 use crate::provider::Providers;
 use crate::reports::{SentReport, Service};
 use crate::shell::{Shell, Shells};
+use crate::terminals;
 
 /// A device as one of its profiles, which is a host of its own to every
 /// other: a device with two profiles is two of these, sharing what its
@@ -131,6 +132,7 @@ pub(crate) struct Inside {
     /// The devices on one local network, two by two.
     pub(crate) near: Vec<(usize, usize)>,
     pub(crate) ssh: Vec<Ssh>,
+    pub(crate) terminals: terminals::Shells,
     holds: BTreeMap<u64, Hold>,
     held: u64,
     /// Moves whenever a host that answers a call changes something here.
@@ -173,6 +175,7 @@ impl Inside {
             calls: BTreeMap::new(),
             near: Vec::new(),
             ssh: Vec::new(),
+            terminals: terminals::Shells::default(),
             holds: BTreeMap::new(),
             held: 0,
             asked: 0,
@@ -205,6 +208,11 @@ impl Inside {
         let now = self.now();
         for line in self.net.take_trace() {
             self.story.say(now, Who::Host, move || line.clone());
+        }
+        for (at, device) in self.devices.iter().enumerate() {
+            for root in device.shell.emptied.take() {
+                self.terminals.end(now, at, Some(&root));
+            }
         }
         if let Some(failure) = self.net.failure() {
             panic!("a daemon or an agent broke: {failure}");
@@ -320,6 +328,7 @@ impl Inside {
     ) -> Vec<Stage> {
         let at = self.device_of(profile).expect("the profile is there");
         self.net.stop_host(at);
+        self.terminals.end(self.now(), at, None);
         install
             .profiles
             .borrow_mut()
@@ -331,6 +340,7 @@ impl Inside {
     fn start(&mut self, at: usize) {
         let entropy = self.rng.bytes();
         self.net.start_host(at, entropy);
+        self.terminals.dialled(self.now(), at);
         self.devices[at].shell.started();
         self.accounts_moved();
         self.heard_net();
@@ -710,12 +720,15 @@ impl Inside {
             .flatten()
             .filter_map(|opened| opened.app.wakes_at());
         let sleeping = self.sleeping.first().copied();
-        net.into_iter().chain(apps).chain(sleeping).min()
+        let terminals = self.terminals.wakes_at();
+        let alone = net.into_iter().chain(sleeping).chain(terminals);
+        alone.chain(apps).min()
     }
 
     pub(crate) fn pass_to(&mut self, at: Ms) {
         let now = self.now();
         self.net.advance(at.saturating_sub(now).max(0) as u64);
+        self.terminals.due(self.now());
         self.heard_net();
         self.sleeping = self.sleeping.split_off(&(self.now() + 1));
         for opened in self.apps.iter_mut().flatten() {

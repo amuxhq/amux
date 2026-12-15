@@ -8,10 +8,12 @@ publish = false
 
 [dependencies]
 attachments = { workspace = true }
+highlight = { workspace = true }
 jiff = { workspace = true }
 prost = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+ui-code = { workspace = true }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
 uniffi = { workspace = true }

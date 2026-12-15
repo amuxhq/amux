@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use jiff::tz::TimeZone;
+use wire::ByteKey;
 
 use super::calls::{Request, Response};
 use super::failure::Failure;
@@ -119,6 +120,17 @@ pub enum Effect {
     Share(String),
     /// Open a file of the chat's, whose bytes the app holds by its hash.
     ShowFile(wire::BlobRef),
+    /// Open a text file of this device's in an app that edits plain text,
+    /// and in no other: what it holds is never run.
+    EditFile(String),
+    /// Show a file of this device's in its folder.
+    RevealFile(String),
+    /// One step of bringing a file here off another device, in order, away
+    /// from the main thread.
+    CopyOut {
+        copy: ByteKey,
+        step: CopyStep,
+    },
     /// Listen and say what is heard, asking the person first if they have
     /// not allowed it.
     Listen,
@@ -160,6 +172,52 @@ pub enum Effect {
     },
 }
 
+/// A step of bringing a file here. Its bytes go in a file of their own,
+/// beside where it is to be, until all of them are there: a file it is to
+/// replace is whole until then, and stays if this comes to nothing.
+#[derive(Clone, PartialEq, uniffi::Enum)]
+pub enum CopyStep {
+    /// Ask the person where it is to go.
+    Ask { name: String },
+    /// The next of its bytes.
+    Bytes(Vec<u8>),
+    /// All of its bytes, which the app holds under this id.
+    Held(ByteKey),
+    /// All of it has come: put it at this path, in place of what is there.
+    Save { to: String },
+    /// All of it has come: hand it to the system to share, called this.
+    Share { name: String },
+    /// It comes to nothing: leave nothing of it.
+    Drop,
+}
+
+impl std::fmt::Debug for CopyStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CopyStep::Ask { name } => write!(f, "Ask({name})"),
+            CopyStep::Bytes(bytes) => write!(f, "{} bytes", bytes.len()),
+            CopyStep::Held(id) => write!(f, "Held({id:?})"),
+            CopyStep::Save { to } => write!(f, "Save({to})"),
+            CopyStep::Share { name } => write!(f, "Share({name})"),
+            CopyStep::Drop => f.write_str("Drop"),
+        }
+    }
+}
+
+/// What the platform says of a file being brought here.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum CopySaid {
+    /// Where the person wants it. One there already they agreed to replace.
+    To(String),
+    /// They want it nowhere.
+    Nowhere,
+    /// It is where it was to go.
+    Done,
+    /// Why it could not be written, in the system's words. Nothing of it is
+    /// left.
+    Failed(String),
+}
+
 /// What only the platform knows.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum HostNews {
@@ -186,9 +244,17 @@ pub enum HostNews {
     Crashed(Vec<u8>),
     /// How listening goes, after [`Effect::Listen`].
     Hearing(Hearing),
+    /// How a file being brought here goes, after [`Effect::CopyOut`].
+    CopyOut { copy: ByteKey, said: CopySaid },
     /// What became of an account, after [`Effect::SignIn`] or
     /// [`Effect::DeleteAccount`].
     Account(AccountNews),
+    /// What has the keyboard now: taken for the request numbered `asked`,
+    /// or put there by the person (`None`). Nothing having it is said too.
+    Keys {
+        at: Option<super::KeysTarget>,
+        asked: Option<u64>,
+    },
 }
 
 /// A time zone. It crosses from the platform by its IANA name.

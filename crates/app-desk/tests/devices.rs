@@ -242,7 +242,7 @@ fn a_pairing_put_away_is_withdrawn_on_the_other_device_too() {
 fn leaving_the_device_list_withdraws_the_ask() {
     let mut two = two();
     two.asks_the_studio();
-    two.go_here(DeskIntent::ClosePage(Page::Devices));
+    two.go_here(DeskIntent::OpenPage(Page::Fleet));
     assert!(around(&two.there).asks.is_empty());
 }
 
@@ -253,7 +253,8 @@ fn an_ask_ends_with_the_account_it_was_made_in() {
     two.asks_the_studio();
     two.go_here(Act::Accounts(AccountsAct::Switch(ByteKey(work.profile()))));
     assert!(around(&two.there).asks.is_empty());
-    assert!(two.here.screen().pages.devices.is_none());
+    let shown = two.here.screen().pages.devices.as_ref();
+    assert!(shown.is_none_or(|page| page.pairing.is_none()));
 }
 
 #[test]
@@ -296,7 +297,7 @@ fn a_device_that_already_asked_here_is_answered_rather_than_asked_again() {
 #[test]
 fn an_ask_is_told_wherever_the_person_is_and_waits_there_until_answered() {
     let mut two = two();
-    two.go_here(DeskIntent::ClosePage(Page::Devices));
+    two.go_here(DeskIntent::OpenPage(Page::Fleet));
     two.studio_asks_the_laptop();
     let ask = only_ask(&two.here).clone();
     assert_eq!(
@@ -471,6 +472,8 @@ fn a_code_whose_daemon_restarted_is_replaced_by_one_that_works() {
     let mut two = two();
     two.here_does(DevicesAct::ShowCode);
     two.w.restart_daemon(two.laptop);
+    // The app links to the daemon again a moment later.
+    two.w.advance(1_000);
     let link = page(&two.here)
         .code
         .as_ref()
@@ -609,7 +612,7 @@ fn a_new_device_is_marked_until_the_list_is_looked_at_then_on_every_window() {
     assert!(!around(&here).new);
     assert!(row(&here, "studio").new, "marked while the list is open");
     assert!(!around(&other).new);
-    here.press_stale(DeskIntent::ClosePage(Page::Devices));
+    here.press_stale(DeskIntent::OpenPage(Page::Fleet));
     w.settle();
     here.press_stale(DeskIntent::OpenPage(Page::Devices));
     w.settle();
@@ -772,7 +775,7 @@ fn a_machine_added_over_ssh_is_signed_in_to_this_account() {
 fn a_device_nobody_answers_that_ssh_reaches_is_offered_adding_over_ssh() {
     let mut two = two();
     two.w.reaches_over_ssh(two.laptop, two.studio, &[]);
-    two.go_here(DeskIntent::ClosePage(Page::Devices));
+    two.go_here(DeskIntent::OpenPage(Page::Fleet));
     two.go_here(DeskIntent::OpenPage(Page::Devices));
     let pair = row(&two.here, "studio").pair.clone();
     two.w.cut(two.laptop, two.studio);

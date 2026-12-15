@@ -169,7 +169,7 @@ fn a_chat_that_only_read_a_draft_never_puts_an_older_copy_back() {
     let field = desk.field();
     desk.app.write_over(&field, "new");
     desk.w.advance(1_000);
-    other.press_stale(app_desk::DeskIntent::CloseChat);
+    other.press_stale(app_desk::DeskIntent::OpenPage(app_core::Page::NewAgent));
     desk.w.settle();
     let desk = desk.quit_and_open();
     assert_eq!(desk.written(), "new");

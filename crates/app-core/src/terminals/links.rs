@@ -45,6 +45,16 @@ pub(super) fn of_rows(rows: &[(u64, &Row)], cwd: &str) -> Vec<Vec<TerminalLink>>
         {
             last += 1;
         }
+        // Every link holds a slash, after an address's scheme or between a
+        // path's parts, and most lines of output hold none.
+        let line = &rows[first..=last];
+        if !line
+            .iter()
+            .any(|(_, row)| row.cells.iter().any(|cell| cell.text.contains('/')))
+        {
+            first = last + 1;
+            continue;
+        }
         // Each character of the line: its row (by index into `rows`), its
         // column and its width.
         let mut chars: Vec<(usize, u32, u32)> = Vec::new();
@@ -113,6 +123,9 @@ pub(super) fn find(text: &str, cwd: &str) -> Vec<Found> {
     {
         let start = at;
         at += word.len();
+        if !word.contains('/') {
+            continue;
+        }
         let word = word.trim_end_matches(|c: char| {
             c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>')
         });

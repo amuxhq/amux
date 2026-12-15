@@ -191,6 +191,15 @@ impl Place {
         }
     }
 
+    /// Setting up has the main window to itself.
+    pub(crate) fn setting_up(&self, body: &Body) -> bool {
+        let front = self
+            .front
+            .as_ref()
+            .and_then(|front| body.profiles.get(front));
+        front.is_some_and(|front| front.setup.running())
+    }
+
     pub(crate) fn pages(&self, body: &Body) -> std::collections::BTreeSet<Page> {
         let mut pages = std::collections::BTreeSet::new();
         if self.settings {
@@ -201,11 +210,7 @@ impl Place {
         if self.main {
             pages.insert(Page::Setup);
         }
-        let front = self
-            .front
-            .as_ref()
-            .and_then(|front| body.profiles.get(front));
-        if front.is_some_and(|front| front.setup.running()) {
+        if self.setting_up(body) {
             return pages;
         }
         if self.main {

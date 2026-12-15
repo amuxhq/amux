@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use wire::{ByteKey, Kind, Lifecycle};
 
-use crate::accounts::Accounts;
+use crate::accounts::{Accounts, Holder, LastSeen};
 use crate::act::{Act, Gone};
 use crate::asks::{Asks, Questions};
 use crate::card::Card;
@@ -58,6 +58,9 @@ pub trait Shape {
 
     fn new(config: Self::Config) -> Self::Nav;
 
+    /// Where this app's accounts are held.
+    fn holder(config: &Self::Config) -> Holder;
+
     /// How this app starts agents.
     fn manner(config: &Self::Config) -> Manner;
 
@@ -101,6 +104,8 @@ pub enum News {
     Settled(ChatId),
     /// Its agent was deleted from here.
     Deleted(ChatId),
+    /// Another profile is in front.
+    Switched,
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +119,7 @@ pub struct Body {
     pub chats: BTreeMap<ChatId, Chat>,
     questions: Questions,
     manner: Manner,
+    holder: Holder,
     news: Vec<News>,
 }
 
@@ -199,7 +205,7 @@ impl Body {
                 let news = self.profile(&id.0).usage.act(&id.0, act, cx);
                 self.news.extend(news);
             }
-            Act::Accounts(act) => self.accounts.act(act, cx),
+            Act::Accounts(act) => self.accounts.act(act, self.holder, cx),
             Act::Settings(act) => self.settings.act(act, cx),
             Act::Crashes(act) => self.news.extend(self.crashes.act(act)),
             Act::Updates(act) => self.updates.act(act, cx),
@@ -290,13 +296,14 @@ impl Body {
     }
 
     fn settle(&mut self, pages: &BTreeSet<Page>, cx: &mut Cx<'_>) {
-        self.accounts.settle(pages.contains(&Page::Accounts), cx);
+        self.news.extend(self.accounts.settle(cx));
         let current = self.accounts.current();
         self.settings
             .settle(pages.contains(&Page::Settings), current, cx);
         self.crashes.settle(current, cx);
         self.reports.settle(current, cx);
         self.settle_profiles(pages, cx);
+        self.settle_seen_in_front(cx);
         self.settle_chats(cx);
         self.settle_seen(cx);
     }
@@ -339,6 +346,24 @@ impl Body {
             profile.setup.settle(id, shown(Page::Setup), cx);
             profile.usage.settle(id, shown(Page::Usage), cx);
         }
+    }
+
+    /// What an account not in front is known by is what its profile listed
+    /// when it was.
+    fn settle_seen_in_front(&mut self, cx: &mut Cx<'_>) {
+        if let Some(id) = self.accounts.current()
+            && let Have::Have(fleet) = cx.told().fleet(id)
+            && let Some(profile) = self.profiles.get(id)
+        {
+            let paired = fleet.hosts().filter(|host| host.trusted().is_some());
+            let seen = LastSeen {
+                // This device is among them.
+                devices: paired.count().saturating_sub(1) as u32,
+                need_you: profile.fleet.need_you(),
+            };
+            self.accounts.saw(seen);
+        }
+        self.accounts.keep(cx);
     }
 
     fn settle_chats(&mut self, cx: &mut Cx<'_>) {
@@ -434,8 +459,9 @@ impl Body {
             devices: of(Page::Devices).map(|(id, at)| at.devices.view(id, told)),
             setup: of(Page::Setup).map(|(id, at)| at.setup.view(id, told)),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
-            accounts: has(Page::Accounts).map(|()| self.accounts.view(told)),
+            accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
+            account: self.accounts.around(self.holder, told),
             agents: current.map(|(id, at)| at.fleet.around(id, reading, told)),
             crashes: self.crashes.view(),
             report: self.reports.view(front),
@@ -539,6 +565,7 @@ impl<S: Shape> App for Core<S> {
         Self {
             body: Body {
                 manner: S::manner(&config),
+                holder: S::holder(&config),
                 questions: S::QUESTIONS,
                 ..Body::default()
             },

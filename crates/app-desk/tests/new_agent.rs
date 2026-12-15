@@ -652,7 +652,13 @@ fn an_app_whose_start_is_a_button_starts_an_agent_with_nothing_to_say_to_it() {
         needs_words: false,
         ..Manner::default()
     };
-    desk.app = desk.w.attach_with(desk.laptop, DeskConfig { manner });
+    desk.app = desk.w.attach_with(
+        desk.laptop,
+        DeskConfig {
+            manner,
+            ..DeskConfig::default()
+        },
+    );
     desk.open_page();
     desk.press_start();
     desk.w.settle();
@@ -672,7 +678,13 @@ fn an_app_started_in_a_folder_starts_its_agents_there_with_the_first_there_is() 
         folder: Some(tools.to_str().unwrap().to_owned()),
         ..Manner::default()
     };
-    desk.app = desk.w.attach_with(desk.laptop, DeskConfig { manner });
+    desk.app = desk.w.attach_with(
+        desk.laptop,
+        DeskConfig {
+            manner,
+            ..DeskConfig::default()
+        },
+    );
     desk.open_page();
     assert_eq!(
         (desk.folder(), &*desk.agent().name),

@@ -572,13 +572,18 @@ impl Inside {
         kind: app_core::kit::Kind,
         at: At,
         way: Way,
+        before: bool,
     ) -> (Held, Vec<Call>)
     where
         A::Screen: Handed + Debug,
         A::Intent: Debug + Clone + 'static,
     {
-        // What was asked for before is not what is held.
-        let gone = self.collect();
+        // What was asked for before is not what is held, but where the call
+        // to hold is one the app made as it started.
+        let gone = match before {
+            true => Vec::new(),
+            false => self.collect(),
+        };
         let app = self.find(app);
         self.held += 1;
         self.say(move || match way {

@@ -8,11 +8,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Weak};
 
-use super::ProfileId;
 use super::app::Output;
 use super::calls::{Carried, Kind, Request, Response};
 use super::cx::Cx;
 use super::failure::Failure;
+use super::{ChatId, ProfileId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CallId(pub u64);
@@ -29,8 +29,21 @@ pub enum Address {
 /// Runs when a change nobody is waiting for any more lands.
 type Then = Box<dyn FnOnce(Result<Response, Failure>, &mut Cx<'_>) + Send>;
 
+/// Whose a call is: what its answer can move. A chat is settled again
+/// when one of its own calls hears something, and every chat when a call
+/// of anybody else's does.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum Owner {
+    #[default]
+    Anybody,
+    Chat(ChatId),
+    /// What [`super::told::Told`] hears on it, it says itself what moved.
+    Told,
+}
+
 struct Open {
     kind: Kind,
+    owner: Owner,
     /// Gone once the last handle is.
     held: Weak<CallId>,
     what: What,
@@ -55,6 +68,8 @@ pub struct Flight {
     open: BTreeMap<CallId, Open>,
     out: Vec<Output>,
     unheld: Option<Kind>,
+    /// Whose the calls made now are.
+    owner: Owner,
 }
 
 impl Flight {
@@ -77,11 +92,23 @@ impl Flight {
         });
         let open = Open {
             kind,
+            owner: self.owner.clone(),
             held: Arc::downgrade(&held),
             what,
         };
         self.open.insert(call, open);
         held
+    }
+
+    /// The calls made until this is called again are `owner`'s. Returns
+    /// whose they were.
+    pub(super) fn owned_by(&mut self, owner: Owner) -> Owner {
+        std::mem::replace(&mut self.owner, owner)
+    }
+
+    /// Whose the call is, while it is open.
+    pub(super) fn owner_of(&self, call: CallId) -> Option<&Owner> {
+        self.open.get(&call).map(|open| &open.owner)
     }
 
     pub(super) fn ask<R: Carried>(&mut self, to: Address, request: R) -> Asked<R::Answer> {

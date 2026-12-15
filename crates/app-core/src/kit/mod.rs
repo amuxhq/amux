@@ -29,7 +29,7 @@ pub use app::{
     PageFile, ProxySaid, Seed, Zone,
 };
 pub use calls::{Kind, Request, Response};
-pub use cx::{AtAgent, AtPlace, Cx, HostFacts, Interest, Kit};
+pub use cx::{AtAgent, AtPlace, Cx, Declared, HostFacts, Interest, Kit};
 pub use device::{
     CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, PushTransport,
     SignedPurchase, StoreNews, StorePlan, SystemPage,

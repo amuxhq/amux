@@ -16,10 +16,10 @@ use super::device::{
     CloudCall, CloudWent, LocalNetwork, NotificationKey, Notifying, PushDevice, StoreNews,
 };
 use super::failure::Failure;
-use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Talking};
+use super::flight::{Address, Asked, Flight, Landing, Listening, Outcome, Owner, Talking};
 use super::keys::{Keyboard, KeysTarget};
 use super::session::{Depth, SessionWant};
-use super::told::{Follow, Told};
+use super::told::{Follow, Moved, Told};
 use super::{ChatId, ProfileId};
 use crate::accounts::AccountNews;
 use crate::pane::Tool;
@@ -104,6 +104,18 @@ pub struct Kit {
     armed: Option<Ms>,
     keys: Keyboard,
     wants: Wants,
+    /// What the step being settled may have changed for a chat.
+    touched: Moved,
+    /// What the chat being settled declares, kept to declare again while
+    /// it is not settled.
+    declaring: Option<Declared>,
+}
+
+/// What a chat declared the last time it settled.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Declared {
+    follows: Vec<Follow>,
+    wake: Option<Ms>,
 }
 
 /// What was declared in one round of settling.
@@ -135,6 +147,8 @@ impl Kit {
             armed: None,
             keys: Keyboard::default(),
             wants: Wants::default(),
+            touched: Moved::everything(),
+            declaring: None,
         }
     }
 
@@ -154,6 +168,20 @@ impl Kit {
     /// to act on.
     pub fn hear<I>(&mut self, now: Ms, input: Input<I>) -> Option<I> {
         let mut act = None;
+        // What hears a call is whoever made it; anything else may move
+        // anything.
+        let mut touched = Moved::default();
+        match &input {
+            Input::Answer { call, .. } | Input::Event { call, .. } | Input::Ended { call, .. } => {
+                match self.flight.owner_of(*call) {
+                    Some(Owner::Chat(chat)) => drop(touched.chats.insert(chat.clone())),
+                    Some(Owner::Anybody) => touched.all = true,
+                    // A call nobody holds is heard by nobody.
+                    Some(Owner::Told) | None => {}
+                }
+            }
+            _ => touched.all = true,
+        }
         match input {
             Input::Start => self.facts.touched = now,
             Input::Intent(intent) => {
@@ -203,7 +231,17 @@ impl Kit {
         for (then, landed) in self.flight.take_handed_over() {
             then(landed, &mut self.cx(now));
         }
+        // With what was heard, what was changed since the last step: a
+        // chat changed after it settled then sees it now.
+        touched.add(self.told.take_moved());
+        self.touched = touched;
         act
+    }
+
+    /// Every chat settles again from here on in this step: something was
+    /// said between features, which may reach any chat.
+    pub fn touch_all(&mut self) {
+        self.touched = Moved::everything();
     }
 
     /// Starts a round of settling. What the last one declared is forgotten:
@@ -361,14 +399,51 @@ impl Cx<'_> {
     /// Goes on being told this, for as long as it is asked for each time the
     /// feature settles.
     pub fn follow(&mut self, follow: Follow) {
+        if let Some(declaring) = &mut self.kit.declaring {
+            declaring.follows.push(follow.clone());
+        }
         self.kit.wants.follows.insert(follow);
     }
 
     /// Run again at this time, unless the feature asks for something else
     /// the next time it settles.
     pub fn wake(&mut self, at: Ms) {
+        if let Some(declaring) = &mut self.kit.declaring {
+            declaring.wake = Some(declaring.wake.map_or(at, |soonest| soonest.min(at)));
+        }
         let wake = &mut self.kit.wants.wake;
         *wake = Some(wake.map_or(at, |soonest| soonest.min(at)));
+    }
+
+    /// Whether anything in this step may read differently for the chat:
+    /// one of its own calls heard something, its profile's list moved, it
+    /// was changed by hand, or something reached every chat.
+    pub fn touched(&self, chat: &ChatId) -> bool {
+        self.kit.touched.has(chat)
+    }
+
+    /// The chat settles now: the calls made until [`Cx::settled`] are its
+    /// own, and what it declares is kept.
+    pub fn settling(&mut self, chat: &ChatId) {
+        self.kit.flight.owned_by(Owner::Chat(chat.clone()));
+        self.kit.declaring = Some(Declared::default());
+    }
+
+    /// What the chat declared since [`Cx::settling`].
+    pub fn settled(&mut self) -> Declared {
+        self.kit.flight.owned_by(Owner::Anybody);
+        self.kit.declaring.take().unwrap_or_default()
+    }
+
+    /// Declares again what a chat that does not settle this time declared
+    /// when it last did.
+    pub fn declare(&mut self, declared: &Declared) {
+        for follow in &declared.follows {
+            self.kit.wants.follows.insert(follow.clone());
+        }
+        if let Some(at) = declared.wake {
+            self.wake(at);
+        }
     }
 
     /// What the app wants of this chat, as it stands this round.

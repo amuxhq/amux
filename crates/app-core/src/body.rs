@@ -215,6 +215,9 @@ pub struct Chat {
     around: Around,
     /// When the person left it.
     left: Option<Ms>,
+    /// What it was wanted for when it last settled, and what it declared
+    /// then; none until it first does.
+    settled: Option<(Interest, kit::Declared)>,
 }
 
 impl Chat {
@@ -638,55 +641,75 @@ impl Body {
         for (id, chat) in &mut self.chats {
             cx.follow(Follow::Inventory(id.profile.clone()));
             let interest = cx.interest(id);
-            if chat.around.gone.is_none() {
-                let gone = gone_from(id, cx.told());
-                if let Some(gone) = gone {
-                    chat.lose(gone, cx);
-                }
-                if gone == Some(Gone::Deleted) {
-                    forget_draft(id, cx);
-                }
-            }
-            if chat.around.gone.is_some() {
-                // What was read and written stays up until they leave.
-                if !interest.session.open {
-                    gone.push(id.clone());
-                }
+            // A chat settles when something it reads may have moved: what
+            // it is wanted for, what its own calls heard, its profile's
+            // list, an agent being started into it. Otherwise it would
+            // come to what it came to before, and it declares the same
+            // again. Every feature of every chat settling on every step
+            // was most of what a step cost with several chats open.
+            let starting = (self.profiles.get(&id.profile))
+                .is_some_and(|profile| profile.new_agent.is_starting(&id.agent));
+            if let Some((was, declared)) = &chat.settled
+                && *was == interest
+                && !starting
+                && !cx.touched(id)
+            {
+                cx.declare(declared);
                 continue;
             }
-            let tools = &interest.tools;
-            chat.feed.settle(id, chat.around.open, cx);
-            if let Some(why) = chat.asks.settle(id, self.questions, chat.around.open, cx) {
-                chat.composer.turned_away(why);
-            }
-            let open = chat.around.open;
-            chat.card.settle(id, open, &mut self.cards, cx);
-            chat.review.settle(id, tools, open, cx);
-            let files = FilesOf::Agent(id.clone());
-            let shown = chat.around.open.then_some(tools);
-            for one in chat.files.settle(&files, shown, cx) {
-                self.news.push(News::Files(files.clone(), one));
-            }
-            // Only the chat in front shows a terminal; another chat's tab is
-            // out of sight.
-            let none = BTreeSet::new();
-            let shown = if chat.around.open { tools } else { &none };
-            for one in chat.terminals.settle(id, shown, cx) {
-                self.news.push(News::Terminals(id.clone(), one));
-            }
-            chat.previews.settle(id, &self.proxies, cx);
-            chat.around.covered = chat.asks.covers(id, cx.told());
-            chat.around.comments = chat.review.comments();
-            for one in chat.composer.settle(id, &chat.around, cx) {
-                self.news.push(News::Composer(id.clone(), one));
-            }
-            if let Some(left) = chat.left {
-                if left + LINGER_MS > cx.now {
-                    cx.wake(left + LINGER_MS);
-                } else if !interest.keep {
-                    gone.push(id.clone());
+            cx.settling(id);
+            'settle: {
+                if chat.around.gone.is_none() {
+                    let gone = gone_from(id, cx.told());
+                    if let Some(gone) = gone {
+                        chat.lose(gone, cx);
+                    }
+                    if gone == Some(Gone::Deleted) {
+                        forget_draft(id, cx);
+                    }
+                }
+                if chat.around.gone.is_some() {
+                    // What was read and written stays up until they leave.
+                    if !interest.session.open {
+                        gone.push(id.clone());
+                    }
+                    break 'settle;
+                }
+                let tools = &interest.tools;
+                chat.feed.settle(id, chat.around.open, cx);
+                if let Some(why) = chat.asks.settle(id, self.questions, chat.around.open, cx) {
+                    chat.composer.turned_away(why);
+                }
+                let open = chat.around.open;
+                chat.card.settle(id, open, &mut self.cards, cx);
+                chat.review.settle(id, tools, open, cx);
+                let files = FilesOf::Agent(id.clone());
+                let shown = chat.around.open.then_some(tools);
+                for one in chat.files.settle(&files, shown, cx) {
+                    self.news.push(News::Files(files.clone(), one));
+                }
+                // Only the chat in front shows a terminal; another chat's tab is
+                // out of sight.
+                let none = BTreeSet::new();
+                let shown = if chat.around.open { tools } else { &none };
+                for one in chat.terminals.settle(id, shown, cx) {
+                    self.news.push(News::Terminals(id.clone(), one));
+                }
+                chat.previews.settle(id, &self.proxies, cx);
+                chat.around.covered = chat.asks.covers(id, cx.told());
+                chat.around.comments = chat.review.comments();
+                for one in chat.composer.settle(id, &chat.around, cx) {
+                    self.news.push(News::Composer(id.clone(), one));
+                }
+                if let Some(left) = chat.left {
+                    if left + LINGER_MS > cx.now {
+                        cx.wake(left + LINGER_MS);
+                    } else if !interest.keep {
+                        gone.push(id.clone());
+                    }
                 }
             }
+            chat.settled = Some((interest, cx.settled()));
         }
         for id in gone {
             if let Some(mut chat) = self.chats.remove(&id) {
@@ -969,6 +992,10 @@ impl<S: Shape> Core<S> {
             if news.is_empty() && !moved {
                 break;
             }
+            // What features say to each other, and the app's own moves,
+            // may reach any chat.
+            kit.touch_all();
+            let mut cx = kit.cx(now);
             for one in news {
                 body.hear(&one, &mut cx);
                 S::said(nav, body, one, &mut cx);

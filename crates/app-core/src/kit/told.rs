@@ -13,7 +13,7 @@ use wire::inventory_event;
 use super::app::Ms;
 use super::calls::{Request, Response};
 use super::failure::Failure;
-use super::flight::{Address, Flight};
+use super::flight::{Address, Flight, Owner};
 use super::line::{Line, Stopped};
 use super::session::{Blob, Catalogues, Depth, SessionFollow, SessionWant};
 use super::trace::{Trace, Traced};
@@ -113,6 +113,8 @@ struct Fleet {
     revision: u64,
     /// The agent whose chat the person is reading.
     reading: Option<AgentKey>,
+    /// Whether it changed since [`Told::take_moved`] last looked.
+    touched: bool,
 }
 
 impl Fleet {
@@ -125,6 +127,7 @@ impl Fleet {
             moved: false,
             revision: 0,
             reading: None,
+            touched: false,
         }
     }
 
@@ -133,6 +136,7 @@ impl Fleet {
             .record(&self.state, now, Traced::Msg(msg.clone()));
         self.state.update(msg);
         self.moved = true;
+        self.touched = true;
         self.revision += 1;
     }
 
@@ -165,6 +169,38 @@ pub struct Told {
     fleets: BTreeMap<ProfileId, Fleet>,
     sessions: BTreeMap<ChatId, SessionFollow>,
     catalogues: Catalogues,
+    /// The chats changed by hand since [`Told::take_moved`] last looked.
+    changed: BTreeSet<ChatId>,
+    /// A catalogue came, which any chat may show.
+    catalogued: bool,
+}
+
+/// What may read differently since a chat last settled: chats that heard
+/// something, every chat of a profile whose list moved, or every chat.
+#[derive(Debug, Default)]
+pub(super) struct Moved {
+    pub(super) all: bool,
+    pub(super) chats: BTreeSet<ChatId>,
+    pub(super) profiles: BTreeSet<ProfileId>,
+}
+
+impl Moved {
+    pub(super) fn everything() -> Self {
+        Self {
+            all: true,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn has(&self, chat: &ChatId) -> bool {
+        self.all || self.chats.contains(chat) || self.profiles.contains(&chat.profile)
+    }
+
+    pub(super) fn add(&mut self, other: Moved) {
+        self.all |= other.all;
+        self.chats.extend(other.chats);
+        self.profiles.extend(other.profiles);
+    }
 }
 
 macro_rules! whole {
@@ -275,7 +311,25 @@ impl Told {
     }
 
     pub(super) fn session_mut(&mut self, chat: &ChatId) -> Option<&mut SessionFollow> {
+        self.changed.insert(chat.clone());
         self.sessions.get_mut(chat)
+    }
+
+    /// What changed since this was last asked, by what was heard and by
+    /// hand: the fleets that moved, the chats changed, a catalogue that
+    /// came.
+    pub(super) fn take_moved(&mut self) -> Moved {
+        let mut profiles = BTreeSet::new();
+        for (profile, fleet) in &mut self.fleets {
+            if std::mem::take(&mut fleet.touched) {
+                profiles.insert(profile.clone());
+            }
+        }
+        Moved {
+            all: std::mem::take(&mut self.catalogued),
+            chats: std::mem::take(&mut self.changed),
+            profiles,
+        }
     }
 
     pub(super) fn tell_fleet(&mut self, now: Ms, profile: &ProfileId, msg: FleetMsg) {
@@ -311,9 +365,13 @@ impl Told {
         for fleet in self.fleets.values_mut() {
             fleet.hear(now, flight);
         }
-        for session in self.sessions.values_mut() {
+        let catalogues = self.catalogues.len();
+        for (chat, session) in &mut self.sessions {
+            let was = flight.owned_by(Owner::Chat(chat.clone()));
             session.hear(now, flight, &mut self.catalogues);
+            flight.owned_by(was);
         }
+        self.catalogued |= self.catalogues.len() != catalogues;
         self.hand_rows_over(now, flight);
     }
 
@@ -323,12 +381,14 @@ impl Told {
             let Some(fleet) = self.fleets.get(&chat.profile).filter(|fleet| fleet.moved) else {
                 continue;
             };
+            let was = flight.owned_by(Owner::Chat(chat.clone()));
             if let Some(agent) = fleet.state.agent(&chat.agent) {
                 session.set_entry(now, flight, agent);
             }
             if let Some(host) = fleet.state.host(&chat.agent.host) {
                 session.set_host(now, flight, host);
             }
+            flight.owned_by(was);
         }
         for fleet in self.fleets.values_mut() {
             fleet.moved = false;
@@ -362,9 +422,13 @@ impl Told {
                     .fleets
                     .entry(profile.clone())
                     .or_insert_with(Fleet::new);
+                // What it says moves the fleet, which says itself which
+                // chats it moved.
+                let was = flight.owned_by(Owner::Told);
                 soonest(fleet.line.tend(now, || {
                     flight.listen(to, wire::SubscribeInventoryRequest {})
                 }));
+                flight.owned_by(was);
             } else {
                 // An agent being started has no terminals to follow until
                 // the daemon lists it; asked sooner, the daemon says there
@@ -378,8 +442,14 @@ impl Told {
                 {
                     continue;
                 }
+                let owner = match follow {
+                    Follow::Terminals(chat) => Owner::Chat(chat.clone()),
+                    _ => Owner::Anybody,
+                };
+                let was = flight.owned_by(owner);
                 let whole = self.whole.entry(follow.clone()).or_default();
                 soonest(whole.line.tend(now, || flight.listen_to_any(to, request)));
+                flight.owned_by(was);
             }
         }
         self.sessions.retain(|chat, session| {
@@ -398,13 +468,17 @@ impl Told {
                     continue;
                 };
                 let mut session = SessionFollow::new(chat.clone(), agent.clone());
+                let was = flight.owned_by(Owner::Chat(chat.clone()));
                 if let Some(host) = fleet.and_then(|fleet| fleet.host(&chat.agent.host)) {
                     session.set_host(now, flight, host);
                 }
+                flight.owned_by(was);
+                self.changed.insert(chat.clone());
                 self.sessions.insert(chat.clone(), session);
             }
         }
         for (chat, session) in &mut self.sessions {
+            let was = flight.owned_by(Owner::Chat(chat.clone()));
             let want = sessions.get(chat).copied().unwrap_or_default();
             session.set_want(now, flight, want);
             // Until the daemon lists the agent there is nothing there to
@@ -415,6 +489,7 @@ impl Told {
                 .is_some_and(|fleet| fleet.state.listed(&chat.agent).is_some());
             let may = listed && foreground && want.depth > Depth::Off;
             soonest(session.tend(now, flight, may, &self.catalogues));
+            flight.owned_by(was);
         }
         wake
     }
@@ -428,6 +503,7 @@ impl Told {
             FleetMsg::StandIn(Box::new(agent.clone())),
         );
         let mut session = SessionFollow::new(chat.clone(), agent);
+        let was = flight.owned_by(Owner::Chat(chat.clone()));
         if let Some(host) = self
             .fleets
             .get(&chat.profile)
@@ -435,15 +511,19 @@ impl Told {
         {
             session.set_host(now, flight, host);
         }
+        flight.owned_by(was);
+        self.changed.insert(chat.clone());
         self.sessions.insert(chat, session);
     }
 
     /// The agent was not made: its chat goes, with what was drawn in it.
     pub(super) fn forget(&mut self, now: Ms, profile: &ProfileId, agent: &AgentKey) {
         self.tell_fleet(now, profile, FleetMsg::DropStandIn(agent.clone()));
-        self.sessions.remove(&ChatId {
+        let chat = ChatId {
             profile: profile.clone(),
             agent: agent.clone(),
-        });
+        };
+        self.sessions.remove(&chat);
+        self.changed.insert(chat);
     }
 }

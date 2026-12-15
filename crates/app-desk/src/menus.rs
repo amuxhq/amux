@@ -2,6 +2,7 @@
 //! Each item is about where the person is as it is drawn, and carries what
 //! it is about: chosen a moment later it still acts on that.
 
+use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{ChatId, Have, Offer, Told};
 use app_core::review::ReviewAct;
@@ -19,6 +20,12 @@ use crate::{DeskIntent, SidebarAct, ToolsAct, WindowAct};
 
 fn ready(intent: DeskIntent) -> DeskOffer {
     Offer::Ready(intent)
+}
+
+/// Opens the search of a device's files, by the names listed.
+fn device_find(of: &FilesOf) -> DeskIntent {
+    let find = FilesAct::Find(Finder::In(Listing::Tree), FindAct::Open);
+    DeskIntent::Act(Act::Files(of.clone(), find))
 }
 
 fn when(may: bool, intent: DeskIntent) -> DeskOffer {
@@ -60,6 +67,7 @@ impl Place {
             }),
             device: self.device_shown().map(|device| DeviceFilesView {
                 of: device.of.clone(),
+                find: ready(device_find(&device.of)),
                 close: ready(DeskIntent::CloseFiles),
             }),
             usage: profile.and_then(|(id, at)| at.usage.accounts(id, told)),
@@ -165,8 +173,9 @@ impl Place {
         });
         MenuView {
             new_agent: when(!self.setting_up(body), DeskIntent::OpenPage(Page::NewAgent)),
-            find: match of(ToolsAct::Find) {
-                Some(find) if searched => ready(find),
+            find: match (of(ToolsAct::Find), self.device_shown()) {
+                (Some(find), _) if searched => ready(find),
+                (None, Some(device)) => when(on, device_find(&device.of)),
                 _ => when(on, DeskIntent::Sidebar(SidebarAct::Find)),
             },
             go_to_file: tool(own_files, ToolsAct::GoToFile),

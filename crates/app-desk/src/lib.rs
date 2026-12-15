@@ -183,9 +183,19 @@ impl Shape for Desk {
                         ReviewAct::Comment | ReviewAct::CommentOn(_) | ReviewAct::Edit(_)
                     )
                 );
+                // A search opened takes them in its own.
+                let find = match &act {
+                    Act::Files(of, FilesAct::Find(at, FindAct::Open)) => {
+                        Some(FieldId::FindFiles(of.clone(), at.clone()))
+                    }
+                    _ => None,
+                };
                 body.act(act, cx);
                 if writes {
                     place.owe(Owed::Front, cx);
+                }
+                if let Some(field) = find {
+                    cx.give_keys(KeysTarget::Field(field));
                 }
             }
             DeskIntent::OpenChat(chat) => {

@@ -8,7 +8,7 @@ use app_core::files::{
     FileAct, FileAt, FileContent, FileShows, FileView, FilesAct, FilesOf, FilesPane, FindAct,
     FindView, Finder, LineRange, Listing,
 };
-use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, Kind, Offer};
+use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, KeysTarget, Kind, Offer};
 use app_core::{Act, FieldId, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, World};
@@ -362,6 +362,28 @@ fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
     let page = page.expect("the New Agent page is open");
     assert_eq!(page.folder.map(|folder| folder.path), Some(src));
     assert!(page.new_workspace.is_some(), "it is in a repository");
+}
+
+#[test]
+fn a_devices_files_are_searched_from_their_view_and_the_menu_with_the_keys_in_the_search() {
+    let mut desk = looking();
+    desk.show_studio();
+    let of = desk.of_studio();
+    let frame = desk.app.screen().frame.clone();
+    let device = frame.device.expect("the studio's files are on screen");
+    assert_eq!(frame.menu.find, device.find, "the menu searches them too");
+    let Offer::Ready(find) = device.find else {
+        panic!("its files offer a search: {:?}", device.find);
+    };
+    desk.go(find);
+    let field = FieldId::FindFiles(of.clone(), Finder::In(Listing::Tree));
+    assert_eq!(desk.app.keys(), Some(KeysTarget::Field(field.clone())));
+    desk.app.type_into(&field, "code");
+    desk.w.settle();
+    let finds = &desk.looked_at(&of).finds;
+    let names = finds.iter().flat_map(|find| &find.found.files);
+    let names: Vec<String> = names.map(|name| text(&name.name)).collect();
+    assert_eq!(names, ["code"]);
 }
 
 #[test]

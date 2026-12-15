@@ -12,6 +12,8 @@ use crate::tools::Shows;
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DeviceFilesView {
     pub of: FilesOf,
+    /// Opens the search of them, which takes the keys.
+    pub find: DeskOffer,
     pub close: DeskOffer,
 }
 

@@ -139,7 +139,13 @@ pub enum Notice {
     /// The agent of the chat was already settled, so it stays.
     AlreadySettled,
     /// The chat closed: its agent was deleted, or its device unpaired.
-    Gone(Gone),
+    Gone {
+        why: Gone,
+        /// The agent, by the name it was last known by.
+        name: String,
+        /// Its device, by name; empty where none is known.
+        device: String,
+    },
     /// A subagent's changes are its parent's to review.
     ReviewedFromParent,
 }

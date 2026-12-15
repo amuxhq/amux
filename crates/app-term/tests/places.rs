@@ -123,7 +123,11 @@ fn a_chat_whose_agent_is_deleted_elsewhere_closes_saying_so() {
     term.here.delete(&agent);
     term.w.settle();
     assert!(term.at_home());
-    assert_eq!(term.frame().notice, Some(Notice::Gone(Gone::Deleted)));
+    let gone = term.frame().notice.clone();
+    assert!(
+        matches!(&gone, Some(Notice::Gone { why: Gone::Deleted, name, .. }) if !name.is_empty()),
+        "{gone:?}"
+    );
     term.w.advance(5_000);
     assert_eq!(term.frame().notice, None, "it is said for a while");
 }

@@ -147,6 +147,8 @@ public final class SharedMirror {
         case .usage(let now): pages.set(\.usage, now)
         case .accounts(let now): pages.set(\.accounts, now)
         case .settings(let now): pages.set(\.settings, now)
+        case .pro(let now): pages.set(\.pro, now)
+        case .appearance(let now): pages.set(\.appearance, now)
         case .account(let now): pages.set(\.account, now)
         case .devicesAround(let now): pages.set(\.devicesAround, now)
         case .agents(let now): pages.set(\.agents, now)
@@ -154,6 +156,8 @@ public final class SharedMirror {
         case .report(let now): pages.set(\.report, now)
         case .export(let now): pages.set(\.export, now)
         case .update(let now): pages.set(\.update, now)
+        case .network(let now): pages.set(\.network, now)
+        case .notifications(let now): pages.set(\.notifications, now)
         case .keys(let now): pages.set(\.keys, now)
         }
     }

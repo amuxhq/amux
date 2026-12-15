@@ -140,15 +140,6 @@ public protocol ChatSurface: DraftSurface {
 
     // MARK: The agent's review
 
-    /// The agent's review page, read and written at the agent's host, from
-    /// its tab opening until it is closed.
-    var reviewPage: (any ReviewPageSurface)? { get }
-    /// The review page comes on screen: opened, or for one open already,
-    /// looked at again, which brings it up to date unless a comment is
-    /// being written on it.
-    func openReviewPage()
-    /// The page's tab closed. The review and its drafts stay.
-    func closeReviewPage()
     /// The composer's chip while the agent's review holds drafts, which
     /// the next send carries.
     var reviewChip: ReviewChip? { get }
@@ -174,22 +165,6 @@ public extension ChatSurface {
     func attachmentRevision(of id: String) -> Int { 0 }
 }
 
-/// One file's slice of a review page, carrying a per-file revision so the
-/// Mac scroll view updates only the file sections that actually changed.
-public struct ReviewSectionSnapshot: Sendable {
-    public let path: String
-    public let rowOffset: Int
-    public let rows: [ReviewRow]
-    public let revision: UInt64
-
-    public init(path: String, rowOffset: Int, rows: [ReviewRow], revision: UInt64) {
-        self.path = path
-        self.rowOffset = rowOffset
-        self.rows = rows
-        self.revision = revision
-    }
-}
-
 /// The agent's review page as the runtime composed it, and what the person
 /// does on it. Rows, banners and the header are drawn as handed; a
 /// selection is held by the rows' indices in `page`, and the runtime says
@@ -197,10 +172,6 @@ public struct ReviewSectionSnapshot: Sendable {
 @MainActor
 public protocol ReviewPageSurface: AnyObject {
     var page: ReviewPage { get }
-    /// Per-file sections kept in sync with `page.rows` with monotonic revisions.
-    var sections: [ReviewSectionSnapshot] { get }
-    /// Monotonic revision bumped whenever `page` or `sections` changes.
-    var pageRevision: UInt64 { get }
     /// The rows selected, first to last.
     var selected: ClosedRange<Int>? { get }
     /// Where a comment on the selection goes: nil with nothing selected,
@@ -213,8 +184,6 @@ public protocol ReviewPageSurface: AnyObject {
     /// The comment being written on the selection, while its field is open.
     var writing: Bool { get set }
     var words: String { get set }
-    /// The page as its reader has it, kept while another tab or chat shows.
-    var reading: ReviewReading { get }
 
     /// Takes a new snapshot, moving any drafts onto it.
     func refresh()
@@ -239,98 +208,6 @@ public protocol ReviewPageSurface: AnyObject {
     func delete(_ id: [UInt8])
     func discardDrafts()
     func startOver()
-    /// Prioritizes fetching the given unfetched file paths near the viewport.
-    func prioritize(_ paths: [String])
-}
-
-/// How a review page is being read: its rows laid out and scrolled, the
-/// file at the top, and the comments open for editing.
-@MainActor
-@Observable
-public final class ReviewReading {
-    @ObservationIgnored let feed = ReviewFeedView()
-    /// The file at the top of the page, which the list of files lights.
-    @ObservationIgnored let following = FollowedFile()
-    /// The comments being edited, whose rows come and go as the page
-    /// scrolls.
-    @ObservationIgnored let edits = CommentEdits()
-    /// The list of files stands beside the code, or over it where there is
-    /// no room beside.
-    var floating = false
-    /// What is searched for in the review; nil while nothing is.
-    public var search: String?
-    /// The field it is searched in has the keyboard.
-    var searching = false
-    /// The files whose definitions the person opened in the list, or shut;
-    /// the rest list them while they are read.
-    var outlined: [String: Bool] = [:]
-    /// What the list says of each file aloud, worked out once for the file
-    /// as it is: the list is made again at every definition scrolled past.
-    @ObservationIgnored private var spoken: [String: (file: ReviewFileHead, words: String)] = [:]
-    /// Opens a file of the review in Files, at a line of it.
-    @ObservationIgnored public var wholeFile: @MainActor (_ path: String, _ line: UInt32?) -> Void = { _, _ in }
-
-    public init() {}
-
-    func spoken(_ file: ReviewFileHead) -> String {
-        if let kept = spoken[file.path], kept.file == file { return kept.words }
-        let words = "\(file.path), \(ChatWords.reviewFileState(file))"
-        spoken[file.path] = (file, words)
-        return words
-    }
-
-    /// Puts the keyboard in the search, opening the list it is over.
-    public func find() {
-        if search == nil { search = "" }
-        searching = true
-        finds += 1
-    }
-    /// Moves each time the search is asked for, so a pane without room for
-    /// the list floats it.
-    private(set) var finds = 0
-
-    /// Brings a file to the top of the page, open.
-    public func go(to path: String) { feed.go(to: "f/\(path)") }
-
-    /// Whether a comment on the page is being edited.
-    public var editing: Bool { !edits.drafts.isEmpty }
-}
-
-extension ReviewPageSurface {
-    public var sections: [ReviewSectionSnapshot] {
-        var result: [ReviewSectionSnapshot] = []
-        var currentPath = ""
-        var currentOffset = 0
-        var currentRows: [ReviewRow] = []
-        for (idx, row) in page.rows.enumerated() {
-            if case .file(let head) = row.of {
-                if !currentRows.isEmpty {
-                    result.append(
-                        ReviewSectionSnapshot(
-                            path: currentPath, rowOffset: currentOffset, rows: currentRows, revision: 0))
-                }
-                currentPath = head.path
-                currentOffset = idx
-                currentRows = [row]
-            } else {
-                if currentRows.isEmpty {
-                    currentPath = ""
-                    currentOffset = idx
-                }
-                currentRows.append(row)
-            }
-        }
-        if !currentRows.isEmpty {
-            result.append(
-                ReviewSectionSnapshot(
-                    path: currentPath, rowOffset: currentOffset, rows: currentRows, revision: 0))
-        }
-        return result
-    }
-
-    public var pageRevision: UInt64 { 0 }
-
-    public func prioritize(_ paths: [String]) {}
 }
 
 extension ChatSurface {

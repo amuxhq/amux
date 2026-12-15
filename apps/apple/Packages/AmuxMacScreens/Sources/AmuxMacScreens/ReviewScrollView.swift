@@ -1,3 +1,5 @@
+import AmuxAppCore
+import AmuxMirror
 import AmuxReview
 import AmuxValues
 import AmuxWords
@@ -333,20 +335,40 @@ private final class FlippedContainerView: NSView {
 
 // MARK: - Virtualized Review Scroll View
 
+/// What the review's list draws, as the core gives it: its rows, and the
+/// page around them.
+struct ReviewFeedInput {
+    let chat: ChatId
+    let rows: [ReviewRow]
+    let page: ReviewPageView
+    let size: CGFloat
+    let desk: DeskDoing
+    let keys: FocusFollower<KeysTarget>?
+}
+
+/// What a comment written under its lines reads, kept up to date as the
+/// core changes it, so the field it is written in is never made again.
+@MainActor
+@Observable
+final class WriterBox {
+    var chat: ChatId?
+    var writing: ReviewWritingView?
+    @ObservationIgnored var desk = DeskDoing()
+    @ObservationIgnored var keys: FocusFollower<KeysTarget>?
+}
+
 /// Virtualized AppKit `NSScrollView` for the Mac Review pane.
 ///
 /// Draws code, breaks, files' heads and notices directly on a single
 /// CoreText canvas clipped to the dirty rect; keeps one pinned head; hosts
 /// SwiftUI only for the few rows that are written in (`CommentCard`,
-/// `CommentWriter`, `NothingSince`); and tells the runtime which files are
-/// on screen, to be read first.
+/// `CommentWriter`, `NothingSince`). Where the reader is, and which files
+/// are on screen, go to the core each time the list comes to rest; where it
+/// goes, the core says.
 @MainActor
 final class ReviewFeedView: NSScrollView {
     private static let hostedOverscan: CGFloat = 120
     private static let unmeasuredComment: CGFloat = 68
-    /// How far under the head a line gone to lands, so what leads up to it
-    /// shows.
-    private static let lead: CGFloat = 26
     /// How deep the band at each edge is where a pick runs the page on.
     private static let edge: CGFloat = 36
     /// How fast it runs with the pointer at or past the edge, in points a
@@ -355,8 +377,12 @@ final class ReviewFeedView: NSScrollView {
     private static let slowest: CGFloat = 120
     /// How long lines just opened stay lit.
     private static let freshFor = Duration.milliseconds(1100)
+    /// How long the list stands still before it counts as at rest.
+    private static let rest = Duration.milliseconds(150)
 
-    private var review: (any ReviewPageSurface)?
+    private var input: ReviewFeedInput?
+    /// The file at the top of the page, which the list of files lights.
+    var following: FollowedFile?
     private let document = ReviewDocumentView(frame: .zero)
     private let lineCache = ReviewLineCache()
     private(set) var index = ReviewSectionIndex(defaultWriterHeight: 112, bottomPadding: 12)
@@ -377,8 +403,8 @@ final class ReviewFeedView: NSScrollView {
         view.contextMenu = { [weak self] in self?.menu(for: $0, key: $1) }
         return view
     }()
+    private let writer = WriterBox()
     private var writerHost: NSHostingView<AnyView>?
-    private var writerAnchorKey: String?
     private var nothingSinceHost: NSHostingView<AnyView>?
 
     // What the pointer and the keys are on.
@@ -397,18 +423,20 @@ final class ReviewFeedView: NSScrollView {
     private var pressed: Spot?
     private var keyboardHeadKey: String?
     private var pressedFilePath: String?
+    /// A press on a line: where it began, and whether it has dragged yet.
+    private var pressedLine: (key: String, shift: Bool)?
+    private var dragged = false
     private var dragSectionIndex: Int?
     private var dragReachedGlobal: Int?
     private var dragPointerY: CGFloat?
     private var edgeScrollTask: Task<Void, Never>?
 
-    /// The row asked for before the page had it: its file is folded, or
-    /// still being read.
-    private var going: String?
-    /// Its file was asked to open.
-    private var unfolding = false
-    /// The change the ⌥ arrows went to last, until the page is scrolled.
-    private var change: String?
+    /// The core's last jump, once gone to, and the one waiting for its row.
+    private var goneTo: UInt64 = 0
+    private var waitingJump: ReviewJump?
+    /// Where the reader was last said to be, so the same is not said again.
+    private var said: (at: ReviewSpot?, files: [String], jump: UInt64)?
+    private var resting: Task<Void, Never>?
     /// Lines being opened in a file: the row that keeps its place, and the
     /// lines shown before, so the new ones can be lit.
     private var opening: (path: String, hold: String, before: Set<String>)?
@@ -416,16 +444,19 @@ final class ReviewFeedView: NSScrollView {
     private var freshSince = ContinuousClock.now
     private var freshTask: Task<Void, Never>?
 
-    // Sync deduplication.
-    private var lastPageRevision: UInt64 = .max
+    // What the rows were made from last, file by file, with the number each
+    // was given, so a file whose rows did not move is not measured again.
+    private var known: [String: (rows: [ReviewRow], revision: UInt64)] = [:]
+    private var revisions: UInt64 = 0
+    private var laid: [(path: String, revision: UInt64)] = []
+    /// Each row's place on the page, by its key.
+    private var places: [String: Int] = [:]
+    private var selected: ClosedRange<Int>?
+    private var writerAfter: Int?
     private var lastSnapshot: String?
-    private var lastSelected: ClosedRange<Int>?
-    private var lastWriting = false
-    private var lastEmpty: ReviewEmpty?
     private var lastView: ReviewView?
+    private var lastEmpty: ReviewEmpty?
     private var lastRounds: UInt32 = 0
-    private var observationGeneration: UInt64 = 0
-    private var following: FollowedFile? { review?.reading.following }
     private var programmaticScroll = false
 
     public init() {
@@ -470,52 +501,28 @@ final class ReviewFeedView: NSScrollView {
     deinit {
         edgeScrollTask?.cancel()
         freshTask?.cancel()
+        resting?.cancel()
     }
 
-    /// Draws `review` with its code at `size`.
-    func show(_ review: any ReviewPageSurface, size: CGFloat) {
-        let switched = self.review !== review
-        if switched {
-            self.review = review
-            resetForNewReview()
-            observationGeneration &+= 1
-            observe(generation: observationGeneration)
-        }
-        if self.size != size {
-            self.size = size
+    private var page: ReviewPageView? { input?.page }
+
+    private func send(_ act: ReviewAct) {
+        guard let input else { return }
+        input.desk.act(.review(input.chat, act))
+    }
+
+    /// Draws the review as the core has it now.
+    func show(_ next: ReviewFeedInput) {
+        input = next
+        writer.chat = next.chat
+        writer.writing = next.page.writing
+        writer.desk = next.desk
+        writer.keys = next.keys
+        if size != next.size {
+            size = next.size
             repaint()
         }
-        syncFromReview(force: switched)
-    }
-
-    private func resetForNewReview() {
-        lastPageRevision = .max
-        lastSnapshot = nil
-        lastSelected = nil
-        lastWriting = false
-        lastEmpty = nil
-        lastView = nil
-        lastRounds = 0
-        keyboardHeadKey = nil
-        going = nil
-        change = nil
-        opening = nil
-        fresh = []
-        hovered = nil
-        endDrag()
-        lineCache.clear()
-        cachedAXElements.removeAll()
-        index = ReviewSectionIndex(defaultWriterHeight: 112, bottomPadding: 12)
-        sticky.isHidden = true
-        for host in activeHostedCells.values { host.removeFromSuperview() }
-        activeHostedCells.removeAll()
-        activeHostedKinds.removeAll()
-        writerHost?.removeFromSuperview()
-        writerHost = nil
-        writerAnchorKey = nil
-        nothingSinceHost?.removeFromSuperview()
-        nothingSinceHost = nil
-        scrollTo(y: 0)
+        sync()
     }
 
     // MARK: - Laying out
@@ -549,28 +556,6 @@ final class ReviewFeedView: NSScrollView {
         sticky.needsDisplay = true
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard window != nil, writerHost != nil else { return }
-        // Once what it replaces has left: a terminal going can take the
-        // keyboard the comment asked for as it appeared, and the field then
-        // does not ask again.
-        DispatchQueue.main.async { [weak self] in self?.returnToWriter() }
-    }
-
-    /// Back from behind another tab, a comment begun goes on at its end,
-    /// unless something else has the keyboard by now.
-    private func returnToWriter() {
-        guard review?.writing == true, let window, window.firstResponder === window, let writerHost,
-              let field = Self.field(in: writerHost), window.makeFirstResponder(field)
-        else { return }
-        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
-    }
-
-    private static func field(in view: NSView) -> NSTextField? {
-        (view as? NSTextField) ?? view.subviews.lazy.compactMap(field).first
-    }
-
     override func layout() {
         super.layout()
         let width = contentView.bounds.width
@@ -598,70 +583,83 @@ final class ReviewFeedView: NSScrollView {
         sticky.needsDisplay = true
     }
 
-    // MARK: - Observation & Sync
+    // MARK: - Keeping level with the core
 
-    private func observe(generation: UInt64) {
-        guard generation == observationGeneration, let review else { return }
-        withObservationTracking {
-            _ = review.pageRevision
-            _ = review.page.header?.snapshot
-            _ = review.page.header?.view
-            _ = review.page.header?.rounds
-            _ = review.page.empty
-            _ = review.selected
-            _ = review.anchor
-            _ = review.writing
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self, self.observationGeneration == generation else { return }
-                self.observe(generation: generation)
-                self.syncFromReview(force: false)
+    /// The rows in files, each file numbered anew only when its rows moved.
+    private func sections(_ rows: [ReviewRow]) -> [ReviewSectionInput] {
+        var out: [ReviewSectionInput] = []
+        var places: [String: Int] = [:]
+        places.reserveCapacity(rows.count)
+        var start = 0
+        func close(_ end: Int) {
+            guard end > start else { return }
+            let slice = Array(rows[start..<end])
+            let path: String = if case .file(let head) = slice[0].of { head.path } else { "" }
+            let revision: UInt64
+            if let was = known[path], was.rows == slice {
+                revision = was.revision
+            } else {
+                revisions += 1
+                revision = revisions
+                known[path] = (slice, revision)
+            }
+            out.append(ReviewSectionInput(path: path, revision: revision, rowOffset: start, rows: slice))
+        }
+        for (at, row) in rows.enumerated() {
+            places[row.key] = at
+            if case .file = row.of, at > start {
+                close(at)
+                start = at
             }
         }
+        close(rows.count)
+        self.places = places
+        let paths = Set(out.map(\.path))
+        known = known.filter { paths.contains($0.key) }
+        return out
     }
 
-    private func syncFromReview(force: Bool) {
-        guard let review else { return }
-        let pageRev = review.pageRevision
-        let snapshot = review.page.header?.snapshot
-        let selected = review.selected
-        let writing = review.writing
-        let empty = review.page.empty
-        let viewMode = review.page.header?.view
-        let rounds = review.page.header?.rounds ?? 0
+    private func sync() {
+        guard let input else { return }
+        let page = input.page
+        let snapshot = page.header?.snapshot
+        let view = page.header?.view
+        if snapshot != lastSnapshot || view != lastView { lineCache.clear() }
+        let sections = sections(input.rows)
+        let laid = sections.map { ($0.path, $0.revision) }
+        let picked = page.picked.flatMap { picked -> ClosedRange<Int>? in
+            guard let first = places[picked.first], let last = places[picked.last] else { return nil }
+            return min(first, last)...max(first, last)
+        }
+        let after = page.writing?.under.flatMap { places[$0] }
+        let empty = page.empty
+        let rounds = page.header?.rounds ?? 0
 
-        let wasWriting = lastWriting
-        let oldSelected = lastSelected
-        let snapshotOrViewChanged = snapshot != lastSnapshot || viewMode != lastView
-        let pageChanged = force || pageRev != lastPageRevision || (pageRev == 0) || snapshotOrViewChanged
-        let selectionChanged = force || selected != oldSelected
-        let writerChanged = force || writing != lastWriting || (writing && selectionChanged)
-        let headerMetaChanged = force || empty != lastEmpty || rounds != lastRounds
+        let rowsChanged = !laid.elementsEqual(self.laid, by: { $0 == $1 }) || snapshot != lastSnapshot
+            || view != lastView
+        let writerChanged = after != writerAfter
+        let metaChanged = empty != lastEmpty || rounds != lastRounds
+        let pickChanged = picked != selected
+        let wasWriting = writerAfter != nil
+        let oldSelected = selected
 
-        guard pageChanged || selectionChanged || writerChanged || headerMetaChanged else { return }
-        if snapshotOrViewChanged { lineCache.clear() }
-
-        lastPageRevision = pageRev
+        self.laid = laid
         lastSnapshot = snapshot
-        lastSelected = selected
-        lastWriting = writing
+        lastView = view
         lastEmpty = empty
-        lastView = viewMode
         lastRounds = rounds
+        selected = picked
+        writerAfter = after
 
-        if pageChanged || writerChanged || headerMetaChanged {
+        if rowsChanged || writerChanged || metaChanged {
             let top = contentView.bounds.minY
             // What is at the top keeps its place as files above it are read,
             // and under lines being opened the code they were opened from.
             let held = opening.flatMap { index.captureAnchor(ofKey: $0.hold, atViewportMinY: top) }
                 ?? index.captureAnchor(atViewportMinY: top)
-
             index.sync(
-                sections: review.sections.map {
-                    ReviewSectionInput(path: $0.path, revision: $0.revision, rowOffset: $0.rowOffset, rows: $0.rows)
-                },
-                showAbove: empty == .nothingSince, writerAfterGlobal: writing ? selected?.upperBound : nil,
-                forceRebuildAll: force || pageRev == 0, heightForRow: rowHeight)
+                sections: sections, showAbove: empty == .nothingSince, writerAfterGlobal: after,
+                heightForRow: rowHeight)
             let digits = max(4, index.numberDigits)
             if digits != self.digits {
                 self.digits = digits
@@ -673,19 +671,15 @@ final class ReviewFeedView: NSScrollView {
             updateDocumentFrame()
             if let held, let y = index.resolveAnchor(held) { scrollTo(y: y, programmatic: true) }
             light()
-            arrive()
             syncOverlayAndHostedViews()
             invalidateCanvas()
-        } else if selectionChanged {
-            invalidateSelectionDiff(old: oldSelected, new: selected)
+        } else if pickChanged {
+            invalidateSelectionDiff(old: oldSelected, new: picked)
             syncStickyHeader()
         }
-
-        if writing && !wasWriting {
-            scrollWriterIntoView()
-        } else if !writing && wasWriting {
-            window?.makeFirstResponder(self)
-        }
+        if let jump = page.jump, jump.n > goneTo { waitingJump = jump }
+        arrive()
+        if after != nil, !wasWriting { scrollWriterIntoView() }
     }
 
     private func syncCanvasFrame() {
@@ -735,13 +729,76 @@ final class ReviewFeedView: NSScrollView {
     }
 
     @objc private func clipBoundsChanged() {
-        if !programmaticScroll {
-            following?.moved()
-            change = nil
-            going = nil
-        }
+        if !programmaticScroll { following?.moved() }
         syncCanvasFrame()
         syncOverlayAndHostedViews()
+        settle()
+    }
+
+    // MARK: - Where the reader is
+
+    /// Once the list stands still, tells the core where the reader is.
+    private func settle() {
+        resting?.cancel()
+        resting = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.rest)
+            guard let self, !Task.isCancelled else { return }
+            resting = nil
+            tellReading()
+        }
+    }
+
+    private func tellReading() {
+        guard let painter, input != nil else { return }
+        let visible = contentView.bounds
+        let files = index.sectionRange(overlapping: visible.minY, maxY: visible.maxY).map { range in
+            index.sections[range].map(\.path).filter { !$0.isEmpty }
+        } ?? []
+        let at = spot(atTop: visible.minY, head: painter.headHeight)
+        if let said, said.at == at, said.files == files, said.jump == goneTo { return }
+        said = (at, files, goneTo)
+        send(.reading(at: at, files: files, jump: goneTo))
+    }
+
+    /// The row the reader is at, and how far below the top it stands: a
+    /// file's head at the very top, else the row under the head that stays,
+    /// which hides what is above it.
+    private func spot(atTop top: CGFloat, head: CGFloat) -> ReviewSpot? {
+        func row(at y: CGFloat) -> (ReviewRow, CGFloat)? {
+            guard let at = index.row(atY: y) else { return nil }
+            let section = index.sections[at.sectionIndex]
+            return (section.rows[at.localIndex], section.top + section.localTops[at.localIndex])
+        }
+        if let (row, rowTop) = row(at: top + 0.5), case .file = row.of {
+            return ReviewSpot(row: row.key, below: Int32((rowTop - top).rounded()))
+        }
+        guard let (row, rowTop) = row(at: top + head) else { return nil }
+        let under: CGFloat = if case .file = row.of { 0 } else { head }
+        return ReviewSpot(row: row.key, below: Int32((rowTop - top - under).rounded()))
+    }
+
+    /// Goes where the core said, once the page has the row.
+    private func arrive() {
+        guard let jump = waitingJump, let painter, let at = index.location(ofKey: jump.row) else { return }
+        let section = index.sections[at.sectionIndex]
+        let row = section.rows[at.localIndex]
+        let rowTop = section.top + section.localTops[at.localIndex]
+        let isHead: Bool = if case .file = row.of { true } else { false }
+        waitingJump = nil
+        goneTo = jump.n
+        following?.hold("f/\(section.path)")
+        scrollTo(y: rowTop - CGFloat(jump.below) - (isHead ? 0 : painter.headHeight), programmatic: true)
+        if !isHead { flash(run(from: row.key)) }
+        settle()
+    }
+
+    /// The row and the changed lines straight after it, which a jump to a
+    /// change lights together.
+    private func run(from key: String) -> Set<String> {
+        guard let at = index.location(ofKey: key) else { return [key] }
+        let rows = index.sections[at.sectionIndex].rows[at.localIndex...]
+        let changed = rows.prefix { if case .line(let line) = $0.of { line.kind != .context } else { false } }
+        return changed.isEmpty ? [key] : Set(changed.map(\.key))
     }
 
     // MARK: - Drawing
@@ -750,9 +807,8 @@ final class ReviewFeedView: NSScrollView {
         guard let painter else { return }
         context.setFillColor(painter.ink.ground)
         context.fill(dirtyRect)
-        guard let review else { return }
         let width = document.bounds.width
-        let selected = review.selected
+        let selected = selected
         let freshness = freshness
         index.forEachVisibleItem(in: dirtyRect.minY, maxY: dirtyRect.maxY, width: width) { kind, frame in
             guard case .row(let sectionIndex, let local, let global, let row) = kind else { return }
@@ -789,7 +845,7 @@ final class ReviewFeedView: NSScrollView {
     }
 
     private var marksSince: Bool {
-        guard let header = review?.page.header else { return false }
+        guard let header = page?.header else { return false }
         return header.view == .all && header.rounds > 0
     }
 
@@ -844,7 +900,7 @@ final class ReviewFeedView: NSScrollView {
     private let paced = Paced()
 
     private func syncStickyHeader() {
-        guard let review, let painter else { return }
+        guard let painter else { return }
         let visible = contentView.bounds
         if let head = index.stickyHeader(forViewportMinY: visible.minY) {
             let read = index.lineRead(atY: visible.minY + painter.headHeight)
@@ -863,7 +919,7 @@ final class ReviewFeedView: NSScrollView {
             sticky.show(
                 .init(
                     file: head.file, scope: named.scope, key: head.row.key,
-                    picked: review.selected?.contains(head.globalIndex) ?? false, since: marksSince,
+                    picked: selected?.contains(head.globalIndex) ?? false, since: marksSince,
                     width: document.bounds.width, words: painter.faces.words)
             ) { face(head.file, scope: named.scope, painter) }
             let target = CGRect(x: 0, y: head.y, width: max(visible.width, 1), height: painter.headHeight)
@@ -882,7 +938,7 @@ final class ReviewFeedView: NSScrollView {
     }
 
     private func syncOverlayAndHostedViews() {
-        guard let review, painter != nil else { return }
+        guard input != nil, painter != nil else { return }
         let visibleRect = contentView.bounds
         let width = max(visibleRect.width, 1)
         let minY = max(0, visibleRect.minY - Self.hostedOverscan)
@@ -905,14 +961,14 @@ final class ReviewFeedView: NSScrollView {
             switch kind {
             case .above:
                 sawNothingSince = true
-                place(ensureNothingSinceHost(review: review), frame)
-            case .writer(let after):
+                place(ensureNothingSinceHost(), frame)
+            case .writer:
                 sawWriter = true
-                place(ensureWriterHost(review: review, afterGlobal: after), frame)
+                place(ensureWriterHost(), frame)
             case .row(_, _, _, let row):
                 guard case .comment(let comment) = row.of else { return }
                 seenHosted.insert(row.key)
-                place(host(comment, key: row.key, review: review), frame)
+                place(host(comment, key: row.key), frame)
             }
         }
         for key in Array(activeHostedCells.keys) where !seenHosted.contains(key) {
@@ -921,10 +977,6 @@ final class ReviewFeedView: NSScrollView {
         }
         if !sawWriter { writerHost?.isHidden = true }
         if !sawNothingSince { nothingSinceHost?.isHidden = true }
-
-        let wanted = index.prioritizedPaths(
-            overlapping: visibleRect.minY, maxY: visibleRect.maxY, toFetch: review.page.toFetch)
-        if !wanted.isEmpty { review.prioritize(wanted) }
     }
 
     private func host(_ root: AnyView) -> NSHostingView<AnyView> {
@@ -934,16 +986,16 @@ final class ReviewFeedView: NSScrollView {
         return host
     }
 
-    private func host(_ comment: ReviewCommentRow, key: String, review: any ReviewPageSurface) -> NSView {
+    private func host(_ comment: ReviewCommentRow, key: String) -> NSView {
         let kind = comment.hashValue
         if let there = activeHostedCells[key], activeHostedKinds[key] == kind { return there }
         let root = AnyView(
-            MeasuredRowWrapper(onHeight: { [weak self] in self?.commentMeasured($0, key: key) }) { [weak review] in
+            MeasuredRowWrapper(onHeight: { [weak self] in self?.commentMeasured($0, key: key) }) { [weak self] in
                 CommentCard(
-                    comment: comment, edits: review?.reading.edits,
-                    toggle: { review?.toggleComment(comment.id) },
-                    reword: { review?.reword(comment.id, as: $0) },
-                    delete: { review?.delete(comment.id) })
+                    comment: comment,
+                    toggle: { self?.send(.toggle(comment.id)) },
+                    edit: { self?.send(.edit(comment.id)) },
+                    delete: { self?.send(.delete(comment.id)) })
             })
         activeHostedKinds[key] = kind
         if let there = activeHostedCells[key] {
@@ -955,33 +1007,26 @@ final class ReviewFeedView: NSScrollView {
         return made
     }
 
-    private func ensureWriterHost(review: any ReviewPageSurface, afterGlobal: Int) -> NSHostingView<AnyView> {
-        let anchorKey =
-            "\(afterGlobal)/\(review.anchor?.path ?? "")/\(review.anchor?.start ?? 0)-\(review.anchor?.end ?? 0)"
-        guard writerHost == nil || writerAnchorKey != anchorKey else { return writerHost! }
-        writerAnchorKey = anchorKey
-        let root = AnyView(
-            MeasuredRowWrapper(onHeight: { [weak self] height in
-                guard let self else { return }
-                relaid(index.setWriterHeight(height, heightForRow: rowHeight))
-            }) { ReviewWriterContainer(review: review) })
-        if let writerHost {
-            writerHost.rootView = root
-            return writerHost
-        }
-        let made = host(root)
+    private func ensureWriterHost() -> NSHostingView<AnyView> {
+        if let writerHost { return writerHost }
+        let made = host(
+            AnyView(
+                MeasuredRowWrapper(onHeight: { [weak self] height in
+                    guard let self else { return }
+                    relaid(index.setWriterHeight(height, heightForRow: rowHeight))
+                }) { [writer] in WriterHosted(box: writer) }))
         writerHost = made
         return made
     }
 
-    private func ensureNothingSinceHost(review: any ReviewPageSurface) -> NSHostingView<AnyView> {
+    private func ensureNothingSinceHost() -> NSHostingView<AnyView> {
         if let nothingSinceHost { return nothingSinceHost }
         let made = host(
             AnyView(
                 MeasuredRowWrapper(onHeight: { [weak self] height in
                     guard let self else { return }
                     relaid(index.setAboveHeight(height, minimum: 24))
-                }) { [weak review] in NothingSince { review?.show(.all) } }))
+                }) { [weak self] in NothingSince { self?.send(.view(.all)) } }))
         nothingSinceHost = made
         return made
     }
@@ -1006,110 +1051,33 @@ final class ReviewFeedView: NSScrollView {
         invalidateCanvas()
     }
 
-    // MARK: - Going somewhere
-
-    /// Brings the row `key` names to the top, under its file's head: a
-    /// file's head itself, a definition's first changed line, or a line
-    /// found. A folded file opens first.
-    func go(to key: String) {
-        going = key
-        unfolding = false
-        arrive()
-    }
-
-    private func section(of key: String) -> ReviewSectionIndex.Section? {
-        let rest = key.dropFirst(2)
-        return index.sections.filter { rest == $0.path || rest.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count }
-    }
-
-    /// Goes to the row asked for, once the page is laid out and has it.
-    private func arrive() {
-        guard let key = going, let painter, let section = section(of: key) else { return }
-        following?.hold("f/\(section.path)")
-        let folded = section.fileHead?.folded == true
-        if folded, !unfolding {
-            unfolding = true
-            review?.fold(section.path, false)
-        }
-        guard !folded, !section.isLoading, let top = index.rowTop(forKey: key) else {
-            // Its file, until the row is there and the page long enough to
-            // bring it to the top.
-            return scrollTo(y: section.top, programmatic: true)
-        }
-        going = nil
-        let isHead = key.hasPrefix("f/")
-        scrollTo(y: isHead ? top : top - painter.headHeight - Self.lead, programmatic: true)
-        if !isHead { flash([key]) }
-    }
-
-    /// Goes to the next run of changed lines down the page, or the one
-    /// before.
-    func step(change forward: Bool) {
-        guard let painter else { return }
-        let under = painter.headHeight + Self.lead
-        let from = change.flatMap { index.rowTop(forKey: $0) } ?? contentView.bounds.minY + under
-        guard let next = index.change(after: from, forward: forward) else { return }
-        scrollTo(y: next.top - under, programmatic: true)
-        change = next.key
-        flash(run(from: next.key))
-    }
-
-    private func run(from key: String) -> Set<String> {
-        guard let at = index.location(ofKey: key) else { return [] }
-        let rows = index.sections[at.sectionIndex].rows[at.localIndex...]
-        return Set(rows.prefix { if case .line(let line) = $0.of { line.kind != .context } else { false } }.map(\.key))
-    }
-
-    /// Goes to the next file down the page, or the one before: the one being
-    /// read, when it is scrolled into.
-    func step(file forward: Bool) {
-        let top = contentView.bounds.minY
-        let next = forward
-            ? index.sections.first { $0.top > top + 1 } : index.sections.last { $0.top < top - 1 }
-        guard let next else { return }
-        following?.hold("f/\(next.path)")
-        scrollTo(y: next.top, programmatic: true)
-    }
-
     // MARK: - A file's head
 
     private func fold(_ file: ReviewFileHead) {
-        guard let review else { return }
         if !file.folded, let top = index.sectionTop(forPath: file.path), contentView.bounds.minY > top {
             scrollTo(y: top, programmatic: true)
         }
-        review.fold(file.path, !file.folded)
+        send(.fold(path: file.path, folded: !file.folded))
     }
 
     private func use(_ part: ReviewHeadFace.Part, _ file: ReviewFileHead) {
-        guard let review, let painter else { return }
+        guard let input, let painter else { return }
         switch part {
         case .onlyChanges:
-            review.onlyChanges(file.path)
+            send(.onlyChanges(file.path))
         case .wholeFile:
             // The same line, at the same height: the file opens where the
             // reader was.
-            review.reading.wholeFile(
-                file.path, index.lineLeft(atY: contentView.bounds.minY + painter.headHeight, in: file.path))
+            let line = index.lineLeft(atY: contentView.bounds.minY + painter.headHeight, in: file.path)
+            input.desk.act(.files(.agent(input.chat), .openChanged(path: file.path, line: line)))
         case .read:
-            if let next = review.mark(file.path, read: !file.read) {
-                go(to: "f/\(next)")
-            } else if !file.read, let top = index.sectionTop(forPath: file.path), contentView.bounds.minY > top {
-                scrollTo(y: top, programmatic: true)
-            }
+            send(.read(path: file.path, read: !file.read))
         }
-    }
-
-    private func comment(onFile key: String) {
-        guard let review, let at = index.location(ofKey: key) else { return }
-        review.select(at.globalIndex)
-        keyboardHeadKey = key
-        review.writing = true
     }
 
     private func menu(for file: ReviewFileHead, key: String) -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(ActionItem("Comment on the File") { [weak self] in self?.comment(onFile: key) })
+        menu.addItem(ActionItem("Comment on the File") { [weak self] in self?.send(.commentOn(key)) })
         menu.addItem(ActionItem(file.folded ? "Show Changes" : "Fold") { [weak self] in self?.fold(file) })
         if file.status != .deleted {
             menu.addItem(ActionItem(ChatWords.reviewWholeFile) { [weak self] in self?.use(.wholeFile, file) })
@@ -1125,7 +1093,7 @@ final class ReviewFeedView: NSScrollView {
     private func open(_ lines: ReviewLines, of path: String) {
         guard let section = index.sections.first(where: { $0.path == path }) else { return }
         opening = (path, lines.hold, Self.lines(of: section))
-        review?.open(lines, of: path)
+        send(.lines(path: path, start: lines.start, end: lines.end))
     }
 
     // MARK: - The pointer
@@ -1166,10 +1134,13 @@ final class ReviewFeedView: NSScrollView {
         if let next, next.row != old?.row { invalidate(row: next.row) }
     }
 
+    /// A press on a line picks nothing until it drags or lets go: a drag
+    /// picks from where it began, and a press let go where it was is the
+    /// core's tap, which picks a line, stretches to it, or lets go of it.
     private func handleMouseDown(_ point: NSPoint, modifiers: NSEvent.ModifierFlags) {
         pressedFilePath = nil
         pressed = spot(point)
-        guard let review, let at = index.row(atY: point.y) else { return }
+        guard let at = index.row(atY: point.y) else { return }
         let row = index.sections[at.sectionIndex].rows[at.localIndex]
         switch row.of {
         case .file(let head):
@@ -1178,11 +1149,8 @@ final class ReviewFeedView: NSScrollView {
             window?.makeFirstResponder(self)
             dragSectionIndex = at.sectionIndex
             dragReachedGlobal = at.globalIndex
-            if modifiers.contains(.shift), review.selected != nil {
-                review.extend(to: at.globalIndex)
-            } else {
-                review.select(at.globalIndex)
-            }
+            pressedLine = (row.key, modifiers.contains(.shift))
+            dragged = false
             keyboardHeadKey = row.key
         default:
             break
@@ -1194,8 +1162,10 @@ final class ReviewFeedView: NSScrollView {
         self.pressed = nil
         pressedFilePath = nil
         if dragSectionIndex != nil {
+            if let line = pressedLine, !dragged {
+                send(line.shift && selected != nil ? .extend(line.key) : .tap(line.key))
+            }
             endDrag()
-            review?.writing = true
             return
         }
         guard let at = index.row(atY: point.y), let painter, spot(point) == pressed else { return }
@@ -1226,14 +1196,21 @@ final class ReviewFeedView: NSScrollView {
         dragReachedGlobal = nil
         dragPointerY = nil
         pressedFilePath = nil
+        pressedLine = nil
+        dragged = false
     }
 
     private func reachLine(atY y: CGFloat, inSection secIdx: Int) {
-        guard let review, let at = index.codeLine(atY: y, withinSection: secIdx), at.globalIndex != dragReachedGlobal
+        guard let at = index.codeLine(atY: y, withinSection: secIdx), at.globalIndex != dragReachedGlobal
         else { return }
         dragReachedGlobal = at.globalIndex
-        review.extend(to: at.globalIndex)
-        keyboardHeadKey = index.sections[at.sectionIndex].rows[at.localIndex].key
+        if let line = pressedLine, !dragged {
+            dragged = true
+            if !(line.shift && selected != nil) { send(.select(line.key)) }
+        }
+        let key = index.sections[at.sectionIndex].rows[at.localIndex].key
+        send(.extend(key))
+        keyboardHeadKey = key
     }
 
     private func edgeSpeed(for pointer: CGFloat) -> CGFloat {
@@ -1275,33 +1252,25 @@ final class ReviewFeedView: NSScrollView {
 
     // MARK: - The keys
 
+    /// The arrows pick a line at a time, Shift with them stretching what is
+    /// picked; Return begins a comment on it, and Escape lets it go.
     override func keyDown(with event: NSEvent) {
-        guard let review else {
-            super.keyDown(with: event)
-            return
-        }
         let shift = event.modifierFlags.contains(.shift)
         switch event.keyCode {
-        case 125, 126:
-            let down = event.keyCode == 125
-            if !event.modifierFlags.contains(.option) {
-                moveSelection(by: down ? 1 : -1, extending: shift)
-            } else if shift {
-                step(file: down)
-            } else {
-                step(change: down)
-            }
-        case 36 where review.anchor != nil, 76 where review.anchor != nil: review.writing = true
-        case 53 where review.selected != nil: review.clearSelection()
+        case 125 where !event.modifierFlags.contains(.option), 126 where !event.modifierFlags.contains(.option):
+            moveSelection(by: event.keyCode == 125 ? 1 : -1, extending: shift)
+        case 36 where page?.picked?.comment.ready != nil, 76 where page?.picked?.comment.ready != nil:
+            if let comment = page?.picked?.comment { input?.desk.press(comment) }
+        case 53 where page?.picked != nil: send(.unselect)
         default: super.keyDown(with: event)
         }
     }
 
     private func moveSelection(by step: Int, extending: Bool) {
-        guard let review, let last = index.sections.last else { return }
+        guard let last = index.sections.last else { return }
         let total = last.rowOffset + last.rows.count
         let from = keyboardHeadKey.flatMap { index.location(ofKey: $0)?.globalIndex }
-            ?? review.selected.map { step > 0 ? $0.upperBound : $0.lowerBound }
+            ?? selected.map { step > 0 ? $0.upperBound : $0.lowerBound }
             ?? index.row(atY: contentView.bounds.minY + (painter?.headHeight ?? 0)).map { $0.globalIndex - step }
         var at = from.map { $0 + step } ?? (step > 0 ? 0 : total - 1)
         while at >= 0 && at < total {
@@ -1310,12 +1279,7 @@ final class ReviewFeedView: NSScrollView {
                 switch row.of {
                 case .line, .file:
                     keyboardHeadKey = row.key
-                    if extending, review.selected != nil {
-                        review.extend(to: at)
-                    } else {
-                        review.writing = false
-                        review.select(at)
-                    }
+                    send(extending && selected != nil ? .extend(row.key) : .select(row.key))
                     scrollRowIntoView(at)
                     return
                 default: break
@@ -1357,7 +1321,7 @@ final class ReviewFeedView: NSScrollView {
     // MARK: - VoiceOver
 
     private func buildAccessibilityChildren() -> [Any] {
-        guard let review, let painter else { return [] }
+        guard let painter else { return [] }
         let visible = contentView.bounds
         let width = max(document.bounds.width, 1)
         var out: [Any] = []
@@ -1381,7 +1345,7 @@ final class ReviewFeedView: NSScrollView {
             case .writer:
                 if let host = writerHost, !host.isHidden { out.append(host) }
             case .row(_, _, let global, let row):
-                let picked = review.selected?.contains(global) ?? false ? "selected" : nil
+                let picked = selected?.contains(global) ?? false ? "selected" : nil
                 switch row.of {
                 case .comment:
                     if let host = activeHostedCells[row.key] { out.append(host) }
@@ -1402,10 +1366,7 @@ final class ReviewFeedView: NSScrollView {
                     element(
                         row.key, .staticText, prefix.isEmpty ? line.text : "\(prefix): \(line.text)",
                         [line.commented ? "commented" : nil, picked], frame,
-                        press: { [weak self] in
-                            guard let self, let at = index.location(ofKey: row.key) else { return }
-                            self.review?.select(at.globalIndex)
-                        })
+                        press: { [weak self] in self?.send(.select(row.key)) })
                 case .break(let gap):
                     let items = face(gap, painter).items
                     if items.isEmpty || !gap.scope.isEmpty {
@@ -1474,36 +1435,35 @@ private final class ReviewRowAccessibilityElement: NSAccessibilityElement {
 
 // MARK: - Hosted rows
 
-/// The review's kept rows, shown in `ReviewPagePane`.
+/// The review's rows, in the list kept for the pane.
 struct ReviewRows: View {
-    let review: any ReviewPageSurface
+    let feed: ReviewFeedView
+    let chat: ChatId
+    let rows: [ReviewRow]
+    let page: ReviewPageView
+    @Environment(\.desk) private var desk
+    @Environment(\.keys) private var keys
     @AppStorage(CodeSize.key) private var size = CodeSize.usual
 
     var body: some View {
-        KeptView(view: review.reading.feed) { $0.show(review, size: CGFloat(CodeSize.clamped(size))) }
+        KeptView(view: feed) {
+            $0.show(
+                ReviewFeedInput(
+                    chat: chat, rows: rows, page: page, size: CGFloat(CodeSize.clamped(size)), desk: desk, keys: keys))
+        }
     }
 }
 
-/// Where a comment on what is picked is written, or why none can be.
-private struct ReviewWriterContainer: View {
-    let review: any ReviewPageSurface
+/// The comment being written under its lines, hosted in the list, which the
+/// window's surroundings do not reach: the core and the keys are handed in.
+private struct WriterHosted: View {
+    let box: WriterBox
 
     var body: some View {
-        if let anchor = review.anchor {
-            CommentWriter(
-                on: ChatWords.reviewCommentOn(start: anchor.start, end: anchor.end),
-                words: Binding(get: { review.words }, set: { review.words = $0 }),
-                save: { review.comment(review.words) },
-                cancel: {
-                    review.writing = false
-                    review.clearSelection()
-                })
-        } else {
-            Text(ChatWords.reviewOneFile)
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textTertiary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+        if let chat = box.chat, let writing = box.writing {
+            CommentWriter(chat: chat, writing: writing)
+                .environment(\.desk, box.desk)
+                .environment(\.keys, box.keys)
         }
     }
 }

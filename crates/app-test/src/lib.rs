@@ -362,14 +362,12 @@ where
                 asked => Rc::make_mut(&mut self.asked).push(asked),
             }
         }
-        if !self.takes_held {
-            self.take();
-        }
         if let Err(broken) = self.core.check() {
             panic!("{}", broken.0);
         }
-        self.fields_follow();
-        self.keys_follow();
+        if !self.takes_held {
+            self.take();
+        }
         for name in read {
             let bytes = self.disk.get(&name).cloned();
             self.step(Input::Kept { name, bytes });
@@ -392,6 +390,10 @@ where
                 self.check_copy();
             }
         }
+        // Fields and the keyboard follow what was taken, not what the core
+        // holds meanwhile.
+        self.fields_follow();
+        self.keys_follow();
         tally
     }
 

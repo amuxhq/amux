@@ -152,7 +152,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     public override class var isCompatibleWithResponsiveScrolling: Bool { true }
 
     /// The chat it draws and what its rows read from around it. A feed
-    /// draws one chat for as long as it lives.
+    /// draws one chat for as long as it lives, though that chat may come
+    /// back to it afresh, closed and opened again.
     func show(_ chat: any ChatSurface, context: FeedContext) {
         let first = self.chat == nil
         if first {
@@ -163,6 +164,9 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             observe()
             update()
             return
+        }
+        if let was = self.chat, was !== chat {
+            again(chat, was: was)
         }
         guard context != self.context else {
             self.context.actions = context.actions
@@ -176,6 +180,23 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             for item in Array(cells.keys) { reconfigureCell(for: item, chat: currentChat) }
         }
         settle()
+    }
+
+    /// The same chat opened again: a row that reads as it did keeps the
+    /// height it was measured at, so only what changed while it was closed
+    /// is laid out anew, and the rows on screen are told of the chat they
+    /// now belong to.
+    private func again(_ chat: any ChatSurface, was: any ChatSurface) {
+        for case .row(let id) in stack.items where was.row(id) != chat.row(id) {
+            stack.forget(.row(id))
+        }
+        self.chat = chat
+        ruler.chat = chat
+        revision = chat.revision
+        jumped = chat.jump?.number
+        for item in Array(cells.keys) { reconfigureCell(for: item, chat: chat) }
+        observe()
+        update()
     }
 
     // MARK: - Watching the chat

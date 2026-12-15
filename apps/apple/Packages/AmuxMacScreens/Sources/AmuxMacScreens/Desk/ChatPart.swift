@@ -105,8 +105,11 @@ public final class Feeds {
     nonisolated public init() {}
 
     public func kept(_ mirror: ChatMirror, desk: DeskDoing) -> (chat: CoreChat, feed: ChatFeedView) {
-        if let at = recent.firstIndex(where: { $0.mirror === mirror }) {
-            let one = recent.remove(at: at)
+        if let at = recent.firstIndex(where: { $0.mirror.id == mirror.id }) {
+            var one = recent.remove(at: at)
+            // The core closes a chat once another is shown, and opens it
+            // afresh on the way back: its feed, rows laid out, is kept.
+            if one.mirror !== mirror { one = (mirror, CoreChat(mirror, desk: desk), one.feed) }
             recent.append(one)
             return (one.chat, one.feed)
         }

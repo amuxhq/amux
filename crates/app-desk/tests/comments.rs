@@ -1,6 +1,7 @@
 //! Review comments that go with a message. What waits is told to the chat
 //! as a review tells it; here a test does.
 
+use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::composer::{Comments, ComposerView, Notice, UnderwayView};
 use app_core::kit::{ChatId, Cx, HostFacts, Kind, Offer, Told};
@@ -39,6 +40,10 @@ impl Shape for Commented {
 
     fn new(config: DeskConfig) -> Place {
         App::new(config)
+    }
+
+    fn holder(config: &DeskConfig) -> Holder {
+        App::holder(config)
     }
 
     fn manner(config: &DeskConfig) -> Manner {

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::accounts::AccountsView;
+use crate::accounts::{AccountView, AccountsView, LeavingQuestion};
 use crate::act::{FieldId, Gone};
 use crate::asks::AsksView;
 use crate::card::CardView;
@@ -62,6 +62,9 @@ parts! {
         usage: Usage(Option<UsagePage>),
         accounts: Accounts(Option<AccountsView>),
         settings: Settings(Option<SettingsPage>),
+        /// The account in front, and what there is to say about signing in
+        /// wherever the person is. Absent until there is a profile.
+        account: Account(Option<AccountView>),
         /// What there is to say about the agents wherever the person is, once
         /// there is a profile.
         agents: Agents(Option<AgentsView>),
@@ -249,6 +252,12 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                 (FieldId::NewRepository, lines.repository.clone()),
             ]
         });
+        let account = self.pages.accounts.as_ref();
+        let account = account.and_then(|page| match &page.question {
+            Some(LeavingQuestion::Delete { typed, .. }) => Some(typed.clone()),
+            _ => None,
+        });
+        let account = account.map(|typed| (FieldId::AccountEmail, typed));
         let report = match &self.pages.report {
             Some(ReportView::Open(report)) => Some(report),
             Some(ReportView::Offered { .. }) | None => None,
@@ -284,6 +293,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             asks.fields().into_iter().map(named)
         });
         let fields = messages.chain(search).chain(name).chain(page);
-        fields.chain(asks).chain(settings).chain(report).collect()
+        let fields = fields.chain(asks).chain(settings).chain(account);
+        fields.chain(report).collect()
     }
 }

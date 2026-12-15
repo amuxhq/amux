@@ -1,5 +1,6 @@
 //! Answering what an agent asks.
 
+use app_core::accounts::Holder;
 use app_core::asks::{AnswerKey, AskField, AsksAct, AsksView, FormEntry, Questions};
 use app_core::composer::Notice;
 use app_core::kit::{Cx, Effect, HostFacts, Kind, Offer, Told};
@@ -928,6 +929,10 @@ impl Shape for Steps {
 
     fn new(config: DeskConfig) -> Place {
         DeskShape::new(config)
+    }
+
+    fn holder(config: &DeskConfig) -> Holder {
+        DeskShape::holder(config)
     }
 
     fn manner(config: &DeskConfig) -> Manner {

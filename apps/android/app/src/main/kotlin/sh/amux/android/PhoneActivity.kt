@@ -84,6 +84,8 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
 
     private val screenCaptured = Activity.ScreenCaptureCallback { report(offer = true) }
 
+    internal fun triggerReportOffer() = report(offer = true)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -174,6 +176,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
     }
 
     override fun onDestroy() {
+        DebugHooks.onActivityDestroyed(this)
         if (host.platform.screen === this) host.platform.screen = null
         super.onDestroy()
     }
@@ -181,6 +184,7 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        DebugHooks.onNewIntent(this, intent)
         opened(intent)
     }
 
@@ -220,7 +224,10 @@ class PhoneActivity : ComponentActivity(), PhoneScreen {
 
     private fun pair(core: PhoneCore, link: String) {
         waitingLink = null
-        val profile = core.mirror.shared.pages.devices.value?.profile ?: return
+        val profile = core.mirror.shared.pages.account.value?.account?.profile
+            ?: core.mirror.shared.pages.fleet.value?.profile
+            ?: core.mirror.shared.pages.devices.value?.profile
+            ?: return
         core.send(PhoneIntent.Act(Act.Devices(profile, DevicesAct.PairByLink(link))))
     }
 

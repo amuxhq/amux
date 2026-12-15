@@ -91,8 +91,20 @@ import sh.amux.testsupport.VisibleFrame
 import sh.amux.testsupport.VisibleState
 import sh.amux.appvalues.Found
 import sh.amux.words.name
+import sh.amux.appcore.AccountNews
+import sh.amux.appcore.Act
+import sh.amux.appcore.DevicesAct
+import sh.amux.appcore.HostNews
+import sh.amux.appcore.PairingStage
+import sh.amux.appcore.SignInEnd
+import sh.amux.appcore.SignInWent
+import sh.amux.appcore.SignedIn
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.Tab as PhoneTab
+import sh.amux.core.mirror.PhoneCore
+import sh.amux.core.runtime.CloudError
+import sh.amux.core.runtime.CloudException
+import sh.amux.core.runtime.SignedInAccount
 import sh.amux.features.act
 
 /**
@@ -111,6 +123,9 @@ internal object DoorHost {
 
     @Volatile
     private var scriptedCloud: ScriptedCloudService? = null
+
+    @Volatile
+    private var pendingMismatchSubject: String? = null
 
     /** The app on its phone core, where the launch asked for it in place of [composition]. */
     @Volatile
@@ -227,6 +242,22 @@ internal object DoorHost {
         activeInstallDir = installDir
 
         if (config.phoneCore) {
+            val parsedCloud = cloudUrl?.let(::parseHostPort)
+            val cloudService = if (config.scriptedCloud) {
+                val initialState = if (parsedCloud != null) {
+                    ScriptedCloudState(
+                        relayHost = parsedCloud.first,
+                        relayPort = parsedCloud.second,
+                    )
+                } else {
+                    ScriptedCloudState()
+                }
+                ScriptedCloudService(initialState).also { scriptedCloud = it }
+            } else {
+                scriptedCloud = null
+                null
+            }
+            pendingMismatchSubject = null
             val host = PhoneHost(
                 context = appContext,
                 version = BuildConfig.VERSION_NAME,
@@ -234,6 +265,53 @@ internal object DoorHost {
                 cloud = cloudUrl ?: CloudEndpoint.Production.baseUrl,
                 discovers = config.useSystemDiscovery,
             )
+            if (cloudService != null) {
+                host.platform.signInOverride = { hint ->
+                    kotlinx.coroutines.runBlocking {
+                        val intent = if (hint == null) {
+                            SignInIntent.Adding
+                        } else {
+                            SignInIntent.Returning(SignedInAccount(id = AccountId(hint), email = hint, displayName = null))
+                        }
+                        try {
+                            val account = cloudService.signIn(intent, ScriptedWebAuth())
+                            if (hint != null && !hint.equals(account.email, ignoreCase = true)) {
+                                pendingMismatchSubject = account.id.value
+                                val snap = cloudService.scripted
+                                SignInWent.SignedIn(
+                                    SignedIn(
+                                        service = "http://${snap.relayHost}:${snap.relayPort}",
+                                        subject = account.id.value,
+                                        email = account.email,
+                                        sessionToken = snap.token ?: "amux_session-${account.id.value}",
+                                    ),
+                                )
+                            } else {
+                                pendingMismatchSubject = null
+                                val handover = cloudService.handOver(account.id)
+                                val snap = cloudService.scripted
+                                SignInWent.SignedIn(
+                                    SignedIn(
+                                        service = handover?.cloudUrl
+                                            ?: "http://${snap.relayHost}:${snap.relayPort}",
+                                        subject = account.id.value,
+                                        email = account.email,
+                                        sessionToken = handover?.sessionToken
+                                            ?: snap.token ?: "amux_session-${account.id.value}",
+                                    ),
+                                )
+                            }
+                        } catch (error: CloudException) {
+                            when (val kind = error.error) {
+                                CloudError.Cancelled -> SignInWent.Cancelled
+                                is CloudError.Refused -> SignInWent.Failed(kind.reason)
+                                is CloudError.Network -> SignInWent.Failed(kind.message)
+                                else -> SignInWent.Failed(error.message ?: "Sign-in failed")
+                            }
+                        }
+                    }
+                }
+            }
             host.start { start ->
                 start.copy(
                     dataDir = installDir.absolutePath,
@@ -480,11 +558,16 @@ internal object DoorHost {
                     json.encodeToString(JsonObject.serializer(), payload)
                 }
                 "dismissNotifications" -> {
-                    val comp = composition ?: return@withContext encodeError("app has not started")
-                    val activity = activityRef?.get() ?: return@withContext encodeError("no activity on screen")
-                    comp.handleShellAction(ShellAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER), activity)
-                    awaitFrame()
-                    DoorCodec.encodeReply(DoorReply.Ack)
+                    if (phone != null) {
+                        awaitFrame()
+                        DoorCodec.encodeReply(DoorReply.Ack)
+                    } else {
+                        val comp = composition ?: return@withContext encodeError("app has not started")
+                        val activity = activityRef?.get() ?: return@withContext encodeError("no activity on screen")
+                        comp.handleShellAction(ShellAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER), activity)
+                        awaitFrame()
+                        DoorCodec.encodeReply(DoorReply.Ack)
+                    }
                 }
                 else -> encodeError("no door request named $kind")
             }
@@ -606,11 +689,19 @@ internal object DoorHost {
         }
     }
 
-    private fun query(): DoorReply {
-        val activity = activityRef?.get()
-            ?: return DoorReply.Error("no activity on screen")
+    private suspend fun query(): DoorReply {
+        val deadline = SystemClock.uptimeMillis() + 3_000L
+        var activity = activityRef?.get()
+        var roots = composeRoots()
+        while ((activity == null || roots.isEmpty()) && SystemClock.uptimeMillis() < deadline) {
+            delay(50)
+            activity = activityRef?.get()
+            roots = composeRoots()
+        }
+        if (activity == null) {
+            return DoorReply.Error("no activity on screen")
+        }
         val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
-        val roots = composeRoots()
         if (roots.isEmpty()) {
             return DoorReply.Error("no Compose root attached")
         }
@@ -816,9 +907,17 @@ internal object DoorHost {
             if (SemanticsProperties.Disabled in press.config) {
                 return DoorReply.Error("$label is disabled")
             }
+            val wasMismatch = phone != null && label == "Cancel" &&
+                (phone?.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.account?.value?.end is SignInEnd.SomebodyElse
             val action = press.config.getOrNull(SemanticsActions.OnClick)?.action
             if (action == null || !action.invoke()) {
                 return DoorReply.Error("$label did not take the press")
+            }
+            if (wasMismatch) {
+                pendingMismatchSubject?.let { subject ->
+                    pendingMismatchSubject = null
+                    scriptedCloud?.forgetSession(AccountId(subject))
+                }
             }
             awaitFrame()
             settle()
@@ -1143,8 +1242,62 @@ internal object DoorHost {
         return DoorReply.Ack
     }
 
+    private suspend fun awaitPhoneCore(timeoutMs: Long = 30_000L): PhoneCore? {
+        val host = phone ?: return null
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            (host.state as? PhoneHost.State.Running)?.core?.let { return it }
+            if (host.state is PhoneHost.State.Failed) return null
+            delay(50L)
+        }
+        return (host.state as? PhoneHost.State.Running)?.core
+    }
+
     /** Pairs with the device the link is for, as scanning its code and pressing Pair does. */
     private suspend fun pairByLink(link: String): DoorReply {
+        if (phone != null) {
+            val core = awaitPhoneCore()
+                ?: return DoorReply.Error("this phone’s runtime did not start")
+            val deadline = SystemClock.elapsedRealtime() + 30_000L
+            var profile = core.mirror.shared.pages.fleet.value?.profile
+                ?: core.mirror.shared.pages.devices.value?.profile
+                ?: core.mirror.shared.pages.accounts.value?.accounts?.firstOrNull { it.inFront }?.profile
+            while (profile == null && SystemClock.elapsedRealtime() < deadline) {
+                delay(50L)
+                profile = core.mirror.shared.pages.fleet.value?.profile
+                    ?: core.mirror.shared.pages.devices.value?.profile
+                    ?: core.mirror.shared.pages.accounts.value?.accounts?.firstOrNull { it.inFront }?.profile
+            }
+            val p = profile ?: return DoorReply.Error("nothing is running")
+            core.send(PhoneIntent.Act(Act.Devices(p, DevicesAct.PairByLink(link))))
+            var pairing = core.mirror.shared.pages.devices.value?.pairing
+            while (SystemClock.elapsedRealtime() < deadline) {
+                pairing = core.mirror.shared.pages.devices.value?.pairing
+                val stage = pairing?.stage
+                if (stage is PairingStage.Compare || stage == PairingStage.Paired || stage is PairingStage.Ended) break
+                delay(50L)
+            }
+            when (val stage = pairing?.stage) {
+                is PairingStage.Compare -> {
+                    stage.yes.act?.let { core.send(PhoneIntent.Act(it)) }
+                    while (SystemClock.elapsedRealtime() < deadline) {
+                        pairing = core.mirror.shared.pages.devices.value?.pairing
+                        val next = pairing?.stage
+                        if (next == PairingStage.Paired || next is PairingStage.Ended) break
+                        delay(50L)
+                    }
+                    if (pairing?.stage != PairingStage.Paired) {
+                        return DoorReply.Error("the machine was not trusted: ${pairing?.stage}")
+                    }
+                }
+                PairingStage.Paired -> Unit
+                else -> return DoorReply.Error("the pairing was refused: $stage")
+            }
+            val name = pairing!!.name
+            pairing.putAway.act?.let { core.send(PhoneIntent.Act(it)) }
+            awaitFrame()
+            return DoorReply.Paired(host = name)
+        }
         val stores = awaitActiveStores()
             ?: return DoorReply.Error("nothing is running")
         if (!stores.pairLink(link)) {
@@ -1170,6 +1323,17 @@ internal object DoorHost {
     }
 
     private suspend fun openUrl(url: String): DoorReply {
+        if (phone != null) {
+            val core = awaitPhoneCore()
+                ?: return DoorReply.Error("this phone’s runtime did not start")
+            val profile = core.mirror.shared.pages.fleet.value?.profile
+                ?: core.mirror.shared.pages.devices.value?.profile
+                ?: core.mirror.shared.pages.accounts.value?.accounts?.firstOrNull { it.inFront }?.profile
+                ?: return DoorReply.Error("nothing is running")
+            core.send(PhoneIntent.Act(Act.Devices(profile, DevicesAct.PairByLink(url))))
+            awaitFrame()
+            return DoorReply.Ack
+        }
         val comp = composition ?: return DoorReply.Error("app has not started")
         if (comp.handleIncomingUri(Uri.parse(url)) == null) {
             return DoorReply.Error("unrecognized link")
@@ -1179,15 +1343,22 @@ internal object DoorHost {
     }
 
     private suspend fun triggerReport(): DoorReply {
-        val activity = activityRef?.get() as? MainActivity
-            ?: return DoorReply.Error("no MainActivity on screen")
-        activity.screenCaptureCallback.onScreenCaptured()
+        when (val activity = activityRef?.get()) {
+            is PhoneActivity -> activity.triggerReportOffer()
+            is MainActivity -> activity.screenCaptureCallback.onScreenCaptured()
+            else -> return DoorReply.Error("no MainActivity on screen")
+        }
         awaitFrame()
         awaitFrame()
         return DoorReply.Ack
     }
 
     private suspend fun setBackground(backgrounded: Boolean): DoorReply {
+        phone?.let { host ->
+            host.setBackgroundForTest(backgrounded)
+            awaitFrame()
+            return DoorReply.Ack
+        }
         val comp = composition ?: return DoorReply.Error("app has not started")
         if (backgrounded) {
             comp.runtime.setActive(false)
@@ -1216,6 +1387,34 @@ internal object DoorHost {
         user: String,
         tier: String,
     ): DoorReply {
+        if (phone != null) {
+            val core = awaitPhoneCore()
+                ?: return DoorReply.Error("this phone’s runtime did not start")
+            val email = if ('@' in user) user else "$user@example.com"
+            core.host(
+                HostNews.Account(
+                    AccountNews.SignIn(
+                        SignInWent.SignedIn(
+                            SignedIn(
+                                service = relay,
+                                subject = user,
+                                email = email,
+                                sessionToken = token,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val deadline = SystemClock.elapsedRealtime() + 15_000L
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val acct = core.mirror.shared.pages.account.value?.account
+                val ready = acct != null && (acct.email.equals(email, ignoreCase = true) || acct.label == user)
+                if (ready) break
+                delay(50L)
+            }
+            awaitFrame()
+            return DoorReply.Ack
+        }
         val comp = composition ?: return DoorReply.Error("app has not started")
         val account = AccountId(user)
         val result = comp.runtime.bind(

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import sh.amux.appcore.Act
 import sh.amux.appcore.FolderGroupOf
 import sh.amux.appcore.FoldersAct
@@ -144,7 +145,9 @@ fun NewAgentPage(
                                 showChevron = many,
                                 enabled = many,
                                 onClick = { picker = NewAgentPicker.Device },
-                                modifier = Modifier.testTag(NewAgentTags.HOST_ROW),
+                                modifier = Modifier
+                                    .semantics { reportedValue = device?.name.orEmpty() }
+                                    .testTag(NewAgentTags.HOST_ROW),
                             )
                             AmuxInsetHairline()
                             val folder = page.folder
@@ -156,7 +159,9 @@ fun NewAgentPage(
                                 showChevron = true,
                                 enabled = page.chooseFolder.act != null,
                                 onClick = { press(page.chooseFolder) },
-                                modifier = Modifier.testTag(NewAgentTags.DIRECTORY_ROW),
+                                modifier = Modifier
+                                    .semantics { reportedValue = folder?.path.orEmpty() }
+                                    .testTag(NewAgentTags.DIRECTORY_ROW),
                             )
                         }
                     }
@@ -175,7 +180,9 @@ fun NewAgentPage(
                             enabled = page.agents.isNotEmpty(),
                             onClick = { picker = NewAgentPicker.Agent },
                             mark = agent?.agent,
-                            modifier = Modifier.testTag(NewAgentTags.PROVIDER_ROW),
+                            modifier = Modifier
+                                .semantics { reportedValue = agent?.agent.orEmpty() }
+                                .testTag(NewAgentTags.PROVIDER_ROW),
                         )
                         val settings = agent?.settings
                         val unnamed = stringResource(R.string.new_agent_unnamed_value)

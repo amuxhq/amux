@@ -1,9 +1,14 @@
 package sh.amux.shell
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import sh.amux.appcore.AccountsAct
 import sh.amux.appcore.Act
+import sh.amux.appcore.AccountView
 import sh.amux.appcore.AccountsView
 import sh.amux.appcore.Appearance
 import sh.amux.appcore.AppearanceView
@@ -36,6 +41,7 @@ import sh.amux.features.SettingsScreen
 import sh.amux.features.SettingsScreenState
 import sh.amux.features.act
 import sh.amux.features.notTaken
+import sh.amux.words.AccountWords
 
 /** What Settings shows that is the phone's own rather than its core's: what it is. */
 data class PhoneLocal(
@@ -57,6 +63,7 @@ private val ProfileLine.signedIn: Boolean
 @Composable
 internal fun CoreSettings(
     accounts: AccountsView?,
+    account: AccountView?,
     settings: SettingsPage?,
     export: ExportView?,
     appearance: AppearanceView?,
@@ -67,11 +74,16 @@ internal fun CoreSettings(
     onLocal: (SettingsAction) -> Unit,
 ) {
     val lines = accounts?.accounts.orEmpty()
+    val named = lines.filter { it.standing != Standing.NO_ACCOUNT }
     val switches = settings?.settings
     val line = { id: String -> lines.firstOrNull { it.id == id } }
+    val adding = lines.any { it.standing == Standing.NO_ACCOUNT && it.signingIn } ||
+        (account?.signingIn != null && named.none { it.signingIn })
+    var fingerprintCopied by remember { mutableStateOf(false) }
     SettingsScreen(
         state = SettingsScreenState(
-            accounts = lines.map { it.settingsItem() },
+            accounts = named.map { it.settingsItem() },
+            addingAccount = adding,
             appearance = appearance?.wearing?.settings() ?: SettingsAppearance.System,
             notificationStatus = when (notifications?.notifying) {
                 Notifying.ALLOWED -> SettingsNotificationStatus.Enabled
@@ -84,12 +96,16 @@ internal fun CoreSettings(
             autoReports = switches?.autoReports?.on ?: false,
             diagnosticsExport = export?.failed?.let { DiagnosticsExportState.Failed(notTaken(it)) } ?: local.diagnostics,
             deviceName = switches?.name?.words?.text.orEmpty(),
+            deviceFingerprint = settings?.deviceFingerprint.orEmpty(),
+            fingerprintCopied = fingerprintCopied,
             appVersion = local.appVersion,
         ),
         onAction = { action ->
             when (action) {
                 SettingsAction.Back -> back()
-                SettingsAction.SignIn -> lines.firstOrNull { it.inFront }?.let { press(it.signIn) }
+                SettingsAction.SignIn ->
+                    (lines.firstOrNull { it.inFront } ?: lines.firstOrNull { it.standing == Standing.NO_ACCOUNT })
+                        ?.let { press(it.signIn) } ?: accounts?.let { press(it.add) }
                 SettingsAction.AddAccount -> accounts?.let { press(it.add) }
                 is SettingsAction.SelectAccount -> line(action.accountId)?.let { press(it.switch) }
                 is SettingsAction.SignInAgain -> line(action.accountId)?.let { press(it.signIn) }
@@ -103,6 +119,10 @@ internal fun CoreSettings(
                     appearance?.choices?.firstOrNull { it.appearance.settings() == action.appearance }?.let { press(it.choose) }
                 SettingsAction.EnableNotifications, SettingsAction.OpenNotificationSettings -> notifications?.let { press(it.turnOn) }
                 SettingsAction.ExportDiagnostics -> export?.let { press(it.export) } ?: onLocal(action)
+                is SettingsAction.CopyFingerprint -> {
+                    fingerprintCopied = true
+                    onLocal(action)
+                }
                 else -> onLocal(action)
             }
         },
@@ -117,13 +137,17 @@ private fun Appearance.settings(): SettingsAppearance = when (this) {
 
 private fun ProfileLine.settingsItem() = SettingsAccountItem(
     id = id,
-    name = name,
+    name = name.ifEmpty { email },
     email = email,
-    line = label,
+    line = AccountWords.line(signedIn = signedIn, computers = seen?.devices?.toInt(), email = email),
     signedIn = signedIn,
     selected = inFront,
     expired = standing == Standing.SIGN_IN_AGAIN,
-    entitlementBadge = if (standing == Standing.PRO) SettingsEntitlementBadge.Pro else SettingsEntitlementBadge.Free,
+    entitlementBadge = if (standing == Standing.PRO || (standing != Standing.FREE && seen?.pro == true)) {
+        SettingsEntitlementBadge.Pro
+    } else {
+        SettingsEntitlementBadge.Free
+    },
     signingIn = signingIn,
 )
 
@@ -137,7 +161,7 @@ internal fun CoreAccountsSheet(
 ) {
     val line = { id: String -> accounts.accounts.firstOrNull { it.id == id } }
     AccountSwitcherContent(
-        accounts = accounts.accounts.map(::accountUi),
+        accounts = accounts.accounts.filter { it.standing != Standing.NO_ACCOUNT }.map(::accountUi),
         onSelectAccount = { id -> line(id)?.let { press(it.switch) } },
         onSignInAgain = { id -> line(id)?.let { press(it.signIn) } },
         onAddAccount = { press(accounts.add) },

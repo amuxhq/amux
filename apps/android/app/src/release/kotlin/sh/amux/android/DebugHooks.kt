@@ -14,6 +14,8 @@ internal object DebugHooks {
         // Release builds ship with no debug hooks.
     }
 
+    fun hasDoorConfig(intent: Intent?): Boolean = false
+
     fun onActivityCreated(activity: Activity, composition: Composition) {
         // Release builds ship with no debug hooks.
     }

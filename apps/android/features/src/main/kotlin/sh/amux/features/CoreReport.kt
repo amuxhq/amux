@@ -3,6 +3,7 @@ package sh.amux.features
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,7 +42,13 @@ fun CoreReport(
     copy: (String) -> Unit,
 ) {
     when (report) {
-        is ReportView.Offered -> Box(modifier = Modifier.fillMaxSize().padding(Space.m), contentAlignment = Alignment.BottomCenter) {
+        is ReportView.Offered -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = Space.margin, vertical = Space.s),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             ReportOfferBanner(onOpen = { press(report.take) }, onDismiss = { press(report.no) })
         }
         is ReportView.Open -> OpenCoreReport(report.v1, picture, press, act, copy)
@@ -85,7 +92,7 @@ private fun OpenCoreReport(
         screenshotPending = source != null && bytes == null,
         dumpPending = report.records == Records.ON_THEIR_WAY,
         dumpReady = report.records == Records.HERE,
-        locked = report.standing is ReportStanding.Sending || report.standing is ReportStanding.Sent,
+        locked = report.standing !is ReportStanding.Writing,
         delivery = when (val standing = report.standing) {
             ReportStanding.Writing -> ReportDeliveryUi.Ready
             ReportStanding.Sending -> ReportDeliveryUi.Sending

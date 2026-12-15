@@ -122,8 +122,9 @@ impl Place {
     }
 
     /// Puts a page on its tab's stack, and goes to that tab. The page on top
-    /// already is not put there twice.
+    /// already is not put there twice. Any open sheet yields to the pushed page.
     fn push(&mut self, tab: Tab, page: PhonePage) {
+        self.sheet = None;
         self.tab = tab;
         if self.stack(tab).last().map(|top| &top.page) == Some(&page) {
             return;
@@ -201,7 +202,10 @@ impl Place {
                 let showing = self.config.settings;
                 self.show(showing, SheetKind::Settings, PhonePage::Settings);
             }
-            PhonePage::Message(_) | PhonePage::Tool(..) | PhonePage::Usage => {
+            PhonePage::Message(_)
+            | PhonePage::Tool(..)
+            | PhonePage::Settled
+            | PhonePage::Usage => {
                 self.push(Tab::Agents, page);
             }
             PhonePage::Pro => self.push(self.tab, page),
@@ -308,6 +312,18 @@ impl Place {
     pub(crate) fn over_chat(&mut self, chat: &ChatId, page: PhonePage) {
         if self.reading() == Some(chat) {
             self.push(Tab::Agents, page);
+        }
+    }
+
+    /// Leaves a terminal page over `chat` back to the chat beneath it, e.g.
+    /// after sending a captured command or screen to the composer.
+    pub(crate) fn leave_terminal(&mut self, chat: &ChatId) {
+        let stack = self.stack_mut(self.tab);
+        if matches!(
+            stack.last().map(|at| &at.page),
+            Some(PhonePage::Tool(c, Tool::Terminal(_))) if c == chat
+        ) {
+            stack.pop();
         }
     }
 
@@ -517,6 +533,14 @@ impl Place {
         if self.tab == Tab::Agents && self.unpaired {
             pages.insert(Page::Devices);
         }
+        if body
+            .accounts
+            .current()
+            .and_then(|id| body.profiles.get(id))
+            .is_some_and(|profile| profile.devices.is_pairing())
+        {
+            pages.insert(Page::Devices);
+        }
         let shown = self
             .stack(self.tab)
             .iter()
@@ -524,6 +548,9 @@ impl Place {
         pages.extend(shown);
         if let Some(sheet) = &self.sheet {
             pages.extend(sheet_page(&sheet.kind));
+        }
+        if pages.contains(&Page::Settings) {
+            pages.insert(Page::Accounts);
         }
         let mut chats: BTreeMap<ChatId, Interest> = BTreeMap::new();
         let mut devices: BTreeMap<_, BTreeSet<Tool>> = BTreeMap::new();
@@ -720,6 +747,7 @@ impl Place {
 /// The page every app knows that a page of the stack shows.
 fn page_of(page: &PhonePage) -> Option<Page> {
     match page {
+        PhonePage::Settled => Some(Page::Fleet),
         PhonePage::Usage => Some(Page::Usage),
         PhonePage::Pro => Some(Page::Pro),
         PhonePage::NewAgent => Some(Page::NewAgent),

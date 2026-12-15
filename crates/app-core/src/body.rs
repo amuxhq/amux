@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use wire::{ByteKey, Kind, Lifecycle};
 
-use crate::accounts::{Accounts, Holder, LastSeen, Standing};
+use crate::accounts::{Accounts, Holder, Standing};
 use crate::act::{Act, FieldId, Gone};
 use crate::asks::{Asks, Questions};
 use crate::buying::Buying;
@@ -624,12 +624,11 @@ impl Body {
             && let Some(profile) = self.profiles.get(id)
         {
             let paired = fleet.hosts().filter(|host| host.trusted().is_some());
-            let seen = LastSeen {
-                // This device is among them.
-                devices: paired.count().saturating_sub(1) as u32,
-                need_you: profile.fleet.need_you(),
-            };
-            self.accounts.saw(seen);
+            // This device is among them.
+            self.accounts.saw(
+                paired.count().saturating_sub(1) as u32,
+                profile.fleet.need_you(),
+            );
         }
         self.accounts.keep(cx);
     }

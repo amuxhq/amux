@@ -31,8 +31,13 @@ import sh.amux.words.ChatWords
  * is the profile the agent is of, for the name as it is typed.
  */
 @Composable
-fun AgentQuestionDialog(question: AgentQuestion, profile: sh.amux.wire.ByteKey, press: (Offer) -> Unit, act: (Act) -> Unit) {
-    val tags = AgentDialogTags.Home
+fun AgentQuestionDialog(
+    question: AgentQuestion,
+    profile: sh.amux.wire.ByteKey,
+    press: (Offer) -> Unit,
+    act: (Act) -> Unit,
+    tags: AgentDialogTags = AgentDialogTags.Home,
+) {
     when (question) {
         is AgentQuestion.Settle -> {
             val name = question.card.name.ifEmpty { stringResource(R.string.overview_new_agent) }

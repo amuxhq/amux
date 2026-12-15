@@ -24,6 +24,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -67,6 +71,7 @@ import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
+import sh.amux.design.thumbTarget
 import sh.amux.uiview.AskBody
 import sh.amux.uiview.AskCard
 import sh.amux.uiview.AskMode
@@ -182,8 +187,11 @@ private fun ColumnScope.Answering(
         Questions(body.v1, questions, asks.reply, press, typed)
         return
     }
-    // The ask's own words scroll over its buttons, which stay.
-    Column(
+    // The ask's own words scroll over its buttons, which stay. A plan's words
+    // are in the chat, so it has none here unless other answers are listed,
+    // and an empty column would still take its share of the card's spacing.
+    val others = asks.switch == null && asks.others.isNotEmpty()
+    if (body !is AskBody.Plan || others) Column(
         modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
@@ -207,7 +215,7 @@ private fun ColumnScope.Answering(
         // Approving some other way than the main answer, such as a
         // permission's wider scopes. Where a switch chooses between them,
         // only it does.
-        if (asks.switch == null) {
+        if (others) {
             for (other in asks.others) {
                 val at = card.choiceOf(other.outcome)
                 val row = ChatWords.scopeRow(card.choice(other.outcome))
@@ -854,37 +862,44 @@ private fun FormFieldEntry(
 }
 
 /** One of a form field's options, picked from a menu under it. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OneOf(field: FormField, label: String, options: List<String>, entry: FormEntry.OneOf, press: (Offer) -> Unit) {
     val colors = AmuxTheme.colors
     var expanded by remember(field.name) { mutableStateOf(false) }
     val chosen = entry.options.indexOfFirst { it.picked }.takeIf { it >= 0 }
-    val chosenLabel = chosen?.let { options.getOrNull(it) }
+    val chosenLabel = chosen?.let { options.getOrNull(it) } ?: stringResource(R.string.ask_form_choose)
     val shape = RoundedCornerShape(AmuxTheme.metrics.controlRadius)
-    Column {
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         // Drawn as the text fields beside it are: the same fill, edge,
         // height and text inset.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .thumbTarget()
                 .heightIn(min = AmuxFieldHeight)
                 .clip(shape)
                 .background(AmuxTheme.backdrop)
                 .border(AmuxTheme.metrics.hairline, colors.hairline, shape)
-                .clickable(role = Role.DropdownList) { expanded = true }
                 .semantics {
                     contentDescription = label
+                    stateDescription = chosenLabel
                     // Unchosen reads empty, not the prompt to choose.
-                    reportedValue = chosenLabel.orEmpty()
+                    reportedValue = chosen?.let { options.getOrNull(it) }.orEmpty()
                 }
                 .padding(horizontal = Space.l, vertical = Space.s)
                 .testTag(AskReviewTags.askField(field.name)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = chosenLabel ?: stringResource(R.string.ask_form_choose),
+                text = chosenLabel,
                 style = AmuxTheme.typography.body,
-                color = if (chosenLabel != null) colors.ink else colors.inkMuted,
+                color = if (chosen != null) colors.ink else colors.inkMuted,
                 modifier = Modifier.weight(1f),
             )
             Icon(
@@ -894,7 +909,7 @@ private fun OneOf(field: FormField, label: String, options: List<String>, entry:
                 modifier = Modifier.size(IconSize.Control),
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = colors.raised) {
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = colors.raised) {
             options.zip(entry.options).forEachIndexed { at, (option, offer) ->
                 DropdownMenuItem(
                     text = { Text(text = option, style = AmuxTheme.typography.body, color = colors.ink) },

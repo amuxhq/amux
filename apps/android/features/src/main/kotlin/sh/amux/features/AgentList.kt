@@ -30,6 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import sh.amux.appcore.Act
@@ -70,6 +77,7 @@ fun AgentList(
     modifier: Modifier = Modifier,
     notifications: NotificationsView? = null,
     firstRun: (@Composable (PaddingValues) -> Unit)? = null,
+    openSettled: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = AmuxTheme.colors
@@ -79,7 +87,7 @@ fun AgentList(
     var searching by rememberSaveable { mutableStateOf(false) }
     val narrowed = search.value.text.isNotEmpty() || list.showAll.shown
     val searchShown = searching || narrowed
-    val any = rows.isNotEmpty() || narrowed
+    val any = rows.isNotEmpty() || list.sections.any { it.count > 0u } || narrowed
     var menuOf by remember { mutableStateOf<AgentRow?>(null) }
     val fabExpanded by remember {
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24 }
@@ -136,12 +144,17 @@ fun AgentList(
                     AmuxAccountAvatar(
                         account = account,
                         onClick = accounts,
-                        modifier = Modifier.testTag(TestTags.HOME_ACCOUNTS),
+                        modifier = Modifier
+                            .testTag(TestTags.HOME_ACCOUNTS)
+                            .semantics {
+                                account?.let { stateDescription = it.name }
+                            },
                     )
                 }
             },
             floatingActionButton = {
                 if (newAgent != null && any) {
+                    val newAgentLabel = stringResource(R.string.home_new_agent)
                     ExtendedFloatingActionButton(
                         onClick = newAgent,
                         expanded = fabExpanded,
@@ -149,9 +162,18 @@ fun AgentList(
                         contentColor = colors.onAccent,
                         icon = { Icon(icon = AmuxIcon.Plus, contentDescription = null) },
                         text = {
-                            Text(text = stringResource(R.string.home_new_agent), style = AmuxTheme.typography.bodyEmphasis)
+                            Text(text = newAgentLabel, style = AmuxTheme.typography.bodyEmphasis)
                         },
-                        modifier = Modifier.testTag(TestTags.HOME_NEW_AGENT),
+                        modifier = Modifier
+                            .testTag(TestTags.HOME_NEW_AGENT)
+                            .clearAndSetSemantics {
+                                contentDescription = newAgentLabel
+                                role = Role.Button
+                                onClick {
+                                    newAgent()
+                                    true
+                                }
+                            },
                     )
                 }
             },
@@ -163,10 +185,12 @@ fun AgentList(
                 AgentRows(
                     list = list,
                     rows = rows,
+                    narrowed = narrowed,
                     notifications = notifications?.takeIf { it.offer },
                     listState = listState,
                     contentPadding = padding,
                     press = press,
+                    openSettled = openSettled,
                     openMenu = { menuOf = it },
                 )
             }
@@ -196,13 +220,16 @@ fun AgentList(
 private fun AgentRows(
     list: AgentListView,
     rows: List<AgentRow>,
+    narrowed: Boolean,
     notifications: NotificationsView?,
     listState: LazyListState,
     contentPadding: PaddingValues,
     press: (Offer) -> Unit,
+    openSettled: (() -> Unit)?,
     openMenu: (AgentRow) -> Unit,
 ) {
     val now = remember(rows) { Instant.now() }
+    val closedSection = list.sections.firstOrNull { it.kind == SectionKind.CLOSED }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(TestTags.HOME_LIST),
@@ -219,11 +246,19 @@ private fun AgentRows(
         list.nothing?.let { nothing ->
             item(key = "nothing") { NoAgentsListed(nothing) }
         }
+        if (!narrowed && openSettled != null && closedSection != null && closedSection.count > 0u) {
+            item(key = "section-closed") {
+                SettledHeadRow(count = closedSection.count.toInt(), onClick = openSettled)
+            }
+        }
         for (section in list.sections) {
+            if (section.kind == SectionKind.CLOSED && openSettled != null && !narrowed) continue
             val held = rows.filter { it.section == section.kind }
             when (section.kind) {
-                SectionKind.CLOSED -> item(key = "section-closed") {
-                    SettledHeadRow(count = section.count.toInt(), onClick = { press(section.fold) })
+                SectionKind.CLOSED -> if (openSettled == null) {
+                    item(key = "section-closed") {
+                        SettledHeadRow(count = section.count.toInt(), onClick = { press(section.fold) })
+                    }
                 }
                 SectionKind.WORKING -> item(key = "section-working") {
                     WorkingHeading(
@@ -258,6 +293,100 @@ private fun AgentRows(
                     )
                 }
             }
+        }
+    }
+}
+
+/** The Settled archive page pushed over the Agents tab. */
+@Composable
+fun SettledPage(
+    rows: List<AgentRow>,
+    press: (Offer) -> Unit,
+    back: () -> Unit,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+) {
+    val colors = AmuxTheme.colors
+    val closed = remember(rows) { rows.filter { it.section == SectionKind.CLOSED } }
+    val now = remember(closed) { Instant.now() }
+    var menuOf by remember { mutableStateOf<AgentRow?>(null) }
+
+    AmuxGround(modifier = modifier.testTag(TestTags.SCREEN_SETTLED)) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = colors.ink,
+            topBar = {
+                val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
+                AmuxTopBar(
+                    title = stringResource(R.string.home_settled_title),
+                    large = false,
+                    scrolled = scrolled,
+                    onNavigate = back,
+                    navigationModifier = Modifier.testTag(TestTags.SETTLED_BACK),
+                )
+            },
+        ) { padding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().testTag(TestTags.HOME_LIST),
+                contentPadding = PaddingValues(
+                    top = padding.calculateTopPadding() + Space.xs,
+                    bottom = padding.calculateBottomPadding() + 96.dp,
+                ),
+            ) {
+                if (closed.isEmpty()) {
+                    item(key = "settled-empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Space.margin, vertical = Space.xl)
+                                .testTag(TestTags.HOME_SETTLED_EMPTY),
+                            verticalArrangement = Arrangement.spacedBy(Space.s),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_settled_empty_title),
+                                style = AmuxTheme.typography.screenTitle,
+                                color = colors.ink,
+                            )
+                            Text(
+                                text = stringResource(R.string.home_settled_empty_detail),
+                                style = AmuxTheme.typography.detail,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(items = closed, key = { _, row -> rowKey(row) }) { index, row ->
+                        val actions = remember(row.menu) { menuActions(row.menu) }
+                        AgentListRow(
+                            row = row.row,
+                            now = now,
+                            showDivider = index < closed.lastIndex,
+                            onOpen = { press(row.menu.open) },
+                            onOpenMenu = { menuOf = row },
+                            onMenuAction = { press(row.menu.offer(it)) },
+                            actions = actions,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    menuOf?.let { shown ->
+        val row = closed.firstOrNull { it.row.card.agent == shown.row.card.agent }
+        if (row == null) {
+            menuOf = null
+        } else {
+            AgentRowActionSheet(
+                row = row.row,
+                actions = menuActions(row.menu),
+                onDismiss = { menuOf = null },
+                onAction = { action ->
+                    menuOf = null
+                    press(row.menu.offer(action))
+                },
+            )
         }
     }
 }

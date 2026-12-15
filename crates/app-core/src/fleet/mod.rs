@@ -221,4 +221,9 @@ impl Fleet {
     pub fn half_written(&self) -> bool {
         matches!(self.asking, Some(Asking::Rename { .. }))
     }
+
+    /// Ensures the settled (closed) section is unfolded so its rows are built.
+    pub fn unfold_closed(&mut self) {
+        self.folds.insert(SectionKind::Closed, false);
+    }
 }

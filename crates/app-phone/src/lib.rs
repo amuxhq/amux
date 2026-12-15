@@ -97,6 +97,8 @@ pub enum PhonePage {
     /// A folder or a file of a device's own files, looked through with no
     /// agent: always `FilesOf::Device`.
     DeviceFiles(FilesOf, Tool),
+    /// The list of settled agents, over the Agents tab.
+    Settled,
     Usage,
     NewAgent,
     Settings,
@@ -112,6 +114,7 @@ impl PhonePage {
                 Some(chat)
             }
             PhonePage::DeviceFiles(..)
+            | PhonePage::Settled
             | PhonePage::Usage
             | PhonePage::Pro
             | PhonePage::NewAgent
@@ -208,8 +211,20 @@ impl Shape for Phone {
             PhoneIntent::Act(Act::Accounts(AccountsAct::GetPro(_))) => {
                 place.open(body, PhonePage::Pro);
             }
+            PhoneIntent::Act(act @ Act::Devices(_, app_core::devices::DevicesAct::PairByLink(_))) => {
+                place.tab(Tab::Devices);
+                body.act(act, cx);
+            }
             PhoneIntent::Act(act) => body.act(act, cx),
             PhoneIntent::Tab(tab) => place.tab(tab),
+            PhoneIntent::Open(PhonePage::Settled) => {
+                place.open(body, PhonePage::Settled);
+                if let Some(profile) = body.accounts.current().cloned()
+                    && let Some(at) = body.profiles.get_mut(&profile)
+                {
+                    at.fleet.unfold_closed();
+                }
+            }
             PhoneIntent::Open(page) => place.open(body, page),
             PhoneIntent::Accounts => place.raise(SheetKind::Accounts),
             PhoneIntent::Leave(id) => place.leave(id),
@@ -242,13 +257,13 @@ impl Shape for Phone {
             News::Terminals(chat, TerminalsNews::Gone(view)) => {
                 place.drop_page(&PhonePage::Tool(chat, Tool::Terminal(view)));
             }
+            // Capturing a command or screen puts it into the chat's composer
+            // and returns to that chat.
+            News::Terminals(chat, TerminalsNews::Captured(_)) => {
+                place.leave_terminal(&chat);
+            }
             // Where each of these goes is built with the pages.
-            News::Terminals(
-                _,
-                TerminalsNews::Captured(_)
-                | TerminalsNews::OpenFile { .. }
-                | TerminalsNews::Link(_),
-            ) => {}
+            News::Terminals(_, TerminalsNews::OpenFile { .. } | TerminalsNews::Link(_)) => {}
             News::Previews(chat, PreviewsNews::Shown(page)) => {
                 if let Some(close) = place.browse(chat, page) {
                     body.act(close, cx);

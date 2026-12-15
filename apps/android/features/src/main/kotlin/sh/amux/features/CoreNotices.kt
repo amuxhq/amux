@@ -86,30 +86,6 @@ fun coreNotice(crashes: CrashesView?, account: AccountView?, trouble: TroubleVie
             )
         }
     }
-    account?.end?.let { end ->
-        return when (end) {
-            is SignInEnd.Failed -> Notice(
-                title = stringResource(R.string.account_sheet_failed_title),
-                body = notTaken(end.why),
-                putAway = { press(end.putAway) },
-                buttons = listOfNotNull(
-                    NoticeButton(ok, { press(end.putAway) }),
-                    end.tryAgain.takeIf { it.shown }?.let {
-                        NoticeButton(stringResource(R.string.action_try_again), { press(it) }, emphasis = true)
-                    },
-                ),
-            )
-            is SignInEnd.SomebodyElse -> Notice(
-                title = stringResource(R.string.notice_somebody_else_title, end.came),
-                body = stringResource(R.string.notice_somebody_else_detail, end.wanted, end.came),
-                putAway = { press(end.letGo) },
-                buttons = listOf(
-                    NoticeButton(stringResource(R.string.notice_let_go), { press(end.letGo) }),
-                    NoticeButton(stringResource(R.string.notice_keep, end.came), { press(end.keep) }, emphasis = true),
-                ),
-            )
-        }
-    }
     account?.problem?.let { problem ->
         val email = problem.email.ifEmpty { stringResource(R.string.notice_the_account) }
         val title = when (problem.what) {

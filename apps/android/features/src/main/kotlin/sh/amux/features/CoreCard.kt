@@ -47,13 +47,13 @@ import sh.amux.appcore.TerminalItem as CoreTerminalItem
 @Composable
 internal fun ChatCardLayer(
     chat: ChatMirror,
+    reveal: OverviewReveal,
     insets: PaddingValues,
     dock: Dp,
     press: (Offer) -> Unit,
     open: (Tool) -> Unit,
 ) {
     val card = chat.card.value ?: return
-    val reveal = rememberOverviewReveal()
     val now by rememberUpdatedState(card)
     LaunchedEffect(card.open) {
         if (card.open != reveal.open) if (card.open) reveal.open() else reveal.close()

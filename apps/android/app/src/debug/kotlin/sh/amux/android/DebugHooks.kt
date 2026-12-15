@@ -25,6 +25,9 @@ internal object DebugHooks {
         val ignoredComposition = composition
     }
 
+    fun hasDoorConfig(intent: Intent?): Boolean =
+        intent?.hasExtra(sh.amux.testsupport.DoorArgs.EXTRA_START_CONFIG) == true
+
     fun onActivityCreated(activity: Activity, composition: Composition) {
         TestSupport.attach(activity)
         DoorHost.attach(activity, composition)

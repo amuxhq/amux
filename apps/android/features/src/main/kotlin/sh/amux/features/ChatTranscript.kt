@@ -388,7 +388,7 @@ private fun ChatTranscriptRowItem(
 }
 
 @Composable
-private fun TranscriptNoticeRow(
+internal fun TranscriptNoticeRow(
     text: String,
     tag: String,
     onRetry: (() -> Unit)? = null,

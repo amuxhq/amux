@@ -34,6 +34,8 @@ import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
+import sh.amux.design.spillTarget
+import sh.amux.design.thumbTarget
 import sh.amux.uiview.DevicePlace
 import sh.amux.uiview.RowState
 
@@ -119,19 +121,26 @@ fun CoreFirstRun(
         }
         if (ready.isNotEmpty()) {
             item(key = "first-run-ready") {
-                AmuxRowCard {
-                    ready.forEach { row ->
-                        DeviceRow(
-                            row = row,
-                            nowMs = nowMs,
-                            end = DeviceRowEnd.Button(stringResource(R.string.device_pair), TestTags.hostsPair(row.host)) { press(row.pair) },
-                            onOpen = { press(row.open) },
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
+                    AmuxRowCard {
+                        ready.forEach { row ->
+                            DeviceRow(
+                                row = row,
+                                nowMs = nowMs,
+                                end = DeviceRowEnd.Button(stringResource(R.string.device_pair), TestTags.homePair(row.host)) { press(row.pair) },
+                                onOpen = { press(row.open) },
+                                onHome = true,
+                            )
+                        }
+                    }
+                    if (network?.sight == Sight.Looking) {
+                        Looking(stringResource(R.string.first_run_looking_more))
                     }
                 }
             }
+        } else {
+            network?.let { network -> item(key = "first-run-network") { CoreNetwork(network, press) } }
         }
-        network?.let { network -> item(key = "first-run-network") { CoreNetwork(network, press) } }
         val line = account?.account
         if (line != null && line.signIn.shown) {
             item(key = "first-run-account") {
@@ -141,13 +150,27 @@ fun CoreFirstRun(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Space.s),
-                            modifier = Modifier.heightIn(min = ThumbTarget.MinSize).testTag(TestTags.HOME_EMPTY_SIGN_IN),
+                            modifier = Modifier.thumbTarget().testTag(TestTags.HOME_EMPTY_SIGN_IN),
                         ) {
                             AmuxStateMark(state = RowState.Working, size = 8.dp)
                             Text(text = stringResource(R.string.callout_signing_in), style = AmuxTheme.typography.detail, color = colors.inkMuted)
                         }
                     } else {
-                        TextLink(stringResource(R.string.callout_sign_in), TestTags.HOME_EMPTY_SIGN_IN) { press(line.signIn) }
+                        Box(
+                            modifier = Modifier
+                                .spillTarget()
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { press(line.signIn) }
+                                .padding(horizontal = Space.s)
+                                .testTag(TestTags.HOME_EMPTY_SIGN_IN),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.callout_sign_in),
+                                style = AmuxTheme.typography.detail.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.accent,
+                            )
+                        }
                     }
                 }
             }

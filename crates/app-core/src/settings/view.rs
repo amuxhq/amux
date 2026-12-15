@@ -8,6 +8,8 @@ use crate::{Act, NotTaken, Offer, Why};
 pub struct SettingsPage {
     /// Absent until the settings have been read.
     pub settings: Option<SettingLines>,
+    /// Hex SHA-256 of this device's public key, empty until read.
+    pub device_fingerprint: String,
     /// amux does not answer, so what is shown may be old.
     pub unread: bool,
     /// What the last change that did not take was, and why not.
@@ -107,6 +109,11 @@ impl Settings {
     pub fn view(&self) -> SettingsPage {
         SettingsPage {
             settings: self.lines(),
+            device_fingerprint: self
+                .identity
+                .as_ref()
+                .map(|(_, fp)| fp.clone())
+                .unwrap_or_default(),
             unread: self.unread,
             problem: self.problem.clone().map(|(setting, why)| SettingProblem {
                 setting,

@@ -13,7 +13,11 @@ pub use view::{
     AppearanceChoice, AppearanceView, ExperimentLine, NightlyQuestion, RepositoryLine,
     SettingLines, SettingProblem, SettingsPage, SwitchLine,
 };
-use wire::{GetSettingsResponse, PinFolderResponse, UpdateSettingsResponse};
+use sha2::{Digest, Sha256};
+use wire::{
+    GetDeviceIdentityRequest, GetDeviceIdentityResponse, GetSettingsResponse, PinFolderResponse,
+    UpdateSettingsResponse,
+};
 
 use crate::NotTaken;
 use crate::kit::{Asked, Cx, Effect, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
@@ -118,6 +122,11 @@ pub struct Settings {
     /// None until what the device keeps is read.
     appearance: Option<Appearance>,
     appearance_asked: bool,
+    /// Hex SHA-256 of this device's public key, read once per profile while
+    /// Settings is shown.
+    identity: Option<(ProfileId, String)>,
+    identity_profile: Option<ProfileId>,
+    identity_ask: Option<Asked<GetDeviceIdentityResponse>>,
 }
 
 #[derive(Debug)]
@@ -276,6 +285,9 @@ impl Settings {
             self.asking = None;
             self.ask_at = 0;
         }
+        if shown && let Some(profile) = front {
+            self.follow_identity(profile, cx);
+        }
         if hosted {
             self.read_appearance(cx);
         }
@@ -308,6 +320,35 @@ impl Settings {
                 _ => Appearance::System,
             });
         }
+    }
+
+    fn follow_identity(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        if self.identity.as_ref().is_some_and(|(p, _)| p == profile) {
+            return;
+        }
+        if self.identity_profile.as_ref() != Some(profile) {
+            self.identity_ask = None;
+            self.identity_profile = None;
+        }
+        if let Some(landed) = cx.landed(&mut self.identity_ask) {
+            self.identity_profile = None;
+            if let Ok(answer) = landed
+                && let Some(identity) = answer.identity
+                && !identity.pubkey.is_empty()
+            {
+                let hex: String = Sha256::digest(&identity.pubkey)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                self.identity = Some((profile.clone(), hex));
+            }
+            return;
+        }
+        if self.identity_ask.is_some() {
+            return;
+        }
+        self.identity_profile = Some(profile.clone());
+        self.identity_ask = Some(cx.profile(profile).ask(GetDeviceIdentityRequest {}));
     }
 
     /// Reads what is in force, again and again, while nothing is being

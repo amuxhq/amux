@@ -3,6 +3,7 @@ package sh.amux.features
 import androidx.compose.runtime.CompositionLocalProvider
 import sh.amux.words.since
 import sh.amux.uiview.AgentExit
+import sh.amux.uiview.AwayReason
 import sh.amux.uiview.ChatProblem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,8 +45,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -62,8 +65,12 @@ import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.uiview.AttachmentView
 import sh.amux.uiview.CardState
+import sh.amux.uiview.Lands
+import sh.amux.uiview.RowKind
 import sh.amux.wire.BlobRef
 import sh.amux.appcore.Older
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -102,10 +109,16 @@ fun ChatPage(
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
     val density = LocalDensity.current
+    val reveal = rememberOverviewReveal()
+    val focus = LocalFocusManager.current
+    val overviewInHand = reveal.open || reveal.dragging
+    LaunchedEffect(overviewInHand) { if (overviewInHand) focus.clearFocus() }
     var barPx by remember { mutableIntStateOf(0) }
     var dockPx by remember { mutableIntStateOf(0) }
     AmuxGround(modifier = modifier.testTag(TestTags.SCREEN_CHAT)) {
         Scaffold(
+            // Modal: TalkBack stays on the card.
+            modifier = if (reveal.open) Modifier.clearAndSetSemantics {} else Modifier,
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             topBar = {
@@ -122,9 +135,17 @@ fun ChatPage(
                     .imePadding(),
             ) {
                 ChatHead(chat, press)
+                val feed = chat.feed.value
+                val jumps = !feed.following && chat.rows.isNotEmpty()
+                val clearance = if (feed.newActivity || jumps) FloatingClearance else 0.dp
                 Box(Modifier.weight(1f)) {
-                    ChatFeed(chat = chat, listState = listState, act = act, blob = blob)
-                    NewActivity(chat = chat, act = act, modifier = Modifier.align(Alignment.BottomCenter))
+                    ChatFeed(chat = chat, listState = listState, clearance = clearance, act = act, blob = blob)
+                    val jumpModifier = Modifier.align(Alignment.BottomCenter).padding(bottom = Space.s)
+                    if (feed.newActivity) {
+                        NewActivityPill(onClick = { act(Act.Feed(chat.id, FeedAct.ToNewest)) }, modifier = jumpModifier)
+                    } else if (jumps) {
+                        JumpToNewestButton(onClick = { act(Act.Feed(chat.id, FeedAct.ToNewest)) }, modifier = jumpModifier)
+                    }
                 }
                 Column(Modifier.navigationBarsPadding().onSizeChanged { dockPx = it.height }) {
                     HeldSettle(chat, press)
@@ -138,7 +159,7 @@ fun ChatPage(
                             stop = chat.composer.value.stop,
                             press = press,
                             act = act,
-                            modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+                            modifier = Modifier.padding(start = Space.m, end = Space.m, top = Space.xs, bottom = Space.s + Space.xxs),
                         )
                     }
                     // An open ask stands in the composer's place; one only
@@ -152,6 +173,7 @@ fun ChatPage(
         val below = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
         ChatCardLayer(
             chat = chat,
+            reveal = reveal,
             insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
             dock = with(density) { dockPx.toDp() },
             press = press,
@@ -342,6 +364,7 @@ private fun HeldSettle(chat: ChatMirror, press: (Offer) -> Unit) {
 private fun ChatFeed(
     chat: ChatMirror,
     listState: LazyListState,
+    clearance: Dp,
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
 ) {
@@ -443,13 +466,36 @@ private fun ChatFeed(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().testTag(ChatScreenTags.FEED),
+        modifier = Modifier.fillMaxSize().padding(bottom = clearance).testTag(ChatScreenTags.FEED),
         contentPadding = PaddingValues(horizontal = Space.margin, vertical = Space.m),
     ) {
         if (feed.older == Older.LOADING || feed.loading) {
             item(key = "chat-loading") { FeedNotice(stringResource(R.string.chat_paging_loading), ChatScreenTags.PAGING) }
         }
+        if (rows.isEmpty() && !feed.nothingYet && !feed.loading) {
+            val awayPair: Pair<String, AwayReason>? = when (val problem = feed.problem) {
+                is ChatProblem.HostAway -> (problem.host ?: host) to problem.away
+                is ChatProblem.ExitedAway -> (problem.host ?: host) to problem.away
+                is ChatProblem.Detached -> (problem.host ?: host) to AwayReason.OFFLINE
+                else -> null
+            }
+            if (awayPair != null) {
+                item(key = "chat-empty-notice") {
+                    TranscriptNoticeRow(text = awayNoticeText(awayPair.first, awayPair.second), tag = ChatScreenTags.AWAY)
+                }
+            }
+        }
+        if (feed.nothingYet && chat.composer.value.underway.none { it.prompt.lands == Lands.FEED }) {
+            item(key = "chat-empty-notice") {
+                TranscriptNoticeRow(text = stringResource(R.string.chat_empty), tag = ChatScreenTags.EMPTY)
+            }
+        }
         itemsIndexed(items = rows, key = { _, row -> row.id }, contentType = { _, row -> chatRowContentType(row) }) { index, row ->
+            val above = rows.getOrNull(index - 1)
+            val roomAbove = when (above?.kind) {
+                is RowKind.Prose, is RowKind.Prompt -> RowGridMetrics.ProseBottom
+                else -> 0.dp
+            }
             val below = rows.getOrNull(index + 1)
             val rail = remember(row, below?.id, below?.kind, below?.run) { RailJoin.of(row, next = below) }
             // The row the core names carries the live mark: timed on the
@@ -465,6 +511,7 @@ private fun ChatFeed(
                     groupState = row.group?.let { groups[it.first] },
                     imageBytes = { ref: BlobRef -> blob(ref.hash) },
                     callbacks = callbacks,
+                    roomAbove = roomAbove,
                 )
             }
         }
@@ -492,15 +539,11 @@ private fun FeedNotice(text: String, tag: String) {
     )
 }
 
-/** Rows came that the reader, back in the chat's history, has not seen: a way to the newest. */
 @Composable
-private fun NewActivity(chat: ChatMirror, act: (Act) -> Unit, modifier: Modifier) {
-    if (!chat.feed.value.newActivity) return
-    AmuxActionButton(
-        label = stringResource(R.string.chat_new_activity),
-        kind = ActionButtonKind.Outline,
-        onClick = { act(Act.Feed(chat.id, FeedAct.ToNewest)) },
-        modifier = modifier.padding(Space.s).testTag(ChatScreenTags.NEW_ACTIVITY),
-    )
+private fun awayNoticeText(host: String, away: AwayReason): String = when (away) {
+    AwayReason.DEVICE_REVOKED -> stringResource(R.string.chat_away_revoked, host)
+    AwayReason.DEVICE_SIGNED_OUT -> stringResource(R.string.chat_away_signed_out, host)
+    AwayReason.RELAY_NEEDS_PRO -> stringResource(R.string.chat_away_free, host)
+    AwayReason.OFFLINE -> stringResource(R.string.chat_away_plain, host)
 }
 

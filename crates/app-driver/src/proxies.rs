@@ -115,6 +115,7 @@ async fn serve(
 ) {
     let mut awake = AWAKE.subscribe();
     let mut listener = Some(listener);
+    let mut was_cut = false;
     loop {
         if awake.wait_for(|awake| *awake).await.is_err() {
             return;
@@ -129,16 +130,21 @@ async fn serve(
                 }
             },
         };
+        if std::mem::take(&mut was_cut) {
+            cut();
+        }
         let suspended = async { awake.wait_for(|awake| !*awake).await.map(|_| ()) };
         tokio::select! {
             // Answers only when the listening socket failed.
             _failed = client::tunnels::socks(bound, tunnels.clone(), watch.clone()) => {
                 tokio::time::sleep(REBIND).await;
             }
-            // Dropping the accept loop closes the listening socket.
+            // Dropping the accept loop closes the listening socket. Tell the
+            // core the connections were cut once the proxy is bound again on
+            // wake so a reload does not hit a closed port.
             _suspended = suspended => {
                 if live.load(Ordering::SeqCst) > 0 {
-                    cut();
+                    was_cut = true;
                 }
             }
         }

@@ -533,6 +533,8 @@ object ChatWords {
     }
 
     /** An attachment as its chip names it, from the reference alone. */
+    private val PASTED_NAME = Regex("^pasted-\\d+$")
+
     fun chip(view: AttachmentView): String {
         val (name, detail) = chipParts(view)
         return if (detail.isEmpty()) name else "$name · $detail"
@@ -546,8 +548,10 @@ object ChatWords {
         is AttachmentView.Image -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
         is AttachmentView.Video -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
         is AttachmentView.File -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
-        is AttachmentView.Text ->
-            ChipParts(view.name, if (view.lines == 1u) "1 line" else "${view.lines} lines")
+        is AttachmentView.Text -> {
+            val label = if (view.name.isEmpty() || PASTED_NAME.matches(view.name)) ChatNotices.PASTED_TEXT else view.name
+            ChipParts(label, if (view.lines == 1u) "1 line" else "${view.lines} lines")
+        }
         is AttachmentView.SentReview ->
             ChipParts("Review", if (view.comments == 1u) "1 comment" else "${view.comments} comments")
         is AttachmentView.Page ->

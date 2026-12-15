@@ -88,6 +88,7 @@ internal fun DeviceRow(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     otherActions: List<CustomAccessibilityAction> = emptyList(),
+    onHome: Boolean = false,
 ) = DeviceRow(
     id = row.host,
     name = row.name,
@@ -98,6 +99,7 @@ internal fun DeviceRow(
     onOpen = onOpen,
     modifier = modifier,
     otherActions = otherActions,
+    onHome = onHome,
 )
 
 /** A link stands to it now, over a route the line names. */

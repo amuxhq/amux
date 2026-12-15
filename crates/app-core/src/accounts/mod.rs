@@ -149,6 +149,9 @@ pub struct LastSeen {
     /// Its agents that needed the person.
     #[prost(uint32, tag = "2")]
     pub need_you: u32,
+    /// Whether this account last had Pro.
+    #[prost(bool, tag = "3")]
+    pub pro: bool,
 }
 
 /// What is kept between this app's runs.
@@ -317,9 +320,11 @@ impl Accounts {
     }
 
     /// What the profile in front lists now.
-    pub fn saw(&mut self, seen: LastSeen) {
+    pub fn saw(&mut self, devices: u32, need_you: u32) {
         if let Some(current) = &self.current {
-            self.seen.insert(current.clone(), seen);
+            let entry = self.seen.entry(current.clone()).or_default();
+            entry.devices = devices;
+            entry.need_you = need_you;
         }
     }
 
@@ -377,6 +382,13 @@ impl Accounts {
             Have::Have(told) => told.profiles.clone(),
             _ => return self.moved(),
         };
+        for one in &listed {
+            match Standing::of(one) {
+                Standing::Pro => self.seen.entry(one.id.clone()).or_default().pro = true,
+                Standing::Free => self.seen.entry(one.id.clone()).or_default().pro = false,
+                _ => {}
+            }
+        }
         let front = self.current.as_ref();
         if let Some(signed_in) = self.signing.settle(&listed, front, cx) {
             self.awaited = Some(signed_in);

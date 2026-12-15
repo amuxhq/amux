@@ -567,11 +567,17 @@ fn plan_mode<D: Driver>(journey: &mut D) -> Result<(), String> {
     journey.app(json!({"kind": "scroll", "direction": "bottom", "identifier": "chat.settings.workmode.plan"}))?;
     journey.app(json!({"kind": "settle"}))?;
     journey.tap("chat.settings.workmode.plan")?;
-    journey.wait(
-        |drawn| drawn.value("chat.settings.workmode.plan") == "current",
+    // A list of settings that closes once one is picked needs no closing.
+    let drawn = journey.wait(
+        |drawn| {
+            drawn.value("chat.settings.workmode.plan") == "current"
+                || !drawn.has("chat.settings") && drawn.label("chat.model").contains("Plan")
+        },
         "plan mode current",
     )?;
-    journey.tap("chat.settings.close")?;
+    if drawn.has("chat.settings") {
+        journey.tap("chat.settings.close")?;
+    }
     journey.wait(
         |drawn| !drawn.has("chat.settings") && drawn.label("chat.model").contains("Plan"),
         "the settings card closed and the model chip naming the mode",
@@ -2276,7 +2282,14 @@ fn sign_in<D: Driver>(journey: &mut D) -> Result<(), String> {
 
 fn signed_in_as_ada<D: Driver>(journey: &mut D) -> Result<Drawn, String> {
     journey.wait(
-        |drawn| drawn.value("you") == "ada@example.com" && drawn.has("account.ada@example.com"),
+        |drawn| {
+            drawn.value("you") == "ada@example.com"
+                && drawn.has("account.ada@example.com")
+                && (!drawn.has("settings.account.subscription")
+                    || drawn.label("settings.account.subscription").contains("Subscribed"))
+                && (!drawn.has("you.subscription")
+                    || drawn.value("you.subscription").contains("Subscribed"))
+        },
         "ada in Settings",
     )
 }
@@ -2804,7 +2817,8 @@ fn report<D: Driver>(journey: &mut D) -> Proved {
     for part in [
         "core/checkpoint",
         "core/store.sqlite",
-        "client/fleet/state.txt",
+        "manifest.json",
+        "daemon.log",
     ] {
         if !dumped.iter().any(|file| file == part) {
             return Err(format!("the report's dump holds no {part}: {dumped:?}"));

@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import sh.amux.appcore.Act
@@ -48,6 +50,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
+import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
 import sh.amux.uistate.Composer
 import sh.amux.uiview.Reach
@@ -285,7 +288,10 @@ private fun Writing(
             verticalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
         ) {
             ChatWords.dictation(composer.dictation)?.let { sentence ->
-                Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                Column(
+                    modifier = Modifier.padding(bottom = if (composer.dictation == Dictation.DENIED) Space.l else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(Space.xxs),
+                ) {
                     Text(text = sentence, style = typography.caption, color = colors.inkMuted)
                     // Refused once, Android stops asking; only its settings
                     // can allow the microphone again.
@@ -308,8 +314,13 @@ private fun Writing(
             val attaching = composer.chips.count { it.attaching }
             val comments = composer.comments
             if (attaching > 0 || comments != null) {
+                val line = with(LocalDensity.current) { typography.body.lineHeight.toDp() }
+                val clearance = (ThumbTarget.MinSize - line - (Space.s + Space.xxs) + Space.xs).coerceAtLeast(0.dp)
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth().testTag(ChatComposerTags.ATTACHMENTS_ROW),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = clearance)
+                        .testTag(ChatComposerTags.ATTACHMENTS_ROW),
                     horizontalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
                     verticalArrangement = Arrangement.spacedBy(Space.xs + Space.xxs),
                 ) {
@@ -344,6 +355,7 @@ private fun Writing(
                     .fillMaxWidth()
                     .padding(vertical = Space.xxs)
                     .spillTarget(spill = Alignment.Bottom)
+                    .semantics { contentDescription = placeholder }
                     .testTag(ChatComposerTags.INPUT_FIELD),
             )
             if (chipOwnRow) chip(true)

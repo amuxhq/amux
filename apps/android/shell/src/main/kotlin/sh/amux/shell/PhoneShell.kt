@@ -3,11 +3,14 @@ package sh.amux.shell
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -15,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -25,6 +29,7 @@ import sh.amux.appcore.ChatId
 import sh.amux.appcore.FilesOf
 import sh.amux.appcore.Offer
 import sh.amux.appcore.ProfileLine
+import sh.amux.appcore.SignInEnd
 import sh.amux.appcore.Standing
 import sh.amux.appcore.Tool
 import sh.amux.bridge.ReadFile
@@ -41,6 +46,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.wire.ByteKey
 import sh.amux.features.AccountUi
+import sh.amux.features.AgentDialogTags
 import sh.amux.features.AgentList
 import sh.amux.features.AgentQuestionDialog
 import sh.amux.features.CoreFirstRun
@@ -57,8 +63,14 @@ import sh.amux.features.ComposerPlatform
 import sh.amux.features.DevicesPage
 import sh.amux.features.NewAgentPage
 import sh.amux.features.SettingsAction
+import sh.amux.features.SettledPage
+import sh.amux.features.SignInResultAction
+import sh.amux.features.SignInResultDialog
+import sh.amux.features.SignInResultUi
 import sh.amux.features.TestTags
 import sh.amux.features.act
+import sh.amux.features.notTaken
+import sh.amux.words.AccountWords
 import sh.amux.appphone.Tab as PhoneTab
 
 /** The web views of the chats' pages, for the life of the shell. */
@@ -110,8 +122,20 @@ fun PhoneShell(
     BackHandler(enabled = back !is PhoneOfferView.Hidden) { go(back) }
 
     AmuxGround(modifier = modifier.testTag(TestTags.SHELL)) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = AmuxTheme.colors.ink,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
+            ) {
                 PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer)
                 frame.notMade.value?.let { notMade ->
                     val open = frame.offers.value.newAgent
@@ -122,7 +146,6 @@ fun PhoneShell(
                     )
                 }
             }
-            if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
         }
     }
 
@@ -149,7 +172,13 @@ fun PhoneShell(
     pages.accounts.value?.question?.let { LeavingQuestionDialog(it, press, act) }
 
     pages.agents.value?.let { agents ->
-        agents.question?.let { question -> AgentQuestionDialog(question, agents.profile, press, act) }
+        agents.question?.let { question ->
+            val tags = when (frame.stack.value.lastOrNull()?.page) {
+                is PhonePage.Chat, is PhonePage.Message -> AgentDialogTags.Chat
+                else -> AgentDialogTags.Home
+            }
+            AgentQuestionDialog(question, agents.profile, press, act, tags = tags)
+        }
     }
 
     // The core holds the account offer back while the person is busy with
@@ -158,7 +187,33 @@ fun PhoneShell(
     account?.offer?.takeIf { frame.offer.value }?.let { offer -> CoreSignInOfferSheet(offer, press) }
 
     val gone = frame.gone.value?.let { gone -> goneNotice(gone.name, gone.why) { go(gone.putAway) } }
-    (gone ?: coreNotice(pages.crashes.value, account, pages.agents.value?.trouble, press))?.let { NoticeDialog(it) }
+    val signInEnd = account?.end
+    if (gone == null && pages.crashes.value == null && signInEnd != null) {
+        val result = when (signInEnd) {
+            is SignInEnd.Failed -> SignInResultUi.Failed(reason = notTaken(signInEnd.why))
+            is SignInEnd.SomebodyElse -> SignInResultUi.Mismatched(
+                expectedEmail = signInEnd.wanted,
+                signedInEmail = signInEnd.came,
+            )
+        }
+        SignInResultDialog(
+            result = result,
+            onAction = { action ->
+                when (signInEnd) {
+                    is SignInEnd.Failed -> when (action) {
+                        SignInResultAction.TryAgain -> press(signInEnd.tryAgain)
+                        SignInResultAction.Dismiss, SignInResultAction.KeepSignedInAccount -> press(signInEnd.putAway)
+                    }
+                    is SignInEnd.SomebodyElse -> when (action) {
+                        SignInResultAction.KeepSignedInAccount -> press(signInEnd.keep)
+                        SignInResultAction.TryAgain, SignInResultAction.Dismiss -> press(signInEnd.letGo)
+                    }
+                }
+            },
+        )
+    } else {
+        (gone ?: coreNotice(pages.crashes.value, account, pages.agents.value?.trouble, press))?.let { NoticeDialog(it) }
+    }
 
     // A report is written over everything else, on the screen it froze.
     val clipboard = LocalClipboardManager.current
@@ -201,7 +256,7 @@ private fun PhonePages(
     holder.SaveableStateProvider(top?.id?.toString() ?: "foot-$tab") {
         when (val page = top?.page) {
             null -> when (tab) {
-                PhoneTab.AGENTS -> AgentsFoot(mirror = mirror, go = go, press = press, act = act)
+                PhoneTab.AGENTS -> AgentsFoot(mirror = mirror, send = send, go = go, press = press, act = act)
                 PhoneTab.DEVICES -> DevicesFoot(mirror = mirror, send = send, press = press)
             }
             // The chat over one of its files or its review is drawn as the
@@ -228,6 +283,7 @@ private fun PhonePages(
                 val device = mirror.shared.pages.devices.value?.rows?.firstOrNull { it.host == host }?.name.orEmpty()
                 FilesPage(mirror, page.v1, page.v2, device, send, goBack, file)
             }
+            PhonePage.Settled -> SettledPage(rows = mirror.shared.agents, press = press, back = goBack)
             PhonePage.NewAgent -> mirror.shared.pages.newAgent.value?.let { page ->
                 NewAgentPage(page = page, press = press, act = act, back = goBack)
             }
@@ -277,6 +333,7 @@ private fun Settings(
     val pages = mirror.shared.pages
     CoreSettings(
         accounts = pages.accounts.value,
+        account = pages.account.value,
         settings = pages.settings.value,
         export = pages.export.value,
         appearance = pages.appearance.value,
@@ -323,6 +380,7 @@ private fun DevicesFoot(mirror: PhoneMirror, send: (PhoneIntent) -> Unit, press:
 @Composable
 private fun AgentsFoot(
     mirror: PhoneMirror,
+    send: (PhoneIntent) -> Unit,
     go: (PhoneOfferView) -> Unit,
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
@@ -337,8 +395,9 @@ private fun AgentsFoot(
         act = act,
         newAgent = offers.newAgent.intent?.let { { go(offers.newAgent) } },
         accounts = offers.accounts.intent?.let { { go(offers.accounts) } },
-        account = pages.account.value?.account?.let(::accountUi),
+        account = pages.account.value?.account?.takeIf { it.standing != Standing.NO_ACCOUNT }?.let(::accountUi),
         notifications = pages.notifications.value,
+        openSettled = { send(PhoneIntent.Open(PhonePage.Settled)) },
         firstRun = { padding ->
             CoreFirstRun(
                 devices = pages.devices.value?.rows.orEmpty(),
@@ -353,14 +412,17 @@ private fun AgentsFoot(
 }
 
 /** The account in front, as the button that switches accounts draws it. */
-internal fun accountUi(line: ProfileLine): AccountUi = AccountUi(
-    id = line.profile.toString(),
-    name = line.name,
-    email = line.email,
-    line = line.label,
-    signedIn = line.standing != Standing.NO_ACCOUNT && line.standing != Standing.SIGNED_OUT,
-    selected = line.inFront,
-)
+internal fun accountUi(line: ProfileLine): AccountUi {
+    val signedIn = line.standing != Standing.NO_ACCOUNT && line.standing != Standing.SIGNED_OUT
+    return AccountUi(
+        id = line.profile.toString(),
+        name = line.name.ifEmpty { line.email },
+        email = line.email,
+        line = AccountWords.line(signedIn = signedIn, computers = line.seen?.devices?.toInt(), email = line.email),
+        signedIn = signedIn,
+        selected = line.inFront,
+    )
+}
 
 @Composable
 private fun PhoneTabBar(mirror: PhoneMirror, go: (PhoneOfferView) -> Unit) {

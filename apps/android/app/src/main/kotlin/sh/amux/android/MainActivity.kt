@@ -49,6 +49,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if ((application as AmuxApplication).phone != null && !DebugHooks.hasDoorConfig(intent)) {
+            startActivity(Intent(intent).setClass(this, PhoneActivity::class.java))
+            finish()
+            return
+        }
         DebugHooks.onActivityCreated(this, composition)
         if ((application as AmuxApplication).phone != null) {
             startActivity(Intent(intent).setClass(this, PhoneActivity::class.java))

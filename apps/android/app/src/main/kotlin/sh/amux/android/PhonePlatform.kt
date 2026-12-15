@@ -205,12 +205,12 @@ class PhonePlatform(
     private fun askToNotify() {
         val screen = screen
         if (screen == null) {
-            core?.host(HostNews.Notifying(notifying()))
+            if (FirebasePushBridge.isAvailable(context)) core?.host(HostNews.Notifying(notifying()))
             return
         }
         screen.askToNotify {
             prefs.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
-            core?.host(HostNews.Notifying(notifying()))
+            if (FirebasePushBridge.isAvailable(context)) core?.host(HostNews.Notifying(notifying()))
         }
     }
 
@@ -394,7 +394,12 @@ class PhonePlatform(
         }
     }
 
+    /** Debug-only override used by journeys to drive scripted account sign-in. */
+    @Volatile
+    var signInOverride: ((String?) -> SignInWent)? = null
+
     private fun signingIn(hint: String?): SignInWent {
+        signInOverride?.let { return it(hint) }
         val start = accountRequest(AccountRequest.StartSignIn(cloud = cloud, loginHint = hint))
         val page = (start as? AccountReply.SignInPage)?.v1 ?: return SignInWent.Failed(words(start))
         val returned = try {

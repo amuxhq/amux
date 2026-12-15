@@ -7,10 +7,6 @@
     <string name="notice_crash_always_send">Always Send</string>
     <string name="notice_crash_dont_send">Don’t Send</string>
     <string name="notice_crash_not_sent">The report wasn’t sent</string>
-    <string name="notice_somebody_else_title">Signed in as %1$s</string>
-    <string name="notice_somebody_else_detail">This phone was signing back in to %1$s, and %2$s came back. Keep %2$s, or let it go and stay signed out.</string>
-    <string name="notice_keep">Keep %1$s</string>
-    <string name="notice_let_go">Let It Go</string>
     <string name="notice_the_account">the account</string>
     <string name="notice_not_signed_out">Couldn’t sign out of %1$s</string>
     <string name="notice_not_removed">Couldn’t remove %1$s</string>

@@ -384,6 +384,11 @@ impl Devices {
         });
     }
 
+    /// Whether a pairing sheet is open or under way.
+    pub fn is_pairing(&self) -> bool {
+        self.pairing.is_some()
+    }
+
     /// What is half done on the list goes with it: a pairing on screen is
     /// withdrawn, a code stops working, and adding a machine stops after the
     /// step under way.

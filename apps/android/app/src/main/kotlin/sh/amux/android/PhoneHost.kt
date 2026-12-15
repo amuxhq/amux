@@ -120,7 +120,9 @@ class PhoneHost(
         core.host(HostNews.Version(version))
         core.host(HostNews.Zone(TimeZone.getDefault().id))
         crashes().forEach { core.host(HostNews.Crashed(it)) }
-        core.host(HostNews.Notifying(platform.notifying()))
+        if (FirebasePushBridge.isAvailable(context)) {
+            core.host(HostNews.Notifying(platform.notifying()))
+        }
         if (discovery == null) {
             core.host(HostNews.LocalNetwork(LocalNetwork.ALLOWED))
         } else {
@@ -142,7 +144,9 @@ class PhoneHost(
             foreground = true
             core.host(HostNews.Foreground(true))
             // The person may have changed it in the system's settings while away.
-            core.host(HostNews.Notifying(platform.notifying()))
+            if (FirebasePushBridge.isAvailable(context)) {
+                core.host(HostNews.Notifying(platform.notifying()))
+            }
             feed(Lifecycle.FOREGROUND)
         }
 
@@ -163,6 +167,22 @@ class PhoneHost(
     /** The devices found on the local network, as the system's browse would hand them over. */
     fun discovered(found: List<Found>) {
         app?.discovered(found)
+    }
+
+    internal fun setBackgroundForTest(backgrounded: Boolean) {
+        val core = (state as? State.Running)?.core
+        if (backgrounded) {
+            foreground = false
+            core?.host(HostNews.Active(false))
+            core?.host(HostNews.Foreground(false))
+            feed(Lifecycle.BACKGROUND)
+            feed(Lifecycle.SUSPENDING)
+        } else {
+            foreground = true
+            core?.host(HostNews.Foreground(true))
+            core?.host(HostNews.Active(true))
+            feed(Lifecycle.FOREGROUND)
+        }
     }
 
     private fun feed(input: Lifecycle) {

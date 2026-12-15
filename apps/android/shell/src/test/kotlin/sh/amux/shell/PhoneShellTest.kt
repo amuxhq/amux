@@ -242,7 +242,7 @@ class PhoneShellTest {
             m.frame.tab.value == PhoneTab.DEVICES && m.frame.stack.value.isEmpty() && m.shared.pages.devices.value != null
         })
         compose.onNodeWithTag(TestTags.HOSTS_SCREEN).assertIsDisplayed()
-        for (row in mirror.shared.pages.devices.value!!.rows) {
+        for (row in mirror.shared.pages.devices.value!!.rows.filter { it.place != sh.amux.uiview.DevicePlace.THIS_DEVICE }) {
             compose.onNodeWithTag(TestTags.hostsRow(row.host)).assertExists()
         }
     }
@@ -261,8 +261,14 @@ class PhoneShellTest {
     @Test
     fun theAccountsSheetAddsAnAccountAsTheCoreOffers() {
         val mirror = draw(VISIT.at { m -> m.frame.sheet.value?.kind == SheetKind.ACCOUNTS && m.shared.pages.accounts.value != null })
-        compose.onNodeWithTag(TestTags.ACCOUNTS_ADD).performClick()
-        assertEquals(listOf(PhoneIntent.Act(mirror.shared.pages.accounts.value!!.add.act!!)), sent)
+        val accounts = mirror.shared.pages.accounts.value!!
+        val tag = if (accounts.accounts.any { it.standing != sh.amux.appcore.Standing.NO_ACCOUNT }) {
+            TestTags.ACCOUNTS_ADD
+        } else {
+            TestTags.ACCOUNTS_SIGN_IN
+        }
+        compose.onNodeWithTag(tag).performClick()
+        assertEquals(listOf(PhoneIntent.Act(accounts.add.act!!)), sent)
     }
 
     @Test

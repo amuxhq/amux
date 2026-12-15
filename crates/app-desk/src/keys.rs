@@ -58,6 +58,14 @@ impl Place {
                     Some(Shows::Terminal(terminal)) => {
                         Some(KeysTarget::Terminal(chat.clone(), *terminal))
                     }
+                    Some(Shows::Page(page))
+                        if body
+                            .chats
+                            .get(chat)
+                            .is_some_and(|at| at.previews.blank(*page)) =>
+                    {
+                        Some(KeysTarget::Address(chat.clone(), *page))
+                    }
                     _ => self.target(Owed::Words, body, told),
                 },
                 None => self.target(Owed::Words, body, told),
@@ -86,6 +94,9 @@ impl Place {
             KeysTarget::Terminal(..) => {
                 self.target(Owed::Front, body, told).as_ref() == Some(target)
             }
+            KeysTarget::Address(chat, page) => self.tools_shown().is_some_and(|(at, tools)| {
+                at == chat && tools.front().map(|tab| &tab.shows) == Some(&Shows::Page(*page))
+            }),
             KeysTarget::Agents => self.sidebar_shown(),
             // Fields over the window, and what the platform keeps, are the
             // platform's to say are gone.
@@ -101,7 +112,7 @@ impl Place {
         if let Some(gone) = &gone {
             // A terminal that goes leaves the keys to the tab after it.
             let heir = match gone {
-                KeysTarget::Terminal(..) => Owed::Front,
+                KeysTarget::Terminal(..) | KeysTarget::Address(..) => Owed::Front,
                 _ => Owed::Words,
             };
             owed = owed.or(Some((heir, moved)));

@@ -256,6 +256,7 @@ dependencies = [
  "app-desk",
  "app-driver",
  "app-embedded",
+ "app-phone",
  "app-runtime",
  "app-values",
  "aws-lc-rs",
@@ -324,10 +325,13 @@ dependencies = [
  "http-body",
  "http-body-util",
  "net-harness",
+ "node",
  "patience",
  "prost",
  "provider-fakes",
+ "settings",
  "tokio",
+ "tokio-util",
  "tonic",
  "tower",
  "ui-state",
@@ -381,6 +385,7 @@ name = "app-runtime"
 version = "0.2.0"
 dependencies = [
  "agent-dir",
+ "app-driver",
  "app-values",
  "client",
  "futures-util",
@@ -396,7 +401,6 @@ dependencies = [
  "tempfile",
  "terminal",
  "tokio",
- "tokio-util",
  "tonic",
  "ui-runtime",
  "ui-state",
@@ -428,6 +432,7 @@ name = "app-values"
 version = "0.1.0"
 dependencies = [
  "app-desk",
+ "app-phone",
  "serde",
  "sha2",
  "thiserror 2.0.20",
@@ -447,6 +452,8 @@ dependencies = [
  "app-core",
  "app-desk",
  "app-driver",
+ "app-phone",
+ "app-term",
  "app-test",
  "daemon-core",
  "futures-util",
@@ -3138,6 +3145,20 @@ dependencies = [
  "fixedbitset",
  "hashbrown 0.15.5",
  "indexmap",
+]
+
+[[package]]
+name = "phone-stories"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "app-phone",
+ "app-test",
+ "app-world",
+ "ui-state",
+ "ui-view",
+ "uniffi",
+ "wire",
 ]
 
 [[package]]

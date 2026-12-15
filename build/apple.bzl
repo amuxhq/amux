@@ -428,7 +428,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$1" swift --library "$2" --config "$3" --out "$tmp"
 mkdir -p "$4" "$5" "$6" "$7"
 cp "$tmp/AmuxWire.swift" "$tmp/AmuxUiState.swift" "$tmp/AmuxUiView.swift" "$tmp/AmuxAppValues.swift" "$4/"
-cp "$tmp/AmuxAppCore.swift" "$tmp/AmuxAppDesk.swift" "$5/"
+cp "$tmp/AmuxAppCore.swift" "$tmp/AmuxAppDesk.swift" "$tmp/AmuxAppPhone.swift" "$5/"
 cp "$tmp/AmuxBridge.swift" "$6/"
 cp "$tmp/"*.h "$tmp/module.modulemap" "$7/"
 """

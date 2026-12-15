@@ -1044,6 +1044,18 @@ fn the_words_stay_with_their_lines_as_rows_above_them_come_and_go() {
 }
 
 #[test]
+fn a_file_too_long_to_make_at_once_opens_whole() {
+    let mut on = at_the_desk();
+    on.agent_writes("long.txt", &numbered(1500, &[]));
+    on.opens();
+    let long = on.file("long.txt");
+    assert_eq!(long.len(), 1501);
+    assert_eq!(long[1500], "+line 1500");
+    on.comments("+line 1500", "the end");
+    assert_eq!(on.notes(), ["\"the end\""]);
+}
+
+#[test]
 fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
     let mut on = at_the_desk();
     on.opens();
@@ -1057,6 +1069,33 @@ fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
     let a = on.file("a.txt");
     let at = a.iter().position(|row| row == "+changed 30").unwrap();
     assert_eq!(a[at + 1], "\"why?\"");
+}
+
+#[test]
+fn a_comment_on_code_the_device_no_longer_keeps_follows_its_code_not_its_line_number() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+changed 30", "why?");
+    // Two refreshes elsewhere, and the device keeps only the code they
+    // took: this page's is gone.
+    let mut other = on.another();
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
+    on.w.settle();
+    for above in ["one line more\n", "two lines more\nand another\n"] {
+        on.agent_writes("a.txt", &format!("{above}{}", numbered(60, &[30])));
+        other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Refresh));
+        on.w.settle();
+    }
+    on.saves();
+    assert!(on.writing().lost);
+    on.refreshes();
+    assert_eq!(on.writing().under, Some(on.row("+changed 30")));
+    assert_eq!(on.writing().at, SeatAt::Lines);
+    on.saves();
+    let a = on.file("a.txt");
+    let at = a.iter().position(|row| row == "+changed 30").unwrap();
+    assert_eq!(a[at + 1], "\"why?\"");
+    drop(other.effects());
 }
 
 #[test]
@@ -1126,6 +1165,26 @@ fn save_pressed_twice_makes_one_comment() {
     on.app.press(&save);
     on.w.settle();
     assert_eq!(on.calls("EditReview"), 1);
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn an_open_or_a_save_is_not_followed_by_reading_the_review_again() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    assert_eq!(on.calls("OpenReview"), 1);
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn a_device_that_does_not_say_what_its_answer_covers_is_read_again() {
+    let mut on = at_the_desk();
+    on.studio.names_no_review_counter();
+    on.opens();
+    let opened = on.calls("OpenReview");
+    on.comments("+new", "say more");
+    assert_eq!(on.calls("OpenReview"), opened + 1);
     assert_eq!(on.notes(), ["\"say more\""]);
 }
 
@@ -1367,6 +1426,25 @@ fn a_message_carries_every_comment_once_and_then_they_are_sent() {
     assert_eq!(on.heard(), ["please\u{fffc}"]);
     assert_eq!(on.chip(), None);
     assert_eq!(on.notes(), ["\"say more\" (1)"]);
+}
+
+#[test]
+fn comments_sent_alone_to_a_busy_agent_and_taken_back_on_another_device_wait_again() {
+    let mut on = at_the_desk();
+    on.say("start");
+    on.opens();
+    on.comments("+new", "say more");
+    on.press_send();
+    on.w.settle();
+    assert_eq!(on.chip(), None);
+    let mut other = on.another();
+    let there = &other.screen().chats[&on.chat].composer;
+    let back = there.queue[0].withdraw.clone();
+    other.press(&back);
+    on.w.settle();
+    assert_eq!(on.chip(), Some(1));
+    assert_eq!(on.notes(), ["\"say more\""]);
+    drop(other.effects());
 }
 
 #[test]

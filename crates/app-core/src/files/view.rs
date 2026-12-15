@@ -68,6 +68,8 @@ pub struct FolderView {
     /// `path`, with the home folder as "~".
     pub shown: String,
     pub crumbs: Vec<FileCrumb>,
+    /// It is in a repository, whose names and text a search looks through.
+    pub repository: bool,
     /// Why it, or a folder open in it, is shown as it was read before.
     pub not_again: Option<FilesProblem>,
     /// Starts an agent in it.
@@ -280,6 +282,7 @@ impl Files {
                 Some(_) => folders.crumbs(path, repository),
                 None => Vec::new(),
             },
+            repository: repository.is_some(),
             not_again: self.look.not_again(path).cloned(),
             new_agent,
             path: path.to_owned(),

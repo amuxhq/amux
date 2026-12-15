@@ -207,9 +207,15 @@ fn a_crash_that_did_not_go_says_why_and_goes_when_tried_again() {
     let (_, [send, ..]) = p.question();
     let held = p.w.hold_request(&p.app, Kind::SendCrash, p.laptop);
     p.press(&send);
+    // The reports go one after the other: the second is stopped on its way
+    // while the service changes its mind.
+    let second = p.w.hold_request(&p.app, Kind::SendCrash, p.laptop);
     p.w.release(held);
-    p.w.until(|w| w.sent_reports().len() == 1);
+    p.w.settle();
+    assert!(p.w.holds(&second));
+    assert_eq!(p.w.sent_reports().len(), 1);
     p.w.reports_go_to(Service::Refuses("the service is full".to_owned()));
+    p.w.release(second);
     p.w.settle();
     let (why, [again, _]) = p.not_sent();
     assert!(matches!(why, NotTaken::Said(said) if said.contains("the service is full")));

@@ -407,22 +407,36 @@ impl TerminalCore {
         let size = size_of(open.size).unwrap_or(self.size);
         let dark = open.appearance != wire::experimental::TerminalAppearance::Light as i32;
         tracing::info!(id = id.0, device = %open.device, ?size, "a view opened");
-        self.views.push(View {
-            id,
-            device: open.device,
-            size,
-            dark,
-            styles: Styles::default(),
-            rows: Vec::new(),
-            full: true,
-            sent: 0,
-            stale: true,
-            unacked: None,
-            number: 0,
-            next_at: self.now.ms,
-        });
-        self.used_at_ms = self.now.unix_ms;
-        self.stack_changed(out);
+        // Only a person's opening, focusing or typing moves the size: a
+        // view back from a broken connection goes in under the others.
+        let at = if open.again { 0 } else { self.views.len() };
+        let top = at == self.views.len();
+        self.views.insert(
+            at,
+            View {
+                id,
+                device: open.device,
+                size,
+                dark,
+                styles: Styles::default(),
+                rows: Vec::new(),
+                full: true,
+                sent: 0,
+                stale: true,
+                unacked: None,
+                number: 0,
+                next_at: self.now.ms,
+            },
+        );
+        if top {
+            self.used_at_ms = self.now.unix_ms;
+            self.stack_changed(out);
+        } else {
+            for view in &mut self.views {
+                view.stale = true;
+            }
+            self.summary_dirty = true;
+        }
     }
 
     fn view_gone(&mut self, id: ConnId, out: &mut Vec<Out>) {

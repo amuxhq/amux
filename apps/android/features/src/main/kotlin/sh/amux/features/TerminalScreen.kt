@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -136,7 +137,23 @@ data class TerminalScreenState(
     val failure: String? = null,
     /** Why the last thing asked of the terminal came to nothing. */
     val notice: String? = null,
+    /** What the terminal asks before it does something that cannot be had back. */
+    val asking: TerminalAsking? = null,
+    /** What the terminal found under the last long press. */
+    val held: TerminalHold? = null,
 )
+
+/** A long press's point, and the word the terminal found there; none on a blank. */
+data class TerminalHold(val at: TerminalPoint, val word: TerminalSelection?)
+
+/** A question the terminal asks, answered with [TerminalCallbacks.onAnswer]. */
+sealed interface TerminalAsking {
+    /** Several lines pasted at a program that would run each as it comes. */
+    data class Paste(val lines: Int) : TerminalAsking
+
+    /** End chosen while [command] runs. */
+    data class End(val command: String) : TerminalAsking
+}
 
 /** What the person does on the terminal page, and what the page asks of the terminal. */
 @Immutable
@@ -155,7 +172,8 @@ data class TerminalCallbacks(
     /** The terminal takes this phone's size. */
     val onUseThisPhone: () -> Unit = {},
     val onLookBack: (first: Long, count: Int) -> Unit = { _, _ -> },
-    val wordAt: (TerminalPoint) -> TerminalSelection? = { null },
+    /** A long press, answered by [TerminalScreenState.held]. */
+    val onHold: (TerminalPoint) -> Unit = {},
     val onCopySelection: (TerminalSelection) -> Unit = {},
     val onCopyText: (String) -> Unit = {},
     val onCopyOutput: (TerminalMarkView) -> Unit = {},
@@ -168,6 +186,8 @@ data class TerminalCallbacks(
     val onClose: () -> Unit = {},
     val onEnd: (id: String) -> Unit = {},
     val onTryAgain: () -> Unit = {},
+    /** Yes, or no, to what [TerminalScreenState.asking] asks. */
+    val onAnswer: (yes: Boolean) -> Unit = {},
     /** The words on the clipboard, if any. */
     val clipboard: () -> String? = { null },
 )
@@ -199,19 +219,13 @@ fun TerminalScreen(
     val keyboard = remember(context) { TerminalInputView(context) }
     var focused by remember { mutableStateOf(true) }
     var listOpen by remember { mutableStateOf(false) }
-    var asking by remember { mutableStateOf<TerminalQuestion?>(null) }
     val live by rememberUpdatedState(callbacks)
-    val bracketed by rememberUpdatedState(header?.bracketedPaste == true)
 
     // A key types at the cursor, so typing comes back to it.
     val paste: (String) -> Unit = remember(viewport) {
         { text ->
             viewport.top = null
-            if (!bracketed && text.trimEnd('\n', '\r').any { it == '\n' || it == '\r' }) {
-                asking = TerminalQuestion.Paste(text)
-            } else {
-                live.onPaste(text)
-            }
+            live.onPaste(text)
         }
     }
     remember(keyboard) {
@@ -247,15 +261,7 @@ fun TerminalScreen(
                     callbacks = callbacks,
                     onOpenList = { listOpen = true },
                     onPaste = { callbacks.clipboard()?.takeIf { it.isNotEmpty() }?.let(paste) },
-                    onEnd = {
-                        if (header != null) {
-                            if (header.item.state == TerminalRunState.RUNNING) {
-                                asking = TerminalQuestion.End(header.item)
-                            } else {
-                                callbacks.onEnd(header.id)
-                            }
-                        }
-                    },
+                    onEnd = { header?.let { callbacks.onEnd(it.id) } },
                 )
             },
         ) { innerPadding ->
@@ -329,17 +335,11 @@ fun TerminalScreen(
             )
         }
     }
-    asking?.let { question ->
+    state.asking?.let { question ->
         TerminalAsk(
             question = question,
-            onDismiss = { asking = null },
-            onConfirm = {
-                asking = null
-                when (question) {
-                    is TerminalQuestion.Paste -> callbacks.onPaste(question.text)
-                    is TerminalQuestion.End -> callbacks.onEnd(question.item.id)
-                }
-            },
+            onDismiss = { callbacks.onAnswer(false) },
+            onConfirm = { callbacks.onAnswer(true) },
         )
     }
 }
@@ -348,11 +348,6 @@ fun TerminalScreen(
 @Composable
 private fun hardwareKeyboard(): Boolean = LocalConfiguration.current.run {
     keyboard == Configuration.KEYBOARD_QWERTY && hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
-}
-
-private sealed interface TerminalQuestion {
-    data class Paste(val text: String) : TerminalQuestion
-    data class End(val item: TerminalItem) : TerminalQuestion
 }
 
 /** The grid, or what is said in its place. */
@@ -387,7 +382,7 @@ private fun TerminalBody(
             onLink = { live.onOpenLink(it) },
             onMark = { mark, at -> marked = mark to at },
             onHoldBlank = { pasteAt = it },
-            wordAt = { live.wordAt(it) },
+            onHold = { live.onHold(it) },
             onWheel = { up, line, column -> live.onWheel(up, line, column) },
         )
     }
@@ -416,6 +411,7 @@ private fun TerminalBody(
         header = header,
         lines = state.lines,
         history = state.history,
+        held = state.held,
         viewport = viewport,
         focused = focused,
         touches = touches,
@@ -941,9 +937,9 @@ private fun TerminalRow(item: TerminalItem, open: Boolean, onOpen: () -> Unit, m
 }
 
 @Composable
-private fun TerminalAsk(question: TerminalQuestion, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun TerminalAsk(question: TerminalAsking, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val colors = AmuxTheme.colors
-    val paste = question is TerminalQuestion.Paste
+    val paste = question is TerminalAsking.Paste
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.raised,
@@ -957,25 +953,13 @@ private fun TerminalAsk(question: TerminalQuestion, onDismiss: () -> Unit, onCon
         },
         text = {
             when (question) {
-                is TerminalQuestion.Paste -> Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    Text(
-                        text = stringResource(R.string.terminal_paste_detail),
-                        style = AmuxTheme.typography.detail,
-                        color = colors.inkMuted,
-                    )
-                    Text(
-                        text = question.text.trimEnd(),
-                        style = AmuxTheme.typography.monoSmall,
-                        color = colors.ink,
-                        maxLines = 6,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                is TerminalQuestion.End -> Text(
-                    text = stringResource(
-                        R.string.terminal_end_detail,
-                        question.item.command.ifEmpty { question.item.name },
-                    ),
+                is TerminalAsking.Paste -> Text(
+                    text = pluralStringResource(R.plurals.terminal_paste_detail, question.lines, question.lines),
+                    style = AmuxTheme.typography.detail,
+                    color = colors.inkMuted,
+                )
+                is TerminalAsking.End -> Text(
+                    text = stringResource(R.string.terminal_end_detail, question.command),
                     style = AmuxTheme.typography.detail,
                     color = colors.inkMuted,
                 )

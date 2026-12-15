@@ -5,7 +5,7 @@
 
 mod asked;
 mod asking;
-mod code;
+pub(crate) mod code;
 mod ssh;
 mod view;
 
@@ -561,6 +561,13 @@ impl Devices {
             .asks
             .extend(asks.map(|ask| self.asked.view(ask, other.clone())));
         around.failed.extend(self.asked.failed().iter().cloned());
+    }
+
+    /// The first device asking to pair with this profile, as the asks
+    /// around show it.
+    pub(crate) fn ask_here(&self, profile: &ProfileId, told: &Told) -> Option<AskView> {
+        let ask = asked::waiting(profile, told).next()?;
+        Some(self.asked.view(ask, None))
     }
 
     /// Whether the list has a device on it not looked at yet.

@@ -26,6 +26,7 @@ import androidx.compose.ui.test.longClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import sh.amux.appcore.ReviewJump
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -257,16 +258,16 @@ class ReviewScreenTest {
         assertEquals(ReviewAction.ShowLines(path, whole.lines), actions.last())
     }
 
-    /** A file marked read is done with: the next one not read yet comes up under the bar. */
+    /** Where the list goes once a file is marked read is the review's to say, by a jump. */
     @Test
-    fun markingAFileReadMovesToTheNextNotRead() {
+    fun markingAFileReadAsksTheReviewAndStays() {
+        val actions = mutableListOf<ReviewAction>()
         val rows = listOf(head("a.rs")) + (1..60).map { line(it).copy(key = "l/a.rs/0/$it") } +
-            head("b.rs", read = true, folded = true) + head("c.rs") + (1..60).map { line(it).copy(key = "l/c.rs/0/$it") }
-        show(ReviewScreenState(page = page().copy(rows = rows)), mutableListOf())
-        composeRule.onNodeWithTag(ReviewTags.line("l/c.rs/0/1")).assertDoesNotExist()
+            head("c.rs") + (1..60).map { line(it).copy(key = "l/c.rs/0/$it") }
+        show(ReviewScreenState(page = page().copy(rows = rows)), actions)
         composeRule.onNodeWithTag(ReviewTags.READ).performClick()
-        composeRule.onNodeWithTag(ReviewTags.line("l/c.rs/0/1")).assertIsDisplayed()
-        composeRule.onNodeWithTag(ReviewTags.line("l/a.rs/0/60")).assertDoesNotExist()
+        assertEquals(listOf(ReviewAction.MarkRead("a.rs", true)), actions.filterNot { it is ReviewAction.Reading })
+        composeRule.onNodeWithTag(ReviewTags.line("l/a.rs/0/1")).assertIsDisplayed()
     }
 
     /** Scrolled into a file, its head names the function the code at the top is in. */
@@ -287,61 +288,23 @@ class ReviewScreenTest {
         composeRule.onNodeWithText("fn migrate", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    /** Opened at a line of a file, as from the same line of the whole file, the page goes to it, opening the file first. */
+    /** The review decides where it goes: the list goes to the row once it is there, once for each jump. */
     @Test
-    fun theReviewOpensAtThePlaceItIsGiven() {
+    fun theListGoesWhereTheReviewJumpsOnceItsRowIsThere() {
         val actions = mutableListOf<ReviewAction>()
-        val folded = listOf(head("a.rs"), head("b.rs", folded = true))
-        var state by mutableStateOf(ReviewScreenState(page = page().copy(rows = folded)))
+        val jump = ReviewJump(n = 1uL, row = "l/b.rs/0/80", below = 0)
+        var state by mutableStateOf(ReviewScreenState(page = page().copy(rows = listOf(head("a.rs"), head("b.rs"))), jump = jump))
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ReviewScreen(state = state, onAction = { actions += it }, place = ReviewPlace("b.rs", line = 80))
+                ReviewScreen(state = state, onAction = { actions += it })
             }
         }
-        composeRule.waitForIdle()
-        assertEquals(listOf<ReviewAction>(ReviewAction.Fold("b.rs", folded = false)), actions)
         val lines = (1..120).map { line(it).copy(key = "l/b.rs/0/$it") }
         state = state.copy(page = page().copy(rows = listOf(head("a.rs"), head("b.rs")) + lines))
         composeRule.onNodeWithTag(ReviewTags.line("l/b.rs/0/80")).assertIsDisplayed()
         composeRule.onNodeWithTag(ReviewTags.line("l/b.rs/0/60")).assertDoesNotExist()
-    }
-
-    /** A file come to that has not changed since the last review is among all the changes. */
-    @Test
-    fun aFileNotChangedSinceIsShownAmongAllTheChanges() {
-        val actions = mutableListOf<ReviewAction>()
-        val since = page(header = header().copy(view = ReviewView.SINCE_LAST)).copy(rows = listOf(head("a.rs")))
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ReviewScreen(
-                    state = ReviewScreenState(page = since),
-                    onAction = { actions += it },
-                    // On the page for its comments alone, without its change.
-                    place = ReviewPlace("a.rs", line = null),
-                )
-            }
-        }
         composeRule.waitForIdle()
-        assertEquals(listOf<ReviewAction>(ReviewAction.Show(ReviewView.ALL)), actions)
-    }
-
-    /** Back from a whole file, the review is at the line that file was opened from. */
-    @Test
-    fun theReviewComesBackToWhereAWholeFileWasOpenedFrom() {
-        val full = page().copy(rows = listOf(head()) + (1..120).map { line(it) })
-        var state by mutableStateOf(ReviewScreenState(page = full))
-        val restoration = StateRestorationTester(composeRule)
-        restoration.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) { ReviewScreen(state = state, onAction = {}) }
-        }
-        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(70)
-        composeRule.onNodeWithTag(ReviewTags.FILE_OPEN).performClick()
-
-        state = ReviewScreenState(page = page(header = null).copy(rows = emptyList()))
-        restoration.emulateSavedInstanceStateRestore()
-        state = ReviewScreenState(page = full)
-        composeRule.onNodeWithTag(ReviewTags.line("l/$path/0/75")).assertIsDisplayed()
-        composeRule.onNodeWithTag(ReviewTags.line("l/$path/0/10")).assertDoesNotExist()
+        assertTrue(actions.any { it is ReviewAction.Reading && it.jump == 1uL && it.at?.row == "l/b.rs/0/80" })
     }
 
     private fun entry(name: String, target: String) = ReviewOutlineEntry(
@@ -349,12 +312,13 @@ class ReviewScreenTest {
     )
 
     @Test
-    fun theMapGoesToAFileOrAFunctionInIt() {
+    fun theMapAsksToGoToAFileOrAFunctionInIt() {
+        val actions = mutableListOf<ReviewAction>()
         val rows = listOf(head("src/a.rs", outline = listOf(entry("first", "l/src/a.rs/0/1")))) +
             (1..80).map { line(it).copy(key = "l/src/a.rs/0/$it") } +
             head("tests/b.rs", outline = listOf(entry("second", "l/tests/b.rs/0/70"))) +
             (1..80).map { line(it).copy(key = "l/tests/b.rs/0/$it") }
-        show(ReviewScreenState(page = page().copy(rows = rows)), mutableListOf())
+        show(ReviewScreenState(page = page().copy(rows = rows)), actions)
         composeRule.onNodeWithTag(ReviewTags.FILES).performClick()
         composeRule.onNodeWithTag(ReviewTags.MAP).assertIsDisplayed()
         composeRule.onNodeWithText("tests").assertIsDisplayed()
@@ -364,16 +328,17 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.mapOutline("tests/b.rs")).performClick()
         composeRule.onNodeWithTag(ReviewTags.mapDefinition("second")).performClick()
         composeRule.onNodeWithTag(ReviewTags.MAP).assertDoesNotExist()
-        composeRule.onNodeWithTag(ReviewTags.line("l/tests/b.rs/0/70")).assertIsDisplayed()
+        assertEquals(ReviewAction.GoTo("tests/b.rs", "l/tests/b.rs/0/70"), actions.last { it is ReviewAction.GoTo })
 
         composeRule.onNodeWithTag(ReviewTags.FILES).performClick()
         composeRule.onNodeWithTag(ReviewTags.mapFile("src/a.rs")).performClick()
-        composeRule.onNodeWithTag(ReviewTags.line("l/src/a.rs/0/1")).assertIsDisplayed()
+        assertEquals(ReviewAction.GoTo("src/a.rs", null), actions.last { it is ReviewAction.GoTo })
     }
 
     @Test
     fun theMapSearchesTheChange() {
         val asked = mutableListOf<String>()
+        val actions = mutableListOf<ReviewAction>()
         val found = ReviewFound(
             files = emptyList(), definitions = emptyList(),
             lines = listOf(
@@ -386,7 +351,7 @@ class ReviewScreenTest {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ReviewScreen(
                     state = ReviewScreenState(page = page().copy(rows = listOf(head()) + (1..120).map { line(it) })),
-                    onAction = {},
+                    onAction = { actions += it },
                     find = { words ->
                         asked += words
                         if (words == "let") found else nothing
@@ -402,7 +367,7 @@ class ReviewScreenTest {
         composeRule.onNodeWithTag(ReviewTags.MAP_FIELD).performTextInput("let")
         composeRule.onNodeWithText("let x").performClick()
         assertEquals(listOf("zzz", "let"), asked)
-        composeRule.onNodeWithTag(ReviewTags.line("l/$path/0/90")).assertIsDisplayed()
+        assertEquals(ReviewAction.GoTo(path, "l/$path/0/90"), actions.last())
     }
 
     /** Held, a file's head offers a comment on the whole file, written once the head is what is selected. */
@@ -551,23 +516,28 @@ class ReviewScreenTest {
     }
 
     @Test
-    fun discardingDraftsAndStartingOverAreConfirmedFirst() {
+    fun discardingDraftsAndStartingOverAreAskedOfTheReview() {
         val actions = mutableListOf<ReviewAction>()
         show(ReviewScreenState(page = page()), actions)
         composeRule.onNodeWithTag(ReviewTags.MORE).performClick()
         composeRule.onNodeWithTag(ReviewTags.DISCARD).performClick()
-        assertTrue("nothing is discarded before the person says so", actions.isEmpty())
-        composeRule.onNodeWithTag(ReviewTags.DISCARD_CONFIRM).performClick()
         assertEquals(ReviewAction.DiscardDrafts, actions.last())
 
         composeRule.onNodeWithTag(ReviewTags.MORE).performClick()
         composeRule.onNodeWithTag(ReviewTags.START_OVER).performClick()
-        composeRule.onNodeWithTag(ReviewTags.START_OVER_CONFIRM).performClick()
         assertEquals(ReviewAction.StartOver, actions.last())
 
         composeRule.onNodeWithTag(ReviewTags.MORE).performClick()
         composeRule.onNodeWithTag(ReviewTags.REFRESH).performClick()
         assertEquals(ReviewAction.Refresh, actions.last())
+    }
+
+    @Test
+    fun whatTheReviewAsksIsDrawnAndAnswered() {
+        val actions = mutableListOf<ReviewAction>()
+        show(ReviewScreenState(page = page(), asking = ReviewAsking.Discard(comments = 1)), actions)
+        composeRule.onNodeWithTag(ReviewTags.DISCARD_CONFIRM).performClick()
+        assertEquals(ReviewAction.Answer(true), actions.last())
     }
 
     @Test
@@ -609,21 +579,5 @@ class ReviewScreenTest {
         composeRule.onNodeWithText("Round 2").assertIsDisplayed()
         composeRule.onNodeWithTag(ReviewTags.ROUND_GONE).assertIsDisplayed()
         composeRule.onNodeWithTag(ReviewTags.ROUND_TEXT).assertIsDisplayed()
-    }
-
-    /** A file the map goes to has its lines asked for before the rest. */
-    @Test
-    fun aFileChosenInTheMapIsFetchedFirst() {
-        val actions = mutableListOf<ReviewAction>()
-        val paths = (0 until 20).map { "src/file_$it.rs" }
-        show(
-            ReviewScreenState(page = page(header = header().copy(files = 20u)).copy(rows = paths.map { head(it) }, toFetch = listOf(paths[18]))),
-            actions,
-        )
-        composeRule.onNodeWithTag(ReviewTags.FILES).performClick()
-        composeRule.onNodeWithTag(ReviewTags.MAP_ROWS).performScrollToNode(hasTestTag(ReviewTags.mapFile(paths[18])))
-        composeRule.onNodeWithTag(ReviewTags.mapFile(paths[18])).performClick()
-        composeRule.onNodeWithTag(ReviewTags.MAP).assertDoesNotExist()
-        assertTrue(actions.contains(ReviewAction.Prioritize(listOf(paths[18]))))
     }
 }

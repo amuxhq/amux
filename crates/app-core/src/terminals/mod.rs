@@ -35,7 +35,7 @@ use wire::experimental::{
 };
 
 use crate::kit::calls::Carried;
-use crate::kit::{Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
+use crate::kit::{Broken, Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
 
 /// The lines of the screen on view, top to bottom.
 pub type TerminalLines = Shared<Vec<Shared<TerminalLine>>>;
@@ -175,6 +175,8 @@ pub enum TerminalsNews {
     Captured(wire::Attachment),
     /// A path the shell printed, to read where files are read.
     OpenFile { path: String, line: Option<u32> },
+    /// An address the shell printed, to open as one in the chat does.
+    Link(String),
 }
 
 /// A line of the screen, or of the history read back.
@@ -328,6 +330,15 @@ pub struct TerminalSelection {
     pub end: TerminalPoint,
 }
 
+/// A long press and what it found: the point it answers lets a press that
+/// found nothing be told from an answer to an earlier one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalHeld {
+    pub at: TerminalPoint,
+    /// The word there, to select; none on a blank.
+    pub word: Option<TerminalSelection>,
+}
+
 /// What goes into the chat.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum TerminalCaptureOf {
@@ -398,6 +409,28 @@ pub struct Terminals {
     problem: Option<TerminalsProblem>,
 }
 
+impl Terminals {
+    /// What holds after every step: a view on screen whose shell can be
+    /// reached is being reached. The step that shows a view is the step
+    /// that connects it, so there is no moment between the two for a key
+    /// to fall into.
+    pub fn check(&self) -> Result<(), Broken> {
+        for (id, view) in &self.views {
+            let reachable = view.shown
+                && view.size.is_some()
+                && view.failed.is_none()
+                && !view.gone
+                && view.exited.is_none();
+            if reachable && matches!(view.link, Link::Idle) {
+                return Err(Broken(format!(
+                    "terminal view {id} is on screen and nothing connects it to its shell"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One view of a shell.
 #[derive(Debug, Default)]
 struct View {
@@ -425,8 +458,8 @@ struct View {
     /// Why its shell could not be made.
     failed: Option<TerminalProblem>,
     pasting: Option<String>,
-    /// The word a long press picked.
-    word: Option<TerminalSelection>,
+    /// What the last long press found.
+    held: Option<TerminalHeld>,
     /// End was chosen while a command ran, and waits for them to be sure.
     ending: bool,
     copying: Option<Copying>,
@@ -437,6 +470,9 @@ struct View {
     lost: bool,
     /// The next wait before a broken connection is made again.
     wait: Ms,
+    /// Its connection broke, and the next one is made by itself rather
+    /// than by the person.
+    again: bool,
     /// The device's list has had its shell.
     listed: bool,
     reading: Option<(u64, u64)>,

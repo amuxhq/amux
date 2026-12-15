@@ -204,6 +204,11 @@ message ReviewSummary {
   // marked at the content the snapshot holds, so a file changed since it
   // was marked is not here.
   repeated string read_files = 15;
+  // AgentReview.counter of the review this summary covers at least, so a
+  // client that has the row at this counter need not read the review
+  // again. Absent when the host does not say, and then a client that sees
+  // the row's counter move reads it again.
+  optional uint64 counter = 16;
 }
 
 message ReviewRound {

@@ -1,4 +1,5 @@
-//! An app's core, as its native side reaches it.
+//! An app's core, as its native side reaches it: the desk's over amux on
+//! this machine, the phone's over the installation the app hosts.
 //!
 //! The main thread does what the person does ([`DeskApp::send`]) and has
 //! what that changed in the same turn. One other thread, the native side's
@@ -14,11 +15,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use app_core::ScreenMoved;
+use app_core::files::FileContent;
 use app_core::kit::{FileBytes, HostNews, Seed};
 use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPart};
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_values::{AttachConfig, BridgeError};
 use client::{Installation, Surface, SystemClock};
+use ui_view::{CodeScope, HighlightedCode, Markdown};
 use wire::ByteKey;
 
 use crate::{front_door, shared_runtime};
@@ -46,6 +49,44 @@ impl From<FileRead> for Result<FileBytes, String> {
             FileRead::Failed(why) => Err(why),
         }
     }
+}
+
+/// What was read of a file, as a screen names it. Holding it costs nothing;
+/// colouring it or reading its prose takes time, so the app does those off
+/// the main thread.
+#[derive(uniffi::Object)]
+pub struct ReadFile(Arc<FileContent>);
+
+#[uniffi::export]
+impl ReadFile {
+    /// Empty for a picture.
+    pub fn text(&self) -> String {
+        self.0.text().to_owned()
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        self.0.bytes().to_vec()
+    }
+
+    pub fn code(&self) -> HighlightedCode {
+        self.0.code()
+    }
+
+    pub fn prose(&self) -> Markdown {
+        self.0.prose()
+    }
+
+    pub fn scopes(&self) -> Vec<CodeScope> {
+        self.0.scopes()
+    }
+}
+
+/// Whether a page's web view may go to `url` by itself, asked before each
+/// navigation of the whole page; one it may not make is cancelled and told
+/// to the core as `PreviewsAct::Went`.
+#[uniffi::export]
+pub fn page_may_go(url: String) -> bool {
+    app_core::previews::page_may_go(&url)
 }
 
 fn seed() -> Result<Seed, String> {
@@ -141,10 +182,16 @@ impl DeskApp {
         self.runner.kept(name, bytes);
     }
 
-    /// A picture's or a file's bytes, once they are here.
+    /// A picture's or an attachment's bytes, once they are here.
     pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
         let bytes = self.runner.with(|core| core.blob(&hash))?;
         Some(bytes.to_vec())
+    }
+
+    /// What was read of a file a screen names by `content`.
+    pub fn file(&self, content: ByteKey) -> Option<Arc<ReadFile>> {
+        let file = self.runner.with(|core| core.file(&content))?;
+        Some(Arc::new(ReadFile(file)))
     }
 
     /// Lets every call go, and ends the core thread's wait.
@@ -152,3 +199,183 @@ impl DeskApp {
         self.runner.stop();
     }
 }
+
+/// The phone's half is Unix's alone, as the iPhone and Android are: the
+/// installation's cores wait on a descriptor beside a stop latch.
+#[cfg(unix)]
+mod phone {
+    use std::sync::{Arc, Mutex};
+    use std::thread::JoinHandle;
+
+    use app_core::ScreenMoved;
+    use app_core::kit::HostNews;
+    use app_driver::{Changes, Driver, Runner, Wake, Woken};
+    use app_embedded::{Phone, StartConfig};
+    use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
+    use app_values::{BridgeError, Lifecycle};
+    use client::SystemClock;
+    use wire::ByteKey;
+
+    use super::{FileRead, ReadFile, seed};
+    use crate::unix::StopLatch;
+
+    /// The phone app, over the installation it hosts.
+    #[derive(uniffi::Object)]
+    pub struct PhoneApp {
+        runner: Runner<PhoneCore>,
+        /// Taken by [`PhoneApp::stop`], which ends it.
+        phone: Mutex<Option<Arc<Phone>>>,
+        latch: Arc<StopLatch>,
+        /// The thread the installation's own cores step on: nothing native has
+        /// to see them.
+        cores: Mutex<Option<JoinHandle<()>>>,
+    }
+
+    impl Drop for PhoneApp {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    /// Starts the installation under `config` and the phone app over it.
+    /// Blocks until every profile's store is open.
+    #[uniffi::export]
+    pub fn phone_start(
+        config: StartConfig,
+        phone: PhoneConfig,
+    ) -> Result<Arc<PhoneApp>, BridgeError> {
+        start_phone(&config, phone)
+            .map(Arc::new)
+            .map_err(BridgeError::from)
+    }
+
+    fn start_phone(config: &StartConfig, shape: PhoneConfig) -> Result<PhoneApp, String> {
+        #[cfg(target_os = "android")]
+        let surface = client::Surface::Android;
+        #[cfg(not(target_os = "android"))]
+        let surface = client::Surface::Ios;
+        let overrides = crate::overrides(config)?;
+        let phone = Phone::start(config, overrides, Arc::new(SystemClock), surface)
+            .map_err(|error| error.to_string())?;
+        let installation = phone
+            .embedded()
+            .installation()
+            .map_err(|error| error.to_string())?;
+        let phone = Arc::new(phone);
+        let latch = Arc::new(StopLatch::new()?);
+        let cores = {
+            let (phone, latch) = (phone.clone(), latch.clone());
+            std::thread::Builder::new()
+                .name("amux-installation".to_owned())
+                .spawn(move || {
+                    while latch.wait(phone.wake_fd(), -1) >= 0 {
+                        phone.step();
+                    }
+                })
+                .map_err(|error| error.to_string())?
+        };
+        let driver = Driver::new(
+            installation,
+            phone.handle().clone(),
+            Arc::new(SystemClock),
+            Wake::new(),
+        );
+        Ok(PhoneApp {
+            runner: Runner::start(seed()?, shape, driver),
+            phone: Mutex::new(Some(phone)),
+            latch,
+            cores: Mutex::new(Some(cores)),
+        })
+    }
+
+    fn phone_changes(changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) -> PhoneChanges {
+        PhoneChanges::new(changes.screen, changes.effects)
+    }
+
+    #[uniffi::export]
+    impl PhoneApp {
+        // --- the main thread ---------------------------------------------------
+
+        /// The person did something. Everything that changed and was not handed
+        /// over yet comes back, to be shown in the same turn.
+        pub fn send(&self, intent: PhoneIntent) -> PhoneChanges {
+            phone_changes(self.runner.send(intent))
+        }
+
+        /// The platform said something only it knows.
+        pub fn host(&self, news: HostNews) -> PhoneChanges {
+            phone_changes(self.runner.host(news))
+        }
+
+        /// What [`PhoneApp::pump`] made ready. The first has the whole screen.
+        pub fn take(&self) -> PhoneChanges {
+            phone_changes(self.runner.take())
+        }
+
+        // --- the core thread ---------------------------------------------------
+
+        /// Steps the app with everything that came back. Says whether there is
+        /// something to take.
+        pub fn pump(&self) -> bool {
+            self.runner.pump()
+        }
+
+        /// Waits until there is something to pump, for at most `timeout_ms`, or
+        /// for as long as it takes when that is negative.
+        pub fn wait_wake(&self, timeout_ms: i32) -> Woken {
+            self.runner.wait_wake(timeout_ms)
+        }
+
+        // --- any thread --------------------------------------------------------
+
+        /// The installation follows the app's life: in front, woken for a push,
+        /// put away, about to be suspended, on another network. Blocks until it
+        /// is carried out.
+        pub fn lifecycle(&self, input: Lifecycle) -> Result<(), BridgeError> {
+            let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let phone = phone.ok_or_else(|| BridgeError::from(crate::STOPPED))?;
+            crate::feed(&phone, input)
+        }
+
+        /// What became of the file asked for as `source`. Its bytes are hashed
+        /// here, so call it off the main thread.
+        pub fn file_read(&self, source: u64, read: FileRead) {
+            self.runner.file_read(source, read.into());
+        }
+
+        /// What is kept under a name the app asked after, if anything is.
+        pub fn kept(&self, name: String, bytes: Option<Vec<u8>>) {
+            self.runner.kept(name, bytes);
+        }
+
+        /// A picture's or an attachment's bytes, once they are here.
+        pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
+            let bytes = self.runner.with(|core| core.blob(&hash))?;
+            Some(bytes.to_vec())
+        }
+
+        /// What was read of a file a screen names by `content`.
+        pub fn file(&self, content: ByteKey) -> Option<Arc<ReadFile>> {
+            let file = self.runner.with(|core| core.file(&content))?;
+            Some(Arc::new(ReadFile(file)))
+        }
+
+        /// Lets every call go, ends the core thread's wait and stops stepping
+        /// the installation.
+        pub fn stop(&self) {
+            self.runner.stop();
+            self.latch.set();
+            let cores = self.cores.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(cores) = cores {
+                let _ = cores.join();
+            }
+            let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(phone) = phone.and_then(Arc::into_inner) {
+                phone.stop();
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+pub use phone::{PhoneApp, phone_start};

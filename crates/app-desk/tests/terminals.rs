@@ -8,6 +8,7 @@ use app_core::terminals::{
 };
 use app_core::{Act, Offer, Why};
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
+use app_test::TestApp;
 use app_world::{Terminal, World, experiments};
 use wire::ByteKey;
 
@@ -548,7 +549,10 @@ fn a_dropped_connection_dims_the_screen_and_connects_again_when_the_device_is_ba
 fn the_shells_exit_closes_its_tab_and_takes_it_off_the_list() {
     let mut desk = at_the_desk();
     desk.open_terminal();
-    desk.shell().exits(0);
+    let shell = desk.shell();
+    shell.runs("false");
+    shell.command_ends(1);
+    shell.exits(1);
     desk.until_drawn();
     assert!(desk.views().is_empty());
     assert!(desk.terminals().shells.is_empty());
@@ -679,31 +683,9 @@ fn a_name_shows_on_every_device_and_an_empty_one_gives_back_the_derived_one() {
 #[test]
 fn a_shell_sized_for_another_view_says_so_and_one_press_takes_the_size_back() {
     let mut desk = far_away();
-    let view = desk.open_terminal();
+    desk.open_terminal();
     let shell = desk.shell();
-    let mut other = desk.w.attach::<DeskCore>(desk.studio);
-    let chat = desk.studio.chat(&desk.agent);
-    other.press_stale(DeskIntent::OpenChat(chat.clone()));
-    desk.w.settle();
-    other.press_stale(Act::Terminals(chat.clone(), TerminalsAct::Open));
-    let theirs = other
-        .screen()
-        .chats
-        .get(&chat)
-        .and_then(|pane| pane.terminals.clone());
-    let theirs = theirs
-        .and_then(|it| it.screen)
-        .expect("a terminal there")
-        .view;
-    other.press_stale(Act::Terminals(
-        chat,
-        TerminalsAct::Sized {
-            view: theirs,
-            cols: 100,
-            rows: 30,
-        },
-    ));
-    desk.w.advance(300);
+    let _other = another_view_takes_the_size(&mut desk);
     assert_eq!(shell.size(), (100, 30));
     let TerminalSized::For { device, take } = desk.screen().sized.clone() else {
         panic!("sized elsewhere: {:?}", desk.screen().sized);
@@ -713,7 +695,6 @@ fn a_shell_sized_for_another_view_says_so_and_one_press_takes_the_size_back() {
     desk.w.advance(300);
     assert_eq!(shell.size(), (80, 24));
     assert_eq!(desk.screen().sized, TerminalSized::Here);
-    let _ = view;
 }
 
 #[test]
@@ -913,6 +894,121 @@ fn a_settled_agents_tabs_close_once_its_chat_is_left() {
     desk.leave();
     desk.until_drawn();
     assert!(!shell.is_running(), "closed as ✕ closes it");
+}
+
+#[test]
+fn a_copy_whose_history_never_comes_says_why() {
+    let mut desk = far_away();
+    let view = desk.open_terminal();
+    let shell = desk.shell();
+    shell.runs("make");
+    shell.command_ends(0);
+    desk.until_drawn();
+    desk.w.cut(desk.studio, desk.here);
+    desk.until_drawn();
+    desk.app.effects();
+    desk.terminal(TerminalsAct::Copy {
+        view,
+        of: TerminalCopyOf::Output { row: 0 },
+    });
+    desk.w.advance(21_000);
+    let problem = desk.terminals().problem.clone().expect("it is said");
+    assert_eq!(problem.did, TerminalsDid::Copy);
+    assert_eq!(desk.app.effects(), []);
+}
+
+#[test]
+fn a_path_the_shell_printed_opens_in_the_files_at_its_line() {
+    let mut desk = at_the_desk();
+    let view = desk.open_terminal();
+    desk.shell().prints("src/main.rs:12: unused\r\n");
+    desk.until_drawn();
+    let line = desk
+        .pane()
+        .terminal
+        .iter()
+        .find(|line| !line.links.is_empty());
+    let link = line.expect("a link").links[0].clone();
+    desk.terminal(TerminalsAct::OpenLink { view, link });
+    let tabs = desk
+        .app
+        .screen()
+        .frame
+        .tools
+        .as_ref()
+        .expect("tools")
+        .tabs
+        .clone();
+    let front = tabs.iter().find(|tab| tab.front).expect("a tab in front");
+    assert_eq!(front.shows, Shows::Files);
+}
+
+#[test]
+fn a_new_terminal_that_cannot_be_made_says_why_and_types_into_no_other_shell() {
+    let mut desk = at_the_desk();
+    let first = desk.open_terminal();
+    let shell = desk.shell();
+    desk.studio
+        .fails_to_start_terminals(Some("the folder is gone"));
+    let new = desk.new_terminal();
+    assert!(matches!(desk.state(), TerminalState::Failed { .. }));
+    desk.types(new, "ls\r");
+    assert_eq!(shell.typed(), "");
+    assert_eq!(desk.views(), [first, new], "the old tab is the old tab");
+}
+
+#[test]
+fn the_size_offer_hides_while_the_device_is_out_of_reach() {
+    let mut desk = far_away();
+    desk.open_terminal();
+    let _other = another_view_takes_the_size(&mut desk);
+    desk.w.cut(desk.studio, desk.here);
+    desk.until_drawn();
+    let TerminalSized::For { take, .. } = desk.screen().sized.clone() else {
+        panic!("sized elsewhere: {:?}", desk.screen().sized);
+    };
+    assert_eq!(take, Offer::Hidden);
+}
+
+#[test]
+fn a_view_that_connects_again_by_itself_takes_the_size_from_nobody() {
+    let mut desk = far_away();
+    desk.open_terminal();
+    let shell = desk.shell();
+    let _other = another_view_takes_the_size(&mut desk);
+    desk.w.cut(desk.studio, desk.here);
+    desk.until_drawn();
+    desk.w.mend(desk.studio, desk.here);
+    desk.w.advance(3_000);
+    assert_eq!(desk.state(), TerminalState::Live);
+    assert_eq!(shell.size(), (100, 30));
+}
+
+/// Another window, on the agent's own device, opens the same shell at
+/// 100 by 30, which takes it.
+fn another_view_takes_the_size(desk: &mut Desk) -> TestApp<DeskCore> {
+    let mut other = desk.w.attach::<DeskCore>(desk.studio);
+    let chat = desk.studio.chat(&desk.agent);
+    other.press_stale(DeskIntent::OpenChat(chat.clone()));
+    desk.w.settle();
+    other.press_stale(Act::Terminals(chat.clone(), TerminalsAct::Open));
+    let theirs = other
+        .screen()
+        .chats
+        .get(&chat)
+        .and_then(|pane| pane.terminals.clone());
+    let theirs = theirs
+        .and_then(|it| it.screen)
+        .expect("a terminal there")
+        .view;
+    let size = TerminalsAct::Sized {
+        view: theirs,
+        cols: 100,
+        rows: 30,
+    };
+    other.press_stale(Act::Terminals(chat, size));
+    desk.w.advance(300);
+    other
 }
 
 fn sized(view: u64) -> TerminalsAct {

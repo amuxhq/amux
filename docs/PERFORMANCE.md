@@ -545,6 +545,13 @@ leased simulator and pairs it with the host over its LAN listener; the driving d
 (`apps/apple/Amux/Debug/DoorBench.swift`) times each step. Each run is a fresh process or a fresh install, so its
 first opens are cold.
 
+The Mac's `type into a stream` (`apps/apple/Mac/Tests/TypingBench.swift`, alone with `bench-mac --typing`) runs the
+desktop app's Rust core through the bridge with its Swift copy of the screen, and types into the composer drawn from
+it, in a window never put on screen. Each key is timed from the text view's edit to the core having it and the copy
+being level (`told to the core`), and to the composer laid out and drawn (`drawn`); `core and copy of the screen` is
+the call into the core alone, its wait for the core's lock included. A key is to wait at most 1 ms for the core and
+to be drawn within the 8.3 ms of a 120 Hz frame.
+
 The main thread is watched from its run loop. A stretch is one pass from waking to waiting again; under 4 ms it is
 the loop's own housekeeping and not counted. The time to a drawn frame runs from the act to the end of the run loop
 pass whose Core Animation commit first carried the change: an observer runs after the commit in the same pass and

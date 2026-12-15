@@ -18,7 +18,7 @@ use wire::{ReviewComment, ReviewFileDiff, ReviewLine, ReviewSummary};
 
 use crate::code::{LineKind, TokenKind};
 use crate::overview::FileStatus;
-use crate::review_rows::{Body, CodeRows, Place, outline};
+use crate::review_rows::{Body, CodeRows, FileMaking, Place, outline};
 use crate::scopes::CodeScope;
 
 /// Which comparison the page shows.
@@ -297,7 +297,7 @@ pub struct ReviewFileHead {
     /// The functions, types and values its change touches, on either side, so
     /// a deleted one still shows: the innermost, without those around them.
     /// Empty until its body is fetched.
-    pub outline: Vec<ReviewOutlineEntry>,
+    pub outline: ReviewOutline,
     /// Where the lines shown of it sit in the code, which each names by its
     /// place here ([`ReviewCodeLine::scope`]).
     pub scopes: Vec<CodeScope>,
@@ -311,6 +311,37 @@ pub enum ReviewFileFlag {
     Vendored,
     Large,
 }
+
+/// The definitions a file's change touches, shared by every head and list
+/// of files that shows them: a file of thousands of functions is not copied
+/// each time a comment is written in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewOutline(Arc<Vec<ReviewOutlineEntry>>);
+
+impl From<Vec<ReviewOutlineEntry>> for ReviewOutline {
+    fn from(entries: Vec<ReviewOutlineEntry>) -> Self {
+        Self(Arc::new(entries))
+    }
+}
+
+impl std::ops::Deref for ReviewOutline {
+    type Target = [ReviewOutlineEntry];
+
+    fn deref(&self) -> &[ReviewOutlineEntry] {
+        &self.0
+    }
+}
+
+impl Serialize for ReviewOutline {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+uniffi::custom_type!(ReviewOutline, Vec<ReviewOutlineEntry>, {
+    lower: |outline| (*outline.0).clone(),
+    try_lift: |entries| Ok(ReviewOutline::from(entries)),
+});
 
 /// A definition a file's change touches.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -564,6 +595,17 @@ pub struct ReviewPageComposer {
     /// Last handed-over state, used both to emit incremental patches and to
     /// resolve [`Self::anchor`] against the page currently displayed.
     handed: Option<Handed>,
+    /// Files being made ahead of being composed ([`Self::prepare`]).
+    preparing: HashMap<String, Preparing>,
+}
+
+/// A file being made in steps, and what its rows are made from beside its
+/// body: made from other lines asked for, they are made again.
+struct Preparing {
+    diff: Arc<ReviewFileDiff>,
+    snapshot: String,
+    asked: Vec<(ReviewContextAsk, bool)>,
+    making: FileMaking,
 }
 
 struct Handed {
@@ -585,7 +627,7 @@ struct CachedFile {
 struct CachedCode {
     /// Retains the diff `Arc` so pointer equality never suffers ABA reuse.
     diff: Arc<ReviewFileDiff>,
-    outline: Vec<ReviewOutlineEntry>,
+    outline: ReviewOutline,
     /// None until the file is open.
     rows: Option<CodeRows>,
 }
@@ -635,6 +677,52 @@ pub struct ReviewPageMeta {
 impl ReviewPageComposer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Makes the rows of a file not yet composed, about `room` of its lines
+    /// and definitions at a time, so that a file of thousands of lines is
+    /// made over several short steps. Says how much room is left once all
+    /// are made; none while some are left. Composed once made, the file
+    /// costs only the placing of its rows.
+    pub fn prepare(
+        &mut self,
+        diff: &Arc<ReviewFileDiff>,
+        snapshot: &str,
+        context: &[(ReviewContextAsk, Vec<ReviewLine>)],
+        asked: &[ReviewContextAsk],
+        room: usize,
+    ) -> Option<usize> {
+        let opened = HashSet::new();
+        let place = Place {
+            snapshot,
+            compared: "",
+            context,
+            asked,
+            opened: &opened,
+        };
+        let path = &diff.path;
+        let asked: Vec<_> = place
+            .asked_of(path)
+            .map(|ask| (ask.clone(), place.answer(ask).is_some()))
+            .collect();
+        let made_of = |preparing: &Preparing| {
+            Arc::ptr_eq(&preparing.diff, diff)
+                && preparing.snapshot == snapshot
+                && preparing.asked == asked
+        };
+        let mut preparing = match self.preparing.remove(path) {
+            Some(preparing) if made_of(&preparing) => preparing,
+            _ => Preparing {
+                diff: diff.clone(),
+                snapshot: snapshot.to_owned(),
+                asked,
+                making: FileMaking::of(diff),
+            },
+        };
+        let left = preparing.making.make(&place, path, diff, room);
+        let done = preparing.making.done(diff);
+        self.preparing.insert(path.clone(), preparing);
+        done.then_some(left)
     }
 
     /// Composes the latest state into the cache and returns what changed since
@@ -1037,12 +1125,36 @@ impl ReviewPageComposer {
                             && cached.input.snapshot == input.snapshot
                     };
                     let code = cached.filter(same_code).and_then(|cached| cached.code);
+                    // Made ahead in steps, of this body and what it is
+                    // placed among.
+                    let made = |preparing: &Preparing, diff: &Arc<ReviewFileDiff>| {
+                        Arc::ptr_eq(&preparing.diff, diff)
+                            && preparing.snapshot == input.snapshot
+                            && preparing.asked == input.asked
+                            && preparing.making.done(diff)
+                    };
+                    let prepared = match &diff {
+                        Some(diff) if self.preparing.get(path).is_some_and(|p| made(p, diff)) => {
+                            self.preparing.remove(path)
+                        }
+                        _ => None,
+                    };
                     let mut code = code.or_else(|| {
                         let diff = diff.clone()?;
-                        Some(CachedCode {
-                            outline: outline(path, &diff),
-                            diff,
-                            rows: None,
+                        Some(match prepared {
+                            Some(prepared) => {
+                                let (outline, rows) = prepared.making.made();
+                                CachedCode {
+                                    outline: outline.into(),
+                                    diff,
+                                    rows: Some(rows),
+                                }
+                            }
+                            None => CachedCode {
+                                outline: outline(path, &diff).into(),
+                                diff,
+                                rows: None,
+                            },
                         })
                     });
                     let mut head = head(path, file, flags, &input);
@@ -1084,6 +1196,7 @@ impl ReviewPageComposer {
         }
         self.to_fetch.append(&mut later);
         self.files.retain(|path, _| kept_paths.contains(path));
+        self.preparing.retain(|path, _| kept_paths.contains(path));
 
         let mut views = vec![ReviewViewTab {
             view: ReviewView::All,
@@ -1161,7 +1274,7 @@ fn head(
         changed_since_last: input.changed_since_last,
         in_change: file.is_some(),
         comments: input.comments.len() as u32,
-        outline: Vec::new(),
+        outline: ReviewOutline::default(),
         scopes: Vec::new(),
     }
 }

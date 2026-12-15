@@ -128,7 +128,7 @@ private fun hostsSubtitle(state: HostsTabState): String? {
 }
 
 @Composable
-private fun HostsEmptyContent(
+internal fun HostsEmptyContent(
     contentPadding: PaddingValues,
 ) {
     val colors = AmuxTheme.colors
@@ -291,7 +291,7 @@ internal fun DeviceRows(hosts: List<HostView>, row: @Composable (HostView) -> Un
 /** The row under a swipe that ignores it, with the same thing for TalkBack to do. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeToIgnore(onIgnore: () -> Unit, row: @Composable (CustomAccessibilityAction) -> Unit) {
+internal fun SwipeToIgnore(onIgnore: () -> Unit, row: @Composable (CustomAccessibilityAction) -> Unit) {
     val colors = AmuxTheme.colors
     val label = stringResource(R.string.device_ignore)
     val swipe = rememberSwipeToDismissBoxState()
@@ -332,7 +332,7 @@ private fun SwipeToIgnore(onIgnore: () -> Unit, row: @Composable (CustomAccessib
 }
 
 @Composable
-private fun IgnoredRow(count: Int, unfolded: Boolean, onClick: () -> Unit) {
+internal fun IgnoredRow(count: Int, unfolded: Boolean, onClick: () -> Unit) {
     val colors = AmuxTheme.colors
     val spoken = stringResource(R.string.hosts_ignored_spoken, count)
     val shown = stringResource(if (unfolded) R.string.hosts_ignored_shown else R.string.hosts_ignored_hidden)

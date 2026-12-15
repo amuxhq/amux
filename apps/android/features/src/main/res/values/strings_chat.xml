@@ -66,6 +66,8 @@
     <string name="agent_delete_subagent_goes">Its subagent is deleted too.</string>
     <string name="agent_delete_subagents_go">Its %1$d subagents are deleted too.</string>
     <string name="agent_delete_confirm">Delete</string>
+    <string name="agent_not_done_unreachable">Its device could not be reached.</string>
+    <string name="agent_not_done_unsure">The answer was lost, so it may have been done.</string>
 
     <!-- Chat dialogs & preview -->
     <string name="chat_preview_unavailable">Preview unavailable for this attachment.</string>

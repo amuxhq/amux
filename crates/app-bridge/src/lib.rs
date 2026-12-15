@@ -26,7 +26,9 @@ mod core;
 #[cfg(unix)]
 mod unix;
 
-pub use core::{DeskApp, FileRead, attach_desk, desk_start};
+pub use core::{DeskApp, FileRead, ReadFile, attach_desk, desk_start};
+#[cfg(unix)]
+pub use core::{PhoneApp, phone_start};
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -813,6 +815,51 @@ where
     }
 }
 
+/// Has the installation hosted on `phone` follow the app's life; blocks,
+/// stepping the cores, until carried out.
+pub(crate) fn feed(phone: &Phone, input: Lifecycle) -> Result<(), BridgeError> {
+    let Some(embedded) = phone.hosted().cloned() else {
+        return Ok(());
+    };
+    match input {
+        Lifecycle::Foreground | Lifecycle::Woken => {
+            if input == Lifecycle::Foreground {
+                let _entered = phone.handle().enter();
+                embedded.client_opened();
+            }
+            phone
+                .wait(async move {
+                    embedded.resume().await;
+                    app_runtime::previews_resume();
+                })
+                .ok_or_else(|| BridgeError::from(STOPPED))?;
+        }
+        Lifecycle::Background => {
+            phone
+                .wait(async move { embedded.flush_analytics().await })
+                .ok_or_else(|| BridgeError::from(STOPPED))?;
+        }
+        Lifecycle::Suspending => {
+            phone
+                .wait(async move {
+                    app_runtime::previews_suspend();
+                    embedded.suspend().await;
+                    embedded.flush_analytics().await;
+                    embedded.checkpoint().await
+                })
+                .ok_or_else(|| BridgeError::from(STOPPED))?
+                .map_err(|error| BridgeError::from(error.to_string()))?;
+        }
+        Lifecycle::NetworkChanged => {
+            phone
+                .wait(async move { embedded.network_changed().await })
+                .ok_or_else(|| BridgeError::from(STOPPED))?
+                .map_err(|error| BridgeError::from(error.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Why a pairing call came to nothing.
 fn pair_end(error: &client::RpcError) -> ui_view::PairEnd {
     match error.pairing() {
@@ -1107,50 +1154,7 @@ impl AmuxRuntime {
         let Some(shared) = self.with_inner(|inner| inner.shared.clone()) else {
             return Err(BridgeError::from(STOPPED));
         };
-        let Some(embedded) = shared.embedded().cloned() else {
-            return Ok(());
-        };
-        match input {
-            Lifecycle::Foreground | Lifecycle::Woken => {
-                if input == Lifecycle::Foreground {
-                    let _entered = shared.handle().enter();
-                    embedded.client_opened();
-                }
-                shared
-                    .phone
-                    .wait(async move {
-                        embedded.resume().await;
-                        app_runtime::previews_resume();
-                    })
-                    .ok_or_else(|| BridgeError::from(STOPPED))?;
-            }
-            Lifecycle::Background => {
-                shared
-                    .phone
-                    .wait(async move { embedded.flush_analytics().await })
-                    .ok_or_else(|| BridgeError::from(STOPPED))?;
-            }
-            Lifecycle::Suspending => {
-                shared
-                    .phone
-                    .wait(async move {
-                        app_runtime::previews_suspend();
-                        embedded.suspend().await;
-                        embedded.flush_analytics().await;
-                        embedded.checkpoint().await
-                    })
-                    .ok_or_else(|| BridgeError::from(STOPPED))?
-                    .map_err(|error| BridgeError::from(error.to_string()))?;
-            }
-            Lifecycle::NetworkChanged => {
-                shared
-                    .phone
-                    .wait(async move { embedded.network_changed().await })
-                    .ok_or_else(|| BridgeError::from(STOPPED))?
-                    .map_err(|error| BridgeError::from(error.to_string()))?;
-            }
-        }
-        Ok(())
+        feed(&shared.phone, input)
     }
 
     /// Stops the installation: flushes every profile's store and ends its transport.

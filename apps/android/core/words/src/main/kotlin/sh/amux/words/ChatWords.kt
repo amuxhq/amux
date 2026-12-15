@@ -1424,7 +1424,13 @@ object ChatWords {
 
     /** A choice in words: what happens, never rule syntax. */
     fun choice(choice: Choice): String {
-        val label = when (val outcome = choice.outcome) {
+        val label = outcome(choice.outcome)
+        return if (choice.takesNote) "$label\u2026" else label
+    }
+
+    /** What an answer does, in words. */
+    fun outcome(outcome: ChoiceOutcome): String =
+        when (outcome) {
             ChoiceOutcome.AllowOnce -> "Allow once"
             is ChoiceOutcome.AllowAlways -> when {
                 outcome.subjects.isNotEmpty() ->
@@ -1462,8 +1468,6 @@ object ChatWords {
             // The agent's own words for what it keeps deciding itself.
             is ChoiceOutcome.Offered -> outcome.name
         }
-        return if (choice.takesNote) "$label\u2026" else label
-    }
 
     /** A plan approval's switch as the plan card's toggle names it. */
     fun planSwitch(choice: Choice): String {

@@ -22,6 +22,7 @@ app-core = { workspace = true }
 app-desk = { workspace = true }
 app-driver = { workspace = true }
 app-embedded = { workspace = true }
+app-phone = { workspace = true }
 app-runtime = { workspace = true }
 app-values = { workspace = true }
 base64 = { workspace = true }

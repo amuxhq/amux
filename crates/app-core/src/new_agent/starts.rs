@@ -31,11 +31,11 @@ pub(super) struct Start {
 #[derive(Debug)]
 pub(super) enum Stage {
     Asking(Outcome<CreateAgentResponse>),
-    /// The answer was lost. How often the device had come online, and the
-    /// agents had been listed, by then: a list from before says nothing.
+    /// The answer was lost. How many links to the device this app had read
+    /// come up by then; None until the app has read its fleet, after a
+    /// relaunch.
     Unknown {
-        links: u64,
-        listings: u64,
+        links: Option<u64>,
     },
     /// The agent is there, and its first message waits for its files.
     Made,
@@ -142,11 +142,18 @@ impl Start {
     }
 
     fn lost(&mut self, profile: &ProfileId, told: &Told) {
-        let fleet = told.fleet_so_far(profile);
         self.stage = Stage::Unknown {
-            links: fleet.map_or(0, |fleet| fleet.links(&self.agent.host)),
-            listings: fleet.map_or(0, |fleet| fleet.listings()),
+            links: self.links_now(profile, told),
         };
+    }
+
+    /// How many links to its device this app has read come up, once it has
+    /// read its fleet.
+    fn links_now(&self, profile: &ProfileId, told: &Told) -> Option<u64> {
+        let Have::Have(fleet) = told.fleet(profile) else {
+            return None;
+        };
+        Some(fleet.links(&self.agent.host))
     }
 
     /// Whether its device lists the agent.
@@ -155,10 +162,15 @@ impl Start {
             .is_some_and(|fleet| fleet.listed(&self.agent).is_some())
     }
 
-    /// Why it was certainly not made, once its device is back and has
-    /// listed everything it has.
+    /// Why it was certainly not made, once a link to its device that came
+    /// up since has listed everything the device has. The link it was
+    /// asked on says nothing: what the device made may still be on its way
+    /// on it, behind a list that read as caught up, and a fresh app's list
+    /// of the agents is still the computer's copy of that link's. A new
+    /// link begins with the device's whole list, and nothing from the old
+    /// one comes after it.
     fn came_to_nothing(&self, profile: &ProfileId, told: &Told) -> Option<WhyNot> {
-        let Stage::Unknown { links, listings } = self.stage else {
+        let Stage::Unknown { links: Some(links) } = self.stage else {
             return None;
         };
         let Have::Have(fleet) = told.fleet(profile) else {
@@ -169,7 +181,7 @@ impl Start {
             // No longer paired: nothing more will be heard of it.
             return Some(WhyNot::NotKnown);
         };
-        let since = fleet.links(&self.agent.host) > links || fleet.listings() > listings;
+        let since = fleet.links(&self.agent.host) > links;
         (since && host.current() && !self.listed(profile, told)).then_some(WhyNot::Lost)
     }
 }
@@ -322,6 +334,10 @@ impl Start {
                 Err(Failure::Unsure(_)) => self.lost(profile, cx.told()),
                 Err(why) => return Some(Became::NotMade(WhyNot::from(&why))),
             },
+            Stage::Unknown { links: None } => {
+                let links = self.links_now(profile, cx.told());
+                self.stage = Stage::Unknown { links };
+            }
             Stage::Unknown { .. } => {}
             Stage::Made => return None,
         }

@@ -29,6 +29,7 @@ mod pairing;
 mod provider;
 mod reports;
 mod says;
+pub mod seeds;
 mod shell;
 mod terminals;
 
@@ -304,6 +305,12 @@ impl World {
         panic!("what was waited for is still not so after {MOST_STEPS} steps");
     }
 
+    /// Lets the one thing the seed picks among those ready happen: whether
+    /// anything was.
+    pub fn step(&mut self) -> bool {
+        self.place.step()
+    }
+
     /// Passes time, stopping at each moment something was waiting for.
     pub fn advance(&mut self, ms: Ms) {
         self.place.advance(ms);
@@ -319,6 +326,19 @@ impl World {
     /// Lets the two connect again.
     pub fn mend(&mut self, a: Machine, b: Machine) {
         self.place.with(|inside| inside.mend(a.at, b.at));
+        self.settle();
+    }
+
+    /// What `of` tells `told` of its agents waits on the way, as on a slow
+    /// link: the link stays up, and `told` goes on reading `of`'s agents as
+    /// caught up with what it heard before.
+    pub fn lag(&mut self, of: Machine, told: Machine) {
+        self.place.with(|inside| inside.lag(of.at, told.at, true));
+    }
+
+    /// What waited of `of`'s agents reaches `told`, and so does the rest.
+    pub fn catch_up(&mut self, of: Machine, told: Machine) {
+        self.place.with(|inside| inside.lag(of.at, told.at, false));
         self.settle();
     }
 
@@ -367,7 +387,12 @@ impl World {
 
     /// Lets things happen until what is to be held is.
     pub fn until_held(&mut self, held: &Held) {
-        self.until(|world| world.place.with(|inside| inside.holds_now(held)));
+        self.until(|world| world.holds(held));
+    }
+
+    /// Whether the call to hold has been made, and is held.
+    pub fn holds(&self, held: &Held) -> bool {
+        self.place.with(|inside| inside.holds_now(held))
     }
 
     /// Lets the held call go on as it was.

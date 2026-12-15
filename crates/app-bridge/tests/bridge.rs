@@ -209,6 +209,7 @@ impl Queue {
         let stopping = stop.clone();
         let (steps, stepped) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
+            // A bounded wait, to see the test's stop between wakes.
             while !stopping.load(Ordering::SeqCst) {
                 match runtime.wait_wake(50) {
                     1 => {
@@ -356,16 +357,19 @@ impl Phone {
         read(&self.seen.borrow().chats[&(self.fleet, chat.id())])
     }
 
-    /// Keeps what the queue's steps handed back, waiting up to `within`
-    /// for the first.
-    fn pump(&self, within: Duration) {
+    /// Keeps what the queue's steps handed back, waiting for the first
+    /// until `deadline`: whether one came. What the phone shows moves only
+    /// with a step, so nothing is looked at again before one.
+    fn pump(&self, deadline: Instant) -> bool {
         let queue = self.queue.as_ref().expect("stepping");
-        let Ok(first) = queue.stepped.recv_timeout(within) else {
-            return;
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(first) = queue.stepped.recv_timeout(left) else {
+            return false;
         };
         for stepped in std::iter::once(first).chain(queue.stepped.try_iter()) {
             self.keep(stepped);
         }
+        true
     }
 
     fn keep(&self, stepped: Stepped) {
@@ -411,8 +415,7 @@ impl Phone {
             if let Some(found) = next(&mut self.seen.borrow_mut()) {
                 return found;
             }
-            assert!(Instant::now() < deadline, "never saw {what}");
-            self.pump(Duration::from_millis(50));
+            assert!(self.pump(deadline), "never saw {what}");
         }
     }
 
@@ -444,8 +447,7 @@ impl Phone {
                 );
                 return answer;
             }
-            assert!(Instant::now() < deadline, "the act never answered");
-            self.pump(Duration::from_millis(100));
+            assert!(self.pump(deadline), "the act never answered");
         }
     }
 
@@ -460,10 +462,9 @@ impl Phone {
                     return seen.moved.remove(at).map(|(_, chat)| chat);
                 }
             }
-            if Instant::now() >= deadline {
+            if !self.pump(deadline) {
                 return None;
             }
-            self.pump(Duration::from_millis(50));
         }
     }
 
@@ -471,8 +472,7 @@ impl Phone {
     fn until(&self, what: &str, check: impl Fn() -> bool) {
         let deadline = Instant::now() + PATIENCE;
         while !check() {
-            assert!(Instant::now() < deadline, "never saw {what}");
-            self.pump(Duration::from_millis(50));
+            assert!(self.pump(deadline), "never saw {what}");
         }
     }
 
@@ -484,8 +484,7 @@ impl Phone {
             if let Some(profiles) = self.seen.borrow_mut().profiles.take() {
                 return profiles;
             }
-            assert!(Instant::now() < deadline, "the profile list never moved");
-            self.pump(Duration::from_millis(100));
+            assert!(self.pump(deadline), "the profile list never moved");
         }
     }
 }
@@ -495,6 +494,17 @@ impl Drop for Phone {
         drop(self.queue.take());
         self.profile.shutdown();
         self.runtime.stop();
+    }
+}
+
+/// Waits for the desk to have done `what`. It is a daemon of its own in the
+/// test's net, and writing its store wakes nothing on the phone, so the
+/// store is looked at again every 20 ms.
+fn on_the_desk(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !done() {
+        assert!(Instant::now() < deadline, "the desk never had {what}");
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -637,14 +647,10 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_bridge() 
             .want_notifications(profile.clone(), Some(ByteKey(vec![5; 32]))),
     );
     assert_eq!(phone.result(), ActResult::Unit);
-    phone.until("the desk to keep the key", || {
-        kept_on_the_desk() == Some(vec![5; 32])
-    });
+    on_the_desk("the key kept", || kept_on_the_desk() == Some(vec![5; 32]));
     phone.started(phone.runtime.want_notifications(profile.clone(), None));
     assert_eq!(phone.result(), ActResult::Unit);
-    phone.until("the desk to forget the key", || {
-        kept_on_the_desk().is_none()
-    });
+    on_the_desk("the key forgotten", || kept_on_the_desk().is_none());
 
     // What the phone's own browser found is handed over whole; one this
     // runtime cannot read is left out.
@@ -1081,7 +1087,9 @@ fn network_changed_rebinds_the_link_socket_and_tells_every_path_machine() {
     let embedded = phone.runtime.embedded().expect("hosted");
     let host = node::HostId::from_slice(&embedded.host_id(profile).unwrap()).unwrap();
     assert_eq!(net_harness::link_log::rebinds(host), vec![]);
-    // The pairing's link to the desk is up at the phone.
+    // The pairing's link to the desk is up at the phone. The transport
+    // writes the link log without waking the phone's queue, so it is read
+    // again every 20 ms.
     let desk = net.host("desk").unwrap().host_id;
     let deadline = Instant::now() + PATIENCE;
     while !net_harness::link_log::captured(host)
@@ -1186,6 +1194,7 @@ fn the_cores_step_only_on_the_queue_that_steps() {
     // With nobody stepping, the core does nothing, and the descriptor says
     // something waits for it.
     assert_eq!(runtime.wait_wake(5_000), 1, "nothing woke");
+    // What must not happen has no wake to wait on: a while is given for it.
     std::thread::sleep(Duration::from_millis(300));
     assert!(stepped.try_recv().is_err(), "the core stepped by itself");
     // A step on this thread drains it, and the work ran here.
@@ -1961,10 +1970,12 @@ impl Kept {
             if let Some(found) = check(self) {
                 return found;
             }
-            assert!(Instant::now() < deadline, "never saw {what}");
-            if let Ok(stepped) = queue.stepped.recv_timeout(Duration::from_millis(100)) {
-                self.keep(stepped, fleet);
-            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            let stepped = queue.stepped.recv_timeout(left);
+            self.keep(
+                stepped.unwrap_or_else(|_| panic!("never saw {what}")),
+                fleet,
+            );
         }
     }
 

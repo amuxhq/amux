@@ -68,11 +68,9 @@ impl Feed {
                 });
             }
             FeedAct::DropOpening => self.opening = None,
-            FeedAct::Link(url) => {
-                if opens(&url) {
-                    cx.effect(Effect::OpenUrl(url));
-                }
-            }
+            // The chat's pages open it: a link to `localhost` means the
+            // agent's device.
+            FeedAct::Link(_) => {}
         }
     }
 

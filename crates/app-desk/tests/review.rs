@@ -2,15 +2,19 @@
 
 use std::ops::{Deref, DerefMut};
 
-use app_core::kit::Kind;
+use app_core::kit::{ChatId, Kind};
 use app_core::review::{
-    ReviewAct, ReviewMapFile, ReviewPageView, ReviewQuestion, ReviewShown, ReviewSpot,
-    ReviewWritingView, SeatAt, WrittenOf,
+    Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
+    ReviewSpot, ReviewWritingView, SeatAt, WrittenOf,
 };
 use app_core::{Act, FieldId, Offer, Why};
-use app_desk::DeskIntent;
+use app_desk::{DeskCore, DeskIntent};
+use app_test::TestApp;
 use app_world::{Machine, World};
-use ui_view::{LineKind, ReviewBanner, ReviewCommentState, ReviewRow, ReviewRowOf, ReviewView};
+use ui_view::{
+    LineKind, ReviewBanner, ReviewCommentState, ReviewHeader, ReviewRow, ReviewRowOf, ReviewView,
+};
+use wire::ByteKey;
 
 use super::support::Desk;
 
@@ -73,6 +77,24 @@ fn with_many_files() -> Reader {
     Reader {
         desk: Desk::open_at(w, studio, studio, agent),
     }
+}
+
+/// The same, and a Rust file with a function changed.
+fn in_rust() -> Reader {
+    let mut w = World::new(1);
+    let studio = w.machine("studio");
+    let before = "fn check(name: &str) -> bool {\n    name.is_empty()\n}\n";
+    studio.write("code/login.rs", before);
+    let on = Reader::start(w, studio, studio);
+    let after = "fn check(name: &str) -> bool {\n    !name.is_empty()\n}\n";
+    on.studio.write("code/login.rs", after);
+    on
+}
+
+/// What another device's page reads.
+fn reads_on(app: &TestApp<DeskCore>, chat: &ChatId) -> Vec<String> {
+    let rows = app.screen().chats[chat].review.iter();
+    rows.map(|row| said(&row.of)).collect()
 }
 
 /// The agent was sent a comment on c.txt, and has changed b.txt since.
@@ -171,6 +193,35 @@ impl Reader {
             start: 1,
             end: hidden.hidden,
         });
+    }
+
+    fn marks(&mut self, path: &str, read: bool) {
+        let path = path.to_owned();
+        self.does(ReviewAct::Read { path, read });
+    }
+
+    fn folds(&mut self, path: &str, folded: bool) {
+        let path = path.to_owned();
+        self.does(ReviewAct::Fold { path, folded });
+    }
+
+    fn searches(&mut self, words: &str) {
+        let field = FieldId::ReviewSearch(self.chat.clone());
+        self.app.write_over(&field, words);
+        self.w.settle();
+    }
+
+    fn comment_id(&self, words: &str) -> ByteKey {
+        let rows = self.rows().into_iter();
+        let mut ids = rows.filter_map(|row| match &row.of {
+            ReviewRowOf::Comment(comment) if comment.text == words => Some(comment.id.clone()),
+            _ => None,
+        });
+        ids.next().expect("the comment is on the page")
+    }
+
+    fn header(&self) -> &ReviewHeader {
+        self.page().header.as_ref().expect("the page has a head")
     }
 
     fn shown(&self) -> &ReviewShown {
@@ -691,4 +742,538 @@ fn folds_and_the_view_picked_hold_over_a_refresh_and_opened_lines_do_not() {
     assert_eq!(on.page().header.as_ref().unwrap().view, ReviewView::All);
     assert!(on.reads().contains(&"## b.txt".to_owned()));
     assert!(!on.file("a.txt").contains(&" line 1".to_owned()));
+}
+
+// --- finding the way ----------------------------------------------------------
+
+#[test]
+fn a_file_marked_read_folds_at_once_on_every_device_and_the_next_one_comes_up() {
+    let mut on = at_the_desk();
+    on.opens();
+    let mut other = on.another();
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
+    on.w.settle();
+    let held = on.hold_request(Kind::EditReview);
+    on.does_now(ReviewAct::Read {
+        path: "a.txt".to_owned(),
+        read: true,
+    });
+    assert!(on.reads().contains(&"## a.txt".to_owned()));
+    assert_eq!(on.header().read, 1);
+    assert_eq!(on.jumped_to(), "# b.txt");
+    on.w.release(held);
+    on.w.settle();
+    assert!(reads_on(&other, &on.chat).contains(&"## a.txt".to_owned()));
+}
+
+#[test]
+fn the_last_file_marked_read_goes_round_to_one_above_and_stays_once_all_are() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.marks("c.txt", true);
+    assert_eq!(on.jumped_to(), "# a.txt");
+    on.marks("a.txt", true);
+    assert_eq!(on.jumped_to(), "# b.txt");
+    let jumps = on.page().jump.as_ref().unwrap().n;
+    on.marks("b.txt", true);
+    assert_eq!(on.page().jump.as_ref().unwrap().n, jumps);
+    assert_eq!(on.header().read, 3);
+}
+
+#[test]
+fn a_read_mark_the_device_does_not_take_goes_again_and_says_why() {
+    let mut on = far_away();
+    on.opens();
+    on.goes_away();
+    on.marks("a.txt", true);
+    assert!(on.reads().contains(&"# a.txt".to_owned()));
+    assert_eq!(on.header().read, 0);
+    let trouble = on.shown().trouble.as_ref().expect("it says why");
+    assert_eq!(trouble.what, Doing::Mark("a.txt".to_owned()));
+}
+
+#[test]
+fn a_file_changed_after_it_was_read_is_not_read_any_more() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.marks("a.txt", true);
+    on.marks("b.txt", true);
+    on.agent_writes("b.txt", "one\nTWO\nthree\n");
+    on.refreshes();
+    assert!(on.reads().contains(&"## a.txt".to_owned()));
+    assert!(on.reads().contains(&"# b.txt".to_owned()));
+    assert_eq!(on.header().read, 1);
+}
+
+#[test]
+fn a_file_unmarked_or_opened_unfolds_and_stays_as_it_is_left() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.marks("a.txt", true);
+    on.folds("a.txt", false);
+    assert!(on.reads().contains(&"# a.txt".to_owned()));
+    assert_eq!(on.header().read, 1, "still read");
+    on.folds("a.txt", true);
+    on.marks("a.txt", false);
+    assert!(on.reads().contains(&"# a.txt".to_owned()));
+    assert_eq!(on.header().read, 0);
+}
+
+#[test]
+fn folding_a_file_changes_only_that_file_and_the_reader_stays_put() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("+TWO");
+    let (b, c) = (on.file("b.txt"), on.file("c.txt"));
+    let jump = on.page().jump.clone();
+    on.folds("a.txt", true);
+    assert_eq!(on.reads()[0], "## a.txt");
+    assert_eq!((on.file("b.txt"), on.file("c.txt")), (b, c));
+    assert_eq!(on.page().jump, jump);
+}
+
+#[test]
+fn the_map_lists_each_file_with_what_changed_in_it_what_is_read_and_its_comments() {
+    let mut on = in_rust();
+    on.opens();
+    on.comments("+new", "say more");
+    on.marks("b.txt", true);
+    let map = on.map();
+    let paths: Vec<&str> = map.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["a.txt", "b.txt", "c.txt", "login.rs"]);
+    let read: Vec<bool> = map.iter().map(|file| file.read).collect();
+    assert_eq!(read, [false, true, false, false]);
+    let comments: Vec<u32> = map.iter().map(|file| file.comments).collect();
+    assert_eq!(comments, [0, 0, 1, 0]);
+    let outline = map[3].outline.iter().map(|entry| entry.name.as_str());
+    assert!(outline.clone().any(|name| name == "check"), "{map:#?}");
+}
+
+#[test]
+fn a_folded_file_picked_from_the_map_opens_there() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.marks("a.txt", true);
+    on.does(ReviewAct::GoTo {
+        path: "a.txt".to_owned(),
+        row: None,
+    });
+    assert_eq!(on.jumped_to(), "# a.txt");
+    assert!(on.file("a.txt").contains(&"+changed 30".to_owned()));
+    assert!(on.map()[0].read, "it stays read");
+}
+
+#[test]
+fn a_search_finds_files_functions_and_changed_lines() {
+    let mut on = in_rust();
+    on.opens();
+    on.searches("check");
+    let found = &on.page().found;
+    let files: Vec<&str> = found.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(files, [""; 0]);
+    let names = found.definitions.iter().map(|found| found.path.as_str());
+    assert_eq!(names.collect::<Vec<_>>(), ["login.rs"]);
+    assert_eq!(found.count, 0);
+    on.searches("is_empty");
+    assert_eq!(on.page().found.count, 2);
+    on.searches("login");
+    let files = on.page().found.files.iter().map(|file| file.path.clone());
+    assert_eq!(files.collect::<Vec<_>>(), ["login.rs"]);
+}
+
+#[test]
+fn a_line_found_in_a_folded_file_opens_it_and_comes_into_view() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.folds("a.txt", true);
+    on.searches("changed");
+    let line = on.page().found.lines[0].clone();
+    on.does(ReviewAct::GoTo {
+        path: line.path,
+        row: Some(line.target),
+    });
+    assert_eq!(on.jumped_to(), "+changed 30");
+    assert!(on.reads().contains(&"# a.txt".to_owned()));
+}
+
+#[test]
+fn a_break_opens_where_it_is_and_only_the_changes_folds_it_away_again() {
+    let mut on = at_the_desk();
+    on.opens();
+    let before = on.file("a.txt");
+    assert_eq!(before[1], "... 26");
+    let ReviewRowOf::Break(hidden) = &on.rows()[1].of else {
+        panic!("{:?}", on.rows()[1]);
+    };
+    let up = hidden
+        .up
+        .clone()
+        .expect("it offers the lines above the change");
+    on.does(ReviewAct::Lines {
+        path: "a.txt".to_owned(),
+        start: up.start,
+        end: up.end,
+    });
+    let now = on.file("a.txt");
+    assert!(now.contains(&format!(" line {}", up.start)));
+    assert_eq!(now[now.len() - 8..], before[before.len() - 8..]);
+    on.does(ReviewAct::OnlyChanges("a.txt".to_owned()));
+    assert_eq!(on.file("a.txt"), before);
+}
+
+#[test]
+fn a_review_opened_from_a_file_starts_at_its_line() {
+    let mut on = at_the_desk();
+    on.does(ReviewAct::Open(Some(ReviewPlace {
+        path: "b.txt".to_owned(),
+        line: Some(2),
+    })));
+    assert_eq!(on.jumped_to(), "+TWO");
+}
+
+#[test]
+fn a_review_opened_from_a_file_not_changed_since_the_last_round_shows_every_change() {
+    let mut on = after_a_round();
+    assert_eq!(on.header().view, ReviewView::SinceLast);
+    on.shuts();
+    on.does(ReviewAct::Open(Some(ReviewPlace {
+        path: "c.txt".to_owned(),
+        line: Some(1),
+    })));
+    assert_eq!(on.header().view, ReviewView::All);
+    assert_eq!(on.jumped_to(), "+new");
+}
+
+#[test]
+fn the_next_change_is_found_across_files() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::NextChange);
+    assert_eq!(on.jumped_to(), "-two");
+    on.looks_at("-two");
+    on.does(ReviewAct::NextChange);
+    assert_eq!(on.jumped_to(), "+new");
+    on.looks_at("+new");
+    on.does(ReviewAct::PreviousChange);
+    assert_eq!(on.jumped_to(), "-two");
+}
+
+// --- writing comments ---------------------------------------------------------
+
+#[test]
+fn lines_picked_together_take_one_comment_and_only_within_one_file() {
+    let mut on = at_the_desk();
+    on.opens();
+    let (one, two, new) = (on.row(" one"), on.row("+TWO"), on.row("+new"));
+    on.does(ReviewAct::Select(one));
+    on.does(ReviewAct::Extend(new));
+    on.does(ReviewAct::Extend(two));
+    let picked = on.page().picked.clone().expect("lines are picked");
+    on.press(&picked.comment);
+    assert_eq!((on.writing().first, on.writing().last), (Some(1), Some(2)));
+    let field = on.field();
+    on.app.type_into(&field, "both");
+    on.saves();
+    let read = ["# b.txt", " one", "-two", "+TWO", "\"both\""];
+    assert_eq!(on.file("b.txt"), read);
+    assert_eq!(on.notes(), ["\"both\""]);
+}
+
+#[test]
+fn a_comment_on_a_removed_line_of_a_renamed_file_goes_on_its_old_side() {
+    let mut on = at_the_desk();
+    on.studio.git(FOLDER, &["mv", "b.txt", "d.txt"]);
+    on.agent_says("moved");
+    on.opens();
+    on.comments("-two", "why go?");
+    let read = ["# d.txt", " one", "-two", "\"why go?\"", "+TWO"];
+    assert_eq!(on.file("d.txt"), read);
+}
+
+#[test]
+fn a_comment_on_a_files_head_is_on_the_whole_file() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("# c.txt", "a new file?");
+    assert_eq!((on.writing().first, on.writing().last), (None, None));
+    on.saves();
+    assert_eq!(on.file("c.txt"), ["# c.txt", "\"a new file?\"", "+new"]);
+}
+
+#[test]
+fn the_words_stay_with_their_lines_as_rows_above_them_come_and_go() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+TWO", "half");
+    let under = on.writing().under.clone();
+    on.opens_the_first_break();
+    on.folds("a.txt", true);
+    assert_eq!(on.writing().under, under);
+    assert_eq!(on.words(), "half");
+    on.saves();
+    assert_eq!(on.file("b.txt").last().unwrap(), "\"half\"");
+}
+
+#[test]
+fn a_comment_begun_before_a_refresh_follows_its_code_not_its_line_number() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+changed 30", "why?");
+    let text = format!("a line more\n{}", numbered(60, &[30]));
+    on.agent_writes("a.txt", &text);
+    on.refreshes();
+    assert_eq!(on.writing().under, Some(on.row("+changed 30")));
+    assert_eq!(on.writing().at, SeatAt::Lines);
+    on.saves();
+    let a = on.file("a.txt");
+    let at = a.iter().position(|row| row == "+changed 30").unwrap();
+    assert_eq!(a[at + 1], "\"why?\"");
+}
+
+#[test]
+fn a_new_comment_the_device_cannot_take_keeps_its_words_and_says_why() {
+    let mut on = far_away();
+    on.opens();
+    on.goes_away();
+    on.writes("+new", "say more");
+    on.saves();
+    assert_eq!(on.words(), "say more");
+    assert!(on.writing().failed.is_some());
+    assert_eq!(on.notes(), [""; 0]);
+    on.comes_back();
+    on.saves();
+    assert!(on.page().writing.is_none());
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn changed_words_the_device_cannot_take_stay_in_the_field() {
+    let mut on = far_away();
+    on.opens();
+    on.comments("+new", "say more");
+    let id = on.comment_id("say more");
+    on.does(ReviewAct::Edit(id));
+    assert_eq!(on.words(), "say more");
+    let field = on.field();
+    on.app.write_over(&field, "say much more");
+    on.goes_away();
+    on.saves();
+    assert_eq!(on.words(), "say much more");
+    assert!(on.writing().failed.is_some());
+    on.comes_back();
+    on.saves();
+    assert_eq!(on.notes(), ["\"say much more\""]);
+}
+
+#[test]
+fn a_save_whose_answer_was_lost_is_not_confirmed_and_never_makes_two_comments() {
+    let mut on = far_away();
+    on.opens();
+    on.writes("+new", "say more");
+    let held = on.hold_reply(Kind::EditReview);
+    let save = on.writing().save.clone();
+    on.app.press(&save);
+    on.w.until_held(&held);
+    on.goes_away();
+    on.w.lose(held);
+    on.w.settle();
+    assert!(on.writing().failed.is_some());
+    assert_eq!(on.words(), "say more");
+    on.saves();
+    assert_eq!(on.words(), "say more", "away, it fails again");
+    // Back in reach, the device is found to have it.
+    on.comes_back();
+    assert!(on.page().writing.is_none());
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn save_pressed_twice_makes_one_comment() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+new", "say more");
+    let save = on.writing().save.clone();
+    on.app.press(&save);
+    on.app.press(&save);
+    on.w.settle();
+    assert_eq!(on.calls("EditReview"), 1);
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn blank_words_save_nothing_and_the_field_stays() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+new", "  ");
+    assert!(on.writing().save.ready().is_none());
+    on.does(ReviewAct::Save);
+    assert!(on.page().writing.is_some());
+    assert_eq!(on.calls("EditReview"), 0);
+}
+
+#[test]
+fn cancelled_words_are_dropped_and_never_turn_up_again() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+new", "never mind");
+    let cancel = on.writing().cancel.clone();
+    on.press(&cancel);
+    assert!(on.page().writing.is_none());
+    on.writes("+TWO", "");
+    assert_eq!(on.words(), "");
+}
+
+#[test]
+fn a_comment_half_written_moves_with_a_line_picked_and_stays_when_nothing_is() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+new", "half");
+    let two = on.row("+TWO");
+    on.does(ReviewAct::Tap(two.clone()));
+    assert_eq!(on.writing().under, Some(two));
+    on.does(ReviewAct::Unselect);
+    assert_eq!(on.words(), "half");
+    assert_eq!(on.writing().path, "b.txt");
+}
+
+#[test]
+fn a_comment_half_written_waits_while_the_person_is_elsewhere() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+new", "half");
+    on.shuts();
+    on.leave();
+    on.w.advance(10 * 60_000);
+    let chat = on.chat.clone();
+    on.open(&chat);
+    on.opens();
+    assert_eq!(on.words(), "half");
+    assert_eq!(on.writing().under, Some(on.row("+new")));
+}
+
+#[test]
+fn a_comment_whose_lines_are_gone_keeps_its_words_and_can_be_saved_on_its_code() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.writes("+new", "say more");
+    on.agent_writes("c.txt", "other\n");
+    on.refreshes();
+    assert_eq!(on.writing().at, SeatAt::Changed);
+    assert_eq!(on.words(), "say more");
+    on.saves();
+    assert!(on.page().writing.is_none());
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn changed_words_of_a_draft_deleted_elsewhere_put_it_back() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    let id = on.comment_id("say more");
+    on.does(ReviewAct::Edit(id.clone()));
+    let field = on.field();
+    on.app.write_over(&field, "say much more");
+    let mut other = on.another();
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
+    on.w.settle();
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Delete(id)));
+    on.w.settle();
+    assert_eq!(on.writing().of, WrittenOf::Deleted);
+    on.saves();
+    assert_eq!(on.notes(), ["\"say much more\""]);
+}
+
+#[test]
+fn changed_words_of_a_comment_sent_meanwhile_become_a_comment_of_their_own() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    let id = on.comment_id("say more");
+    on.does(ReviewAct::Edit(id));
+    let field = on.field();
+    on.app.write_over(&field, "say much more");
+    on.press_send();
+    on.w.settle();
+    assert_eq!(on.writing().of, WrittenOf::SentMeanwhile { round: 1 });
+    on.saves();
+    assert_eq!(on.notes(), ["\"say more\" (1)", "\"say much more\""]);
+}
+
+#[test]
+fn a_deleted_comment_goes_from_every_device() {
+    let mut on = after_a_round();
+    let mut other = on.another();
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
+    on.does(ReviewAct::View(ReviewView::All));
+    let id = on.comment_id("say more");
+    on.does(ReviewAct::Delete(id));
+    assert_eq!(on.notes(), [""; 0]);
+    assert!(
+        !reads_on(&other, &on.chat)
+            .iter()
+            .any(|row| row.contains("say more"))
+    );
+}
+
+#[test]
+fn the_words_of_a_sent_comment_can_change() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    let id = on.comment_id("say more");
+    on.does(ReviewAct::Edit(id));
+    assert_eq!(on.writing().of, WrittenOf::Sent { round: 1 });
+    let field = on.field();
+    on.app.write_over(&field, "said more");
+    on.saves();
+    assert_eq!(on.notes(), ["\"said more\" (1)"]);
+    assert_eq!(on.composer().comments, None);
+}
+
+#[test]
+fn discarding_drafts_and_starting_over_ask_first() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    on.comments("+TWO", "why?");
+    on.does(ReviewAct::AskDiscard);
+    let Some(ReviewQuestion::Discard {
+        comments, cancel, ..
+    }) = on.shown().question.clone()
+    else {
+        panic!("{:?}", on.shown().question);
+    };
+    assert_eq!(comments, 2);
+    on.press(&cancel);
+    assert_eq!(on.notes().len(), 2);
+    on.does(ReviewAct::AskDiscard);
+    on.does(ReviewAct::GoAhead);
+    assert_eq!(on.notes(), [""; 0]);
+    on.marks("a.txt", true);
+    on.does(ReviewAct::AskStartOver);
+    assert!(matches!(
+        on.shown().question,
+        Some(ReviewQuestion::StartOver { .. })
+    ));
+    on.does(ReviewAct::GoAhead);
+    assert_eq!(on.header().read, 0);
+    assert!(on.reads().contains(&"# a.txt".to_owned()));
+}
+
+#[test]
+fn a_sent_comment_whose_lines_changed_folds_away_with_its_code() {
+    let mut on = after_a_round();
+    on.agent_writes("c.txt", "other\n");
+    on.refreshes();
+    on.does(ReviewAct::View(ReviewView::All));
+    let c = on.file("c.txt");
+    assert_eq!(c, ["# c.txt", "\"say more\" (1)", "+other"]);
+    let key = on.row("\"say more\" (1)");
+    let row = on.rows().into_iter().find(|row| row.key == key).unwrap();
+    let ReviewRowOf::Comment(comment) = &row.of else {
+        panic!("{row:?}");
+    };
+    assert!(comment.folded);
+    assert_eq!(comment.snippet[0].text, "new");
 }

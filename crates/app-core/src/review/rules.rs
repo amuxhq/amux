@@ -196,15 +196,18 @@ impl Page {
             self.going = Some(going);
             return false;
         };
+        // A file that has not changed since the last round, though it may be
+        // listed for its comments, is among all the changes.
+        let listed = |files: &[wire::ChangedFile]| files.iter().any(|file| file.path == going.path);
+        if view == ReviewView::SinceLast
+            && !listed(&sheet.summary.since_last)
+            && listed(&sheet.summary.files)
+        {
+            self.pick_view(ReviewView::All);
+            self.going = Some(going);
+            return true;
+        }
         let Some(rows) = drawn.rows.file(&going.path) else {
-            // Not among what changed since the last round, it may be among
-            // all the changes.
-            let mut all = sheet.summary.files.iter();
-            if view == ReviewView::SinceLast && all.any(|file| file.path == going.path) {
-                self.pick_view(ReviewView::All);
-                self.going = Some(going);
-                return true;
-            }
             return false;
         };
         let head = rows[0].key.clone();

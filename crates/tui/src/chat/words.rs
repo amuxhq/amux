@@ -329,3 +329,34 @@ pub(crate) fn quiet_activity(
     }
     line
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::theme::Theme;
+
+    fn retrying(now_ms: i64, retry_at_ms: Option<i64>) -> String {
+        let activity = ui_state::Activity {
+            kind: ui_state::ActivityKind::Retrying {
+                attempt: 6,
+                max_attempts: 10,
+                retry_at_ms,
+            },
+            since_ms: 1_000,
+            turn_since_ms: 1_000,
+        };
+        let live = ui_view::GroupState::default();
+        let line = super::quiet_activity(&activity, &live, now_ms, 80, Theme::default());
+        let words: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
+        words.trim().to_owned()
+    }
+
+    #[test]
+    fn a_retry_says_when_the_next_attempt_is() {
+        assert_eq!(
+            retrying(3_000, Some(22_000)),
+            "Retrying · attempt 6 of 10 · in 19s"
+        );
+        assert_eq!(retrying(22_000, Some(22_000)), "Retrying · attempt 6 of 10");
+        assert_eq!(retrying(3_000, None), "Retrying · attempt 6 of 10");
+    }
+}

@@ -1,7 +1,5 @@
 
-  gatekeeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                        [Diff] │ [Home]
-
-
+  gatekeeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                 [Home]
 
 
 
@@ -28,7 +26,9 @@
   │ scripts/migrate --apply                                                                                │
   │                                                                                                        │
   │ › 1. Yes                                                                                               │
-  │   2. No  esc · tab to add a note                                                                       │
+  │   2. No  esc                                                                                           │
+  │                                                                                                        │
+  │ [reply instead]                                                                                        │
   ╰────────────────────────────────────────────────────────────────────────────────── fake-model (Medium) ─╯
 
-  enter choose   ctrl+x interrupt   ctrl+a more
+  enter choose   esc back   ctrl+x interrupt   ctrl+a more

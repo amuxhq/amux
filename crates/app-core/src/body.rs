@@ -77,6 +77,11 @@ pub trait Shape {
         String::new()
     }
 
+    /// How long the app is left untouched before an update restarts it.
+    fn idle_before_restart(_config: &Self::Config) -> Ms {
+        crate::updates::IDLE_MS
+    }
+
     /// The person did something: gets about, or hands it to the feature it
     /// is for with [`Body::act`].
     fn go(nav: &mut Self::Nav, body: &mut Body, intent: Self::Intent, cx: &mut Cx<'_>);
@@ -909,6 +914,7 @@ impl<S: Shape> App for Core<S> {
                 questions: S::QUESTIONS,
                 pages: S::PAGES,
                 cards: Cards::new(S::OVERVIEW),
+                updates: Updates::new(S::idle_before_restart(&config)),
                 ..Body::default()
             },
             nav: S::new(config),

@@ -4,7 +4,7 @@
   laptop wants to pair
   Does your phone show the same number? Confirm on both.
 
-  laptop asks to pair. Does it show 805 882?
+  laptop asks to pair. Does it show 394 885?
  ›[pair] [not now] [ignore]
 
   [later]

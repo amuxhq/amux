@@ -242,7 +242,7 @@ fn a_drag_from_a_side_pane_item_selects_it_instead_of_opening_it() {
     assert!(keys(&mut seen).contains("esc clear"));
 }
 
-/// The review of a change to one file, beside the chat.
+/// The review of a change to one file, at the terminal's full width.
 fn reviewing() -> Box<Seen> {
     let mut seen = Box::new(Seen::at_home());
     seen.here.write("relay/src/flags.rs", "pub struct Flags {\n}\n");
@@ -264,8 +264,8 @@ fn the_review_copies_code_without_its_gutter() {
     let mut seen = reviewing();
     let code = "pub read_only: bool,";
     let (x, y) = at(&mut seen, code);
-    // The review takes the right half of the 100 columns.
-    let left = 50;
+    // The review takes the whole width, its gutter from the left edge.
+    let left = 0;
     let end = x + code.len() as u16 - 1;
     assert_eq!(drag(&mut seen, (left, y), (end, y)), [format!("    {code}")]);
     seen.code(KeyCode::Esc);

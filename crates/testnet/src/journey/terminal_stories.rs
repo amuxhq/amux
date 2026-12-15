@@ -725,7 +725,7 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.wait(&pane, at_home, "home")?;
     journey.keys(&pane, &["h"])?;
-    journey.wait_terms(&pane, &["Ready to pair", "desk", "nearby", "enter pair"])?;
+    journey.wait_terms(&pane, &["Ready to pair", "desk", "nearby", "[pair]"])?;
     journey.frame(&pane, "found-not-paired")?;
     let hosts = journey.launch("devices", "laptop", &["devices"])?;
     let listing = journey.wait_terms(&hosts, &["AMUX_EXIT_0"])?;
@@ -773,10 +773,11 @@ fn reach_host(journey: &mut TerminalJourney) -> Proved {
     }
 
     // The running client's overlay says so, and the desk's work is there.
-    // The net's machines share one network, so the desk reads local.
+    // The net's machines share one network, so the desk reads local; it is
+    // marked new until the list has been looked at.
     journey.wait(
         &pane,
-        |frame| !frame.contains("Ready to pair") && spaced(frame, "desk", "local"),
+        |frame| !frame.contains("Ready to pair") && spaced(frame, "desk •", "local"),
         "the desk paired in the overlay",
     )?;
     journey.frame(&pane, "paired")?;
@@ -869,8 +870,8 @@ fn attachment_or_review(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, "Please check ")?;
     journey.paste(&pane, &pasted())?;
     journey.wait_terms(&pane, &["Please check [pasted-1 · 12 lines]"])?;
-    // The chip is followed by a space of its own.
-    journey.type_text(&pane, "against ")?;
+    // A chip takes no space after it by itself; the person types one.
+    journey.type_text(&pane, " against ")?;
     journey.keys(&pane, &["C-a", "r"])?;
     journey.wait_terms(&pane, &["Since main", "0 of 1 read", "+2 −1"])?;
     let mut on_line = false;
@@ -991,7 +992,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
         None,
     )?;
     let other = journey.launch("other", "laptop", &["--profile", "work"])?;
-    journey.wait_terms(&other, &["no agents yet"])?;
+    journey.wait_terms(&other, &["No agents yet"])?;
     journey.keys(&other, &["h"])?;
     journey.wait(
         &other,
@@ -1030,13 +1031,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.home(&pane)?;
     journey.keys(&pane, &["h"])?;
-    journey.wait_terms(
-        &pane,
-        &[
-            "signed out · amux login",
-            "offline · this device is signed out",
-        ],
-    )?;
+    journey.wait_terms(&pane, &["offline · this device is signed out"])?;
     journey.frame(&pane, "blocked-hosts")?;
     journey.keys(&pane, &["Escape"])?;
     journey.open_chat(&pane, "guarded")?;
@@ -1124,10 +1119,11 @@ fn decide_plan(journey: &mut TerminalJourney) -> Proved {
         ],
     )?)?;
     journey.frame(&pane, "plan")?;
-    // Esc reaches the way out; Tab opens the note it carries.
-    journey.keys(&pane, &["Escape", "Tab"])?;
+    // Esc takes the way out, which asks for the note it carries.
+    journey.keys(&pane, &["Escape"])?;
+    journey.wait_terms(&pane, &["Why (needed):", "No, keep planning"])?;
     journey.type_text(&pane, PLAN_NOTE)?;
-    journey.wait_terms(&pane, &[&format!("No, keep planning: {PLAN_NOTE}")])?;
+    journey.wait_terms(&pane, &[PLAN_NOTE])?;
     journey.keys(&pane, &["Enter"])?;
     no_plan_file(&journey.read_ask(
         &pane,
@@ -1224,9 +1220,10 @@ fn decide_plan_codex(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, ROTATE_PROMPT)?;
     journey.keys(&pane, &["Enter"])?;
     journey.read_ask(&pane, &["Plan ready", "2. Delete logs older than a week."])?;
-    journey.keys(&pane, &["Escape", "Tab"])?;
+    journey.keys(&pane, &["Escape"])?;
+    journey.wait_terms(&pane, &["Why (needed):", "No, keep planning"])?;
     journey.type_text(&pane, ROTATE_NOTE)?;
-    journey.wait_terms(&pane, &[&format!("No, keep planning: {ROTATE_NOTE}")])?;
+    journey.wait_terms(&pane, &[ROTATE_NOTE])?;
     journey.keys(&pane, &["Enter"])?;
     journey.wait_terms(
         &pane,
@@ -1294,24 +1291,24 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Down"])?;
     journey.wait_terms(&pane, &["Relay ──────────", "Palette  terminal"])?;
     journey.frame(&pane, "other-preview")?;
-    journey.keys(&pane, &["2"])?;
+    // An option with a preview is picked where it is; next goes on.
+    journey.keys(&pane, &["2", "n"])?;
     journey.wait_terms(
         &pane,
         &["Where should the screen open from?", "3. Something else"],
     )?;
+    // Something else is written where the option stood.
     journey.keys(&pane, &["3"])?;
     journey.type_text(&pane, OTHER)?;
-    journey.wait_terms(&pane, &[&format!("Something else: {OTHER}")])?;
+    journey.wait_terms(&pane, &[&format!("3. ▎ {OTHER}")])?;
     journey.keys(&pane, &["Enter"])?;
-    // The third is skipped from the row under the options.
-    journey.wait_terms(&pane, &[SKIPPED, "Skip", "Reply instead"])?;
-    journey.keys(&pane, &["Down", "Down", "Down"])?;
-    journey.wait_terms(&pane, &["› Skip"])?;
-    journey.keys(&pane, &["Enter"])?;
+    // The third is skipped by the key its button names.
+    journey.wait_terms(&pane, &[SKIPPED, "[skip]", "[reply instead]"])?;
+    journey.keys(&pane, &["s"])?;
     journey.wait_terms(
         &pane,
         &[
-            "Send answers",
+            "[send answers]",
             "→ Stacked",
             &format!("→ {OTHER}"),
             "→ skipped",
@@ -1382,24 +1379,24 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
 
 fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
     let pane = journey.launch("terminal", "laptop", &[])?;
-    // A tool server's form, field by field in the order the server wrote.
+    // A tool server's form, its fields on one page in the order the server
+    // wrote, walked with Tab.
     journey.open_chat(&pane, "filer")?;
     journey.type_text(&pane, "File the reconnect flake.")?;
     journey.keys(&pane, &["Enter"])?;
-    journey.read_ask(&pane, &["linear needs details", "Title · required"])?;
+    journey.read_ask(
+        &pane,
+        &["linear needs details", "Title · required", "Team · required", "Estimate"],
+    )?;
     journey.frame(&pane, "form")?;
     journey.type_text(&pane, FORM_TITLE)?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["Team · required", "1. FOX"])?;
-    journey.keys(&pane, &["1"])?;
-    journey.wait_terms(&pane, &["Estimate"])?;
+    journey.keys(&pane, &["Tab", "Enter"])?;
+    journey.wait_terms(&pane, &["(•) FOX", "( ) CORE"])?;
+    journey.keys(&pane, &["Tab", "Tab"])?;
     journey.type_text(&pane, "3")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(
-        &pane,
-        &["Submit", &format!("→ {FORM_TITLE}"), "→ FOX", "→ 3"],
-    )?;
+    journey.wait_terms(&pane, &[&format!("▎ {FORM_TITLE}"), "(•) FOX", "▎ 3", "1. Submit"])?;
     journey.frame(&pane, "form-review")?;
+    // Enter in a field submits the form.
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
@@ -1429,7 +1426,7 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
         ],
     )?;
     journey.frame(&pane, "link")?;
-    journey.keys(&pane, &["Down", "Enter"])?;
+    journey.keys(&pane, &["2"])?;
     journey.wait(
         &pane,
         |frame| {
@@ -1448,7 +1445,7 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "link-opened")?;
     journey.quit_client(&pane)?;
     Ok(vec![
-        "the form asked for title, team and estimate in the server's order and showed them for review".to_owned(),
+        "the form asked for title, team and estimate on one page in the server's order, and showed them filled in before it was sent".to_owned(),
         format!(
             "Claude received the form accepted with {{'title': {}, 'team': 'FOX', 'estimate': 3}}",
             quoted(FORM_TITLE)
@@ -1994,7 +1991,7 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["C-a", "b"])?;
     journey.wait_terms(
         &pane,
-        &["Report a problem", "What went wrong?", "enter send"],
+        &["Report a problem", "What went wrong?", "[send]"],
     )?;
     // A drag over the reply, as the terminal reports a mouse: press, move,
     // let go, in cells counted from one.
@@ -2023,7 +2020,13 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     // The laptop is signed in to no account, so the report is kept and the
     // client says why it did not go.
-    journey.wait_terms(&pane, &["report saved in", "not sent"])?;
+    journey.wait_terms(&pane, &["Not sent:", "A copy is on"])?;
+    // Kept, the report stays open to be sent again; closed, the chat is back.
+    // What was written is asked about before it goes, though a copy is kept.
+    journey.click(&pane, "[close]")?;
+    journey.wait_terms(&pane, &["Throw away what you wrote?"])?;
+    journey.click(&pane, "[throw away]")?;
+    journey.wait(&pane, |frame| !frame.contains("Report a problem"), "the report closed")?;
     let reports = journey.ready.root.join("laptop/data/reports");
     let bundles: Vec<PathBuf> = std::fs::read_dir(&reports)
         .map_err(|error| format!("{}: {error}", reports.display()))?
@@ -2043,6 +2046,7 @@ fn report_a_problem(journey: &mut TerminalJourney) -> Proved {
     let expected_mark = json!({
         "x": col, "y": row, "width": 21, "height": 1,
         "note": "This says rewritten but nothing changed.",
+        "redact": false,
     });
     if header["marks"] != json!([expected_mark])
         || header["note"] != "The reply claims work it did not do."
@@ -2465,8 +2469,11 @@ const FIXTURES: &str = "Look for stale fixtures";
 fn lead_with_calls_listed(journey: &mut TerminalJourney, pane: &str) -> Result<String, String> {
     journey.home(pane)?;
     journey.open_chat(pane, "lead")?;
-    journey.wait_terms(pane, &["▸ 4 subagents"])?;
-    journey.click(pane, "▸ 4 subagents")?;
+    // A group stays open while its turn runs, and folds with it.
+    let frame = journey.wait_terms(pane, &[" 4 subagents"])?;
+    if frame.contains("▸ 4 subagents") {
+        journey.click(pane, "▸ 4 subagents")?;
+    }
     journey.wait_terms(pane, &["▾ 4 subagents", MIGRATIONS])
 }
 
@@ -2524,16 +2531,21 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     journey.type_text(&pane, "Survey the four areas in parallel.")?;
     journey.keys(&pane, &["Enter"])?;
     // Two finished, one waits on its ask, the last runs.
-    journey.wait_terms(
+    let frame = journey.wait_terms(
         &pane,
         &[
-            "▸ 4 subagents · 1 running · 1 waiting on you · 2 done",
+            " 4 subagents · 1 running · 1 waiting on you · 2 done",
             "rotates it at 64 MB",
             // The line over the composer says how long from its first
             // second on.
             "  2 subagents · 1 running · 1 waiting on you · ",
         ],
     )?;
+    // The group may be open while its turn runs; folded, it is one line.
+    if frame.contains("▾ 4 subagents") {
+        journey.click(&pane, "▾ 4 subagents")?;
+    }
+    journey.wait_terms(&pane, &["▸ 4 subagents · 1 running · 1 waiting on you · 2 done"])?;
     journey.frame(&pane, "grouped")?;
     journey.click(&pane, "▸ 4 subagents")?;
     journey.wait_terms(
@@ -2633,7 +2645,8 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     )?;
     // Opened, the turn shows the group saying how its subagents ended.
     journey.click(&pane, "Worked for")?;
-    journey.wait_terms(&pane, &["▸ 4 subagents · 3 done · 1 stopped"])?;
+    // The group was opened above, and stays open.
+    journey.wait_terms(&pane, &["▾ 4 subagents · 3 done · 1 stopped"])?;
     journey.frame(&pane, "lead-done")?;
 
     let agents = journey.inventory("desk", Some("subagents"))?;

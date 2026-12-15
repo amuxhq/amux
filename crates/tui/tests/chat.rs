@@ -1,6 +1,6 @@
 //! A chat: its header, its feed and its composer.
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyModifiers};
 use tui::seen::Seen;
 
 #[test]
@@ -72,6 +72,19 @@ fn paging_down_a_long_answer_skips_no_line() {
     }
     let missed: Vec<_> = lines.iter().filter(|line| !read.contains(*line)).collect();
     assert!(missed.is_empty(), "{missed:?}");
+}
+
+#[test]
+fn ctrl_home_goes_to_the_oldest_row_and_ctrl_end_back_to_the_newest() {
+    let (mut seen, agent) = Seen::in_a_chat();
+    let lines: Vec<String> = (1..=120).map(|n| format!("row-{n:03}")).collect();
+    seen.here.agent_says(&agent, &lines.join("\n\n"));
+    seen.w.settle();
+    assert!(!seen.shows("row-001"), "{}", seen.text());
+    seen.key(KeyCode::Home, KeyModifiers::CONTROL);
+    assert!(seen.shows("row-001"), "{}", seen.text());
+    seen.key(KeyCode::End, KeyModifiers::CONTROL);
+    assert!(seen.shows("row-120") && !seen.shows("row-001"), "{}", seen.text());
 }
 
 #[test]

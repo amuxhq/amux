@@ -1,5 +1,5 @@
 
-  helper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                  settled │ [Diff] │ [Home]
+  helper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                           settled │ [Home]
 
 
 

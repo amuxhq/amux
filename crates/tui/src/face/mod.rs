@@ -118,6 +118,8 @@ pub(crate) enum Click {
     /// A message waiting under the feed, by its place among them: the
     /// pointer over it shows its buttons.
     Waiting(ChatId, usize),
+    /// The review chip's ✕: the review opens, asking to discard its drafts.
+    Discard(ChatId),
 }
 
 /// A place on the last frame a click lands on.
@@ -807,6 +809,10 @@ impl Face {
                 let face = self.chats.get_mut(&chat)?;
                 return Some(face.follow_newest(&chat, pane));
             }
+            Code::Home if key.ctrl => {
+                self.chats.get_mut(&chat)?.to_oldest();
+                return Some(Vec::new());
+            }
             _ => return None,
         };
         let face = self.chats.get_mut(&chat)?;
@@ -1104,6 +1110,13 @@ impl Face {
                 face.ask.whole = !face.ask.whole;
                 face.ask.patch_top = 0;
                 Vec::new()
+            }
+            Click::Discard(chat) => {
+                let ask = Act::Review(chat, app_core::review::ReviewAct::AskDiscard);
+                vec![
+                    TermIntent::Go(Go::Tool(app_core::Tool::Review)).into(),
+                    TermIntent::Act(ask).into(),
+                ]
             }
             Click::Key(key) => vec![TermIntent::Key(key).into()],
             Click::Row(agent) => self.home.open(&self.screen, agent),

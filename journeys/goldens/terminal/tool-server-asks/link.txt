@@ -1,5 +1,5 @@
 
-  linker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                     [Diff] │ [Home]
+  linker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                              [Home]
 
 
 
@@ -25,10 +25,10 @@
   │ Grafana needs you to sign in before I can read its dashboards.                                         │
   │ https://grafana.example.com/login                                                                      │
   │                                                                                                        │
-  │ › 1. Open the link                                                                                     │
-  │   2. Done                                                                                              │
+  │   1. Open the link                                                                                     │
   │                                                                                                        │
-  │   Decline  esc                                                                                         │
+  │   2. Done                                                                                              │
+  │   3. Decline  esc                                                                                      │
   ╰──────────────────────────────────────────────────────────────────────────────────── gpt-fake (Medium) ─╯
 
-  enter choose   ctrl+x interrupt   ctrl+a more
+  enter choose   esc back   ctrl+x interrupt   ctrl+a more

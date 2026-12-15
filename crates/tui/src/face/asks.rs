@@ -53,6 +53,8 @@ pub(crate) struct AskFace {
     /// What shows each option's preview, by what picks it: walking onto
     /// an option shows its preview.
     pub(super) looks: Vec<(TermIntent, Act)>,
+    /// The question's step drawn last.
+    pub(super) step: Option<u32>,
 }
 
 impl AskFace {
@@ -888,7 +890,7 @@ impl At<'_> {
             self.doc.bare();
             self.doc.bare().put(&field.title, theme.bright());
             if field.required {
-                self.doc.put(" *", theme.faint());
+                self.doc.put(" · required", theme.faint());
             }
             if let Some(problem) = &view.problem {
                 self.doc

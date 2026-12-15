@@ -68,7 +68,7 @@ async fn open(
 ) -> Result<()> {
     // Read before anything could replace it, to tell when an update has.
     let binary = std::env::current_exe().context("finding the amux binary")?;
-    let self_update = SelfUpdate::new(binary.clone(), idle_before_restart());
+    let self_update = SelfUpdate::new(binary.clone());
     let initial_chat = match std::env::var(RESUME_CHAT_ENV) {
         Ok(resume) => unhex(&resume),
         Err(_) => initial_chat,
@@ -90,6 +90,7 @@ async fn open(
             profile: Some(profile.id.clone()),
             service,
             open: initial_chat,
+            idle_before_restart: i64::try_from(idle_before_restart().as_millis()).unwrap_or(i64::MAX),
         },
         version: node::version().to_owned(),
         kept: config.root.join("tui"),

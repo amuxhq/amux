@@ -1,6 +1,8 @@
 //! A chat's panes, and who has the keys.
 
+use app_core::composer::ComposerAct;
 use app_core::files::{FilesAct, FilesOf};
+use app_core::message::MessageAct;
 use ui_view::FileLink;
 use app_core::{Act, Tool};
 use app_term::{Code, Go, Keys, TermIntent};
@@ -130,4 +132,66 @@ fn a_file_opened_from_files_shows_beside_the_chat_and_esc_closes_it() {
     term.code(Code::Esc);
     assert_eq!(term.chat_at().tool, None);
     assert_eq!(term.typing(), Some(term.message()));
+}
+
+#[test]
+fn the_review_opens_at_full_size_with_the_keys() {
+    let (mut term, _) = in_a_chat();
+    term.chord('r');
+    let tool = term.chat_at().tool.clone().unwrap();
+    assert_eq!((tool.tool, tool.full), (Tool::Review, true));
+    assert!(matches!(term.keys(), app_term::Keys::Tool(_, Tool::Review)));
+}
+
+#[test]
+fn a_quote_written_from_a_full_tool_is_written_beside_the_chat() {
+    let (mut term, agent) = in_a_chat();
+    term.chord('r');
+    let chat = term.chat_of(&agent);
+    let quote = MessageAct::Quote {
+        words: "rotates it at 64 MB".into(),
+        at: None,
+    };
+    term.act(Act::Composer(chat, ComposerAct::Write(quote)));
+    let tool = term.chat_at().tool.clone().unwrap();
+    assert_eq!((tool.tool, tool.full), (Tool::Review, false));
+    assert_eq!(term.typing(), Some(term.message()));
+}
+
+#[test]
+fn ctrl_x_in_a_subagents_chat_asks_before_stopping_it() {
+    let (mut term, parent) = in_a_chat();
+    let inside = term.here.starts_inside(&parent, "look-around");
+    let own = wire::BackgroundJob {
+        key: "look-around".to_owned(),
+        command: "look around".to_owned(),
+        kind: wire::BackgroundKind::Subagent as i32,
+        started_at_ms: 1,
+        ..Default::default()
+    };
+    let stands = wire::Snapshot {
+        jobs: Some(wire::BackgroundJobs {
+            known: true,
+            jobs: vec![own],
+        }),
+        capabilities: Some(Box::new(wire::AgentCapabilities {
+            stops_job: true,
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    term.here.stands_inside(&parent, "look-around", &stands);
+    // A subagent is not listed on home; its chat opens from its parent's.
+    term.fleet(app_core::fleet::FleetAct::Open(inside.clone()));
+    assert_eq!(term.chat(), Some(term.chat_of(&inside)));
+    term.ctrl('x');
+    assert_eq!(term.here.asked_of(&parent), []);
+    term.code(Code::Esc);
+    assert!(term.pane().card.as_ref().unwrap().stopping.is_none());
+    term.ctrl('x');
+    term.code(Code::Enter);
+    let stop = wire::claude_input::Of::StopJob(wire::StopJob {
+        key: "look-around".to_owned(),
+    });
+    assert_eq!(term.here.asked_of(&parent), [stop]);
 }

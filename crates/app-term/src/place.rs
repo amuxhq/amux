@@ -266,11 +266,15 @@ impl Place {
     }
 
     fn tool(&mut self, tool: Tool) {
+        // The review is read across the whole width, with its list of files
+        // beside it.
+        let review = tool == Tool::Review;
         let Some(panes) = self.panes() else {
             return;
         };
         panes.tool = Some(tool);
         panes.keys = Pane::Tool;
+        self.full |= review;
     }
 
     /// A tool the core opens for a chat shows only while that chat is the
@@ -740,9 +744,23 @@ impl Place {
             self.overview(body, cx);
             return;
         }
-        // Stopping is always there, whatever stands over the chat.
+        // Stopping is always there, whatever stands over the chat. Where
+        // the key would end the agent itself, a subagent, it asks first.
         if key == Key::ctrl('x') {
-            press(body, &pane.composer.stop, cx);
+            let card = pane.card.as_ref();
+            match card.map(|card| &card.stop_agent) {
+                Some(stop @ Offer::Ready(_)) => press(body, stop, cx),
+                _ => press(body, &pane.composer.stop, cx),
+            }
+            return;
+        }
+        // Asked whether to stop: Enter stops, Esc keeps it running.
+        if let Some(asked) = pane.card.as_ref().and_then(|card| card.stopping.as_ref()) {
+            match key.code {
+                Code::Enter => press(body, &asked.stop, cx),
+                Code::Esc => press(body, &asked.keep, cx),
+                _ => {}
+            }
             return;
         }
         let panes = self.panes.entry(chat.clone()).or_default().clone();
@@ -901,6 +919,9 @@ impl Place {
     pub(crate) fn act(&mut self, body: &mut Body, act: Act, cx: &mut Cx<'_>) {
         self.quit_at = None;
         self.armed = false;
+        // A click calls off a leader left waiting, as a paste does.
+        self.leader_at = None;
+        self.panel = false;
         // Typing, or a click, goes back to the message from what waits.
         if let Some(chat) = self.chat().cloned()
             && let Some(panes) = self.panes.get_mut(&chat)
@@ -928,10 +949,13 @@ impl Place {
         self.layout.copy_on_select
     }
 
-    /// The field takes the keys, for the reply to a quote.
+    /// The field takes the keys, for the reply to a quote or the message
+    /// that carries the review's comments. What is written is read beside
+    /// the chat it goes to, so a tool at full size goes back beside it.
     pub(crate) fn composer_keys(&mut self, chat: &ChatId) {
         if self.chat() == Some(chat) {
             self.give(Pane::Composer);
+            self.full = false;
         }
     }
 

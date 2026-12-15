@@ -56,7 +56,10 @@ fn answered(seen: &Seen, agent: &AgentKey) -> bool {
 /// The line the walk is on.
 fn walked(seen: &mut Seen) -> String {
     let text = seen.text();
-    let line = text.lines().find(|line| line.contains('›') && !line.contains("Message"));
+    // Not the steps' tabs, whose arrows read the same.
+    let line = text
+        .lines()
+        .find(|line| line.contains('›') && !line.contains("Message") && !line.contains('‹'));
     line.unwrap_or_else(|| panic!("nothing is walked to:\n{text}"))
         .to_owned()
 }
@@ -182,4 +185,25 @@ fn a_long_questions_way_out_and_keys_stay_on_a_short_screen() {
     }
     assert!(walked(&mut seen).contains("Choice number 9"), "the walk stays in sight:\n{}", seen.text());
     assert!(seen.shows("ctrl+x interrupt"));
+}
+
+#[test]
+fn each_step_of_a_question_starts_on_its_first_option() {
+    let mut second = question(&["Unit", "Integration", "Every suite"]);
+    second.header = "Tests".to_owned();
+    second.question = "Which tests should run?".to_owned();
+    let ask = QuestionAsk {
+        questions: vec![question(&["SQLite", "Postgres", "Either one"]), second],
+    };
+    let (mut seen, _) = asking(Ask::Question(ask));
+    for _ in 0..6 {
+        if walked(&mut seen).contains("Either one") {
+            break;
+        }
+        seen.code(KeyCode::Down);
+    }
+    assert!(walked(&mut seen).contains("Either one"), "{}", seen.text());
+    seen.code(KeyCode::Enter);
+    assert!(seen.shows("Which tests should run?"), "{}", seen.text());
+    assert!(walked(&mut seen).contains("Unit"), "{}", seen.text());
 }

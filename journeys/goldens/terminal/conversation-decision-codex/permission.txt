@@ -1,6 +1,5 @@
 
-  decision-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                    [Diff] │ [Home]
-
+  decision-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                             [Home]
 
 
 
@@ -28,7 +27,8 @@
   │                                                                                                        │
   │ › 1. Yes                                                                                               │
   │   2. Yes, and don't ask again this session                                                             │
-  │   3. No  esc                                                                                           │
+  │   3. No, and stop                                                                                      │
+  │   4. No  esc                                                                                           │
   ╰──────────────────────────────────────────────────────────────────────────────────── gpt-fake (Medium) ─╯
 
-  enter choose   ctrl+x interrupt   ctrl+a more
+  enter choose   esc back   ctrl+x interrupt   ctrl+a more

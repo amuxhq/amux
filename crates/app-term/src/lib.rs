@@ -18,7 +18,9 @@ use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::files::{FilesNews, FilesOf};
-use app_core::kit::{ChatId, Cx, Depth, Effect, HostFacts, Interest, ProfileId, SessionWant, Told};
+use app_core::kit::{
+    ChatId, Cx, Depth, Effect, HostFacts, Interest, Ms, ProfileId, SessionWant, Told,
+};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
@@ -54,6 +56,8 @@ pub struct TermConfig {
     /// asked for when amux started, or the one it was in before an update
     /// started it again.
     pub open: Option<Vec<u8>>,
+    /// How long untouched before an update restarts the client.
+    pub idle_before_restart: Ms,
 }
 
 impl Default for TermConfig {
@@ -64,6 +68,7 @@ impl Default for TermConfig {
             profile: None,
             service: String::new(),
             open: None,
+            idle_before_restart: app_core::updates::IDLE_MS,
         }
     }
 }
@@ -175,6 +180,10 @@ impl Shape for Term {
 
     fn service(config: &Self::Config) -> String {
         config.service.clone()
+    }
+
+    fn idle_before_restart(config: &Self::Config) -> Ms {
+        config.idle_before_restart
     }
 
     fn said(place: &mut Place, body: &mut Body, news: News, cx: &mut Cx<'_>) {

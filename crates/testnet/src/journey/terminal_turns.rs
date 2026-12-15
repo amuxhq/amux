@@ -190,16 +190,18 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     }
     journey.frame(&pane, "run-opened")?;
 
-    // Opened again, the chat has every turn folded, the newest at the
-    // bottom: what is opened lasts while the chat is.
+    // Opened again soon after, the chat is where it was left, the run still
+    // open; Ctrl+End goes on to the newest row.
     journey.home(&pane)?;
     journey.open_chat(&pane, "tour")?;
     journey.wait(
         &pane,
-        |frame| !frame.contains("Run the store's tests") && frame.contains("Claude exited"),
-        "every turn folded",
+        |frame| frame.contains("Run the store's tests") && frame.contains("↓ newest"),
+        "the chat where it was left",
     )?;
-    journey.frame(&pane, "folded")?;
+    journey.frame(&pane, "reopened")?;
+    journey.keys(&pane, &["C-End"])?;
+    journey.wait(&pane, |frame| frame.contains("Claude exited"), "the newest row")?;
 
     // A second agent, never prompted, opens on an empty chat.
     journey.home(&pane)?;
@@ -258,6 +260,7 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
         "the stopped, failed and exited turns read Stopped after, Failed after with Claude's words, and Ended after with Claude exited".to_owned(),
         "the background shell was counted in the chat's state line while it ran, and its end opened a turn of its own".to_owned(),
         "opened, the first turn showed its messages and its run of reads; the commands' run opened to its steps with no output".to_owned(),
+        "opened again, the chat was where it was left, the run still open, and Ctrl+End went to the newest row".to_owned(),
         "the agent never prompted opened on an empty chat".to_owned(),
         "opened while its long turn ran, the chat showed the prompt, Earlier work and the newest work; opened, the earlier work came in under the row".to_owned(),
         format!(

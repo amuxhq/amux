@@ -102,6 +102,17 @@ impl ChatFace {
         vec![Act::Feed(chat.clone(), FeedAct::ToNewest).into()]
     }
 
+    /// To the oldest row held; reaching it asks for older ones.
+    pub(crate) fn to_oldest(&mut self) {
+        if let Some(oldest) = self.rows.rows.first() {
+            self.anchor = Anchor::Top {
+                key: oldest.id.clone(),
+                offset: 0,
+            };
+            self.scroll = 0;
+        }
+    }
+
     pub(crate) fn scroll(&mut self, _chat: &ChatId, delta: isize) -> Vec<Out> {
         self.scroll += delta;
         Vec::new()
@@ -408,7 +419,34 @@ pub(super) fn draw(
     if ask_shown.is_none() {
         face.page = None;
     }
-    if let Some(asks) = ask_shown {
+    let stopping = pane.card.as_ref().and_then(|card| card.stopping.clone());
+    if let Some(asked) = stopping {
+        // Stopping cannot be had back, so it is asked first, in the place
+        // the message would be written.
+        let words = match &asked.job {
+            Some(job) => format!("Stop {job}? The agent keeps running."),
+            None => format!("Stop {name}? Its parent carries on."),
+        };
+        let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+        push(&mut line, words, theme.attention(), width);
+        bottom.push(line);
+        bottom.push(Line::default());
+        let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+        let mut spots = Vec::new();
+        for (words, offer) in [("[stop]", &asked.stop), ("[cancel]", &asked.keep)] {
+            if let Some(act) = offer.ready() {
+                let from = text::line_width(&line);
+                push(&mut line, words, theme.text(), width);
+                spots.push(((from, text::line_width(&line)), act.clone()));
+                push(&mut line, " ", theme.text(), width);
+            }
+        }
+        bottom.push(line);
+        for (columns, act) in spots {
+            bottom.spot(Some(columns), Click::Do(TermIntent::Act(act)));
+        }
+        hint = more(&[("enter", "stop"), ("esc", "cancel")], leader);
+    } else if let Some(asks) = ask_shown {
         let above = bottom.len();
         let (lines, at_cursor) = ask_box(face, chat, asks, &summary, height, above, width);
         cursor = at_cursor;
@@ -425,8 +463,14 @@ pub(super) fn draw(
         if asks.by_escape.ready().is_some() {
             pairs.push(("esc", "back"));
         }
+        // A subagent's chat takes no messages: Ctrl+X stops the subagent,
+        // not a turn.
         if composer.stop.ready().is_some() {
-            pairs.push(("ctrl+x", "interrupt"));
+            let stop = match &mode {
+                Composer::Native { .. } => "stop",
+                _ => "interrupt",
+            };
+            pairs.push(("ctrl+x", stop));
         }
         hint = more(&pairs, leader);
     } else if let Composer::Native { stop } = &mode {
@@ -451,6 +495,12 @@ pub(super) fn draw(
         }
         hint = more(&[], leader);
     } else {
+        if !at.overview
+            && let Some(line) = pane.card.as_ref().and_then(|card| edge_row(card, width, theme))
+        {
+            bottom.push(line);
+            bottom.spot(None, Face::go(Go::Overview));
+        }
         commands(&mut bottom, composer, width, theme);
         // The settings flyover rises from the box, against its right end.
         if let Some(flyover) = face.screen.frame.flyover.clone() {
@@ -515,12 +565,25 @@ pub(super) fn draw(
         {
             *first = marked_edge_in(&words, ink, edge, glyphs, width);
         }
+        let chip = match (&composer.comments, lines.first_mut()) {
+            (Some(chip), Some(top)) => review_chip(top, chip, width, theme),
+            _ => None,
+        };
         if has_keys {
             cursor = Some((bottom.len() + 1 + row - skip, MARGIN + 2 + col));
         }
         let edges = lines.len().saturating_sub(2);
         for (at, line) in lines.into_iter().enumerate() {
             bottom.push(line);
+            // The chip's ✕ asks to discard the drafts; the rest of it opens
+            // the review.
+            if at == 0
+                && let Some((whole, close)) = chip
+            {
+                let discard = Click::Discard(chat.clone());
+                bottom.spot(Some(close), discard);
+                bottom.spot(Some(whole), Face::go(Go::Tool(Tool::Review)));
+            }
             if (1..=edges).contains(&at) {
                 let left = area.x + (MARGIN + 4) as u16;
                 bottom.spot(
@@ -1125,7 +1188,7 @@ fn edge_title(
         return Some(("Enter resumes".to_owned(), theme.muted()));
     }
     let limit = composer.limit.as_ref()?;
-    let mut words = "usage limit reached".to_owned();
+    let mut words = "Usage limit reached".to_owned();
     if let Some(at) = limit.resets_at_ms.filter(|at| *at > now_ms) {
         words.push_str(&format!(" · resets {}", crate::chat::resets(at, now_ms)));
     }
@@ -1190,6 +1253,91 @@ fn notice_words(notice: &app_core::composer::Notice) -> String {
         Notice::NotRenamed(why) => format!("Not renamed: {why}"),
         Notice::NotRestarted(why) => format!("Not started again: {why}"),
     }
+}
+
+/// The row on the composer's box while the overview is shut: what is still
+/// in flight in this chat (the task in progress and how many are done, how
+/// many jobs run in the background), set apart by space rather than dots,
+/// and the key that opens the overview. None when there is nothing to say.
+fn edge_row(card: &app_core::card::CardView, width: usize, theme: Theme) -> Option<Line<'static>> {
+    // Columns between the groups.
+    const GAP: usize = 4;
+    // The task's name is the one part that gives way: it shortens, then
+    // drops, before anything else does.
+    const NAME_MIN: usize = 12;
+    let mut name = None;
+    let mut groups: Vec<String> = Vec::new();
+    if let Some(tasks) = card.tasks.as_ref().filter(|tasks| tasks.done < tasks.total) {
+        if !tasks.current.is_empty() {
+            name = Some(tasks.current.clone());
+        }
+        groups.push(format!("{} of {} tasks", tasks.done, tasks.total));
+    }
+    let jobs = card.jobs.len();
+    if jobs > 0 {
+        let s = if jobs == 1 { "" } else { "s" };
+        groups.push(format!("{jobs} background job{s}"));
+    }
+    if groups.is_empty() {
+        return None;
+    }
+    groups.push("ctrl+o".to_owned());
+    let room = width.saturating_sub(MARGIN);
+    let fixed = MARGIN
+        + groups.iter().map(|words| text::str_width(words)).sum::<usize>()
+        + GAP * (groups.len() - 1);
+    let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
+    if let Some(name) = name {
+        let name_room = room.saturating_sub(fixed + 2);
+        if name_room >= NAME_MIN {
+            push(&mut line, text::ellipsize(&name, name_room), theme.muted(), room);
+            push(&mut line, "  ", theme.faint(), room);
+        }
+    }
+    for (i, words) in groups.into_iter().enumerate() {
+        if i > 0 {
+            push(&mut line, " ".repeat(GAP), theme.faint(), room);
+        }
+        push(&mut line, words, theme.faint(), room);
+    }
+    Some(line)
+}
+
+/// The review's drafts that go with the next message, laid on the box's
+/// top edge: "[review · 3 comments ✕]", and after it, when the code changed
+/// since they were written, "written on older code". Gives the columns of
+/// the chip and of its ✕, or none where the box is too narrow for it.
+fn review_chip(
+    top: &mut Line<'static>,
+    chip: &ui_view::ReviewChip,
+    width: usize,
+    theme: Theme,
+) -> Option<((usize, usize), (usize, usize))> {
+    // The box's corner sits two columns in; the chip after one rule.
+    const AT: usize = MARGIN + 2;
+    let words = match chip.comments {
+        1 => "[review · 1 comment ".to_owned(),
+        n => format!("[review · {n} comments "),
+    };
+    let mut over = Line::from(Span::raw(" "));
+    over.spans.push(Span::styled(words, theme.chip()));
+    let close_from = AT + text::line_width(&over);
+    over.spans.push(Span::styled("✕", theme.chip()));
+    let close_to = AT + text::line_width(&over);
+    over.spans.push(Span::styled("]", theme.chip()));
+    let chip_to = AT + text::line_width(&over);
+    if chip.moved {
+        over.spans
+            .push(Span::styled(" written on older code ", theme.faint()));
+    } else {
+        over.spans.push(Span::raw(" "));
+    }
+    // Never over the box's far corner.
+    if AT + text::line_width(&over) + 3 > width {
+        return None;
+    }
+    *top = text::overlay(top, AT, over, width);
+    Some(((AT + 1, chip_to), (close_from, close_to)))
 }
 
 /// The keys under the composer, few enough to read at a glance and ending
@@ -1316,6 +1464,15 @@ fn draw_ask(
             keys: Vec::new(),
         });
     }
+    // Each step of a question starts again where an ask starts, not on the
+    // place the last step was left at.
+    let step = asks.questions.as_ref().map(|questions| questions.step);
+    let chat_face = face.chats.entry(chat.clone()).or_default();
+    let stepped = !fresh && chat_face.ask.step != step;
+    chat_face.ask.step = step;
+    if stepped && let Some(page) = face.page.as_mut() {
+        page.walk = None;
+    }
     let theme = face.theme;
     let walk_to = |stops: &[super::doc::Stop], offer: Option<&app_core::Offer>| {
         let act = offer.and_then(|offer| offer.ready())?;
@@ -1346,7 +1503,7 @@ fn draw_ask(
         let page = face.page.as_mut().expect("made above");
         page.stops = stops.clone();
         page.keys = drawn.keys.clone();
-        if fresh && page.walk.is_none() {
+        if (fresh || stepped) && page.walk.is_none() {
             let main = asks.main.as_ref().map(|main| &main.press);
             let esc = asks.refusals.first().map(|no| &no.press);
             // A question leads with its first option.
@@ -1356,10 +1513,19 @@ fn draw_ask(
             });
             // A link leads with opening it, which is what it asks for.
             let open = asks.link.as_ref().map(|link| &link.open);
-            let lead = if asks.card.default_to_no { esc } else { open.or(main).or(first) };
+            // Questions read over before they go lead with sending them.
+            let send = asks.questions.as_ref().filter(|questions| questions.reviewing);
+            let send = send.map(|questions| &questions.send);
+            let leads = match asks.card.default_to_no {
+                true => vec![esc],
+                false => vec![open, main, send, first],
+            };
             // An ask with no likely answer (a question, a form) starts on
             // its first option or field.
-            page.walk = walk_to(&stops, lead).or((!stops.is_empty()).then_some(0));
+            page.walk = leads
+                .into_iter()
+                .find_map(|lead| walk_to(&stops, lead))
+                .or((!stops.is_empty()).then_some(0));
         }
         if let Some(at) = opened {
             let id = &ids[at];

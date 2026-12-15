@@ -151,3 +151,12 @@ fn the_leader_then_f_opens_files_beside_the_chat_with_the_keys() {
     assert!(matches!(term.keys(), Keys::Tool(..)));
     let _ = (Key::char('x'), Code::Esc, FieldId::DeviceName);
 }
+
+#[test]
+fn a_click_calls_off_a_leader_left_waiting() {
+    let (mut term, _) = in_a_chat();
+    term.ctrl('a');
+    let chat = term.chat().unwrap();
+    term.act(app_core::Act::Feed(chat, app_core::feed::FeedAct::ToNewest));
+    assert_eq!(term.leader(), Leader::Off);
+}

@@ -1,5 +1,5 @@
 
-  worker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                     [Diff] │ [Home]
+  worker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                              [Home]
 
 
 

@@ -1,5 +1,5 @@
 
-  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                       [Diff] │ [Home]
+  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                                [Home]
 
     Soak the relay for an hour.                                                                      hh:mm
 

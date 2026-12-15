@@ -1,8 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
-
-
-
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
 
 
 
@@ -23,12 +20,15 @@
   │                                                                                                        │
   │ How should the settings screen be laid out?                                                            │
   │                                                                                                        │
-  │ › 1. Sidebar           │ Relay    │ Address  relay.amux.dev                                            │
-  │   2. Stacked           │ Theme    │ Keepalive 30s                                                      │
-  │   3. Something else    │ Keys     │                                                                    │
-  │                        │                                                                               │
-  │   Skip                 │                                                                               │
-  │   Reply instead  esc   │                                                                               │
+  │ › 1. Sidebar  Sections on the left, the chosen one on the right.                                       │
+  │   2. Stacked  One scrolling page, a heading per section.                                               │
+  │   3. Something else…                                                                                   │
+  │                                                                                                        │
+  │   Relay    │ Address  relay.amux.dev                                                                   │
+  │   Theme    │ Keepalive 30s                                                                             │
+  │   Keys     │                                                                                           │
+  │                                                                                                        │
+  │ [next] [skip] [skip all] [add a note] [reply instead]                                                  │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter choose   ←/→ questions   tab note   ctrl+x interrupt
+  ctrl+x interrupt   ctrl+a more

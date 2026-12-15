@@ -1,5 +1,5 @@
 
-  limited │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                    [Diff] │ [Home]
+  limited │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                             [Home]
 
 
 
@@ -24,11 +24,11 @@
 
     Failed after <t> ›
 
-    The FAQ is rewritten.
-    You've hit your session limit
-
   Report a problem · 1 mark ────────────────────────────────────────────────────────────────────────────────
 
+  What went wrong?
   ▎ The reply claims work it did not do.
 
-  enter send   esc cancel   drag to mark
+  This device's records go with it.
+
+  [send] [close]   drag to mark

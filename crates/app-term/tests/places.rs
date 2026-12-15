@@ -172,3 +172,47 @@ fn settling_the_chats_agent_from_elsewhere_keeps_the_chat() {
     // Only settling from here goes back to the list.
     assert_eq!(term.chat(), Some(term.chat_of(&agent)));
 }
+
+#[test]
+fn a_chat_opens_at_once_and_the_last_one_opened_is_the_one_that_shows() {
+    let mut term = at_home();
+    let first = term.agent("fix-login");
+    let second = term.agent("write-docs");
+    // Both rows clicked before anything settles: the second is pressed
+    // while the first is still on its way.
+    let opens: Vec<_> = [&first, &second]
+        .into_iter()
+        .map(|agent| {
+            let row = term.rows().into_iter().find(|row| row.row.card.agent == *agent);
+            row.and_then(|row| row.menu.open.ready().cloned()).unwrap()
+        })
+        .collect();
+    for open in opens {
+        term.app.press_stale(app_term::TermIntent::Act(open));
+    }
+    term.w.settle();
+    assert_eq!(term.chat(), Some(term.chat_of(&second)));
+}
+
+#[test]
+fn a_refused_start_brings_back_its_page_and_holds_the_keys_a_moment() {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    let folder = here.home().join("api");
+    std::fs::create_dir_all(&folder).unwrap();
+    let config = TermConfig {
+        manner: app_term::manner(Some(folder.to_string_lossy().into_owned())),
+        ..TermConfig::default()
+    };
+    let mut term = Term::with(w, here, config);
+    term.go(app_term::Go::NewAgent);
+    term.type_words("fix the login");
+    let page = term.typing().expect("the message has the keys");
+    std::fs::rename(&folder, here.home().join("api-moved")).unwrap();
+    term.code(Code::Enter);
+    assert_eq!(term.frame().at, app_term::At::NewAgent);
+    assert_eq!(*term.keys(), Keys::Held, "an Enter meant for the chat starts nothing");
+    term.w.advance(500);
+    assert_eq!(term.typing(), Some(page.clone()));
+    assert!(term.written(&page).starts_with("fix the login"));
+}

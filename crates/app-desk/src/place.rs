@@ -50,8 +50,6 @@ pub struct Place {
     pub(crate) window: Window,
     pub(crate) keys: Keys,
     pub(crate) start: Start,
-    /// A chat's picker for one of its settings, over its message.
-    pub(crate) picker: Option<(ChatId, app_core::composer::ClientCommand)>,
     pub(crate) device: Option<DeviceFiles>,
     /// A shell a notification named, for its chat once that is there.
     pub(crate) asked: Option<(ChatId, String)>,
@@ -78,7 +76,6 @@ impl Default for Place {
             window: Window::Main,
             keys: Keys::default(),
             start: Start::default(),
-            picker: None,
             device: None,
             asked: None,
             waited: false,
@@ -149,7 +146,6 @@ impl Place {
         body.accounts.switch(chat.profile.clone());
         self.rail = Rail::Agents;
         self.main = true;
-        self.picker = None;
         if waits(&chat, told)
             && let Some(tools) = self.tools.get_mut(&chat)
         {
@@ -161,7 +157,6 @@ impl Place {
     pub(crate) fn open_new_agent(&mut self, body: &Body) {
         self.rail = Rail::Agents;
         self.main = true;
-        self.picker = None;
         if let Some(profile) = body.accounts.current().cloned() {
             let walk = self.walk_of(&profile);
             walk.visit(None);

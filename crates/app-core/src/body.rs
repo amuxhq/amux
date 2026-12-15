@@ -248,6 +248,10 @@ impl Body {
             Act::Feed(id, FeedAct::Link(url)) => {
                 self.act(Act::Previews(id, PreviewsAct::Link { url }), cx);
             }
+            Act::Feed(id, FeedAct::GoTo(agent)) => {
+                let profile = id.profile;
+                self.news.push(News::OpenChat(ChatId { profile, agent }));
+            }
             Act::Feed(id, act) => self.in_chat(&id, |chat| chat.feed.act(&id, act, cx)),
             Act::Asks(id, act) => {
                 let way = self.questions;
@@ -814,7 +818,7 @@ impl Body {
             rows: chat.feed.rows(id, told)?,
             terminal: chat.terminals.lines(),
             review: chat.review.rows(),
-            parts: ChatParts {
+            parts: Box::new(ChatParts {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
@@ -833,7 +837,7 @@ impl Body {
                 terminals: chat.terminals.view(id, told),
                 previews: chat.previews.view(id, &self.proxies, told),
                 bytes: crate::feed::bytes(id, told),
-            },
+            }),
         })
     }
 }

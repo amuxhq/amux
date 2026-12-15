@@ -9,6 +9,7 @@ use super::rules::{offers, runs};
 use super::{AgentSetting, AskedOfAgent, Card, CardAct, Cards, Overview, Section};
 use crate::feed::FeedAct;
 use crate::kit::{ChatId, Memo, Shared, Told};
+use crate::review::ReviewAct;
 use crate::{Act, Offer};
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -21,6 +22,8 @@ pub struct CardView {
     pub runs_on: Shared<RunsOn>,
     /// The list of settings that is open to pick from.
     pub picking: Option<AgentSetting>,
+    /// Puts that list away.
+    pub stop_picking: Offer,
     /// The agent that started this one.
     pub parent: Option<RelatedAgent>,
     pub tasks: Option<TasksView>,
@@ -35,6 +38,10 @@ pub struct CardView {
     pub over: Vec<RelatedAgent>,
     /// The parts with something in them, in the card's order.
     pub sections: Vec<SectionLine>,
+    /// It says something the chat's own title does not: a repository, a
+    /// folder to open here, the agent that started this one, or a part with
+    /// something in it. A card that would only name a folder is not.
+    pub worth_showing: bool,
     /// The one thing most worth knowing of what is under way: what the edge
     /// of a card that is pulled in says.
     pub live: Option<LiveWork>,
@@ -51,7 +58,7 @@ pub struct CardView {
 }
 
 /// Where the agent works.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct WorksIn {
     /// Whole; empty while it is not known.
     pub folder: String,
@@ -66,6 +73,8 @@ pub struct WorksIn {
     /// inside another changes is the other's.
     pub reviews: bool,
     pub changes: Option<ChangeTotals>,
+    /// Brings up the review, where there is one.
+    pub review: Offer,
 }
 
 /// What it runs on, as it says itself, and what can be picked.
@@ -79,6 +88,8 @@ pub struct RunsOn {
     pub controls: ControlsSummary,
     /// For a single key.
     pub next: Offer,
+    /// Opens the first of the lists with anything in it, or closes it.
+    pub settings: Offer,
 }
 
 /// `pick` is there for what would change something.
@@ -238,20 +249,32 @@ impl Card {
             jobs: &jobs,
             subagents: &subagents,
         };
+        let works_in = works_in(chat, state, told);
+        let parent = (family.as_ref())
+            .and_then(|family| family.parent.as_ref())
+            .map(|parent| line(parent, None));
+        let sections = self.sections(chat, cards, &shown);
+        let opens_here = works_in.here && !works_in.folder.is_empty();
         Some(CardView {
+            worth_showing: works_in.repository
+                || opens_here
+                || parent.is_some()
+                || !sections.is_empty(),
             open,
             turn: match cards.way {
                 Overview::Beside => Offer::Hidden,
                 _ if open => Offer::Ready(of(CardAct::Close)),
                 _ => Offer::Ready(of(CardAct::Open)),
             },
-            works_in: works_in(chat, state, told),
+            works_in,
             runs_on: self.runs_on(chat, state),
             picking: self.picking,
-            parent: (family.as_ref())
-                .and_then(|family| family.parent.as_ref())
-                .map(|parent| line(parent, None)),
-            sections: self.sections(chat, cards, &shown),
+            stop_picking: match self.picking {
+                Some(_) => Offer::Ready(of(CardAct::StopPicking)),
+                None => Offer::Hidden,
+            },
+            parent,
+            sections,
             live: self.live_work(chat, told),
             speaks: self.speaking.is_some(),
             teaches: self.speaking.is_some_and(|speaking| speaking.teaches),
@@ -318,7 +341,7 @@ impl Card {
             let permissions = view.permissions.iter();
             let permissions = permissions.filter(|one| one.settable || one.current);
             let next = ui_view::next_setting(state).filter(|_| running);
-            RunsOn {
+            let mut runs_on = RunsOn {
                 models: view.models.iter().map(model).collect(),
                 efforts: view.efforts.iter().map(effort).collect(),
                 permissions: permissions.map(permission).collect(),
@@ -328,7 +351,20 @@ impl Card {
                     Some(_) => Offer::Ready(Act::Card(chat.clone(), CardAct::NextSetting)),
                     None => Offer::Hidden,
                 },
+                settings: Offer::Hidden,
+            };
+            let first = [
+                (AgentSetting::Model, runs_on.models.is_empty()),
+                (AgentSetting::Effort, runs_on.efforts.is_empty()),
+                (AgentSetting::Permission, runs_on.permissions.is_empty()),
+                (AgentSetting::Mode, runs_on.modes.is_empty()),
+            ];
+            let first = first.into_iter().find(|(_, empty)| !empty);
+            if let Some((setting, _)) = first {
+                runs_on.settings =
+                    Offer::Ready(Act::Card(chat.clone(), CardAct::PickFrom(setting)));
             }
+            runs_on
         })
     }
 
@@ -490,6 +526,7 @@ fn works_in(chat: &ChatId, state: &SessionState, told: &Told) -> WorksIn {
     let branch = git.and_then(|git| git.branch.clone());
     let fleet = told.fleet_so_far(&chat.profile);
     let here = fleet.and_then(|fleet| fleet.here());
+    let reviews = git.is_some() && !state.native();
     WorksIn {
         folder: agent.folder.clone(),
         here: here.is_some_and(|here| here.host_id() == chat.agent.host),
@@ -498,7 +535,11 @@ fn works_in(chat: &ChatId, state: &SessionState, told: &Told) -> WorksIn {
             .and_then(|git| git.base_branch.clone())
             .filter(|base| Some(base) != branch.as_ref()),
         branch,
-        reviews: git.is_some() && !state.native(),
+        reviews,
         changes: ui_view::change_totals(state).filter(|_| ui_view::lists_changes(state)),
+        review: match reviews {
+            true => Offer::Ready(Act::Review(chat.clone(), ReviewAct::Open(None))),
+            false => Offer::Hidden,
+        },
     }
 }

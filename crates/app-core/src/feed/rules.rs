@@ -70,7 +70,7 @@ impl Feed {
             FeedAct::DropOpening => self.opening = None,
             // The chat's pages open it: a link to `localhost` means the
             // agent's device.
-            FeedAct::Link(_) => {}
+            FeedAct::Link(_) | FeedAct::GoTo(_) => {}
         }
     }
 

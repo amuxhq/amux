@@ -192,6 +192,12 @@ impl<T: Default> Default for Shared<T> {
     }
 }
 
+impl<T> std::borrow::Borrow<T> for Shared<T> {
+    fn borrow(&self) -> &T {
+        &self.0
+    }
+}
+
 impl<T> std::ops::Deref for Shared<T> {
     type Target = T;
 

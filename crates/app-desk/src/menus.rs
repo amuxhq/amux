@@ -10,8 +10,8 @@ use app_core::{Act, Body, Page};
 use crate::history::Way;
 use crate::place::Place;
 use crate::screen::{
-    DeskFrame, DeskOffer, DeviceFilesView, MenuView, NotMadeNotice, PickerView, SidebarView,
-    TabView, ToolsView, UsageAt, Windows,
+    DeskFrame, DeskOffer, DeviceFilesView, MenuView, NotMadeNotice, SidebarView, TabView,
+    ToolsView, UsageAt, Windows,
 };
 use crate::start::CodeStep;
 use crate::tools::Shows;
@@ -54,11 +54,6 @@ impl Place {
             tools: self.tools_view(told),
             menu: self.menu(body, told),
             code_size: self.start.code_size,
-            picker: self.picker.as_ref().map(|(chat, command)| PickerView {
-                chat: chat.clone(),
-                command: *command,
-                put_away: ready(DeskIntent::PutAwayPicker),
-            }),
             device: self.device_shown().map(|device| DeviceFilesView {
                 of: device.of.clone(),
                 close: ready(DeskIntent::CloseFiles),
@@ -176,7 +171,7 @@ impl Place {
         let can = |way| walk.is_some_and(|walk| walk.can(way, |chat| Place::exists(chat, told)));
         let agent = chat.and_then(|chat| {
             let fleet = &body.profiles.get(&chat.profile)?.fleet;
-            fleet.agent(chat, told)?.menu
+            fleet.agent_menu(chat, told)
         });
         MenuView {
             new_agent: when(!self.setting_up(body), DeskIntent::OpenPage(Page::NewAgent)),

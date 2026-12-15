@@ -42,8 +42,7 @@ use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
     DeskChanges, DeskFrame, DeskNotice, DeskOffer, DeskOfferView, DeskOpened, DeskPart,
-    DeviceFilesView, MenuView, NotMadeNotice, PickerView, SidebarView, TabView, ToolsView, UsageAt,
-    Windows,
+    DeviceFilesView, MenuView, NotMadeNotice, SidebarView, TabView, ToolsView, UsageAt, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
@@ -79,7 +78,6 @@ pub enum DeskIntent {
     Tools(ChatId, ToolsAct),
     Window(WindowAct),
     Code(CodeStep),
-    PutAwayPicker,
     /// Puts away the word of an agent that was not started.
     PutAwayNotMade,
     /// Opens Usage at one provider account of the profile in front, by
@@ -216,7 +214,6 @@ impl Shape for Desk {
                     place.start.step_code(step, cx);
                 }
             }
-            DeskIntent::PutAwayPicker => place.picker = None,
             DeskIntent::UsageAt(account) => {
                 if let Some(profile) = body.accounts.current().cloned() {
                     let open = UsageAct::OpenAccount(account);
@@ -240,11 +237,6 @@ impl Shape for Desk {
                     at.feed.to_newest(&chat, cx);
                 }
             }
-            News::Composer(chat, ComposerNews::Pick(command)) => {
-                if place.chat_shown() == Some(&chat) {
-                    place.picker = Some((chat, command));
-                }
-            }
             // Words added to the message from a tool: the chat comes back
             // beside the tool, its message taking the keys.
             News::Composer(chat, ComposerNews::TakeKeys) => {
@@ -256,7 +248,7 @@ impl Shape for Desk {
             // Nothing on screen belongs to another account: the place follows
             // the profile in front as it settles.
             News::Switched => {}
-            News::Composer(_, ComposerNews::AskName) => {}
+            News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {
                 place.open(body, chat, cx.told());

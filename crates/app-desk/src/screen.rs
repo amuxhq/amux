@@ -56,8 +56,6 @@ parts! {
         menu: Menu(MenuView),
         /// The size code is set at in files, reviews and terminals.
         code_size: CodeSize(u32),
-        /// A chat's picker for one of its settings, over its message.
-        picker: Picker(Option<PickerView>),
         /// The device whose files are looked through, over the Devices part.
         device: Device(Option<DeviceFilesView>),
         /// What is left of the provider accounts of the profile in front,
@@ -169,13 +167,6 @@ pub struct TabView {
     pub zoom: u32,
     pub show: DeskOffer,
     pub close: DeskOffer,
-}
-
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct PickerView {
-    pub chat: ChatId,
-    pub command: app_core::composer::ClientCommand,
-    pub put_away: DeskOffer,
 }
 
 /// What the menus offer, each item about where the person is now. The

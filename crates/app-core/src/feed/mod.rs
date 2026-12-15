@@ -15,9 +15,9 @@ use std::cell::RefCell;
 
 pub use messages::{Jump, MessageCard, MessageMark, RulerView};
 pub(crate) use rules::opens;
-use ui_state::Key;
+use ui_state::{AgentKey, Key};
 use ui_view::{ChatAgents, FoldState};
-pub use view::{BytesView, FeedMoved, FeedRows, FeedView, bytes};
+pub use view::{AgentGo, BytesView, FeedMoved, FeedRows, FeedView, bytes};
 use wire::{BlobRef, ByteKey};
 
 use crate::Offer;
@@ -73,6 +73,8 @@ pub enum FeedAct {
     DropOpening,
     /// A link an agent wrote.
     Link(String),
+    /// To the chat of an agent a row opened.
+    GoTo(AgentKey),
 }
 
 /// Why the reader was not taken where they asked.

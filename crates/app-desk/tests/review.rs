@@ -462,6 +462,19 @@ fn a_folder_that_is_no_repository_says_so_until_it_is_one() {
 }
 
 #[test]
+fn the_card_brings_up_the_review_of_an_agent_in_a_repository() {
+    let mut on = at_the_desk();
+    let card = on.pane().card.clone().expect("the chat has a card");
+    on.press(&card.works_in.review);
+    let frame = &on.app.screen().frame;
+    let tabs = &frame.tools.as_ref().expect("the chat is on screen").tabs;
+    assert!(
+        tabs.iter()
+            .any(|tab| tab.shows == Shows::Review && tab.front)
+    );
+}
+
+#[test]
 fn a_subagent_its_provider_runs_has_no_review_of_its_own() {
     let mut desk = super::support::while_it_works();
     desk.agent_does(&[super::support::provider_subagent()]);
@@ -470,6 +483,8 @@ fn a_subagent_its_provider_runs_has_no_review_of_its_own() {
     desk.chat = desk.here.chat(&native);
     let chat = desk.chat.clone();
     desk.open(&chat);
+    let card = desk.pane().card.clone().expect("the chat has a card");
+    assert_eq!(card.works_in.review, Offer::Hidden);
     let mut on = Reader { desk };
     on.opens();
     assert!(on.pane().parts.review.is_none());

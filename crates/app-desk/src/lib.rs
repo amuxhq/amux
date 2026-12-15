@@ -28,7 +28,7 @@ use app_core::composer::ComposerNews;
 use app_core::files::{FileAct, FileFind, FilesAct, FilesNews, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{
-    Broken, ChatId, Cx, Depth, HostFacts, Interest, KeysTarget, Kit, SessionWant, Told,
+    Broken, ChatId, Cx, Depth, HostFacts, Interest, Keyboard, KeysTarget, Kit, SessionWant, Told,
 };
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::previews::{PreviewsAct, PreviewsNews};
@@ -378,8 +378,8 @@ impl Shape for Desk {
         }
     }
 
-    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
-        place.frame(body, told)
+    fn frame(place: &Place, body: &Body, told: &Told, keys: &Keyboard) -> DeskFrame {
+        place.frame(body, told, keys)
     }
 
     fn leaving(place: &Place, _: &Body, cx: &mut Cx<'_>) {

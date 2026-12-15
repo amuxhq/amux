@@ -15,7 +15,9 @@ use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
-use app_core::kit::{ChatId, Cx, Depth, Effect, HostFacts, Interest, ProfileId, SessionWant, Told};
+use app_core::kit::{
+    ChatId, Cx, Depth, Effect, HostFacts, Interest, Keyboard, ProfileId, SessionWant, Told,
+};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
@@ -229,7 +231,7 @@ impl Shape for Term {
         }
     }
 
-    fn frame(place: &Place, body: &Body, told: &Told) -> TermFrame {
+    fn frame(place: &Place, body: &Body, told: &Told, _: &Keyboard) -> TermFrame {
         place.frame(body, told)
     }
 }

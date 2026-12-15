@@ -18,7 +18,7 @@ use app_core::asks::Questions;
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::files::FilesOf;
-use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, ProfileId, Told};
+use app_core::kit::{Broken, ChatId, Cx, HostFacts, Keyboard, Kit, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::previews::PreviewsNews;
 use app_core::settings::Switch;
@@ -291,7 +291,7 @@ impl Shape for Phone {
         place.wanted(body, facts)
     }
 
-    fn frame(place: &Place, body: &Body, told: &Told) -> PhoneFrame {
+    fn frame(place: &Place, body: &Body, told: &Told, _: &Keyboard) -> PhoneFrame {
         place.frame(body, told)
     }
 

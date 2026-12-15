@@ -3,6 +3,8 @@
 //! as JSON and their Swift mirrors are generated from these definitions.
 
 uniffi::setup_scaffolding!("amux_values");
+// What the desktop app's core shows is drawn with no core running too.
+app_desk::uniffi_reexport_scaffolding!();
 
 mod bridge;
 mod code;

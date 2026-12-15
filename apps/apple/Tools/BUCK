@@ -12,6 +12,7 @@ _SWIFT = ["//apps/apple:swift"] + [_PACKAGES + package + ":swift" for package in
     "AmuxDesign",
     "AmuxFeatures",
     "AmuxMacScreens",
+    "AmuxMirror",
     "AmuxPush",
     "AmuxShell",
     "AmuxTestSupport",

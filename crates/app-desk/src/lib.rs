@@ -38,8 +38,8 @@ pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
 pub use screen::{
-    DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskPart, DeviceFilesView, MenuView,
-    PickerView, SidebarView, TabView, ToolsView, Windows,
+    DeskChanges, DeskFrame, DeskOffer, DeskOfferView, DeskOpened, DeskPart, DeviceFilesView,
+    MenuView, PickerView, SidebarView, TabView, ToolsView, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;

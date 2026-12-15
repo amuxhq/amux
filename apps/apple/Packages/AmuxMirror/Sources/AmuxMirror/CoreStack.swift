@@ -1,7 +1,13 @@
+#if os(iOS)
 import SwiftUI
 import UIKit
 
-/// The tabs, and the pages pushed over them.
+/// An iPhone's tabs, and the pages pushed over them.
+///
+/// The pages are whoever holds the path's to say: the stack goes where the
+/// path is. The person's finger is the one thing that moves it first, and the
+/// path hears of that only once a page has gone. A swipe given up on half way
+/// is nothing that happened.
 ///
 /// The tabs are the bottom page of the stack rather than a frame around it.
 /// A page covers the tab bar, New Agent and the list's title bar as it covers
@@ -17,7 +23,7 @@ import UIKit
 /// kept out of sight. A bar shared by the stack would have to slide away as
 /// the tabs come back, and UIKit drops a bar's side margins the moment it
 /// slides: the back button and the title would jump to the page's edge.
-struct PageStack<Place: Equatable, Page: Hashable, Root: View, Content: View>: UIViewControllerRepresentable {
+public struct CoreStack<Place: Equatable, Page: Hashable, Root: View, Content: View>: UIViewControllerRepresentable {
     /// Whose pages these are. Pages that change with it change at once: the
     /// person went somewhere else, rather than a page deeper or back.
     let place: Place
@@ -28,9 +34,19 @@ struct PageStack<Place: Equatable, Page: Hashable, Root: View, Content: View>: U
     let root: Root
     let content: (Page) -> Content
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    public init(
+        place: Place, title: String, path: Binding<[Page]>, root: Root, content: @escaping (Page) -> Content
+    ) {
+        self.place = place
+        self.title = title
+        _path = path
+        self.root = root
+        self.content = content
+    }
 
-    func makeUIViewController(context: Context) -> UINavigationController {
+    public func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    public func makeUIViewController(context: Context) -> UINavigationController {
         let stack = UINavigationController()
         // Out of sight rather than hidden by the stack, which would turn the
         // swipe back off with it.
@@ -40,13 +56,13 @@ struct PageStack<Place: Equatable, Page: Hashable, Root: View, Content: View>: U
         return stack
     }
 
-    func updateUIViewController(_ stack: UINavigationController, context: Context) {
+    public func updateUIViewController(_ stack: UINavigationController, context: Context) {
         context.coordinator.update(to: self, in: stack)
     }
 
     @MainActor
-    final class Coordinator: NSObject, UINavigationControllerDelegate {
-        private var wanted: PageStack
+    public final class Coordinator: NSObject, UINavigationControllerDelegate {
+        private var wanted: CoreStack
         private let root: UIHostingController<Root>
         /// The pages the stack was last settled on. The stack's own list
         /// drops a page as soon as a swipe starts, which the person may yet
@@ -54,7 +70,7 @@ struct PageStack<Place: Equatable, Page: Hashable, Root: View, Content: View>: U
         private var settled: [PageController<Page, Content>] = []
         private var place: Place
 
-        init(_ wanted: PageStack) {
+        init(_ wanted: CoreStack) {
             self.wanted = wanted
             place = wanted.place
             root = UIHostingController(rootView: wanted.root)
@@ -66,7 +82,7 @@ struct PageStack<Place: Equatable, Page: Hashable, Root: View, Content: View>: U
             nameWhatIsBeneath()
         }
 
-        func update(to wanted: PageStack, in stack: UINavigationController) {
+        func update(to wanted: CoreStack, in stack: UINavigationController) {
             self.wanted = wanted
             root.rootView = wanted.root
             for controller in settled { controller.hosting.rootView = wanted.content(controller.page) }
@@ -113,7 +129,7 @@ struct PageStack<Place: Equatable, Page: Hashable, Root: View, Content: View>: U
             }
         }
 
-        func navigationController(
+        public func navigationController(
             _ stack: UINavigationController, didShow controller: UIViewController, animated: Bool
         ) {
             let showing = stack.viewControllers.compactMap { $0 as? PageController<Page, Content> }
@@ -188,3 +204,4 @@ private final class PageBar: UINavigationController {
         return nil
     }
 }
+#endif

@@ -112,7 +112,6 @@ final class MacChat: ChatSurface {
         model.store(data, name: name, mime: mime, image: image)
     }
 
-    func pastesAsAttachment(_ words: String) -> Bool { Bridge.pastesAsAttachment(words) }
     var canSend: Bool { model.canSend }
     var hasMessage: Bool { model.hasMessage }
     var canResume: Bool { model.canResume }

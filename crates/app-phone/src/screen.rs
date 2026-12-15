@@ -1,6 +1,6 @@
 use app_core::kit::{Effect, Offer};
 use app_core::new_agent::NotMade;
-use app_core::{FieldId, Gone, ScreenMoved, SharedMoved, parts};
+use app_core::{FieldId, Gone, Pages, ScreenMoved, SharedMoved, parts};
 
 use crate::place::StackPage;
 use crate::{PhoneIntent, SheetKind, Tab};
@@ -100,22 +100,40 @@ pub struct KeysTo {
     pub ask: u64,
 }
 
+/// The screen when the app opens, its chats following on their own.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneOpened {
+    pub frame: PhoneFrame,
+    pub pages: Pages,
+}
+
 /// Everything the native app does to be level with the core: first its copy
 /// of the screen, then what only the platform can do, in order.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct PhoneChanges {
+    /// In the first alone, which starts the copy.
+    pub opened: Option<PhoneOpened>,
+    /// These and what moved in `shared` never speak of each other.
     pub frame: Vec<PhonePart>,
     pub shared: Vec<SharedMoved>,
     pub effects: Vec<Effect>,
 }
 
 impl PhoneChanges {
-    pub fn new(moved: Vec<ScreenMoved<PhonePart>>, effects: Vec<Effect>) -> Self {
-        let (frame, shared) = ScreenMoved::split(moved);
-        Self {
-            frame,
-            shared,
+    pub fn new(moved: Vec<ScreenMoved<PhoneFrame, PhonePart>>, effects: Vec<Effect>) -> Self {
+        let mut changes = Self {
             effects,
+            ..Self::default()
+        };
+        for one in moved {
+            match one {
+                ScreenMoved::Whole(frame, pages) => {
+                    changes.opened = Some(PhoneOpened { frame, pages });
+                }
+                ScreenMoved::Frame(part) => changes.frame.push(part),
+                ScreenMoved::Shared(moved) => changes.shared.push(moved),
+            }
         }
+        changes
     }
 }

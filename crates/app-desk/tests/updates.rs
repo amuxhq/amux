@@ -189,3 +189,28 @@ fn a_name_being_typed_for_the_device_holds_a_restart_back() {
     desk.w.advance(20 * MINUTE);
     assert!(desk.restarts().is_empty());
 }
+
+#[test]
+fn a_restart_for_an_update_opens_the_chat_that_was_open() {
+    let mut desk = with_an_update();
+    desk.goes_behind();
+    desk.w.advance(10 * MINUTE);
+    assert_eq!(desk.restarts(), [true]);
+    let desk = desk.quit();
+    assert_eq!(desk.app.screen().frame.chat, Some(desk.chat.clone()));
+    assert!(desk.app.screen().chats.contains_key(&desk.chat));
+    // Only that once: the next start is an ordinary one.
+    let desk = desk.quit();
+    assert_eq!(desk.app.screen().frame.chat, None);
+}
+
+#[test]
+fn a_press_after_a_restart_leaves_the_person_where_they_are() {
+    let mut desk = with_an_update();
+    desk.goes_behind();
+    desk.w.advance(10 * MINUTE);
+    desk.app = desk.w.relaunch(desk.app);
+    desk.app.host(HostNews::Touched);
+    desk.w.settle();
+    assert_eq!(desk.app.screen().frame.chat, None);
+}

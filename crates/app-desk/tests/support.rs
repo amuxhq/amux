@@ -6,7 +6,7 @@ use app_core::fleet::{AgentListView, AgentQuestion, AgentRow, AgentView, AgentsV
 use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Output, Request, Response, Words};
 use app_core::message::{MessageAct, Picked};
 use app_core::{Act, ChatPane, FieldId, Offer, Page};
-use app_desk::{DeskConfig, DeskCore, DeskIntent};
+use app_desk::{DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskOffer, Rail};
 use app_test::TestApp;
 use app_world::{Ask, Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
@@ -403,6 +403,33 @@ impl Home {
     pub fn open(&mut self, agent: &AgentKey) {
         let open = row(&self.app, agent).menu.open.clone();
         self.press(&open);
+    }
+
+    /// Does something about the window, offered or not.
+    pub fn go(&mut self, intent: DeskIntent) {
+        self.app.press_stale(intent);
+        self.w.settle();
+    }
+
+    pub fn press_desk(&mut self, offer: &DeskOffer) {
+        self.app.press(offer);
+        self.w.settle();
+    }
+
+    pub fn frame(&self) -> &DeskFrame {
+        &self.app.screen().frame
+    }
+
+    /// The agent whose chat is in the middle of the window, as the person
+    /// sees it: none on the New Agent page or anywhere else.
+    pub fn centre(&self) -> Option<AgentKey> {
+        let frame = self.frame();
+        let shown = frame.windows.main && frame.rail == Rail::Agents;
+        frame.chat.clone().filter(|_| shown).map(|chat| chat.agent)
+    }
+
+    pub fn on_new_agent_page(&self) -> bool {
+        self.app.screen().pages.new_agent.is_some()
     }
 
     pub fn search(&mut self, words: &str) {

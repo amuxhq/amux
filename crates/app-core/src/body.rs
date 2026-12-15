@@ -163,6 +163,8 @@ impl Chat {
     /// takes the place of the message, else the message, while there is
     /// either.
     pub fn typed_in(&self, id: &ChatId, told: &Told) -> Option<KeysTarget> {
+        // Nothing of a chat is on screen before its profile's list is.
+        told.fleet_so_far(&id.profile)?;
         if self.around.gone.is_some() {
             return None;
         }

@@ -91,7 +91,7 @@ impl Place {
             SidebarAct::Toggle => self.toggle_sidebar(),
             SidebarAct::Fits(fits) => self.fits = fits,
             SidebarAct::Settled(settled) => {
-                if let Some(walk) = profile.as_ref().and_then(|it| self.walks.get_mut(it)) {
+                if let Some(walk) = self.walk_mut() {
                     walk.settled = settled;
                 }
                 // No list is narrowed by words the person cannot see.
@@ -129,7 +129,7 @@ impl Place {
             SidebarAct::Find => {
                 self.show(Rail::Agents);
                 self.bring_sidebar();
-                if let Some(walk) = profile.as_ref().and_then(|it| self.walks.get_mut(it))
+                if let Some(walk) = self.walk_mut()
                     && walk.settled
                 {
                     walk.settled = false;

@@ -84,6 +84,12 @@ impl Place {
         self.walks.entry(profile.clone()).or_default()
     }
 
+    /// Where the person is in the profile in front.
+    pub(crate) fn walk_mut(&mut self) -> Option<&mut Walk> {
+        let front = self.front.clone()?;
+        Some(self.walk_of(&front))
+    }
+
     /// The chat in the middle of the window, on screen or not.
     pub(crate) fn centre(&self) -> Option<&ChatId> {
         self.walk()?.centre.as_ref()

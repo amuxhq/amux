@@ -121,7 +121,7 @@ struct FirstAgent {
 }
 
 /// What the daemon knows that a profile's onboarding is derived from.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
     /// The install runs a supervisor, which a login item could start.
     pub supervised: bool,
@@ -175,7 +175,8 @@ impl Onboarding {
         }
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+    /// Moves whenever what is kept or found for any profile does.
+    pub fn subscribe(&self) -> watch::Receiver<()> {
         self.changed.subscribe()
     }
 
@@ -232,13 +233,18 @@ impl Onboarding {
                 .all(|step| of_profile.dismissed.contains(&step))
     }
 
-    /// The person dismissed "Finish setting up" for `profile` with
-    /// `skipped` skipped.
-    pub(crate) fn dismiss(&self, profile: ProfileId, skipped: &[Id]) -> io::Result<()> {
+    /// The person dismissed "Finish setting up" for `profile`, putting off
+    /// the steps in `needed` and leaving `skipped` skipped. One write, so
+    /// the steps are never put off without the dismissal that put them off.
+    fn dismiss(&self, profile: ProfileId, needed: &[Id], skipped: &[Id]) -> io::Result<()> {
         let skipped: BTreeSet<Step> = skipped.iter().filter_map(|id| Step::of(*id)).collect();
         self.change(|stored| {
+            let mut moved = false;
+            for &step in needed {
+                moved |= put_off(stored, profile, step);
+            }
             let of = stored.profiles.entry(profile).or_default();
-            !std::mem::replace(&mut of.dismissed, skipped.clone()).eq(&skipped)
+            !std::mem::replace(&mut of.dismissed, skipped.clone()).eq(&skipped) || moved
         })
     }
 
@@ -260,18 +266,7 @@ impl Onboarding {
 
     /// The person chose "Later" on a step.
     pub(crate) fn skip(&self, profile: ProfileId, step: Id) -> io::Result<()> {
-        let Some(named) = Step::of(step) else {
-            return Ok(());
-        };
-        self.change(|stored| match installation_wide(step) {
-            true => stored.skipped.insert(named),
-            false => stored
-                .profiles
-                .entry(profile)
-                .or_default()
-                .skipped
-                .insert(named),
-        })
+        self.change(|stored| put_off(stored, profile, step))
     }
 
     /// `caller` had `made` started on this host. A person's agent started
@@ -482,11 +477,11 @@ impl Onboarding {
             }
             Some(Answer::Dismiss(_)) => {
                 let mut follow = Vec::new();
-                let mut skipped = Vec::new();
+                let (mut needed, mut skipped) = (Vec::new(), Vec::new());
                 for step in self.steps(profile, facts.clone()) {
                     match step.state() {
                         StepState::Needed => {
-                            kept(self.skip(profile, step.id()))?;
+                            needed.push(step.id());
                             follow.push(Follow::Step(step.id(), StepOutcome::Skipped));
                         }
                         StepState::Skipped => {}
@@ -494,7 +489,7 @@ impl Onboarding {
                     }
                     skipped.push(step.id());
                 }
-                kept(self.dismiss(profile, &skipped))?;
+                kept(self.dismiss(profile, &needed, &skipped))?;
                 follow
             }
             None => return Err(bad_answer("the request carries no answer")),
@@ -514,6 +509,23 @@ impl Onboarding {
         drop(stored);
         self.changed.send_replace(());
         Ok(())
+    }
+}
+
+/// Puts off `step`, for the installation or for `profile` as the step is
+/// kept: whether it was not put off already.
+fn put_off(stored: &mut Stored, profile: ProfileId, step: Id) -> bool {
+    let Some(named) = Step::of(step) else {
+        return false;
+    };
+    match installation_wide(step) {
+        true => stored.skipped.insert(named),
+        false => stored
+            .profiles
+            .entry(profile)
+            .or_default()
+            .skipped
+            .insert(named),
     }
 }
 
@@ -829,7 +841,7 @@ mod tests {
         // brings finishing back.
         let steps = again.steps(desk, facts.clone());
         assert!(!again.dismissed(desk, &steps));
-        again.dismiss(desk, &[Id::PairPhone]).unwrap();
+        again.dismiss(desk, &[], &[Id::PairPhone]).unwrap();
         assert!(again.dismissed(desk, &steps));
         again.skip(desk, Id::KeepReachable).unwrap();
         assert!(!again.dismissed(desk, &again.steps(desk, facts)));

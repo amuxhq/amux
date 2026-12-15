@@ -239,17 +239,20 @@ impl Place {
                     .collect();
                 (keys, inside.asked)
             });
+            let mut answered = false;
             for key in keys {
-                self.work_on(key);
+                answered |= self.work_on(key);
             }
-            // One call's work may be what another waits for.
-            if self.with(|inside| inside.asked) == before {
+            // One call's work may be what another waits for: what it
+            // changed here, or what it said to another.
+            if !answered && self.with(|inside| inside.asked) == before {
                 return;
             }
         }
     }
 
-    fn work_on(self, key: Key) {
+    /// Whether the host answered anything on the call.
+    fn work_on(self, key: Key) -> bool {
         // Taken out while it works, as it asks the world for things.
         let taken = self.with(|inside| {
             let stage = &mut inside.calls.get_mut(&key).expect("the call is there").stage;
@@ -258,6 +261,7 @@ impl Place {
         let Stage::Answering(mut answering) = taken else {
             unreachable!("only a call being answered is worked on");
         };
+        let mut answered = false;
         loop {
             let next = answering
                 .as_mut()
@@ -270,8 +274,8 @@ impl Place {
                     .came(next)
             });
             match after {
-                After::GoesOn => {}
-                After::Over => return,
+                After::GoesOn => answered = true,
+                After::Over => return true,
                 After::Waits => break,
             }
         }
@@ -279,5 +283,6 @@ impl Place {
             let call = inside.calls.get_mut(&key).expect("the call is there");
             call.stage = Stage::Answering(answering);
         });
+        answered
     }
 }

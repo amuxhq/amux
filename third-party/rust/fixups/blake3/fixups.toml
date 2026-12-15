@@ -10,6 +10,10 @@ buildscript.run = false
 
 ## The various X86 platform fixups
 
+# Optimised in development builds too, as Cargo.toml's
+# [profile.dev.package] says.
+rustc_flags = ["-Copt-level=3"]
+
 ['cfg(target_arch = "x86_64")']
 cfgs = ["blake3_sse2_ffi", "blake3_sse41_ffi", "blake3_avx2_ffi", "blake3_avx512_ffi"]
 

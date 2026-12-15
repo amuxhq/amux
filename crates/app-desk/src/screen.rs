@@ -126,6 +126,10 @@ pub struct SidebarView {
     pub on: bool,
     /// It lists the settled agents in place of the others, with no search.
     pub settled: bool,
+    /// The search field is drawn in place of its button: while it holds
+    /// words, and while it has the keys or is asked to take them, empty or
+    /// not.
+    pub search: bool,
     /// The row lit: the open chat's agent, or the head of its family where
     /// only that is listed. None with the New Agent page in the middle.
     pub lit: Option<AgentKey>,
@@ -140,6 +144,7 @@ impl Default for SidebarView {
         Self {
             on: false,
             settled: false,
+            search: false,
             lit: None,
             show_settled: Offer::Hidden,
             show_others: Offer::Hidden,

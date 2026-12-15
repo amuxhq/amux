@@ -17,7 +17,12 @@ impl Feed {
             FeedAct::Turn(turn) => {
                 self.folded += 1;
                 match ui_view::toggle_turn(state, turn, &mut self.fold.turns) {
-                    TurnToggle::Opened => cx.open_turn(chat, turn),
+                    // The reader stays with what they opened, rather than
+                    // be carried on to the newest row as its work comes.
+                    TurnToggle::Opened => {
+                        cx.reader_at_newest(chat, false);
+                        cx.open_turn(chat, turn);
+                    }
                     TurnToggle::Retried => {
                         cx.close_turn(chat, turn);
                         cx.open_turn(chat, turn);

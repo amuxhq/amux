@@ -1,12 +1,13 @@
 //! Shells in an agent's folder, opened beside its chat.
 
+use app_core::accounts::AccountsAct;
 use app_core::fleet::FleetAct;
 use app_core::kit::{Effect, Kind};
 use app_core::terminals::{
     TerminalCopyOf, TerminalKeyPress, TerminalProblem, TerminalRowKey, TerminalScreenView,
     TerminalSized, TerminalState, TerminalsAct, TerminalsDid, TerminalsProblem, TerminalsView,
 };
-use app_core::{Act, Offer, Why};
+use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
 use app_world::{Terminal, World, experiments};
@@ -157,6 +158,44 @@ fn terminals_are_offered_only_once_the_agents_device_says_it_runs_them() {
 }
 
 #[test]
+fn an_agent_just_started_opens_a_terminal_once_its_device_lists_it() {
+    let mut w = World::new(1);
+    let studio = w.machine_running("studio", &[&experiments::TERMINALS]);
+    studio.write("web/.git/HEAD", "ref: refs/heads/main\n");
+    let first = studio.agent_in("web-first", "~/web");
+    let mut app = w.attach::<DeskCore>(studio);
+    let profile = ByteKey(studio.profile());
+    app.press_stale(Act::Accounts(AccountsAct::Switch(profile.clone())));
+    app.press_stale(DeskIntent::OpenPage(Page::NewAgent));
+    w.settle();
+    app.type_into(&FieldId::NewAgent(profile), "fix the login");
+    let start = app.screen().pages.new_agent.as_ref().unwrap().start.clone();
+    app.press(&start);
+    w.settle();
+    w.advance(20);
+    let mut agents = studio.agents();
+    agents.retain(|agent| *agent != first);
+    let [agent] = &agents[..] else {
+        panic!("one agent started: {agents:?}");
+    };
+    let agent = agent.clone();
+    let chat = studio.chat(&agent);
+    let menu = app.screen().frame.menu.terminal.clone();
+    assert!(menu.ready().is_some(), "{menu:?}");
+    let mut desk = Desk {
+        w,
+        studio,
+        here: studio,
+        agent,
+        chat,
+        app,
+    };
+    desk.open_terminal();
+    assert_eq!(desk.state(), TerminalState::Live);
+    assert_eq!(desk.shell().viewers(), ["Mac"]);
+}
+
+#[test]
 fn a_new_shell_is_made_in_the_agents_folder_at_the_size_it_is_drawn() {
     let mut desk = at_the_desk();
     let view = desk.open_terminal();
@@ -200,6 +239,26 @@ fn a_new_terminal_leaves_the_others_as_they_were() {
     assert_eq!(shells[0].typed(), "top\r");
     assert!(shells[0].is_running());
     assert_eq!(shells[0].viewers(), [""; 0], "out of sight, it is let go");
+}
+
+#[test]
+fn each_shell_listed_says_which_tab_has_it() {
+    let mut desk = at_the_desk();
+    let first = desk.open_terminal();
+    let second = desk.new_terminal();
+    let elsewhere = desk.studio.starts_terminal(&desk.agent);
+    desk.until_drawn();
+    let shells = desk.terminals().shells.iter();
+    let mut tabs: Vec<(String, Option<u64>)> =
+        shells.map(|shell| (shell.id.clone(), shell.tab)).collect();
+    tabs.sort_by_key(|(_, tab)| *tab);
+    let ids: Vec<Option<u64>> = tabs.iter().map(|(_, tab)| *tab).collect();
+    assert_eq!(ids, [None, Some(first), Some(second)]);
+    assert_eq!(
+        tabs[0].0,
+        elsewhere.id(),
+        "the one started elsewhere has none"
+    );
 }
 
 #[test]

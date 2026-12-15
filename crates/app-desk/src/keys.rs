@@ -8,7 +8,7 @@
 //! when nothing has them and the chat's field or question comes.
 
 use app_core::kit::{Cx, KeysTarget, Told};
-use app_core::{Body, ByteKey, FieldId};
+use app_core::{Body, ByteKey, FieldId, Page};
 
 use crate::place::Place;
 use crate::tools::Shows;
@@ -103,11 +103,22 @@ impl Place {
             KeysTarget::Address(chat, page) => self.tools_shown().is_some_and(|(at, tools)| {
                 at == chat && tools.front().map(|tab| &tab.shows) == Some(&Shows::Page(*page))
             }),
+            KeysTarget::Field(FieldId::SshConnectsAs(profile) | FieldId::SshName(profile)) => {
+                self.ssh_choices_shown(profile, body)
+            }
             KeysTarget::Agents => self.sidebar_shown(),
             // Fields over the window, and what the platform keeps, are the
             // platform's to say are gone.
             KeysTarget::Field(_) | KeysTarget::Other => true,
         }
+    }
+
+    /// The choices for a machine to add over SSH, over Devices in front.
+    fn ssh_choices_shown(&self, profile: &ByteKey, body: &Body) -> bool {
+        let devices = self.pages(body).contains(&Page::Devices) && self.device_shown().is_none();
+        let front = self.front.as_ref() == Some(&profile.0);
+        let choosing = body.profiles.get(&profile.0);
+        devices && front && choosing.is_some_and(|at| at.devices.choosing())
     }
 
     pub(crate) fn settle_keys(&mut self, body: &Body, cx: &mut Cx<'_>) {

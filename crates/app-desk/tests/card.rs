@@ -366,6 +366,25 @@ fn its_settings_open_at_the_first_list_there_is_and_are_put_away() {
 }
 
 #[test]
+fn each_list_of_settings_opens_by_itself() {
+    let desk = at_the_desk();
+    assert_eq!(
+        desk.card().runs_on.open_efforts,
+        Offer::Hidden,
+        "nothing in it"
+    );
+    let mut desk = with_offers(desk);
+    let efforts = desk.card().runs_on.open_efforts.clone();
+    desk.press(&efforts);
+    assert_eq!(desk.card().picking, Some(AgentSetting::Effort));
+    let permissions = desk.card().runs_on.open_permissions.clone();
+    desk.press(&permissions);
+    assert_eq!(desk.card().picking, Some(AgentSetting::Permission));
+    desk.press(&permissions);
+    assert_eq!(desk.card().picking, None, "pressed again, it closes");
+}
+
+#[test]
 fn an_exited_agent_is_not_set() {
     let mut desk = to_be_set();
     let before = pick(desk.card(), &model("haiku"));

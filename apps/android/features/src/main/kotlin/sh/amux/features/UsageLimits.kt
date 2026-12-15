@@ -22,8 +22,8 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Ramp
 import sh.amux.design.Space
-import sh.amux.uiview.LimitStanding
-import sh.amux.uiview.LimitView
+import sh.amux.appcore.LimitStanding
+import sh.amux.appcore.LimitView
 import sh.amux.words.UsageWords
 
 /**

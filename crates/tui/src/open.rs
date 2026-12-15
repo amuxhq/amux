@@ -38,7 +38,7 @@ pub fn opening(name: &str) -> Opening {
     }
 }
 
-/// Writes the bytes as `name`, a [`ui_view::saved_file_name`], into a new
+/// Writes the bytes as `name`, a [`ui_format::saved_file_name`], into a new
 /// private folder, answering the file's path.
 /// The folder outlives this call, since the app reading it starts later;
 /// the system clears its temporary folders in time.

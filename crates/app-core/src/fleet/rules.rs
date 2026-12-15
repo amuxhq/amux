@@ -133,7 +133,7 @@ impl Fleet {
                 if !self.may(profile, &agent, Change::Settle, cx.told()) {
                     return None;
                 }
-                match ui_view::settle_warning(fleet, &agent)?.asks() {
+                match crate::settle_warning(fleet, &agent)?.asks() {
                     true => self.asking = Some(Asking::Settle(agent)),
                     false => self.file(profile, agent, Change::Settle, cx),
                 }
@@ -313,7 +313,7 @@ impl Fleet {
         self.open = open;
         self.follow_highlight(profile, cx.told());
         if let Have::Have(fleet) = cx.told().fleet(profile) {
-            self.need_you = ui_view::need_you(fleet, super::view::here(fleet));
+            self.need_you = crate::need_you(fleet, super::view::here(fleet));
         }
         news
     }

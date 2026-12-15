@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use ui_view::{ReviewCodeLine, ReviewHeader, ReviewRow, ReviewRowOf, file_head};
+use crate::{ReviewCodeLine, ReviewHeader, ReviewRow, ReviewRowOf, file_head};
 use wire::{
     EditReviewResponse, ReviewAnchor, ReviewComment, ReviewPutComment, ReviewSummary, review_edit,
     review_placement,
@@ -70,7 +70,7 @@ impl Spot {
         (from, to): (usize, usize),
     ) -> Option<Self> {
         let (from, to) = (from.min(to), from.max(to));
-        let anchor = ui_view::anchor_in_rows(header, rows, from, to)?;
+        let anchor = crate::anchor_in_rows(header, rows, from, to)?;
         let removed = anchor.commit != header.snapshot;
         let picked = code(&rows[from..=to]);
         Some(Self {
@@ -110,7 +110,7 @@ impl Writing {
         let path = path.unwrap_or_else(|| anchor.path.clone());
         let at = placed.and_then(|placed| placed.at.as_ref());
         let removed = matches!(at, Some(review_placement::At::Compared(_)));
-        let code = ui_view::comment_code(&path, comment);
+        let code = crate::comment_code(&path, comment);
         let lines = anchor.lines.unwrap_or_default();
         Self {
             of: match comment.round {

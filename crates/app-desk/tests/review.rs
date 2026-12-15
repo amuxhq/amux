@@ -11,10 +11,8 @@ use app_core::{Act, FieldId, Offer, Why};
 use app_desk::{DeskCore, DeskIntent, Shows};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use ui_view::{
-    LineKind, ReviewBanner, ReviewCommentState, ReviewHeader, ReviewRow, ReviewRowOf, ReviewView,
-    SentReviewRef,
-};
+use app_core::{ReviewBanner, ReviewCommentState, ReviewHeader, ReviewRow, ReviewRowOf, ReviewView};
+use ui_format::{LineKind, SentReviewRef};
 use wire::ByteKey;
 
 use super::support::Desk;

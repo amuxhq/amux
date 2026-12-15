@@ -6,7 +6,7 @@ use app_core::kit::{KeysTarget, Offer};
 use app_core::{FieldId, Page};
 use app_desk::{DeskIntent, Shows, SidebarAct, ToolsAct};
 use ui_state::AgentKey;
-use ui_view::SectionKind;
+use app_core::SectionKind;
 use wire::ByteKey;
 
 use crate::support::{Home, at_home};

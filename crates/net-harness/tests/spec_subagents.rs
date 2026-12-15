@@ -26,9 +26,7 @@ use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Topology};
 use provider_fakes::script::{Ask, Step, Subagent, Tool, ToolClass};
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, Attention, Composer, Connection, FleetMsg, FleetState, JobStop};
-use ui_view::{
-    AskCard, ChatAgents, ChoiceOutcome, FleetCard, Placement, Row, RowKind, SectionKind,
-};
+use app_core::{AskCard, ChatAgents, ChoiceOutcome, FleetCard, Placement, Row, RowKind, SectionKind};
 use wire::{ExitCause, Lifecycle};
 
 /// Matches `app_core::kit::session::WIDE_CAP`, the most outline entries an open
@@ -319,7 +317,7 @@ impl Client {
     }
 
     fn fleet_card(&self, agent: &AgentKey) -> Option<FleetCard> {
-        ui_view::fleet_card(&self.fleet.lock().unwrap(), &self.local_host, &agent.agent)
+        app_core::fleet_card(&self.fleet.lock().unwrap(), &self.local_host, &agent.agent)
     }
 
     fn need_you(&self) -> u32 {

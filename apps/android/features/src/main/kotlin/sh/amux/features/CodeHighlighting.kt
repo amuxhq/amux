@@ -16,10 +16,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import sh.amux.design.AmuxColors
-import sh.amux.uiview.CodeRun
-import sh.amux.uiview.HighlightedCode
-import sh.amux.uiview.PatchHunk
-import sh.amux.uiview.TokenKind
+import sh.amux.uiformat.CodeRun
+import sh.amux.uiformat.HighlightedCode
+import sh.amux.uiformat.PatchHunk
+import sh.amux.uiformat.TokenKind
 import kotlin.coroutines.coroutineContext
 
 /**

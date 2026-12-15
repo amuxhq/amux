@@ -2,7 +2,7 @@ use ui_state::{
     Composer as Mode, InputOutcome, InputState, InputWhat, ItemClass, JobStop, PhaseView, Refusal,
     RefusalReason, SessionState,
 };
-use ui_view::{Act as KindAct, Slash, act_input};
+use crate::{feed::inputs::Act as KindAct, Slash, act_input};
 use wire::{Input, PromptInput, PromptSubmission, SendQueuedNow, StopJob, WithdrawQueued};
 
 use super::{
@@ -210,7 +210,7 @@ impl Composer {
         let Some(session) = cx.told().session(chat) else {
             return;
         };
-        if ui_view::untaken(session.state(), &prompt.attachments).is_some() {
+        if crate::untaken(session.state(), &prompt.attachments).is_some() {
             self.notice = Some(Notice::NotSent(Refusal::of(RefusalReason::Unsupported)));
             return;
         }
@@ -258,7 +258,7 @@ impl Composer {
             return false;
         };
         let typed = self.message.words().clone();
-        match ui_view::slash(session.state(), &typed.text) {
+        match crate::slash(session.state(), &typed.text) {
             Slash::Prompt => return false,
             Slash::Pick(command) | Slash::Unknown { command, .. } if !running => {
                 self.notice = Some(Notice::NotRunning(command));
@@ -274,9 +274,9 @@ impl Composer {
                     .trim_start_matches('/')
                     .starts_with("effort");
                 self.notice = Some(Notice::NotRunning(if effort {
-                    ui_view::ClientCommand::Effort
+                    crate::ClientCommand::Effort
                 } else {
-                    ui_view::ClientCommand::Model
+                    crate::ClientCommand::Model
                 }));
             }
             Slash::Set(input) => {
@@ -947,7 +947,7 @@ pub(super) fn stop(chat: &ChatId, told: &Told) -> Offer<KindAct, Why> {
         JobStop::Unavailable => {}
     }
     let turn = state.phase() == PhaseView::Working
-        || ui_view::ask_card(state).is_some_and(|card| card.stops_turn);
+        || crate::ask_card(state).is_some_and(|card| card.stops_turn);
     match state.can_send() && turn {
         true => Offer::Ready(KindAct::Interrupt),
         false => Offer::Hidden,

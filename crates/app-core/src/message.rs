@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use ui_view::AttachmentView;
+use ui_format::AttachmentView;
 use wire::attachment::Of;
 use wire::{Attachment, BlobRef};
 
@@ -27,13 +27,13 @@ pub enum MessageAct {
     Typed { words: Words, rev: u64 },
     /// Files picked, dropped or pasted. Nothing of them has been read.
     Attach { files: Vec<Picked>, at: Option<u32> },
-    /// A paste too long to be words (see [`ui_view::pastes_as_attachment`]).
+    /// A paste too long to be words (see [`ui_format::pastes_as_attachment`]).
     AttachText { text: String, at: Option<u32> },
     /// Words being replied to.
     Quote { words: String, at: Option<u32> },
-    /// A place in a file, as [`ui_view::file_reference`] writes it.
+    /// A place in a file, as [`crate::file_reference`] writes it.
     Refer { reference: String, at: Option<u32> },
-    /// One of the commands offered, as [`ui_view::CommandMatch`] fills it
+    /// One of the commands offered, as [`crate::CommandMatch`] fills it
     /// in.
     Fill(String),
 }
@@ -204,7 +204,7 @@ impl Message {
                 self.insert_files(vec![file], at);
             }
             MessageAct::Quote { words, at } => {
-                let block = ui_view::quote_block(&self.words().before(at), &words);
+                let block = ui_format::quote_block(&self.words().before(at), &words);
                 self.field.insert(&Words::plain(block), at);
             }
             MessageAct::Refer { reference, at } => {

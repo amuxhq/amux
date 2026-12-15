@@ -5,7 +5,7 @@ use std::fs;
 use app_core::files::{FileAct, FilesAct, FilesOf, FilesPane, Listing};
 use app_core::{Act, Tool};
 use app_phone::{PhoneIntent, PhonePage, SheetKind, Tab};
-use ui_view::FileLink;
+use ui_format::FileLink;
 use wire::ByteKey;
 
 use crate::support::{Pocket, on_each_phone};

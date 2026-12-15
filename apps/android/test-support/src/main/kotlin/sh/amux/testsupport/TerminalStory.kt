@@ -18,15 +18,15 @@ import sh.amux.appvalues.TerminalRowKey
 import sh.amux.appvalues.TerminalRunState
 import sh.amux.appvalues.TerminalSelection
 import sh.amux.features.TerminalScreenState
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.TerminalCard
-import sh.amux.uiview.TerminalInk
-import sh.amux.uiview.TerminalSpan
-import sh.amux.uiview.TerminalUnderlineStyle
+import sh.amux.uiformat.AttachmentView
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProsePart
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
+import sh.amux.uiformat.TerminalCard
+import sh.amux.uiformat.TerminalInk
+import sh.amux.uiformat.TerminalSpan
+import sh.amux.uiformat.TerminalUnderlineStyle
 
 /**
  * Terminals standing still, for the storybook: each line is written as a

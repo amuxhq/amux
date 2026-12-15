@@ -43,8 +43,8 @@ DEFAULT_TARGETS = [
     "//crates/interpret:integration",
     "//crates/tui:unit",
     "//crates/tui:integration",
-    "//crates/ui-view:unit",
-    "//crates/ui-view:integration",
+    "//crates/ui-format:unit",
+    "//crates/app-core:integration",
 ]
 # Where goldens are committed: beside each crate's tests, and the terminal
 # journeys' screens.

@@ -21,7 +21,7 @@ os = { workspace = true }
 ui-state = { workspace = true }
 settings = { workspace = true }
 ui-code = { workspace = true }
-ui-view = { workspace = true }
+ui-format = { workspace = true }
 wire = { workspace = true }
 anyhow = { workspace = true }
 arboard = { workspace = true }

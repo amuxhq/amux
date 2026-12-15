@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use ui_view::{LineKind, ReviewCodeLine, ReviewRow, ReviewRowOf};
+use crate::{ReviewCodeLine, ReviewRow, ReviewRowOf};
+use ui_format::LineKind;
 
 /// How far either side of a place is looked at to tell it from others that
 /// read the same.

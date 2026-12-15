@@ -21,7 +21,7 @@ use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPar
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_values::{AttachConfig, BridgeError};
 use client::{Installation, Surface, SystemClock};
-use ui_view::{CodeScope, FoundInFile, HighlightedCode, Markdown};
+use ui_format::{CodeScope, FoundInFile, HighlightedCode, Markdown};
 use wire::ByteKey;
 
 use crate::{front_door, shared_runtime};

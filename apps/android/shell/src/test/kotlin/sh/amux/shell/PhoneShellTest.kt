@@ -19,8 +19,8 @@ import sh.amux.appcore.Act
 import sh.amux.appcore.CardAct
 import sh.amux.appcore.AskField
 import sh.amux.appcore.AsksAct
-import sh.amux.uiview.AskMode
-import sh.amux.uiview.CardState
+import sh.amux.appcore.AskMode
+import sh.amux.appcore.CardState
 import sh.amux.appcore.SendOrStop
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.features.AskReviewTags
@@ -37,11 +37,11 @@ import sh.amux.features.TerminalTags
 import sh.amux.appcore.TerminalsAct
 import sh.amux.features.ReviewTags
 import sh.amux.appcore.ReviewAct
-import sh.amux.uiview.ReviewRowOf
+import sh.amux.appcore.ReviewRowOf
 import sh.amux.features.SettingsTags
 import sh.amux.appcore.NewAgentAct
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FolderRowOf
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FolderRowOf
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.MessageAct
 import sh.amux.features.ChatComposerTags
@@ -242,7 +242,7 @@ class PhoneShellTest {
             m.frame.tab.value == PhoneTab.DEVICES && m.frame.stack.value.isEmpty() && m.shared.pages.devices.value != null
         })
         compose.onNodeWithTag(TestTags.HOSTS_SCREEN).assertIsDisplayed()
-        for (row in mirror.shared.pages.devices.value!!.rows.filter { it.place != sh.amux.uiview.DevicePlace.THIS_DEVICE }) {
+        for (row in mirror.shared.pages.devices.value!!.rows.filter { it.place != sh.amux.appcore.DevicePlace.THIS_DEVICE }) {
             compose.onNodeWithTag(TestTags.hostsRow(row.host)).assertExists()
         }
     }

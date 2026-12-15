@@ -3,7 +3,7 @@ package sh.amux.words
 import sh.amux.push.PushWords
 import sh.amux.uistate.ExitCause
 import sh.amux.appvalues.RelayLink
-import sh.amux.uiview.SecondLine
+import sh.amux.appcore.SecondLine
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale

@@ -6,7 +6,7 @@ use app_core::card::{CardAct, CardView, Section, SectionLine, Urgent};
 use app_desk::DeskIntent;
 use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
-use ui_view::ChildStanding;
+use app_core::ChildStanding;
 use wire::{
     AgentCapabilities, AgentSettings, BackgroundJob, BackgroundJobs, BackgroundKind, Catalogue,
     ClaudeSnapshot, OfferedMode, OfferedModel, OfferedPermission, Snapshot, TaskList,
@@ -374,7 +374,7 @@ fn write_changes(studio: Machine, at: &str) {
 }
 
 const CARD_VIEW: &str = "\
-use ui_view::{FleetCard, TasksView};
+use app_core::{FleetCard, TasksView};
 
 /// What stands beside a chat.
 #[derive(Clone, Debug, PartialEq)]

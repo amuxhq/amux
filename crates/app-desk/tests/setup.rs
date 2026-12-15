@@ -13,7 +13,7 @@ use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use ui_view::{HomeCard, SetupOrder, SetupStep};
+use app_core::{HomeCard, SetupOrder, SetupStep};
 use wire::ByteKey;
 
 const ADA: &str = "ada@example.com";

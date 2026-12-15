@@ -3,10 +3,7 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use ui_view::{
-    AskCard, ChatAgents, FilesFound, FolderRow, MarkedLines, ReviewCodeLine, ReviewFound,
-    ReviewRow, Row, UsageView,
-};
+use crate::{AskCard, ChatAgents, FilesFound, FolderRow, MarkedLines, ReviewCodeLine, ReviewFound, ReviewRow, Row, UsageView};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
@@ -121,8 +118,8 @@ uniffi::custom_type!(SharedAsk, AskCard, {
     try_lift: |ask| Ok(Shared::new(ask)),
 });
 
-pub type AgentSettings = Shared<ui_view::SettingsView>;
-uniffi::custom_type!(AgentSettings, ui_view::SettingsView, {
+pub type SharedSettings = Shared<crate::SettingsView>;
+uniffi::custom_type!(SharedSettings, crate::SettingsView, {
     lower: |settings| (*settings).clone(),
     try_lift: |settings| Ok(Shared::new(settings)),
 });

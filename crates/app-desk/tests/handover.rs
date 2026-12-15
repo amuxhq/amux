@@ -5,7 +5,8 @@ use app_core::feed::FeedAct;
 use app_core::kit::Tally;
 use app_desk::DeskCore;
 use serde_json::json;
-use ui_view::{AttachmentView, ProsePart, RowKind};
+use app_core::RowKind;
+use ui_format::{AttachmentView, ProsePart};
 use wire::BlobRef;
 
 use crate::support::{Desk, at_the_desk, far_away, while_it_works};

@@ -9,6 +9,8 @@
 //! and the words in them, `page` the files open, `copy` those on their way
 //! off the device, `view` what is shown.
 
+pub mod file_page;
+pub mod tree;
 mod content;
 mod copy;
 mod look;
@@ -21,7 +23,8 @@ use std::sync::Arc;
 
 pub use content::FileContent;
 pub use copy::CopyFailed;
-use ui_view::{FileLink, FilesProblem};
+use crate::FilesProblem;
+use ui_format::FileLink;
 pub use view::{
     AroundFiles, FileAt, FileSearchView, FileShows, FileView, FilesPane, FilesPart, FilesParts,
     FindView, FolderRows, FolderView, FoldersMoved, LineRange, RefreshView,
@@ -238,7 +241,7 @@ impl Files {
             FilesAct::Open { link, aside } => {
                 // Found by the search over the chat, which is over.
                 self.search.close(&Finder::Over);
-                let page = of.chat().is_some() && ui_view::opens_as_page(&link);
+                let page = of.chat().is_some() && crate::opens_as_page(&link);
                 let opened = page::OpenFile::new(link, false, page, aside);
                 return self.opened(opened);
             }

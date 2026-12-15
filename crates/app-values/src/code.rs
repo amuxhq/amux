@@ -3,7 +3,7 @@
 //! screens drawn from values alone, such as the Mac's storybook, colour
 //! their code as the app does.
 
-use ui_view::{HighlightedCode, PatchHunk};
+use ui_format::{HighlightedCode, PatchHunk};
 
 #[uniffi::export]
 pub fn highlight_block(code: String, info: String) -> HighlightedCode {
@@ -22,7 +22,7 @@ pub fn highlight_file(path: String, text: String) -> HighlightedCode {
 
 #[cfg(test)]
 mod tests {
-    use ui_view::{HunkStart, LineKind, PatchLine};
+    use ui_format::{HunkStart, LineKind, PatchLine};
 
     use super::*;
 

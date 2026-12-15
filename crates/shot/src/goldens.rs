@@ -17,12 +17,8 @@ use tui::chat::composer::QueueEntry;
 use tui::chat::feed;
 use tui::chat::rows::{RowFacts, row_lines};
 use tui::theme::Theme;
-use ui_view::{
-    AnswerView, AskRow, AttachmentView, CallPhase, Decision, DecisionView, ExploreVerb,
-    FileChangeView, FileRow, Granted, HunkStart, LineKind, OptionView, PatchHead, PatchHunk,
-    PatchLine, PermissionGrant, PlanVerdict, ProsePart, QuestionView, QueuedRow, Resolution, Row,
-    RowKind, Scope, Segment, TurnEnding,
-};
+use app_core::{AnswerView, AskRow, CallPhase, Decision, DecisionView, ExploreVerb, FileChangeView, FileRow, Granted, OptionView, PatchHead, PermissionGrant, PlanVerdict, QuestionView, QueuedRow, Resolution, Row, RowKind, Scope, TurnEnding};
+use ui_format::{AttachmentView, HunkStart, LineKind, PatchHunk, PatchLine, ProsePart, Segment};
 use wire::claude_ask::Body as Ask;
 use wire::claude_tool_input::Of;
 use wire::{
@@ -188,8 +184,8 @@ fn paint_lines(lines: Vec<Line<'static>>) -> Buffer {
 }
 
 /// A finished turn's line, as the feed carries it.
-fn line_of(outcome: TurnEnding, duration_ms: Option<i64>) -> ui_view::TurnLine {
-    ui_view::TurnLine {
+fn line_of(outcome: TurnEnding, duration_ms: Option<i64>) -> app_core::TurnLine {
+    app_core::TurnLine {
         turn: 1,
         duration_ms,
         outcome,
@@ -205,7 +201,7 @@ fn line_of(outcome: TurnEnding, duration_ms: Option<i64>) -> ui_view::TurnLine {
 /// the feed hands it over for a turn that left no final message.
 fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, closing: &str) -> Row {
     Row {
-        closing: (!closing.is_empty()).then(|| ui_view::TurnClosing {
+        closing: (!closing.is_empty()).then(|| app_core::TurnClosing {
             words: closing.into(),
             failed: outcome == TurnEnding::Failed,
         }),
@@ -217,10 +213,10 @@ fn row(kind: RowKind) -> Row {
     // An authored read names the file it read, as Claude's does.
     let reads = match &kind {
         RowKind::Explore {
-            verb: ui_view::ExploreVerb::Read,
+            verb: app_core::ExploreVerb::Read,
             subject,
             ..
-        } => Some(ui_view::FileLink::whole(subject)),
+        } => Some(ui_format::FileLink::whole(subject)),
         _ => None,
     };
     Row {
@@ -229,7 +225,7 @@ fn row(kind: RowKind) -> Row {
         at_ms: written_at(),
         kind,
         run: None,
-        placement: ui_view::Placement::Own,
+        placement: app_core::Placement::Own,
         decision: None,
         attention: false,
         opens: None,
@@ -268,8 +264,8 @@ fn subagent_call(n: usize, description: &str, answer: Option<&str>) -> Row {
 
 /// The authored group: its first call, its four agents, and whether the
 /// reader opened it.
-fn group_of(open: bool) -> ui_view::SubagentGroup {
-    ui_view::SubagentGroup {
+fn group_of(open: bool) -> app_core::SubagentGroup {
+    app_core::SubagentGroup {
         first: "call-1".into(),
         agents: (1..=4)
             .map(|n| wire::ByteKey(format!("sub-{n}").into_bytes()))
@@ -280,7 +276,7 @@ fn group_of(open: bool) -> ui_view::SubagentGroup {
 
 /// How the fleet holds authored subagent `n`: at work, waiting on you,
 /// done, stopped, failed.
-fn authored_agent(id: &[u8]) -> Option<ui_view::OpenedAgent> {
+fn authored_agent(id: &[u8]) -> Option<app_core::OpenedAgent> {
     let n: usize = std::str::from_utf8(id)
         .ok()?
         .strip_prefix("sub-")?
@@ -290,17 +286,17 @@ fn authored_agent(id: &[u8]) -> Option<ui_view::OpenedAgent> {
         1 => ui_state::PhaseView::Working,
         2 => ui_state::PhaseView::NeedsYou,
         3 => ui_state::PhaseView::Exited {
-            cause: ui_view::ExitCause::Finished,
+            cause: app_core::ExitCause::Finished,
         },
         4 => ui_state::PhaseView::Exited {
-            cause: ui_view::ExitCause::Ended,
+            cause: app_core::ExitCause::Ended,
         },
         _ => ui_state::PhaseView::Exited {
-            cause: ui_view::ExitCause::Failed("the provider ended it".into()),
+            cause: app_core::ExitCause::Failed("the provider ended it".into()),
         },
     };
-    let standing = ui_view::AgentStanding::of_phase(&phase);
-    Some(ui_view::OpenedAgent {
+    let standing = app_core::AgentStanding::of_phase(&phase);
+    Some(app_core::OpenedAgent {
         agent: ui_state::AgentKey {
             host: b"host".to_vec(),
             agent: id.to_vec(),
@@ -323,7 +319,7 @@ fn written_at() -> i64 {
 }
 
 fn text(words: &str) -> Vec<ProsePart> {
-    ui_view::prose_parts(vec![Segment::Text(words.into())], false)
+    ui_format::prose_parts(vec![Segment::Text(words.into())], false)
 }
 
 const CLOSED: bool = false;
@@ -339,13 +335,13 @@ fn facts(row: &Row) -> RowFacts {
             .as_ref()
             .filter(|group| group.first == row.id)
             .map(|group| tui::chat::rows::GroupLine {
-                state: ui_view::GroupState {
+                state: app_core::GroupState {
                     agents: 4,
                     running: 1,
                     needs_you: 1,
                     finished: 1,
                     ended: 1,
-                    ..ui_view::GroupState::default()
+                    ..app_core::GroupState::default()
                 },
                 open: group.open,
             }),
@@ -428,8 +424,8 @@ fn row_sets() -> Vec<RowSet> {
             "How should the migration roll out?"
         }
         .into(),
-        header_runs: ui_view::inline_runs(if multi { "Logging" } else { "Rollout" }),
-        question_runs: ui_view::inline_runs(if multi {
+        header_runs: ui_format::inline_runs(if multi { "Logging" } else { "Rollout" }),
+        question_runs: ui_format::inline_runs(if multi {
             "What should be logged?"
         } else {
             "How should the migration roll out?"
@@ -444,7 +440,7 @@ fn row_sets() -> Vec<RowSet> {
     };
     let answer = |picked: &[&str], other: Option<&str>| AnswerView {
         picked: picked.iter().map(|s| (*s).into()).collect(),
-        picked_runs: picked.iter().map(|s| ui_view::inline_runs(s)).collect(),
+        picked_runs: picked.iter().map(|s| ui_format::inline_runs(s)).collect(),
         other: other.map(Into::into),
         hidden: false,
         note: None,
@@ -463,14 +459,14 @@ fn row_sets() -> Vec<RowSet> {
             vec![
                 (
                     row(RowKind::Prompt {
-                        text: ui_view::prose_parts(
+                        text: ui_format::prose_parts(
                             vec![
                             Segment::Text("Why does the fleet flicker? See ".into()),
                             Segment::Attachment(AttachmentView::Image(image.clone())),
                             Segment::Text(" and my notes ".into()),
                             Segment::Attachment(AttachmentView::SentReview {
                                 comments: 2,
-                                review: ui_view::SentReviewRef {
+                                review: ui_format::SentReviewRef {
                                     review_id: wire::ByteKey(vec![1; 16]),
                                     round: 1,
                                     input_id: wire::ByteKey(vec![7; 16]),
@@ -996,7 +992,7 @@ fn row_sets() -> Vec<RowSet> {
                 (
                     row(RowKind::Ask(AskRow::Plan {
                         title: None,
-                        body: ui_view::Markdown::parse("Collapse the pairing failures into one error.", false),
+                        body: ui_format::Markdown::parse("Collapse the pairing failures into one error.", false),
                         verdict: PlanVerdict::ApprovedSwitching,
                         mode: "auto".into(),
                         mode_name: "Auto".into(),
@@ -1008,7 +1004,7 @@ fn row_sets() -> Vec<RowSet> {
                 (
                     row(RowKind::Ask(AskRow::Plan {
                         title: None,
-                        body: ui_view::Markdown::parse("Rename every wire code.", false),
+                        body: ui_format::Markdown::parse("Rename every wire code.", false),
                         verdict: PlanVerdict::SentBack,
                         mode: String::new(),
                         mode_name: String::new(),
@@ -1088,7 +1084,7 @@ fn row_sets() -> Vec<RowSet> {
                 ),
                 (turn_line(TurnEnding::Ended, None, ""), CLOSED),
                 (
-                    row(RowKind::TurnLine(ui_view::TurnLine {
+                    row(RowKind::TurnLine(app_core::TurnLine {
                         work: false,
                         ..line_of(TurnEnding::Completed, Some(4_000))
                     })),
@@ -1096,7 +1092,7 @@ fn row_sets() -> Vec<RowSet> {
                 ),
                 (
                     Row {
-                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                        kind: RowKind::TurnLine(app_core::TurnLine {
                             open: true,
                             ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
@@ -1106,7 +1102,7 @@ fn row_sets() -> Vec<RowSet> {
                 ),
                 (
                     Row {
-                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                        kind: RowKind::TurnLine(app_core::TurnLine {
                             open: true,
                             loading: true,
                             ..line_of(TurnEnding::Completed, Some(91_000))
@@ -1117,7 +1113,7 @@ fn row_sets() -> Vec<RowSet> {
                 ),
                 (
                     Row {
-                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                        kind: RowKind::TurnLine(app_core::TurnLine {
                             unreachable: true,
                             ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
@@ -1127,7 +1123,7 @@ fn row_sets() -> Vec<RowSet> {
                 ),
                 (
                     Row {
-                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                        kind: RowKind::TurnLine(app_core::TurnLine {
                             failed: true,
                             ..line_of(TurnEnding::Completed, Some(91_000))
                         }),
@@ -1251,26 +1247,26 @@ fn row_sets() -> Vec<RowSet> {
             "What an ACP agent says about its own session: a note, a warning, the turn ending at its token limit, and an error it reports.",
             [
                 (
-                    ui_view::NoticeReason::Agent,
-                    ui_view::NoticeSeverity::Info,
+                    app_core::NoticeReason::Agent,
+                    app_core::NoticeSeverity::Info,
                     "Indexed 1,204 files",
                     "",
                 ),
                 (
-                    ui_view::NoticeReason::Agent,
-                    ui_view::NoticeSeverity::Warning,
+                    app_core::NoticeReason::Agent,
+                    app_core::NoticeSeverity::Warning,
                     "Rate limited",
                     "Retrying in 20 seconds.",
                 ),
                 (
-                    ui_view::NoticeReason::MaxTokens,
-                    ui_view::NoticeSeverity::Warning,
+                    app_core::NoticeReason::MaxTokens,
+                    app_core::NoticeSeverity::Warning,
                     "",
                     "",
                 ),
                 (
-                    ui_view::NoticeReason::Agent,
-                    ui_view::NoticeSeverity::Error,
+                    app_core::NoticeReason::Agent,
+                    app_core::NoticeSeverity::Error,
                     "",
                     "The model provider refused the request.\nCheck the API key in settings.",
                 ),
@@ -1297,7 +1293,7 @@ fn row_sets() -> Vec<RowSet> {
                     row(RowKind::AgentMessage {
                         from: "planner".into(),
                         kind: EnvelopeKind::Message,
-                        text: ui_view::prose_parts(
+                        text: ui_format::prose_parts(
                             vec![
                             Segment::Text("Take the relay half. ".into()),
                             Segment::Attachment(AttachmentView::File(wire::BlobRef {
@@ -1975,7 +1971,7 @@ fn home_rows(theme: Theme) -> Box<Seen> {
     seen.w.settle();
     seen.code(KeyCode::Esc);
     seen.fleet(app_core::fleet::FleetAct::Fold {
-        section: ui_view::SectionKind::Closed,
+        section: app_core::SectionKind::Closed,
         folded: false,
     });
     let _ = away;

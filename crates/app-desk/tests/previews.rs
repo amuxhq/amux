@@ -15,7 +15,8 @@ use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
 use app_core::{Act, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Experiment, Machine, World, experiments};
-use ui_view::{FileLink, FilesProblem};
+use app_core::FilesProblem;
+use ui_format::FileLink;
 use wire::{ErrorCode, ErrorReason};
 
 use crate::support::Desk;

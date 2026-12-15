@@ -9,9 +9,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.ActivitySummary
-import sh.amux.uiview.ProviderPart
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.ActivitySummary
+import sh.amux.appcore.ProviderPart
 
 /**
  * The Usage page's chart of tokens laid out for any size: what each bar's

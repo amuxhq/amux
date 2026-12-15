@@ -7,17 +7,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToLong
-import sh.amux.uiview.AccountOn
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.ActivityView
-import sh.amux.uiview.AgentUse
-import sh.amux.uiview.LimitStanding
-import sh.amux.uiview.LimitView
-import sh.amux.uiview.ResetRedeemed
-import sh.amux.uiview.ResetView
-import sh.amux.uiview.UsageAccount
-import sh.amux.uiview.UsageView
-import sh.amux.uiview.UsedView
+import sh.amux.appcore.AccountOn
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.ActivityView
+import sh.amux.appcore.AgentUse
+import sh.amux.appcore.LimitStanding
+import sh.amux.appcore.LimitView
+import sh.amux.appcore.ResetRedeemed
+import sh.amux.appcore.ResetView
+import sh.amux.appcore.UsageAccount
+import sh.amux.appcore.UsageView
+import sh.amux.appcore.UsedView
 
 /** The window with least left. */
 val UsageAccount.tightestLimit: LimitView?

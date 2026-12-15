@@ -12,7 +12,8 @@ use app_desk::{Desk as App, DeskConfig, DeskFrame, DeskIntent, Place};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
-use ui_view::{AttachmentView, ProsePart, ReviewChip, RowKind};
+use app_core::{ReviewChip, RowKind};
+use ui_format::{AttachmentView, ProsePart};
 
 /// The desktop app, told what comments wait.
 #[derive(Debug)]

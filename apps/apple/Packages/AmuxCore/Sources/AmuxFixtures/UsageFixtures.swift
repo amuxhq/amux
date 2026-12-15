@@ -1,3 +1,4 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import Foundation
@@ -92,8 +93,8 @@ public struct UsageFixtures {
     /// Paid by use alone, so there is no level to show.
     public var noLimits: UsageView { UsageView(accounts: [key, bedrock], activityMark: 1) }
 
-    public func page(_ usage: UsageView, range: ActivityRange = .week, missing: [String] = []) -> UsagePage {
-        UsagePage(usage: usage, range: range, activity: activity(usage, range, missing: missing), now: now)
+    public func page(_ usage: UsageView, range: ActivityRange = .week, missing: [String] = []) -> AmuxWords.UsagePage {
+        AmuxWords.UsagePage(usage: usage, range: range, activity: activity(usage, range, missing: missing), now: now)
     }
 
     private func account(

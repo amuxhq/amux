@@ -1,3 +1,4 @@
+import AmuxAppCore
 import AmuxValues
 
 extension HostView {

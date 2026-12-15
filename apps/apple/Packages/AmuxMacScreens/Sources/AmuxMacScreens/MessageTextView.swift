@@ -1,3 +1,5 @@
+import func AmuxAppCore.draftRuns
+import func AmuxAppCore.pastesAsAttachment
 import AmuxValues
 import AppKit
 import SwiftUI

@@ -22,8 +22,10 @@
 -keep class sh.amux.wire.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.uistate.UniffiLib { *; }
 -keep class sh.amux.uistate.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.uiview.UniffiLib { *; }
--keep class sh.amux.uiview.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.uiformat.UniffiLib { *; }
+-keep class sh.amux.uiformat.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.appcore.UniffiLib { *; }
+-keep class sh.amux.appcore.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.appvalues.UniffiLib { *; }
 -keep class sh.amux.appvalues.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.bridge.UniffiLib { *; }

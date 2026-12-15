@@ -45,8 +45,8 @@ import sh.amux.appcore.WhyNot
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.NewAgentPick
-import sh.amux.uiview.Reach
+import sh.amux.appcore.NewAgentPick
+import sh.amux.appcore.Reach
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
 import sh.amux.words.PlaceNames

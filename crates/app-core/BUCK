@@ -1,6 +1,22 @@
-load("//build:rust.bzl", "amux_rust_library", "cargo_deps")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
+
+DEPS = cargo_deps()
+
+TEST_DEPS = [
+    "//crates/interpret:interpret",
+    "//crates/source-tree:source-tree",
+    "//third-party/rust:proptest",
+]
 
 amux_rust_library(
-    deps = cargo_deps(),
+    deps = DEPS,
     srcs = glob(["src/**", "Cargo.toml"]),
+    test_deps = TEST_DEPS,
+    test_resources = ["//crates/interpret:fixtures"],
+)
+
+amux_rust_test(
+    name = "integration",
+    deps = DEPS + TEST_DEPS,
+    resources = ["//crates/interpret:fixtures"],
 )

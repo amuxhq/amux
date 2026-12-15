@@ -54,8 +54,8 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
-import sh.amux.uiview.FleetOnly
-import sh.amux.uiview.SectionKind
+import sh.amux.appcore.FleetOnly
+import sh.amux.appcore.SectionKind
 import sh.amux.words.PlaceNames
 
 /**

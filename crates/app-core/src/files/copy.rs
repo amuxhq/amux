@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use ui_view::FilesProblem;
+use crate::FilesProblem;
 use wire::ByteKey;
 use wire::read_file_response::Part;
 

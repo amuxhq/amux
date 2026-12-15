@@ -9,7 +9,7 @@ autotests = false
 
 [dependencies]
 source-tree = { workspace = true }
-ui-view = { workspace = true }
+ui-format = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

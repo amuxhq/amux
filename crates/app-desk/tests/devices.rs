@@ -10,7 +10,7 @@ use app_core::{Act, FieldId, NotTaken, Offer, Page};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use ui_view::{AddStepState, DeviceLine, DevicePlace, PairEnd};
+use app_core::{AddStepState, DeviceLine, DevicePlace, PairEnd};
 use wire::ByteKey;
 
 const ADA: &str = "ada@example.com";
@@ -283,7 +283,7 @@ fn a_paired_device_says_its_amux_its_account_its_coding_tools_and_when_it_paired
     assert!(studio.version.is_some());
     assert_eq!(studio.signed_in, Some(false));
     assert!(studio.paired_at_ms.is_some());
-    assert!(matches!(studio.reach, ui_view::Reach::Online(_)));
+    assert!(matches!(studio.reach, app_core::Reach::Online(_)));
     assert_eq!(studio.last_error, None);
     assert!(studio.addresses.is_empty());
     let tools: Vec<&str> = studio.tools.iter().map(|tool| tool.name.as_str()).collect();

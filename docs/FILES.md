@@ -16,11 +16,11 @@ Changing a file is an agent's work, or an editor's.
 | A repository's names, what Git ignores, searching its text | [`crates/git-facts/src/browse.rs`](../crates/git-facts/src/browse.rs) |
 | Which lines an agent changed | `GetChanges` with `lines_of` ([changes](WIRE.md#changes)) |
 | The calls, addressed to a host | `HostFiles` in [`crates/client/src/files.rs`](../crates/client/src/files.rs), from `Host::files()` or `Agent::files()` |
-| One look: what is open, what is searched, what is marked | `ui_runtime::files::Files` in [`crates/ui-runtime/src/files.rs`](../crates/ui-runtime/src/files.rs) |
-| The tree, pages, results, choices and problems as values | [`crates/ui-view/src/files.rs`](../crates/ui-view/src/files.rs) |
-| Matching names | [`crates/ui-view/src/find.rs`](../crates/ui-view/src/find.rs) |
-| A file ready to draw: coloured code, a markdown page, a picture, its functions | [`crates/ui-view/src/file_page.rs`](../crates/ui-view/src/file_page.rs) |
-| The apps' look | `app_runtime::FilesSession` ([`crates/app-runtime/src/files.rs`](../crates/app-runtime/src/files.rs)), `AmuxFiles` in [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) |
+| One look: what is open, what is searched, what is marked | [`crates/app-core/src/files/mod.rs`](../crates/app-core/src/files/mod.rs) |
+| The tree, pages, results, choices and problems as values | [`crates/app-core/src/files/tree.rs`](../crates/app-core/src/files/tree.rs) |
+| Matching names | [`crates/ui-format/src/find.rs`](../crates/ui-format/src/find.rs) |
+| A file ready to draw: coloured code, a markdown page, a picture, its functions | [`crates/app-core/src/files/file_page.rs`](../crates/app-core/src/files/file_page.rs) |
+| The apps' look | `DeskApp` and `PhoneApp` in [`crates/app-bridge/src/core.rs`](../crates/app-bridge/src/core.rs) |
 | Drawing it | [the terminal](TERMINAL.md#files), [the Mac](MAC.md#files), [the iPhone](IOS.md#files), [Android](ANDROID.md#files) |
 | Limits and their reasons | [parameters](PARAMETERS.md) |
 
@@ -145,6 +145,6 @@ ways, and a path is enough.
 | What | Where | Run |
 | --- | --- | --- |
 | Folders joined, ignored and unreadable, limits, names, text found, cut and abandoned, a file past 8 MiB whole and ended early, agents and phones refused | [`crates/node/tests/files.rs`](../crates/node/tests/files.rs), [`crates/git-facts/tests/browse.rs`](../crates/git-facts/tests/browse.rs) | `just test-crate node`, `just test-crate git-facts` |
-| Ranking, the tree, pages, choices | beside [`find.rs`](../crates/ui-view/src/find.rs) and [`files.rs`](../crates/ui-view/src/files.rs) | `just test-crate ui-view` |
-| One look against a host: opening, searching, refreshing, marks following the agent | [`crates/ui-runtime/tests/files.rs`](../crates/ui-runtime/tests/files.rs) | `just test-crate ui-runtime` |
-| The terminal's keys and drawing, and a person on one device reading another's files over a link | [`crates/tui/src/tests/files.rs`](../crates/tui/src/tests/files.rs), [`crates/tui/tests/served.rs`](../crates/tui/tests/served.rs) | `just test-tui` |
+| Ranking, the tree, pages, choices | beside [`find.rs`](../crates/ui-format/src/find.rs) and [`tree.rs`](../crates/app-core/src/files/tree.rs) | `just test-crate ui-format`, `just test-crate app-core` |
+| One look against a host: opening, searching, refreshing, marks following the agent | [`crates/app-desk/tests/files.rs`](../crates/app-desk/tests/files.rs), [`crates/app-phone/tests/files.rs`](../crates/app-phone/tests/files.rs) | `just test-crate app-desk`, `just test-crate app-phone` |
+| The terminal's keys and drawing | [`crates/tui/tests/pages.rs`](../crates/tui/tests/pages.rs) | `just test-tui` |

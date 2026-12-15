@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ui_state::AgentKey;
-use ui_view::{NewAgentChoices, NewAgentPick};
+use crate::{NewAgentChoices, NewAgentPick};
 use wire::{ByteKey, HostEntry};
 
 use super::folders::in_repository;
@@ -155,7 +155,7 @@ impl NewAgent {
         {
             chosen.mode = None;
         }
-        self.page.chosen = ui_view::new_agent_pick(catalogue, &chosen, pick);
+        self.page.chosen = crate::new_agent_pick(catalogue, &chosen, pick);
     }
 
     fn like(&mut self, profile: &ProfileId, agent: AgentKey, told: &Told) {
@@ -228,7 +228,7 @@ impl NewAgent {
         }
         let can = self.capabilities(profile, told);
         let attachments = page.message.prompt().attachments;
-        if can.is_some_and(|can| ui_view::untaken_by(&can, &attachments).is_some()) {
+        if can.is_some_and(|can| crate::untaken_by(&can, &attachments).is_some()) {
             return Err(Why::NoImages);
         }
         Ok(())

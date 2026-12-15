@@ -14,11 +14,11 @@ pub fn page_may_go(url: String) -> bool {
 /// opens at under `base` (the app's own scheme and host).
 #[uniffi::export]
 pub fn page_url(base: String, path: String) -> String {
-    ui_view::page_url(&base, &path)
+    crate::page_url(&base, &path)
 }
 
 /// The absolute path a page's request names, from its URL's path.
 #[uniffi::export]
 pub fn page_path(url_path: String) -> Option<String> {
-    ui_view::page_path(&url_path)
+    crate::page_path(&url_path)
 }

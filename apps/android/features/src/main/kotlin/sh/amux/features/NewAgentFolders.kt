@@ -51,7 +51,7 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.FolderChoice
+import sh.amux.appcore.FolderChoice
 import sh.amux.words.FilesWords
 
 /** The room a folder's mark takes, whether it is a repository's tile or a plain folder. */

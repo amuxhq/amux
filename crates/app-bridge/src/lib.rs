@@ -78,13 +78,13 @@ pub fn previews_live() -> bool {
 /// opens at under `base` (the app's own scheme and host).
 #[uniffi::export]
 pub fn page_url(base: String, path: String) -> String {
-    ui_view::page_url(&base, &path)
+    app_core::page_url(&base, &path)
 }
 
 /// The absolute path a page's request names, from its URL's path.
 #[uniffi::export]
 pub fn page_path(url_path: String) -> Option<String> {
-    ui_view::page_path(&url_path)
+    app_core::page_path(&url_path)
 }
 
 #[uniffi::export]
@@ -105,28 +105,28 @@ pub fn account_request(request: AccountRequest) -> AccountReply {
 // Temporary until Checkpoint 7 removes Android's ScriptedChat.kt & AskCardViewTest reducer tests.
 #[uniffi::export]
 pub fn form_problems(
-    fields: Vec<ui_view::FormField>,
-    values: Vec<ui_view::FormValue>,
-) -> Vec<ui_view::FormProblem> {
-    ui_view::form_problems(&fields, &values)
+    fields: Vec<app_core::FormField>,
+    values: Vec<app_core::FormValue>,
+) -> Vec<app_core::FormProblem> {
+    app_core::form_problems(&fields, &values)
 }
 
 #[uniffi::export]
 pub fn ask_init(
-    spec: ui_view::AskSpec,
-    kept: Option<ui_view::AskDraft>,
+    spec: app_core::AskSpec,
+    kept: Option<app_core::AskDraft>,
     preselect_recommended: bool,
-) -> ui_view::AskTransition {
-    ui_view::ask_draft_init(&spec, kept, preselect_recommended)
+) -> app_core::AskTransition {
+    app_core::ask_draft_init(&spec, kept, preselect_recommended)
 }
 
 #[uniffi::export]
 pub fn ask_reduce(
-    spec: ui_view::AskSpec,
-    draft: ui_view::AskDraft,
-    event: ui_view::AskEvent,
-) -> ui_view::AskTransition {
-    ui_view::ask_reduce(&spec, &draft, event)
+    spec: app_core::AskSpec,
+    draft: app_core::AskDraft,
+    event: app_core::AskEvent,
+) -> app_core::AskTransition {
+    app_core::ask_reduce(&spec, &draft, event)
 }
 
 // --- desktop & embedded helpers --------------------------------------------

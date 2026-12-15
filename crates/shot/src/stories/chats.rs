@@ -9,7 +9,8 @@ use crossterm::event::KeyCode;
 use serde_json::json;
 use tui::Theme;
 use ui_state::AgentKey;
-use ui_view::{LineKind, ReviewRowOf};
+use app_core::ReviewRowOf;
+use ui_format::LineKind;
 use wire::claude_ask::Body as Ask;
 use wire::{
     AgentCapabilities, AgentSettings, BackgroundJob, BackgroundJobs, BackgroundKind, Catalogue,
@@ -888,7 +889,7 @@ pub fn file_page(theme: Theme) -> Shown {
     a_turn(&mut seen, &agent);
     seen.chord('f');
     seen.w.settle();
-    let link = ui_view::FileLink {
+    let link = ui_format::FileLink {
         path: "src/link.rs".to_owned(),
         line: Some(68),
         last_line: None,

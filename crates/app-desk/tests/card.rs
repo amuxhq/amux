@@ -6,7 +6,7 @@ use app_core::kit::{Kind, Offer};
 use app_core::{Act, Why};
 use app_world::{Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
-use ui_view::SettingChange;
+use app_core::SettingChange;
 use wire::claude_input::Of as Asked;
 use wire::{
     AgentCapabilities, AgentSettings, BackgroundJob, BackgroundJobs, BackgroundKind, Catalogue,

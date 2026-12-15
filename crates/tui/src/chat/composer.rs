@@ -1,6 +1,7 @@
 //! The words of the queue over the composer, and when a usage limit resets.
 
-use ui_view::{QueuedRow, Segment};
+use app_core::QueuedRow;
+use ui_format::Segment;
 
 /// When a limit resets: the time today, else the weekday.
 pub(crate) fn resets(at_ms: i64, now_ms: i64) -> String {

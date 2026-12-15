@@ -22,9 +22,9 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
 import sh.amux.fixtures.deviceFixture
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DevicePlace
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
 
 @RunWith(RobolectricTestRunner::class)

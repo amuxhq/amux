@@ -7,7 +7,7 @@ use app_core::{Offer, Page};
 use app_desk::{DeskIntent, Rail};
 use app_world::{Machine, SESSION, WEEK, World};
 use ui_state::AgentKey;
-use ui_view::{ActivityRange, LimitStanding};
+use app_core::{ActivityRange, LimitStanding};
 
 use crate::desk::Screens;
 use crate::fleet::{HOUR, MAC, MINUTE, Window, repositories, said, titled};

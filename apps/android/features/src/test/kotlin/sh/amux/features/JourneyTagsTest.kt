@@ -27,11 +27,11 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.DoorReading
 import sh.amux.fixtures.deviceFixture
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DevicePlace
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.PairOthers
 import sh.amux.wire.Platform
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Reach
 
 /**
  * The Android journeys find what they tap, and read what they check, in the

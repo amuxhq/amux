@@ -52,8 +52,8 @@ import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
 import sh.amux.words.DeviceWords
 import sh.amux.words.OthersWords
 import sh.amux.words.PlaceNames

@@ -7,6 +7,12 @@
 //! `rules` is what happens, `messages` going back to something the person
 //! said, `view` what is shown.
 
+pub mod fold;
+pub mod inputs;
+pub mod live;
+pub mod rows;
+pub mod run;
+pub mod subagents;
 mod messages;
 mod rules;
 mod view;
@@ -16,7 +22,7 @@ use std::cell::RefCell;
 pub use messages::{Jump, MessageCard, MessageMark, RulerView};
 pub(crate) use rules::opens;
 use ui_state::{AgentKey, Key};
-use ui_view::{ChatAgents, FoldState};
+use crate::{ChatAgents, FoldState};
 pub(crate) use view::reach;
 pub use view::{AgentGo, BytesView, FeedMoved, FeedRows, FeedView, bytes};
 use wire::{BlobRef, ByteKey};

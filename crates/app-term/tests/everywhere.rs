@@ -47,7 +47,7 @@ fn ctrl_c_never_stops_an_agent() {
     let (mut term, agent) = in_a_chat();
     term.here.say(&agent, "work");
     term.w.settle();
-    let working = || ui_view::RowState::Working;
+    let working = || app_core::RowState::Working;
     let _ = working;
     term.ctrl_c();
     term.ctrl_c();

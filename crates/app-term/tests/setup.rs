@@ -4,7 +4,7 @@
 use app_core::setup::{SetupScreen, SetupStepView};
 use app_term::{Code, Keys, TermConfig};
 use app_world::World;
-use ui_view::SetupStep;
+use app_core::SetupStep;
 
 use crate::support::Term;
 

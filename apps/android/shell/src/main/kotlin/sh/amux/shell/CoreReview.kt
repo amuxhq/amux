@@ -30,13 +30,13 @@ import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
 import sh.amux.features.act
 import sh.amux.features.notDone
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.ReviewAnchor
-import sh.amux.uiview.ReviewBanner
-import sh.amux.uiview.ReviewPage
-import sh.amux.uiview.ReviewRow
-import sh.amux.uiview.ReviewRowOf
-import sh.amux.uiview.SentReviewRef
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.ReviewAnchor
+import sh.amux.appcore.ReviewBanner
+import sh.amux.appcore.ReviewPage
+import sh.amux.appcore.ReviewRow
+import sh.amux.appcore.ReviewRowOf
+import sh.amux.uiformat.SentReviewRef
 import sh.amux.wire.ByteKey
 
 /**

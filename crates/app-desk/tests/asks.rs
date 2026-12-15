@@ -6,7 +6,7 @@ use app_core::kit::{Effect, HostNews, Kind, Offer};
 use app_core::{Act, FieldId, Why};
 use app_world::{Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
-use ui_view::{AskMode, CardState, ChoiceOutcome, FieldProblem, QuestionAnswerSummary};
+use app_core::{AskMode, CardState, ChoiceOutcome, FieldProblem, QuestionAnswerSummary};
 use wire::claude_answer::Of as Answer;
 use wire::claude_ask::Body as Ask;
 use wire::{

@@ -1,3 +1,4 @@
+import func AmuxAppCore.fileRowLink
 import AmuxValues
 import AmuxWords
 import AppKit

@@ -1,7 +1,4 @@
-use ui_view::{
-    ActivityBar, ActivityRange, ActivitySummary, AgentUse, ModelUse, ProviderPart, RepositoryUse,
-    ResetRedeemed, ResetView, UsageAccount, UsedView,
-};
+use crate::{ActivityBar, ActivityRange, ActivitySummary, AgentUse, ModelUse, ProviderPart, RepositoryUse, ResetRedeemed, ResetView, UsageAccount, UsedView};
 use wire::ByteKey;
 
 use super::activity::Activity;
@@ -196,7 +193,7 @@ impl Usage {
         let fleet = told.fleet(profile).newest()?;
         let key = (told.fleet_revision(profile), answered.id, self.open.clone());
         Some(self.drawn.get(key, || {
-            let all = ui_view::activity_view(
+            let all = crate::activity_view(
                 fleet,
                 here(fleet),
                 self.range,

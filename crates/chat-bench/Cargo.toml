@@ -31,7 +31,7 @@ test-chats = { workspace = true }
 tokio = { workspace = true }
 tui = { workspace = true }
 ui-state = { workspace = true }
-ui-view = { workspace = true }
+ui-format = { workspace = true }
 uniffi = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 

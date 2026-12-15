@@ -22,7 +22,7 @@ use app_phone::{
 };
 use app_test::TestApp;
 use app_world::{Ask, Machine, Step, Tool as Run, ToolClass, World, experiments};
-use ui_view::FileLink;
+use ui_format::FileLink;
 use uniffi::Lower;
 use wire::ByteKey;
 

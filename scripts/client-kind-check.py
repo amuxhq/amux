@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # The client crates: what draws and drives an agent on every client.
 CRATES = [
     "crates/ui-state",
-    "crates/ui-view",
+    "crates/ui-format",
     "crates/app-core",
     "crates/app-desk",
     "crates/app-phone",
@@ -129,11 +129,11 @@ ALLOWED: list[Allowed] = [
     Allowed("crates/ui-state/src/body.rs", "decode", KIND, DECODE),
     Allowed("crates/ui-state/src/body.rs", "decode_snapshot", KIND, DECODE),
     Allowed("crates/ui-state/src/body.rs", "snapshot_structure", KIND, DECODE),
-    Allowed("crates/ui-view/src/inputs.rs", "act_input", KIND, DECODE),
-    Allowed("crates/ui-view/src/ask.rs", "answer_input", KIND, DECODE),
-    Allowed("crates/ui-view/src/ask.rs", "question_answer", KIND, DECODE),
-    Allowed("crates/ui-view/src/ask.rs", "reply_answer", KIND, DECODE),
-    Allowed("crates/ui-view/src/settings.rs", "setting_input", KIND, DECODE),
+    Allowed("crates/app-core/src/feed/inputs.rs", "act_input", KIND, DECODE),
+    Allowed("crates/app-core/src/asks/ask.rs", "answer_input", KIND, DECODE),
+    Allowed("crates/app-core/src/asks/ask.rs", "question_answer", KIND, DECODE),
+    Allowed("crates/app-core/src/asks/ask.rs", "reply_answer", KIND, DECODE),
+    Allowed("crates/app-core/src/settings/choices.rs", "setting_input", KIND, DECODE),
     # The marks the apps carry, looked up by the id the host lists a
     # provider by; one with no entry is named in words, never given a mark.
     Allowed("apps/apple/Packages/AmuxCore/Sources/AmuxWords/ProviderMarks.swift", "source", r'case "',

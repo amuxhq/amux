@@ -236,7 +236,7 @@ agent is to plan, where plan shares the permission's cycle (Claude, Antigravity)
 has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
 agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
 for an agent with nothing to step, such as Grok.
-The folder's panel ([`setup/folder.rs`](../crates/tui/src/setup/folder.rs)) has one field, **Search, or type a
+The folder's panel ([`face/setup.rs`](../crates/tui/src/face/setup.rs)) has one field, **Search, or type a
 path**: what is typed narrows the folders used on that host, allowing for gaps, and a path (`/…`, `~/…`) lists the
 folders it leads to. `Browse Files` looks through the host's folders a level at a time, and **Use “…”** takes the one
 being looked at. `n` there offers a new workspace only where the folder is in a repository. The same driver
@@ -274,7 +274,7 @@ that failed says why, and Enter tries again.
 
 ### Pairing
 
-Asking a device opens the pairing window ([`pair.rs`](../crates/tui/src/pair.rs)) in the devices window's place: `Getting
+Asking a device opens the pairing window ([`face/devices.rs`](../crates/tui/src/face/devices.rs)) in the devices window's place: `Getting
 a number to compare`, then `Does desk show this number?` with the digits in a block, then `Waiting for desk`, and how
 it ended when it did not pair, with Enter to try again. Only `y` agrees; Enter does nothing there, so a key pressed a
 moment too late cannot pair. Under the number, `Also pair it with iPhone and winvm` is ticked when those paired devices are
@@ -531,9 +531,8 @@ in Files, and `esc` there comes back.
 
 The leader then `f`, or a file's name in the chat opens **Files**: the folders of the agent's
 repository, or of the folder it works in, on its own device. It reads and changes nothing. The tree, what search finds
-and the files' marks are `ui_runtime::files::Files` ([the client](CLIENT.md#the-drivers)), the same for every client;
-[`files.rs`](../crates/tui/src/chat/files.rs) draws the list and [`files/page.rs`](../crates/tui/src/chat/files/page.rs)
-a file. Folders open in place, a file the agent changed says `+42 −7` and its folders show a dot, and what Git ignores
+and the files' marks are [`app-core::files`](../crates/app-core/src/files/mod.rs) ([the client](CLIENT.md#the-drivers)), the same for every client;
+[`face/files.rs`](../crates/tui/src/face/files.rs) draws the list and the open file. Folders open in place, a file the agent changed says `+42 −7` and its folders show a dot, and what Git ignores
 is faint. `/` searches: names match as each letter is typed, allowing for gaps, and once three letters stand still for a
 moment the lines holding them follow, under the file each is in. With nothing typed it offers the files the agent
 changed and those opened lately.
@@ -559,8 +558,8 @@ at that file. A subagent's chat
 says its changes are reviewed from its parent. How the host keeps the review, its snapshots and rounds is in
 [reviews](REVIEWS.md).
 
-The page is ui-view's `review_page`, composed from what `ui_runtime::review::Review` fetched from the agent's host
-and the person's own choices, and drawn by [`crates/tui/src/chat/review.rs`](../crates/tui/src/chat/review.rs)
+The page is `app-core`'s `review_page`, composed from what the core fetched from the agent's host
+and the person's own choices, and drawn by [`crates/tui/src/face/review.rs`](../crates/tui/src/face/review.rs)
 exactly as the rows are placed. The module owns only the cursor, the lines being selected, the scroll, the comment
 editor and the windows that ask before discarding drafts or starting over; keys answer a `ReviewAction`, which the
 app carries out against the review. At the top stand what is compared, how much changed and how many files are read.

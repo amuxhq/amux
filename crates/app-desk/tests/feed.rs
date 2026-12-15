@@ -5,9 +5,8 @@ use app_core::kit::{Effect, Kind, Offer, Older};
 use app_core::{Act, Gone};
 use app_desk::{DeskCore, DeskIntent};
 use app_world::Step;
-use ui_view::{
-    AttachmentView, AwayReason, ChatProblem, ComposerWait, ProsePart, RowKind, TurnLine,
-};
+use app_core::{AwayReason, ChatProblem, ComposerWait, RowKind, TurnLine};
+use ui_format::{AttachmentView, ProsePart};
 use wire::BlobRef;
 
 use crate::support::{

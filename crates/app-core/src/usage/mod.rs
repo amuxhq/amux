@@ -5,6 +5,7 @@
 //! the accounts it is signed in to. What agents used is asked of every
 //! device, and only while the page is open.
 
+pub mod model;
 mod activity;
 mod redeem;
 mod view;
@@ -14,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use activity::Activity;
 use redeem::{Came, Redeeming};
 use ui_state::{AgentKey, FleetState, HostId};
-pub use ui_view::UsageView;
-use ui_view::{ActivityRange, Reach, UsageAccount};
+pub use crate::UsageView;
+use crate::{ActivityRange, Reach, UsageAccount};
 pub use view::{
     AccountLine, AccountPage, ActivityPage, AgentLine, RangeLine, RedeemQuestion, RedeemStanding,
     ResetLine, Summed, UsagePage,
@@ -147,7 +148,7 @@ impl Usage {
         let key = (told.fleet_revision(profile), self.at);
         Some(
             self.accounts
-                .get(key, || ui_view::usage_view(fleet, here(fleet), self.at)),
+                .get(key, || crate::usage_view(fleet, here(fleet), self.at)),
         )
     }
 
@@ -195,8 +196,8 @@ fn in_reach(fleet: Option<&FleetState>) -> Vec<HostId> {
         return Vec::new();
     };
     let here = here(fleet);
-    ui_view::usage_hosts(fleet, here)
+    crate::usage_hosts(fleet, here)
         .map(|host| host.host_id().to_vec())
-        .filter(|host| matches!(ui_view::reach(fleet, here, host), Reach::Online(_)))
+        .filter(|host| matches!(crate::reach(fleet, here, host), Reach::Online(_)))
         .collect()
 }

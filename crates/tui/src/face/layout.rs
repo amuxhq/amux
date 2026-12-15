@@ -2,7 +2,7 @@
 //! known width until the feed is full, so heights are exact before
 //! anything is painted and the cost is the rows on screen, not the window.
 //!
-//! The rows are the shared feed's (`ui_view::feed`): only rows that draw,
+//! The rows are the shared feed's (`app_core::feed`): only rows that draw,
 //! in order, each placed in its run. A finished turn is folded there to
 //! what opened it, its line and its answer unless the reader opened it;
 //! a run to its one line unless opened; a live run to its newest step and
@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use app_core::feed::FeedRows;
 use ratatui::text::Line;
 use ui_state::Key;
-use ui_view::{Row, RowKind};
+use app_core::{Row, RowKind};
 
 use crate::chat::feed::{self, Header, LineHits, Placement};
 use crate::chat::rows::{GroupLine, RowFacts, row_lines};
@@ -203,7 +203,7 @@ pub struct Frame<'a> {
     pub thumbnails: bool,
     /// How the agents the held rows open stand, from the fleet: the rows
     /// carry only which agent, so they change only with their items.
-    pub agents: &'a ui_view::ChatAgents,
+    pub agents: &'a app_core::ChatAgents,
     /// The agent's device by name, where a turn's line says it is away.
     pub host: Option<&'a str>,
     /// Blocks laid out on the previous frame under the same environment.
@@ -215,7 +215,7 @@ pub struct Frame<'a> {
 
 impl Frame<'_> {
     /// The agent `id` as the fleet has it.
-    fn opened(&self, id: &[u8]) -> Option<ui_view::OpenedAgent> {
+    fn opened(&self, id: &[u8]) -> Option<app_core::OpenedAgent> {
         self.agents
             .agents
             .iter()
@@ -225,16 +225,16 @@ impl Frame<'_> {
 
     /// Where a group's agents stand; none of them known when the fleet
     /// lists none yet.
-    fn group_state(&self, group: &ui_view::SubagentGroup) -> ui_view::GroupState {
+    fn group_state(&self, group: &app_core::SubagentGroup) -> app_core::GroupState {
         self.agents
             .groups
             .iter()
             .find(|view| view.first == group.first)
             .map(|view| view.state.clone())
-            .unwrap_or_else(|| ui_view::GroupState {
+            .unwrap_or_else(|| app_core::GroupState {
                 agents: group.agents.len() as u32,
                 unknown: group.agents.len() as u32,
-                ..ui_view::GroupState::default()
+                ..app_core::GroupState::default()
             })
     }
 
@@ -277,8 +277,8 @@ impl Frame<'_> {
             RowKind::TurnLine(_) | RowKind::EarlierWork { .. } => true,
             RowKind::Prompt { text, .. } | RowKind::Prose { text, .. } => {
                 text.iter().all(|part| match part {
-                    ui_view::ProsePart::Text(md) => !has_code_block(&md.blocks),
-                    ui_view::ProsePart::Attachment(_) => false,
+                    ui_format::ProsePart::Text(md) => !has_code_block(&md.blocks),
+                    ui_format::ProsePart::Attachment(_) => false,
                 })
             }
             _ => false,
@@ -321,13 +321,13 @@ impl Frame<'_> {
                 // opened or not.
                 let current = self.live == Some(&row.id);
                 match &row.placement {
-                    ui_view::Placement::Folded { counts, kept, .. } => Placement::Folded {
+                    app_core::Placement::Folded { counts, kept, .. } => Placement::Folded {
                         run: run.clone(),
                         counts: counts.clone(),
                         kept: *kept,
                     },
-                    ui_view::Placement::Kept => Placement::Failed,
-                    ui_view::Placement::Under { counts, open, .. } => Placement::Step {
+                    app_core::Placement::Kept => Placement::Failed,
+                    app_core::Placement::Under { counts, open, .. } => Placement::Step {
                         header: Some(Header {
                             run: run.clone(),
                             counts: counts.clone(),
@@ -336,7 +336,7 @@ impl Frame<'_> {
                         joined: !last,
                         current,
                     },
-                    ui_view::Placement::Own => Placement::Step {
+                    app_core::Placement::Own => Placement::Step {
                         header: None,
                         joined: !last,
                         current,
@@ -449,7 +449,7 @@ impl Frame<'_> {
     fn asked_step(&self, at: usize) -> Option<Block> {
         let row = &self.rows.rows[at];
         let run = row.run.clone().filter(|run| run.live)?;
-        let ui_view::Placement::Under {
+        let app_core::Placement::Under {
             counts,
             open: false,
             ..
@@ -690,11 +690,11 @@ impl Frame<'_> {
     }
 }
 
-fn has_code_block(blocks: &[ui_view::ProseBlock]) -> bool {
+fn has_code_block(blocks: &[ui_format::ProseBlock]) -> bool {
     blocks.iter().any(|block| match block {
-        ui_view::ProseBlock::Code { .. } => true,
-        ui_view::ProseBlock::Quote { blocks } => has_code_block(blocks),
-        ui_view::ProseBlock::List { items, .. } => {
+        ui_format::ProseBlock::Code { .. } => true,
+        ui_format::ProseBlock::Quote { blocks } => has_code_block(blocks),
+        ui_format::ProseBlock::List { items, .. } => {
             items.iter().any(|item| has_code_block(&item.blocks))
         }
         _ => false,

@@ -15,7 +15,7 @@ use app_test::TestApp;
 use app_world::{Ask, Machine, Step, Tool, ToolClass, World, experiments};
 use serde_json::json;
 use ui_state::{AgentKey, DeleteWarning};
-use ui_view::{RowState, SectionKind};
+use app_core::{RowState, SectionKind};
 use wire::ByteKey;
 
 use crate::desk::{PICTURE, Screens};

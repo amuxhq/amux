@@ -1,7 +1,4 @@
-use ui_view::{
-    FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound,
-    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState,
-};
+use crate::{FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound, ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState};
 
 use super::round::{At, Round};
 use super::rows::ReviewRows;
@@ -278,7 +275,7 @@ impl Review {
         if let Some(round) = &self.round {
             return match &round.at {
                 At::Shown(sheet) if memos_off() => read(&round.anew(sheet)),
-                At::Shown(sheet) => read(sheet.drawn(ui_view::ReviewView::All)),
+                At::Shown(sheet) => read(sheet.drawn(crate::ReviewView::All)),
                 _ => T::default(),
             };
         }
@@ -370,8 +367,8 @@ impl Review {
         };
         self.found.get((self.drawn, words.clone()), || {
             let files = drawn.rows.files();
-            let heads = files.filter_map(|(_, rows)| ui_view::file_head(rows));
-            ui_view::find_in_change(&words, heads, sheet.read(view))
+            let heads = files.filter_map(|(_, rows)| crate::file_head(rows));
+            crate::find_in_change(&words, heads, sheet.read(view))
         })
     }
 
@@ -444,7 +441,7 @@ impl Review {
 
 fn round_view(round: &Round, to_review: Offer) -> ReviewRoundView {
     let meta = match &round.at {
-        At::Shown(sheet) => sheet.drawn(ui_view::ReviewView::All).meta.clone(),
+        At::Shown(sheet) => sheet.drawn(crate::ReviewView::All).meta.clone(),
         _ => Default::default(),
     };
     let why = match &round.at {

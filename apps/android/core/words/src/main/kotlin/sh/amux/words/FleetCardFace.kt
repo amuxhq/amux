@@ -1,8 +1,8 @@
 package sh.amux.words
 
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.FleetRow
-import sh.amux.uiview.RowState
+import sh.amux.appcore.FleetRow
+import sh.amux.appcore.RowState
 import java.time.Instant
 
 /**

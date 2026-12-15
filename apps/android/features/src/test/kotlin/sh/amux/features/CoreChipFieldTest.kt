@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 import sh.amux.appcore.Chip
 import sh.amux.appcore.GivenView
 import sh.amux.appcore.Words
-import sh.amux.uiview.AttachmentView
+import sh.amux.uiformat.AttachmentView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

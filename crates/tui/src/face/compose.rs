@@ -6,7 +6,7 @@ use app_core::kit::FILE;
 use app_core::message::Chip;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ui_view::Segment;
+use ui_format::Segment;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::field::Editor;
@@ -108,9 +108,9 @@ impl Cell {
 }
 
 /// The ink of every character of the draft, as every client reads it
-/// ([`ui_view::draft_inks`]).
+/// ([`ui_format::draft_inks`]).
 fn inks(text: &str) -> Vec<Ink> {
-    ui_view::draft_inks(text)
+    ui_format::draft_inks(text)
         .into_iter()
         .map(|ink| Ink {
             bold: ink.bold,

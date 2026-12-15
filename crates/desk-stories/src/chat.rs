@@ -16,7 +16,8 @@ use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Step, World};
 use prost::Message;
 use serde_json::{Value, json};
-use ui_view::{ActivityNotice, AttachmentView, ProsePart, RowKind, SecondLine, TurnEnding};
+use app_core::{ActivityNotice, RowKind, SecondLine, TurnEnding};
+use ui_format::{AttachmentView, ProsePart};
 use wire::ByteKey;
 
 use crate::desk::{Desk, PICTURE, Screens};
@@ -210,7 +211,7 @@ fn relay_flake(screens: &Screens) {
 
     let mut desk = Desk::open("relay-flake");
     desk.say("Show me every form of markdown.");
-    for (_, source) in ui_view::GALLERY {
+    for (_, source) in ui_format::GALLERY {
         desk.w.advance(4_000);
         desk.agent_does(&[text(source)]);
     }
@@ -219,7 +220,7 @@ fn relay_flake(screens: &Screens) {
     feed(&mut desk, FeedAct::Turn(turn));
     let prose = pane(&desk).rows.iter();
     let replies = prose.filter(|row| matches!(row.kind, RowKind::Prose { .. }));
-    assert_eq!(replies.count(), ui_view::GALLERY.len());
+    assert_eq!(replies.count(), ui_format::GALLERY.len());
     desk.write(screens, "chat.markdown");
 }
 

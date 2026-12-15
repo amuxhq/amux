@@ -1,6 +1,6 @@
 //! What is done to pages, and what becomes of them.
 
-use ui_view::{TypedAddress, preview_link, typed_address};
+use crate::{TypedAddress, preview_link, typed_address};
 use wire::read_file_response::Part;
 
 use super::proxies::host_and_port;
@@ -371,7 +371,7 @@ impl PageRead {
         let answer = match cx.ended(&self.stream) {
             None => return true,
             Some(None) => PageFile::Read {
-                mime: ui_view::page_mime(&self.path),
+                mime: crate::page_mime(&self.path),
                 bytes: std::mem::take(&mut self.bytes),
             },
             Some(Some(why)) => {
@@ -379,7 +379,7 @@ impl PageRead {
                     crate::kit::Failure::Refused(error) => Some(error),
                     _ => None,
                 };
-                PageFile::Not(ui_view::FilesProblem::of(refused, false))
+                PageFile::Not(crate::FilesProblem::of(refused, false))
             }
         };
         let request = self.request;
@@ -407,7 +407,7 @@ fn reported(act: &PreviewsAct) -> Option<u64> {
 pub fn target(chat: &ChatId, told: &Told) -> Option<PreviewTarget> {
     let fleet = told.fleet_so_far(&chat.profile)?;
     let agent = fleet.agent(&chat.agent)?;
-    ui_view::preview_target(fleet, agent)
+    crate::preview_target(fleet, agent)
 }
 
 /// Whether the chat's agent runs on this device, where a literal loopback

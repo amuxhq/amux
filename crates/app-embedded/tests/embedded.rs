@@ -28,7 +28,7 @@ use patience::{PATIENCE, until};
 use provider_fakes::script::Step;
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, Composer, Connection, FleetMsg, FleetState};
-use ui_view::{ChatProblem, ComposerWait, DevicePlace, FleetCard, PairEnd, RowKind};
+use app_core::{ChatProblem, ComposerWait, DevicePlace, FleetCard, PairEnd, RowKind};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -302,7 +302,7 @@ impl App {
     fn hosts(&self) -> Vec<HostView> {
         let fleet = self.fleet.lock().unwrap();
         let dialling = HashSet::new();
-        let devices = ui_view::devices(&fleet, &self.local_host, &dialling);
+        let devices = app_core::devices(&fleet, &self.local_host, &dialling);
         devices
             .iter()
             .map(|device| {
@@ -326,9 +326,9 @@ impl App {
                         .map(|trusted| trusted.introduced_by.clone())
                         .filter(|name| !name.is_empty()),
                     unpair_others: trusted
-                        .map(|_| ui_view::unpair_others(&devices, host))
+                        .map(|_| app_core::unpair_others(&devices, host))
                         .unwrap_or_default(),
-                    reach: ui_view::reach(&fleet, &self.local_host, host.host_id()),
+                    reach: app_core::reach(&fleet, &self.local_host, host.host_id()),
                     link: fleet.links(host.host_id()),
                     platform: Some(host.platform())
                         .filter(|platform| *platform != wire::Platform::Unspecified),

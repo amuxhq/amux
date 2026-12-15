@@ -33,7 +33,6 @@ provider-fakes = { workspace = true }
 tempfile = { workspace = true }
 net-harness = { workspace = true }
 tracing = { workspace = true }
-ui-view = { workspace = true }
 
 [[test]]
 name = "integration"

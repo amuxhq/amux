@@ -6,11 +6,11 @@ import sh.amux.appcore.RedeemStanding
 import sh.amux.features.UsageAction
 import sh.amux.features.UsageScreen
 import sh.amux.features.act
-import sh.amux.uiview.AccountActivity
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.ActivitySummary
-import sh.amux.uiview.ActivityView
-import sh.amux.uiview.UsageView
+import sh.amux.appcore.AccountActivity
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.ActivitySummary
+import sh.amux.appcore.ActivityView
+import sh.amux.appcore.UsageView
 import sh.amux.words.UsagePage
 import sh.amux.words.UsageWords
 import androidx.compose.ui.res.stringResource

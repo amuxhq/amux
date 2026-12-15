@@ -13,7 +13,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::DeleteWarning;
-use ui_view::{ExitCause, FleetRow, RowState, SecondLine, SectionKind, SettleWarning};
+use app_core::{ExitCause, FleetRow, RowState, SecondLine, SectionKind, SettleWarning};
 use wire::{Said, Wants};
 
 use super::field::Editor;
@@ -216,10 +216,10 @@ pub(super) fn draw(
             }
             Item::Card(card) => {
                 let words = match &card.card {
-                    ui_view::HomeCard::TryFromPhone { phone } => {
+                    app_core::HomeCard::TryFromPhone { phone } => {
                         format!("Start one from {phone}: open amux there and tap +")
                     }
-                    ui_view::HomeCard::Trial { days } => format!(
+                    app_core::HomeCard::Trial { days } => format!(
                         "Try Pro free for {days} days: your agents on your phone, on any network"
                     ),
                 };
@@ -656,31 +656,31 @@ fn close_cuts(warning: &SettleWarning) -> Option<String> {
     let jobs = |n: u32| format!("{n} background job{}", if n == 1 { "" } else { "s" });
     let subs = |n: u32| format!("{n} subagent{}", if n == 1 { "" } else { "s" });
     Some(match warning.cuts_summary? {
-        ui_view::SettleCuts::Working => "is working".to_owned(),
-        ui_view::SettleCuts::WorkingAndJobs { jobs: j } => {
+        app_core::SettleCuts::Working => "is working".to_owned(),
+        app_core::SettleCuts::WorkingAndJobs { jobs: j } => {
             format!("is working and has {}", jobs(j))
         }
-        ui_view::SettleCuts::WorkingAndSubagents { subagents: s } => {
+        app_core::SettleCuts::WorkingAndSubagents { subagents: s } => {
             format!("is working and has {}", subs(s))
         }
-        ui_view::SettleCuts::WorkingAndBoth {
+        app_core::SettleCuts::WorkingAndBoth {
             jobs: j,
             subagents: s,
         } => format!("is working and has {} and {}", jobs(j), subs(s)),
-        ui_view::SettleCuts::NeedsYou => "needs you mid-turn".to_owned(),
-        ui_view::SettleCuts::NeedsYouAndJobs { jobs: j } => {
+        app_core::SettleCuts::NeedsYou => "needs you mid-turn".to_owned(),
+        app_core::SettleCuts::NeedsYouAndJobs { jobs: j } => {
             format!("needs you mid-turn and has {}", jobs(j))
         }
-        ui_view::SettleCuts::NeedsYouAndSubagents { subagents: s } => {
+        app_core::SettleCuts::NeedsYouAndSubagents { subagents: s } => {
             format!("needs you mid-turn and has {}", subs(s))
         }
-        ui_view::SettleCuts::NeedsYouAndBoth {
+        app_core::SettleCuts::NeedsYouAndBoth {
             jobs: j,
             subagents: s,
         } => format!("needs you mid-turn and has {} and {}", jobs(j), subs(s)),
-        ui_view::SettleCuts::Jobs { jobs: j } => format!("has {}", jobs(j)),
-        ui_view::SettleCuts::Subagents { subagents: s } => format!("has {}", subs(s)),
-        ui_view::SettleCuts::JobsAndSubagents {
+        app_core::SettleCuts::Jobs { jobs: j } => format!("has {}", jobs(j)),
+        app_core::SettleCuts::Subagents { subagents: s } => format!("has {}", subs(s)),
+        app_core::SettleCuts::JobsAndSubagents {
             jobs: j,
             subagents: s,
         } => format!("has {} and {}", jobs(j), subs(s)),

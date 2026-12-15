@@ -21,7 +21,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use ui_state::Composer;
-use ui_view::{ChatProblem, ControlsSummary, Lands, RowState, Underway};
+use app_core::{ChatProblem, ControlsSummary, Lands, RowState, Underway};
 
 use super::layout::{Anchor, Block, Frame, Laid, Rows};
 use super::select::{self, FeedDrawn, On, Selection};
@@ -100,8 +100,8 @@ impl ChatFace {
     /// again once all of it fits. Shut, the feed stays as it stands.
     pub(super) fn turn_clicked(&mut self, turn: u64) {
         let line = self.rows.rows.iter().find_map(|row| match &row.kind {
-            ui_view::RowKind::TurnLine(line) if line.turn == turn => Some((&row.id, line.open)),
-            ui_view::RowKind::EarlierWork { turn: of, open, .. } if *of == turn => {
+            app_core::RowKind::TurnLine(line) if line.turn == turn => Some((&row.id, line.open)),
+            app_core::RowKind::EarlierWork { turn: of, open, .. } if *of == turn => {
                 Some((&row.id, *open))
             }
             _ => None,
@@ -240,24 +240,24 @@ fn controls(pane: &ChatPane) -> ControlsSummary {
 }
 
 fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
-    let away = |host: Option<&str>, away: ui_view::AwayReason| {
+    let away = |host: Option<&str>, away: app_core::AwayReason| {
         let host = host.unwrap_or("its device");
         match away {
-            ui_view::AwayReason::DeviceSignedOut => {
+            app_core::AwayReason::DeviceSignedOut => {
                 format!("{host} away · this device is signed out")
             }
-            ui_view::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
-            ui_view::AwayReason::RelayNeedsPro => {
-                format!("{host} away · {}", ui_view::FREE_PLAN_AWAY)
+            app_core::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
+            app_core::AwayReason::RelayNeedsPro => {
+                format!("{host} away · {}", app_core::FREE_PLAN_AWAY)
             }
-            ui_view::AwayReason::Offline => format!("{host} away · not current"),
+            app_core::AwayReason::Offline => format!("{host} away · not current"),
         }
     };
-    let ended = |exit: &ui_view::AgentExit| match exit {
-        ui_view::AgentExit::Failed { detail } => detail.clone(),
-        ui_view::AgentExit::Settled => "settled".to_owned(),
-        ui_view::AgentExit::Finished => "finished".to_owned(),
-        ui_view::AgentExit::Stopped => "stopped".to_owned(),
+    let ended = |exit: &app_core::AgentExit| match exit {
+        app_core::AgentExit::Failed { detail } => detail.clone(),
+        app_core::AgentExit::Settled => "settled".to_owned(),
+        app_core::AgentExit::Finished => "finished".to_owned(),
+        app_core::AgentExit::Stopped => "stopped".to_owned(),
     };
     match problem {
         ChatProblem::ExitedAway {
@@ -266,7 +266,7 @@ fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
             away: why,
         } => {
             let word = match exit {
-                ui_view::AgentExit::Failed { .. } => "ended".to_owned(),
+                app_core::AgentExit::Failed { .. } => "ended".to_owned(),
                 exit => ended(exit),
             };
             (
@@ -277,7 +277,7 @@ fn problem_words(problem: &ChatProblem, theme: Theme) -> (String, Style) {
         ChatProblem::Exited(exit) => (ended(exit), theme.faint()),
         ChatProblem::HostAway { host, away: why } => (away(host.as_deref(), *why), theme.warning()),
         ChatProblem::Detached { host } => (
-            away(host.as_deref(), ui_view::AwayReason::Offline),
+            away(host.as_deref(), app_core::AwayReason::Offline),
             theme.warning(),
         ),
         ChatProblem::Reconnecting => ("reconnecting".to_owned(), theme.warning()),
@@ -327,7 +327,7 @@ struct Env<'a> {
     live: Option<&'a ui_state::Key>,
     live_time: Option<&'a str>,
     thumbnails: bool,
-    agents: &'a ui_view::ChatAgents,
+    agents: &'a app_core::ChatAgents,
     host: &'a str,
 }
 
@@ -683,7 +683,7 @@ pub(super) fn draw(
         .rev()
         .find(|row| Some(row.id.as_str()) != asked.as_deref())
         .map(|row| &**row);
-    let live = ui_view::live_row(composer.activity.as_ref(), newest, &pane.feed.agents.live)
+    let live = app_core::live_row(composer.activity.as_ref(), newest, &pane.feed.agents.live)
         .filter(|live| {
             chat_face
                 .rows
@@ -709,7 +709,7 @@ pub(super) fn draw(
     }
     // A plan stays in the feed, as the agent's text, while the box asks.
     let asking = ask_shown
-        .filter(|asks| !matches!(asks.card.body, ui_view::AskBody::Plan { .. }))
+        .filter(|asks| !matches!(asks.card.body, app_core::AskBody::Plan { .. }))
         .map(|asks| asks.card.item_key.clone());
     let mut outs = Vec::new();
     let mut feed_lines: Vec<Line<'static>>;
@@ -1094,10 +1094,10 @@ fn tail(pane: &ChatPane, host: &str, width: usize, theme: Theme) -> Vec<Line<'st
         && let Some(cause) = &card.exit_cause
     {
         let words = words::exit_words(cause, card.state == RowState::Settled);
-        let rows: Vec<ui_view::Row> = pane
+        let rows: Vec<app_core::Row> = pane
             .rows
             .iter()
-            .map(|row| ui_view::Row::clone(row))
+            .map(|row| app_core::Row::clone(row))
             .collect();
         if !words::ends_with_exit(&rows, &words) {
             tail.push(crate::chat::rows::rule(&words, width, theme));
@@ -1231,7 +1231,7 @@ fn edge_title(
     composer: &ComposerView,
     mode: &Composer,
     host: &str,
-    card: Option<&ui_view::FleetCard>,
+    card: Option<&app_core::FleetCard>,
     now_ms: i64,
     theme: Theme,
 ) -> Option<(String, Style)> {
@@ -1259,7 +1259,7 @@ fn edge_title(
 fn notice_words(notice: &app_core::composer::Notice) -> String {
     use app_core::composer::Notice;
     use app_core::message::NotAttachedWhy;
-    use ui_view::ClientCommand;
+    use app_core::ClientCommand;
     let list = |offered: &[String]| offered.join(", ");
     match notice {
         Notice::NotSent(refused) => format!("Not sent: {}", super::asks::refusal_words(refused)),
@@ -1387,7 +1387,7 @@ fn edge_row(card: &app_core::card::CardView, width: usize, theme: Theme) -> Opti
 /// the chip and of its ✕, or none where the box is too narrow for it.
 fn review_chip(
     top: &mut Line<'static>,
-    chip: &ui_view::ReviewChip,
+    chip: &app_core::ReviewChip,
     width: usize,
     theme: Theme,
 ) -> Option<((usize, usize), (usize, usize))> {
@@ -1451,7 +1451,7 @@ fn composer_hint(
         }
         Composer::Resume => pairs.push(("enter", "resume")),
         Composer::Waiting(_) => {
-            use ui_view::AwayReason;
+            use app_core::AwayReason;
             let until = match &pane.feed.problem {
                 Some(ChatProblem::HostAway { away, .. }) => match away {
                     AwayReason::DeviceSignedOut => "can't send until this device signs in",

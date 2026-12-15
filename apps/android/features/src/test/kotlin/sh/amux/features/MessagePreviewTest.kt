@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import sh.amux.testsupport.words
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProseItem
-import sh.amux.uiview.ProsePart
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProseItem
+import sh.amux.uiformat.ProsePart
 import sh.amux.words.OpenableLink
 
 class MessagePreviewTest {

@@ -10,7 +10,8 @@ use app_desk::{DeskCore, DeskFrame, DeskIntent, DeskOffer, Rail};
 use app_test::TestApp;
 use app_world::{Ask, Held, Machine, Step, Tool, ToolClass, World};
 use ui_state::AgentKey;
-use ui_view::{AttachmentView, ProsePart, RowKind, Segment};
+use app_core::RowKind;
+use ui_format::{AttachmentView, ProsePart, Segment};
 use wire::ByteKey;
 
 pub struct Desk {

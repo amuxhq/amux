@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 
 use ui_state::{InputState, Refusal, RefusalReason};
-use ui_view::{
-    AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
-    CardState, FormValue, ask_card, ask_draft_init, ask_reduce, ask_submit_input,
-};
+use crate::{AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition, CardState, FormValue, ask_card, ask_draft_init, ask_reduce, ask_submit_input};
 use wire::Input;
 
 use super::view::opens_here;

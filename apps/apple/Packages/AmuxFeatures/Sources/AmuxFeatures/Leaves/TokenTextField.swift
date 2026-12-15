@@ -1,3 +1,5 @@
+import func AmuxAppCore.draftRuns
+import func AmuxAppCore.pastesAsAttachment
 import AmuxCore
 import AmuxDesign
 import AmuxValues

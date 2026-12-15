@@ -5,7 +5,7 @@ use app_core::files::{FilesAct, FilesOf};
 use app_core::message::MessageAct;
 use app_core::{Act, Tool};
 use app_term::{Code, Go, Keys, TermIntent};
-use ui_view::FileLink;
+use ui_format::FileLink;
 
 use crate::support::in_a_chat;
 

@@ -53,8 +53,8 @@ import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
 import sh.amux.uistate.Composer
-import sh.amux.uiview.Reach
-import sh.amux.uiview.Underway
+import sh.amux.appcore.Reach
+import sh.amux.appcore.Underway
 import sh.amux.wire.RouteKind
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatNotices

@@ -5,7 +5,7 @@
 use app_term::{Choice, Flyover, Setting, TermIntent, What};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use ui_view::Reach;
+use app_core::Reach;
 
 use super::{Click, Face};
 use crate::text::{self, push};

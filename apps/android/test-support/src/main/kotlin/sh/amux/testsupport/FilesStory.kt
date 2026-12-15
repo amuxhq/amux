@@ -1,19 +1,19 @@
 package sh.amux.testsupport
 
-import sh.amux.uiview.FileCrumb
-import sh.amux.uiview.FilesFound
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.FolderChoice
-import sh.amux.uiview.FolderChoices
-import sh.amux.uiview.FolderPage
-import sh.amux.uiview.FolderRow
-import sh.amux.uiview.FolderRowOf
-import sh.amux.uiview.FoundFile
-import sh.amux.uiview.FoundRun
-import sh.amux.uiview.FoundText
-import sh.amux.uiview.FoundTextLine
-import sh.amux.uiview.LinesChanged
-import sh.amux.uiview.Repository
+import sh.amux.appcore.FileCrumb
+import sh.amux.appcore.FilesFound
+import sh.amux.appcore.FilesProblem
+import sh.amux.appcore.FolderChoice
+import sh.amux.appcore.FolderChoices
+import sh.amux.appcore.FolderPage
+import sh.amux.appcore.FolderRow
+import sh.amux.appcore.FolderRowOf
+import sh.amux.appcore.FoundFile
+import sh.amux.uiformat.FoundRun
+import sh.amux.appcore.FoundText
+import sh.amux.appcore.FoundTextLine
+import sh.amux.appcore.LinesChanged
+import sh.amux.appcore.Repository
 
 /** The folders, searches and starting places the storybook shows, as the shared view would hand them over. */
 object FilesStory {

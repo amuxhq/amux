@@ -72,18 +72,18 @@ import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AskMode
-import sh.amux.uiview.CardState
-import sh.amux.uiview.Choice
-import sh.amux.uiview.ChoiceOutcome
-import sh.amux.uiview.FormField
-import sh.amux.uiview.FormFieldKind
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.OptionView
-import sh.amux.uiview.QuestionAnswerSummary
-import sh.amux.uiview.QuestionView
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
+import sh.amux.appcore.AskMode
+import sh.amux.appcore.CardState
+import sh.amux.appcore.Choice
+import sh.amux.appcore.ChoiceOutcome
+import sh.amux.appcore.FormField
+import sh.amux.appcore.FormFieldKind
+import sh.amux.uiformat.InlineRun
+import sh.amux.appcore.OptionView
+import sh.amux.appcore.QuestionAnswerSummary
+import sh.amux.appcore.QuestionView
 import sh.amux.words.ChatWords
 
 /**

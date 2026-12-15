@@ -37,8 +37,8 @@ services that answer them.
 | The channel class, its priority and windows | `ChannelClass::Tunnels` in [`crates/link-layer/src/link/channels.rs`](../crates/link-layer/src/link/channels.rs), `LowerPriority` in [`crates/link-layer/src/transport/io.rs`](../crates/link-layer/src/transport/io.rs), the class chosen in [`crates/node/src/carry.rs`](../crates/node/src/carry.rs) |
 | The listener every front end is made of | [`crates/client/src/tunnels.rs`](../crates/client/src/tunnels.rs); the socket's own tunnel channel in [`crates/client/src/transport.rs`](../crates/client/src/transport.rs) |
 | `amux tunnel` and `amux forward` | [`crates/amux/src/tunnels.rs`](../crates/amux/src/tunnels.rs) ([command-line verbs](TERMINAL.md#command-line-verbs)) |
-| The preview proxy, its problems and suspension | [`crates/app-runtime/src/previews.rs`](../crates/app-runtime/src/previews.rs); the phone's grace period in [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) |
-| What a preview is, its name, links and addresses | [`crates/ui-view/src/preview.rs`](../crates/ui-view/src/preview.rs); `.html` pages in [`crates/ui-view/src/page_file.rs`](../crates/ui-view/src/page_file.rs) |
+| The preview proxy, its problems and suspension | [`crates/app-driver/src/proxies.rs`](../crates/app-driver/src/proxies.rs); the phone's grace period in [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) |
+| What a preview is, its name, links and addresses | [`crates/app-core/src/previews/target.rs`](../crates/app-core/src/previews/target.rs); `.html` pages in [`crates/app-core/src/previews/page_file.rs`](../crates/app-core/src/previews/page_file.rs) |
 | Apple's web view (Mac and iPhone) | `apps/apple/Packages/AmuxCore/Sources/AmuxPreview/`, `Previews.swift` beside it |
 | Android's web view | `BrowserRoute.kt` and `PreviewRules.kt` in `apps/android/shell/` |
 | The workspace id | [Workspaces](WORKSPACES.md#its-id) |

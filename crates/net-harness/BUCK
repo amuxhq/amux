@@ -10,7 +10,7 @@ TEST_DEPS = [
     "//crates/app-phone:app-phone",
     "//crates/interpret:interpret",
     "//crates/ui-state:ui-state",
-    "//crates/ui-view:ui-view",
+    "//crates/ui-format:ui-format",
 ]
 
 amux_rust_library(

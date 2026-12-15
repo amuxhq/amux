@@ -1,7 +1,7 @@
 package sh.amux.testsupport
 
 import sh.amux.words.ChatCard
-import sh.amux.uiview.JobRow
+import sh.amux.appcore.JobRow
 import sh.amux.design.AmuxGround
 import androidx.compose.foundation.layout.width
 import sh.amux.wire.ByteKey
@@ -77,10 +77,10 @@ import sh.amux.features.PaywallPlanUi
 import sh.amux.features.PaywallScreen
 import sh.amux.features.PaywallScreenState
 import sh.amux.features.ChatScreenCallbacks
-import sh.amux.uiview.LiveRow
-import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AskMode
-import sh.amux.uiview.QuestionDraftItem
+import sh.amux.appcore.LiveRow
+import sh.amux.appcore.AskDraft
+import sh.amux.appcore.AskMode
+import sh.amux.appcore.QuestionDraftItem
 import sh.amux.features.RedeemCard
 import sh.amux.features.RenameAgentCard
 import sh.amux.features.ReportDeliveryUi
@@ -112,29 +112,29 @@ import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import sh.amux.features.TestTags
 import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.PairEnd
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.CardState
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.PairEnd
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
+import sh.amux.appcore.CardState
 import sh.amux.appvalues.ChatFrame
-import sh.amux.uiview.Choice
-import sh.amux.uiview.ChoiceOutcome
+import sh.amux.appcore.Choice
+import sh.amux.appcore.ChoiceOutcome
 import sh.amux.uistate.Composer
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.FamilyHeader
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.FamilyHeader
+import sh.amux.appcore.GroupState
 import sh.amux.uistate.JobStop
 import sh.amux.wire.Kind
-import sh.amux.uiview.OpenedAgent
+import sh.amux.appcore.OpenedAgent
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.DevicePlace
-import sh.amux.uiview.Reach
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.Scope
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.DevicePlace
+import sh.amux.appcore.Reach
+import sh.amux.uiformat.ProsePart
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
+import sh.amux.appcore.Scope
+import sh.amux.appcore.SettingsView
 import sh.amux.uistate.Waiting
 import sh.amux.features.FileScreen
 import sh.amux.features.FileScreenState
@@ -144,10 +144,10 @@ import sh.amux.features.FilesSearchState
 import sh.amux.features.FolderScreen
 import sh.amux.features.FolderScreenState
 import sh.amux.features.ReviewTags
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.FolderRowOf
-import sh.amux.uiview.ReviewFound
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FilesProblem
+import sh.amux.appcore.FolderRowOf
+import sh.amux.appcore.ReviewFound
 import sh.amux.features.TerminalCallbacks
 import sh.amux.features.TerminalListContent
 import sh.amux.features.TerminalScreen
@@ -159,10 +159,10 @@ import sh.amux.features.ReviewScreenState
 import sh.amux.features.ReviewCommentSheetContent
 import sh.amux.features.ReviewRoundContent
 import sh.amux.features.ReviewPlaceholderScreen
-import sh.amux.uiview.ReviewBanner
-import sh.amux.uiview.ReviewChip
-import sh.amux.uiview.ReviewPage
-import sh.amux.uiview.ReviewRowOf
+import sh.amux.appcore.ReviewBanner
+import sh.amux.appcore.ReviewChip
+import sh.amux.appcore.ReviewPage
+import sh.amux.appcore.ReviewRowOf
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 
@@ -355,7 +355,7 @@ object Stories {
                 state = base.copy(
                     rows = emptyList(),
                     sections = emptyList(),
-                    filter = sh.amux.uiview.FleetFilter(words = "kubernetes", only = null),
+                    filter = sh.amux.appcore.FleetFilter(words = "kubernetes", only = null),
                 ),
                 searchExpanded = true,
                 onAction = {},
@@ -2413,7 +2413,7 @@ object Stories {
         return base.copy(
             rows = sections.flatMap { it.rows },
             sections = sections,
-            filter = sh.amux.uiview.FleetFilter(words = "test", only = null),
+            filter = sh.amux.appcore.FleetFilter(words = "test", only = null),
         )
     }
 

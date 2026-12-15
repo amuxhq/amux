@@ -18,7 +18,7 @@ app-world = { workspace = true }
 prost = { workspace = true }
 serde_json = { workspace = true }
 ui-state = { workspace = true }
-ui-view = { workspace = true }
+ui-format = { workspace = true }
 
 [[test]]
 name = "integration"

@@ -10,7 +10,6 @@ TEST_DEPS = [
     "//crates/provider-fakes:provider-fakes",
     "//crates/net-harness:net-harness",
     "//crates/ui-state:ui-state",
-    "//crates/ui-view:ui-view",
     "//third-party/rust:futures-util",
     "//third-party/rust:tempfile",
     "//third-party/rust:tracing",

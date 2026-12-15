@@ -13,13 +13,16 @@
 //! What each kind of ask takes, and how its questions and forms are filled
 //! in, is `ui_view`'s; `rules` is what happens here, `view` what is shown.
 
+pub mod ask;
+pub mod draft;
+pub mod form;
 mod rules;
 mod view;
 
 use std::collections::BTreeMap;
 
 use ui_state::InputId;
-use ui_view::{AskCard, AskDraft, AskEvent};
+use crate::{AskCard, AskDraft, AskEvent};
 pub use view::{
     AnswerOffer, AsksView, FormEntry, FormFieldView, LinkView, NoteView, PickOffer, QuestionOffers,
     QuestionsView, ReplyView, SwitchView,

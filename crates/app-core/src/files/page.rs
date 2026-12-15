@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use attachments::native_image;
-use ui_view::{DrawnAs, FileLink, FilesProblem, drawn_as, file_path, file_reference};
+use crate::{DrawnAs, FilesProblem, drawn_as, file_reference};
+use ui_format::{FileLink, file_path};
 use wire::read_file_response::Part;
 use wire::{ByteKey, FileHead};
 
@@ -232,14 +233,14 @@ impl Reading {
                 let content = FileContent::picture_of(&head.path, self.bytes);
                 (Body::Picture(mime), Some(content), 0)
             }
-            None => match ui_view::file_text(self.bytes, cut) {
+            None => match crate::file_text(self.bytes, cut) {
                 None => (Body::Nothing, None, 0),
                 Some(text) => {
                     let lines = ends + u32::from(!text.is_empty() && !text.ends_with('\n'));
                     let name = head.path.rsplit(['/', '\\']).next().unwrap_or_default();
                     let body = match text.is_empty() {
                         true => Body::Empty,
-                        false if ui_view::is_prose(name) => Body::Prose,
+                        false if crate::is_prose(name) => Body::Prose,
                         false => Body::Text,
                     };
                     (body, Some(FileContent::text_of(&head.path, text)), lines)

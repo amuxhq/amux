@@ -55,15 +55,15 @@ import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AskEvent
-import sh.amux.uiview.AskMode
-import sh.amux.uiview.AskViewState
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.OptionView
-import sh.amux.uiview.QuestionAnswerSummary
-import sh.amux.uiview.QuestionView
-import sh.amux.uiview.StepAdvance
+import sh.amux.appcore.AskDraft
+import sh.amux.appcore.AskEvent
+import sh.amux.appcore.AskMode
+import sh.amux.appcore.AskViewState
+import sh.amux.uiformat.InlineRun
+import sh.amux.appcore.OptionView
+import sh.amux.appcore.QuestionAnswerSummary
+import sh.amux.appcore.QuestionView
+import sh.amux.appcore.StepAdvance
 
 @Composable
 internal fun QuestionAskSection(

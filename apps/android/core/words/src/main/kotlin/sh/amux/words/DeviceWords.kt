@@ -7,9 +7,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import sh.amux.appcore.DeviceRow
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
-import sh.amux.uiview.Reach
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
+import sh.amux.appcore.Reach
 import sh.amux.wire.Platform
 
 /** This device itself. */

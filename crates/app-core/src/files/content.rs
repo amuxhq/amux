@@ -1,4 +1,4 @@
-use ui_view::{CodeScope, FoundInFile, HighlightedCode, Markdown};
+use ui_format::{CodeScope, FoundInFile, HighlightedCode, Markdown};
 
 /// What was read of a file. As much as 64 MB, so a screen only names it,
 /// and whoever draws it takes it from the core. Colouring and reading its
@@ -59,14 +59,14 @@ impl FileContent {
     /// Where its text holds `words`. It goes through all of it, so it is
     /// asked for away from the thread the person waits for.
     pub fn find(&self, words: &str) -> FoundInFile {
-        ui_view::find_in_text(self.text(), words)
+        ui_format::find_in_text(self.text(), words)
     }
 
     /// What function or type each stretch of it is in.
     pub fn scopes(&self) -> Vec<CodeScope> {
         let language = highlight::Language::from_path(&self.path);
         let definitions = highlight::Definitions::of(self.text(), language);
-        ui_view::code_scopes(definitions.all().iter().map(|definition| {
+        ui_format::code_scopes(definitions.all().iter().map(|definition| {
             let lines = definition.lines;
             (lines.start, lines.end, definition.label.as_str())
         }))

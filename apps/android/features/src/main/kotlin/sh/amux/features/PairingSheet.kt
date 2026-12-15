@@ -34,8 +34,8 @@ import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.design.backdrop
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.PairEnd
-import sh.amux.uiview.RowState
+import sh.amux.appcore.PairEnd
+import sh.amux.appcore.RowState
 import sh.amux.words.OthersWords
 
 /**

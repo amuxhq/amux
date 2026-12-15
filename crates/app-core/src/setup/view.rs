@@ -1,7 +1,7 @@
 //! What setting up shows: the screen of the step on show, or what home
 //! offers once there is none.
 
-use ui_view::{HomeCard, SetupOrder, SetupStep};
+use crate::{HomeCard, SetupOrder, SetupStep};
 use wire::{ByteKey, StepState};
 
 use super::{Run, Setup, SetupAct};
@@ -159,7 +159,7 @@ pub struct SetupRepositories {
 pub struct SetupRepository {
     pub path: String,
     /// Its tile, where the folder is in a Git checkout.
-    pub mark: Option<ui_view::Repository>,
+    pub mark: Option<crate::Repository>,
     pub tick: SetupTick,
 }
 
@@ -227,13 +227,13 @@ impl Setup {
 }
 
 fn home(profile: &ProfileId, onboarding: &wire::Onboarding, arrived: bool) -> SetupHome {
-    let left = ui_view::onboarding_view(onboarding).to_finish;
+    let left = crate::onboarding_view(onboarding).to_finish;
     let finish = (left > 0).then(|| SetupFinish {
         left,
         finish: offer(SetupAct::Finish, profile),
         dismiss: offer(SetupAct::Dismiss, profile),
     });
-    let cards = ui_view::home_cards(onboarding).into_iter();
+    let cards = crate::home_cards(onboarding).into_iter();
     let cards = cards.map(|card| SetupCard {
         dismiss: offer(
             match card {
@@ -265,7 +265,7 @@ impl Run {
         beside: Beside,
     ) -> SetupStepView {
         let order = super::order(onboarding);
-        let open = ui_view::step_open(onboarding, self.step);
+        let open = crate::step_open(onboarding, self.step);
         let working = |act: SetupAct| match self.confirming.is_some() {
             true => Offer::Disabled(Why::Working),
             false => offer(act, profile),
@@ -335,7 +335,7 @@ impl Run {
                     mark: folders
                         .and_then(|folders| folders.iter().find(|at| at.path == *path))
                         .and_then(|at| at.checkout.as_ref())
-                        .and_then(|at| ui_view::Repository::of_checkout(Some(at), path)),
+                        .and_then(|at| crate::Repository::of_checkout(Some(at), path)),
                     tick: SetupTick {
                         on: *on,
                         turn: working(SetupAct::Tick {
@@ -344,7 +344,7 @@ impl Run {
                         }),
                     },
                 });
-                let recent = ui_view::recent_chats_in(onboarding, &self.kept());
+                let recent = crate::recent_chats_in(onboarding, &self.kept());
                 SetupScreen::Repositories(SetupRepositories {
                     rows: rows.collect(),
                     recent_chats: recent,
@@ -360,7 +360,7 @@ impl Run {
         SetupStepView {
             step: self.step,
             order,
-            part: ui_view::setup_part(self.step, order).unwrap_or_default(),
+            part: crate::setup_part(self.step, order).unwrap_or_default(),
             paired: self.paired.as_ref().map(|paired| paired.name.clone()),
             screen,
             problem: self.problem.as_ref().map(|why| SetupProblem {

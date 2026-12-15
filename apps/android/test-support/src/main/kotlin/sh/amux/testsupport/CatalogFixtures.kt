@@ -3,114 +3,114 @@ package sh.amux.testsupport
 import sh.amux.features.ChatSubject
 import sh.amux.wire.ByteKey
 import sh.amux.uistate.Activity
-import sh.amux.uiview.RowState
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TaskLine
-import sh.amux.uiview.TasksView
+import sh.amux.appcore.RowState
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TaskLine
+import sh.amux.appcore.TasksView
 import sh.amux.uistate.ActivityKind
 import sh.amux.uistate.AgentKey
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AskRow
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
+import sh.amux.appcore.AskRow
 import sh.amux.uistate.Attention
 import sh.amux.wire.BackgroundKind
-import sh.amux.uiview.CallPhase
-import sh.amux.uiview.CardState
+import sh.amux.appcore.CallPhase
+import sh.amux.appcore.CardState
 import sh.amux.wire.ChangeTotals
-import sh.amux.uiview.Changeability
+import sh.amux.appcore.Changeability
 import sh.amux.appvalues.BranchView
 import sh.amux.appvalues.ChatFrame
-import sh.amux.uiview.Choice
-import sh.amux.uiview.ChoiceOutcome
+import sh.amux.appcore.Choice
+import sh.amux.appcore.ChoiceOutcome
 import sh.amux.uistate.Composer
-import sh.amux.uiview.Decision
-import sh.amux.uiview.DecisionView
+import sh.amux.appcore.Decision
+import sh.amux.appcore.DecisionView
 import sh.amux.appvalues.Directory
-import sh.amux.uiview.EffortChoice
+import sh.amux.appcore.EffortChoice
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.ExploreVerb
-import sh.amux.uiview.ChildStanding
-import sh.amux.uiview.FamilyChild
-import sh.amux.uiview.FamilyHeader
-import sh.amux.uiview.FileChangeView
-import sh.amux.uiview.FileRow
-import sh.amux.uiview.FileStatus
-import sh.amux.uiview.PatchHunk
-import sh.amux.uiview.HunkStart
-import sh.amux.uiview.FilePatch
+import sh.amux.appcore.ExploreVerb
+import sh.amux.appcore.ChildStanding
+import sh.amux.appcore.FamilyChild
+import sh.amux.appcore.FamilyHeader
+import sh.amux.appcore.FileChangeView
+import sh.amux.appcore.FileRow
+import sh.amux.appcore.FileStatus
+import sh.amux.uiformat.PatchHunk
+import sh.amux.uiformat.HunkStart
+import sh.amux.appcore.FilePatch
 import sh.amux.wire.Filing
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.FormField
-import sh.amux.uiview.FormFieldKind
-import sh.amux.uiview.FormValue
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.FormField
+import sh.amux.appcore.FormFieldKind
+import sh.amux.appcore.FormValue
+import sh.amux.appcore.GroupState
 import sh.amux.fixtures.deviceFixture
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
 import sh.amux.appvalues.HostProvider
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.JobRow
+import sh.amux.appcore.JobRow
 import sh.amux.uistate.JobStop
 import sh.amux.wire.Kind
-import sh.amux.uiview.LineKind
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ModelChoice
-import sh.amux.uiview.Offline
-import sh.amux.uiview.OpenedAgent
-import sh.amux.uiview.OptionView
-import sh.amux.uiview.PatchLine
-import sh.amux.uiview.PermissionChoice
-import sh.amux.uiview.PermissionGrant
+import sh.amux.uiformat.LineKind
+import sh.amux.uiformat.Markdown
+import sh.amux.appcore.ModelChoice
+import sh.amux.appcore.Offline
+import sh.amux.appcore.OpenedAgent
+import sh.amux.appcore.OptionView
+import sh.amux.uiformat.PatchLine
+import sh.amux.appcore.PermissionChoice
+import sh.amux.appcore.PermissionGrant
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.PlanVerdict
+import sh.amux.appcore.PlanVerdict
 import sh.amux.wire.Platform
-import sh.amux.uiview.QuestionView
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.Reach
+import sh.amux.appcore.QuestionView
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.Reach
 import sh.amux.uistate.Refusal
 import sh.amux.uistate.RefusalReason
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.Row
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.TurnClosing
-import sh.amux.uiview.TurnEnding
-import sh.amux.uiview.Scope
-import sh.amux.uiview.Segment
-import sh.amux.uiview.ServerView
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.Row
+import sh.amux.uiformat.ProsePart
+import sh.amux.appcore.RowKind
+import sh.amux.appcore.TurnClosing
+import sh.amux.appcore.TurnEnding
+import sh.amux.appcore.Scope
+import sh.amux.uiformat.Segment
+import sh.amux.appcore.ServerView
+import sh.amux.appcore.SettingsView
 import sh.amux.wire.SignInState
-import sh.amux.uiview.SignInView
-import sh.amux.uiview.TokenKind
-import sh.amux.uiview.SentReviewRef
-import sh.amux.uiview.ReviewViewTab
-import sh.amux.uiview.ReviewView
-import sh.amux.uiview.ReviewRun
-import sh.amux.uiview.ReviewRowOf
-import sh.amux.uiview.ReviewRow
-import sh.amux.uiview.ReviewPage
-import sh.amux.uiview.ReviewHeader
-import sh.amux.uiview.ReviewFileHead
-import sh.amux.uiview.ReviewFileFlag
-import sh.amux.uiview.ReviewEmpty
-import sh.amux.uiview.ReviewCommentState
-import sh.amux.uiview.ReviewCommentRow
-import sh.amux.uiview.ReviewCommentAt
-import sh.amux.uiview.ReviewCodeLine
-import sh.amux.uiview.ReviewBanner
-import sh.amux.uiview.ReviewBreak
-import sh.amux.uiview.FoundRun
-import sh.amux.uiview.ReviewFound
-import sh.amux.uiview.ReviewFoundDefinition
-import sh.amux.uiview.ReviewFoundFile
-import sh.amux.uiview.ReviewFoundLine
-import sh.amux.uiview.ReviewLines
-import sh.amux.uiview.ReviewNoLines
-import sh.amux.uiview.ReviewOutlineEntry
-import sh.amux.uiview.ReviewWhole
-import sh.amux.uiview.ReviewWholeOf
-import sh.amux.uiview.CodeScope
-import sh.amux.uiview.ReviewAnchor
+import sh.amux.appcore.SignInView
+import sh.amux.uiformat.TokenKind
+import sh.amux.uiformat.SentReviewRef
+import sh.amux.appcore.ReviewViewTab
+import sh.amux.appcore.ReviewView
+import sh.amux.appcore.ReviewRun
+import sh.amux.appcore.ReviewRowOf
+import sh.amux.appcore.ReviewRow
+import sh.amux.appcore.ReviewPage
+import sh.amux.appcore.ReviewHeader
+import sh.amux.appcore.ReviewFileHead
+import sh.amux.appcore.ReviewFileFlag
+import sh.amux.appcore.ReviewEmpty
+import sh.amux.appcore.ReviewCommentState
+import sh.amux.appcore.ReviewCommentRow
+import sh.amux.appcore.ReviewCommentAt
+import sh.amux.appcore.ReviewCodeLine
+import sh.amux.appcore.ReviewBanner
+import sh.amux.appcore.ReviewBreak
+import sh.amux.uiformat.FoundRun
+import sh.amux.appcore.ReviewFound
+import sh.amux.appcore.ReviewFoundDefinition
+import sh.amux.appcore.ReviewFoundFile
+import sh.amux.appcore.ReviewFoundLine
+import sh.amux.appcore.ReviewLines
+import sh.amux.appcore.ReviewNoLines
+import sh.amux.appcore.ReviewOutlineEntry
+import sh.amux.appcore.ReviewWhole
+import sh.amux.appcore.ReviewWholeOf
+import sh.amux.uiformat.CodeScope
+import sh.amux.appcore.ReviewAnchor
 
 /**
  * The iOS catalogue's invented content, value for value: the chats, asks
@@ -386,14 +386,14 @@ internal object CatalogFixtures {
     /** An agent its parent's provider runs, as the fleet keys it on Studio. */
     fun subagent(index: Int): AgentKey = AgentKey(host = ByteKey(ByteArray(16) { 1 }), agent = ByteKey(ByteArray(16) { index.toByte() }))
 
-    private fun standingOf(phase: PhaseView): sh.amux.uiview.AgentStanding = when (phase) {
-        PhaseView.Starting, PhaseView.Working -> sh.amux.uiview.AgentStanding.RUNNING
-        PhaseView.NeedsYou -> sh.amux.uiview.AgentStanding.NEEDS_YOU
-        PhaseView.Idle -> sh.amux.uiview.AgentStanding.IDLE
+    private fun standingOf(phase: PhaseView): sh.amux.appcore.AgentStanding = when (phase) {
+        PhaseView.Starting, PhaseView.Working -> sh.amux.appcore.AgentStanding.RUNNING
+        PhaseView.NeedsYou -> sh.amux.appcore.AgentStanding.NEEDS_YOU
+        PhaseView.Idle -> sh.amux.appcore.AgentStanding.IDLE
         is PhaseView.Exited -> when (phase.cause) {
-            ExitCause.Finished -> sh.amux.uiview.AgentStanding.DONE
-            ExitCause.Ended -> sh.amux.uiview.AgentStanding.STOPPED
-            is ExitCause.Failed -> sh.amux.uiview.AgentStanding.FAILED
+            ExitCause.Finished -> sh.amux.appcore.AgentStanding.DONE
+            ExitCause.Ended -> sh.amux.appcore.AgentStanding.STOPPED
+            is ExitCause.Failed -> sh.amux.appcore.AgentStanding.FAILED
         }
     }
 
@@ -437,14 +437,14 @@ internal object CatalogFixtures {
         ended = 0u,
         failed = 0u,
         unknown = 0u,
-        summary = sh.amux.uiview.SubagentGroupSummary(
+        summary = sh.amux.appcore.SubagentGroupSummary(
             total = 4u,
             parts = listOf(
-                sh.amux.uiview.StandingCount(standing = sh.amux.uiview.AgentStanding.RUNNING, count = 2u),
-                sh.amux.uiview.StandingCount(standing = sh.amux.uiview.AgentStanding.NEEDS_YOU, count = 1u),
-                sh.amux.uiview.StandingCount(standing = sh.amux.uiview.AgentStanding.DONE, count = 1u),
+                sh.amux.appcore.StandingCount(standing = sh.amux.appcore.AgentStanding.RUNNING, count = 2u),
+                sh.amux.appcore.StandingCount(standing = sh.amux.appcore.AgentStanding.NEEDS_YOU, count = 1u),
+                sh.amux.appcore.StandingCount(standing = sh.amux.appcore.AgentStanding.DONE, count = 1u),
             ),
-            standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
+            standing = sh.amux.appcore.AgentStanding.NEEDS_YOU,
         ),
     )
 
@@ -458,13 +458,13 @@ internal object CatalogFixtures {
         ended = 0u,
         failed = 0u,
         unknown = 0u,
-        summary = sh.amux.uiview.SubagentGroupSummary(
+        summary = sh.amux.appcore.SubagentGroupSummary(
             total = 3u,
             parts = listOf(
-                sh.amux.uiview.StandingCount(standing = sh.amux.uiview.AgentStanding.RUNNING, count = 2u),
-                sh.amux.uiview.StandingCount(standing = sh.amux.uiview.AgentStanding.NEEDS_YOU, count = 1u),
+                sh.amux.appcore.StandingCount(standing = sh.amux.appcore.AgentStanding.RUNNING, count = 2u),
+                sh.amux.appcore.StandingCount(standing = sh.amux.appcore.AgentStanding.NEEDS_YOU, count = 1u),
             ),
-            standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
+            standing = sh.amux.appcore.AgentStanding.NEEDS_YOU,
         ),
     )
 

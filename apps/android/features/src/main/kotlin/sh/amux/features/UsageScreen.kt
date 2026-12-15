@@ -59,11 +59,11 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.uistate.AgentKey
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.ActivitySummary
-import sh.amux.uiview.ResetView
-import sh.amux.uiview.UsageAccount
-import sh.amux.uiview.UsedView
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.ActivitySummary
+import sh.amux.appcore.ResetView
+import sh.amux.appcore.UsageAccount
+import sh.amux.appcore.UsedView
 import sh.amux.wire.ByteKey
 import sh.amux.words.UsageChart
 import sh.amux.words.UsagePage

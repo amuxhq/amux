@@ -105,7 +105,7 @@ impl Usage {
         }
         let zone = &cx.facts().zone.0;
         let of = Of {
-            edges: ui_view::activity_edges(self.range, cx.now, zone),
+            edges: crate::activity_edges(self.range, cx.now, zone),
             mark,
         };
         let answered = activity.answered.as_ref();

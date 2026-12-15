@@ -6,9 +6,8 @@ use app_core::review::{ReviewAct, ReviewPageView, ReviewShown};
 use app_core::{Act, FieldId};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, Step, World};
-use ui_view::{
-    AttachmentView, LineKind, ProsePart, ReviewBanner, ReviewRowOf, ReviewView, RowKind,
-};
+use app_core::{ReviewBanner, ReviewRowOf, ReviewView, RowKind};
+use ui_format::{AttachmentView, LineKind, ProsePart};
 
 use crate::desk::{Desk, PICTURE, Screens};
 

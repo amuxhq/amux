@@ -1,7 +1,7 @@
 //! Adding a machine with nobody at it, over SSH: amux is put there,
 //! started, paired with this device and signed in, in turn.
 
-use ui_view::{AddStepState, Device, ssh_offers};
+use crate::{AddStepState, Device, ssh_offers};
 use wire::add_over_ssh_request::Of;
 use wire::add_over_ssh_response::News as Said;
 use wire::{AddFailure, AddStage, AddedMachine, ListSshMachinesResponse, SshMachine};

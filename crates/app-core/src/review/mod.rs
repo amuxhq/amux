@@ -18,6 +18,9 @@
 //! written, `round` the reading of one that was sent, `view` what is shown.
 //! `sheet` is one snapshot with its rows.
 
+pub mod diff_rows;
+pub mod find;
+pub mod page;
 mod place;
 mod round;
 mod rows;
@@ -33,8 +36,9 @@ use std::sync::Arc;
 use place::Stretch;
 pub use rows::{ReviewMoved, ReviewRows};
 use sheet::Sheet;
-use ui_view::{ReviewChip, ReviewFound, ReviewView, SentReviewRef};
-pub use ui_view::{ReviewRow, ReviewRowOf};
+use crate::{ReviewChip, ReviewFound, ReviewView};
+use ui_format::SentReviewRef;
+pub use crate::{ReviewRow, ReviewRowOf};
 use view::Seat;
 pub use view::{
     ReviewCode, ReviewCommentOffers, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView,

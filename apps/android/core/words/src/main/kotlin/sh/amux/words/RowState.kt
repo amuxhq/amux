@@ -1,7 +1,7 @@
 package sh.amux.words
 
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 
 /*
  * How the app words a fleet row's state. The state itself comes on the card

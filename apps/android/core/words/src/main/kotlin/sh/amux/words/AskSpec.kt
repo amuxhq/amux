@@ -1,15 +1,15 @@
 package sh.amux.words
 
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AskEvent
-import sh.amux.uiview.AskSpec
-import sh.amux.uiview.AskSpecBody
-import sh.amux.uiview.AskTransition
-import sh.amux.uiview.ChoiceSpec
-import sh.amux.uiview.QuestionOptionSpec
-import sh.amux.uiview.QuestionSpec
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
+import sh.amux.appcore.AskDraft
+import sh.amux.appcore.AskEvent
+import sh.amux.appcore.AskSpec
+import sh.amux.appcore.AskSpecBody
+import sh.amux.appcore.AskTransition
+import sh.amux.appcore.ChoiceSpec
+import sh.amux.appcore.QuestionOptionSpec
+import sh.amux.appcore.QuestionSpec
 
 /**
  * Shared ask-card state reducer backed by Rust's `ui_view::ask_draft`

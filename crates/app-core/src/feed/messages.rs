@@ -161,8 +161,8 @@ impl Feed {
         let turn = held.item.turn;
         let finished = transcript.turn(turn).is_some_and(HeldTurn::finished);
         let folded = finished && !self.fold.turns.contains(&turn);
-        if !ui_view::run_is_open(state, held.item.order, &self.fold.runs) {
-            ui_view::toggle_run(state, &key, &mut self.fold.runs);
+        if !crate::run_is_open(state, held.item.order, &self.fold.runs) {
+            crate::toggle_run(state, &key, &mut self.fold.runs);
         }
         self.fold.expanded.insert(key);
         self.folded += 1;
@@ -411,7 +411,7 @@ impl Feed {
 fn card(preview: wire::MessagePreview) -> MessageCard {
     let words = |text: &str| -> String {
         let start: String = text.chars().take(CARD_WORDS * 2).collect();
-        let plain = ui_view::plain_words(&start);
+        let plain = ui_format::plain_words(&start);
         plain.chars().take(CARD_WORDS).collect()
     };
     MessageCard {

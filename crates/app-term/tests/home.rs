@@ -2,7 +2,7 @@
 
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_term::Code;
-use ui_view::SectionKind;
+use app_core::SectionKind;
 
 use crate::support::at_home;
 

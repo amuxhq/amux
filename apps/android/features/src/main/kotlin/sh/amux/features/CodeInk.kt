@@ -2,7 +2,7 @@ package sh.amux.features
 
 import androidx.compose.ui.graphics.Color
 import sh.amux.design.AmuxColors
-import sh.amux.uiview.TokenKind
+import sh.amux.uiformat.TokenKind
 
 /**
  * The colour a kind of code token is drawn in, after One Dark Pro's assignment

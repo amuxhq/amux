@@ -1,5 +1,5 @@
 use ui_state::{Composer as Mode, InputState, SessionState};
-use ui_view::{SettingChange, SettingsView, act_input, setting_input};
+use crate::{SettingChange, SettingsView, act_input, setting_input};
 use wire::{Input, StopJob};
 
 use super::view::LiveWork;
@@ -28,7 +28,7 @@ impl Card {
             CardAct::Set(change) => self.set(chat, change, cx),
             CardAct::NextSetting => {
                 let session = cx.told().session(chat);
-                let next = session.and_then(|session| ui_view::next_setting(session.state()));
+                let next = session.and_then(|session| crate::next_setting(session.state()));
                 if let Some(change) = next {
                     self.set(chat, change, cx);
                 }
@@ -44,7 +44,7 @@ impl Card {
                 self.stopping = None;
                 if can_stop(chat, &key, cx) {
                     let session = cx.told().session(chat);
-                    let stop = ui_view::Act::StopJob(StopJob { key });
+                    let stop = crate::feed::inputs::Act::StopJob(StopJob { key });
                     let stop = session.and_then(|of| act_input(of.state().kind(), stop));
                     if let Some(stop) = stop {
                         self.ask(chat, AskedOfAgent::Stop, Input::new(Vec::new(), stop), cx);
@@ -176,7 +176,7 @@ fn can_stop(chat: &ChatId, key: &str, cx: &Cx<'_>) -> bool {
         return false;
     };
     let state = session.state();
-    let jobs = ui_view::overview(state).jobs.into_iter();
+    let jobs = crate::overview(state).jobs.into_iter();
     let mut stops = jobs.map(|job| job.stop).chain([state.native_stop()]);
     stops.any(|stop| stop.key() == Some(key))
 }
@@ -189,7 +189,7 @@ pub(super) fn runs(state: &SessionState) -> bool {
 
 /// Whether this pick would change anything, and is one the agent offers.
 pub(super) fn may_set(state: &SessionState, change: &SettingChange) -> bool {
-    runs(state) && offers(state, &ui_view::settings(state), change)
+    runs(state) && offers(state, &crate::settings(state), change)
 }
 
 /// The same, of an agent that runs, with its settings at hand.
@@ -222,6 +222,6 @@ pub(super) fn offers(state: &SessionState, view: &SettingsView, change: &Setting
 /// the planning.
 fn plans_in_place_of_a_permission(state: &SessionState, view: &SettingsView) -> bool {
     let mut modes = view.modes.iter();
-    ui_view::plan_after(state).is_some()
+    crate::plan_after(state).is_some()
         && modes.any(|one| one.current && one.value == wire::permissions::PLAN)
 }

@@ -5,6 +5,7 @@
 //! one setting are the later one, and only what was picked is changed. A
 //! pick that did not take goes back to what is in force, with the reason.
 
+pub mod choices;
 mod change;
 mod view;
 

@@ -17,7 +17,7 @@ use app_driver::Woken;
 use net_harness::{AgentDecl, FakeKind, Net, PATIENCE, Topology};
 use provider_fakes::script::Step;
 use ui_state::AgentKey;
-use ui_view::RowKind;
+use app_core::RowKind;
 
 fn topology() -> Topology {
     let steps = vec![

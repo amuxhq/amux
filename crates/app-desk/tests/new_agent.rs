@@ -13,7 +13,8 @@ use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
-use ui_view::{NewAgentPick, ProsePart, RowKind};
+use app_core::{NewAgentPick, RowKind};
+use ui_format::ProsePart;
 use wire::ByteKey;
 
 /// A person on their laptop, with a second device in reach.
@@ -450,7 +451,7 @@ fn a_device_out_of_reach_is_listed_with_why_and_cannot_be_picked() {
     desk.w.settle();
     let studio = desk.device("studio");
     assert_eq!(studio.pick, Offer::Disabled(Why::OutOfReach));
-    assert!(!matches!(studio.reach, ui_view::Reach::Online(_)));
+    assert!(!matches!(studio.reach, app_core::Reach::Online(_)));
 
     let device = studio.device.clone();
     desk.act(NewAgentAct::OnDevice(device));

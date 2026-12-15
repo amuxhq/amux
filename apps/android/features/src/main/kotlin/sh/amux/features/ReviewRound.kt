@@ -30,12 +30,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.ReviewBanner
-import sh.amux.uiview.ReviewCommentState
-import sh.amux.uiview.ReviewPage
-import sh.amux.uiview.ReviewRow
-import sh.amux.uiview.ReviewRowOf
-import sh.amux.uiview.SentReviewRef
+import sh.amux.appcore.ReviewBanner
+import sh.amux.appcore.ReviewCommentState
+import sh.amux.appcore.ReviewPage
+import sh.amux.appcore.ReviewRow
+import sh.amux.appcore.ReviewRowOf
+import sh.amux.uiformat.SentReviewRef
 import sh.amux.words.ChatWords
 
 /** A sent review whose round is raised over the chat: the review as its chip names it, and the text the agent read. */

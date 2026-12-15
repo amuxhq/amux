@@ -8,12 +8,12 @@ import java.io.ByteArrayOutputStream
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
 import sh.amux.appvalues.DraftPart
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
+import sh.amux.uiformat.AttachmentView
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProsePart
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
 import sh.amux.wire.BlobRef
 import sh.amux.wire.ByteKey
 

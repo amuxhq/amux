@@ -8,17 +8,15 @@
 //! - The parts of the card under headings stay folded as the person left
 //!   them, also in the next run: see [`Overview`] for how far that goes.
 
+pub mod overview;
 mod kept;
 mod rules;
 mod view;
 
 pub use kept::Cards;
 use ui_state::{AgentKey, InputId, Refusal};
-use ui_view::ClientCommand;
-pub use ui_view::{
-    EffortChoice, ModeChoice, ModelChoice, PermissionChoice, SettingChange, SettingsView,
-    next_setting,
-};
+use crate::ClientCommand;
+pub use crate::{EffortChoice, ModeChoice, ModelChoice, PermissionChoice, SettingChange, SettingsView, next_setting};
 pub use view::{
     CardView, EffortLine, JobLine, LiveWork, ModeLine, ModelLine, NotDoneView, PermissionLine,
     RelatedAgent, RunsOn, SectionLine, StopQuestion, Urgent, WorksIn,

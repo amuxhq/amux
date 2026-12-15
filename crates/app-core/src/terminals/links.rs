@@ -2,7 +2,7 @@
 //! as it reads (soft-wrapped rows joined), so one cut by the terminal's
 //! edge is still one link.
 
-use ui_view::terminal::{CellKind, Row};
+use ui_format::terminal::{CellKind, Row};
 
 use super::screen::Screen;
 use super::{TerminalLink, TerminalLinkKind};

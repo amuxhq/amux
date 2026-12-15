@@ -36,8 +36,8 @@ import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.DevicePlace
-import sh.amux.uiview.RowState
+import sh.amux.appcore.DevicePlace
+import sh.amux.appcore.RowState
 
 /**
  * What the phone sees of the network it looks for devices on: that it is

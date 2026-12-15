@@ -823,22 +823,23 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 |---|---|
 | [`client`](../crates/client/src/lib.rs) | The client library every client calls its node through: the generated stubs over the profile socket, or in memory on the phone. |
 | [`ui-state`](../crates/ui-state/src/lib.rs) | The pure session and fleet model clients reduce their streams into, with the thin per-kind layer that decodes snapshot bodies, and the plain values the views and the phone bridge share ([`model.rs`](../crates/ui-state/src/model.rs)), from which the Swift mirrors are generated. |
-| [`ui-view`](../crates/ui-view/src/lib.rs) | Pure content values: chat rows, ask cards, the overview, the fleet, the review page, and code coloured by kind of token as the values a client draws. No highlighter, so it builds without a C compiler. |
+| [`ui-format`](../crates/ui-format/src/lib.rs) | Feature-free formatting values shared across clients: markdown, code tokens, patch hunks, changed-word ranges, file links, terminal cells, message segments, draft runs, in-file search and code scopes. No highlighter, so it builds without a C compiler. |
 | [`ui-code`](../crates/ui-code/src/lib.rs) | The colouring of those code values, for the code each client draws itself: a chat's fenced blocks and an edit card's hunks, through `highlight`. Linked by the clients that draw code, not by the browser extension. |
-| [`ui-runtime`](../crates/ui-runtime/src/lib.rs) | The session and fleet drivers: the only place a chat does I/O. |
-| [`app-core`](../crates/app-core/src/lib.rs) | What the apps decide, as plain state stepped by inputs, with nothing in it that waits. The apps are being moved onto it; none runs it yet. |
+| [`app-core`](../crates/app-core/src/lib.rs) | What all four apps decide, as plain state stepped by inputs, with nothing in it that waits: chats, fleet, asks, reviews, files, previews, terminals, devices, settings, setup and usage. |
+| [`app-desk`](../crates/app-desk/src/lib.rs) | The Mac app's core: window, sidebar, tabs, navigation history, menus and keyboard shortcuts over `app-core`. |
+| [`app-phone`](../crates/app-phone/src/lib.rs) | The iPhone and Android apps' core: tabs, navigation stacks, sheets and back handling over `app-core`. |
+| [`app-term`](../crates/app-term/src/lib.rs) | The terminal client's core over `app-core`. |
 | [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core against a daemon: carries the calls it asks for through `client`, posts what comes back, and shares the core between an app's main thread and the thread that steps it. |
 
 **Clients and binaries.**
 
 | Crate | What it is |
 |---|---|
-| [`tui`](../crates/tui/src/lib.rs) | The terminal client: the fleet and the chat, composed from the views. Built for Unix alone. See [the terminal client](TERMINAL.md). |
+| [`tui`](../crates/tui/src/lib.rs) | The terminal client: the fleet and the chat, drawn from `app-term`. Built for Unix alone. See [the terminal client](TERMINAL.md). |
 | [`amux`](../crates/amux/src/main.rs) | The one binary: CLI verbs, the terminal client (not on Windows), the daemon, the supervisor, the relay, and the hidden subcommands agents run. On Windows the launcher ships beside it. |
 | [`launch`](../crates/launch/src/main.rs) | `amux-launch`, the program Windows' login item runs, built with no console: it starts the `amux` beside it with its own arguments and no window, and starts it again when the line dies. It shares only the lineage's pipe and two environment variables with amux, so a launcher of one release works with any release's amux ([the launcher](SUPERVISOR.md#the-launcher-windows)), and links `os` alone. |
-| [`app-runtime`](../crates/app-runtime/src/lib.rs) | The phone's chats and fleet over the local runtime, with changes gathered for the host's next turn. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
-| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The UniFFI bridge over the embedded runtime, its chats and fleet, and the phone apps' one client for the account service ([embedding](EMBEDDED.md), [the cloud page](CLOUD.md)). Generates Swift bindings for iOS/macOS and Kotlin bindings for Android/JVM directly via [`uniffi-bindgen`](../crates/uniffi-bindgen/src/main.rs). |
+| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The UniFFI bridge over `DeskApp` and `PhoneApp`, the embedded runtime, and the apps' stateless helpers ([embedding](EMBEDDED.md), [the cloud page](CLOUD.md)). Generates Swift bindings for iOS/macOS and Kotlin bindings for Android/JVM directly via [`uniffi-bindgen`](../crates/uniffi-bindgen/src/main.rs). |
 
 **Verification and tools** — never linked by production code.
 

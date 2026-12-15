@@ -316,7 +316,7 @@ _CLIENT_KIND_SOURCES = [
         "//crates/app-term:files",
         "//crates/tui:files",
         "//crates/ui-state:files",
-        "//crates/ui-view:files",
+        "//crates/ui-format:files",
     "//crates/wire:files",
 ]
 

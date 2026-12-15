@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ui_view::{ReviewNotice, ReviewView, SentReviewRef};
+use crate::{ReviewNotice, ReviewView};
+use ui_format::SentReviewRef;
 use wire::{ChangedFile, GetReviewFilesResponse, OpenReviewResponse, ReviewSummary};
 
 use super::rules::look;

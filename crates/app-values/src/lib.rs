@@ -20,10 +20,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 pub use terminal::*;
 use ui_state::{AgentKey, Connection, Key, PhaseView, Refusal};
-use ui_view::{
-    ComposerView, ControlsSummary, DeviceLine, DevicePlace, PLACEHOLDER, QueuedRow, Reach,
-    RefusedPrompt, Repository, ReviewChip, SentPrompt, SignInView,
-};
+use app_core::{SessionComposer, ControlsSummary, DeviceLine, DevicePlace, QueuedRow, Reach, RefusedPrompt, Repository, ReviewChip, SentPrompt, SignInView};
+use ui_format::PLACEHOLDER;
 use wire::{BlobRef, Platform};
 
 /// What an embedded runtime starts from.
@@ -213,8 +211,8 @@ pub struct ChatFrame {
     /// Structured exit standing when `phase` is `Exited` (resolves `Failed >
     /// Settled > Finished > Stopped` once in Rust).
     #[uniffi(default = None)]
-    pub exit: Option<ui_view::AgentExit>,
-    pub composer: ComposerView,
+    pub exit: Option<app_core::AgentExit>,
+    pub composer: SessionComposer,
     /// The model, effort in force, and a permission or mode other than the
     /// normal one, as the composer says them.
     pub controls: ControlsSummary,
@@ -381,7 +379,7 @@ impl DraftAttachment {
             // cannot carry the entry, so it does not carry the review. The
             // comments are still drafts on the review until a send of it
             // is accepted.
-            Of::Text(_) if ui_view::sent_review::entry(attachment).is_some() => return None,
+            Of::Text(_) if ui_format::sent_review::entry(attachment).is_some() => return None,
             Of::Text(inline) => DraftAttachment::Text {
                 name: inline.name.clone(),
                 text: inline.text.clone(),
@@ -688,7 +686,7 @@ pub struct AddMachine {
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct AddStep {
-    pub state: ui_view::AddStepState,
+    pub state: app_core::AddStepState,
     pub words: String,
 }
 
@@ -756,7 +754,7 @@ impl From<wire::WaitingAsk> for WaitingAsk {
             profile: uuid_text(&ask.profile_id),
             token: wire::ByteKey(ask.token),
             device: ask.peer.unwrap_or_default().into(),
-            digits: ui_view::pairing_digits(ask.number),
+            digits: app_core::pairing_digits(ask.number),
             answered: ask.answered,
             until_ms: i64::try_from(ask.until_ms).unwrap_or(i64::MAX),
             others: ask.others.into(),
@@ -1470,7 +1468,7 @@ mod tests {
             text: "Keep it.".into(),
             ..Default::default()
         };
-        let review = ui_view::sent_review::attachment(&summary, &[comment]);
+        let review = ui_format::sent_review::attachment(&summary, &[comment]);
         let text = format!("look{PLACEHOLDER}");
         assert_eq!(
             Draft::of(&text, &[review]).parts,

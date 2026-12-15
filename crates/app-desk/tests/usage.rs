@@ -9,7 +9,7 @@ use app_desk::{DeskCore, DeskIntent};
 use app_test::{START, TestApp};
 use app_world::{Machine, SESSION, WEEK, World};
 use ui_state::AgentKey;
-use ui_view::{ActivityRange, LimitStanding, ResetRedeemed};
+use app_core::{ActivityRange, LimitStanding, ResetRedeemed};
 use wire::ByteKey;
 
 const HOUR: Ms = 60 * 60 * 1000;

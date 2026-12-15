@@ -2,7 +2,7 @@ package sh.amux.words
 
 import sh.amux.appcore.Notice
 import sh.amux.appcore.NotAttachedWhy
-import sh.amux.uiview.ClientCommand
+import sh.amux.appcore.ClientCommand
 import sh.amux.uistate.Refusal
 import sh.amux.uistate.RefusalReason
 

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ui_view::{FileCrumb, FilesProblem, FolderChoice, FolderChoices, Folders, Listed};
+use crate::{FileCrumb, FilesProblem, FolderChoice, FolderChoices, Folders, Listed};
 use wire::{ByteKey, HostEntry};
 
 use super::{Folder, NewAgent, NewAgentAct, WhyNot};
@@ -188,7 +188,7 @@ impl Choosing {
 
     /// The folder of a device to look in, when words or a walk name one.
     fn wants(&self) -> Option<String> {
-        match ui_view::typed_path(self.typed()) {
+        match crate::typed_path(self.typed()) {
             Some((folder, _)) => Some(folder),
             None if self.typed().is_empty() => self.inside.clone(),
             None => None,
@@ -293,7 +293,7 @@ impl Walk {
         let of = |kept: bool| {
             (host.folders.iter())
                 .filter(|folder| (folder.kind() == wire::FolderKind::Pinned) == kept)
-                .map(|folder| ui_view::used_folder(folder, home))
+                .map(|folder| crate::used_folder(folder, home))
                 .collect()
         };
         (of(true), of(false))
@@ -305,7 +305,7 @@ impl Walk {
         let used = self.used(host);
         let mut choices = FolderChoices::default();
         let walked = choosing.inside.clone().filter(|_| words.is_empty());
-        let (folder, start) = match (ui_view::typed_path(words), walked) {
+        let (folder, start) = match (crate::typed_path(words), walked) {
             (Some(typed), _) => typed,
             (None, Some(inside)) => (inside, String::new()),
             (None, None) if words.is_empty() => {
@@ -314,7 +314,7 @@ impl Walk {
             }
             (None, None) => {
                 let all = used.0.into_iter().chain(used.1).collect();
-                choices.folders = ui_view::find_used(all, words);
+                choices.folders = crate::find_used(all, words);
                 return choices;
             }
         };
@@ -324,11 +324,11 @@ impl Walk {
             path: path.clone(),
         });
         if words.is_empty() && self.folders.home.as_ref() != Some(&path) {
-            choices.above = Some(ui_view::parent(&path));
+            choices.above = Some(crate::parent(&path));
         }
         let whole = || match start.is_empty() {
             true => self.folders.shown(&path),
-            false => self.folders.shown(&ui_view::child(&path, &start)),
+            false => self.folders.shown(&crate::child(&path, &start)),
         };
         match self.folders.listed.get(&path) {
             None => {
@@ -359,7 +359,7 @@ impl Walk {
                 (choice.takes, choice.mark) = (true, used.mark.clone());
             }
         }
-        let exact = ui_view::child(&path, &start);
+        let exact = crate::child(&path, &start);
         choices.take = match start.is_empty() {
             true => Some(self.folders.taking(&path)),
             false => (choices.folders.iter())
@@ -382,7 +382,7 @@ impl NewAgent {
                 match &mut self.choosing {
                     Some(choosing) => {
                         // A path is of one device.
-                        let path = ui_view::typed_path(choosing.typed()).is_some();
+                        let path = crate::typed_path(choosing.typed()).is_some();
                         if on.is_none() && path {
                             choosing.words.clear();
                         }
@@ -436,7 +436,7 @@ impl NewAgent {
                     FoldersAct::Typed { words, rev } => {
                         choosing.words.typed(words, rev);
                         choosing.lit = None;
-                        let path = ui_view::typed_path(choosing.typed()).is_some();
+                        let path = crate::typed_path(choosing.typed()).is_some();
                         if path && choosing.on.is_none() {
                             choosing.on = page;
                         }
@@ -457,7 +457,7 @@ impl NewAgent {
                         if let (Some(walk), Some(inside)) = (walk, inside) {
                             let at = walk.canonical.get(&inside).unwrap_or(&inside);
                             let home = inside == "~" || walk.folders.home.as_ref() == Some(at);
-                            choosing.inside = (!home).then(|| ui_view::parent(at));
+                            choosing.inside = (!home).then(|| crate::parent(at));
                         }
                     }
                     _ => {
@@ -572,7 +572,7 @@ impl NewAgent {
                     let walk = choosing.walks.get(host.host_id()).unwrap_or(&nothing);
                     let home = walk.folders.home.as_deref();
                     lately.extend(host.folders.iter().filter_map(|folder| {
-                        let choice = ui_view::used_folder(folder, home);
+                        let choice = crate::used_folder(folder, home);
                         Some((folder.last_used_ms?, row(host, choice)))
                     }));
                 }

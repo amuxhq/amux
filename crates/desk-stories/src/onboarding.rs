@@ -11,7 +11,7 @@ use app_core::{Act, FieldId, Offer, Page};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use ui_view::{HomeCard, SetupStep};
+use app_core::{HomeCard, SetupStep};
 use wire::ByteKey;
 
 use crate::desk::Screens;

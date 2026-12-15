@@ -6,10 +6,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
-use ui_view::{
-    ReviewContextAsk, ReviewHeader, ReviewNotice, ReviewPageComposer, ReviewPageMeta,
-    ReviewPageState, ReviewView, file_head,
-};
+use crate::{ReviewContextAsk, ReviewHeader, ReviewNotice, ReviewPageComposer, ReviewPageMeta, ReviewPageState, ReviewView, file_head};
 use wire::{
     ErrorCode, GetReviewFilesRequest, GetReviewFilesResponse, ReviewFileDiff, ReviewFileRequest,
     ReviewLine, ReviewLineRange, ReviewSummary,
@@ -368,7 +365,7 @@ impl Sheet {
         let Some(body) = self.body(&of, path) else {
             return;
         };
-        let (start, end) = ui_view::lines_to_show(body, &self.asked, start, end);
+        let (start, end) = crate::lines_to_show(body, &self.asked, start, end);
         let ask = ReviewContextAsk {
             path: path.to_owned(),
             commit: of.snapshot.clone(),

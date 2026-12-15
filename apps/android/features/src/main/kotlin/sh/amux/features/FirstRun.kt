@@ -39,7 +39,7 @@ import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 
 /**
  * First-run Agents screen when no computer has been paired yet.

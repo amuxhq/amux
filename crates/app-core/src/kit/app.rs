@@ -303,7 +303,7 @@ pub enum Effect {
 #[derive(Clone, PartialEq, uniffi::Enum)]
 pub enum PageFile {
     Read { mime: String, bytes: Vec<u8> },
-    Not(ui_view::FilesProblem),
+    Not(crate::FilesProblem),
 }
 
 impl std::fmt::Debug for PageFile {

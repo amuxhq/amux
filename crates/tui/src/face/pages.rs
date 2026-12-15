@@ -375,7 +375,7 @@ fn steps(view: &NewAgentView) -> Option<&'static str> {
     let settings = agent.and_then(|agent| agent.settings.as_deref());
     let permissions = settings.is_some_and(|settings| settings.changeable.permission);
     match pick {
-        ui_view::NewAgentPick::Mode(_) if !permissions => Some("mode"),
+        app_core::NewAgentPick::Mode(_) if !permissions => Some("mode"),
         _ => Some("permission"),
     }
 }

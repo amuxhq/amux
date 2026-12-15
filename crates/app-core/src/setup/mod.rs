@@ -5,13 +5,14 @@
 //! The daemon keeps how far each step is, derived where it can be from what
 //! is so (a phone paired, the account signed in), so every client agrees
 //! and a step done anywhere is not asked again. Which step comes next is
-//! the shared rule's ([`ui_view::next_step`]). Here is the run through the
+//! the shared rule's ([`crate::next_step`]). Here is the run through the
 //! steps: what the person chose on the step on show, and what it is
 //! waiting for.
 
+pub mod onboarding;
 mod view;
 
-use ui_view::{CANT_FIND_AFTER, SetupOrder, SetupRun, SetupStep};
+use crate::{CANT_FIND_AFTER, SetupOrder, SetupRun, SetupStep};
 pub use view::*;
 use wire::answer_onboarding_request::Answer;
 use wire::{
@@ -149,7 +150,7 @@ impl Setup {
                         order: order(&onboarding),
                         ..SetupRun::default()
                     };
-                    if let Some(step) = ui_view::next_step(&onboarding, None, run) {
+                    if let Some(step) = crate::next_step(&onboarding, None, run) {
                         self.run = Some(Run::open(profile, step, true, &onboarding, cx));
                     }
                 }
@@ -205,7 +206,7 @@ impl Setup {
                 order: order(&onboarding),
                 ..SetupRun::default()
             };
-            if let Some(step) = ui_view::next_step(&onboarding, None, run) {
+            if let Some(step) = crate::next_step(&onboarding, None, run) {
                 self.run = Some(Run::open(profile, step, false, &onboarding, cx));
             }
         }
@@ -296,7 +297,7 @@ impl Run {
                 // A phone just paired here has done the step, though the
                 // daemon's word of it may still be on its way.
                 let paired = self.step == SetupStep::PairPhone && self.paired.is_some();
-                if ui_view::step_open(onboarding, self.step) && !paired {
+                if crate::step_open(onboarding, self.step) && !paired {
                     answer(profile, Answer::Skip(self.step.id() as i32), cx);
                 }
                 self.left = true;
@@ -319,7 +320,7 @@ impl Run {
                 // Signing in comes next, whether it was put off or not: it
                 // is what the person just asked for. Pairing comes after
                 // it, through the account.
-                if ui_view::step_open(onboarding, SetupStep::SignIn)
+                if crate::step_open(onboarding, SetupStep::SignIn)
                     && !signed_in(profile, cx.told())
                 {
                     self.enter(profile, SetupStep::SignIn, onboarding, cx);
@@ -486,7 +487,7 @@ impl Run {
         // Signed in on the step: the phone just paired is offered the
         // account, as the tick says, before the step moves on.
         if self.step == SetupStep::SignIn
-            && !ui_view::step_open(onboarding, SetupStep::SignIn)
+            && !crate::step_open(onboarding, SetupStep::SignIn)
             && let Some(make) = self.also.take()
             && let Some(paired) = &self.paired
         {
@@ -509,7 +510,7 @@ impl Run {
         if self.stays(onboarding, run) || self.waits(profile, cx) {
             return true;
         }
-        match ui_view::next_step(onboarding, Some(self.step), run) {
+        match crate::next_step(onboarding, Some(self.step), run) {
             Some(step) => {
                 self.enter(profile, step, onboarding, cx);
                 true
@@ -626,7 +627,7 @@ impl Run {
         (self.reports, self.start_at_login, self.keep_awake) = (None, None, None);
         self.also = None;
         if step == SetupStep::SignIn
-            && ui_view::step_open(onboarding, step)
+            && crate::step_open(onboarding, step)
             && let Some(paired) = &self.paired
             && phone_signed_in(profile, &paired.host, cx.told()) != Some(true)
         {
@@ -705,7 +706,7 @@ impl Run {
 /// Which comes first, the phone or the account. A computer's own app is
 /// never over SSH, so where its addresses lead decides.
 fn order(onboarding: &wire::Onboarding) -> SetupOrder {
-    ui_view::setup_order(onboarding.reach.as_ref(), false)
+    crate::setup_order(onboarding.reach.as_ref(), false)
 }
 
 /// Whether the profile's account gives it reach.

@@ -375,7 +375,7 @@ impl Page {
             new_workspace: self.new_workspace && workspaces,
             remember_model: picked(&self.chosen.model, &self.copied.0),
             remember_effort: picked(&self.chosen.effort, &self.copied.1),
-            ..ui_view::create_request(agent, &self.chosen)
+            ..crate::create_request(agent, &self.chosen)
         }
     }
 }

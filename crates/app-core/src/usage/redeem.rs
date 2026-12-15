@@ -6,7 +6,7 @@
 //! more is redeemed of the account until a device has read what is left.
 
 use ui_state::{FleetState, HostId};
-use ui_view::ResetRedeemed;
+use crate::ResetRedeemed;
 use wire::{RedeemOutcome, RedeemResetRequest, RedeemResetResponse};
 
 use super::view::RedeemStanding;
@@ -159,7 +159,7 @@ fn redeemed(answer: &RedeemResetResponse) -> Option<RedeemStanding> {
 
 /// When any device last read the account's resets.
 fn resets_read(fleet: Option<&FleetState>, account: &[u8]) -> i64 {
-    let hosts = fleet.map(|fleet| ui_view::usage_hosts(fleet, here(fleet)));
+    let hosts = fleet.map(|fleet| crate::usage_hosts(fleet, here(fleet)));
     let accounts = hosts
         .into_iter()
         .flatten()

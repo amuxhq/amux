@@ -14,7 +14,7 @@ app-core = { workspace = true }
 app-test = { workspace = true }
 app-world = { workspace = true }
 ui-state = { workspace = true }
-ui-view = { workspace = true }
+ui-format = { workspace = true }
 wire = { workspace = true }
 
 [[test]]

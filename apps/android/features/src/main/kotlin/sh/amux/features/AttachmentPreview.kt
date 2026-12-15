@@ -59,7 +59,7 @@ import java.io.File
 import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.Row
+import sh.amux.appcore.Row
 
 /** Attachment preview currently opened in a full-screen dialog. */
 @Immutable

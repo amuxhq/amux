@@ -25,8 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.FilesStory
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.FolderRowOf
+import sh.amux.appcore.FilesProblem
+import sh.amux.appcore.FolderRowOf
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

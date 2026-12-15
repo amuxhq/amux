@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use ui_view::{InlineRun, Markdown, inline_runs};
+use ui_format::{InlineRun, Markdown, inline_runs};
 
 fn repository() -> PathBuf {
     source_tree::crate_dir!()
@@ -192,7 +192,7 @@ pub fn generate() -> String {
                 runs: inline_runs(source),
             })
             .collect(),
-        gallery: ui_view::gallery()
+        gallery: ui_format::gallery()
             .into_iter()
             .map(|(name, markdown)| Shown {
                 name: name.to_owned(),

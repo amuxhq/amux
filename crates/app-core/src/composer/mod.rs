@@ -14,13 +14,14 @@
 //!
 //! `rules` is what happens, `view` is what is shown.
 
+pub mod session;
 mod rules;
 mod view;
 
 pub(crate) use rules::{accepted, show_prompt};
 use ui_state::InputId;
-use ui_view::ReviewChip;
-pub use ui_view::{ClientCommand, Lands, Underway};
+use crate::ReviewChip;
+pub use crate::{ClientCommand, Lands, Underway};
 pub use view::{ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
 use wire::{Attachment, ByteKey, PromptInput};
 
@@ -77,7 +78,7 @@ pub enum ComposerNews {
     /// A message went: a reader in the chat's history goes to the newest.
     Sent,
     /// `/model` or `/effort` with no value opens its picker.
-    Pick(ui_view::ClientCommand),
+    Pick(crate::ClientCommand),
     /// `/rename` with no name asks for one.
     AskName,
     /// The field takes the keys, for the reply to a quote.
@@ -103,12 +104,12 @@ pub enum Notice {
     },
     /// The agent offers no such model or effort.
     NoSuchValue {
-        command: ui_view::ClientCommand,
+        command: crate::ClientCommand,
         value: String,
         offered: Vec<String>,
     },
     /// The agent must be running for this.
-    NotRunning(ui_view::ClientCommand),
+    NotRunning(crate::ClientCommand),
     NotRenamed(String),
     NotRestarted(String),
 }

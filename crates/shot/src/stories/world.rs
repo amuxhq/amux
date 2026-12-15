@@ -12,7 +12,7 @@ use app_world::{Machine, Step, Tool, ToolClass, World};
 use crossterm::event::KeyCode;
 use serde_json::json;
 use tui::Theme;
-use ui_view::SetupStep;
+use app_core::SetupStep;
 
 use crate::seen::Seen;
 

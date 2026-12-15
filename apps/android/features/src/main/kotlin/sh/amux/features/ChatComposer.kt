@@ -24,9 +24,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TasksView
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TasksView
 import sh.amux.design.IconSize
 import sh.amux.design.AmuxShapes
 import androidx.compose.animation.core.LinearEasing
@@ -55,7 +55,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.graphics.Color
-import sh.amux.uiview.draftRuns
+import sh.amux.uiformat.draftRuns
 import sh.amux.design.AmuxFonts
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
@@ -105,32 +105,32 @@ import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.uistate.Activity
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.CommandMatch
-import sh.amux.uiview.CommandView
+import sh.amux.uiformat.AttachmentView
+import sh.amux.appcore.CommandMatch
+import sh.amux.appcore.CommandView
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ComposerView
-import sh.amux.uiview.ControlsSummary
+import sh.amux.appcore.SessionComposer
+import sh.amux.appcore.ControlsSummary
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.GroupState
 import sh.amux.uistate.JobStop
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.Reach
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.Reach
 import sh.amux.uistate.Refusal
 import sh.amux.uistate.RefusalReason
-import sh.amux.uiview.RefusedPrompt
+import sh.amux.appcore.RefusedPrompt
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.SentPrompt
-import sh.amux.uiview.SignInView
-import sh.amux.uiview.Underway
+import sh.amux.appcore.SentPrompt
+import sh.amux.appcore.SignInView
+import sh.amux.appcore.Underway
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.words.nativeRunner
 import sh.amux.words.nativeTakesNoMessages
 import sh.amux.words.signInDetail
-import sh.amux.uiview.ReviewChip
+import sh.amux.appcore.ReviewChip
 import sh.amux.appvalues.Draft
 import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.isBlank
@@ -195,7 +195,7 @@ object ChatComposerTags {
  */
 @Immutable
 data class ChatComposerState(
-    val composer: ComposerView,
+    val composer: SessionComposer,
     /** The draft: its words with each attachment where it was put among them. */
     val message: Draft = EMPTY_DRAFT,
     /** How many of the composer's edits the model had taken when it wrote [message]. */

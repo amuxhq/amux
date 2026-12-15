@@ -7,7 +7,7 @@ use app_core::{Act, FieldId, Offer, Page, Why};
 use app_desk::{DeskIntent, SidebarAct};
 use app_world::{Step, World};
 use ui_state::{AgentKey, ExitCause};
-use ui_view::{FleetOnly, RowState, SecondLine, SectionKind};
+use app_core::{FleetOnly, RowState, SecondLine, SectionKind};
 use wire::ByteKey;
 
 use crate::support::{

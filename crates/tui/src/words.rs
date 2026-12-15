@@ -1,7 +1,7 @@
 //! Words for what the agent reports, in the phone's words (its
 //! `ChatWords`): the shared views carry facts, and each client words them.
 
-use ui_view::{ControlsSummary, ModeChoice, PermissionChoice, PermissionGrant, Scope};
+use app_core::{ControlsSummary, ModeChoice, PermissionChoice, PermissionGrant, Scope};
 
 /// A permission or mode by the name a person reads, lowercase as the
 /// terminal's own words are: the catalogue's name, else the provider's

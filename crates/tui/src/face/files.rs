@@ -15,7 +15,8 @@ use app_term::TermIntent;
 use ratatui::Frame as Paint;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ui_view::{FileLink, FilesProblem, FolderRowOf};
+use app_core::{FilesProblem, FolderRowOf};
+use ui_format::FileLink;
 use wire::ByteKey;
 
 use super::doc::Doc;

@@ -59,14 +59,14 @@ import sh.amux.design.thumbTarget
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.wire.ChangeTotals
-import sh.amux.uiview.AwayReason
-import sh.amux.uiview.ChatProblem
-import sh.amux.uiview.FamilyHeader
+import sh.amux.appcore.AwayReason
+import sh.amux.appcore.ChatProblem
+import sh.amux.appcore.FamilyHeader
 import sh.amux.wire.Filing
-import sh.amux.uiview.Offline
-import sh.amux.uiview.Reach
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowState
+import sh.amux.appcore.Offline
+import sh.amux.appcore.Reach
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowState
 import sh.amux.words.ChatWords
 
 @Composable

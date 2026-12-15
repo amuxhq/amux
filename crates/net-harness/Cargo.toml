@@ -51,7 +51,7 @@ app-driver = { workspace = true }
 app-phone = { workspace = true }
 interpret = { workspace = true, features = ["testkind"] }
 ui-state = { workspace = true }
-ui-view = { workspace = true }
+ui-format = { workspace = true }
 
 [[test]]
 name = "integration"

@@ -45,7 +45,7 @@ Each row in the tables below is one entry of the catalogue in
 [`crates/interpret/tests/vocabulary.toml`](../crates/interpret/tests/vocabulary.toml), numbered C1 to C31 there.
 The availability columns give each kind's mark: **full** (the provider reports everything the row shows),
 **partial** (it reports part of it), **none** (it cannot report it) and **n/a** (the row does not apply). The row
-kind is the [`ui_view::RowKind`](../crates/ui-view/src/rows.rs) variant the view emits.
+kind is the [`app_core::RowKind`](../crates/app-core/src/feed/rows.rs) variant the view emits.
 
 ### Conversation
 
@@ -143,7 +143,7 @@ its own clock, so the value holds still while the agent stays at one thing, and 
 the terminal redraws while an agent works and at no other time, and the apps redraw the line alone each second.
 A retry counts down to `retry_at_ms` on the same clock.
 
-A chat shows the activity once. `ui_view::live_row` names the row that carries it, and every client asks it
+A chat shows the activity once. `app_core::live_row` names the row that carries it, and every client asks it
 (the apps through the chat delta's `live`, the terminal directly): a call in flight carries it with its time; while
 the agent gets to its next step the newest step does, untimed; an open thinking row says `Thinking` itself; and
 a row that opened subagents says they work, unless one waits on the person. With no such row (after the agent's
@@ -154,7 +154,7 @@ under the rows: the terminal's running turn ends in it (`Working · 33s`, timed 
 ## Asks
 
 An ask takes over the composer's box. The chat above stays visible as context, and the draft is kept. Every kind
-of ask has one anatomy, the [`AskCard`](../crates/ui-view/src/ask.rs):
+of ask has one anatomy, the [`AskCard`](../crates/app-core/src/asks/ask.rs):
 
 - **Head, subject, choices.** What it wants, "1 of 3" when several are open (`position`, `count`), then exactly
   what is being asked about, verbatim (`AskBody`), then the choices.
@@ -410,19 +410,19 @@ A row marked none or n/a must name no carriers and no goldens. Run it with
 and raising the row count in the test; a provider that starts reporting something means raising its mark and
 naming the carrier and the golden line that shows it.
 
-**The views.** [`crates/ui-view/tests/goldens.rs`](../crates/ui-view/tests/goldens.rs) replays every interpreter
+**The views.** [`crates/app-core/tests/goldens.rs`](../crates/app-core/tests/goldens.rs) replays every interpreter
 fixture of every kind, commits its emission the way the daemon does, reduces it into a `SessionState`, and
-records into `crates/ui-view/tests/goldens/<kind>/<fixture>.golden` where the ask card (with its choices) and the
+records into `crates/app-core/tests/goldens/<kind>/<fixture>.golden` where the ask card (with its choices) and the
 composer (queue, prompts underway and refused) moved after each frame, then the rows, overview and settings the
 fixture leaves. Authored goldens cover inputs and composer states;
 `views.rs` checks row invariants over random windows; `answers.rs` checks that the interpreter accepts the input
-each card's choices build. These goldens are the content oracle for both clients. Rewrite them with
-`UI_VIEW_UPDATE_GOLDENS=1 just test-crate ui-view` and review the diff.
+each card's choices build. These goldens are the content oracle for all clients. Rewrite them with
+`just goldens //crates/app-core:integration` and review the diff.
 
 **The renderers.** The terminal draws each component once from authored view values
-([`crates/tui/src/vocabulary.rs`](../crates/tui/src/vocabulary.rs)), in light and dark, into the text goldens
-under `crates/tui/tests/golden/` (`just test-tui`; rewrite with `UPDATE_GOLDENS=1 just test-tui`). Because
-ui-view's goldens already prove the projection per kind, one drawing of each component is the whole terminal
+([`crates/tui/src/chat/draw.rs`](../crates/tui/src/chat/draw.rs)), in light and dark, into the text goldens
+under `crates/tui/tests/golden/` (`just test-tui`; rewrite with `just goldens //crates/tui:unit`). Because
+`app-core`'s goldens already prove the projection per kind, one drawing of each component is the whole terminal
 claim.
 
 ## Regenerating these images

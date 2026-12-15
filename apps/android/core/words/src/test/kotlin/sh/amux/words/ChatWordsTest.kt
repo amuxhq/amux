@@ -10,76 +10,76 @@ import org.junit.Test
 import sh.amux.uistate.ActivityKind
 import sh.amux.uistate.AgentKey
 import sh.amux.wire.AgentNameProblem
-import sh.amux.uiview.AnswerView
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AttachmentView
+import sh.amux.appcore.AnswerView
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
+import sh.amux.uiformat.AttachmentView
 import sh.amux.uistate.Attention
 import sh.amux.wire.BlobRef
 import sh.amux.wire.BoundaryKind
-import sh.amux.uiview.CallPhase
-import sh.amux.uiview.CardState
-import sh.amux.uiview.Changeability
-import sh.amux.uiview.Choice
-import sh.amux.uiview.ChoiceOutcome
-import sh.amux.uiview.CommandView
+import sh.amux.appcore.CallPhase
+import sh.amux.appcore.CardState
+import sh.amux.appcore.Changeability
+import sh.amux.appcore.Choice
+import sh.amux.appcore.ChoiceOutcome
+import sh.amux.appcore.CommandView
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ControlsSummary
-import sh.amux.uiview.Decision
-import sh.amux.uiview.DecisionView
+import sh.amux.appcore.ControlsSummary
+import sh.amux.appcore.Decision
+import sh.amux.appcore.DecisionView
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.ExploreVerb
-import sh.amux.uiview.FieldProblem
-import sh.amux.uiview.FileChangeView
-import sh.amux.uiview.FileRow
+import sh.amux.appcore.ExploreVerb
+import sh.amux.appcore.FieldProblem
+import sh.amux.appcore.FileChangeView
+import sh.amux.appcore.FileRow
 import sh.amux.wire.Filing
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.GroupState
-import sh.amux.uiview.JobRow
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.GroupState
+import sh.amux.appcore.JobRow
 import sh.amux.uistate.JobStop
 import sh.amux.wire.Kind
-import sh.amux.uiview.LineKind
-import sh.amux.uiview.ModeChoice
-import sh.amux.uiview.Offline
-import sh.amux.uiview.OpenedAgent
-import sh.amux.uiview.PermissionChoice
-import sh.amux.uiview.PermissionGrant
+import sh.amux.uiformat.LineKind
+import sh.amux.appcore.ModeChoice
+import sh.amux.appcore.Offline
+import sh.amux.appcore.OpenedAgent
+import sh.amux.appcore.PermissionChoice
+import sh.amux.appcore.PermissionGrant
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.Placement
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.Reach
-import sh.amux.uiview.Resolution
-import sh.amux.uiview.ReviewBanner
-import sh.amux.uiview.ReviewChip
-import sh.amux.uiview.ReviewBreak
-import sh.amux.uiview.ReviewWholeOf
-import sh.amux.uiview.ReviewHeader
+import sh.amux.appcore.Placement
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.Reach
+import sh.amux.appcore.Resolution
+import sh.amux.appcore.ReviewBanner
+import sh.amux.appcore.ReviewChip
+import sh.amux.appcore.ReviewBreak
+import sh.amux.appcore.ReviewWholeOf
+import sh.amux.appcore.ReviewHeader
 import sh.amux.appvalues.ReviewOutcome
-import sh.amux.uiview.ReviewView
+import sh.amux.appcore.ReviewView
 import sh.amux.wire.ReviewStatus
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.RowState
-import sh.amux.uiview.Run
-import sh.amux.uiview.RunCounts
-import sh.amux.uiview.TurnEnding
-import sh.amux.uiview.TurnLine
-import sh.amux.uiview.Scope
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.Segment
-import sh.amux.uiview.SentReviewRef
-import sh.amux.uiview.ServerView
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
+import sh.amux.appcore.RowState
+import sh.amux.appcore.Run
+import sh.amux.appcore.RunCounts
+import sh.amux.appcore.TurnEnding
+import sh.amux.appcore.TurnLine
+import sh.amux.appcore.Scope
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProsePart
+import sh.amux.uiformat.Segment
+import sh.amux.uiformat.SentReviewRef
+import sh.amux.appcore.ServerView
+import sh.amux.appcore.SettingsView
 import sh.amux.wire.SignInState
-import sh.amux.uiview.SignInView
-import sh.amux.uiview.TaskLine
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TasksView
-import sh.amux.uiview.TerminalCard
-import sh.amux.uiview.Underway
-import sh.amux.uiview.LimitReached
+import sh.amux.appcore.SignInView
+import sh.amux.appcore.TaskLine
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TasksView
+import sh.amux.uiformat.TerminalCard
+import sh.amux.appcore.Underway
+import sh.amux.appcore.LimitReached
 import sh.amux.uistate.Waiting
 import sh.amux.wire.BackgroundKind
 import java.time.Instant
@@ -448,13 +448,13 @@ class ChatWordsTest {
             ended = 0u,
             failed = 0u,
             unknown = 0u,
-            summary = sh.amux.uiview.SubagentGroupSummary(
+            summary = sh.amux.appcore.SubagentGroupSummary(
                 total = 3u,
                 parts = listOf(
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.RUNNING, 2u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.NEEDS_YOU, 1u),
                 ),
-                standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
+                standing = sh.amux.appcore.AgentStanding.NEEDS_YOU,
             ),
         )
         assertEquals(
@@ -470,10 +470,10 @@ class ChatWordsTest {
             ended = 0u,
             failed = 0u,
             unknown = 0u,
-            summary = sh.amux.uiview.SubagentGroupSummary(
+            summary = sh.amux.appcore.SubagentGroupSummary(
                 total = 3u,
-                parts = listOf(sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 3u)),
-                standing = sh.amux.uiview.AgentStanding.RUNNING,
+                parts = listOf(sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.RUNNING, 3u)),
+                standing = sh.amux.appcore.AgentStanding.RUNNING,
             ),
         )
         assertEquals(
@@ -830,20 +830,20 @@ class ChatWordsTest {
 
     @Test
     fun aSubagentStandsAsItsFleetRowSays() {
-        fun opened(phase: PhaseView, standing: sh.amux.uiview.AgentStanding) = OpenedAgent(
+        fun opened(phase: PhaseView, standing: sh.amux.appcore.AgentStanding) = OpenedAgent(
             agent = AgentKey(host = ByteKey.of(1), agent = ByteKey.of(2)),
             name = "Survey",
             kind = Kind.CLAUDE,
             phase = phase,
             standing = standing,
         )
-        assertEquals("running", agentStandingOf(opened(PhaseView.Working, sh.amux.uiview.AgentStanding.RUNNING), CallPhase.SUCCEEDED).words)
-        assertTrue(agentStandingOf(opened(PhaseView.Working, sh.amux.uiview.AgentStanding.RUNNING), CallPhase.SUCCEEDED).live)
-        assertEquals("waiting on you", agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.uiview.AgentStanding.NEEDS_YOU), CallPhase.RUNNING).words)
-        assertFalse(agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.uiview.AgentStanding.NEEDS_YOU), CallPhase.RUNNING).live)
-        assertEquals("done", agentStandingOf(opened(PhaseView.Exited(ExitCause.Finished), sh.amux.uiview.AgentStanding.DONE), CallPhase.RUNNING).words)
-        assertEquals("stopped", agentStandingOf(opened(PhaseView.Exited(ExitCause.Ended), sh.amux.uiview.AgentStanding.STOPPED), CallPhase.FAILED).words)
-        assertEquals("failed", agentStandingOf(opened(PhaseView.Exited(ExitCause.Failed("code 1")), sh.amux.uiview.AgentStanding.FAILED), CallPhase.SUCCEEDED).words)
+        assertEquals("running", agentStandingOf(opened(PhaseView.Working, sh.amux.appcore.AgentStanding.RUNNING), CallPhase.SUCCEEDED).words)
+        assertTrue(agentStandingOf(opened(PhaseView.Working, sh.amux.appcore.AgentStanding.RUNNING), CallPhase.SUCCEEDED).live)
+        assertEquals("waiting on you", agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.appcore.AgentStanding.NEEDS_YOU), CallPhase.RUNNING).words)
+        assertFalse(agentStandingOf(opened(PhaseView.NeedsYou, sh.amux.appcore.AgentStanding.NEEDS_YOU), CallPhase.RUNNING).live)
+        assertEquals("done", agentStandingOf(opened(PhaseView.Exited(ExitCause.Finished), sh.amux.appcore.AgentStanding.DONE), CallPhase.RUNNING).words)
+        assertEquals("stopped", agentStandingOf(opened(PhaseView.Exited(ExitCause.Ended), sh.amux.appcore.AgentStanding.STOPPED), CallPhase.FAILED).words)
+        assertEquals("failed", agentStandingOf(opened(PhaseView.Exited(ExitCause.Failed("code 1")), sh.amux.appcore.AgentStanding.FAILED), CallPhase.SUCCEEDED).words)
         assertEquals("done", agentStandingOf(null, CallPhase.SUCCEEDED).words)
         assertEquals("running", agentStandingOf(null, CallPhase.PENDING).words)
     }
@@ -859,20 +859,20 @@ class ChatWordsTest {
             ended = 0u,
             failed = 0u,
             unknown = 0u,
-            summary = sh.amux.uiview.SubagentGroupSummary(
+            summary = sh.amux.appcore.SubagentGroupSummary(
                 total = 4u,
                 parts = listOf(
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.DONE, 1u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.RUNNING, 2u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.NEEDS_YOU, 1u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.DONE, 1u),
                 ),
-                standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
+                standing = sh.amux.appcore.AgentStanding.NEEDS_YOU,
             ),
         )
         assertEquals("4 subagents", ChatWords.subagentGroup(4))
         assertEquals("1 subagent", ChatWords.subagentGroup(1))
         assertEquals("2 running · 1 waiting on you · 1 done", ChatWords.subagentGroupState(state))
-        assertEquals(sh.amux.uiview.AgentStanding.NEEDS_YOU, ChatWords.subagentGroupStanding(state))
+        assertEquals(sh.amux.appcore.AgentStanding.NEEDS_YOU, ChatWords.subagentGroupStanding(state))
 
         val ended = GroupState(
             agents = 3u,
@@ -883,17 +883,17 @@ class ChatWordsTest {
             ended = 1u,
             failed = 0u,
             unknown = 1u,
-            summary = sh.amux.uiview.SubagentGroupSummary(
+            summary = sh.amux.appcore.SubagentGroupSummary(
                 total = 3u,
                 parts = listOf(
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.DONE, 1u),
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.STOPPED, 1u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.DONE, 1u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.STOPPED, 1u),
                 ),
-                standing = sh.amux.uiview.AgentStanding.DONE,
+                standing = sh.amux.appcore.AgentStanding.DONE,
             ),
         )
         assertEquals("1 done · 1 stopped", ChatWords.subagentGroupState(ended))
-        assertEquals(sh.amux.uiview.AgentStanding.DONE, ChatWords.subagentGroupStanding(ended))
+        assertEquals(sh.amux.appcore.AgentStanding.DONE, ChatWords.subagentGroupStanding(ended))
         assertEquals(0u, EMPTY_GROUP_STATE.agents)
     }
 

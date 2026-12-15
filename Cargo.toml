@@ -67,7 +67,7 @@ members = [
     "crates/tui",
     "crates/ui-code",
     "crates/ui-state",
-    "crates/ui-view",
+    "crates/ui-format",
     "crates/uniffi-bindgen",
     "crates/release",
     "crates/wire",
@@ -131,7 +131,7 @@ git-facts = { path = "crates/git-facts" }
 highlight = { path = "crates/highlight" }
 ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
-ui-view = { path = "crates/ui-view" }
+ui-format = { path = "crates/ui-format" }
 tui = { path = "crates/tui" }
 shot = { path = "crates/shot" }
 provider-fakes = { path = "crates/provider-fakes" }

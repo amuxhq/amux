@@ -595,7 +595,7 @@ fn newest_source() -> SystemTime {
     let mut newest = std::fs::metadata(root().join("tests/stories.json"))
         .and_then(|meta| meta.modified())
         .unwrap_or(SystemTime::UNIX_EPOCH);
-    for crate_dir in ["tui", "ui-view", "ui-state", "shot"] {
+    for crate_dir in ["tui", "app-term", "app-core", "ui-format", "ui-state", "shot"] {
         walk(
             &root().join("crates").join(crate_dir).join("src"),
             &mut newest,

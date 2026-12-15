@@ -6,15 +6,15 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import sh.amux.uiview.ActivityBar
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.ActivitySummary
-import sh.amux.uiview.ActivityView
-import sh.amux.uiview.LimitStanding
-import sh.amux.uiview.LimitView
-import sh.amux.uiview.PaceView
-import sh.amux.uiview.ProviderPart
-import sh.amux.uiview.UsedView
+import sh.amux.appcore.ActivityBar
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.ActivitySummary
+import sh.amux.appcore.ActivityView
+import sh.amux.appcore.LimitStanding
+import sh.amux.appcore.LimitView
+import sh.amux.appcore.PaceView
+import sh.amux.appcore.ProviderPart
+import sh.amux.appcore.UsedView
 
 class UsageWordsTest {
     /** A Thursday. */

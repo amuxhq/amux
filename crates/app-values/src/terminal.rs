@@ -3,7 +3,7 @@
 //! draws the same screen from these values in its own colours.
 
 use serde::Serialize;
-pub use ui_view::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
+pub use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
 
 /// The terminals of an agent's workspace, as a list shows them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]

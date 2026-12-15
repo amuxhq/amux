@@ -3,9 +3,9 @@ package sh.amux.words
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.wire.Filing
-import sh.amux.uiview.FleetRow
+import sh.amux.appcore.FleetRow
 import sh.amux.wire.Kind
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Reach
 import java.time.Instant
 
 val FleetRow.id: AgentKey

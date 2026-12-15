@@ -3,15 +3,15 @@ package sh.amux.words
 import sh.amux.appvalues.TerminalItem
 import sh.amux.appvalues.TerminalRunState
 import sh.amux.appvalues.BranchView
-import sh.amux.uiview.ChildStanding
-import sh.amux.uiview.FamilyChild
-import sh.amux.uiview.FamilyHeader
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.JobRow
-import sh.amux.uiview.Overview
+import sh.amux.appcore.ChildStanding
+import sh.amux.appcore.FamilyChild
+import sh.amux.appcore.FamilyHeader
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.JobRow
+import sh.amux.appcore.Overview
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.ServerView
-import sh.amux.uiview.TasksView
+import sh.amux.appcore.ServerView
+import sh.amux.appcore.TasksView
 import sh.amux.wire.BackgroundKind
 import sh.amux.wire.ChangeTotals
 

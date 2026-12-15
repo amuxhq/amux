@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ui_view::{ReviewFileRows, ReviewPageComposer, ReviewRow};
+use crate::{ReviewFileRows, ReviewPageComposer, ReviewRow};
 
 use crate::kit::{Keyed, RowsMoved, Shared, move_rows, rows_moved};
 

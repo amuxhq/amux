@@ -68,9 +68,9 @@ import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
-import sh.amux.uiview.FolderChoices
-import sh.amux.uiview.NewAgentPick
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.FolderChoices
+import sh.amux.appcore.NewAgentPick
+import sh.amux.appcore.SettingsView
 import sh.amux.wire.AgentNameProblem
 import sh.amux.wire.ByteKey
 import sh.amux.words.ChatWords

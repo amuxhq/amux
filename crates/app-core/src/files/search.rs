@@ -5,7 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ui_view::{FilesFound, FilesProblem, MOST_NAMES, Names, child};
+use crate::{FilesFound, FilesProblem, child};
+use ui_format::{MOST_NAMES, Names};
 use wire::TextMatch;
 
 use super::look::Look;
@@ -356,7 +357,7 @@ impl Search {
                 true => usize::MAX,
                 false => LINES_OF_FILE,
             };
-            ui_view::found_text(&folders.found_file(&path), lines, most)
+            crate::found_text(&folders.found_file(&path), lines, most)
         });
         let of_each = || find.files.iter().map(|(_, lines)| lines.len());
         let lines = of_each().sum::<usize>();

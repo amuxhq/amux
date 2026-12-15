@@ -1,6 +1,6 @@
 package sh.amux.words
 
-import sh.amux.uiview.FilesProblem
+import sh.amux.appcore.FilesProblem
 
 /** What the app says around a device's files. */
 object FilesWords {

@@ -5,9 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.design.Appearance
 import sh.amux.design.TerminalPalette
-import sh.amux.uiview.TerminalInk
-import sh.amux.uiview.TerminalSpan
-import sh.amux.uiview.TerminalUnderlineStyle
+import sh.amux.uiformat.TerminalInk
+import sh.amux.uiformat.TerminalSpan
+import sh.amux.uiformat.TerminalUnderlineStyle
 
 /** The colours a run is drawn in, the same as the Apple apps' `TerminalTheme`. */
 class TerminalPainterTest {

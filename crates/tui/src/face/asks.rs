@@ -14,10 +14,8 @@ use app_core::{Act, FieldId, Offer};
 use app_term::TermIntent;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ui_view::{
-    AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldProblem, FileChangeView,
-    FileRow, FormField, LineKind, QuestionAnswerSummary, QuestionView,
-};
+use app_core::{AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldProblem, FileChangeView, FileRow, FormField, QuestionAnswerSummary, QuestionView};
+use ui_format::LineKind;
 
 use super::doc::Doc;
 use super::{Click, Fields};
@@ -346,7 +344,7 @@ impl At<'_> {
         files: u32,
         first: Option<u32>,
         reason: &str,
-        patch: &[ui_view::FilePatch],
+        patch: &[app_core::FilePatch],
     ) {
         let (theme, width) = (self.theme, self.width);
         let more = (files > 1).then(|| {
@@ -818,7 +816,7 @@ impl At<'_> {
             .put(" ›", theme.faint());
     }
 
-    fn option(&mut self, at: usize, option: &ui_view::OptionView, pick: &PickOffer, many: bool) {
+    fn option(&mut self, at: usize, option: &app_core::OptionView, pick: &PickOffer, many: bool) {
         let theme = self.theme;
         let ink = if pick.picked {
             theme.bright()
@@ -948,8 +946,8 @@ impl At<'_> {
                 FormEntry::OneOf { options, .. } | FormEntry::AnyOf { options } => {
                     let many = matches!(view.entry, FormEntry::AnyOf { .. });
                     let names = match &field.kind {
-                        ui_view::FormFieldKind::Choice { options }
-                        | ui_view::FormFieldKind::Many { options, .. } => options.as_slice(),
+                        app_core::FormFieldKind::Choice { options }
+                        | app_core::FormFieldKind::Many { options, .. } => options.as_slice(),
                         _ => &[],
                     };
                     for (name, pick) in names.iter().zip(options) {

@@ -1,4 +1,4 @@
-use ui_view::TurnToggle;
+use crate::TurnToggle;
 
 use super::{Feed, FeedAct, Opening};
 use crate::kit::{Blob, ChatId, Cx, Effect, Ms};
@@ -16,7 +16,7 @@ impl Feed {
         match act {
             FeedAct::Turn(turn) => {
                 self.folded += 1;
-                match ui_view::toggle_turn(state, turn, &mut self.fold.turns) {
+                match crate::toggle_turn(state, turn, &mut self.fold.turns) {
                     // The reader stays with what they opened, rather than
                     // be carried on to the newest row as its work comes.
                     TurnToggle::Opened => {
@@ -32,11 +32,11 @@ impl Feed {
             }
             FeedAct::Run(member) => {
                 self.folded += 1;
-                ui_view::toggle_run(state, &member, &mut self.fold.runs);
+                crate::toggle_run(state, &member, &mut self.fold.runs);
             }
             FeedAct::Group(member) => {
                 self.folded += 1;
-                ui_view::toggle_group(state, &member, &mut self.fold.groups);
+                crate::toggle_group(state, &member, &mut self.fold.groups);
             }
             FeedAct::Detail(key) => {
                 self.folded += 1;
@@ -105,7 +105,7 @@ impl Feed {
             Some(Blob::Fetching) => {}
             Some(Blob::Ready(_)) => {
                 let mut file = opening.file.clone();
-                file.name = ui_view::saved_file_name(&file.name, &file.mime);
+                file.name = ui_format::saved_file_name(&file.name, &file.mime);
                 self.opening = None;
                 cx.effect(Effect::ShowFile(file));
             }
@@ -125,7 +125,7 @@ impl Feed {
         };
         let state = session.state();
         let before = self.fold.clone();
-        let unread = ui_view::settle_fold(state, &mut self.fold);
+        let unread = crate::settle_fold(state, &mut self.fold);
         if self.fold != before {
             self.folded += 1;
         }

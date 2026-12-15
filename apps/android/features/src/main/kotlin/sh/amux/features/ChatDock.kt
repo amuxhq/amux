@@ -12,9 +12,9 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.CardState
+import sh.amux.appcore.CardState
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ComposerView
+import sh.amux.appcore.SessionComposer
 import sh.amux.wire.Filing
 import sh.amux.uistate.PhaseView
 import sh.amux.words.ChatWords
@@ -99,7 +99,7 @@ internal fun ChatBottomDock(
             ChatWords.limitReached(limit, now = Instant.ofEpochMilli(clock.nowMs()))
         }
 
-        val composerView = frame?.composer ?: ComposerView(
+        val composerView = frame?.composer ?: SessionComposer(
             mode = Composer.Send,
             activity = null,
         )

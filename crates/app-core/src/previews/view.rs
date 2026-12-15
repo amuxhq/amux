@@ -125,7 +125,7 @@ impl Page {
 
     fn address(&self) -> String {
         let shown = |url: &str| match &self.of {
-            Of::Preview(target) => ui_view::shown_address(url, &target.name),
+            Of::Preview(target) => crate::shown_address(url, &target.name),
             Of::File { path } => file_name(path).to_owned(),
         };
         let failed = match (&self.failure, &self.asked) {

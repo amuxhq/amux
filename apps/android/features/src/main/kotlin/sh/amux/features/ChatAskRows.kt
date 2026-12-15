@@ -25,11 +25,11 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.AnswerView
-import sh.amux.uiview.AskRow
-import sh.amux.uiview.PlanVerdict
-import sh.amux.uiview.QuestionView
-import sh.amux.uiview.Resolution
+import sh.amux.appcore.AnswerView
+import sh.amux.appcore.AskRow
+import sh.amux.appcore.PlanVerdict
+import sh.amux.appcore.QuestionView
+import sh.amux.appcore.Resolution
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 import sh.amux.words.RailJoin

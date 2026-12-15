@@ -197,7 +197,7 @@ enum PageOf {
     Ask(ChatId, String),
     /// Setting up, over home, by its step: each starts with nothing
     /// walked to but its first field.
-    Setup(Option<ui_view::SetupStep>),
+    Setup(Option<app_core::SetupStep>),
 }
 
 /// The fields a page draws, with the one walked to.
@@ -861,7 +861,7 @@ impl Face {
         let Some(held) = self.fields.get_mut(&id) else {
             return Vec::new();
         };
-        if ui_view::pastes_as_attachment(&text)
+        if ui_format::pastes_as_attachment(&text)
             && let Some(act) = attach_text(&id, text.clone(), held.editor.caret())
         {
             return vec![act.into()];

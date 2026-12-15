@@ -53,16 +53,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AskEvent
-import sh.amux.uiview.AskMode
-import sh.amux.uiview.AskViewState
-import sh.amux.uiview.FieldProblem
-import sh.amux.uiview.FormField
-import sh.amux.uiview.FormFieldKind
-import sh.amux.uiview.FormValue
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
+import sh.amux.appcore.AskDraft
+import sh.amux.appcore.AskEvent
+import sh.amux.appcore.AskMode
+import sh.amux.appcore.AskViewState
+import sh.amux.appcore.FieldProblem
+import sh.amux.appcore.FormField
+import sh.amux.appcore.FormFieldKind
+import sh.amux.appcore.FormValue
 import sh.amux.words.ChatWords
 
 @Composable

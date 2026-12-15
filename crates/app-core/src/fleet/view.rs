@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use ui_state::{AgentKey, Attention, DeleteWarning, FleetState, shown_name};
-use ui_view::{FleetCard, FleetOnly, SectionKind, SettleWarning};
+use crate::{FleetCard, FleetOnly, SectionKind, SettleWarning};
 use wire::{Agent, ByteKey, Filing, HostEntry};
 
 use super::{AgentMenu, AgentRows, Asking, Change, Fleet, FleetAct};
@@ -311,7 +311,7 @@ impl Fleet {
         let busy = self.doing.contains_key(at);
         Some(match asking {
             Asking::Settle(_) => AgentQuestion::Settle {
-                warning: ui_view::settle_warning(fleet, at)?,
+                warning: crate::settle_warning(fleet, at)?,
                 settle: match busy {
                     true => Offer::Disabled(Why::Working),
                     false => of(FleetAct::SettleNow(at.clone())),
@@ -349,7 +349,7 @@ impl Fleet {
     }
 
     fn card(&self, fleet: &FleetState, at: &AgentKey) -> Option<FleetCard> {
-        let mut card = ui_view::fleet_card(fleet, here(fleet), &at.agent)?;
+        let mut card = crate::fleet_card(fleet, here(fleet), &at.agent)?;
         card.close_held = self.later.contains_key(at);
         Some(card)
     }

@@ -28,7 +28,7 @@ import sh.amux.appcore.WhyNot
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.uistate.AgentKey
-import sh.amux.uiview.AskEvent
+import sh.amux.appcore.AskEvent
 import sh.amux.wire.ByteKey
 
 /** What the core says over everything: each button presses what the core offers. */

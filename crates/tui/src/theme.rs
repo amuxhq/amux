@@ -99,8 +99,8 @@ impl Tokens {
     /// assignment of hues. A local name is the one exception: there it is
     /// red, as a field is, and here it stays in the reading ink, so that
     /// the two are told apart and a removed line is not red on red.
-    fn ink_for(&mut self, kind: ui_view::TokenKind) -> &mut Token {
-        use ui_view::TokenKind;
+    fn ink_for(&mut self, kind: ui_format::TokenKind) -> &mut Token {
+        use ui_format::TokenKind;
         match kind {
             TokenKind::Plain | TokenKind::Variable => &mut self.text,
             TokenKind::Keyword => &mut self.focus,
@@ -120,8 +120,8 @@ impl Tokens {
 }
 
 /// Every kind of code token.
-const CODE_KINDS: [ui_view::TokenKind; 20] = {
-    use ui_view::TokenKind::*;
+const CODE_KINDS: [ui_format::TokenKind; 20] = {
+    use ui_format::TokenKind::*;
     [
         Plain,
         Keyword,
@@ -149,9 +149,9 @@ const CODE_KINDS: [ui_view::TokenKind; 20] = {
 /// The contrast a kind of code token is held to wherever code is drawn:
 /// a comment recedes as faint words do, and so may punctuation, while every
 /// other kind reads as a label.
-fn code_floor(kind: ui_view::TokenKind) -> f64 {
+fn code_floor(kind: ui_format::TokenKind) -> f64 {
     match kind {
-        ui_view::TokenKind::Comment | ui_view::TokenKind::Punctuation => READABLE_TRIM,
+        ui_format::TokenKind::Comment | ui_format::TokenKind::Punctuation => READABLE_TRIM,
         _ => READABLE_LABEL,
     }
 }
@@ -555,7 +555,7 @@ impl Theme {
     /// A code token's colour: each kind takes one of the palette's hues,
     /// the terminal's own when it reported them, and every one has been
     /// lifted to read on the background.
-    pub(crate) fn syntax(self, kind: ui_view::TokenKind) -> Style {
+    pub(crate) fn syntax(self, kind: ui_format::TokenKind) -> Style {
         let mut tokens = self.tokens;
         Style::default().fg(self.color(*tokens.ink_for(kind)))
     }
@@ -570,9 +570,9 @@ impl Theme {
     /// a tinted line, an added or removed one, keeps the line's ink. An
     /// unchanged line has no tint, so its tokens sit on the ground as a
     /// code block's do and keep their colours.
-    pub(crate) fn syntax_on_diff(self, line: Style, kind: ui_view::TokenKind) -> Style {
+    pub(crate) fn syntax_on_diff(self, line: Style, kind: ui_format::TokenKind) -> Style {
         match kind {
-            ui_view::TokenKind::Plain | ui_view::TokenKind::Variable => line,
+            ui_format::TokenKind::Plain | ui_format::TokenKind::Variable => line,
             _ if self.mode == ColorMode::Ansi && line.bg.is_some() => line,
             kind => line.patch(self.syntax(kind)),
         }
@@ -1625,7 +1625,7 @@ mod tests {
                 // tokens take their colours as they do on the ground.
                 if !matches!(
                     kind,
-                    ui_view::TokenKind::Plain | ui_view::TokenKind::Variable
+                    ui_format::TokenKind::Plain | ui_format::TokenKind::Variable
                 ) {
                     assert_eq!(
                         theme.syntax_on_diff(theme.diff_context(), kind),

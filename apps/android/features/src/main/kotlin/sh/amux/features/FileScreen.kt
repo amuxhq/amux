@@ -1,7 +1,7 @@
 package sh.amux.features
 
-import sh.amux.uiview.FoundPlace
-import sh.amux.uiview.FoundInFile
+import sh.amux.uiformat.FoundPlace
+import sh.amux.uiformat.FoundInFile
 import sh.amux.design.AmuxShapes
 import sh.amux.design.AmuxChrome
 import androidx.compose.ui.text.SpanStyle
@@ -77,15 +77,15 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.CodeScope
-import sh.amux.uiview.FileBody
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FileMarks
-import sh.amux.uiview.FilePage
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.HighlightedCode
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.MarkedLines
+import sh.amux.uiformat.CodeScope
+import sh.amux.appcore.FileBody
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FileMarks
+import sh.amux.appcore.FilePage
+import sh.amux.appcore.FilesProblem
+import sh.amux.uiformat.HighlightedCode
+import sh.amux.uiformat.Markdown
+import sh.amux.appcore.MarkedLines
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
 import sh.amux.words.OpenableLink

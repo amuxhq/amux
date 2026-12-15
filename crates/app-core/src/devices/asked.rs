@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ui_view::{PairEnd, pairing_digits};
+use crate::{PairEnd, pairing_digits};
 use wire::{AnswerAskResponse, ByteKey, WaitingAsk, answer_ask_request};
 
 use super::asking::others;

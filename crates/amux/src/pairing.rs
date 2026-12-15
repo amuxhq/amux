@@ -9,9 +9,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow, bail};
 use client::{Admin, EventStream, Installation, RpcError};
 use futures_util::StreamExt as _;
-use ui_view::{
-    AddEnd, AddStepState, Adding, DeviceLine, DevicePlace, Others, PairEnd, pairing_digits,
-};
+use app_core::{devices::adding::AddEnd, AddStepState, Adding, DeviceLine, DevicePlace, devices::pairing::Others, PairEnd, pairing_digits};
 use uuid::Uuid;
 use wire::answer_ask_request::Answer;
 use wire::ask_to_pair_request::Of;
@@ -814,7 +812,7 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
         // Last, where a narrow terminal wraps it and not the words.
         "ID".into(),
     ]];
-    for device in ui_view::devices(&fleet, own, &std::collections::HashSet::new()) {
+    for device in app_core::devices(&fleet, own, &std::collections::HashSet::new()) {
         let name = device.entry.name();
         let paired = match device.place {
             DevicePlace::ThisDevice => "".to_owned(),
@@ -827,7 +825,7 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
                 .entry
                 .trusted()
                 .filter(|trusted| trusted.paired_at_ms > 0)
-                .and_then(|trusted| ui_view::day_words(trusted.paired_at_ms, now))
+                .and_then(|trusted| app_core::day_words(trusted.paired_at_ms, now))
                 .unwrap_or_else(|| "yes".to_owned()),
             DevicePlace::Ready if device.line == DeviceLine::NeedsPro => {
                 format!("no: relayed connections need Pro, {}", upgrade_url())
@@ -841,7 +839,7 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
         };
         rows.push([
             name.to_owned(),
-            ui_view::device_words(&device),
+            app_core::device_words(&device),
             paired,
             host(device.entry.host_id()),
         ]);
@@ -891,11 +889,11 @@ pub async fn unpair(client: &client::Client, peer: &str, force: bool, alone: boo
     let own = admin.get_device_identity().await.map_err(crate::refused)?;
     let (hosts, _) = crate::verbs::inventory(client).await?;
     let fleet = fleet_of(hosts);
-    let devices = ui_view::devices(&fleet, &own.host_id, &std::collections::HashSet::new());
+    let devices = app_core::devices(&fleet, &own.host_id, &std::collections::HashSet::new());
     let others = fleet
         .host(&entry.host_id)
         .filter(|_| !alone)
-        .map(|host| ui_view::unpair_others(&devices, host))
+        .map(|host| app_core::unpair_others(&devices, host))
         .unwrap_or_default();
     if !force {
         if !std::io::stdin().is_terminal() {

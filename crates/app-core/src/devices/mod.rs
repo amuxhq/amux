@@ -3,6 +3,9 @@
 //! asks other devices make of this one; ignoring a device, and unpairing
 //! one.
 
+pub mod adding;
+pub mod list;
+pub mod pairing;
 mod asked;
 mod asking;
 pub(crate) mod code;
@@ -15,8 +18,8 @@ use asked::Asked;
 use asking::{Asking, Pairing};
 use code::Code;
 use ssh::Ssh;
-pub use ui_view::Reach;
-use ui_view::{Device, DeviceLine, DevicePlace, PairEnd};
+pub use crate::Reach;
+use crate::{Device, DeviceLine, DevicePlace, PairEnd};
 pub use view::{
     AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
     CodeView, DeviceRow, DeviceTool, DeviceToolState, DevicesAround, DevicesProblem, DevicesView,
@@ -338,7 +341,7 @@ impl Devices {
                     host,
                     platform: peer.platform(),
                     name: peer.name,
-                    number: ui_view::pairing_digits(ask.number),
+                    number: crate::pairing_digits(ask.number),
                 }
             }
             None => {
@@ -500,7 +503,7 @@ impl Devices {
             .and_then(|fleet| fleet.here())
             .map_or(&[][..], HostEntry::host_id);
         let devices = fleet.map_or_else(Vec::new, |fleet| {
-            ui_view::devices(fleet, here, &HashSet::new())
+            crate::devices(fleet, here, &HashSet::new())
         });
         let asking = match &self.pairing {
             Some(Pairing::Asking(asking)) if asking.busy() => asking.host(),
@@ -525,8 +528,8 @@ impl Devices {
                 .then_some(trusted)
                 .flatten();
             // Every row is of the fleet read.
-            let reach = fleet.map_or(Reach::Offline(ui_view::Offline::Plain), |fleet| {
-                ui_view::reach(fleet, here, host)
+            let reach = fleet.map_or(Reach::Offline(crate::Offline::Plain), |fleet| {
+                crate::reach(fleet, here, host)
             });
             let can = |may: bool, act: DevicesAct| match may {
                 true => ready(act),
@@ -689,7 +692,7 @@ impl Devices {
             .iter()
             .find(|device| device.entry.host_id() == unpairing.host)?;
         let ready = |act| view::offer(act, profile);
-        let others = ui_view::unpair_others(devices, device.entry);
+        let others = crate::unpair_others(devices, device.entry);
         let working = unpairing.call.is_some();
         let turn = |on: bool| match (others.is_empty() || unpairing.others_too == on, working) {
             (true, _) => Offer::Hidden,
@@ -808,7 +811,7 @@ fn starts_there(fleet: &ui_state::FleetState, host: &[u8]) -> bool {
         return false;
     };
     let here = fleet.here().map_or(&[][..], HostEntry::host_id);
-    let online = matches!(ui_view::reach(fleet, here, host), Reach::Online(_));
+    let online = matches!(crate::reach(fleet, here, host), Reach::Online(_));
     !entry.here()
         && online
         && runs_agents(entry)
@@ -877,7 +880,7 @@ fn unpair_asked(profile: &ProfileId, host: &[u8], told: &Told) -> bool {
         return false;
     };
     let here = fleet.here().map_or(&[][..], HostEntry::host_id);
-    let device = ui_view::devices(fleet, here, &HashSet::new())
+    let device = crate::devices(fleet, here, &HashSet::new())
         .into_iter()
         .find(|device| device.entry.host_id() == host);
     device.is_some_and(|device| {
@@ -889,7 +892,7 @@ fn unpair_asked(profile: &ProfileId, host: &[u8], told: &Told) -> bool {
 fn unpaired_here(profile: &ProfileId, host: &[u8], told: &Told) -> Option<String> {
     let fleet = told.fleet(profile).newest()?;
     let here = fleet.here().map_or(&[][..], HostEntry::host_id);
-    let devices = ui_view::devices(fleet, here, &HashSet::new());
+    let devices = crate::devices(fleet, here, &HashSet::new());
     let device = devices
         .into_iter()
         .find(|device| device.entry.host_id() == host)?;
@@ -901,10 +904,10 @@ fn unpair_others(profile: &ProfileId, host: &[u8], told: &Told) -> Vec<String> {
         return Vec::new();
     };
     let here = fleet.here().map_or(&[][..], HostEntry::host_id);
-    let devices = ui_view::devices(fleet, here, &HashSet::new());
+    let devices = crate::devices(fleet, here, &HashSet::new());
     let device = devices.iter().find(|device| device.entry.host_id() == host);
     device.map_or_else(Vec::new, |device| {
-        ui_view::unpair_others(&devices, device.entry)
+        crate::unpair_others(&devices, device.entry)
     })
 }
 

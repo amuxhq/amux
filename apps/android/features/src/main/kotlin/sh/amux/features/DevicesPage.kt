@@ -42,8 +42,8 @@ import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
 import sh.amux.words.FilesWords
 import sh.amux.words.OthersWords
 

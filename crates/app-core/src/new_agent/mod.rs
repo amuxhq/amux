@@ -36,8 +36,8 @@ use offers::Offers;
 use starts::Start;
 pub use starts::UnsureStart;
 use ui_state::AgentKey;
-use ui_view::NewAgentChoices;
-pub use ui_view::{FolderChoice, NewAgentPick};
+use crate::NewAgentChoices;
+pub use crate::{FolderChoice, NewAgentPick};
 pub use view::{AgentChoice, ChosenFolder, DeviceChoice, NewAgentView};
 use wire::ByteKey;
 

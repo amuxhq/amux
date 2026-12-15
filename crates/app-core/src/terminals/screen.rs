@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ui_view::terminal::{Cell, CellKind, Row, spans};
+use ui_format::terminal::{Cell, CellKind, Row, spans};
 use wire::experimental::{
     TerminalCursor, TerminalFrame, TerminalModes, TerminalPoint as WirePoint, TerminalRows,
     TerminalStyle, TerminalSummary, TerminalViewState, terminal_color,

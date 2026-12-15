@@ -1,7 +1,4 @@
-use ui_view::{
-    AskBody, AskCard, AskEvent, AskMode, AskViewState, CardState, ChoiceOutcome, FieldProblem,
-    FormField, FormFieldKind, FormValue, QuestionAnswerSummary, StepAdvance, ask_view_state,
-};
+use crate::{AskBody, AskCard, AskEvent, AskMode, AskViewState, CardState, ChoiceOutcome, FieldProblem, FormField, FormFieldKind, FormValue, QuestionAnswerSummary, StepAdvance, ask_view_state};
 
 use super::{AnswerKey, AskField, Asks, AsksAct, Entered, Keys, Questions};
 use crate::kit::{ChatId, Given, Shared, Told};
@@ -289,7 +286,7 @@ impl Asks {
         let state = ask_view_state(&spec, draft);
         let given = |field| entered.fields.get(&field).map(crate::kit::Field::given);
 
-        let refuses = |(at, choice): (u32, &ui_view::Choice)| choice.refuses.then_some(at);
+        let refuses = |(at, choice): (u32, &crate::Choice)| choice.refuses.then_some(at);
         let refusals: Vec<u32> = (0..).zip(&card.choices).filter_map(refuses).collect();
         let main = main(&card, &state);
         let others = (0..).zip(&card.choices).filter(|(at, choice)| {
@@ -428,7 +425,7 @@ fn note(
     })
 }
 
-fn switch(of: &Offers<'_>, state: &AskViewState, draft: &ui_view::AskDraft) -> Option<SwitchView> {
+fn switch(of: &Offers<'_>, state: &AskViewState, draft: &crate::AskDraft) -> Option<SwitchView> {
     let (with, on, turn) = if let Some(plan) = state.plan.as_ref().filter(|plan| plan.show_switch) {
         let on = draft.plan_auto_accept;
         (plan.switched?, on, AskEvent::SetPlanAutoAccept(!on))

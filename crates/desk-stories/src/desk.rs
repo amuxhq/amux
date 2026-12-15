@@ -12,7 +12,7 @@ use app_desk::{DeskChanges, DeskCore, DeskIntent, DeskScreen, UniFfiTag};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
 use ui_state::{AgentKey, BlobStatus};
-use ui_view::AttachmentView;
+use ui_format::AttachmentView;
 use uniffi::Lower;
 use wire::ByteKey;
 
@@ -107,12 +107,12 @@ fn held(app: &TestApp<DeskCore>) -> Vec<u8> {
         counted(&mut out, &key.0);
         counted(&mut out, file.text().as_bytes());
         counted(&mut out, file.bytes());
-        <ui_view::HighlightedCode as Lower<UniFfiTag>>::write(file.code(), &mut out);
-        <ui_view::Markdown as Lower<UniFfiTag>>::write(file.prose(), &mut out);
+        <ui_format::HighlightedCode as Lower<UniFfiTag>>::write(file.code(), &mut out);
+        <ui_format::Markdown as Lower<UniFfiTag>>::write(file.prose(), &mut out);
         let scopes = file.scopes();
         out.extend((scopes.len() as u32).to_be_bytes());
         for scope in scopes {
-            <ui_view::CodeScope as Lower<UniFfiTag>>::write(scope, &mut out);
+            <ui_format::CodeScope as Lower<UniFfiTag>>::write(scope, &mut out);
         }
     }
     let found: Vec<_> = pictures

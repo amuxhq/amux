@@ -38,13 +38,13 @@ import sh.amux.design.IconSize
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.CommandView
-import sh.amux.uiview.EffortChoice
-import sh.amux.uiview.ModeChoice
-import sh.amux.uiview.ModelChoice
-import sh.amux.uiview.PermissionChoice
-import sh.amux.uiview.SettingChange
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.CommandView
+import sh.amux.appcore.EffortChoice
+import sh.amux.appcore.ModeChoice
+import sh.amux.appcore.ModelChoice
+import sh.amux.appcore.PermissionChoice
+import sh.amux.appcore.SettingChange
+import sh.amux.appcore.SettingsView
 import sh.amux.words.ChatWords
 
 /** Pure UI state rendered by [ChatSettingsSheetContent] and [ChatSettingsModalSheet]. */

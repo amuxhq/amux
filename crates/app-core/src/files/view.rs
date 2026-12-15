@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ui_view::{FileCrumb, FilesFound, FilesProblem, FolderRow, LinesChanged, MarkedLines};
+use crate::{FileCrumb, FilesFound, FilesProblem, FolderRow, LinesChanged, MarkedLines};
 use wire::ByteKey;
 
 use super::page::{Body, OpenFile};

@@ -2,9 +2,9 @@ package sh.amux.features
 
 import androidx.compose.runtime.CompositionLocalProvider
 import sh.amux.words.since
-import sh.amux.uiview.AgentExit
-import sh.amux.uiview.AwayReason
-import sh.amux.uiview.ChatProblem
+import sh.amux.appcore.AgentExit
+import sh.amux.appcore.AwayReason
+import sh.amux.appcore.ChatProblem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -63,10 +63,10 @@ import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.Space
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.CardState
-import sh.amux.uiview.Lands
-import sh.amux.uiview.RowKind
+import sh.amux.uiformat.AttachmentView
+import sh.amux.appcore.CardState
+import sh.amux.appcore.Lands
+import sh.amux.appcore.RowKind
 import sh.amux.wire.BlobRef
 import sh.amux.appcore.Older
 import androidx.compose.ui.unit.Dp

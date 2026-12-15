@@ -1,6 +1,6 @@
 //! What the device list, and pairing, show.
 
-use ui_view::{DeviceLine, DevicePlace, PairEnd, Reach};
+use crate::{DeviceLine, DevicePlace, PairEnd, Reach};
 use wire::{ByteKey, Platform};
 
 use super::DevicesAct;
@@ -274,7 +274,7 @@ pub struct AddingView {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AddStepView {
     pub step: AddStep,
-    pub state: ui_view::AddStepState,
+    pub state: crate::AddStepState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]

@@ -33,8 +33,8 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
 import sh.amux.wire.ByteKey
 import sh.amux.wire.Platform
 import sh.amux.words.DeviceWords

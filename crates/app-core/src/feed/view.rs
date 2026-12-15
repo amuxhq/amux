@@ -1,5 +1,5 @@
 use ui_state::{AgentKey, Key};
-use ui_view::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Row};
+use crate::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Row};
 
 use super::{Feed, FeedAct, Jump, NotRead, Opening, Spot};
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
@@ -80,7 +80,7 @@ impl Built {
         }
         // A row that reads the same is the same one, so a list that is
         // brought level need not look inside it.
-        let rows = ui_view::feed_rows(state, &feed.fold, &mut self.cache);
+        let rows = crate::feed_rows(state, &feed.fold, &mut self.cache);
         let rows = rows.into_iter().map(Shared::from).collect();
         self.rows = Shared::new(rows);
         self.from = Some(from);
@@ -89,10 +89,10 @@ impl Built {
 
 /// How this device reaches the chat's agent's, once the fleet has said
 /// anything: what the chat's problem and its composer's wait are told from.
-pub(crate) fn reach(chat: &ChatId, told: &Told) -> Option<ui_view::Reach> {
+pub(crate) fn reach(chat: &ChatId, told: &Told) -> Option<crate::Reach> {
     let fleet = told.fleet_so_far(&chat.profile)?;
     let here = fleet.here().map_or(&[][..], wire::HostEntry::host_id);
-    Some(ui_view::reach(fleet, here, &chat.agent.host))
+    Some(crate::reach(fleet, here, &chat.agent.host))
 }
 
 impl Feed {
@@ -118,22 +118,22 @@ impl Feed {
         let host = state.host().map(wire::HostEntry::name);
         let agents = self.agents.get(
             (state.revision(), told.fleet_revision(&chat.profile)),
-            || ui_view::chat_agents(state, fleet),
+            || crate::chat_agents(state, fleet),
         );
         let activity = state.activity();
         let rows = self.rows(chat, told)?;
-        let asked = ui_view::ask_card(state).map(|card| card.item_key);
-        let landing = !ui_view::prompts_underway(state).is_empty();
-        let newest = ui_view::newest_row(&rows, asked.as_deref(), landing);
+        let asked = crate::ask_card(state).map(|card| card.item_key);
+        let landing = !crate::prompts_underway(state).is_empty();
+        let newest = crate::newest_row(&rows, asked.as_deref(), landing);
         // As the composer has it: none while the device is out of reach, as
         // the last phase heard may be over.
-        let working = ui_view::composer(state).activity;
-        let live = ui_view::live_row(working.as_ref(), newest, &agents.live);
+        let working = crate::composer(state).activity;
+        let live = crate::live_row(working.as_ref(), newest, &agents.live);
         Some(FeedView {
-            problem: ui_view::chat_problem(state, reach, host),
+            problem: crate::chat_problem(state, reach, host),
             nothing_yet: state.caught_up() && rows.is_empty() && live.is_none(),
             live,
-            activity: activity.map(|activity| ui_view::activity_notice(&activity, &agents.live)),
+            activity: activity.map(|activity| crate::activity_notice(&activity, &agents.live)),
             go_to: (agents.agents.iter())
                 .map(|opened| AgentGo {
                     agent: opened.agent.clone(),

@@ -4,10 +4,7 @@
 use app_core::usage::{ActivityPage, RedeemStanding, Summed, UsagePage};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ui_view::{
-    AccountOn, ActivityBar, ActivityRange, AgentUse, LimitStanding, LimitView, ProviderPart,
-    ResetRedeemed, ResetView, UsageAccount, UsedView,
-};
+use app_core::{AccountOn, ActivityBar, ActivityRange, AgentUse, LimitStanding, LimitView, ProviderPart, ResetRedeemed, ResetView, UsageAccount, UsedView};
 
 use super::doc::{Doc, MARGIN};
 use crate::chat::feed::local_time;

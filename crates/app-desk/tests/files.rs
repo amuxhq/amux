@@ -13,9 +13,8 @@ use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, KeysTarget, Ki
 use app_core::{Act, FieldId, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, World};
-use ui_view::{
-    AttachmentView, FileLink, FilesProblem, FolderRow, FolderRowOf, FoundRun, LinesChanged,
-};
+use app_core::{FilesProblem, FolderRow, FolderRowOf, LinesChanged};
+use ui_format::{AttachmentView, FileLink, FoundRun};
 use wire::ByteKey;
 
 use crate::support::{Desk, far_away};
@@ -916,7 +915,7 @@ fn a_file_comes_with_its_colours_and_the_function_each_line_is_in() {
     let content = desk.content();
     assert_eq!(content.code().lines.len(), 5);
     let scopes = content.scopes();
-    assert_eq!(ui_view::scope_at(&scopes, 2), ["fn login"]);
+    assert_eq!(ui_format::scope_at(&scopes, 2), ["fn login"]);
 }
 
 // --- while a file is open ----------------------------------------------------------
@@ -1384,7 +1383,7 @@ fn a_link_in_prose_is_from_the_folder_of_its_file() {
     desk.open_file("../docs/guide.md");
     let prose = desk.content().prose();
     let runs = prose.blocks.iter().flat_map(|block| match block {
-        ui_view::ProseBlock::Paragraph { text } => text.clone(),
+        ui_format::ProseBlock::Paragraph { text } => text.clone(),
         _ => Vec::new(),
     });
     let link = runs.filter_map(|run| run.file).next().expect("it links");

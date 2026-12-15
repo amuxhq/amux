@@ -1,7 +1,7 @@
 //! Asking another device to pair: it answers, both people compare a number,
 //! and each says whether it matches.
 
-use ui_view::{PairEnd, pairing_digits};
+use crate::{PairEnd, pairing_digits};
 use wire::ask_to_pair_request::Of;
 use wire::ask_to_pair_response::News as Said;
 use wire::{AnswerAskResponse, AskToPairResponse, PairCompare, answer_ask_request};

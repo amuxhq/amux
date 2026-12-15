@@ -43,8 +43,8 @@ import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.rememberBreath
 import sh.amux.design.Space
 import sh.amux.uistate.Activity
-import sh.amux.uiview.ActivityNotice
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.ActivityNotice
+import sh.amux.appcore.GroupState
 import sh.amux.words.ChatWords.ActivityParts
 import sh.amux.words.ChatWords
 

@@ -141,7 +141,7 @@ impl Proxies {
         for profile in &listed.profiles {
             let profile = profile.id.clone();
             if let Some(fleet) = told.fleet(&profile).newest() {
-                keep.insert(profile, ui_view::preview_workspaces(fleet));
+                keep.insert(profile, crate::preview_workspaces(fleet));
             }
         }
         let gone: Vec<ProfileId> = self.kept.keys().cloned().collect();

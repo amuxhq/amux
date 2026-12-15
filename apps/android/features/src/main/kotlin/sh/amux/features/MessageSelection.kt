@@ -19,9 +19,9 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.res.stringResource
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProsePart
+import sh.amux.uiformat.InlineRun
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProsePart
 import sh.amux.words.OpenableLink
 
 /**

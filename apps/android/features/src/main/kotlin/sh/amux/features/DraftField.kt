@@ -58,7 +58,7 @@ import sh.amux.wire.ByteKey
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
 import sh.amux.words.pictured
-import sh.amux.uiview.AttachmentView
+import sh.amux.uiformat.AttachmentView
 import sh.amux.words.view
 
 /**

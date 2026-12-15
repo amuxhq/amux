@@ -10,7 +10,7 @@ use app_core::setup::{
 };
 use app_core::{FieldId, Offer};
 use app_term::TermIntent;
-use ui_view::SetupOrder;
+use app_core::SetupOrder;
 use wire::ByteKey;
 
 use super::Fields;

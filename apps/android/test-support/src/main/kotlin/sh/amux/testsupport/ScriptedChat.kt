@@ -8,40 +8,40 @@ import sh.amux.uistate.Composer
 import sh.amux.uistate.Connection
 import sh.amux.uistate.JobStop
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AskEvent
-import sh.amux.uiview.AskSpec
-import sh.amux.uiview.AskTransition
-import sh.amux.uiview.CallPhase
-import sh.amux.uiview.ComposerView
-import sh.amux.uiview.ControlsSummary
-import sh.amux.uiview.Decision
-import sh.amux.uiview.ExploreVerb
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FormField
-import sh.amux.uiview.FormProblem
-import sh.amux.uiview.FormValue
-import sh.amux.uiview.JobRow
-import sh.amux.uiview.LimitReached
-import sh.amux.uiview.Overview
-import sh.amux.uiview.PermissionChoice
-import sh.amux.uiview.Placement
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.RefusedPrompt
-import sh.amux.uiview.ReviewChip
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.Run
-import sh.amux.uiview.RunCounts
-import sh.amux.uiview.SentPrompt
-import sh.amux.uiview.ServerView
-import sh.amux.uiview.SignInView
-import sh.amux.uiview.Splice
-import sh.amux.uiview.SubagentGroup
-import sh.amux.uiview.TasksView
-import sh.amux.uiview.TurnClosing
-import sh.amux.uiview.TurnEnding
-import sh.amux.uiview.TurnLine
+import sh.amux.appcore.AskDraft
+import sh.amux.appcore.AskEvent
+import sh.amux.appcore.AskSpec
+import sh.amux.appcore.AskTransition
+import sh.amux.appcore.CallPhase
+import sh.amux.appcore.SessionComposer
+import sh.amux.appcore.ControlsSummary
+import sh.amux.appcore.Decision
+import sh.amux.appcore.ExploreVerb
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FormField
+import sh.amux.appcore.FormProblem
+import sh.amux.appcore.FormValue
+import sh.amux.appcore.JobRow
+import sh.amux.appcore.LimitReached
+import sh.amux.appcore.Overview
+import sh.amux.appcore.PermissionChoice
+import sh.amux.appcore.Placement
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.RefusedPrompt
+import sh.amux.appcore.ReviewChip
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
+import sh.amux.appcore.Run
+import sh.amux.appcore.RunCounts
+import sh.amux.appcore.SentPrompt
+import sh.amux.appcore.ServerView
+import sh.amux.appcore.SignInView
+import sh.amux.appcore.Splice
+import sh.amux.appcore.SubagentGroup
+import sh.amux.appcore.TasksView
+import sh.amux.appcore.TurnClosing
+import sh.amux.appcore.TurnEnding
+import sh.amux.appcore.TurnLine
 import sh.amux.wire.BackgroundKind
 import sh.amux.wire.ByteKey
 import sh.amux.wire.ChangeTotals
@@ -110,7 +110,7 @@ object ScriptedChat {
         provider = FixtureProviders.of(kind).first,
         capabilities = FixtureProviders.of(kind).second,
         phase = phase,
-        composer = ComposerView(
+        composer = SessionComposer(
             mode = mode,
             activity = activity,
         ),

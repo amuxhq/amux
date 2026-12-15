@@ -10,7 +10,7 @@ use app_core::{Act, FieldId, NotTaken, Offer, Page};
 use app_desk::{DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use ui_view::{AddStepState, DeviceLine, DevicePlace, PairEnd};
+use app_core::{AddStepState, DeviceLine, DevicePlace, PairEnd};
 use wire::ByteKey;
 
 use crate::desk::Screens;

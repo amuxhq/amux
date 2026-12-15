@@ -8,7 +8,7 @@ use app_core::{Act, Gone, Why};
 use app_world::{Step, World, experiments};
 use serde_json::json;
 use ui_state::{Composer as Mode, Waiting};
-use ui_view::RowKind;
+use app_core::RowKind;
 use wire::{
     AgentCapabilities, ByteKey, Catalogue, OfferedCommand, OfferedModel, OfferedSkill, SignIn,
     SignInState, Snapshot,
@@ -1302,9 +1302,9 @@ fn words_written_while_a_command_runs_stay() {
 #[test]
 fn a_model_asked_of_an_exited_agent_is_refused_and_never_its_first_words() {
     for (command, of) in [
-        ("/model", ui_view::ClientCommand::Model),
-        ("/model sonnet", ui_view::ClientCommand::Model),
-        ("/effort high", ui_view::ClientCommand::Effort),
+        ("/model", app_core::ClientCommand::Model),
+        ("/model sonnet", app_core::ClientCommand::Model),
+        ("/effort high", app_core::ClientCommand::Effort),
     ] {
         let mut desk = at_the_desk();
         desk.agent_offers_settings();
@@ -1449,7 +1449,7 @@ fn a_model_the_agent_does_not_offer_is_refused_naming_those_it_does() {
     assert_eq!(desk.written(), "/model llama");
     assert_eq!(desk.heard(), [""; 0]);
     let not = Notice::NoSuchValue {
-        command: ui_view::ClientCommand::Model,
+        command: app_core::ClientCommand::Model,
         value: "llama".to_owned(),
         offered: vec!["opus".to_owned(), "sonnet".to_owned()],
     };

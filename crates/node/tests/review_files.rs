@@ -889,19 +889,19 @@ async fn measure_large_review_pipeline() {
     assert_eq!(warm_summary.snapshot, summary.snapshot);
 
     // Determine open (unfolded) files exactly as ui_view does.
-    let state = ui_view::ReviewPageState::default();
-    let initial_page = ui_view::review_page(Some(&summary), &[], &[], &state);
+    let state = app_core::ReviewPageState::default();
+    let initial_page = app_core::review_page(Some(&summary), &[], &[], &state);
     let to_fetch = initial_page.to_fetch.clone();
     let total_files = summary.files.len();
     let total_added: u32 = summary.files.iter().map(|f| f.added).sum();
     let total_removed: u32 = summary.files.iter().map(|f| f.removed).sum();
 
     // 3. GetFiles in the client's batches (cold highlight cache), plus progressive
-    //    ui_view::review_page recomposition after every batch (what app-runtime does).
+    //    app_core::review_page recomposition after every batch (what app-runtime does).
     let (first, rest) = to_fetch.split_at(to_fetch.len().min(16));
     let batches: Vec<&[String]> = std::iter::once(first).chain(rest.chunks(64)).collect();
     let mut fetched_cold: Vec<std::sync::Arc<ReviewFileDiff>> = Vec::with_capacity(to_fetch.len());
-    let mut composer = ui_view::ReviewPageComposer::new();
+    let mut composer = app_core::ReviewPageComposer::new();
     let _ = composer.hand_over(Some(&summary), |_| Vec::new(), &[], &state, true);
     let mut batch_cold_ms: Vec<f64> = Vec::new();
     let mut progressive_compose_ms: Vec<f64> = Vec::new();
@@ -945,9 +945,9 @@ async fn measure_large_review_pipeline() {
             composer.hand_over(Some(&summary), |_| fetched_cold.clone(), &[], &state, false);
         progressive_compose_ms.push(ct.elapsed().as_secs_f64() * 1000.0);
         progressive_rows_handed += match composed {
-            ui_view::ReviewComposed::Whole(p) => p.rows.len(),
-            ui_view::ReviewComposed::Patch(p) => p.files.iter().map(|f| f.rows.len()).sum(),
-            ui_view::ReviewComposed::Unchanged => 0,
+            app_core::ReviewComposed::Whole(p) => p.rows.len(),
+            app_core::ReviewComposed::Patch(p) => p.files.iter().map(|f| f.rows.len()).sum(),
+            app_core::ReviewComposed::Unchanged => 0,
         };
     }
     let get_files_all_cold_ms = all_cold_start.elapsed().as_secs_f64() * 1000.0;
@@ -984,14 +984,14 @@ async fn measure_large_review_pipeline() {
     let mut final_runs = 0usize;
     for _ in 0..5 {
         let ct = Instant::now();
-        let page = ui_view::review_page_of(Some(&summary), |_| fetched_cold.clone(), &[], &state);
+        let page = app_core::review_page_of(Some(&summary), |_| fetched_cold.clone(), &[], &state);
         recompose_samples.push(ct.elapsed().as_secs_f64() * 1000.0);
         final_rows = page.rows.len();
         final_runs = page
             .rows
             .iter()
             .map(|r| match &r.of {
-                ui_view::ReviewRowOf::Line(l) => l.runs.len(),
+                app_core::ReviewRowOf::Line(l) => l.runs.len(),
                 _ => 0,
             })
             .sum();
@@ -1620,21 +1620,21 @@ async fn an_undo_since_the_last_round_is_counted_and_shown_since_it() {
     // What every client draws from this summary: the page opens on since
     // your last review, lists and counts both undos from that comparison's
     // own list, asks for both bodies, and with them shows their lines.
-    let state = ui_view::ReviewPageState::default();
-    let opened = ui_view::review_page(Some(&undone), &[], &[], &state);
+    let state = app_core::ReviewPageState::default();
+    let opened = app_core::review_page(Some(&undone), &[], &[], &state);
     let header = opened.header.as_ref().unwrap();
-    assert_eq!(header.view, ui_view::ReviewView::SinceLast);
+    assert_eq!(header.view, app_core::ReviewView::SinceLast);
     assert_eq!((header.files, header.added, header.removed), (2, 1, 2));
     assert_eq!(opened.empty, None);
     assert_eq!(opened.to_fetch, ["made.txt", "notes.txt"]);
-    let shown = ui_view::review_page(Some(&undone), &since.files, &[], &state);
+    let shown = app_core::review_page(Some(&undone), &since.files, &[], &state);
     assert!(shown.to_fetch.is_empty(), "{:?}", shown.to_fetch);
     let drawn: Vec<(&str, &str)> = shown
         .rows
         .iter()
         .filter_map(|row| match &row.of {
-            ui_view::ReviewRowOf::File(head) => Some((head.path.as_str(), "")),
-            ui_view::ReviewRowOf::Line(line) if line.kind != ui_view::LineKind::Context => {
+            app_core::ReviewRowOf::File(head) => Some((head.path.as_str(), "")),
+            app_core::ReviewRowOf::Line(line) if line.kind != ui_format::LineKind::Context => {
                 Some((line.path.as_str(), line.text.as_str()))
             }
             _ => None,

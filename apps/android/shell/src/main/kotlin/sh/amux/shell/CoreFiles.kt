@@ -1,7 +1,7 @@
 package sh.amux.shell
 
 import sh.amux.features.FileFindUi
-import sh.amux.uiview.FoundInFile
+import sh.amux.uiformat.FoundInFile
 import sh.amux.appcore.FileFind
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -40,11 +40,11 @@ import sh.amux.features.FolderScreen
 import sh.amux.features.FolderScreenState
 import sh.amux.features.act
 import sh.amux.features.shown
-import sh.amux.uiview.FileBody
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FileMarks
-import sh.amux.uiview.FilePage
-import sh.amux.uiview.FolderPage
+import sh.amux.appcore.FileBody
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FileMarks
+import sh.amux.appcore.FilePage
+import sh.amux.appcore.FolderPage
 import sh.amux.wire.ByteKey
 
 /**

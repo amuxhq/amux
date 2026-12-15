@@ -1,8 +1,5 @@
 use ui_state::{JobStop, Key, PhaseView, Refusal, SessionState};
-use ui_view::{
-    ChildStanding, ControlsSummary, EffortChoice, FamilyHeader, FleetCard, JobRow, ModeChoice,
-    ModelChoice, Overview as UnderWay, PermissionChoice, ServerView, SettingChange, TasksView,
-};
+use crate::{ChildStanding, ControlsSummary, EffortChoice, FamilyHeader, FleetCard, JobRow, ModeChoice, ModelChoice, card::overview::Overview as UnderWay, PermissionChoice, ServerView, SettingChange, TasksView};
 use wire::{BackgroundKind, ChangeTotals, HostEntry};
 
 use super::rules::{offers, runs};
@@ -306,7 +303,7 @@ impl Card {
 impl Card {
     fn under_way(&self, state: &SessionState) -> Shared<UnderWay> {
         let built = &self.built.under_way;
-        built.get(state.revision(), || ui_view::overview(state))
+        built.get(state.revision(), || crate::overview(state))
     }
 
     fn family(&self, chat: &ChatId, told: &Told) -> Shared<Option<FamilyHeader>> {
@@ -314,13 +311,13 @@ impl Card {
         self.built.family.get(key, || {
             let fleet = told.fleet_so_far(&chat.profile)?;
             let here = fleet.here().map_or(&[][..], HostEntry::host_id);
-            ui_view::family_header(fleet, here, &chat.agent.agent)
+            crate::family_header(fleet, here, &chat.agent.agent)
         })
     }
 
     fn runs_on(&self, chat: &ChatId, state: &SessionState) -> Shared<RunsOn> {
         self.built.runs_on.get(state.revision(), || {
-            let view = ui_view::settings(state);
+            let view = crate::settings(state);
             let running = runs(state);
             let pick = |change: SettingChange| match running && offers(state, &view, &change) {
                 true => Offer::Ready(Act::Card(chat.clone(), CardAct::Set(change))),
@@ -345,7 +342,7 @@ impl Card {
             // One the model does not take is not there to be picked.
             let permissions = view.permissions.iter();
             let permissions = permissions.filter(|one| one.settable || one.current);
-            let next = ui_view::next_setting(state).filter(|_| running);
+            let next = crate::next_setting(state).filter(|_| running);
             let models: Vec<_> = view.models.iter().map(model).collect();
             let efforts: Vec<_> = view.efforts.iter().map(effort).collect();
             let permissions: Vec<_> = permissions.map(permission).collect();
@@ -365,7 +362,7 @@ impl Card {
                 efforts,
                 permissions,
                 modes,
-                controls: ui_view::controls(state),
+                controls: crate::controls(state),
                 next: match next {
                     Some(_) => Offer::Ready(Act::Card(chat.clone(), CardAct::NextSetting)),
                     None => Offer::Hidden,
@@ -467,7 +464,7 @@ impl Card {
 }
 
 fn in_force(state: &SessionState, change: &SettingChange) -> bool {
-    let view = ui_view::settings(state);
+    let view = crate::settings(state);
     match change {
         SettingChange::Model(value) => {
             (view.models.iter()).any(|one| one.current && one.value == *value)
@@ -547,7 +544,7 @@ fn works_in(chat: &ChatId, state: &SessionState, told: &Told) -> WorksIn {
             .filter(|base| Some(base) != branch.as_ref()),
         branch,
         reviews,
-        changes: ui_view::change_totals(state).filter(|_| ui_view::lists_changes(state)),
+        changes: crate::change_totals(state).filter(|_| crate::lists_changes(state)),
         review: match reviews {
             true => Offer::Ready(Act::Review(chat.clone(), ReviewAct::Open(None))),
             false => Offer::Hidden,

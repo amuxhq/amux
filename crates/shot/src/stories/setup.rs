@@ -4,7 +4,7 @@ use app_core::accounts::SignInOfferView;
 use app_core::setup::SetupScreen;
 use crossterm::event::KeyCode;
 use tui::Theme;
-use ui_view::SetupStep;
+use app_core::SetupStep;
 
 use super::Shown;
 use super::world::{ADA, first_run, press, step, walk_home, walk_to, with_phone};

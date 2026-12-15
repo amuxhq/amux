@@ -13,12 +13,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AskEvent
-import sh.amux.uiview.AskMode
-import sh.amux.uiview.AskViewState
-import sh.amux.uiview.ChoiceOutcome
+import sh.amux.appcore.AskCard
+import sh.amux.appcore.AskDraft
+import sh.amux.appcore.AskEvent
+import sh.amux.appcore.AskMode
+import sh.amux.appcore.AskViewState
+import sh.amux.appcore.ChoiceOutcome
 import sh.amux.words.ChatWords
 
 @Composable

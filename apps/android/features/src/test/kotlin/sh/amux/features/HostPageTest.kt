@@ -22,11 +22,11 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.fixtures.deviceFixture
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DevicePlace
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.Offline
+import sh.amux.appcore.Offline
 import sh.amux.wire.Platform
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
 import sh.amux.testsupport.FixtureProviders
 import sh.amux.appvalues.HostProvider

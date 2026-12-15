@@ -15,11 +15,11 @@ import sh.amux.appcore.FoldersMoved
 import sh.amux.appcore.Listing
 import sh.amux.appcore.PagePart
 import sh.amux.appcore.Pages
-import sh.amux.uiview.ReviewRow
-import sh.amux.uiview.Row
+import sh.amux.appcore.ReviewRow
+import sh.amux.appcore.Row
 import sh.amux.appcore.SharedMoved
 import sh.amux.appcore.TerminalLine
-import sh.amux.uiview.FolderRow
+import sh.amux.appcore.FolderRow
 
 /**
  * What every app shows beside its own frame: the pages of the profile in

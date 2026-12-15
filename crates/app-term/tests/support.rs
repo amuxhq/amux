@@ -123,7 +123,7 @@ impl Term {
     }
 
     pub fn unfold_settled(&mut self) {
-        let section = ui_view::SectionKind::Closed;
+        let section = app_core::SectionKind::Closed;
         self.fleet(FleetAct::Fold {
             section,
             folded: false,

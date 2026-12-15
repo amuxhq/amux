@@ -3,19 +3,19 @@
 
 use ratatui::text::{Line, Span};
 use ui_state::{Composer, JobStop};
-use ui_view::{ExitCause, FREE_PLAN_AWAY, Reach, RowKind};
+use app_core::{ExitCause, FREE_PLAN_AWAY, Reach, RowKind};
 
 use super::draw::{ROUNDED, framed};
 use super::feed;
 use crate::text::{self, push};
 use crate::theme::Theme;
 
-fn exit_badge_words(exit: &ui_view::AgentExit) -> String {
+fn exit_badge_words(exit: &app_core::AgentExit) -> String {
     match exit {
-        ui_view::AgentExit::Failed { detail } => detail.clone(),
-        ui_view::AgentExit::Settled => "settled".to_owned(),
-        ui_view::AgentExit::Finished => "finished".to_owned(),
-        ui_view::AgentExit::Stopped => "stopped".to_owned(),
+        app_core::AgentExit::Failed { detail } => detail.clone(),
+        app_core::AgentExit::Settled => "settled".to_owned(),
+        app_core::AgentExit::Finished => "finished".to_owned(),
+        app_core::AgentExit::Stopped => "stopped".to_owned(),
     }
 }
 
@@ -24,13 +24,13 @@ fn exit_badge_words(exit: &ui_view::AgentExit) -> String {
 /// settled says so, since that is what they did; why one failed outranks
 /// it, and nobody stopped one that failed, so it is not said to be stopped.
 pub(crate) fn exit_words(cause: &ExitCause, settled: bool) -> String {
-    exit_badge_words(&ui_view::AgentExit::of(cause, settled))
+    exit_badge_words(&app_core::AgentExit::of(cause, settled))
 }
 
 /// Whether the feed already says `words`, how the agent ended: the newest
 /// turn closes with them, as a turn the provider exited under does
 /// ("Claude exited: exit code 1").
-pub(crate) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
+pub(crate) fn ends_with_exit(rows: &[app_core::Row], words: &str) -> bool {
     rows.iter()
         .rev()
         .find_map(|row| match (&row.closing, &row.kind) {
@@ -47,7 +47,7 @@ pub(crate) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
 pub(crate) fn native_box(
     who: &str,
     stop: &JobStop,
-    controls: &ui_view::ControlsSummary,
+    controls: &app_core::ControlsSummary,
     width: usize,
     theme: Theme,
 ) -> Vec<Line<'static>> {
@@ -79,7 +79,7 @@ pub(crate) fn native_box(
 /// provider's next good answer takes the notice away.
 pub(crate) fn sign_in_notice(
     host: &str,
-    sign_in: &ui_view::SignInView,
+    sign_in: &app_core::SignInView,
     width: usize,
     theme: Theme,
 ) -> Vec<Line<'static>> {
@@ -190,22 +190,22 @@ fn sign_in_steps(who: &str, hint: &str) -> Vec<(String, bool)> {
 /// Why the composer cannot send while the link to the agent's host is
 /// down, for the box's edge; None when it can.
 pub(crate) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Option<String> {
-    Some(match ui_view::composer_wait(composer, reach, Some(host))? {
-        ui_view::ComposerWait::HostAway { host, away } => {
+    Some(match app_core::composer_wait(composer, reach, Some(host))? {
+        app_core::ComposerWait::HostAway { host, away } => {
             let host = host.as_deref().unwrap_or("");
             match away {
-                ui_view::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
-                ui_view::AwayReason::DeviceSignedOut => {
+                app_core::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
+                app_core::AwayReason::DeviceSignedOut => {
                     format!("{host} is away · this device is signed out")
                 }
-                ui_view::AwayReason::RelayNeedsPro => format!("{host} is away · {FREE_PLAN_AWAY}"),
-                ui_view::AwayReason::Offline => format!("{host} is away"),
+                app_core::AwayReason::RelayNeedsPro => format!("{host} is away · {FREE_PLAN_AWAY}"),
+                app_core::AwayReason::Offline => format!("{host} is away"),
             }
         }
         // The client talks only to this machine's daemon: reconnecting is
         // that daemon gone, never the agent's host, as home says it.
-        ui_view::ComposerWait::Reconnecting => "reconnecting to amux".to_owned(),
-        ui_view::ComposerWait::CatchingUp => "catching up".to_owned(),
+        app_core::ComposerWait::Reconnecting => "reconnecting to amux".to_owned(),
+        app_core::ComposerWait::CatchingUp => "catching up".to_owned(),
     })
 }
 
@@ -214,7 +214,7 @@ pub(crate) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Op
 /// to type into, and nothing is passed off as a resume.
 pub(crate) fn ended_box(
     who: &str,
-    controls: &ui_view::ControlsSummary,
+    controls: &app_core::ControlsSummary,
     width: usize,
     theme: Theme,
 ) -> Vec<Line<'static>> {
@@ -237,15 +237,15 @@ pub(crate) fn ended_box(
 /// live.
 pub(crate) fn quiet_activity(
     activity: &ui_state::Activity,
-    live: &ui_view::GroupState,
+    live: &app_core::GroupState,
     now_ms: i64,
     width: usize,
     theme: Theme,
 ) -> Line<'static> {
-    let notice = ui_view::activity_notice(activity, live);
+    let notice = app_core::activity_notice(activity, live);
     let mut line = Line::from(Span::raw("    "));
     let (since, retry_at_ms) = match &notice {
-        ui_view::ActivityNotice::SubagentsWaiting { since_ms, .. } => {
+        app_core::ActivityNotice::SubagentsWaiting { since_ms, .. } => {
             for (at, (words, ink)) in feed::group_words(live, theme).into_iter().enumerate() {
                 if at > 0 {
                     push(&mut line, " · ", theme.faint(), width);
@@ -254,19 +254,19 @@ pub(crate) fn quiet_activity(
             }
             (*since_ms, None)
         }
-        ui_view::ActivityNotice::Running { turn_since_ms, .. } => {
+        app_core::ActivityNotice::Running { turn_since_ms, .. } => {
             push(&mut line, "Working", theme.muted(), width);
             (*turn_since_ms, None)
         }
-        ui_view::ActivityNotice::Working { since_ms } => {
+        app_core::ActivityNotice::Working { since_ms } => {
             push(&mut line, "Working", theme.muted(), width);
             (*since_ms, None)
         }
-        ui_view::ActivityNotice::Thinking { since_ms } => {
+        app_core::ActivityNotice::Thinking { since_ms } => {
             push(&mut line, "Thinking", theme.muted(), width);
             (*since_ms, None)
         }
-        ui_view::ActivityNotice::SubagentsWorking { count, since_ms } => {
+        app_core::ActivityNotice::SubagentsWorking { count, since_ms } => {
             push(
                 &mut line,
                 format!(
@@ -278,7 +278,7 @@ pub(crate) fn quiet_activity(
             );
             (*since_ms, None)
         }
-        ui_view::ActivityNotice::BackgroundJobs { count, since_ms } => {
+        app_core::ActivityNotice::BackgroundJobs { count, since_ms } => {
             push(
                 &mut line,
                 format!(
@@ -290,15 +290,15 @@ pub(crate) fn quiet_activity(
             );
             (*since_ms, None)
         }
-        ui_view::ActivityNotice::Compacting { since_ms } => {
+        app_core::ActivityNotice::Compacting { since_ms } => {
             push(&mut line, "Compacting", theme.muted(), width);
             (*since_ms, None)
         }
-        ui_view::ActivityNotice::SafetyCheck { since_ms } => {
+        app_core::ActivityNotice::SafetyCheck { since_ms } => {
             push(&mut line, "Running safety checks", theme.muted(), width);
             (*since_ms, None)
         }
-        ui_view::ActivityNotice::Retrying {
+        app_core::ActivityNotice::Retrying {
             attempt,
             max_attempts,
             retry_at_ms,
@@ -344,7 +344,7 @@ mod tests {
             since_ms: 1_000,
             turn_since_ms: 1_000,
         };
-        let live = ui_view::GroupState::default();
+        let live = app_core::GroupState::default();
         let line = super::quiet_activity(&activity, &live, now_ms, 80, Theme::default());
         let words: String = line
             .spans

@@ -49,9 +49,9 @@ fn run_swift(args: &[String]) -> Result<()> {
     if let Some(crate_filter) = crate_filter {
         generate(GenerateOptions {
             languages: vec![TargetLanguage::Swift],
-            source: library,
+            source: library.clone(),
             out_dir: out_dir.clone(),
-            config_override: Some(config),
+            config_override: Some(config.clone()),
             format: false,
             crate_filter: Some(crate_filter),
             ..GenerateOptions::default()
@@ -61,51 +61,36 @@ fn run_swift(args: &[String]) -> Result<()> {
             generate_swift_sources: true,
             generate_headers: true,
             generate_modulemap: false,
-            source: library,
+            source: library.clone(),
             out_dir: out_dir.clone(),
-            config: Some(config),
+            config: Some(config.clone()),
             ..SwiftBindingsOptions::default()
         })?;
         // The generated files make three Swift modules, each above the one
-        // before: AmuxValues, AmuxAppCore (what the apps' cores show and
-        // take) and AmuxBridge. Some of AmuxAppCore's names are AmuxValues'
-        // too, so the last, which calls with both, names what it uses of it.
-        let values = "import AmuxValues\n";
-        let bridge = format!(
-            "{values}\
-             import enum AmuxAppCore.DeskIntent\n\
-             import enum AmuxAppCore.HostNews\n\
-             import func AmuxAppCore.FfiConverterTypeDeskChanges_lift\n\
-             import func AmuxAppCore.FfiConverterTypeDeskIntent_lower\n\
-             import func AmuxAppCore.FfiConverterTypeHostNews_lower\n\
-             import func AmuxAppCore.uniffiEnsureAppCoreInitialized\n\
-             import func AmuxAppCore.uniffiEnsureAppDeskInitialized\n\
-             import struct AmuxAppCore.DeskChanges\n\
-             import enum AmuxAppCore.PhoneIntent\n\
-             import func AmuxAppCore.FfiConverterTypePhoneChanges_lift\n\
-             import func AmuxAppCore.FfiConverterTypePhoneConfig_lower\n\
-             import func AmuxAppCore.FfiConverterTypePhoneIntent_lower\n\
-             import func AmuxAppCore.uniffiEnsureAppPhoneInitialized\n\
-             import struct AmuxAppCore.PhoneChanges\n\
-             import struct AmuxAppCore.PhoneConfig\n"
-        );
-        for (file, imports) in [
-            ("AmuxAppCore.swift", values),
-            ("AmuxAppDesk.swift", values),
-            ("AmuxAppPhone.swift", values),
-            ("AmuxBridge.swift", &bridge),
-        ] {
-            let path = out_dir.join(file);
-            let content = fs::read_to_string(&path)?;
-            fs::write(&path, format!("{imports}{content}"))?;
-        }
+        // before: AmuxAppCore (wire, ui-state, ui-format, app-core, app-desk,
+        // app-phone), AmuxValues (legacy app-values records plus typealias
+        // re-exports of non-colliding AmuxAppCore types), and AmuxBridge.
+        // AmuxBridge imports AmuxAppCore whole and imports only the specific
+        // AmuxValues declarations it uses, so AmuxValues's typealias re-exports
+        // never collide with AmuxAppCore's nominal types in `[T]()` expressions.
+        let values_path = out_dir.join("AmuxAppValues.swift");
+        let values_src = fs::read_to_string(&values_path)?;
+        fs::write(&values_path, format!("import AmuxAppCore\n{values_src}"))?;
+
+        let bridge_path = out_dir.join("AmuxBridge.swift");
+        let bridge_src = fs::read_to_string(&bridge_path)?;
+        let bridge_imports = swift_selective_imports(&values_src, &bridge_src, "AmuxValues");
+        fs::write(
+            &bridge_path,
+            format!("import AmuxAppCore\n{bridge_imports}{bridge_src}"),
+        )?;
         // Emit a single Clang modulemap covering every header so Swift sees
         // one unified RustBuffer/RustCallStatus definition across them.
         let mut modulemap = String::from("module AmuxAppFFI {\n");
         for header in [
             "AmuxWireFFI.h",
             "AmuxUiStateFFI.h",
-            "AmuxUiViewFFI.h",
+            "AmuxUiFormatFFI.h",
             "AmuxAppValuesFFI.h",
             "AmuxAppCoreFFI.h",
             "AmuxAppDeskFFI.h",
@@ -119,7 +104,118 @@ fn run_swift(args: &[String]) -> Result<()> {
         modulemap.push_str("    export *\n}\n");
         fs::write(out_dir.join("module.modulemap"), modulemap)?;
     }
-    quicken_swift_reading(&out_dir)
+    quicken_swift_reading(&out_dir)?;
+    if opt_flag(args, "--crate").is_none() {
+        write_swift_values_reexports(&config, &library, &out_dir.join("ValuesReexports.swift"))?;
+    }
+    Ok(())
+}
+
+/// Re-exports every non-colliding type from `AmuxAppCore` (`wire`, `ui_state`,
+/// `ui_format`, `app_core`) through `AmuxValues` via `public typealias` so
+/// Swift files importing `AmuxValues` keep working while legacy `app-values`
+/// records remain unambiguous until Checkpoint 7 removes them.
+fn write_swift_values_reexports(
+    config_path: &Utf8PathBuf,
+    library: &Utf8PathBuf,
+    out: &Utf8PathBuf,
+) -> Result<()> {
+    let mut paths = BindgenPaths::default();
+    let (global_config, crate_roots_layer) = GlobalConfig::from_file(config_path)?;
+    if let Some(layer) = crate_roots_layer {
+        paths.add_layer(layer);
+    }
+    let loader = BindgenLoader::new(paths, global_config);
+    let metadata = loader.load_metadata(library)?;
+    let cis = loader.load_cis(library, metadata)?;
+
+    let mut local_values: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for ci in &cis {
+        if ci.crate_name() == "app_values" {
+            for ty in ci.iter_local_types() {
+                if let Some(name) = ty.name() {
+                    local_values.insert(name.to_owned());
+                }
+            }
+        }
+    }
+
+    let mut aliases: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for ci in &cis {
+        if !matches!(
+            ci.crate_name(),
+            "wire" | "ui_state" | "ui_format" | "app_core"
+        ) {
+            continue;
+        }
+        for ty in ci.iter_local_types() {
+            let Some(name) = ty.name() else {
+                continue;
+            };
+            if matches!(
+                name,
+                "BlobRefView"
+                    | "AgentKeyView"
+                    | "ChoiceView"
+                    | "MarkdownView"
+                    | "SaidData"
+                    | "WantsData"
+                    | "Said"
+                    | "ByteKey"
+                    | "Appearance"
+                    | "LiveWork"
+                    | "Section"
+                    | "Urgent"
+                    | "UsagePage"
+            ) || local_values.contains(name)
+            {
+                continue;
+            }
+            aliases.insert(name.to_owned());
+        }
+    }
+
+    let mut content = String::from(
+        "// @generated by uniffi-bindgen; re-exports non-colliding AmuxAppCore types into AmuxValues.\n\
+         import AmuxAppCore\n\n",
+    );
+    for name in aliases {
+        content.push_str(&format!("public typealias {name} = AmuxAppCore.{name}\n"));
+    }
+    fs::write(out, content)?;
+    Ok(())
+}
+
+/// Emits `import <kind> <module>.<name>` lines for every top-level public
+/// declaration in `provider_src` whose identifier appears in `consumer_src`.
+fn swift_selective_imports(provider_src: &str, consumer_src: &str, module: &str) -> String {
+    let mut decls: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    for line in provider_src.lines() {
+        let stripped = line.strip_prefix("@Sendable ").unwrap_or(line);
+        for (prefix, kind) in [
+            ("public struct ", "struct"),
+            ("public enum ", "enum"),
+            ("public class ", "class"),
+            ("public protocol ", "protocol"),
+            ("public typealias ", "typealias"),
+            ("public func ", "func"),
+        ] {
+            if let Some(rest) = stripped.strip_prefix(prefix) {
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                if !name.is_empty() && consumer_src.contains(&name) {
+                    decls.insert((kind.to_owned(), name));
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    for (kind, name) in decls {
+        out.push_str(&format!("import {kind} {module}.{name}\n"));
+    }
+    out
 }
 
 /// Reads numbers and bytes straight from the buffer. UniFFI 0.33 copies each
@@ -224,9 +320,9 @@ fn run_kotlin(args: &[String]) -> Result<()> {
 /// classes where a nested variant shares a name with `kotlin.collections.List`
 /// (`ProseBlock.List`) or its enclosing sealed class (`Installed.Installed`).
 fn patch_kotlin_shadowing(out_dir: &Utf8PathBuf) -> Result<()> {
-    let ui_view = out_dir.join("sh/amux/uiview/amux_ui_view.kt");
-    if ui_view.exists() {
-        let src = fs::read_to_string(&ui_view)?;
+    let ui_format = out_dir.join("sh/amux/uiformat/amux_ui_format.kt");
+    if ui_format.exists() {
+        let src = fs::read_to_string(&ui_format)?;
         if let Some(start) = src.find("sealed class ProseBlock {")
             && let Some(rel_end) = src[start..]
                 .find("\n/**\n * @suppress\n */\npublic object FfiConverterTypeProseBlock")
@@ -237,7 +333,7 @@ fn patch_kotlin_shadowing(out_dir: &Utf8PathBuf) -> Result<()> {
             out.push_str(&src[..start]);
             out.push_str(&patched_block);
             out.push_str(&src[end..]);
-            fs::write(&ui_view, out)?;
+            fs::write(&ui_format, out)?;
         }
     }
     let app_values = out_dir.join("sh/amux/appvalues/amux_values.kt");
@@ -277,7 +373,7 @@ fn write_kotlin_values_reexports(
     let value_packages: BTreeMap<&str, &str> = BTreeMap::from([
         ("wire", "sh.amux.wire"),
         ("ui_state", "sh.amux.uistate"),
-        ("ui_view", "sh.amux.uiview"),
+        ("ui_format", "sh.amux.uiformat"),
         ("app_values", "sh.amux.appvalues"),
     ]);
 

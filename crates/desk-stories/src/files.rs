@@ -10,7 +10,8 @@ use app_core::{Act, FieldId, Offer, Page};
 use app_desk::{CodeStep, DeskIntent, Rail, Shows, ToolsAct};
 use app_world::{Machine, World};
 use ui_state::AgentKey;
-use ui_view::{FileLink, FilesProblem, FolderRowOf};
+use app_core::{FilesProblem, FolderRowOf};
+use ui_format::FileLink;
 use wire::ByteKey;
 
 use crate::desk::{Desk, Screens};

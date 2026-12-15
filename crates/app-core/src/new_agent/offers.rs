@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use prost::Message as _;
-use ui_view::{NewAgentChoices, SettingsView};
+use crate::{NewAgentChoices, SettingsView};
 
 use crate::kit::{Asked, Cx, Memo, ProfileId, Shared};
 
@@ -104,7 +104,7 @@ impl Offers {
         chosen: Option<&NewAgentChoices>,
     ) -> Option<Shared<SettingsView>> {
         let said = self.of(host, agent)?.said.as_ref()?;
-        let build = |chosen: &NewAgentChoices| ui_view::new_agent_settings(&said.catalogue, chosen);
+        let build = |chosen: &NewAgentChoices| crate::new_agent_settings(&said.catalogue, chosen);
         Some(match chosen {
             Some(chosen) => said.chosen.get(chosen.clone(), || build(chosen)),
             None => said.afresh.get((), || build(&NewAgentChoices::default())),

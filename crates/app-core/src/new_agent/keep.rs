@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message as _;
 use ui_state::AgentKey;
-use ui_view::NewAgentChoices;
+use crate::NewAgentChoices;
 
 use super::starts::{Stage, Start};
 use super::{Agent, Device, Folder, NewAgent, Page, WhyNot};

@@ -226,9 +226,9 @@ measurements above did not slow down, and the same large review went from
 | Fence words, extensions, names and `#!` lines | [`crates/highlight/src/language.rs`](../crates/highlight/src/language.rs) | `just test-crate highlight` |
 | Definitions goldens (11 sample files) + all 14 new code/schema languages | [`crates/highlight/src/definitions/tests.rs`](../crates/highlight/src/definitions/tests.rs) | `just test-crate highlight` |
 | Block, patch (per-side & per-hunk), and file packing | [`crates/ui-code/src/lib.rs`](../crates/ui-code/src/lib.rs) | `just test-crate ui-code` |
-| `HighlightedCode` JSON shape and span expansion | [`crates/ui-view/src/code.rs`](../crates/ui-view/src/code.rs) | `just test-crate ui-view` |
+| `HighlightedCode` JSON shape and span expansion | [`crates/ui-format/src/code.rs`](../crates/ui-format/src/code.rs) | `just test-crate ui-format` |
 | TUI markdown rendering, diff tints, and palette contrast | `crates/tui/src/` | `just test-tui` |
-| Bridge highlighting round-trips (including Miri) | [`crates/app-bridge/tests/bridge.rs`](../crates/app-bridge/tests/bridge.rs) | `just test-crate app-bridge` |
+| Bridge highlighting and values round-trips | [`crates/app-values/src/code.rs`](../crates/app-values/src/code.rs) | `just test-crate app-values` |
 | Swift `CodeHighlightingTests`, `NativeTextTests`, `FilePaneTests` | `apps/apple/` | `just mac test`, `just ios unit` |
 | Kotlin `CodeHighlightingTest`, `FileScreenTest` | `apps/android/` | Android unit tests |
 | Host review highlighting, definitions, caching, and streaming | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |

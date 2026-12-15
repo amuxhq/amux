@@ -26,10 +26,10 @@ import sh.amux.appcore.TerminalRunState
 import sh.amux.appcore.Tool
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.design.AmuxIcon
-import sh.amux.uiview.Changeability
-import sh.amux.uiview.ChildStanding
-import sh.amux.uiview.SettingChange
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.Changeability
+import sh.amux.appcore.ChildStanding
+import sh.amux.appcore.SettingChange
+import sh.amux.appcore.SettingsView
 import sh.amux.words.ChatCard
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords

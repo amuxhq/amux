@@ -126,6 +126,7 @@ dependencies = [
  "agent-dir",
  "analytics",
  "anyhow",
+ "app-core",
  "app-term",
  "aws-lc-rs",
  "base64 0.22.1",
@@ -170,7 +171,6 @@ dependencies = [
  "tracing-subscriber",
  "tui",
  "ui-state",
- "ui-view",
  "uuid",
  "wire",
 ]
@@ -273,8 +273,8 @@ dependencies = [
  "serde_json",
  "tls",
  "tokio",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uniffi",
  "wire",
 ]
@@ -285,13 +285,17 @@ version = "0.1.0"
 dependencies = [
  "attachments",
  "highlight",
+ "interpret",
  "jiff",
+ "proptest",
  "prost",
+ "serde",
  "serde_json",
  "sha2",
+ "source-tree",
  "ui-code",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uniffi",
  "wire",
 ]
@@ -305,8 +309,8 @@ dependencies = [
  "app-world",
  "prost",
  "serde_json",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uniffi",
  "wire",
 ]
@@ -361,7 +365,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ui-state",
- "ui-view",
  "uuid",
  "wire",
 ]
@@ -374,8 +377,8 @@ dependencies = [
  "app-test",
  "app-world",
  "serde_json",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uniffi",
  "wire",
 ]
@@ -387,8 +390,8 @@ dependencies = [
  "app-core",
  "app-test",
  "app-world",
+ "ui-format",
  "ui-state",
- "ui-view",
  "wire",
 ]
 
@@ -403,14 +406,15 @@ dependencies = [
 name = "app-values"
 version = "0.1.0"
 dependencies = [
+ "app-core",
  "app-desk",
  "app-phone",
  "serde",
  "sha2",
  "thiserror 2.0.20",
  "ui-code",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uniffi",
  "wire",
 ]
@@ -440,8 +444,8 @@ dependencies = [
  "tempfile",
  "terminal-core",
  "tokio",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uuid",
  "wire",
 ]
@@ -900,8 +904,8 @@ dependencies = [
  "test-chats",
  "tokio",
  "tui",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uniffi",
  "wire",
 ]
@@ -1380,8 +1384,8 @@ dependencies = [
  "app-world",
  "prost",
  "serde_json",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uniffi",
  "wire",
 ]
@@ -2307,7 +2311,7 @@ dependencies = [
  "serde_json",
  "source-tree",
  "tempfile",
- "ui-view",
+ "ui-format",
 ]
 
 [[package]]
@@ -2752,8 +2756,8 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "ui-format",
  "ui-state",
- "ui-view",
  "uuid",
  "wire",
  "zstd",
@@ -2777,6 +2781,7 @@ version = "0.1.0"
 dependencies = [
  "agent-dir",
  "analytics",
+ "app-core",
  "async-trait",
  "attachments",
  "aws-lc-rs",
@@ -2828,7 +2833,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
- "ui-view",
+ "ui-format",
  "uuid",
  "windows-sys 0.61.2",
  "wire",
@@ -3133,7 +3138,7 @@ dependencies = [
  "app-phone",
  "app-test",
  "app-world",
- "ui-view",
+ "ui-format",
  "uniffi",
  "wire",
 ]
@@ -4349,8 +4354,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "tui",
+ "ui-format",
  "ui-state",
- "ui-view",
  "wire",
 ]
 
@@ -5198,8 +5203,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "ui-code",
+ "ui-format",
  "ui-state",
- "ui-view",
  "unicode-segmentation",
  "unicode-width",
  "wire",
@@ -5216,7 +5221,20 @@ name = "ui-code"
 version = "0.1.0"
 dependencies = [
  "highlight",
- "ui-view",
+ "ui-format",
+]
+
+[[package]]
+name = "ui-format"
+version = "0.1.0"
+dependencies = [
+ "attachments",
+ "preview",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "uniffi",
+ "wire",
 ]
 
 [[package]]
@@ -5227,25 +5245,6 @@ dependencies = [
  "prost",
  "serde",
  "serde_json",
- "uniffi",
- "wire",
-]
-
-[[package]]
-name = "ui-view"
-version = "0.1.0"
-dependencies = [
- "attachments",
- "interpret",
- "jiff",
- "preview",
- "proptest",
- "prost",
- "pulldown-cmark",
- "serde",
- "serde_json",
- "source-tree",
- "ui-state",
  "uniffi",
  "wire",
 ]

@@ -14,7 +14,7 @@ use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct, ToolsView};
 use app_test::TestApp;
 use app_world::{Ask, Experiment, Step, Terminal, Tool, ToolClass, World, experiments};
 use serde_json::json;
-use ui_view::FileLink;
+use ui_format::FileLink;
 use wire::{ErrorCode, ErrorReason};
 
 use crate::desk::{Desk, Screens};

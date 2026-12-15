@@ -19,8 +19,8 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.UsageFixtures
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.UsageAccount
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.UsageAccount
 import sh.amux.wire.ByteKey
 import sh.amux.words.UsagePage
 

@@ -9,7 +9,7 @@ use app_core::{Act, FieldId, Offer, Why};
 use app_desk::DeskIntent;
 use app_world::{Held, World, experiments};
 use ui_state::{AgentKey, DeleteWarning};
-use ui_view::{RowState, SectionKind, SettleTurn};
+use app_core::{RowState, SectionKind, SettleTurn};
 use wire::{AgentNameProblem, ByteKey, Filing};
 
 use crate::support::{Home, at_home, home_from_afar, names, row};

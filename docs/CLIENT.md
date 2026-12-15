@@ -38,18 +38,19 @@ Three rules shape the library:
 |---|---|
 | [`client`](../crates/client/src/lib.rs) | The client library every client calls its node through: the generated stubs, over the profile socket on the desktop or in memory on the phone, sorted by who answers. |
 | [`ui-state`](../crates/ui-state/src/lib.rs) | `SessionState` (one open chat) and `FleetState` (the inventory), updated by messages. No I/O, no clock, no handles. Also the plain shared values ([`model.rs`](../crates/ui-state/src/model.rs)): `Key`, `AgentKey`, `Attention`, `Connection`, `BlobStatus`, `Composer`, `Waiting`, `JobStop`, `PhaseView`, `Activity`, `InputState`, from which the Swift mirrors are generated. |
-| [`ui-view`](../crates/ui-view/src/lib.rs) | Pure functions from the state to content values: chat rows, the ask card, the composer and overview, the settings view, fleet rows and cards, the review page, and onboarding's: which step opens, which comes next and how many are left to finish. |
-| [`ui-runtime`](../crates/ui-runtime/src/lib.rs) | The drivers, `Session` and `Fleet`: subscribe, reconnect, page, send, fetch blobs, and keep a bounded trace for reports. The fleet holds the one session each live agent has. The only place a chat does I/O. |
+| [`ui-format`](../crates/ui-format/src/lib.rs) | Feature-free formatting values: parsed markdown, code tokens, patch hunks, changed-word ranges, file links, terminal cells, message segments, draft runs, in-file search and code scopes. |
+| [`app-core`](../crates/app-core/src/lib.rs) | Pure state and view projection shared across all four apps: chat rows, asks, composer, overview, settings, fleet, files, reviews, previews, terminals, devices, setup and usage. |
+| [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core (`app-desk`, `app-phone`, `app-term`) against a daemon: subscribes, reconnects, pages, sends, fetches blobs, and posts results back into the core. |
 | [`replay-support`](../crates/replay-support/src/lib.rs) | Replaying a report's records through the daemon core and the session state. |
 | [`redaction`](../crates/redaction/src/lib.rs) | The structural redactor for free text and JSON in our logs and in provider recordings. |
 
-The terminal client ([`tui`](../crates/tui/src/lib.rs)) and the phone's runtime
-([`app-runtime`](../crates/app-runtime/src/lib.rs)) sit on top. The dependency policy
+The terminal client ([`tui`](../crates/tui/src/lib.rs)) and the native app bridge
+([`app-bridge`](../crates/app-bridge/src/lib.rs)) sit on top. The dependency policy
 (`scripts/check-dependency-policy.py`, run by `just dependency-policy`) holds the shape: `client`,
-`ui-state`, `ui-view`, `ui-runtime`, `tui` and `app-runtime` may not link the daemon (`node`), its `store`, the
+`ui-state`, `ui-format`, `app-core`, `app-desk`, `app-phone`, `app-term`, `app-driver` and `tui` may not link the daemon (`node`), its `store`, the
 interpreters (`interpret`), the agent process (`agent`) or any provider crate, directly or through another crate.
-Among amux's own crates, `ui-state` links only `wire`; `ui-view` adds `attachments`; `ui-runtime`
-adds `client` and `ui-view`, whose fleet line decides when a session wakes home.
+Among amux's own crates, `ui-state` links only `wire`; `ui-format` adds `attachments` and `preview`; `app-core`
+stays pure and runtime-free; `app-driver` adds `client`.
 
 Every value the views return for drawing derives UniFFI types, and `uniffi-bindgen` generates the Swift and Kotlin
 bindings at build time from the Rust definitions, so there is one definition of each. [EMBEDDED.md](EMBEDDED.md)
@@ -309,9 +310,9 @@ driver keeps open for every live agent (see [the fleet](#the-fleet)).
 
 ## The drivers
 
-[`Session`](../crates/ui-runtime/src/session.rs) owns one agent's Subscribe stream and its `Client` handle and
-feeds everything into a `SessionState` behind a mutex. It is the only place a chat does I/O. Clients get
-sessions from the fleet, which holds exactly one per agent, so home and a chat on the same agent read the same
+[`app-driver`](../crates/app-driver/src/lib.rs) and [`app-core`](../crates/app-core/src/kit/session.rs) own each agent's Subscribe stream and `Client` handle and
+feed everything into `SessionState` inside the app core. It is the only place a chat does I/O. Every client gets
+sessions through the shared core and driver, which hold one per live agent, so home and a chat on the same agent read the same
 state and the agent is subscribed to once.
 
 ```rust
@@ -369,7 +370,7 @@ transport failure ends the session (`ended()`). An Append to a held item at anot
 driver's concern: Detached and CaughtUp on the stream say whether the chat is current, and the runtime's source
 reconnects to the origin on its own.
 
-[`Fleet`](../crates/ui-runtime/src/fleet.rs) is the same shape one level up: `Fleet::connect(client, clock)`
+[`app-core::fleet`](../crates/app-core/src/fleet/mod.rs) and [`app-driver`](../crates/app-driver/src/lib.rs) follow the same shape one level up: the driver
 subscribes to the inventory and resolves once it has caught up (or once the stream ended first, in which case
 the pump reconnects). Its pump treats the inventory as the session's treats a chat: after `Lagged` it subscribes
 again at once, without reading as `Reconnecting`, and drops what the fresh listing no longer names at its
@@ -407,7 +408,7 @@ text. See [DEBUGGING.md](DEBUGGING.md).
 
 ![Views are content values computed on demand from the state and what the reader opened; no view takes a size. The feed holds only the rows that draw, and a row's id never changes.](figures/views.svg)
 
-Every function in [`ui-view`](../crates/ui-view/src/lib.rs) takes a `SessionState` or `FleetState` plus explicit
+Every view function in [`app-core`](../crates/app-core/src/lib.rs) takes a `SessionState` or `FleetState` plus explicit
 arguments (an order range, a set of keys, an option struct, an expansion set) and returns a value. No view takes
 a size, a width or a theme. Views carry typed facts; wording, wrapping, geometry, colour and animation belong to
 each renderer.
@@ -454,7 +455,7 @@ a sent message can show what was pasted in place of the chip; a command's row ke
 `output_lines`, for a step opened to show how it ended; and a background command's row its `duration_ms` once it has ended.
 
 **Prose arrives parsed.** The agent's words, a prompt's, an agent message's and a plan's body are
-[`Markdown`](../crates/ui-view/src/markdown.rs): the source and the blocks one parser (pulldown-cmark, read
+[`Markdown`](../crates/ui-format/src/markdown.rs): the source and the blocks one parser (pulldown-cmark, read
 CommonMark's and GitHub's way, with a single newline kept as a line break) made of it. Blocks are headings,
 paragraphs, lists (ordered or not, their start number, their items holding blocks, task state), quotes holding
 blocks, tables with their column alignments, rules and code with its language and whether its fence has closed; their
@@ -463,11 +464,11 @@ and a picked answer's words come as inline runs too. Parsing happens when the ro
 streaming reply is parsed once per revision; while it streams, a last line of pipes waits for its delimiter row.
 Clients only draw the blocks: which links to open, how to colour code and how to set a list's markers is theirs.
 
-**The feed is the chat.** [`feed`](../crates/ui-view/src/feed.rs) walks the transcript's outline and returns only
+**The feed is the chat.** [`feed`](../crates/app-core/src/feed/fold.rs) walks the transcript's outline and returns only
 the rows that draw, each placed, so a client draws what it is handed and decides nothing about folding. What the
 reader opened is one value, `FoldState`: the finished turns opened by id, the runs and the groups of subagent calls
 by any of their members, and the rows opened to their detail by key (the feed reads none of the last: the
-terminal keeps them there, and the native apps in their own models). A [`Row`](../crates/ui-view/src/rows.rs) is an
+terminal keeps them there, and the native apps in their own models). A [`Row`](../crates/app-core/src/feed/rows.rs) is an
 item, its id the item's key, or one of the two rows the feed makes itself: a finished turn's line
 (`turn-line:<turn>`) and the running turn's earlier work (`earlier-work:<turn>`). A `Row` carries its `kind` (a
 `RowKind`), its `run` (a `Run`, when it is in one) and its `placement` in it, the permission `decision` drawn on a
@@ -534,7 +535,7 @@ they arrive; a chat that opened on a turn already under way draws its earlier wo
 Opening a turn).
 
 Which turns are open is decided once for every client, by
-[`settle_fold(state, fold)`](../crates/ui-view/src/feed.rs), which each client calls before it reads the feed
+[`settle_fold(state, fold)`](../crates/app-core/src/feed/fold.rs), which each client calls before it reads the feed
 whenever the session or the fold moved. The fold stays the client's own value, passed in; the function reads only
 the session and that value. Three rules hold:
 
@@ -846,7 +847,7 @@ records costs whatever draw rate the machine sustains, and each frame shows the 
 fleet's change signal, the open chat's change signal, a finished task, or a tick. Ticks are scheduled only while
 something on screen moves with time: every 250 ms while the agent works (the activity line's elapsed time) or the
 chat is still empty, and at the end of the quit guard or a notice. Each frame,
-[`chat/layout.rs`](../crates/tui/src/chat/layout.rs) lays rows out from the anchor (a row key and line offset, or
+[`chat/feed.rs`](../crates/tui/src/chat/feed.rs) lays rows out from the anchor (a row key and line offset, or
 pinned to the bottom) at the known width until the feed is full, so heights are exact before anything is painted
 and the cost is the visible rows; ratatui then writes only the cells that differ. The rows are the feed's, read
 again when the session or the fold moves. When fewer than `LOOKAHEAD` (40) held rows sit above the screen and older history exists,
@@ -854,27 +855,10 @@ layout asks for a page, no larger than the room under the cap while the reader f
 event and frame the app tells the session whether the anchor is pinned to the bottom, and the "new activity"
 line under a scrolled-back feed reads `arrivals_held()`.
 
-**The phone is retained mode.** [`app-runtime`](../crates/app-runtime/src/chat.rs) watches each open chat's session's
-change signal and gathers `take_changes()` into a coalescer that wakes the host once per turn, however many updates
-land. On the host's step it hands over one `ChatDelta` per chat that moved, computed against what it last handed
-over: the splices that move the feed's row ids (`KeysMoved::Splices`) or, after a reload, all of them; the row of
-every id a splice inserts and of the ids it held that changed, built and decoded on the core queue; the draft this device kept for the agent, once, after it was read
-in the background; and the frame, the head ask, the overview, the settings and the agents the rows open (`chat_agents`) only when they moved, the frame not for the clock
-alone. A chat also watches the fleet while its rows open agents, since the fleet moving changes how they stand
-and no row; a group is opened and closed with `Chat::toggle_group` (the bridge's `ChatRequest::ToggleGroup`). Opening a chat
-does not wait on the agent's host: the session widens and the open returns, the tail filling as an ordinary page and
-the kept draft following in a later delta. The Swift `ChatModel` makes a cell for every row a delta hands over, so drawing and scrolling read
-nothing by key; a read by key is left as the fallback for a source that hands keys alone. `StoreBundle` draws a
-chat's model at once and opens the chat on a background task, the model filling when the opening lands. The fleet is handed over
-the same way, as a `FleetDelta`. The top of the list coming into view asks for an older page. `AppRuntime::set_foreground` hands the app's foreground to the fleet, and dropping a `Chat` closes it to
-the fleet. `ChatModel.following` is told to the session with `follow(_:)` whenever it changes, and New activity shows
-from the frame's `arrivals_held`. [IOS.md](IOS.md) and
-[EMBEDDED.md](EMBEDDED.md) cover the phone side.
+**The phones and Mac are retained mode.** [`app-bridge`](../crates/app-bridge/src/core.rs) and [`app-driver`](../crates/app-driver/src/lib.rs) step `app-phone` and `app-desk` and coalesce changes so the host wakes once per turn, however many updates land. On the host's step it hands over one `PhoneChanges` or `DeskChanges` diff computed against what it last handed over (the splices that move the feed's row ids, the rows that changed, the kept draft, and only the pane parts that moved). [IOS.md](IOS.md) and [EMBEDDED.md](EMBEDDED.md) cover the phone side.
 
-The splices are computed once, in Rust, and the phone only applies them.
-[`app-runtime/src/schedules.rs`](../crates/app-runtime/src/schedules.rs) walks seeded schedules of the client model
-(`models::client`) and, at every cut, applies the delta to a copy of the host's row ids and holds it equal to the
-feed's, with a row handed over for every id a splice inserts.
+The splices are computed once, in Rust, and every native mirror only applies them.
+[`app-world`](../crates/app-world/src/lib.rs) walks seeded schedules across all four app cores and, at every cut, checks the incremental changes against a full screen built afresh.
 
 ## Replay and redaction
 

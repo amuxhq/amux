@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use ui_view::{LineKind, ReviewChip, ReviewNotice, ReviewRow, ReviewRowOf, ReviewView, file_head};
+use crate::{ReviewChip, ReviewNotice, ReviewRow, ReviewRowOf, ReviewView, file_head};
+use ui_format::LineKind;
 use wire::{
     EditReviewRequest, EditReviewResponse, ErrorCode, OpenReviewRequest, OpenReviewResponse,
     ReviewEdit, ReviewMarkFile, ReviewSummary, review_edit,
@@ -74,8 +75,8 @@ impl Row {
                 version: (entry.review_id.clone(), entry.counter),
                 moved: entry.moved,
             }),
-            chip: ui_view::review_chip(agent),
-            online: ui_view::reach(fleet, here, &chat.agent.host).online(),
+            chip: crate::review_chip(agent),
+            online: crate::reach(fleet, here, &chat.agent.host).online(),
         })
     }
 }
@@ -1193,7 +1194,7 @@ impl Review {
             let drafts = now.comments.iter();
             let drafts = drafts.filter(|comment| comment.round.is_none());
             let drafts: Vec<_> = drafts.cloned().collect();
-            (!drafts.is_empty()).then(|| ui_view::sent_review::attachment(now, &drafts))
+            (!drafts.is_empty()).then(|| ui_format::sent_review::attachment(now, &drafts))
         });
         self.waiting = row.chip.clone().map(|chip| Comments { chip, attachment });
     }

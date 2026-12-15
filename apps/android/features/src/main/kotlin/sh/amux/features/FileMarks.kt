@@ -21,7 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
-import sh.amux.uiview.FileLink
+import sh.amux.uiformat.FileLink
 
 // The files an agent's words name, marked with a dotted underline and opened
 // with a tap. A web address keeps its solid one.

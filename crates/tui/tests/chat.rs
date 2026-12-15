@@ -197,7 +197,7 @@ fn a_sent_message_reads_as_markdown_and_opens_its_links() {
 #[test]
 fn a_long_paste_becomes_one_file_in_the_message() {
     let (mut seen, agent) = Seen::in_a_chat();
-    seen.paste(&"line\n".repeat(ui_view::PASTE_LINES));
+    seen.paste(&"line\n".repeat(ui_format::PASTE_LINES));
     let chat = seen.chat_of(&agent);
     let written = seen.app.written(&app_core::FieldId::Message(chat));
     assert_eq!(written.files.len(), 1, "{written:?}");

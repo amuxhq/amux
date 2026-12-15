@@ -1,4 +1,4 @@
-use ui_view::{NewAgentPick, Reach, SettingChange};
+use crate::{NewAgentPick, Reach, SettingChange};
 use wire::{AgentNameProblem, ByteKey};
 
 use super::folders::{FoldersView, in_repository};
@@ -72,7 +72,7 @@ pub struct ChosenFolder {
     pub path: String,
     /// What a client calls it.
     pub name: String,
-    pub mark: Option<ui_view::Repository>,
+    pub mark: Option<crate::Repository>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -86,7 +86,7 @@ pub struct AgentChoice {
     pub signed_out: Option<String>,
     pub offered: Offered,
     /// What it starts with; for one that is not chosen, what it would.
-    pub settings: Option<Shared<ui_view::SettingsView>>,
+    pub settings: Option<Shared<crate::SettingsView>>,
     pub pick: Offer,
 }
 
@@ -159,7 +159,7 @@ impl NewAgent {
                     name: listed
                         .map_or(last.unwrap_or(path), |at| &at.name)
                         .to_owned(),
-                    mark: checkout.and_then(|at| ui_view::Repository::of_checkout(Some(at), path)),
+                    mark: checkout.and_then(|at| crate::Repository::of_checkout(Some(at), path)),
                 }
             }),
             enter: match &start {
@@ -205,7 +205,7 @@ impl NewAgent {
                     name: host.name().to_owned(),
                     here: host.here(),
                     platform: platform(host),
-                    reach: ui_view::reach(fleet, here, host.host_id()),
+                    reach: crate::reach(fleet, here, host.host_id()),
                     chosen: self.page.device.id() == Some(&device.0),
                     pick: match host.reachable() {
                         true => Offer::Ready(act(profile, NewAgentAct::OnDevice(device.clone()))),
@@ -251,7 +251,7 @@ impl NewAgent {
         let chosen = Some(&self.page.chosen);
         let settings = self.offers.settings(device, agent, chosen)?;
         let plan_after = plan_after(self.offers.catalogue(device, agent)?);
-        let pick = match ui_view::cycle_step(&settings, plan_after)? {
+        let pick = match crate::cycle_step(&settings, plan_after)? {
             SettingChange::Mode(mode) => NewAgentPick::Mode(Some(mode)),
             SettingChange::Permission(permission) => NewAgentPick::Permission(Some(permission)),
             SettingChange::Model(_) | SettingChange::Effort(_) => return None,

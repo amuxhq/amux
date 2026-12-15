@@ -16,7 +16,7 @@ source-tree = { workspace = true }
 provider-script = { workspace = true }
 tui = { workspace = true }
 ui-state = { workspace = true }
-ui-view = { workspace = true }
+ui-format = { workspace = true }
 wire = { workspace = true }
 clap = { workspace = true }
 crossterm = { workspace = true }

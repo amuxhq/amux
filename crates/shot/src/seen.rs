@@ -122,7 +122,7 @@ impl Seen {
     pub fn open(&mut self, agent: &AgentKey) {
         if self.here.row_of(agent).filing() == wire::Filing::Closed {
             self.fleet(FleetAct::Fold {
-                section: ui_view::SectionKind::Closed,
+                section: app_core::SectionKind::Closed,
                 folded: false,
             });
         }

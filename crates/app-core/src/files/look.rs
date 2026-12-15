@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ui_view::{FilesProblem, Folders, LinesChanged, Listed, MarkedLines, below};
+use crate::{FilesProblem, Folders, LinesChanged, Listed, MarkedLines, below};
 use wire::ChangeTotals;
 
 use super::{FilesOf, problem};

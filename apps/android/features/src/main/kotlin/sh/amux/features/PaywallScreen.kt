@@ -50,7 +50,7 @@ import sh.amux.appcore.BuyingStage
 import sh.amux.appcore.Offer
 import sh.amux.appcore.ProView
 import sh.amux.appcore.Unconfirmed
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 
 /** Semantic test tags for [PaywallScreen] and its interactive controls. */
 object PaywallTags {

@@ -1,8 +1,6 @@
 use ui_state::{Composer as Mode, InputId};
-use ui_view::{
-    CommandMatch, ComposerWait, LimitReached, ProsePart, QueuedRow, ReviewChip, SentPrompt,
-    SignInView, Underway,
-};
+use crate::{CommandMatch, ComposerWait, LimitReached, QueuedRow, ReviewChip, SentPrompt, SignInView, Underway};
+use ui_format::ProsePart;
 
 use super::{Around, Composer, ComposerAct, Dictation, Notice, rules};
 use crate::act::Gone;
@@ -98,7 +96,7 @@ pub enum SendOrStop {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CommandOffer {
-    pub command: ui_view::CommandView,
+    pub command: crate::CommandView,
     /// The one the keys pick.
     pub lit: bool,
     pub pick: Offer,
@@ -163,7 +161,7 @@ impl Composer {
             underway: Shared::new(self.underway(state, &mode, around.gone, &of)),
             recalls: rules::last_message(state).is_some(),
         });
-        let shown = ui_view::composer(state);
+        let shown = crate::composer(state);
         let commands = if writes {
             self.commands(state, &of)
         } else {
@@ -178,13 +176,13 @@ impl Composer {
             false => Offer::Hidden,
         };
         let reach = crate::feed::reach(chat, told);
-        let reach = reach.unwrap_or(ui_view::Reach::Offline(ui_view::Offline::Plain));
+        let reach = reach.unwrap_or(crate::Reach::Offline(crate::Offline::Plain));
         let host = state.host().map(wire::HostEntry::name);
         Some(ComposerView {
-            wait: ui_view::composer_wait(&mode, reach, host),
+            wait: crate::composer_wait(&mode, reach, host),
             activity: shown.activity,
-            sign_in: ui_view::sign_in(state),
-            limit: ui_view::limit_reached(state),
+            sign_in: crate::sign_in(state),
+            limit: crate::limit_reached(state),
             field: writes.then(|| self.message.field().given()),
             chips: if writes {
                 self.message.chips()
@@ -244,7 +242,7 @@ impl Composer {
         if !written.contains(['/', '$']) {
             return Vec::new();
         }
-        let matches = ui_view::command_matches(&ui_view::settings(state).commands, written);
+        let matches = crate::command_matches(&crate::settings(state).commands, written);
         offered(matches, self.lit.as_deref(), of)
     }
 
@@ -256,7 +254,7 @@ impl Composer {
         of: &impl Fn(ComposerAct) -> Act,
     ) -> Vec<UnderwayView> {
         let restarting = self.restarting.is_some();
-        let prompts = ui_view::prompts_underway(state).into_iter();
+        let prompts = crate::prompts_underway(state).into_iter();
         prompts
             .map(|prompt| {
                 let id = prompt.input_id.clone();
@@ -292,7 +290,7 @@ fn queue(
     gone: Option<Gone>,
     of: &impl Fn(ComposerAct) -> Act,
 ) -> Vec<QueuedView> {
-    let rows = ui_view::queue_rows(state).into_iter();
+    let rows = crate::queue_rows(state).into_iter();
     rows.map(|row| {
         let id = &row.input_id;
         let offer = |may: bool, act: ComposerAct| match may {
@@ -396,7 +394,7 @@ mod tests {
 
     fn command(name: &str) -> CommandMatch {
         CommandMatch {
-            command: ui_view::CommandView {
+            command: crate::CommandView {
                 name: name.to_owned(),
                 description: String::new(),
                 argument_hint: String::new(),

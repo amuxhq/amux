@@ -12,6 +12,9 @@
 //! `rules` is what happens, `list` the rows in their order, `view` what is
 //! shown.
 
+pub mod projection;
+pub mod repository;
+pub mod status;
 mod list;
 mod rules;
 mod view;
@@ -21,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 pub use list::{AgentMenu, AgentRow, AgentRows, AgentsMoved};
 use ui_state::{AgentKey, DeleteWarning};
-use ui_view::{FleetOnly, SectionKind};
+use crate::{FleetOnly, SectionKind};
 pub use view::{
     AgentListView, AgentParent, AgentQuestion, AgentScope, AgentSection, AgentView, AgentsView,
     NoAgents, NotDone, NoticesView, TroubleView,

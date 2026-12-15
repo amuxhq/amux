@@ -81,7 +81,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 import sh.amux.words.ChatWords
 import sh.amux.words.PlaceNames
 

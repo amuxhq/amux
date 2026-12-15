@@ -132,7 +132,7 @@ pub fn settle(theme: Theme) -> Shown {
 pub fn delete(theme: Theme) -> Shown {
     let (mut seen, _) = day(theme);
     seen.fleet(FleetAct::Fold {
-        section: ui_view::SectionKind::Closed,
+        section: app_core::SectionKind::Closed,
         folded: false,
     });
     let settled = named(&seen, "old-work");

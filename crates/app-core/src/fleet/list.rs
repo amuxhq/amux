@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use ui_state::{AgentKey, FleetState};
-use ui_view::{FleetFilter, FleetOnly, FleetRow, SectionKind, SessionLine};
+use crate::{FleetFilter, FleetOnly, FleetRow, SectionKind, SessionLine};
 use wire::{Agent, ByteKey, Kind};
 
 use super::{Change, Fleet, FleetAct};
@@ -97,7 +97,7 @@ impl Lines {
                 continue;
             }
             self.read_at.insert(agent.clone(), now);
-            let line = ui_view::session_line(state);
+            let line = crate::session_line(state);
             if self.of.get(agent) != Some(&line) {
                 self.of.insert(agent.clone(), line);
                 self.revision += 1;
@@ -149,7 +149,7 @@ impl Fleet {
             only: self.only.clone(),
         };
         let keep = |agent: &Agent| filter.keeps(fleet, here, agent);
-        let view = ui_view::fleet_view(fleet, here, lines, &keep);
+        let view = crate::fleet_view(fleet, here, lines, &keep);
         let mut rows = Vec::new();
         let mut sections = Vec::new();
         for section in view.sections {

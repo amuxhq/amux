@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use ui_view::DevicePlace;
+use crate::DevicePlace;
 
 use crate::kit::{Cx, Effect, LocalNetwork, Ms, ProfileId, SystemPage, Told};
 use crate::{Act, Offer};
@@ -201,7 +201,7 @@ fn places<'a>(profile: &ProfileId, told: &'a Told) -> impl Iterator<Item = Devic
     let fleet = told.fleet(profile).newest();
     let devices = fleet.map_or_else(Vec::new, |fleet| {
         let here = fleet.here().map_or(&[][..], |here| here.host_id());
-        ui_view::devices(fleet, here, &HashSet::new())
+        crate::devices(fleet, here, &HashSet::new())
     });
     devices.into_iter().map(|device| device.place)
 }

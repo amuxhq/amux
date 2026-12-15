@@ -62,7 +62,7 @@ import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 
 /** Semantic test tags for [SettingsScreen] and its interactive controls. */
 object SettingsTags {

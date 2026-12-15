@@ -51,7 +51,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
-import sh.amux.uiview.DeviceLine
+import sh.amux.appcore.DeviceLine
 import sh.amux.words.online
 
 /**

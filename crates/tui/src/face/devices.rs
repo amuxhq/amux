@@ -7,7 +7,7 @@ use app_core::devices::{
     AddEnd, AddFailed, AddStep, AskView, CodeView, DeviceRow, DevicesView, Others, PairingStage,
 };
 use app_term::TermIntent;
-use ui_view::{AddStepState, DeviceLine, DevicePlace};
+use app_core::{AddStepState, DeviceLine, DevicePlace};
 
 use super::doc::{Doc, MARGIN};
 
@@ -28,7 +28,7 @@ fn line_words(row: &DeviceRow, now_ms: i64) -> String {
         DeviceLine::Relayed => "relayed".to_owned(),
         DeviceLine::Online => "online".to_owned(),
         DeviceLine::Connecting => "connecting".to_owned(),
-        DeviceLine::Away => format!("away · {}", ui_view::FREE_PLAN_AWAY),
+        DeviceLine::Away => format!("away · {}", app_core::FREE_PLAN_AWAY),
         DeviceLine::NotYet => "hasn’t connected yet".to_owned(),
         DeviceLine::SignedOut => "offline · this device is signed out".to_owned(),
         DeviceLine::Unpaired => "unpaired this device".to_owned(),
@@ -89,7 +89,7 @@ pub(super) fn draw(doc: &mut Doc, view: &DevicesView, fields: &super::Fields<'_>
             doc.line()
                 .put(&one.name, theme.text())
                 .pad_to(column)
-                .put(ui_view::ssh_words(&machine), theme.muted())
+                .put(app_core::ssh_words(&machine), theme.muted())
                 .put("  ", theme.muted())
                 .offer("add", &one.add);
         }
@@ -440,5 +440,5 @@ fn day(at_ms: i64, now_ms: i64) -> String {
     let now = jiff::Timestamp::from_millisecond(now_ms)
         .unwrap_or_else(|_| jiff::Timestamp::now())
         .to_zoned(zone);
-    ui_view::day_words(at_ms, &now).unwrap_or_default()
+    app_core::day_words(at_ms, &now).unwrap_or_default()
 }

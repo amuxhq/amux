@@ -156,7 +156,7 @@ extension EnvironmentValues {
 }
 
 extension HighlightedCode {
-    /// 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_view::line_hash`.
+    /// 31-bit FNV-1a hash of a line's UTF-8 bytes, matching `ui_format::line_hash`.
     public static func lineHash(_ line: String) -> UInt32 {
         let stripped = line.hasSuffix("\r") ? String(line.dropLast()) : line
         var h: UInt32 = 0x811c_9dc5

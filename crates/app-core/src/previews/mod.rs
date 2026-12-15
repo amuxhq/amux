@@ -13,15 +13,17 @@
 //!
 //! Apple's web views never send the literal loopback names to a proxy, so a
 //! preview loads the workspace's own name under `.localhost` in their place
-//! (`ui_view::preview_link`), and the address field reads it as `localhost`.
+//! (`crate::preview_link`), and the address field reads it as `localhost`.
 
+pub mod page_file;
+pub mod target;
 mod proxies;
 mod rules;
 mod view;
 
 pub use proxies::Proxies;
 pub use rules::target;
-pub use ui_view::PreviewTarget;
+pub use crate::PreviewTarget;
 pub use view::{PageKind, PageView, PreviewsView};
 
 use crate::kit::{Listening, Ms};
@@ -269,5 +271,5 @@ pub fn page_may_go(url: &str) -> bool {
 /// interface.
 fn literal_loopback(url: &str) -> bool {
     // A re-pointed address differs only where the host was a literal one.
-    ui_view::preview_link(url, "x.localhost").is_some_and(|there| there != url)
+    crate::preview_link(url, "x.localhost").is_some_and(|there| there != url)
 }

@@ -4,7 +4,8 @@ use app_core::FieldId;
 use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::World;
-use ui_view::{ProsePart, RowKind};
+use app_core::RowKind;
+use ui_format::ProsePart;
 
 /// What the open chat reads, one line a row, whoever said it.
 pub(crate) fn read(app: &TestApp<DeskCore>) -> Vec<String> {

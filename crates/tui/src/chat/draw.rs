@@ -37,7 +37,7 @@ const HEAVY: BoxGlyphs = BoxGlyphs {
 /// The box for this agent: heavy when it acts without asking, because the
 /// warning ink is the terminal's yellow and some schemes' yellow is pale
 /// enough to pass for the ordinary edge. The shape says it in any scheme.
-pub(crate) fn box_glyphs(controls: &ui_view::ControlsSummary) -> &'static BoxGlyphs {
+pub(crate) fn box_glyphs(controls: &app_core::ControlsSummary) -> &'static BoxGlyphs {
     if unguarded(controls) {
         &HEAVY
     } else {
@@ -46,7 +46,7 @@ pub(crate) fn box_glyphs(controls: &ui_view::ControlsSummary) -> &'static BoxGly
 }
 
 /// Whether this agent acts without asking first.
-fn unguarded(controls: &ui_view::ControlsSummary) -> bool {
+fn unguarded(controls: &app_core::ControlsSummary) -> bool {
     controls
         .permission
         .as_ref()
@@ -92,7 +92,7 @@ pub(crate) fn framed(
     body: Vec<Line<'static>>,
     edge: ratatui::style::Style,
     glyphs: &BoxGlyphs,
-    controls: &ui_view::ControlsSummary,
+    controls: &app_core::ControlsSummary,
     width: usize,
     theme: Theme,
 ) -> (Vec<Line<'static>>, Option<(usize, usize)>, Option<usize>) {

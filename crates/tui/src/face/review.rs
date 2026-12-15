@@ -15,11 +15,8 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ui_view::{
-    LineKind, ReviewBanner, ReviewBreak, ReviewCodeLine, ReviewCommentAt, ReviewCommentRow,
-    ReviewCommentState, ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewLines, ReviewNoLines,
-    ReviewRow, ReviewRowOf, ReviewView, TokenKind,
-};
+use app_core::{ReviewBanner, ReviewBreak, ReviewCodeLine, ReviewCommentAt, ReviewCommentRow, ReviewCommentState, ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewLines, ReviewNoLines, ReviewRow, ReviewRowOf, ReviewView};
+use ui_format::{LineKind, TokenKind};
 
 use super::{Click, Face, Out, Spot};
 use crate::chat::tool::{self, RIGHT};
@@ -55,7 +52,7 @@ fn counted(count: u32, noun: &str) -> String {
 }
 
 fn offer(gap: &ReviewBreak) -> Option<(&ReviewLines, String)> {
-    use ui_view::ReviewWholeOf;
+    use app_core::ReviewWholeOf;
     if let Some(all) = &gap.all {
         return Some((all, format!("show {}", counted(gap.hidden, "line"))));
     }
@@ -751,8 +748,8 @@ impl Draw {
             said.push((format!("was {old}"), theme.faint()));
         }
         match head.status {
-            ui_view::FileStatus::Added => said.push(("new".into(), theme.faint())),
-            ui_view::FileStatus::Deleted => said.push(("deleted".into(), theme.faint())),
+            app_core::FileStatus::Added => said.push(("new".into(), theme.faint())),
+            app_core::FileStatus::Deleted => said.push(("deleted".into(), theme.faint())),
             _ => {}
         }
         if head.binary {

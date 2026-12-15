@@ -379,9 +379,9 @@ impl Body {
             }
             // A path the shell printed opens as one in the chat does.
             News::Terminals(id, TerminalsNews::OpenFile { path, line }) => {
-                let link = ui_view::FileLink {
+                let link = ui_format::FileLink {
                     line: *line,
-                    ..ui_view::FileLink::whole(path)
+                    ..ui_format::FileLink::whole(path)
                 };
                 let open = FilesAct::Open { link, aside: false };
                 self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);

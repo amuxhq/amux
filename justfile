@@ -181,7 +181,7 @@ test-crate CRATE:
 
 # `just goldens` re-records the goldens of the interpreters, the terminal
 # client and the views; target names narrow it (`just goldens
-# //crates/ui-view:integration`). The tests run here, in the checkout, so what
+# //crates/app-core:integration`). The tests run here, in the checkout, so what
 # they write lands in it; review the diff before committing it.
 # Re-record the goldens.
 goldens *ARGS:

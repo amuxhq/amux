@@ -121,7 +121,7 @@ import sh.amux.design.ProvideAmuxBackdrop
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
 import sh.amux.design.edgeTarget
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 
 /**
  * The single chromatic attention dot spent strictly on "needs you".

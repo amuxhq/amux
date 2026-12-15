@@ -163,7 +163,8 @@ impl Devices {
             }
             DevicesAct::Pair(host) => self.pair(profile, host.0, cx),
             DevicesAct::PairByLink(link) => {
-                let asking = Asking::new(profile, Of::Link(link), String::new(), cx);
+                let unknown = wire::Platform::Unspecified;
+                let asking = Asking::new(profile, Of::Link(link), String::new(), unknown, cx);
                 self.put_away_pairing(cx);
                 self.pairing = Some(Pairing::Asking(asking));
             }
@@ -284,18 +285,23 @@ impl Devices {
         let ask = asked::waiting(profile, told)
             .find(|ask| ask.peer.as_ref().is_some_and(|peer| peer.host_id == host));
         let pairing = match ask {
-            Some(ask) => Pairing::Answering {
-                token: ask.token.clone(),
-                host,
-                name: ask.peer.clone().unwrap_or_default().name,
-            },
+            Some(ask) => {
+                let peer = ask.peer.clone().unwrap_or_default();
+                Pairing::Answering {
+                    token: ask.token.clone(),
+                    host,
+                    platform: peer.platform(),
+                    name: peer.name,
+                    number: ui_view::pairing_digits(ask.number),
+                }
+            }
             None => {
                 let fleet = told.fleet(profile).newest();
                 let Some(entry) = fleet.and_then(|fleet| fleet.host(&host)) else {
                     return;
                 };
-                let name = entry.name().to_owned();
-                Pairing::Asking(Asking::new(profile, Of::HostId(host), name, cx))
+                let (name, platform) = (entry.name().to_owned(), entry.platform());
+                Pairing::Asking(Asking::new(profile, Of::HostId(host), name, platform, cx))
             }
         };
         self.put_away_pairing(cx);
@@ -563,7 +569,13 @@ impl Devices {
                 });
                 Some(asking.view(profile, add))
             }
-            Pairing::Answering { token, host, name } => {
+            Pairing::Answering {
+                token,
+                host,
+                name,
+                platform,
+                number,
+            } => {
                 let ask = asked::waiting(profile, told).find(|ask| ask.token == *token);
                 let paired = told
                     .fleet(profile)
@@ -572,7 +584,9 @@ impl Devices {
                 let paired = paired.is_some_and(|entry| entry.trusted().is_some());
                 let stage = match ask {
                     Some(ask) => PairingStage::Asked(self.asked.view(ask, None)),
-                    None if self.asked.answering(token) => PairingStage::Waiting,
+                    None if self.asked.answering(token) => PairingStage::Waiting {
+                        number: Some(number.clone()),
+                    },
                     None => match asked::ended(&self.asked, name, paired) {
                         None => PairingStage::Paired,
                         Some(why) => PairingStage::Ended {
@@ -585,6 +599,7 @@ impl Devices {
                 };
                 Some(PairingView {
                     name: name.clone(),
+                    platform: *platform,
                     stage,
                     put_away,
                 })

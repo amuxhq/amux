@@ -348,8 +348,14 @@ fn both_devices_show_one_number_and_nothing_pairs_until_both_say_it_matches() {
     two.asks_the_studio();
     let number = compared(&two.here);
     assert_eq!(Some(only_ask(&two.there).number.clone()), number);
+    let platform = page(&two.here)
+        .pairing
+        .as_ref()
+        .map(|pairing| pairing.platform);
+    assert_eq!(platform, Some(wire::Platform::Macos));
     two.says_they_match_here();
-    assert_eq!(stage(&two.here), &PairingStage::Waiting);
+    // The number stays up for the other person to compare.
+    assert_eq!(stage(&two.here), &PairingStage::Waiting { number });
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Ready));
     two.studio_says(true);
     assert_eq!(stage(&two.here), &PairingStage::Paired);
@@ -494,9 +500,11 @@ fn a_yes_that_does_not_pair_says_why_naming_the_device() {
     two.press_here(&yes);
     let put_away = page(&two.there).pairing.as_ref().unwrap().put_away.clone();
     two.press_there(&put_away);
-    let failed = &around(&two.here).failed;
+    let failed = around(&two.here).failed.clone();
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert_eq!(failed[0].name, "studio");
+    two.press_here(&failed[0].put_away);
+    assert!(around(&two.here).failed.is_empty());
 }
 
 #[test]

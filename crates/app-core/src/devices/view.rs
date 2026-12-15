@@ -100,6 +100,8 @@ pub enum ToolState {
 pub struct PairingView {
     /// The other device, as it was named when this began.
     pub name: String,
+    /// What kind of device it is; unspecified until it is known.
+    pub platform: Platform,
     pub stage: PairingStage,
     pub put_away: Offer,
 }
@@ -116,8 +118,11 @@ pub enum PairingStage {
         yes: Offer,
         no: Offer,
     },
-    /// This person said they match, and the other has not yet.
-    Waiting,
+    /// This person said they match, and the other has not yet. The number
+    /// stays up for the other person to compare; a code has none.
+    Waiting {
+        number: Option<String>,
+    },
     /// The question a device asked here, opened from the list.
     Asked(AskView),
     Paired,
@@ -176,6 +181,8 @@ pub struct AskView {
 pub struct AskFailed {
     pub name: String,
     pub why: PairEnd,
+    /// Puts away every one of the profile's.
+    pub put_away: Offer,
 }
 
 /// A code another device scans to pair, open while it is on screen.

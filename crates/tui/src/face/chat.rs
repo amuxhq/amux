@@ -83,6 +83,8 @@ pub struct ChatFace {
     asked_older: bool,
     /// What the terminal keeps of the ask in front.
     pub(super) ask: super::asks::AskFace,
+    /// The waiting message under the pointer, which shows its buttons.
+    pub(super) waiting_hover: Option<usize>,
 }
 
 impl ChatFace {
@@ -389,7 +391,12 @@ pub(super) fn draw(
         }
         bottom.push(Line::default());
     }
-    queue(&mut bottom, composer, &host, width, theme);
+    let (picked, steps) = match &face.screen.frame.at {
+        app_term::At::Chat(at) => (at.waiting_picked, at.steps),
+        _ => (None, None),
+    };
+    let hover = face.chats.get(chat).and_then(|at| at.waiting_hover);
+    let waiting_hint = queue(&mut bottom, chat, composer, &host, (picked, hover), width, theme);
     let mut cursor = None;
     let field = face.screen.frame.field.clone();
     let keys = face.screen.frame.keys.clone();
@@ -445,6 +452,20 @@ pub(super) fn draw(
         hint = more(&[], leader);
     } else {
         commands(&mut bottom, composer, width, theme);
+        // The settings flyover rises from the box, against its right end.
+        if let Some(flyover) = face.screen.frame.flyover.clone() {
+            let drawn = super::flyover::draw(face, &flyover, width - 2 * MARGIN, theme);
+            let wide = drawn.lines.iter().map(text::line_width).max().unwrap_or(0);
+            let left = width.saturating_sub(MARGIN + wide);
+            for (line, click) in drawn.lines.into_iter().zip(drawn.clicks) {
+                let mut placed = Line::from(Span::raw(" ".repeat(left)));
+                placed.spans.extend(line.spans);
+                bottom.push(placed);
+                if let Some(click) = click {
+                    bottom.spot(Some((left, left + wide)), click);
+                }
+            }
+        }
         let id = FieldId::Message(chat.clone());
         face.chats.entry(chat.clone()).or_default().message_width =
             width.saturating_sub(2 * MARGIN + 4).max(1);
@@ -513,7 +534,10 @@ pub(super) fn draw(
                 );
             }
         }
-        hint = composer_hint(composer, &mode, editor.is_empty(), &pane, leader);
+        hint = match (&keys, waiting_hint) {
+            (Keys::Waiting(_), Some(pairs)) => more(pairs, leader),
+            _ => composer_hint(composer, &mode, editor.is_empty(), &pane, steps, leader),
+        };
     }
     // A blank line lets the box breathe above the keys.
     bottom.push(Line::default());
@@ -987,7 +1011,18 @@ fn reading(face: &mut ChatFace, chat: &ChatId, laid: &Laid, pane: &ChatPane) -> 
 
 /// Messages waiting behind the running turn, and this client's that may
 /// not have arrived, one line each with what can be done with them.
-fn queue(bottom: &mut Lines, composer: &ComposerView, host: &str, width: usize, theme: Theme) {
+///
+/// The one the arrows picked, or under the pointer, reads in full and shows
+/// its buttons; what its keys do there is returned.
+fn queue(
+    bottom: &mut Lines,
+    chat: &ChatId,
+    composer: &ComposerView,
+    host: &str,
+    (picked, hover): (Option<usize>, Option<usize>),
+    width: usize,
+    theme: Theme,
+) -> Option<&'static [(&'static str, &'static str)]> {
     let mut entries: Vec<(QueueEntry, Vec<app_core::Offer>)> = Vec::new();
     for queued in composer.queue.iter() {
         let offers = vec![queued.send_now.clone(), queued.withdraw.clone()];
@@ -1016,11 +1051,13 @@ fn queue(bottom: &mut Lines, composer: &ComposerView, host: &str, width: usize, 
         }
     }
     if entries.is_empty() {
-        return;
+        return None;
     }
+    let hint = picked.and_then(|at| entries.get(at)).map(|(entry, _)| entry.hint());
     let more = entries.len().saturating_sub(QUEUED_SHOWN);
-    for (entry, offers) in entries.iter().skip(more) {
-        let drawn = feed::queued_line(entry, true, width, theme);
+    for (at, (entry, offers)) in entries.iter().enumerate().skip(more) {
+        let lit = picked == Some(at) || hover == Some(at);
+        let drawn = feed::queued_line(entry, lit, width, theme);
         bottom.push(drawn.line.clone());
         let shown = offers.iter().filter(|offer| offer.ready().is_some());
         for (columns, offer) in drawn.controls.iter().zip(shown) {
@@ -1028,6 +1065,7 @@ fn queue(bottom: &mut Lines, composer: &ComposerView, host: &str, width: usize, 
                 bottom.spot(Some(*columns), Click::Do(TermIntent::Act(act.clone())));
             }
         }
+        bottom.spot(None, Click::Waiting(chat.clone(), at));
     }
     if more > 0 {
         bottom.push(Line::from(Span::styled(
@@ -1035,6 +1073,7 @@ fn queue(bottom: &mut Lines, composer: &ComposerView, host: &str, width: usize, 
             theme.faint(),
         )));
     }
+    hint
 }
 
 /// The agent's commands that match what is being written, each a line to
@@ -1160,6 +1199,7 @@ fn composer_hint(
     mode: &Composer,
     empty: bool,
     pane: &ChatPane,
+    steps: Option<app_term::Steps>,
     leader: char,
 ) -> Vec<(String, String)> {
     let working = composer.activity.is_some();
@@ -1175,17 +1215,31 @@ fn composer_hint(
                 // works.
                 pairs.push(("ctrl+j", "newline"));
             }
-            if pane
-                .card
-                .as_ref()
-                .is_some_and(|card| card.runs_on.next.ready().is_some())
-            {
-                pairs.push(("shift+tab", "permission"));
+            let next = pane.card.as_ref().map(|card| &card.runs_on.next);
+            if next.is_some_and(|next| next.ready().is_some()) {
+                pairs.push(match steps {
+                    Some(app_term::Steps::Mode) => ("shift+tab", "mode"),
+                    _ => ("shift+tab", "permission"),
+                });
             }
         }
         Composer::Resume => pairs.push(("enter", "resume")),
         Composer::Waiting(_) => {
-            return vec![("enter".to_owned(), "can't send yet".to_owned())];
+            use ui_view::AwayReason;
+            let until = match &pane.feed.problem {
+                Some(ChatProblem::HostAway { away, .. }) => match away {
+                    AwayReason::DeviceSignedOut => "can't send until this device signs in",
+                    AwayReason::DeviceRevoked => "can't send until you pair again",
+                    AwayReason::Offline | AwayReason::RelayNeedsPro => {
+                        "can't send until its device is back"
+                    }
+                },
+                Some(ChatProblem::Detached { .. }) => "can't send until its device is back",
+                Some(ChatProblem::Reconnecting) => "can't send until amux is back",
+                Some(ChatProblem::CatchingUp) => "can't send until caught up",
+                _ => "can't send yet",
+            };
+            return vec![("enter".to_owned(), until.to_owned())];
         }
         Composer::Native { .. } | Composer::Ended => {}
     }

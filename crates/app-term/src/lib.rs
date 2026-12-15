@@ -6,10 +6,12 @@
 //! where a list is scrolled. Who has the keys, the leader key, what a key
 //! means where it lands and where the person goes are decided here.
 
+mod flyover;
 mod frame;
 mod keys;
 mod layout;
 mod place;
+mod review;
 
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
@@ -22,8 +24,9 @@ use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
 pub use frame::{
-    Answer, At, ChatAt, HelpOf, Keys, Leader, Notice, Offer, Selected, TermFrame, ToolAt,
+    Answer, At, ChatAt, HelpOf, Keys, Leader, Notice, Offer, Selected, Steps, TermFrame, ToolAt,
 };
+pub use flyover::{Choice, Flyover, Setting, What};
 pub use keys::{Code, Key};
 use place::Place;
 pub use place::{REPORT_KEY, SETTINGS_KEY, USAGE_KEY};
@@ -122,6 +125,9 @@ pub enum Go {
     CloseTool,
     Leave,
     CopyOnSelect(bool),
+    /// The flyover that changes one setting of the agent being started, or
+    /// of the chat's agent.
+    Setting(Setting),
 }
 
 impl Shape for Term {

@@ -852,8 +852,10 @@ pub fn queued_line(
     let ink = if lit { theme.text() } else { theme.faint() };
     let controls = entry.controls();
     let shows_controls = lit && !controls.is_empty();
+    // How it waits stays in sight beside what can be done with it.
+    let pressed = controls.join(" ");
     let right = if shows_controls {
-        controls.join(" ")
+        format!("{}  {pressed}", entry.state_words())
     } else {
         entry.state_words()
     };
@@ -883,7 +885,7 @@ pub fn queued_line(
     };
     if shows_controls {
         let end = EDGE + inner - inset;
-        let mut col = end.saturating_sub(text::str_width(&right));
+        let mut col = end.saturating_sub(text::str_width(&pressed));
         for control in controls {
             let to = col + text::str_width(control);
             out.controls.push((col, to));

@@ -9,5 +9,7 @@ mod links;
 mod mouse;
 mod panes;
 mod places;
+mod settings_key;
 mod setup;
 mod support;
+mod waiting;

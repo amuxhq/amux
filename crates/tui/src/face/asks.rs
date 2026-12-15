@@ -50,6 +50,9 @@ pub(crate) struct AskFace {
     sent: Option<ChoiceOutcome>,
     /// The fields drawn last: one that appears is walked to.
     pub(super) fields: Vec<FieldId>,
+    /// What shows each option's preview, by what picks it: walking onto
+    /// an option shows its preview.
+    pub(super) looks: Vec<(TermIntent, Act)>,
 }
 
 impl AskFace {
@@ -97,6 +100,7 @@ pub(super) fn draw(
         doc: Doc::new(width, theme),
         keys: Vec::new(),
         answers: Vec::new(),
+        looks: Vec::new(),
         asks,
         chat,
         fields,
@@ -108,9 +112,14 @@ pub(super) fn draw(
     };
     at.draw();
     let At {
-        doc, keys, answers, ..
+        doc,
+        keys,
+        answers,
+        looks,
+        ..
     } = at;
     face.answers = answers;
+    face.looks = looks;
     Drawn { doc, keys }
 }
 
@@ -118,6 +127,7 @@ struct At<'a> {
     doc: Doc,
     keys: Vec<(char, TermIntent)>,
     answers: Vec<(Act, ChoiceOutcome)>,
+    looks: Vec<(TermIntent, Act)>,
     asks: &'a AsksView,
     chat: &'a ChatId,
     fields: &'a Fields<'a>,
@@ -812,6 +822,9 @@ impl At<'_> {
         }
         if let Offer::Ready(act) = &pick.pick {
             let intent = TermIntent::Act(act.clone());
+            if let Offer::Ready(look) = &pick.look {
+                self.looks.push((intent.clone(), look.clone()));
+            }
             self.doc.press_line(intent.clone());
             if at < 9 {
                 self.keys.push((char::from(b'1' + at as u8), intent));

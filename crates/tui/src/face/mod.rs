@@ -18,6 +18,7 @@ mod devices;
 mod doc;
 pub(crate) mod field;
 mod files;
+mod flyover;
 mod help;
 mod home;
 pub(crate) mod layout;
@@ -114,6 +115,9 @@ pub(crate) enum Click {
         left: u16,
         width: usize,
     },
+    /// A message waiting under the feed, by its place among them: the
+    /// pointer over it shows its buttons.
+    Waiting(ChatId, usize),
 }
 
 /// A place on the last frame a click lands on.
@@ -455,6 +459,26 @@ impl Face {
         if frame.leader != Leader::Off || leader {
             return vec![TermIntent::Key(key).into()];
         }
+        // A waiting message picked: typing goes back to the message, and
+        // every other key is for the one picked.
+        if let Keys::Waiting(chat) = &frame.keys {
+            let typed = matches!(key.code, Code::Char(_)) && !key.ctrl && !key.alt;
+            let id = FieldId::Message(chat.clone());
+            if typed && let Some(out) = self.edit(&id, event, key) {
+                return out;
+            }
+            return vec![TermIntent::Key(key).into()];
+        }
+        // After Ctrl+S, the letter of a setting and Esc are the core's; any
+        // other key does its own job.
+        let setting = match key.code {
+            Code::Char(c) => !key.ctrl && !key.alt && frame.setting_keys.contains(&c),
+            Code::Esc => !frame.setting_keys.is_empty(),
+            _ => false,
+        };
+        if setting || frame.keys == Keys::Flyover {
+            return vec![TermIntent::Key(key).into()];
+        }
         match &frame.keys {
             Keys::Field(id) => {
                 if let Some(out) = self.edit(id, event, key) {
@@ -655,11 +679,23 @@ impl Face {
         let page = self.page.as_mut()?;
         let last = page.stops.len().checked_sub(1);
         match key.code {
-            Code::Down | Code::Tab | Code::Char('j') => {
-                page.walk = last.map(|last| page.walk.map_or(0, |at| (at + 1).min(last)));
-            }
-            Code::Up | Code::BackTab | Code::Char('k') => {
-                page.walk = last.map(|_| page.walk.map_or(0, |at| at.saturating_sub(1)));
+            Code::Down | Code::Tab | Code::Char('j') | Code::Up | Code::BackTab | Code::Char('k') => {
+                page.walk = match key.code {
+                    Code::Down | Code::Tab | Code::Char('j') => {
+                        last.map(|last| page.walk.map_or(0, |at| (at + 1).min(last)))
+                    }
+                    _ => last.map(|_| page.walk.map_or(0, |at| at.saturating_sub(1))),
+                };
+                // An option walked onto shows its preview.
+                let onto = page.walk.and_then(|at| page.stops.get(at));
+                let looks = self.chats.get(chat).map(|face| &face.ask.looks);
+                let look = onto.zip(looks).and_then(|(stop, looks)| {
+                    let doc::Stop::Press(intent) = stop else {
+                        return None;
+                    };
+                    looks.iter().find(|(pick, _)| pick == intent).map(|(_, look)| look.clone())
+                });
+                return Some(look.into_iter().map(Out::from).collect());
             }
             Code::Enter => {
                 return match walked {
@@ -857,13 +893,22 @@ impl Face {
                 }
                 self.click(click)
             }
-            MouseEventKind::Moved => match self.spot(at) {
-                Some(Click::Row(agent)) => {
-                    let agent = agent.clone();
-                    self.home.hover(&self.screen, agent)
+            MouseEventKind::Moved => {
+                let waiting = match self.spot(at) {
+                    Some(Click::Waiting(chat, at)) => Some((chat.clone(), *at)),
+                    _ => None,
+                };
+                for (chat, face) in &mut self.chats {
+                    face.waiting_hover = waiting.as_ref().filter(|(on, _)| on == chat).map(|(_, at)| *at);
                 }
-                _ => Vec::new(),
-            },
+                match self.spot(at) {
+                    Some(Click::Row(agent)) => {
+                        let agent = agent.clone();
+                        self.home.hover(&self.screen, agent)
+                    }
+                    _ => Vec::new(),
+                }
+            }
             _ => Vec::new(),
         }
     }
@@ -1050,8 +1095,10 @@ impl Face {
                 }
                 out
             }
-            // Where it lands is the caret's: taken on the release.
-            Click::Caret { .. } => Vec::new(),
+            // Where it lands is the caret's: taken on the release. A
+            // waiting message shows its buttons under the pointer; only
+            // they are pressed.
+            Click::Caret { .. } | Click::Waiting(..) => Vec::new(),
             Click::Whole(chat) => {
                 let face = self.chats.entry(chat).or_default();
                 face.ask.whole = !face.ask.whole;

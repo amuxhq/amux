@@ -1,9 +1,9 @@
 //! The pages that are not a chat or home: a new agent, and the pages the
 //! leader reaches.
 
-use app_core::new_agent::{NewAgentView, WhyNot};
+use app_core::new_agent::{NewAgentAct, NewAgentView, WhyNot};
 use app_core::{FieldId, Page};
-use app_term::{Code, Key, TermIntent};
+use app_term::{Code, Go, Key, Setting, TermIntent};
 use ratatui::Frame as Paint;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
@@ -99,7 +99,9 @@ pub(super) fn new_agent(
     let mut laid = Laid::default();
     laid.lines.push(Line::default());
     laid.lines.push(top_line("new agent", width, theme));
-    let (choices, choice_spots) = choices(&view, width, theme);
+    let (choices, choice_spots) = edge(&view, width, theme);
+    let flyover = (face.screen.frame.flyover.as_ref())
+        .map(|flyover| super::flyover::draw(face, flyover, width - 2 * MARGIN, theme));
     let id = FieldId::NewAgent(view.profile.clone());
     let empty = super::field::Editor::default();
     let editor = face.editor(&id).unwrap_or(&empty);
@@ -135,7 +137,8 @@ pub(super) fn new_agent(
     // As in a chat: a blank, the top line and a blank above; what went
     // wrong, the box, a blank to let it breathe and the keys below.
     let box_height = body.len() + 2;
-    let used = laid.lines.len() + said.len() + box_height + 2;
+    let raised = flyover.as_ref().map_or(0, |drawn| drawn.lines.len());
+    let used = laid.lines.len() + said.len() + raised + box_height + 2;
     laid.lines.resize_with(
         height.saturating_sub(used) + laid.lines.len(),
         Line::default,
@@ -144,6 +147,28 @@ pub(super) fn new_agent(
         let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
         push(&mut line, words, theme.warning(), width);
         laid.lines.push(line);
+    }
+    // The flyover rises from the box's edge, over the setting it changes.
+    let mut caret = None;
+    if let Some(drawn) = flyover {
+        let wide = drawn.lines.iter().map(text::line_width).max().unwrap_or(0);
+        let of = face.screen.frame.flyover.as_ref().map(|at| at.of);
+        let under = choice_spots.iter().find_map(|(from, _, click)| match click {
+            Click::Do(TermIntent::Go(Go::Setting(setting))) if Some(*setting) == of => Some(*from),
+            _ => None,
+        });
+        let most = width.saturating_sub(MARGIN + wide);
+        let left = under.map_or(most, |from| from.saturating_sub(2).min(most));
+        let first = laid.lines.len();
+        for (line, click) in drawn.lines.into_iter().zip(drawn.clicks) {
+            let mut placed = Line::from(Span::raw(" ".repeat(left)));
+            placed.spans.extend(line.spans);
+            laid.lines.push(placed);
+            if let Some(click) = click {
+                laid.spot(left, left + wide, click);
+            }
+        }
+        caret = drawn.caret.map(|(col, line)| (left + col, first + line));
     }
     let edge = theme.muted();
     let mut top = Line::from(Span::raw(" ".repeat(MARGIN)));
@@ -168,70 +193,121 @@ pub(super) fn new_agent(
     match footer {
         Some(footer) => laid.lines.push(footer),
         None => {
-            let mut pairs = vec![("esc", "home", Key::plain(Code::Esc))];
-            if view.enter.ready().is_some() {
-                pairs.insert(0, ("enter", "start", Key::plain(Code::Enter)));
-            }
+            let esc = Key::plain(Code::Esc);
+            let enter = Key::plain(Code::Enter);
+            let pairs = match face.screen.frame.flyover.as_ref().map(|at| at.field.is_some()) {
+                Some(true) => vec![("enter", "save", enter), ("esc", "back", esc)],
+                Some(false) => vec![
+                    ("enter", "pick", enter),
+                    ("↑↓", "move", Key::plain(Code::Down)),
+                    ("esc", "back", esc),
+                ],
+                None => {
+                    let mut pairs = vec![("ctrl+s", "settings", Key::ctrl('s'))];
+                    if view.enter.ready().is_some() {
+                        pairs.insert(0, ("enter", "start", enter));
+                    }
+                    if let Some(steps) = steps(&view) {
+                        pairs.push(("shift+tab", steps, Key::plain(Code::BackTab)));
+                    }
+                    pairs.push(("esc", "back", esc));
+                    pairs
+                }
+            };
             hints(&mut laid, &pairs, width, theme);
         }
     }
-    let cursor = face.screen.frame.field.as_ref() == Some(&id);
+    let field = face.screen.frame.field.as_ref();
+    let in_flyover = field.is_some() && field == face.screen.frame.flyover.as_ref().and_then(|at| at.field.as_ref());
     let spots = laid.paint(paint, area);
-    if cursor {
+    if field == Some(&id) {
         paint.set_cursor_position(Position::new(
             area.x + (MARGIN + 2 + col) as u16,
             area.y + (box_top + row - skip) as u16,
         ));
-    }
-    if let Some(folders) = &view.folders {
-        let _ = folders;
+    } else if in_flyover && let Some((col, line)) = caret {
+        paint.set_cursor_position(Position::new(area.x + col as u16, area.y + line as u16));
     }
     spots
 }
 
-/// The box's bottom edge: the agent that runs it, the folder it works
-/// in and the device, each a click that picks the next one offered.
-fn choices(
+/// The box's bottom edge, in groups: its name, what runs it, where, and on
+/// which device. Each part is a click that opens its flyover; without a
+/// name the first part invites one, and the new workspace shows only while
+/// it is on.
+fn edge(
     view: &NewAgentView,
     width: usize,
     theme: Theme,
 ) -> (Line<'static>, Vec<(usize, usize, Click)>) {
-    let edge = theme.muted();
-    let mut items: Vec<(String, Option<Click>)> = Vec::new();
-    let next = |choices: Vec<(bool, Option<app_core::Act>)>| {
-        let at = choices.iter().position(|(chosen, _)| *chosen)?;
-        let (_, act) = choices.get((at + 1) % choices.len())?;
-        act.clone().map(|act| Click::Do(TermIntent::Act(act)))
+    let setting = |of: Setting| Some(Click::Do(TermIntent::Go(Go::Setting(of))));
+    let name = view.name.words.text.trim();
+    let name = match name.is_empty() {
+        true => "+ Name".to_owned(),
+        false => name.to_owned(),
     };
+    let mut runs = Vec::new();
     if let Some(agent) = view.agents.iter().find(|agent| agent.chosen) {
-        let picks = view
-            .agents
-            .iter()
-            .map(|agent| (agent.chosen, agent.pick.ready().cloned()))
-            .collect();
-        items.push((agent.name.clone(), next(picks)));
+        let mut words = agent.name.clone();
+        if agent.signed_out.is_some() {
+            words.push_str(" (not signed in)");
+        }
+        runs.push((words, setting(Setting::Agent)));
+        if let Some(settings) = agent.settings.as_deref() {
+            if let Some(model) = settings.models.iter().find(|model| model.current) {
+                let mut words = model.display_name.clone();
+                if let Some(effort) = settings.efforts.iter().find(|effort| effort.current) {
+                    words.push_str(&format!(" ({})", crate::words::effort_name(&effort.value)));
+                }
+                runs.push((words, setting(Setting::Model)));
+            }
+            // Here it is a setting to pick, so even the normal permission
+            // is named; the mode only when it is not the normal one, as in
+            // a chat.
+            if let Some(permission) = settings.permissions.iter().find(|one| one.current) {
+                let words = crate::words::permission_words(permission);
+                runs.push((words, setting(Setting::Controls)));
+            }
+            if let Some(mode) = settings.modes.iter().find(|mode| mode.current && !mode.normal) {
+                runs.push((crate::words::mode_words(mode), setting(Setting::Controls)));
+            }
+        }
     }
-    if let Some(folder) = &view.folder {
-        let pick = view
-            .choose_folder
-            .ready()
-            .map(|act| Click::Do(TermIntent::Act(act.clone())));
-        items.push((text::tilde(&folder.path), pick));
+    let folder = match &view.folder {
+        Some(folder) => text::tilde(&folder.path),
+        None => "+ Folder".to_owned(),
+    };
+    let mut place = vec![(folder, setting(Setting::Folder))];
+    if view.new_workspace == Some(true) {
+        let off = NewAgentAct::NewWorkspace(false);
+        let act = app_core::Act::NewAgent(view.profile.clone(), off);
+        place.push(("new workspace".to_owned(), Some(Click::Do(TermIntent::Act(act)))));
     }
+    let mut groups = vec![vec![(name, setting(Setting::Name))]];
+    groups.push(runs);
+    groups.push(place);
     if let Some(device) = view.devices.iter().find(|device| device.chosen) {
-        let picks = view
-            .devices
-            .iter()
-            .map(|device| (device.chosen, device.pick.ready().cloned()))
-            .collect();
-        items.push((device.name.clone(), next(picks)));
+        groups.push(vec![(device.name.clone(), setting(Setting::Device))]);
     }
     let span = width - 2 * MARGIN - 2;
-    let label: usize = items
-        .iter()
-        .map(|(words, _)| text::str_width(words))
-        .sum::<usize>()
-        + 3 * items.len().saturating_sub(1);
+    let measure = |groups: &[Vec<(String, Option<Click>)>]| {
+        let parts: usize = groups.iter().map(Vec::len).sum();
+        let words: usize = groups
+            .iter()
+            .flatten()
+            .map(|(words, _)| text::str_width(words))
+            .sum();
+        words + 3 * parts.saturating_sub(1)
+    };
+    // A long folder gives way first, keeping both ends.
+    let over = (measure(&groups) + 6).saturating_sub(span);
+    if over > 0 {
+        let folder = &mut groups[2][0].0;
+        let keep = text::str_width(folder).saturating_sub(over).max(8);
+        *folder = text::ellipsize_middle(folder, keep);
+    }
+    let label = measure(&groups);
+    let edge = theme.muted();
     let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
     push(&mut line, "╰", edge, width);
     let mut spots = Vec::new();
@@ -240,14 +316,20 @@ fn choices(
     } else {
         push(&mut line, "─".repeat(span - label - 3), edge, width);
         push(&mut line, " ", edge, width);
-        for (i, (words, click)) in items.into_iter().enumerate() {
-            if i > 0 {
-                push(&mut line, " · ", edge, width);
+        let groups = groups.into_iter().filter(|group| !group.is_empty());
+        for (g, group) in groups.enumerate() {
+            if g > 0 {
+                push(&mut line, " │ ", edge, width);
             }
-            let from = text::line_width(&line);
-            push(&mut line, words, theme.text(), width);
-            if let Some(click) = click {
-                spots.push((from, text::line_width(&line), click));
+            for (i, (words, click)) in group.into_iter().enumerate() {
+                if i > 0 {
+                    push(&mut line, " · ", edge, width);
+                }
+                let from = text::line_width(&line);
+                push(&mut line, words, theme.text(), width);
+                if let Some(click) = click {
+                    spots.push((from, text::line_width(&line), click));
+                }
             }
         }
         push(&mut line, " ─", edge, width);
@@ -255,6 +337,22 @@ fn choices(
     pad_to(&mut line, width - MARGIN - 1);
     push(&mut line, "╯", edge, width);
     (line, spots)
+}
+
+/// What Shift+Tab steps, as its key names it: the mode where the agent has
+/// modes and no permission to pick, otherwise the permission.
+fn steps(view: &NewAgentView) -> Option<&'static str> {
+    let app_core::Offer::Ready(app_core::Act::NewAgent(_, NewAgentAct::Pick { pick, .. })) = &view.step
+    else {
+        return None;
+    };
+    let agent = view.agents.iter().find(|agent| agent.chosen);
+    let settings = agent.and_then(|agent| agent.settings.as_deref());
+    let permissions = settings.is_some_and(|settings| settings.changeable.permission);
+    match pick {
+        ui_view::NewAgentPick::Mode(_) if !permissions => Some("mode"),
+        _ => Some("permission"),
+    }
 }
 
 /// A page the core has nothing to show on yet.

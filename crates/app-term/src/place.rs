@@ -15,7 +15,8 @@ use app_core::new_agent::{Manner, NewAgentAct};
 use app_core::reports::ReportsAct;
 use app_core::{Act, Body, ChatPane, FieldId, Offer, Page, Tool};
 
-use crate::frame::{Answer, ChatAt, HelpOf, Keys, Leader, Notice, Selected, ToolAt};
+use crate::flyover::{self, On};
+use crate::frame::{Answer, ChatAt, HelpOf, Keys, Leader, Notice, Selected, Steps, ToolAt};
 use crate::keys::{Code, Key};
 use crate::layout::Layout;
 use crate::{Go, TermConfig, TermIntent};
@@ -71,6 +72,10 @@ pub struct Place {
     selection: Option<String>,
     layout: Layout,
     manner: Manner,
+    /// Ctrl+S was pressed: the next key may name a setting.
+    armed: bool,
+    /// The settings flyover, and where it was opened.
+    flyover: Option<(On, flyover::Open)>,
 }
 
 /// What fills the terminal.
@@ -97,6 +102,9 @@ pub(crate) enum HomeAt {
 struct Panes {
     tool: Option<Tool>,
     keys: Pane,
+    /// The message waiting under the feed that the arrows moved to, by its
+    /// place among them, oldest first.
+    tray: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,6 +137,8 @@ impl Place {
             selection: None,
             layout: Layout::default(),
             manner: config.manner,
+            armed: false,
+            flyover: None,
         }
     }
 
@@ -208,6 +218,12 @@ impl Place {
             Go::ToolSize => self.full = !self.full,
             Go::CloseTool => self.close_tool(),
             Go::Leave => self.ended = true,
+            Go::Setting(setting) => {
+                if let Some(on) = self.on(body) {
+                    let open = flyover::open_setting(&on, &self.manner, body, setting, cx);
+                    self.flyover = open.map(|open| (on, open));
+                }
+            }
             Go::CopyOnSelect(on) => {
                 self.layout.copy_on_select = on;
                 self.layout.keep(cx);
@@ -320,6 +336,8 @@ impl Place {
 
     pub(crate) fn key(&mut self, body: &mut Body, key: Key, cx: &mut Cx<'_>) {
         let now = cx.now;
+        // The settings key waits for this key only.
+        let armed = std::mem::take(&mut self.armed);
         // Ctrl+C reaches here only with nothing to clear.
         if key == Key::ctrl('c') {
             self.leader_at = None;
@@ -372,7 +390,7 @@ impl Place {
             self.held = Some(now);
             return;
         }
-        self.selected_key(body, key, cx);
+        self.selected_key(body, key, armed, cx);
     }
 
     fn holding(&self, now: Ms) -> bool {
@@ -481,10 +499,32 @@ impl Place {
     }
 
     /// A key for whatever has the keys.
-    fn selected_key(&mut self, body: &mut Body, key: Key, cx: &mut Cx<'_>) {
+    fn selected_key(&mut self, body: &mut Body, key: Key, armed: bool, cx: &mut Cx<'_>) {
         if let Some(question) = Self::question(body, cx.told()) {
             self.question_key(body, question, key, cx);
             return;
+        }
+        if let Some(on) = self.on(body) {
+            if let Some((at, open)) = &self.flyover
+                && *at == on
+            {
+                let mut slot = Some(open.clone());
+                flyover::key(&mut slot, &on, &self.manner, body, key, cx);
+                self.flyover = slot.map(|open| (on, open));
+                return;
+            }
+            if armed {
+                match flyover::open(&on, &self.manner, body, key, cx) {
+                    Some(open) => {
+                        self.flyover = open.map(|open| (on, open));
+                        return;
+                    }
+                    // Esc takes the settings key back; any other key was
+                    // never meant for it and does its own job.
+                    None if key.is(Code::Esc) => return,
+                    None => {}
+                }
+            }
         }
         match self.at.clone() {
             At::Home(HomeAt::List) => self.home_key(body, key, cx),
@@ -498,6 +538,34 @@ impl Place {
             At::Chat(chat) => self.chat_key(body, chat, key, cx),
             At::Page(..) => {}
         }
+    }
+
+    /// The waiting message picked in the chat on screen, while there is one
+    /// at that place.
+    fn tray(&self, body: &Body, told: &Told) -> Option<usize> {
+        let chat = self.chat()?;
+        let at = self.panes.get(chat)?.tray?;
+        let pane = body.pane(chat, told)?;
+        let last = waiting(&pane.composer).len().checked_sub(1)?;
+        Some(at.min(last))
+    }
+
+    /// Where a settings flyover would open now.
+    fn on(&self, body: &Body) -> Option<On> {
+        match &self.at {
+            At::NewAgent => Self::profile_of(body).map(On::NewAgent),
+            At::Chat(chat) => Some(On::Chat(chat.clone())),
+            _ => None,
+        }
+    }
+
+    /// The flyover open here, if any.
+    fn flyover_here(&self, body: &Body, told: &Told) -> Option<flyover::Flyover> {
+        let (on, open) = self.flyover.as_ref()?;
+        if self.on(body).as_ref() != Some(on) {
+            return None;
+        }
+        flyover::view(on, open, body, &self.manner, told)
     }
 
     fn question(body: &Body, told: &Told) -> Option<AgentQuestion> {
@@ -643,7 +711,16 @@ impl Place {
             return;
         };
         match key.code {
+            Code::Char('s') if key.ctrl && !key.alt => self.armed = true,
             Code::Esc => self.home(),
+            // Shift+Tab steps the permission, and plan among them, as in a
+            // chat.
+            Code::BackTab => {
+                let page = flyover::new_agent_view(body, &profile, &self.manner, cx.told());
+                if let Some(page) = page {
+                    press(body, &page.step, cx);
+                }
+            }
             Code::Enter if !key.ctrl && !key.alt => {
                 let page = (body.profiles.get(&profile))
                     .map(|at| at.new_agent.view(&profile, &self.manner, cx.told()));
@@ -670,7 +747,12 @@ impl Place {
         }
         let panes = self.panes.entry(chat.clone()).or_default().clone();
         match (panes.tool, panes.keys) {
-            (Some(_), Pane::Tool) => return self.tool_key(key),
+            (Some(tool), Pane::Tool) => {
+                if tool == Tool::Review && crate::review::key(body, &chat, key, cx) {
+                    return;
+                }
+                return self.tool_key(key);
+            }
             (_, Pane::Overview) => {
                 if key.is(Code::Esc) || key.bare() == Some('q') {
                     self.give(Pane::Composer);
@@ -699,7 +781,55 @@ impl Place {
                 return;
             }
         }
+        if let Some(at) = panes.tray {
+            self.tray_key(body, &chat, &pane, at, key, cx);
+            return;
+        }
         self.composer_key(body, &chat, &pane, key, cx);
+    }
+
+    /// A key while a waiting message is picked: the arrows move among them,
+    /// Enter sends it now (or again), Backspace takes it back (or gives it
+    /// up), and Esc or Down past the newest goes back to the message.
+    fn tray_key(
+        &mut self,
+        body: &mut Body,
+        chat: &ChatId,
+        pane: &ChatPane,
+        at: usize,
+        key: Key,
+        cx: &mut Cx<'_>,
+    ) {
+        let entries = waiting(&pane.composer);
+        let panes = self.panes.entry(chat.clone()).or_default();
+        let Some(last) = entries.len().checked_sub(1) else {
+            panes.tray = None;
+            return;
+        };
+        let at = at.min(last);
+        let (first, second) = &entries[at];
+        let offer = match key.code {
+            Code::Esc => None,
+            Code::Up => {
+                panes.tray = Some(at.saturating_sub(1));
+                return;
+            }
+            Code::Down if at < last => {
+                panes.tray = Some(at + 1);
+                return;
+            }
+            Code::Down => None,
+            Code::Enter if !key.ctrl && !key.alt => Some(first),
+            Code::Backspace | Code::Delete => Some(second),
+            _ => return,
+        };
+        // Acting on one hands the keys back to the message: a withdrawn
+        // one's words are there to edit, and a second Enter must not act
+        // on the next.
+        panes.tray = None;
+        if let Some(offer) = offer {
+            press(body, offer, cx);
+        }
     }
 
     fn tool_key(&mut self, key: Key) {
@@ -727,10 +857,24 @@ impl Place {
     ) {
         let composer = &pane.composer;
         match key.code {
+            Code::Char('s') if key.ctrl && !key.alt => self.armed = true,
             Code::Enter if !key.ctrl && !key.alt => {
                 press(body, &composer.send_once_attached, cx);
             }
+            // Up from an empty message reaches the newest message waiting
+            // under the feed, and with none waiting, the last one sent.
+            Code::Up if composer.blank && !waiting(composer).is_empty() => {
+                let newest = waiting(composer).len() - 1;
+                self.panes.entry(chat.clone()).or_default().tray = Some(newest);
+            }
             Code::Up if composer.blank => press(body, &composer.recall, cx),
+            // Shift+Tab steps the agent's permission, and plan among them,
+            // as its own Shift+Tab does.
+            Code::BackTab => {
+                if let Some(card) = &pane.card {
+                    press(body, &card.runs_on.next, cx);
+                }
+            }
             Code::Esc => self.back(body, cx),
             Code::Char('r') if self.selection.is_some() && !key.ctrl && !key.alt => {
                 let words = self.selection.take().unwrap_or_default();
@@ -751,10 +895,22 @@ impl Place {
         // is never taken as a command.
         self.leader_at = None;
         self.panel = false;
+        self.armed = false;
     }
 
     pub(crate) fn act(&mut self, body: &mut Body, act: Act, cx: &mut Cx<'_>) {
         self.quit_at = None;
+        self.armed = false;
+        // Typing, or a click, goes back to the message from what waits.
+        if let Some(chat) = self.chat().cloned()
+            && let Some(panes) = self.panes.get_mut(&chat)
+        {
+            panes.tray = None;
+        }
+        // A choice clicked in a list picks it, which closes the list.
+        if self.flyover.as_ref().is_some_and(|(_, open)| !open.written()) {
+            self.flyover = None;
+        }
         if let Some(chat) = self.chat().cloned()
             && let Act::Composer(at, ComposerAct::Write(_)) = &act
             && *at == chat
@@ -853,6 +1009,10 @@ impl Place {
                 moved = true;
             }
         }
+        if self.flyover.is_some() && self.flyover_here(body, cx.told()).is_none() {
+            self.flyover = None;
+            moved = true;
+        }
         self.timers(cx);
         moved
     }
@@ -947,6 +1107,13 @@ impl Place {
                         tool,
                         full: self.full || narrow,
                     }),
+                    waiting_picked: self.tray(body, told),
+                    steps: told.session(chat).and_then(|session| {
+                        match ui_view::next_setting(session.state())? {
+                            ui_view::SettingChange::Mode(_) => Some(Steps::Mode),
+                            _ => Some(Steps::Permission),
+                        }
+                    }),
                 })
             }
         };
@@ -970,6 +1137,11 @@ impl Place {
             selected: self.selected_view(body, told),
             narrow,
             answer: self.answer,
+            flyover: self.flyover_here(body, told),
+            setting_keys: match self.armed {
+                true => self.on(body).map(|on| on.letters()).unwrap_or_default(),
+                false => Vec::new(),
+            },
         }
     }
 
@@ -1004,15 +1176,25 @@ impl Place {
             };
             return Some(FieldId::AgentName(chat));
         }
+        if let Some(flyover) = self.flyover_here(body, told) {
+            return flyover.field;
+        }
         match &self.at {
             At::Home(HomeAt::Search) => Some(FieldId::AgentSearch(profile.clone().into())),
             At::NewAgent => Some(FieldId::NewAgent(profile.clone().into())),
             At::Chat(chat) => {
                 let panes = self.panes.get(chat).cloned().unwrap_or_default();
-                if panes.keys != Pane::Composer {
+                let pane = body.pane(chat, told)?;
+                // A comment being written in the review takes what is typed
+                // while the review has the keys.
+                if panes.keys == Pane::Tool && panes.tool == Some(Tool::Review) {
+                    let review = pane.parts.review.as_ref()?.page.as_ref()?;
+                    review.writing.as_ref()?;
+                    return Some(FieldId::ReviewComment(chat.clone()));
+                }
+                if panes.keys != Pane::Composer || self.tray(body, told).is_some() {
                     return None;
                 }
-                let pane = body.pane(chat, told)?;
                 if pane.asks.as_ref().is_some_and(|asks| asks.takes_keys) {
                     return None;
                 }
@@ -1045,6 +1227,9 @@ impl Place {
         if let Some(field) = field {
             return Keys::Field(field);
         }
+        if self.flyover_here(body, told).is_some() {
+            return Keys::Flyover;
+        }
         if Self::question(body, told).is_some() {
             return Keys::Question;
         }
@@ -1054,6 +1239,9 @@ impl Place {
                 let panes = self.panes.get(chat).cloned().unwrap_or_default();
                 match (panes.tool, panes.keys) {
                     (Some(tool), Pane::Tool) => Keys::Tool(chat.clone(), tool),
+                    (_, Pane::Composer) if self.tray(body, told).is_some() => {
+                        Keys::Waiting(chat.clone())
+                    }
                     (_, Pane::Overview) => Keys::Overview(chat.clone()),
                     _ if body
                         .pane(chat, told)
@@ -1068,6 +1256,28 @@ impl Place {
             _ => Keys::List,
         }
     }
+}
+
+/// The messages waiting under the feed, oldest first, each with what Enter
+/// and Backspace do to it: those queued behind the turn, then this
+/// client's on their way into the queue or that may not have arrived.
+fn waiting(composer: &app_core::composer::ComposerView) -> Vec<(Offer, Offer)> {
+    use ui_view::{Lands, Underway};
+    let queued = composer.queue.iter();
+    let queued = queued.map(|queued| (queued.send_now.clone(), queued.withdraw.clone()));
+    let underway = composer.underway.iter().filter_map(|underway| {
+        let prompt = &underway.prompt;
+        match prompt.underway {
+            Underway::MayNotHaveArrived => {
+                Some((underway.resend.clone(), underway.discard.clone()))
+            }
+            Underway::Sending { .. } if prompt.lands == Lands::Queue => {
+                Some((Offer::Hidden, Offer::Hidden))
+            }
+            Underway::Sending { .. } => None,
+        }
+    });
+    queued.chain(underway).collect()
 }
 
 /// Presses what the screen offers, if it offers it.

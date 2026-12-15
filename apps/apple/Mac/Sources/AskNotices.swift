@@ -34,7 +34,13 @@ struct AskNotices: ViewModifier {
 /// The system's notifications, one for each ask nobody has said yes to yet.
 @MainActor
 private final class SystemNotices: NSObject, UNUserNotificationCenterDelegate {
-    private let center = UNUserNotificationCenter.current()
+    /// Reached only once there is something to tell: a process that is
+    /// not an app, as the tests' runner, has no notification centre.
+    private lazy var center: UNUserNotificationCenter = {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        return center
+    }()
     private static let log = Logger(subsystem: "sh.amux.desktop", category: "notices")
     private var clicked: (@MainActor () -> Void)?
     /// The asks seen so far that wait on somebody here, by their notices'
@@ -45,7 +51,6 @@ private final class SystemNotices: NSObject, UNUserNotificationCenterDelegate {
     /// Takes the clicks on notices, which bring `clicked` about.
     func listen(clicked: @escaping @MainActor () -> Void) {
         self.clicked = clicked
-        center.delegate = self
     }
 
     /// The asks moved: a new one is told to a person not looking at amux,

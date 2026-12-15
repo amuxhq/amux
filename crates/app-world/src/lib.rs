@@ -110,6 +110,8 @@ impl World {
     /// or not.
     pub fn nearby(&mut self, a: Machine, b: Machine) {
         self.place.with(|inside| inside.nearby(a.at, b.at));
+        // What the two daemons now list goes to the apps already listening.
+        self.place.work();
         self.settle();
     }
 

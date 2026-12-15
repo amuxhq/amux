@@ -14,7 +14,7 @@ explore = []
 
 [dependencies]
 prost = { workspace = true }
-rusqlite = { workspace = true, features = ["bundled"] }
+rusqlite = { workspace = true, features = ["bundled", "serialize"] }
 thiserror = { workspace = true }
 wire = { workspace = true }
 

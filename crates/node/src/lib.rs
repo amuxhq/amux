@@ -71,7 +71,7 @@ mod ssh_machines;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;
-mod terminals;
+pub mod terminals;
 pub mod usage;
 mod window;
 pub mod workspaces;

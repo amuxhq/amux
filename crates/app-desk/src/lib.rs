@@ -19,10 +19,11 @@ mod tools;
 
 use std::collections::BTreeMap;
 
+use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::composer::ComposerNews;
 use app_core::fleet::Walk as Arrow;
-use app_core::kit::{Broken, ChatId, Cx, Depth, HostFacts, Interest, Keyboard, SessionWant, Told};
+use app_core::kit::{Broken, ChatId, Cx, Depth, HostFacts, Interest, Kit, SessionWant, Told};
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::settings::Switch;
 use app_core::{Act, Body, Core, News, Page, Screen, Shape, Tool, Wanted};
@@ -47,6 +48,7 @@ pub enum Desk {}
 #[derive(Clone, Debug, Default)]
 pub struct DeskConfig {
     pub manner: Manner,
+    pub holder: Holder,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -133,6 +135,10 @@ impl Shape for Desk {
         Place::default()
     }
 
+    fn holder(config: &DeskConfig) -> Holder {
+        config.holder
+    }
+
     fn manner(config: &DeskConfig) -> Manner {
         config.manner.clone()
     }
@@ -188,6 +194,9 @@ impl Shape for Desk {
                     place.owe(Owed::Words, cx);
                 }
             }
+            // Nothing on screen belongs to another account: the place follows
+            // the profile in front as it settles.
+            News::Switched => {}
             News::Composer(_, ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {
@@ -245,7 +254,7 @@ impl Shape for Desk {
         place.keep_resume(cx);
     }
 
-    fn check(place: &Place, body: &Body, told: &Told, keys: &Keyboard) -> Result<(), Broken> {
+    fn check(place: &Place, body: &Body, kit: &Kit) -> Result<(), Broken> {
         for (chat, interest) in place.chats_kept() {
             let tabs = place.tools.get(&chat).into_iter().flat_map(|it| &it.tabs);
             let tabbed: Vec<Tool> = tabs.flat_map(|tab| tab.shows.tools()).collect();
@@ -258,8 +267,8 @@ impl Shape for Desk {
                 )));
             }
         }
-        if let Some(wanted) = keys.wanted()
-            && !place.shows(&wanted.target, body, told)
+        if let Some(wanted) = kit.keys().wanted()
+            && !place.shows(&wanted.target, body, kit.told())
         {
             return Err(Broken(format!(
                 "{:?} was asked to take the keys and is not on screen",

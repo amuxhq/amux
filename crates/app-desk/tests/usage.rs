@@ -389,10 +389,11 @@ fn a_device_signed_in_elsewhere_since_refuses_and_says_why() {
     p.redeem();
     p.w.until_held(&held);
     p.studio.signs_in_to("codex", WORK);
-    p.studio.signs_in_to("codex", WORK);
     p.w.release(held);
     p.w.settle();
     assert_eq!(p.resets_left(), 2);
+    let came = &p.account().redeem;
+    assert!(matches!(came, Some(RedeemStanding::Failed(_))), "{came:?}");
 }
 
 #[test]
@@ -606,10 +607,13 @@ fn what_one_profile_used_never_shows_under_another() {
     p.agent_that_used(p.laptop, "write-docs", 1_000);
     p.open();
     assert_eq!(p.activity().used.tokens, 1_000);
-    let other = AccountsAct::Switch(ByteKey(vec![9; 16]));
+    let work = p.laptop.add_profile("work");
+    let other = AccountsAct::Switch(ByteKey(work.profile()));
     p.app.press_stale(Act::Accounts(other));
     assert_eq!(p.page().activity, None);
     assert!(p.page().loading && p.page().accounts.is_empty());
+    p.w.settle();
+    assert_eq!(p.activity().summed, Summed::Nothing);
 }
 
 #[test]

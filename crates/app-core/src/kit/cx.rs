@@ -15,6 +15,7 @@ use super::keys::{Keyboard, KeysTarget};
 use super::session::{Depth, SessionWant};
 use super::told::{Follow, Told};
 use super::{ChatId, ProfileId};
+use crate::accounts::AccountNews;
 use crate::pane::Tool;
 
 /// What each chat is wanted for. Four facts and not one, because they have
@@ -77,6 +78,7 @@ pub struct Kit {
     read: BTreeMap<u64, Result<FileBytes, String>>,
     kept: BTreeMap<String, Option<Vec<u8>>>,
     hearing: Vec<Hearing>,
+    accounts: Vec<AccountNews>,
     crashed: Vec<Vec<u8>>,
     armed: Option<Ms>,
     keys: Keyboard,
@@ -102,6 +104,7 @@ impl Kit {
             read: BTreeMap::new(),
             kept: BTreeMap::new(),
             hearing: Vec::new(),
+            accounts: Vec::new(),
             crashed: Vec::new(),
             armed: None,
             keys: Keyboard::default(),
@@ -152,6 +155,7 @@ impl Kit {
             Input::Host(HostNews::Zone(zone)) => self.facts.zone = zone,
             Input::Host(HostNews::Crashed(crash)) => self.crashed.push(crash),
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
+            Input::Host(HostNews::Account(news)) => self.accounts.push(news),
             Input::FileRead { source, read } => {
                 self.read.insert(source, read);
             }
@@ -412,6 +416,12 @@ impl Cx<'_> {
     /// the one who is being listened to.
     pub fn hearing(&mut self) -> Vec<Hearing> {
         std::mem::take(&mut self.kit.hearing)
+    }
+
+    /// What the platform said of signing in and of deleting an account since
+    /// this was last asked.
+    pub fn account_news(&mut self) -> Vec<AccountNews> {
+        std::mem::take(&mut self.kit.accounts)
     }
 
     /// The crashes of this app's the platform has just told of.

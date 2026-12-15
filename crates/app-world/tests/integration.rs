@@ -7,3 +7,4 @@ mod installation;
 mod pairing;
 mod probe;
 mod signing_in;
+mod terminals;

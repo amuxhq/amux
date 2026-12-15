@@ -90,6 +90,8 @@ fn agent_of(request: &Request) -> Option<&[u8]> {
         Request::PreviewDelete(of) => &of.agent_id,
         Request::Terminals(of) => &of.agent_id,
         Request::CreateTerminal(of) => &of.agent_id,
+        Request::EndTerminal(of) => &of.agent_id,
+        Request::CloseTerminal(of) => &of.agent_id,
         Request::RenameTerminal(of) => &of.agent_id,
         Request::CaptureTerminal(of) => &of.agent_id,
         Request::AttachTerminal(of) => match &of.of {

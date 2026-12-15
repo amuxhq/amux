@@ -11,7 +11,7 @@ use app_core::new_agent::{
 use app_core::{Act, ChatPane, FieldId, Offer, Page, Why};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
-use app_world::{Machine, World};
+use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
 use ui_view::{NewAgentPick, ProsePart, RowKind};
 use wire::ByteKey;
@@ -652,7 +652,13 @@ fn an_app_whose_start_is_a_button_starts_an_agent_with_nothing_to_say_to_it() {
         needs_words: false,
         ..Manner::default()
     };
-    desk.app = desk.w.attach_with(desk.laptop, DeskConfig { manner });
+    desk.app = desk.w.attach_with(
+        desk.laptop,
+        DeskConfig {
+            manner,
+            ..DeskConfig::default()
+        },
+    );
     desk.open_page();
     desk.press_start();
     desk.w.settle();
@@ -672,7 +678,13 @@ fn an_app_started_in_a_folder_starts_its_agents_there_with_the_first_there_is() 
         folder: Some(tools.to_str().unwrap().to_owned()),
         ..Manner::default()
     };
-    desk.app = desk.w.attach_with(desk.laptop, DeskConfig { manner });
+    desk.app = desk.w.attach_with(
+        desk.laptop,
+        DeskConfig {
+            manner,
+            ..DeskConfig::default()
+        },
+    );
     desk.open_page();
     assert_eq!(
         (desk.folder(), &*desk.agent().name),
@@ -1749,6 +1761,48 @@ fn a_first_message_whose_file_cannot_be_stored_is_back_in_its_chat_whole() {
     let send = desk.pane().composer.send.clone();
     desk.press(&send);
     assert_eq!(desk.files_of(&chat.agent), 1);
+}
+
+#[test]
+fn a_message_that_came_back_starts_an_exited_agent_only_with_its_file() {
+    let mut desk = two_devices();
+    desk.on("studio");
+    let made = desk
+        .w
+        .hold_request(&desk.app, Kind::CreateAgent, desk.studio);
+    desk.write("fix the login ");
+    desk.attach_notes();
+    desk.press_start();
+    desk.w.settle();
+    let chat = desk.chat().unwrap();
+    let stored = desk.w.hold_request(&desk.app, Kind::PutBlob, &chat.agent);
+    desk.w.release(made);
+    desk.w.until_held(&stored);
+    desk.w.lose(stored);
+    desk.w.settle();
+    desk.studio
+        .agent_does(&chat.agent, &[Step::Exit { code: 0 }]);
+    desk.w.settle();
+
+    let written = desk.written_in_chat();
+    let stored = desk.w.hold_request(&desk.app, Kind::PutBlob, &chat.agent);
+    let send = desk.pane().composer.send.clone();
+    desk.app.press(&send);
+    desk.w.until_held(&stored);
+    desk.w.lose(stored);
+    desk.w.settle();
+    assert_eq!(desk.heard(&chat.agent), Vec::<String>::new());
+    assert_eq!(desk.written_in_chat(), written);
+    assert_eq!(desk.pane().composer.chips.len(), 1);
+    assert!(matches!(
+        desk.pane().composer.notice,
+        Some(Notice::NotAttached(_))
+    ));
+
+    let send = desk.pane().composer.send.clone();
+    desk.press(&send);
+    assert_eq!(desk.files_of(&chat.agent), 1);
+    assert_eq!(desk.written_in_chat(), "");
 }
 
 #[test]

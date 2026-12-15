@@ -277,15 +277,12 @@ pub(crate) fn folded_unbuilt(state: &SessionState, held: &Held, open: &HashSet<K
     if transcript.turn_ended(order) {
         return false;
     }
-    let Some(run) = transcript.run_at(order) else {
+    let Some(span) = transcript.run_span(order) else {
         return false;
     };
-    let step = held.class.fold() == Fold::Step;
-    let shown = if run.closed {
-        step && steps_after(state, &run, order) == Some(0)
-    } else {
-        step && shows_live(held, &run)
-    };
+    // A run ends at its newest step.
+    let shown = order == *span.end()
+        || (held.class.fold() == Fold::Step && in_flight(held) && !transcript.run_closed(order));
     !shown && !run_is_open(state, order, open)
 }
 
@@ -313,7 +310,11 @@ fn gap_below(state: &SessionState, run: &ui_state::Run) -> bool {
 /// A live run's step shows when it is the newest or still running, so
 /// calls made side by side all show while they run.
 fn shows_live(held: &Held, run: &ui_state::Run) -> bool {
-    held.item.order == run.newest || matches!(&held.class, ItemClass::Tool(tool) if tool.in_flight)
+    held.item.order == run.newest || in_flight(held)
+}
+
+fn in_flight(held: &Held) -> bool {
+    matches!(&held.class, ItemClass::Tool(tool) if tool.in_flight)
 }
 
 /// Whether the run the item at `order` sits in is open: `open` holds one

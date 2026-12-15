@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::task::Poll;
@@ -26,7 +26,6 @@ use crate::here::Here;
 pub(crate) struct Install {
     /// What a test calls the device, and what it calls itself.
     pub(crate) name: String,
-    dir: PathBuf,
     pub(crate) settings: Rc<HostSettings>,
     /// Rises as the settings change.
     pub(crate) changes: Cell<u64>,
@@ -69,7 +68,6 @@ impl Install {
         });
         Self {
             name: name.to_owned(),
-            dir: dir.to_owned(),
             settings: Rc::new(settings),
             changes: Cell::new(0),
             onboarding: Onboarding::open(dir),
@@ -112,7 +110,10 @@ impl Install {
             node::profile_info(ProfileState {
                 id: entry.id,
                 label: entry.label.clone(),
-                socket: node::profile_dir(&self.dir, entry.id).join(node::PROFILE_SOCKET),
+                // Nothing connects to it, and a place under the world's own
+                // folder would read differently each run of one seed.
+                socket: node::profile_dir(Path::new(&self.name), entry.id)
+                    .join(node::PROFILE_SOCKET),
                 account: account.record().map(|record| AccountState {
                     subject: record.subject,
                     name: record.name,

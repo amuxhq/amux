@@ -120,6 +120,23 @@ impl ::prost::Name for TerminalEndResponse {
         "type.googleapis.com/amux.experimental.TerminalEndResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalCloseRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub terminal_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for TerminalCloseRequest {
+    const NAME: &'static str = "TerminalCloseRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCloseRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCloseRequest".into()
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TerminalCloseResponse {
     #[prost(enumeration = "TerminalClosed", tag = "1")]
@@ -1662,7 +1679,7 @@ pub mod terminals1_client {
         /// shell may be at work by then.
         pub async fn close_terminal(
             &mut self,
-            request: impl tonic::IntoRequest<super::TerminalRequest>,
+            request: impl tonic::IntoRequest<super::TerminalCloseRequest>,
         ) -> std::result::Result<
             tonic::Response<super::TerminalCloseResponse>,
             tonic::Status,
@@ -1822,7 +1839,7 @@ pub mod terminals1_server {
         /// shell may be at work by then.
         async fn close_terminal(
             &self,
-            request: tonic::Request<super::TerminalRequest>,
+            request: tonic::Request<super::TerminalCloseRequest>,
         ) -> std::result::Result<
             tonic::Response<super::TerminalCloseResponse>,
             tonic::Status,
@@ -2077,7 +2094,7 @@ pub mod terminals1_server {
                     struct CloseTerminalSvc<T: Terminals1>(pub Arc<T>);
                     impl<
                         T: Terminals1,
-                    > tonic::server::UnaryService<super::TerminalRequest>
+                    > tonic::server::UnaryService<super::TerminalCloseRequest>
                     for CloseTerminalSvc<T> {
                         type Response = super::TerminalCloseResponse;
                         type Future = BoxFuture<
@@ -2086,7 +2103,7 @@ pub mod terminals1_server {
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::TerminalRequest>,
+                            request: tonic::Request<super::TerminalCloseRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {

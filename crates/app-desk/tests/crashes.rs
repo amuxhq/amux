@@ -1,28 +1,28 @@
 //! What becomes of the app's own crash, which the system tells it of once it
 //! is opened again.
 
-use app_core::accounts::AccountsAct;
 use app_core::crashes::CrashesView;
 use app_core::kit::{HostNews, Kind};
-use app_core::{Act, NotTaken, Offer};
-use app_desk::DeskCore;
+use app_core::{NotTaken, Offer};
+use app_desk::{DeskConfig, DeskCore};
 use app_test::TestApp;
-use app_world::{Machine, Service, World};
-use wire::{ByteKey, UpdateSettingsRequest};
+use app_world::{Held, Machine, Service, World};
+use wire::UpdateSettingsRequest;
 
 struct Person {
     w: World,
     laptop: Machine,
     app: TestApp<DeskCore>,
+    /// Kept from the app until a profile is to be in front.
+    profiles: Option<Held>,
 }
 
 /// An app just opened, with no profile in front yet.
 fn just_opened() -> Person {
     let mut w = World::new(1);
     let laptop = w.machine("laptop");
-    let app = w.attach::<DeskCore>(laptop);
-    w.settle();
-    Person { w, laptop, app }
+    let (app, profiles) = w.attach_holding(laptop, DeskConfig::default(), Kind::Profiles);
+    Person::start(w, laptop, app, profiles)
 }
 
 /// The same a moment later, the app having crashed the last time.
@@ -34,9 +34,19 @@ fn after_a_crash() -> Person {
 }
 
 impl Person {
+    fn start(mut w: World, laptop: Machine, app: TestApp<DeskCore>, profiles: Held) -> Self {
+        w.settle();
+        Person {
+            w,
+            laptop,
+            app,
+            profiles: Some(profiles),
+        }
+    }
+
     fn open_a_profile(&mut self) {
-        let front = AccountsAct::Switch(ByteKey(self.laptop.profile()));
-        self.app.press_stale(Act::Accounts(front));
+        let profiles = self.profiles.take().expect("none is in front yet");
+        self.w.release(profiles);
         self.w.settle();
     }
 
@@ -82,10 +92,11 @@ impl Person {
 
     /// Quits the app and opens it again.
     fn quit(self) -> Self {
-        let Person { mut w, laptop, app } = self;
-        let app = w.relaunch(app);
-        w.settle();
-        Person { w, laptop, app }
+        let Person {
+            mut w, laptop, app, ..
+        } = self;
+        let (app, profiles) = w.relaunch_holding(app, Kind::Profiles);
+        Person::start(w, laptop, app, profiles)
     }
 
     fn sent(&self) -> usize {

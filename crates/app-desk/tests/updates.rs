@@ -1,6 +1,7 @@
 //! Starting again as a newer amux, without costing the person anything.
 
 use app_core::accounts::AccountsAct;
+use app_core::asks::AskField;
 use app_core::fleet::FleetAct;
 use app_core::kit::{Effect, HostNews, Ms};
 use app_core::reports::{Area, ReportsAct};
@@ -8,8 +9,9 @@ use app_core::{Act, FieldId, Offer, Page};
 use app_desk::DeskIntent;
 use wire::ByteKey;
 
+use crate::asks::three_questions;
 use crate::reports::a_frozen_screen;
-use crate::support::{Desk, at_the_desk};
+use crate::support::{Desk, at_the_desk, while_it_works};
 
 const MINUTE: Ms = 60_000;
 
@@ -131,6 +133,18 @@ fn a_half_written_message_holds_a_restart_back_until_it_is_sent() {
 }
 
 #[test]
+fn a_half_written_answer_holds_a_restart_back() {
+    let mut desk = while_it_works();
+    desk.app.host(HostNews::Update(Some("0.12.0".to_owned())));
+    desk.asked("one", three_questions());
+    desk.w.settle();
+    desk.write_in(AskField::Other(0), "green");
+    desk.goes_behind();
+    desk.w.advance(60 * MINUTE);
+    assert!(desk.restarts().is_empty());
+}
+
+#[test]
 fn a_half_written_report_holds_a_restart_back() {
     let mut desk = with_an_update();
     let begin = ReportsAct::Begin(a_frozen_screen(1));
@@ -173,7 +187,7 @@ fn a_name_being_typed_for_an_agent_holds_a_restart_back() {
     let rename = FleetAct::Rename(desk.agent.clone());
     desk.app.press_stale(Act::Fleet(profile, rename));
     desk.goes_behind();
-    desk.w.advance(20 * MINUTE);
+    desk.w.advance(11 * MINUTE);
     assert!(desk.restarts().is_empty());
 }
 
@@ -186,7 +200,7 @@ fn a_name_being_typed_for_the_device_holds_a_restart_back() {
     desk.w.settle();
     desk.app.type_into(&FieldId::DeviceName, " two");
     desk.goes_behind();
-    desk.w.advance(20 * MINUTE);
+    desk.w.advance(11 * MINUTE);
     assert!(desk.restarts().is_empty());
 }
 

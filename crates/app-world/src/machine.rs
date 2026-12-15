@@ -15,11 +15,11 @@ use prost::Message as _;
 use store::{AgentRow, Sqlite};
 use ui_state::AgentKey;
 
-use crate::Place;
 use crate::cloud::SERVICE;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
 use crate::shell::Shell;
+use crate::{Place, install};
 
 /// How far back a test looks for what an agent was told.
 const MOST_ITEMS: u32 = 10_000;
@@ -51,6 +51,7 @@ impl Machine {
             let install = inside.devices[self.at].shell.install.clone();
             inside.add_profile(&install, label)
         });
+        self.place.work();
         self.place.settle();
         Machine { at, ..*self }
     }
@@ -68,6 +69,17 @@ impl Machine {
             at: at.expect("the device has or had the profile"),
             ..*self
         }
+    }
+
+    /// Somebody removes this profile from the device, with no app open.
+    pub fn remove_profile(&self) {
+        let request = wire::DeleteProfileRequest {
+            profile_id: self.profile(),
+        };
+        let removed = install::delete(&self.here(), &request);
+        removed.unwrap_or_else(|error| panic!("the profile goes: {}", error.message));
+        self.place.work();
+        self.place.settle();
     }
 
     /// Somebody signs the profile in, with no app open.

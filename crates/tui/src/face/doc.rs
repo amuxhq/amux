@@ -89,8 +89,10 @@ impl Doc {
         self
     }
 
+    /// Spaces up to `column`, or one where the line already reaches it, so
+    /// a long label never runs into what follows it.
     pub(crate) fn pad_to(&mut self, column: usize) -> &mut Self {
-        let column = column.min(self.width);
+        let column = column.min(self.width).max(self.at() + 1);
         text::pad_to(self.last(), column);
         self
     }

@@ -283,13 +283,27 @@ pub(crate) fn push_runs(line: &mut Line<'static>, runs: &[(String, Style)], widt
     }
 }
 
+thread_local! {
+    /// The person's home folder, read once. A terminal drawn in memory
+    /// over devices in memory is given the device's instead.
+    static HOME: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(
+        os::paths::home_dir().map(|home| home.to_string_lossy().into_owned()),
+    );
+}
+
+/// Has paths read from this home folder on this thread.
+#[cfg(feature = "testing")]
+pub(crate) fn set_home(home: &std::path::Path) {
+    HOME.with(|held| *held.borrow_mut() = Some(home.to_string_lossy().into_owned()));
+}
+
 /// A path on this machine as the person would write it: their home
 /// directory as `~`.
 pub(crate) fn tilde(path: &str) -> String {
-    match os::paths::home_dir() {
-        Some(home) => tilde_from(&home.to_string_lossy(), path),
+    HOME.with(|home| match home.borrow().as_deref() {
+        Some(home) => tilde_from(home, path),
         None => path.to_owned(),
-    }
+    })
 }
 
 /// `path` with the home folder `home` written `~`, when it is inside it:

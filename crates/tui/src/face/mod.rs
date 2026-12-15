@@ -52,6 +52,13 @@ use crate::theme::Theme;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     Do(TermIntent),
+    /// A field's words after an edit, and the count of the words the core
+    /// last gave it, as a native text field passes them on.
+    Typed {
+        id: FieldId,
+        words: app_core::kit::Words,
+        rev: u64,
+    },
     Host(HostNews),
     /// Ctrl+V in this field: what the clipboard holds goes into it, a
     /// picture or a copied file as an attachment.
@@ -59,6 +66,16 @@ pub enum Out {
     /// The screen as drawn when a problem was to be reported, for the
     /// report to carry.
     Freeze(ratatui::buffer::Buffer),
+}
+
+impl Out {
+    fn typed(id: &FieldId, words: app_core::kit::Words, rev: u64) -> Self {
+        Out::Typed {
+            id: id.clone(),
+            words,
+            rev,
+        }
+    }
 }
 
 impl From<TermIntent> for Out {
@@ -360,7 +377,7 @@ impl Face {
             && let Some(held) = self.fields.get_mut(id)
             && held.editor.kill_all()
         {
-            return vec![id.typed(held.editor.words(), held.rev).into()];
+            return vec![Out::typed(id, held.editor.words(), held.rev)];
         }
         let leader = key.ctrl && key.code == Code::Char(self.leader);
         if frame.leader != Leader::Off || leader {
@@ -433,7 +450,7 @@ impl Face {
         }
         let changed = editor.key(event);
         Some(match changed {
-            true => vec![id.typed(editor.words(), held.rev).into()],
+            true => vec![Out::typed(id, editor.words(), held.rev)],
             false => Vec::new(),
         })
     }
@@ -476,7 +493,7 @@ impl Face {
                 Code::Char('c') if key.ctrl => {
                     let held = self.fields.get_mut(id)?;
                     if held.editor.kill_all() {
-                        return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                        return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
                     }
                     return None;
                 }
@@ -485,7 +502,7 @@ impl Face {
                     if key.alt || !held.editor.key(event) {
                         return Some(Vec::new());
                     }
-                    return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                    return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
                 }
             }
         }
@@ -536,7 +553,7 @@ impl Face {
                 Code::Char('c') if key.ctrl => {
                     let held = self.fields.get_mut(id)?;
                     if held.editor.kill_all() {
-                        return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                        return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
                     }
                     return None;
                 }
@@ -545,7 +562,7 @@ impl Face {
                     if key.alt || !held.editor.key(event) {
                         return Some(Vec::new());
                     }
-                    return Some(vec![id.typed(held.editor.words(), held.rev).into()]);
+                    return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
                 }
             }
         }
@@ -628,7 +645,7 @@ impl Face {
                     _ => held.editor.key(event),
                 };
                 match changed {
-                    true => vec![id.typed(held.editor.words(), held.rev).into()],
+                    true => vec![Out::typed(&id, held.editor.words(), held.rev)],
                     false => Vec::new(),
                 }
             }
@@ -698,7 +715,7 @@ impl Face {
             return vec![act.into()];
         }
         held.editor.paste(&text);
-        vec![id.typed(held.editor.words(), held.rev).into()]
+        vec![Out::typed(&id, held.editor.words(), held.rev)]
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Out> {

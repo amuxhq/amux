@@ -1408,13 +1408,10 @@ CRATES = {
             "//third-party/rust:image",
             "//third-party/rust:jiff",
             "//third-party/rust:png",
-            "//third-party/rust:prost",
             "//third-party/rust:qrcode",
             "//third-party/rust:ratatui",
             "//third-party/rust:ratatui-image",
-            "//third-party/rust:serde",
             "//third-party/rust:serde_json",
-            "//third-party/rust:sha2",
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
             "//third-party/rust:unicode-segmentation",
@@ -1426,17 +1423,18 @@ CRATES = {
                 "//third-party/rust:signal-hook"
             ]
         },
-        "optional": {},
+        "optional": {
+            "testing": [
+                "//crates/app-test:app-test",
+                "//crates/app-world:app-world"
+            ]
+        },
         "dev": [
-            "//crates/interpret:interpret",
-            "//crates/net-harness:net-harness",
-            "//crates/node:node",
-            "//crates/provider-fakes:provider-fakes",
-            "//crates/source-tree:source-tree",
-            "//third-party/rust:prost",
-            "//third-party/rust:tokio",
-            "//third-party/rust:tonic",
-            "//third-party/rust:tower"
+            "//crates/app-core:app-core",
+            "//crates/app-world:app-world",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:crossterm"
         ]
     },
     "ui-code": {

@@ -1072,7 +1072,9 @@ fn draw_ask(
             let main = asks.main.as_ref().map(|main| &main.press);
             let esc = asks.refusals.first().map(|no| &no.press);
             let lead = if asks.card.default_to_no { esc } else { main };
-            page.walk = walk_to(&stops, lead);
+            // An ask with no likely answer (a question, a form) starts on
+            // its first option or field.
+            page.walk = walk_to(&stops, lead).or((!stops.is_empty()).then_some(0));
         }
         if let Some(at) = opened {
             let id = &ids[at];
@@ -1097,6 +1099,11 @@ fn draw_ask(
 
 /// The question in the composer's box, its edge in the attention ink, and
 /// where the caret is when it has a field.
+/// The rows of a chat that are not the ask's words: the header and the
+/// blanks around it, the box's two edges, the keys line and the blank
+/// above it, and one row of the feed.
+const ASK_AROUND: usize = 3 + 2 + 2 + 1;
+
 fn ask_box(
     face: &mut Face,
     chat: &ChatId,
@@ -1112,7 +1119,28 @@ fn ask_box(
     let walk = face.page.as_ref().and_then(|page| page.walk);
     let walked_row = walk.and_then(|at| drawn.doc.stop_line(at));
     let walked = walk.and_then(|at| face.page.as_ref()?.stops.get(at).cloned());
-    let (mut lines, spots, caret) = drawn.doc.into_parts();
+    let (mut lines, mut spots, mut caret) = drawn.doc.into_parts();
+    // A box taller than the room left shows the part with the caret or the
+    // line walked to, so the header above and the keys below stay in sight.
+    let room = rows.saturating_sub(above + ASK_AROUND).max(3);
+    let mut top = 0;
+    if lines.len() > room {
+        let kept = face.page.as_ref().map_or(0, |page| page.top);
+        top = kept.min(lines.len() - room);
+        if let Some(row) = caret.map(|(row, _)| row).or(walked_row) {
+            top = top.min(row).max((row + 1).saturating_sub(room));
+        }
+        lines = lines.drain(top..top + room).collect();
+        spots.retain(|(row, _, _)| (top..top + room).contains(row));
+        for (row, _, _) in &mut spots {
+            *row -= top;
+        }
+        caret = caret.and_then(|(row, col)| Some((row.checked_sub(top)?, col)));
+    }
+    if let Some(page) = face.page.as_mut() {
+        page.top = top;
+    }
+    let walked_row = walked_row.and_then(|row| row.checked_sub(top));
     // The line walked to is marked where it starts, or, among offers on
     // one line, the one walked to is lit.
     if let Some(row) = walked_row

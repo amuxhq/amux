@@ -19,6 +19,8 @@ mod platform;
 pub mod qr;
 pub mod report;
 pub mod run;
+#[cfg(feature = "testing")]
+pub mod seen;
 pub mod terminal;
 pub(crate) mod text;
 pub mod theme;

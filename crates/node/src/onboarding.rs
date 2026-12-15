@@ -121,7 +121,7 @@ struct FirstAgent {
 }
 
 /// What the daemon knows that a profile's onboarding is derived from.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
     /// The install runs a supervisor, which a login item could start.
     pub supervised: bool,
@@ -175,7 +175,8 @@ impl Onboarding {
         }
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+    /// Moves whenever what is kept or found for any profile does.
+    pub fn subscribe(&self) -> watch::Receiver<()> {
         self.changed.subscribe()
     }
 

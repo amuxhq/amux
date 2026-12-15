@@ -13,7 +13,9 @@ use app_core::new_agent::NotMade;
 use app_core::reports::ReportView;
 use app_core::{Act, Body, FieldId, Gone, Page, Tool, Wanted};
 
-use crate::screen::{GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, SheetView, TabView};
+use crate::screen::{
+    GoneAgent, KeysTo, PhoneFrame, PhoneOffer, PhoneOffers, PhoneTabView, SheetView,
+};
 use crate::{PhoneConfig, PhoneIntent, PhonePage, SheetKind, Showing, Tab};
 
 /// A page on a stack, by an id of its own: two pages of the same thing are
@@ -561,7 +563,7 @@ impl Place {
             tab: self.tab,
             tabs: [Tab::Agents, Tab::Devices]
                 .into_iter()
-                .map(|tab| TabView {
+                .map(|tab| PhoneTabView {
                     tab,
                     on: tab == self.tab,
                     select: Offer::Ready(PhoneIntent::Tab(tab)),

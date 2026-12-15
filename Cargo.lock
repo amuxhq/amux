@@ -256,6 +256,7 @@ dependencies = [
  "app-desk",
  "app-driver",
  "app-embedded",
+ "app-phone",
  "app-runtime",
  "app-values",
  "aws-lc-rs",
@@ -428,6 +429,7 @@ name = "app-values"
 version = "0.1.0"
 dependencies = [
  "app-desk",
+ "app-phone",
  "serde",
  "sha2",
  "thiserror 2.0.20",

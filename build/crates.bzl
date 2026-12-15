@@ -195,6 +195,7 @@ CRATES = {
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-embedded:app-embedded",
+            "//crates/app-phone:app-phone",
             "//crates/app-runtime:app-runtime",
             "//crates/app-values:app-values",
             "//crates/client:client",
@@ -399,6 +400,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/app-desk:app-desk",
+            "//crates/app-phone:app-phone",
             "//crates/ui-code:ui-code",
             "//crates/ui-state:ui-state",
             "//crates/ui-view:ui-view",

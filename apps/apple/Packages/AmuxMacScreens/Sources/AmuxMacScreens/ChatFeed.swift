@@ -11,9 +11,6 @@ enum FeedItem: Hashable {
     case older
     /// The chat still empty a moment after opening.
     case loading
-    /// The chat has no history and nothing under way, so the feed says so
-    /// rather than standing blank.
-    case blank
     case row(String)
     /// A prompt on its way, by its place among those landing.
     case landing(Int)
@@ -96,7 +93,6 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// The standalone activity line's last rendered inputs so streaming tokens
     /// do not tear down or reconfigure `.activity` unnecessarily.
     private var shownActivity: Activity?
-    private var shownFailure: String?
     private var shownBackgroundJobs: Int = 0
     private var shownSubagents: GroupState?
     /// The column width the heights were measured at.
@@ -204,7 +200,6 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         withObservationTracking {
             _ = chat.ids
             _ = chat.revision
-            _ = chat.frame
             _ = chat.activity
             _ = chat.ask
             _ = chat.landing
@@ -231,21 +226,15 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         if chat.olderNotice != nil { items.append(.older) }
         // Read from its machine and still empty is an empty chat, not one
         // on its way.
-        if chat.empty, chat.loadingHint, chat.frame?.caughtUp != true { items.append(.loading) }
+        if chat.empty, chat.loadingHint { items.append(.loading) }
         let activity = chat.activity
-        if chat.empty, let frame = chat.frame, frame.caughtUp, frame.composer.mode == .send, chat.landing.isEmpty,
-            activity == nil
-        {
-            items.append(.blank)
-        }
         let ids = chat.ids
         let asked = chat.ask?.itemKey
         items.reserveCapacity(ids.count + 4)
         for id in ids where id != asked { items.append(.row(id)) }
         for index in chat.landing.indices { items.append(.landing(index)) }
-        // What the agent is doing at the end, where no row shows it, or why
-        // it failed.
-        if activity == nil ? chat.failedExit != nil : chat.live == nil { items.append(.activity) }
+        // What the agent is doing at the end, where no row shows it.
+        if activity != nil, chat.live == nil { items.append(.activity) }
         return items
     }
 
@@ -311,11 +300,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         let standaloneActivity = running == nil ? activity : nil
         let bgJobs = chat.backgroundJobs
         let subagents = chat.liveSubagents
-        let failed = chat.failedExit
-        if standaloneActivity != shownActivity || bgJobs != shownBackgroundJobs || subagents != shownSubagents
-            || failed != shownFailure
-        {
-            shownFailure = failed
+        if standaloneActivity != shownActivity || bgJobs != shownBackgroundJobs || subagents != shownSubagents {
             shownActivity = standaloneActivity
             shownBackgroundJobs = bgJobs
             shownSubagents = subagents
@@ -616,7 +601,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
 
     private func configure(_ cell: MacFeedCell, for item: FeedItem, chat: any ChatSurface) {
         switch item {
-        case .older, .loading, .blank, .activity:
+        case .older, .loading, .activity:
             (cell as? MacNoticeCell)?.configure(item: item, chat: chat, host: context.host)
         case .landing(let index):
             guard index < chat.landing.count else { return }

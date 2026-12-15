@@ -69,6 +69,25 @@ public struct ChatPart: View {
                     .foregroundStyle(Palette.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let notRead = chat.parts.feed.notRead {
+                Text(ChatWords.notRead(notRead))
+                    .font(.ui(.meta))
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let opening = chat.parts.feed.opening, let failed = opening.failed {
+                HStack(spacing: 8) {
+                    Text("It couldn’t be opened: \(failed)")
+                        .foregroundStyle(Palette.failure)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ActButton("Try Again", opening.again).buttonStyle(.link)
+                    ActButton(opening.putAway) { Icon(.x, size: 11).foregroundStyle(Palette.textSecondary) }
+                        .buttonStyle(.plain)
+                        .help("Dismiss")
+                        .accessibilityLabel("Dismiss")
+                }
+                .font(.ui(.meta))
+            }
             if let asks = chat.parts.asks {
                 AsksPart(chat: chat, asks: asks)
             } else {

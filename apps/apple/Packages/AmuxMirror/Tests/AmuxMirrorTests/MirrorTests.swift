@@ -51,6 +51,8 @@ final class MirrorTests: XCTestCase {
         for (id, chat) in whole.shared.chats {
             XCTAssertEqual(copy.shared.chats[id]?.parts.whole, chat.parts.whole)
             XCTAssertEqual(copy.shared.chats[id]?.rows, chat.rows)
+            XCTAssertEqual(copy.shared.chats[id]?.terminal, chat.terminal)
+            XCTAssertEqual(copy.shared.chats[id]?.review, chat.review)
         }
         XCTAssertEqual(Set(copy.shared.files.keys), Set(whole.shared.files.keys))
         for (of, files) in whole.shared.files {

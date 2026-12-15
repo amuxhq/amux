@@ -1,0 +1,56 @@
+import AmuxAppCore
+import AmuxDeskScreens
+import Observation
+import XCTest
+
+@testable import AmuxMirror
+
+/// The copy of the screen against the core that made it.
+@MainActor
+final class MirrorTests: XCTestCase {
+    /// Whatever moved, in whatever order, the copy ends as the screen the
+    /// core ends with.
+    func testACopyBroughtLevelStepByStepIsTheWholeScreen() {
+        let (changes, end) = DeskScreens.visit()
+        XCTAssertGreaterThan(changes.count, 40)
+        let copy = DeskMirror(changes[0])
+        for change in changes.dropFirst() {
+            XCTAssertNil(change.opened)
+            copy.apply(change)
+        }
+        XCTAssertGreaterThan(copy.chat?.rows.count ?? 0, 20)
+        assertLevel(copy, with: DeskMirror(end))
+    }
+
+    /// A key typed draws the composer again and leaves the feed alone.
+    func testOnlyWhatReadAPartThatMovedIsDrawnAgain() throws {
+        let copy = DeskScreens.window("composer-written")
+        let chat = try XCTUnwrap(copy.chat)
+        let drawn = Drawn()
+        withObservationTracking { _ = chat.parts.feed } onChange: { drawn.feed = true }
+        withObservationTracking { _ = chat.rows } onChange: { drawn.rows = true }
+        withObservationTracking { _ = chat.parts.composer } onChange: { drawn.composer = true }
+        var composer = chat.parts.composer
+        composer.blank.toggle()
+        copy.shared.apply([.chat(chat.id, .composer(composer))])
+        XCTAssertTrue(drawn.composer)
+        XCTAssertFalse(drawn.feed)
+        XCTAssertFalse(drawn.rows)
+        XCTAssertEqual(chat.parts.composer, composer)
+    }
+
+    private final class Drawn: @unchecked Sendable {
+        var feed = false, rows = false, composer = false
+    }
+
+    private func assertLevel(_ copy: DeskMirror, with whole: DeskMirror) {
+        XCTAssertEqual(copy.frame.whole, whole.frame.whole)
+        XCTAssertEqual(copy.shared.pages.whole, whole.shared.pages.whole)
+        XCTAssertEqual(copy.shared.agents, whole.shared.agents)
+        XCTAssertEqual(Set(copy.shared.chats.keys), Set(whole.shared.chats.keys))
+        for (id, chat) in whole.shared.chats {
+            XCTAssertEqual(copy.shared.chats[id]?.parts.whole, chat.parts.whole)
+            XCTAssertEqual(copy.shared.chats[id]?.rows, chat.rows)
+        }
+    }
+}

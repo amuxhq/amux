@@ -44,6 +44,7 @@ TESTS = [
     "//apps/apple/Packages/AmuxCore:AmuxCoreTests",
     "//apps/apple/Packages/AmuxDesign:AmuxDesignTests",
     "//apps/apple/Packages/AmuxFeatures:AmuxFeaturesTests",
+    "//apps/apple/Packages/AmuxMirror:AmuxMirrorTests",
     "//apps/apple/Packages/AmuxPush:AmuxPushTests",
     "//apps/apple/Packages/AmuxShell:AmuxShellTests",
     "//apps/apple/Packages/AmuxTestSupport:AmuxTestSupportTests",

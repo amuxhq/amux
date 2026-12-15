@@ -228,3 +228,55 @@ fn new_agent_with_the_window_shut_brings_it_back_on_the_page() {
     assert!(home.frame().windows.main);
     assert!(home.on_new_agent_page());
 }
+
+#[test]
+fn a_notice_about_another_profiles_agent_opens_that_profile_on_its_chat() {
+    let mut home = at_home();
+    let mine = home.agent("mine");
+    let work = home.here.add_profile("work");
+    let theirs = work.agent("theirs");
+    home.open(&mine);
+    let notice = FleetAct::Notice {
+        agent: theirs.clone(),
+        terminal: None,
+    };
+    home.app
+        .press_stale(Act::Fleet(ByteKey(work.profile()), notice));
+    home.w.settle();
+    assert_eq!(home.frame().chat, Some(work.chat(&theirs)));
+    let front = home
+        .app
+        .screen()
+        .pages
+        .account
+        .as_ref()
+        .map(|it| it.account.profile.0.clone());
+    assert_eq!(front, Some(work.profile()));
+}
+
+#[test]
+fn a_devices_files_stand_over_its_page_until_they_are_closed() {
+    let mut home = home_from_afar();
+    let agent = home.agent("fix-login");
+    home.open(&agent);
+    let (profile, host) = (ByteKey(home.here.profile()), ByteKey(home.studio.host_id()));
+    home.go(DeskIntent::OpenFilesOf { profile, host });
+    assert_eq!(home.frame().rail, Rail::Devices);
+    let device = home
+        .frame()
+        .device
+        .clone()
+        .expect("its files are over the page");
+    assert!(home.app.screen().files.contains_key(&device.of));
+    home.go(DeskIntent::OpenPage(Page::Fleet));
+    assert_eq!(home.frame().device, None);
+    assert_eq!(home.centre(), Some(agent));
+    home.go(DeskIntent::OpenPage(Page::Devices));
+    assert_eq!(
+        home.frame().device.as_ref().map(|it| &it.of),
+        Some(&device.of)
+    );
+    home.press_desk(&device.close);
+    assert_eq!(home.frame().device, None);
+    assert_eq!(home.frame().rail, Rail::Devices);
+}

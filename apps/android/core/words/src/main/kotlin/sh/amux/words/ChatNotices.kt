@@ -1,5 +1,7 @@
 package sh.amux.words
 
+import sh.amux.appcore.Notice
+import sh.amux.appcore.NotAttachedWhy
 import sh.amux.uiview.ClientCommand
 import sh.amux.uistate.Refusal
 import sh.amux.uistate.RefusalReason
@@ -22,6 +24,45 @@ object ChatNotices {
         "$name is not attached because it is over the ${limit / (1024 * 1024)} MB limit for attachments."
 
     fun notSent(refused: Refusal): String = "Not sent: ${refusal(refused)}"
+
+    /** What the composer says above its field until the next send. [agent] is the agent's program by name. */
+    fun notice(notice: Notice, agent: String?): String = when (notice) {
+        is Notice.NotSent -> notSent(notice.v1)
+        is Notice.NotAttached -> when (val why = notice.v1.why) {
+            is NotAttachedWhy.TooLarge ->
+                "${notice.v1.name} is not attached because it is over the ${why.limitMb} MB limit for attachments."
+            NotAttachedWhy.NoImages -> "This agent takes no images."
+            is NotAttachedWhy.Failed -> notAttached(notice.v1.name, why.v1)
+        }
+        Notice.NoLongerWaiting -> "The agent had already started on it."
+        Notice.NotConfirmed -> NOT_CONFIRMED
+        is Notice.NoSuchCommand -> noSuchCommand(notice.command, notice.offered, notice.hint, agent)
+        is Notice.NoSuchValue -> noSuchValue(notice.command, notice.value, notice.offered)
+        is Notice.NotRunning -> when (notice.v1) {
+            ClientCommand.MODEL -> "The model can be changed once the agent runs."
+            ClientCommand.EFFORT -> "The effort can be changed once the agent runs."
+            ClientCommand.RENAME -> "The agent can be renamed once it runs."
+        }
+        is Notice.NotRenamed -> "Not renamed: ${notice.v1}"
+        is Notice.NotRestarted -> "Not started again: ${notice.v1}"
+    }
+
+    /** "Codex does not run /status here. It runs /compact, /clear.", or how it takes a skill. */
+    fun noSuchCommand(command: String, offered: List<String>, hint: String?, agent: String?): String {
+        val name = if (command.startsWith("/")) command else "/$command"
+        val who = agent?.takeIf { it.isNotEmpty() } ?: "This agent"
+        if (hint != null) return "$who takes a skill as a mention: type $hint."
+        val runs = offered.map { if (it.startsWith("/") || it.startsWith("$")) it else "/$it" }
+        if (runs.isEmpty()) return "$who does not run $name here."
+        return "$who does not run $name here. It runs ${runs.joinToString(", ")}."
+    }
+
+    /** "No model named fast. It offers sonnet, opus." */
+    fun noSuchValue(command: ClientCommand, value: String, offered: List<String>): String {
+        val what = if (command == ClientCommand.EFFORT) "effort level" else "model"
+        if (offered.isEmpty()) return "No $what named $value."
+        return "No $what named $value. It offers ${offered.joinToString(", ")}."
+    }
 
     /** Something asked of the agent, such as a setting, that it did not do. */
     fun notDone(refused: Refusal): String = "Not done: ${refusal(refused)}"

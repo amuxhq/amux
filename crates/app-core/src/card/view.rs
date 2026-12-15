@@ -1,7 +1,7 @@
 use ui_state::{JobStop, Key, PhaseView, Refusal, SessionState};
 use ui_view::{
-    ChildStanding, EffortChoice, FamilyHeader, FleetCard, JobRow, ModeChoice, ModelChoice,
-    Overview as UnderWay, PermissionChoice, ServerView, SettingChange, TasksView,
+    ChildStanding, ControlsSummary, EffortChoice, FamilyHeader, FleetCard, JobRow, ModeChoice,
+    ModelChoice, Overview as UnderWay, PermissionChoice, ServerView, SettingChange, TasksView,
 };
 use wire::{BackgroundKind, ChangeTotals, HostEntry};
 
@@ -75,6 +75,8 @@ pub struct RunsOn {
     pub efforts: Vec<EffortLine>,
     pub permissions: Vec<PermissionLine>,
     pub modes: Vec<ModeLine>,
+    /// What runs now, in the few words beside a composer.
+    pub controls: ControlsSummary,
     /// For a single key.
     pub next: Offer,
 }
@@ -321,6 +323,7 @@ impl Card {
                 efforts: view.efforts.iter().map(effort).collect(),
                 permissions: permissions.map(permission).collect(),
                 modes: view.modes.iter().map(mode).collect(),
+                controls: ui_view::controls(state),
                 next: match next {
                     Some(_) => Offer::Ready(Act::Card(chat.clone(), CardAct::NextSetting)),
                     None => Offer::Hidden,

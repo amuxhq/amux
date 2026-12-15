@@ -1,5 +1,6 @@
 package sh.amux.words
 
+import sh.amux.appcore.Dictation
 import sh.amux.push.PushWords
 import sh.amux.uistate.Activity
 import sh.amux.uistate.ActivityKind
@@ -715,6 +716,15 @@ object ChatWords {
     }
 
     // The composer
+
+    /** What the composer says of dictation as it goes; nothing while it is off. */
+    fun dictation(dictation: Dictation): String? = when (dictation) {
+        Dictation.OFF -> null
+        Dictation.STARTING -> "Getting ready to listen. Your draft stays here."
+        Dictation.LISTENING -> "Listening. Tap Stop Dictation when you’re done."
+        Dictation.DENIED -> "Dictation needs microphone and speech access. You can allow them in Settings."
+        Dictation.UNAVAILABLE -> "Dictation isn’t available right now. You can keep typing."
+    }
 
     /**
      * What the empty field says: `"Reply"`, or why sending waits while the

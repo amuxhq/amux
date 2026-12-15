@@ -17,6 +17,7 @@ import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePage
 import sh.amux.appcore.Act
 import sh.amux.appcore.CardAct
+import sh.amux.appcore.SendOrStop
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.features.AskReviewTags
 import sh.amux.appcore.FilesAct
@@ -111,6 +112,14 @@ class PhoneShellTest {
         draw(chatOnTop { it.card.value?.open == true })
         compose.onNodeWithTag(AskReviewTags.OVERVIEW).assertIsDisplayed()
         compose.onNodeWithTag(AskReviewTags.OVERVIEW_BRANCH).assertIsDisplayed()
+    }
+
+    @Test
+    fun theComposersButtonPressesTheCoresSend() {
+        val chat = draw(chatOnTop { it.composer.value.field?.words?.text?.isNotEmpty() == true }).chatOnTop()
+        val send = chat.composer.value.button as SendOrStop.Send
+        compose.onNodeWithTag(ChatComposerTags.SEND_BUTTON).performClick()
+        assertEquals(PhoneIntent.Act(send.v1.act!!), sent.last())
     }
 
     @Test

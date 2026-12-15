@@ -620,7 +620,7 @@ class ChatComposerTest {
                 field = rememberDraftField(withChip, 0, { false }, { handed += it })
                 DraftTextField(
                     field = field,
-                    images = emptyMap(),
+                    images = { null },
                     placeholder = "Message",
                     style = AmuxTheme.typography.body,
                     outputTransformation = null,
@@ -649,7 +649,7 @@ class ChatComposerTest {
                     for ((tag, draft) in listOf("words" to draftOf("now"), "chip" to Draft(listOf(chip)))) {
                         DraftTextField(
                             field = rememberDraftField(draft, 0, { false }, {}),
-                            images = emptyMap(),
+                            images = { null },
                             placeholder = "Message",
                             style = AmuxTheme.typography.body,
                             outputTransformation = null,
@@ -700,7 +700,7 @@ class ChatComposerTest {
                 val field = rememberDraftField(EMPTY_DRAFT, 0, { false }, {})
                 DraftTextField(
                     field = field,
-                    images = emptyMap(),
+                    images = { null },
                     placeholder = "Message",
                     style = AmuxTheme.typography.body,
                     outputTransformation = null,

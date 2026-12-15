@@ -33,10 +33,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,12 +47,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import sh.amux.appcore.Act
 import sh.amux.appcore.AsksView
-import sh.amux.appcore.ChatId
-import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.FeedAct
-import sh.amux.appcore.MessageAct
 import sh.amux.appcore.Offer
-import sh.amux.appcore.SendOrStop
+import sh.amux.appcore.ReviewQuestion
 import sh.amux.appcore.Tool
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.design.AmuxGround
@@ -84,6 +80,7 @@ fun ChatPage(
     open: (Tool) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     modifier: Modifier = Modifier,
+    platform: ComposerPlatform = ComposerPlatform(),
 ) {
     val colors = AmuxTheme.colors
     val listState = rememberLazyListState()
@@ -111,10 +108,10 @@ fun ChatPage(
                     ChatFeed(chat = chat, listState = listState, act = act, blob = blob)
                     NewActivity(chat = chat, act = act, modifier = Modifier.align(Alignment.BottomCenter))
                 }
-                Column(Modifier.onSizeChanged { dockPx = it.height }) {
+                Column(Modifier.navigationBarsPadding().onSizeChanged { dockPx = it.height }) {
                     chat.card.value?.notDone?.let { notDone -> NotDone(notDone, press) }
                     chat.asks.value?.let { asks -> ChatAsk(asks = asks, press = press) }
-                    ChatComposerBar(chat = chat, act = act, press = press)
+                    CoreComposer(chat = chat, press = press, act = act, open = open, blob = blob, platform = platform)
                 }
             }
         }
@@ -127,6 +124,18 @@ fun ChatPage(
             open = open,
         )
         chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press, act) }
+        // The review's drafts are discarded from the composer's chip too,
+        // and the review asks first.
+        (chat.review.value?.question as? ReviewQuestion.Discard)?.let { question ->
+            ReviewConfirm(
+                question = ChatWords.discardDrafts(question.comments.toInt()),
+                detail = ChatWords.DISCARD_DRAFTS_DETAIL,
+                confirm = stringResource(R.string.review_discard_drafts),
+                confirmTag = ChatComposerTags.REVIEW_DISCARD_CONFIRM,
+                onConfirm = { press(question.confirm) },
+                onDismiss = { press(question.cancel) },
+            )
+        }
     }
 }
 
@@ -324,44 +333,6 @@ private fun ChatAsk(asks: AsksView, press: (Offer) -> Unit) {
                 enabled = answer.press.act != null,
                 modifier = Modifier.fillMaxWidth(),
             )
-        }
-    }
-}
-
-/** The field the person writes to the agent in, and the one button that sends or stops. */
-@Composable
-private fun ChatComposerBar(chat: ChatMirror, act: (Act) -> Unit, press: (Offer) -> Unit) {
-    val colors = AmuxTheme.colors
-    val composer = chat.composer.value
-    val id: ChatId = chat.id
-    val field = rememberCoreField(given = { chat.composer.value.field }) { words, rev ->
-        act(Act.Composer(id, ComposerAct.Write(MessageAct.Typed(words, rev))))
-    }
-    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-        if (composer.field == null) return@Column
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xs),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            AmuxField(
-                value = field.value,
-                onValueChange = field::edited,
-                singleLine = false,
-                maxLines = 6,
-                modifier = Modifier.weight(1f).testTag(ChatComposerTags.INPUT_FIELD),
-            )
-            val (icon, offer, label) = when (val button = composer.button) {
-                is SendOrStop.Send -> Triple(AmuxIcon.ArrowUp, button.v1, R.string.chat_composer_send)
-                is SendOrStop.Queue -> Triple(AmuxIcon.ArrowUp, button.v1, R.string.chat_composer_queue)
-                is SendOrStop.Stop -> Triple(AmuxIcon.Square, button.v1, R.string.chat_composer_interrupt)
-            }
-            IconButton(
-                onClick = { press(offer) },
-                enabled = offer.act != null,
-                modifier = Modifier.testTag(ChatComposerTags.SEND_BUTTON),
-            ) {
-                Icon(icon = icon, contentDescription = stringResource(label))
-            }
         }
     }
 }

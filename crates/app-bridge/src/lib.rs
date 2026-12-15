@@ -647,11 +647,6 @@ pub fn shown_address(url: String, name: String) -> String {
     ui_view::shown_address(&url, &name)
 }
 
-#[uniffi::export]
-pub fn pastes_as_attachment(pasted: String) -> bool {
-    ui_view::pastes_as_attachment(&pasted)
-}
-
 /// `draft` with `words` quoted at its end as every client quotes a reply:
 /// `> ` lines between blank lines, the reply to be typed after them.
 #[uniffi::export]
@@ -2918,8 +2913,6 @@ mod tests {
             Some(wire::AgentNameProblem::Empty)
         );
         assert_eq!(attachment_limit(), wire::ATTACHMENT_SIZE_LIMIT as u64);
-        assert!(pastes_as_attachment("line\n".repeat(8)));
-        assert!(!pastes_as_attachment("two\nlines".into()));
         assert_eq!(
             subscriptions_page(PurchaseSource::PlayStore).as_deref(),
             Some("https://play.google.com/store/account/subscriptions?package=sh.amux.android")

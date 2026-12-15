@@ -1130,6 +1130,26 @@ fn save_pressed_twice_makes_one_comment() {
 }
 
 #[test]
+fn an_open_or_a_save_is_not_followed_by_reading_the_review_again() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.comments("+new", "say more");
+    assert_eq!(on.calls("OpenReview"), 1);
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
+fn a_device_that_does_not_say_what_its_answer_covers_is_read_again() {
+    let mut on = at_the_desk();
+    on.studio.names_no_review_counter();
+    on.opens();
+    let opened = on.calls("OpenReview");
+    on.comments("+new", "say more");
+    assert_eq!(on.calls("OpenReview"), opened + 1);
+    assert_eq!(on.notes(), ["\"say more\""]);
+}
+
+#[test]
 fn blank_words_save_nothing_and_the_field_stays() {
     let mut on = at_the_desk();
     on.opens();

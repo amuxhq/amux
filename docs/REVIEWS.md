@@ -512,6 +512,14 @@ counts afresh, so a client compares id and counter together (`RowMark`):
 - only `moved`: the page says the tree changed under its snapshot, and
   nothing on it changes.
 
+Every summary the host answers with names the counter it covers at least
+(`ReviewSummary.counter`): the counter its write left, or the row's as read
+before the review was. A client already holding a summary at the row's
+counter, or a later one, reads nothing more, so its own open or edit is not
+followed by a read of what it was just told; while one of its edits is on
+its way it waits for that answer rather than reading. A summary without a
+counter leaves the client reading again as the row moves.
+
 The composer's chip is that draft count, and says the drafts were
 written on older code while `moved` is set. No client polls.
 

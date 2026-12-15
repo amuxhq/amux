@@ -58,6 +58,9 @@ pub(crate) struct Shell {
     /// chose; none once an agent ran somewhere new. Held as the daemon holds
     /// them, as each is asked of git.
     folders: RefCell<Option<(Vec<PathBuf>, Vec<wire::Folder>)>>,
+    /// It answers reviews as a host that does not name the row's counter
+    /// a summary covers.
+    pub(crate) no_review_counter: Cell<bool>,
 }
 
 impl Shell {
@@ -98,6 +101,7 @@ impl Shell {
             providers: RefCell::default(),
             moved: Cell::new(true),
             folders: RefCell::default(),
+            no_review_counter: Cell::new(false),
         }
     }
 

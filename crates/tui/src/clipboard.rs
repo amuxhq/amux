@@ -108,7 +108,7 @@ fn too_large_words(name: &str) -> String {
     )
 }
 
-fn mime_of(name: &str) -> &'static str {
+pub(crate) fn mime_of(name: &str) -> &'static str {
     let extension = name.rsplit('.').next().unwrap_or_default().to_lowercase();
     match extension.as_str() {
         "txt" | "md" | "log" => "text/plain",

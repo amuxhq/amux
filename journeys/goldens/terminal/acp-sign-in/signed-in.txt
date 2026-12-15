@@ -1,5 +1,5 @@
 
-  locked │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                            [Diff] │ [Home]
+  locked │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                     [Home]
 
 
 

@@ -69,6 +69,9 @@ pub struct DeviceRow {
     pub files: Offer,
     /// Opens New Agent to start one there.
     pub new_agent: Offer,
+    /// Gets Pro, while only the relay reaches it: the free plan carries no
+    /// connection between devices.
+    pub get_pro: Offer,
     /// Asking it to pair, or to pair again once it unpaired this one.
     pub pair: Offer,
     pub ignore: Offer,

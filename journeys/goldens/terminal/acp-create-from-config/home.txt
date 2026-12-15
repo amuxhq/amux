@@ -1,13 +1,13 @@
 
-  amux                                                                                                 usage
+  amux
 
   + New Agent
 
-
   ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-  ›   helper  Helper · /tmp/journey/aj-xxxxxxxx/net/desk/work                                          [x]
+    ✓ helper  Helper · /tmp/journey/aj-xxxxxxxx/net/desk/work
       Hello from Helper.
+
+
 
 
 

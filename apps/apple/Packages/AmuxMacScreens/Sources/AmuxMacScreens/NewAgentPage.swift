@@ -174,7 +174,7 @@ struct NewAgentPage: View {
         .buttonStyle(HoverButtonStyle(active: page.folders != nil))
         .disabled(offer.ready == nil)
         .help(offer.why.map(ChatWords.why) ?? page.folder.map { PlaceNames.path($0.path) } ?? "Choose a folder")
-        .popover(isPresented: desk.shown(page.folders != nil, putAway: .ready(.newAgent(page.profile, .folders(.close)))), arrowEdge: .top) {
+        .popover(isPresented: desk.shown(page.folders != nil, putAway: page.folders?.close), arrowEdge: .top) {
             if let folders = page.folders {
                 PlacePicker(folders: folders, profile: page.profile)
             }

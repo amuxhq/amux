@@ -7,13 +7,14 @@ description = "Deterministic PNG renderer and storybook for named amux TUI state
 publish = false
 
 [dependencies]
+app-core = { workspace = true }
+app-desk = { workspace = true }
+app-term = { workspace = true }
+app-test = { workspace = true }
+app-world = { workspace = true }
 source-tree = { workspace = true }
-tui = { workspace = true, features = ["fixtures"] }
-os = { workspace = true }
-# The storybook replays recorded sessions through the interpreters, which
-# the client itself never links.
-interpret = { workspace = true, features = ["golden"] }
-settings = { workspace = true }
+provider-script = { workspace = true }
+tui = { workspace = true, features = ["testing"] }
 ui-state = { workspace = true }
 ui-view = { workspace = true }
 wire = { workspace = true }
@@ -21,9 +22,12 @@ clap = { workspace = true }
 crossterm = { workspace = true }
 fontdue = { workspace = true }
 png = { workspace = true }
+prost = { workspace = true }
 ratatui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+settings = { workspace = true }
+os = { workspace = true }
 thiserror = { workspace = true }
 
 [[bin]]

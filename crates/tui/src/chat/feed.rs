@@ -176,6 +176,10 @@ impl Drawn {
     }
 }
 
+/// How many rows and columns a picture's thumbnail takes in the feed.
+const THUMB_ROWS: u16 = 10;
+const THUMB_COLUMNS: u16 = 40;
+
 /// Whether this image leaves room for a thumbnail. One too big to fetch
 /// unasked stays a chip.
 fn takes_thumbnail(blob: &BlobRef, thumbnails: bool) -> bool {
@@ -183,9 +187,9 @@ fn takes_thumbnail(blob: &BlobRef, thumbnails: bool) -> bool {
 }
 
 fn thumbnail_lines(blob: &BlobRef, column: usize) -> Vec<(Line<'static>, LineHits)> {
-    (0..super::thumbs::ROWS)
+    (0..THUMB_ROWS)
         .map(|row| {
-            let span = (column, column + usize::from(super::thumbs::COLUMNS));
+            let span = (column, column + usize::from(THUMB_COLUMNS));
             let hit = FeedHit::Thumbnail {
                 blob: blob.clone(),
                 row,
@@ -402,12 +406,12 @@ pub fn row_lines(
                 resolution,
                 ..
             }) => {
-                let asked = super::ask::access_words(read, write, *network, hosts);
+                let asked = crate::words::access_words(read, write, *network, hosts);
                 let words = match (resolution, granted) {
                     (Resolution::Open, _) => format!("Wants access to {asked}"),
                     (Resolution::Answered, Some(granted)) => format!(
                         "Granted {} · for this {}",
-                        super::ask::access_words(
+                        crate::words::access_words(
                             &granted.read,
                             &granted.write,
                             granted.network,
@@ -848,8 +852,10 @@ pub fn queued_line(
     let ink = if lit { theme.text() } else { theme.faint() };
     let controls = entry.controls();
     let shows_controls = lit && !controls.is_empty();
+    // How it waits stays in sight beside what can be done with it.
+    let pressed = controls.join(" ");
     let right = if shows_controls {
-        controls.join(" ")
+        format!("{}  {pressed}", entry.state_words())
     } else {
         entry.state_words()
     };
@@ -879,7 +885,7 @@ pub fn queued_line(
     };
     if shows_controls {
         let end = EDGE + inner - inset;
-        let mut col = end.saturating_sub(text::str_width(&right));
+        let mut col = end.saturating_sub(text::str_width(&pressed));
         for control in controls {
             let to = col + text::str_width(control);
             out.controls.push((col, to));
@@ -1821,7 +1827,7 @@ fn decided(mut parts: Vec<String>, row: &Row, verb_says_denied: bool) -> String 
     if let Some(decision) = &row.decision {
         match decision.outcome {
             DecisionView::Allowed => parts.push(match &decision.granted {
-                Some(granted) => super::ask::grant_words(granted),
+                Some(granted) => crate::words::grant_words(granted),
                 None => "allowed".into(),
             }),
             DecisionView::AutoApproved => parts.push("auto-approved".into()),
@@ -2209,12 +2215,10 @@ pub(crate) fn local_time(at_ms: i64) -> Option<jiff::Zoned> {
     Some(at.to_zoned(zone))
 }
 
-#[cfg(feature = "fixtures")]
-fn times_in_utc() -> bool {
-    crate::vocabulary::TIMES_IN_UTC.load(std::sync::atomic::Ordering::Relaxed)
-}
+/// Times are drawn in UTC rather than the machine's zone, so a drawing
+/// made for a golden reads the same wherever it is made.
+pub static TIMES_IN_UTC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[cfg(not(feature = "fixtures"))]
 fn times_in_utc() -> bool {
-    false
+    TIMES_IN_UTC.load(std::sync::atomic::Ordering::Relaxed)
 }

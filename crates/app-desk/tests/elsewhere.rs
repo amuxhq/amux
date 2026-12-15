@@ -4,7 +4,7 @@
 use app_core::accounts::Holder;
 use app_core::asks::Questions;
 use app_core::card::Overview;
-use app_core::kit::{Cx, HostFacts, Told};
+use app_core::kit::{Cx, HostFacts, Keyboard, Told};
 use app_core::new_agent::Manner;
 use app_core::{Body, ChatPane, Core, News, Offer, Shape, Wanted};
 use app_desk::{Desk as DeskShape, DeskConfig, DeskFrame, DeskIntent, Place};
@@ -59,8 +59,8 @@ impl<const PANE: bool> Shape for Small<PANE> {
         DeskShape::wanted(place, body, facts)
     }
 
-    fn frame(place: &Place, body: &Body, told: &Told) -> DeskFrame {
-        DeskShape::frame(place, body, told)
+    fn frame(place: &Place, body: &Body, told: &Told, keys: &Keyboard) -> DeskFrame {
+        DeskShape::frame(place, body, told, keys)
     }
 }
 

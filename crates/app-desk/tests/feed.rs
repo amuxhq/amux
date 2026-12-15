@@ -5,7 +5,9 @@ use app_core::kit::{Effect, Kind, Offer, Older};
 use app_core::{Act, Gone};
 use app_desk::{DeskCore, DeskIntent};
 use app_world::Step;
-use ui_view::{AttachmentView, ChatProblem, ProsePart, RowKind, TurnLine};
+use ui_view::{
+    AttachmentView, AwayReason, ChatProblem, ComposerWait, ProsePart, RowKind, TurnLine,
+};
 use wire::BlobRef;
 
 use crate::support::{
@@ -98,6 +100,21 @@ fn a_chat_says_it_is_loading_only_after_a_moment() {
 }
 
 #[test]
+fn an_empty_chat_says_it_has_nothing_yet_once_it_has_caught_up() {
+    let mut desk = at_the_desk();
+    desk.app = desk.w.relaunch(desk.app);
+    let opening = desk.hold_request(Kind::Session);
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    assert!(!desk.pane().feed.nothing_yet, "not yet told");
+    desk.w.release(opening);
+    desk.w.settle();
+    assert!(desk.pane().feed.nothing_yet);
+    desk.say("hello");
+    assert!(!desk.pane().feed.nothing_yet);
+}
+
+#[test]
 fn rows_stay_through_a_dropped_connection_and_the_gap_is_filled_once() {
     let mut desk = far_away();
     desk.say("hello");
@@ -112,11 +129,16 @@ fn rows_stay_through_a_dropped_connection_and_the_gap_is_filled_once() {
         matches!(away, Some(ChatProblem::HostAway { .. })),
         "{away:?}"
     );
+    let wait = desk.composer().wait.clone();
+    let host = Some("studio".to_owned());
+    let away = AwayReason::Offline;
+    assert_eq!(wait, Some(ComposerWait::HostAway { host, away }));
 
     desk.w.mend(a, b);
     desk.w.advance(60_000);
     assert_eq!(desk.read(), ["> hello", "one", "two"]);
     assert_eq!(desk.pane().feed.problem, None);
+    assert_eq!(desk.composer().wait, None);
 }
 
 #[test]
@@ -436,6 +458,23 @@ fn a_turn_whose_device_is_away_stays_folded_says_so_and_can_be_tried_again() {
     let turn = desk.turns()[0].clone();
     assert!(turn.open && !turn.unreachable, "{turn:?}");
     assert!(desk.read().contains(&"having a look".to_owned()));
+}
+
+#[test]
+fn opening_a_turn_line_while_following_stops_following() {
+    let mut desk = at_the_desk();
+    desk.say("go");
+    desk.agent_does(&[
+        text("working on it"),
+        tool(),
+        text("all done"),
+        Step::TurnEnd,
+    ]);
+    assert!(desk.pane().feed.following);
+    let turn = desk.turns()[0].turn;
+    desk.feed(FeedAct::Turn(turn));
+    assert!(desk.turns()[0].open);
+    assert!(!desk.pane().feed.following, "what opened stays where it is");
 }
 
 #[test]

@@ -366,6 +366,18 @@ impl Told {
                     flight.listen(to, wire::SubscribeInventoryRequest {})
                 }));
             } else {
+                // An agent being started has no terminals to follow until
+                // the daemon lists it; asked sooner, the daemon says there
+                // is no such agent, and that answer is final.
+                if let Follow::Terminals(chat) = follow
+                    && !self.whole.contains_key(follow)
+                    && !self
+                        .fleets
+                        .get(&chat.profile)
+                        .is_some_and(|fleet| fleet.state.listed(&chat.agent).is_some())
+                {
+                    continue;
+                }
                 let whole = self.whole.entry(follow.clone()).or_default();
                 soonest(whole.line.tend(now, || flight.listen_to_any(to, request)));
             }

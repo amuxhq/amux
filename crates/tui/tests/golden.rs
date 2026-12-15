@@ -1,23 +1,29 @@
-//! Component goldens: each piece of the chat vocabulary drawn from authored
-//! view values into the test backend, as text and as a map of semantic
-//! style classes (see `Theme::classify`), in the dark theme. The classes
-//! are theme-independent by construction; `classify`'s own tests hold both
-//! palettes to that.
+//! Component goldens: each piece of the chat drawn into the test backend,
+//! as text and as a map of semantic style classes (see `Theme::classify`),
+//! in the dark theme. The classes are theme-independent by construction;
+//! `classify`'s own tests hold both palettes to that.
 //!
-//! Rewrite with `UPDATE_GOLDENS=1 just test-tui` and review the diff like
-//! code; CI refuses to rewrite.
-
-#![cfg(feature = "fixtures")]
+//! Rewrite with `just goldens //crates/tui:integration` and review the
+//! diff like code; CI refuses to rewrite.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use ratatui::buffer::Buffer;
+use std::sync::LazyLock;
+
 use tui::Theme;
-use tui::vocabulary::components;
+use tui::goldens::Component;
+use tui::seen::capture;
+
+/// Drawn once: the asks' worlds take a while to make.
+static COMPONENTS: LazyLock<Vec<Component>> = LazyLock::new(|| tui::goldens::components(Theme::default()));
+
+fn components(_: Theme) -> &'static [Component] {
+    &COMPONENTS
+}
 
 #[test]
-fn every_vocabulary_component_matches_its_golden() {
+fn every_component_matches_its_golden() {
     let theme = Theme::default();
     for component in components(theme) {
         assert_golden(component.name, &capture(&component.buffer, theme));
@@ -27,7 +33,7 @@ fn every_vocabulary_component_matches_its_golden() {
 #[test]
 fn every_golden_file_belongs_to_a_component() {
     let expected: BTreeSet<String> = components(Theme::default())
-        .into_iter()
+        .iter()
         .map(|component| format!("{}.txt", component.name))
         .collect();
     let on_disk: BTreeSet<String> = std::fs::read_dir(golden_dir())
@@ -42,7 +48,7 @@ fn every_golden_file_belongs_to_a_component() {
 #[test]
 fn a_component_name_is_used_once() {
     let names: Vec<_> = components(Theme::default())
-        .into_iter()
+        .iter()
         .map(|component| component.name)
         .collect();
     let unique: BTreeSet<_> = names.iter().collect();
@@ -53,7 +59,7 @@ fn a_component_name_is_used_once() {
 fn every_row_kind_has_a_component() {
     // A new row kind must earn a drawing here; this list is the catalogue.
     let names: BTreeSet<_> = components(Theme::default())
-        .into_iter()
+        .iter()
         .map(|component| component.name)
         .collect();
     for kind in [
@@ -84,19 +90,6 @@ fn every_row_kind_has_a_component() {
 
 fn golden_dir() -> PathBuf {
     source_tree::crate_dir!().join("tests/golden")
-}
-
-/// The buffer's text, then its style classes, one character per cell.
-fn capture(buffer: &Buffer, theme: Theme) -> String {
-    let area = buffer.area;
-    let mut styles = String::new();
-    for y in 0..area.height {
-        for x in 0..area.width {
-            styles.push(theme.classify(buffer[(x, y)].style()));
-        }
-        styles.push('\n');
-    }
-    format!("{}--- styles\n{styles}", tui::sessions::text(buffer))
 }
 
 /// Compares `rendered` with the golden `name`, or rewrites it under

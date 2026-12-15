@@ -33,7 +33,9 @@ fn main() {
     let mut arguments = std::env::args_os().skip(1);
     let to = arguments.next().map(PathBuf::from);
     let screens = Screens::at(to.expect("where to write the screens"));
-    let only = arguments.next().map(|part| part.to_string_lossy().into_owned());
+    let only = arguments
+        .next()
+        .map(|part| part.to_string_lossy().into_owned());
     let parts: [(&str, fn(&Screens)); 12] = [
         ("onboarding", onboarding::write),
         ("fleet", fleet::write),

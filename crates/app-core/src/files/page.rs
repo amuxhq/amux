@@ -301,7 +301,12 @@ impl Files {
             }
             FileAct::Edit => cx.effect(Effect::EditFile(file.path()?.to_owned())),
             FileAct::Reveal => cx.effect(Effect::RevealFile(file.path()?.to_owned())),
-            FileAct::Find(FileFind::Open) => _ = file.search.get_or_insert_default(),
+            FileAct::Find(FileFind::Open) => {
+                // What is found is placed in the source; prose drawn as it
+                // reads could light none of it.
+                file.source = true;
+                file.search.get_or_insert_default();
+            }
             FileAct::Find(FileFind::Typed { words, rev }) => {
                 if let Some(search) = &mut file.search {
                     search.typed(words, rev);

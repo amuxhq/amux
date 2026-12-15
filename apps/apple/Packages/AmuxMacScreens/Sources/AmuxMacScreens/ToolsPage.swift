@@ -66,9 +66,7 @@ public struct ToolsPage: View {
     /// The shells of the workspace that no tab of this window shows: left
     /// running by a tab closed, or opened from another device or agent.
     private var untabbed: [AmuxAppCore.TerminalItem] {
-        guard let terminals else { return [] }
-        let tabbed = Set(terminals.tabs.compactMap { $0.shell?.id })
-        return terminals.shells.filter { !tabbed.contains($0.id) }
+        terminals?.shells.filter { $0.tab == nil } ?? []
     }
 
     static func terminalDetail(_ offer: Offer) -> String {

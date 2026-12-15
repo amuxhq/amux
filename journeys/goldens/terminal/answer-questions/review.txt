@@ -1,5 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
 
 
 
@@ -28,7 +28,7 @@
   │   Which section should come first?                                                                     │
   │     → skipped                                                                                          │
   │                                                                                                        │
-  │ › Send answers                                                                                         │
+  │ [send answers] [reply instead] [back]                                                                  │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter send   ←/→ questions   ctrl+x interrupt   ctrl+a more
+  enter choose   ctrl+x interrupt   ctrl+a more

@@ -70,7 +70,7 @@ final class MacMessageView: NSView {
     private static let spacing: CGFloat = 10
     private var entries: [Entry] = []
     private var shown: (parts: [ProsePart], expanded: Bool, opens: Bool, highlighting: CodeHighlighting, revision: Int)?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     /// - Parameters:
     ///   - toggle: shows the rest of a cut paste, or puts it away; nil where
@@ -196,7 +196,7 @@ final class MacTerminalCardView: NSView {
     private let card: TerminalCard
     private let expanded: Bool
     private let open: (() -> Void)?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(_ card: TerminalCard, expanded: Bool, toggle: (() -> Void)?, links: MessageLinks) {
         self.card = card
@@ -260,7 +260,7 @@ final class MacTerminalCardView: NSView {
 final class MacPicturesView: NSView {
     private static let gap: CGFloat = 6
     private let pictures: [MacPictureView]
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(_ blobs: [BlobRef], links: MessageLinks, most: NSSize = NSSize(width: 280, height: 200)) {
         let box = blobs.count == 1 ? most : NSSize(width: 132, height: 96)
@@ -308,7 +308,7 @@ final class MacPictureView: NSView {
     private let box: NSSize
     private let fills: Bool
     private let links: MessageLinks
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     /// - Parameter fills: cut to `box`, for a row of pictures one size;
     ///   else whole within it.

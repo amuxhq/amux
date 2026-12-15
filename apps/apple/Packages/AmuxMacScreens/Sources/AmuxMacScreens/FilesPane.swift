@@ -417,7 +417,7 @@ struct FoldersList: View {
         if folder, files.parts.folders.first?.agentsInFolders == true {
             menu.addItem(ActionItem(FilesWords.newAgentHere) { [desk, of] in desk.act(.files(of, .newAgent(path))) })
         }
-        if !folder, case .agent = of {
+        if !folder, files.parts.folders.first?.filesAside == true {
             menu.addItem(ActionItem("Open in New Tab") { [desk, of] in
                 desk.act(.files(of, .open(link: FileLink(path: path, line: nil, lastLine: nil), aside: true)))
             })
@@ -1057,7 +1057,7 @@ final class FileProseView: NSScrollView {
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
     private final class FlippedView: NSView {
-        override var isFlipped: Bool { true }
+        nonisolated override var isFlipped: Bool { true }
     }
 
     func show(
@@ -1108,7 +1108,7 @@ struct MacProse: NSViewRepresentable {
         func open(web url: URL) { NSWorkspace.shared.open(url) }
         var previewDevice: String? { nil }
         func openAsPreview(_ url: URL) {}
-        override var isFlipped: Bool { true }
+        nonisolated override var isFlipped: Bool { true }
 
         override init(frame: NSRect) {
             super.init(frame: frame)

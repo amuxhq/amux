@@ -49,7 +49,7 @@ public struct DeskSidebar: View {
                 Text("Settled").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
-        } else if searchShown(list) {
+        } else if side.search {
             WindowBar(leading: 8, rule: false) {
                 GivenSearch(
                     given: list.search, field: .agentSearch(list.profile), focused: $searching,
@@ -77,13 +77,6 @@ public struct DeskSidebar: View {
                 .help("Search agents (⌘F)")
             }
         }
-    }
-
-    /// The search stands in the bar while it has words, while the core
-    /// wants the keys in it, and while it has them.
-    private func searchShown(_ list: AgentListView) -> Bool {
-        !list.search.words.text.isEmpty || searching
-            || mirror.shared.pages.keys?.target == .field(.agentSearch(list.profile))
     }
 
     /// The shortest sidebar whose offer keeps its picture: under this it

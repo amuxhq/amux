@@ -1,21 +1,16 @@
 
-  amux                                                      ✓ Welcome   ● Phone   ○ Account   ○ Repositories
-
+  amux   ✓ Welcome   ● Phone   ○ Account   ○ Repositories
 
   laptop wants to pair
   Does your phone show the same number? Confirm on both.
 
 
-
      000 000
 
+  Paired, it can run agents on this computer as you.
+ ›[pair] [not now] [ignore]
 
-
-  Paired, it can run agents on this Mac as you.
-
-
-
-
+  [later]
 
 
 
@@ -31,4 +26,9 @@
 
 
 
-  y they match   n not <a>   esc later
+
+
+
+
+
+  ↑↓ move   enter press   esc later

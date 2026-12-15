@@ -1,25 +1,25 @@
 
   reviewer │ main /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                        [Diff +2 −1] │ [Home]
 
+                                                         Review  Since main  Since last review
+                                                         [refresh] [start over]
 
-
-
-
-
-
-
-
-
-    Please check                                                                                     hh:mm
-    deploy log 0: rsync finished with status 0
-    deploy log 1: rsync finished with status 0
-    deploy log 2: rsync finished with status 0
-    deploy log 3: rsync finished with status 0
-    deploy log 4: rsync finished with status 0
-    deploy log 5: rsync finished with status 0
-    deploy log 6: rsync finished with status 0
-    deploy log 7: rsync finished with status 0
-    … 4 more lines [Show All]
+                                                         ▾ deploy.sh  1 comment                           ·
+                                                                ▎ Sent in round 1 · line 3
+                                                                ▎   #!/bin/sh
+                                                                ▎   echo deploying
+                                                                ▎ - rsync build/ prod:/srv
+                                                                ▎ + rsync --delete build/ prod:/srv
+    Please check                              hh:mm             ▎ Why --delete here?
+    deploy log 0: rsync finished with status
+    0
+    deploy log 1: rsync finished with status
+    0
+    deploy log 2: rsync finished with status
+    0
+    deploy log 3: rsync finished with status
+    0
+    … 16 more lines [Show All]
     against [review · 1 comment]
 
 

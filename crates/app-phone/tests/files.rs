@@ -13,10 +13,26 @@ use crate::support::{Pocket, on_each_phone};
 /// An agent at work in one folder of a repository on the studio, its chat
 /// open.
 fn at_work(p: &mut Pocket) -> ChatFiles {
+    write_code(p);
+    p.studio.repo("code");
+    opened(p)
+}
+
+/// The same files in no repository: where nothing turns on what Git says,
+/// which takes its time.
+fn reading(p: &mut Pocket) -> ChatFiles {
+    write_code(p);
+    opened(p)
+}
+
+fn write_code(p: &mut Pocket) {
     p.studio.write("code/README.md", "# Code\n");
     p.studio.write("code/src/login.rs", "fn login() {}\n");
     p.studio.write("code/src/web/page.ts", "export {};\n");
-    p.studio.repo("code");
+}
+
+/// An agent at work in `~/code/src`, its chat open.
+fn opened(p: &mut Pocket) -> ChatFiles {
     let agent = p.studio.agent_in("fix-login", "~/code/src");
     p.w.settle();
     p.open(&agent);
@@ -91,7 +107,7 @@ impl Pocket {
 #[test]
 fn files_open_over_the_chat_a_page_for_each_folder_and_file_and_back_walks_them() {
     on_each_phone(|mut p| {
-        let files = at_work(&mut p);
+        let files = reading(&mut p);
         let of = files.of();
         p.open_over(files.folder(&files.works_in));
         assert_eq!(p.listed(&of, &files.works_in), ["web", "login.rs"]);
@@ -124,7 +140,7 @@ fn files_open_over_the_chat_a_page_for_each_folder_and_file_and_back_walks_them(
 #[test]
 fn a_folder_above_is_gone_back_to_where_it_is_beneath_and_not_opened_twice() {
     on_each_phone(|mut p| {
-        let files = at_work(&mut p);
+        let files = reading(&mut p);
         let of = files.of();
         p.open_over(files.folder(&files.works_in));
         let start = p.ids();
@@ -166,7 +182,7 @@ fn a_change_shown_from_a_file_goes_back_to_the_review_it_was_opened_from() {
 #[test]
 fn what_comes_of_files_once_the_person_has_left_them_moves_nothing() {
     on_each_phone(|mut p| {
-        let files = at_work(&mut p);
+        let files = reading(&mut p);
         let of = files.of();
         p.open_over(files.folder(&files.works_in));
         p.back();

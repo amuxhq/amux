@@ -17,6 +17,7 @@ pub use messages::{Jump, MessageCard, MessageMark, RulerView};
 pub(crate) use rules::opens;
 use ui_state::{AgentKey, Key};
 use ui_view::{ChatAgents, FoldState};
+pub(crate) use view::reach;
 pub use view::{AgentGo, BytesView, FeedMoved, FeedRows, FeedView, bytes};
 use wire::{BlobRef, ByteKey};
 

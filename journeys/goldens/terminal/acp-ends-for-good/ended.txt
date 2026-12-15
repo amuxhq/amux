@@ -1,5 +1,5 @@
 
-  one-shot │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                stopped │ [Diff] │ [Home]
+  one-shot │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                         stopped │ [Home]
 
 
 

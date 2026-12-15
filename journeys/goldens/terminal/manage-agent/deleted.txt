@@ -1,11 +1,9 @@
 
-  amux                                                                                                 usage
+  amux
 
   + New Agent
 
-
   ▾ Idle 4 ─────────────────────────────────────────────────────────────────────────────────────────────────
-
       reviewer  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work
 
     ✓ keeper  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work
@@ -31,4 +29,6 @@
 
 
 
-  deleted
+
+
+  enter open   / filter   n new   ? keys

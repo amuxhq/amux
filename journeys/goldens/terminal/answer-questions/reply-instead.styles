@@ -1,6 +1,10 @@
 ..............................................................................................................
-..aaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb......................................bbbbbbbbbbbbbbb..
+..aaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...............................................bbbbbb..
 ..............................................................................................................
+..............................................................................................................
+..cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc..
+..ccdddcdcddddddddcdddddddccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccceeeeecc..
+..cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc..
 ..............................................................................................................
 ....bbbbbbbbbbbbbbbb..........................................................................................
 ..............................................................................................................
@@ -21,17 +25,13 @@
 ..ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff..
 ..ffffaaaaaaa..............................................................................................f..
 ..ff.......................................................................................................f..
-..ffaaaaa.aaaaaaa.aaaaaa.aa.aaaa.aaa.......................................................................f..
+..ffbbbbbbbbbbbbbbbbbbb....................................................................................f..
+..ffffffaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........................................................f..
 ..ff.......................................................................................................f..
-..ffffaaaaaaaaaaabbbbbb.bbbbbbbbbb.bbb.bbbbbbbb............................................................f..
-..ffffaaaaaaabbbbbbbbb.bbbbbbbb............................................................................f..
-..ffffaaaaaaaaaaaaaaaaa....................................................................................f..
-..ff.......................................................................................................f..
-..ffffbbbb.................................................................................................f..
-..ffffaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................................f..
+..ffffffffbffffffb.........................................................................................f..
 ..fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbbbbbbbbbbbbbbbbbbbbbfff..
 ..............................................................................................................
-..gggggbbbbbbbbgggbbbbbbbbbggggggbbbbbbbbbb...................................................................
+..gggggbbbbbbbbgggbbbbbbbbggggggbbbbbbbbbbbbbggggggbbbbb......................................................
 --- legend
 a = {"fg": "5;15"}
 b = {"fg": "5;8"}

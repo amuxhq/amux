@@ -42,6 +42,22 @@ pub struct TermFrame {
     pub selected: Option<Selected>,
     /// The terminal is too narrow for a tool beside the chat.
     pub narrow: bool,
+    /// The answer Enter gives to a question asked before something is
+    /// done.
+    pub answer: Answer,
+    /// The settings flyover, over the box being written in.
+    pub flyover: Option<crate::flyover::Flyover>,
+    /// Ctrl+S was pressed: these letters name a setting, and any other key
+    /// does its own job.
+    pub setting_keys: Vec<char>,
+}
+
+/// The two answers to a question asked before something is done.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Answer {
+    #[default]
+    Yes,
+    No,
 }
 
 /// What fills the terminal.
@@ -65,6 +81,19 @@ pub struct ChatAt {
     /// subagents.
     pub overview: bool,
     pub tool: Option<ToolAt>,
+    /// The message waiting under the feed that the arrows picked, by its
+    /// place among them, oldest first.
+    pub waiting_picked: Option<usize>,
+    /// What Shift+Tab steps, where it steps anything.
+    pub steps: Option<Steps>,
+}
+
+/// What Shift+Tab steps in a chat, as the agent's own key does: through
+/// the permissions that still ask, or the modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Steps {
+    Permission,
+    Mode,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,14 +119,21 @@ pub enum Keys {
     /// A chat with nowhere to write.
     Chat(ChatId),
     Overview(ChatId),
+    /// A message waiting under the feed is picked: the arrows, Enter,
+    /// Backspace and Esc are for it, and typing goes back to the message.
+    Waiting(ChatId),
     Tool(ChatId, Tool),
     /// A page of its own.
     Page(Page),
     /// The devices, over the list.
     Devices,
+    /// Setting up, which takes the window: it has every key but Ctrl+C.
+    Setup,
     Help,
     /// The next key is a command.
     Leader,
+    /// The settings flyover's list.
+    Flyover,
     /// A chat closed under the person: nothing takes their keys until they
     /// stop for a moment.
     Held,
@@ -128,7 +164,13 @@ pub enum Notice {
     /// The agent of the chat was already settled, so it stays.
     AlreadySettled,
     /// The chat closed: its agent was deleted, or its device unpaired.
-    Gone(Gone),
+    Gone {
+        why: Gone,
+        /// The agent, by the name it was last known by.
+        name: String,
+        /// Its device, by name; empty where none is known.
+        device: String,
+    },
     /// A subagent's changes are its parent's to review.
     ReviewedFromParent,
 }

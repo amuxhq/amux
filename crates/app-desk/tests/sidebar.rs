@@ -147,6 +147,21 @@ fn find_brings_back_a_hidden_list_with_its_search_ready() {
 }
 
 #[test]
+fn the_search_field_is_drawn_while_it_has_words_or_the_keys() {
+    let (mut home, [one, ..]) = three();
+    assert!(!home.frame().sidebar.search, "a button until it is used");
+    home.go(DeskIntent::Sidebar(SidebarAct::Find));
+    assert!(home.frame().sidebar.search, "empty, with the keys");
+    home.app.click_into(Some(home.message_of(&one)));
+    assert!(!home.frame().sidebar.search, "empty, and left");
+    home.search("tw");
+    home.app.click_into(Some(KeysTarget::Agents));
+    assert!(home.frame().sidebar.search, "words keep it");
+    home.go(DeskIntent::Sidebar(SidebarAct::Settled(true)));
+    assert!(!home.frame().sidebar.search, "none among the settled");
+}
+
+#[test]
 fn the_sidebar_button_does_what_is_visible() {
     let (mut home, [one, ..]) = three();
     home.open(&one);

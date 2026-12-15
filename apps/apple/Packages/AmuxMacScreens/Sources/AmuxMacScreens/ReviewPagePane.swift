@@ -588,7 +588,7 @@ final class PaintedRowsView: NSView {
     private var painter: ReviewPainter?
     private var painted: CGFloat = 0
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     func show(_ rows: [ReviewRow], size: CGFloat, ground: NSColor) {
         guard self.rows != rows || self.size != size else { return }

@@ -42,6 +42,9 @@ pub(super) struct Signing {
     /// Accounts that came back from the browser, to be taken in turn.
     came: Vec<SignedIn>,
     end: Option<End>,
+    /// The account service a daemon's sign-in goes to; empty is the
+    /// daemon's own.
+    pub(super) service: String,
 }
 
 #[derive(Debug)]
@@ -81,8 +84,8 @@ impl Signing {
             Holder::Daemon => Under::ByCode {
                 stream: cx.installation().listen(wire::SignInRequest {
                     profile_id: whom.clone(),
+                    cloud_url: self.service.clone(),
                     adopt_non_pristine: true,
-                    ..wire::SignInRequest::default()
                 }),
                 code: None,
             },

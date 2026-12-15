@@ -327,6 +327,180 @@ opt-level = 3
 [profile.dev.package.release]
 opt-level = 3
 
+# Libraries the app tests spend much of their time in, optimised in
+# development builds too (Buck2's third-party/rust/fixups say the same): they
+# compile once and are cached, so an edit costs nothing more, and the app
+# tests' worlds parse JSON and protobuf, query SQLite and run tokio on every
+# step. Generic code is compiled where it is used, so this speeds only each
+# library's own code.
+[profile.dev.package.aho-corasick]
+opt-level = 3
+
+[profile.dev.package.base64]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.bytes]
+opt-level = 3
+
+[profile.dev.package.compact_str]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.dashmap]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.foldhash]
+opt-level = 3
+
+[profile.dev.package.futures-channel]
+opt-level = 3
+
+[profile.dev.package.futures-core]
+opt-level = 3
+
+[profile.dev.package.futures-util]
+opt-level = 3
+
+[profile.dev.package.h2]
+opt-level = 3
+
+[profile.dev.package.hashbrown]
+opt-level = 3
+
+[profile.dev.package.hashlink]
+opt-level = 3
+
+[profile.dev.package.http]
+opt-level = 3
+
+[profile.dev.package.hyper]
+opt-level = 3
+
+[profile.dev.package.indexmap]
+opt-level = 3
+
+[profile.dev.package.itoa]
+opt-level = 3
+
+[profile.dev.package.jiff]
+opt-level = 3
+
+[profile.dev.package.lock_api]
+opt-level = 3
+
+[profile.dev.package.memchr]
+opt-level = 3
+
+[profile.dev.package.mime]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.parking_lot]
+opt-level = 3
+
+[profile.dev.package.parking_lot_core]
+opt-level = 3
+
+[profile.dev.package.postcard]
+opt-level = 3
+
+[profile.dev.package.prost]
+opt-level = 3
+
+[profile.dev.package.pulldown-cmark]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
+[profile.dev.package.regex]
+opt-level = 3
+
+[profile.dev.package.rusqlite]
+opt-level = 3
+
+[profile.dev.package.ryu]
+opt-level = 3
+
+[profile.dev.package.serde]
+opt-level = 3
+
+[profile.dev.package.serde_core]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.sha1_smol]
+opt-level = 3
+
+[profile.dev.package.slab]
+opt-level = 3
+
+[profile.dev.package.smallvec]
+opt-level = 3
+
+[profile.dev.package.tokio-util]
+opt-level = 3
+
+[profile.dev.package.tokio]
+opt-level = 3
+
+[profile.dev.package.toml]
+opt-level = 3
+
+[profile.dev.package.toml_edit]
+opt-level = 3
+
+[profile.dev.package.toml_parser]
+opt-level = 3
+
+[profile.dev.package.tonic]
+opt-level = 3
+
+[profile.dev.package.tracing-core]
+opt-level = 3
+
+[profile.dev.package.tracing-subscriber]
+opt-level = 3
+
+[profile.dev.package.tracing]
+opt-level = 3
+
+[profile.dev.package.unicode-segmentation]
+opt-level = 3
+
+[profile.dev.package.unicode-width]
+opt-level = 3
+
+[profile.dev.package.uuid]
+opt-level = 3
+
+[profile.dev.package.winnow]
+opt-level = 3
+
+[profile.dev.package.zmij]
+opt-level = 3
+
+[profile.dev.package.zstd-safe]
+opt-level = 3
+
+[profile.dev.package.zstd]
+opt-level = 3
+
 # Full optimisation for the CI and nightly protocol-model runs, which explore
 # the seven `*-core` state machines millions of times. Keeps dev's unwind
 # panics, parallel codegen units and no LTO so compiles stay quick while the

@@ -89,9 +89,9 @@ final class TerminalGridView: NSView, @preconcurrency NSTextInputClient {
     private var blinkShown = true
     private var blink: Timer?
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
-    override var isOpaque: Bool { true }
+    nonisolated override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func show(view: UInt64, screen: TerminalScreenView?, lines: [AmuxAppCore.TerminalLine], fontSize: CGFloat, dark: Bool) {

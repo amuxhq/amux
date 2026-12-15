@@ -1,5 +1,12 @@
-//! Every integration suite of the `tui` crate, one module each, in one
-//! test binary: one link per crate instead of one per suite.
+//! The terminal client drawing app-term's screens: each test puts a person
+//! at a terminal in memory (`tui::seen`), drives it with keys and clicks
+//! as a terminal would, and reads what is drawn.
 
+mod asks;
+mod chat;
 mod golden;
-mod served;
+mod home;
+mod pages;
+mod report;
+mod selection;
+mod setup;

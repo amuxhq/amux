@@ -25,9 +25,10 @@ pub use view::{
 use wire::ask_to_pair_request::Of;
 use wire::{ByteKey, HostEntry, answer_ask_request};
 
+use crate::accounts::AccountsAct;
 use crate::body::News;
 use crate::kit::{Cx, Failure, Follow, Outcome, ProfileId, Told, Words};
-use crate::{NotTaken, Offer, Why};
+use crate::{Act, NotTaken, Offer, Why};
 
 /// What a person does to the device list, or with a device on it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -470,6 +471,11 @@ impl Devices {
         self.seeing = Some(cx.profile(profile).change(seen));
     }
 
+    /// Whether how a machine is to be added over SSH is being asked.
+    pub fn choosing(&self) -> bool {
+        self.ssh.choosing()
+    }
+
     pub fn view(&self, profile: &ProfileId, told: &Told) -> DevicesView {
         let ready = |act| view::offer(act, profile);
         let fleet = told.fleet(profile);
@@ -517,7 +523,9 @@ impl Devices {
                 platform: entry.platform(),
                 place: device.place,
                 line: device.line.clone(),
+                // This device is here, not seen.
                 last_seen_ms: trusted
+                    .filter(|_| device.place != DevicePlace::ThisDevice)
                     .and_then(|trusted| trusted.last_seen_ms)
                     .filter(|at| *at > 0),
                 introduced_by: (trusted.filter(|_| entry.fresh))
@@ -547,6 +555,12 @@ impl Devices {
                     fleet.is_some_and(|fleet| starts_there(fleet, host)),
                     DevicesAct::NewAgent(key()),
                 ),
+                get_pro: match reach {
+                    Reach::Away => {
+                        Offer::Ready(Act::Accounts(AccountsAct::GetPro(ByteKey(profile.clone()))))
+                    }
+                    _ => Offer::Hidden,
+                },
                 pair: match (pairs, asking) {
                     (false, _) => Offer::Hidden,
                     (true, Some(_)) => Offer::Disabled(Why::Working),

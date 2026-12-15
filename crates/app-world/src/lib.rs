@@ -484,7 +484,9 @@ impl Place {
     /// Lets one thing happen; false when nothing is ready to.
     pub(crate) fn step(self) -> bool {
         // Dropped outside the world, as letting a call go tells its host.
-        drop(self.with(Inside::collect));
+        let gone = self.with(Inside::collect);
+        let let_go = !gone.is_empty();
+        drop(gone);
         let next = self.with(Inside::next);
         match next {
             None => return false,
@@ -495,7 +497,14 @@ impl Place {
             Some(Next::Post(at)) => self.with(|inside| inside.post(at)),
             Some(Next::Due(app)) => self.with(|inside| inside.due(app)),
         }
-        self.work();
+        // What the hosts answer is worked on until it rests after every
+        // step, and it reads nothing an app holds: after a step only an app
+        // took, with no call let go, working on it again comes to the same.
+        // That is most steps, and polling every answer is a good part of one.
+        let only_an_app = matches!(next, Some(Next::Hear(_) | Next::Due(_)));
+        if let_go || !only_an_app {
+            self.work();
+        }
         true
     }
 

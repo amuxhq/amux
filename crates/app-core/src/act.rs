@@ -164,6 +164,13 @@ pub enum FieldId {
     Ask(ChatId, String, AskField),
 }
 
+/// What a native field says after each edit: the whole of its words, and
+/// the number of the words it was given that the edit was made to.
+#[uniffi::export]
+pub fn field_typed(field: FieldId, words: Words, rev: u64) -> Act {
+    field.typed(words, rev)
+}
+
 impl FieldId {
     /// What the native field says after each edit.
     pub fn typed(&self, words: Words, rev: u64) -> Act {

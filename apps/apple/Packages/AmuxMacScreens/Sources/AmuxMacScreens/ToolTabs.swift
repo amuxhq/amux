@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A tab in the tool column's strip.
 struct ToolTabItem: Identifiable {
-    let id: Tool
+    let id: UInt64
     /// None for a new tab, which is no tool yet.
     let symbol: AmuxIcon?
     let title: String
@@ -33,8 +33,8 @@ struct ToolTabItem: Identifiable {
 /// strip scrolls, the + staying in view at its end.
 struct ToolStrip<End: View>: View {
     let tabs: [ToolTabItem]
-    let selected: Tool?
-    let select: @MainActor (Tool) -> Void
+    let selected: UInt64?
+    let select: @MainActor (UInt64) -> Void
     let newTab: @MainActor () -> Void
     @ViewBuilder let end: End
     @State private var position = ScrollPosition()

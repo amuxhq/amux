@@ -296,12 +296,15 @@ amux_files(
 # 0.0.0: a release writes its own into a copy of the built app (docs/MAC.md),
 # so the build's cache never depends on a version number.
 _MAC_PACKAGES = [
-    _PACKAGES + "AmuxCore:AmuxCore",
+    _PACKAGES + "AmuxCore:AmuxAppCore",
+    _PACKAGES + "AmuxCore:AmuxBridge",
     _PACKAGES + "AmuxCore:AmuxPreview",
     _PACKAGES + "AmuxCore:AmuxTerminal",
     _PACKAGES + "AmuxCore:AmuxValues",
     _PACKAGES + "AmuxCore:AmuxWords",
     _PACKAGES + "AmuxMacScreens:AmuxMacScreens",
+    _PACKAGES + "AmuxMirror:AmuxDesk",
+    _PACKAGES + "AmuxMirror:AmuxMirror",
 ]
 
 swift_library(

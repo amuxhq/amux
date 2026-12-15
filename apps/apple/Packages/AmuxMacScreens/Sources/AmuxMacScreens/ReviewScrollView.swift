@@ -457,6 +457,7 @@ final class ReviewFeedView: NSScrollView {
     private var lastView: ReviewView?
     private var lastEmpty: ReviewEmpty?
     private var lastRounds: UInt32 = 0
+    private var lastComments: [ReviewCommentOffers] = []
     private var programmaticScroll = false
 
     public init() {
@@ -676,6 +677,12 @@ final class ReviewFeedView: NSScrollView {
         } else if pickChanged {
             invalidateSelectionDiff(old: oldSelected, new: picked)
             syncStickyHeader()
+        }
+        // What a comment offers changes with no row moving: the one being
+        // written can't be edited again, and one being deleted is busy.
+        if page.comments != lastComments {
+            lastComments = page.comments
+            syncOverlayAndHostedViews()
         }
         if let jump = page.jump, jump.n > goneTo { waitingJump = jump }
         arrive()
@@ -987,15 +994,17 @@ final class ReviewFeedView: NSScrollView {
     }
 
     private func host(_ comment: ReviewCommentRow, key: String) -> NSView {
-        let kind = comment.hashValue
+        let offers = page?.comments.first { $0.id == comment.id }
+        var hasher = Hasher()
+        hasher.combine(comment)
+        hasher.combine(offers)
+        let kind = hasher.finalize()
         if let there = activeHostedCells[key], activeHostedKinds[key] == kind { return there }
+        let desk = input?.desk ?? DeskDoing()
         let root = AnyView(
             MeasuredRowWrapper(onHeight: { [weak self] in self?.commentMeasured($0, key: key) }) { [weak self] in
-                CommentCard(
-                    comment: comment,
-                    toggle: { self?.send(.toggle(comment.id)) },
-                    edit: { self?.send(.edit(comment.id)) },
-                    delete: { self?.send(.delete(comment.id)) })
+                CommentCard(comment: comment, toggle: { self?.send(.toggle(comment.id)) }, offers: offers)
+                    .environment(\.desk, desk)
             })
         activeHostedKinds[key] = kind
         if let there = activeHostedCells[key] {

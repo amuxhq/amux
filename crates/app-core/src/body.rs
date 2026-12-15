@@ -15,7 +15,7 @@ use crate::composer::{Around, Composer, ComposerAct, ComposerNews};
 use crate::crashes::Crashes;
 use crate::devices::{Devices, DevicesAround};
 use crate::feed::Feed;
-use crate::files::{AroundFiles, FileContent, Files, FilesNews, FilesOf, FilesPane};
+use crate::files::{AroundFiles, FileContent, Files, FilesAct, FilesNews, FilesOf, FilesPane};
 use crate::fleet::{AgentRows, Fleet, FleetAct};
 use crate::kit::{
     App, Broken, ChatId, Cx, Depth, Effect, Follow, Have, HostFacts, Input, Interest, Keyboard,
@@ -30,7 +30,7 @@ use crate::review::Review;
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::Setup;
-use crate::terminals::Terminals;
+use crate::terminals::{Terminals, TerminalsNews};
 use crate::updates::Updates;
 use crate::usage::Usage;
 
@@ -114,8 +114,9 @@ pub enum News {
     OpenChat(ChatId),
     /// From now on reports go by themselves.
     AlwaysReport,
-    /// They tapped a notification about a terminal of its.
-    OpenTerminal(ChatId, u64),
+    /// They tapped a notification about a shell of its, named by its id.
+    OpenTerminal(ChatId, String),
+    Terminals(ChatId, TerminalsNews),
     /// Its agent was settled from here, or will be once its device is back.
     Settled(ChatId),
     /// Its agent was deleted from here.
@@ -235,7 +236,15 @@ impl Body {
                 }
             }
             Act::Review(id, act) => self.in_chat(&id, |chat| chat.review.act(&id, act, cx)),
-            Act::Terminals(id, act) => self.in_chat(&id, |chat| chat.terminals.act(&id, act, cx)),
+            Act::Terminals(id, act) => {
+                let others = self.shells_elsewhere(&id);
+                let Some(chat) = self.chats.get_mut(&id) else {
+                    return;
+                };
+                let news = chat.terminals.act(&id, act, &others, cx).into_iter();
+                self.news
+                    .extend(news.map(|news| News::Terminals(id.clone(), news)));
+            }
             Act::Previews(id, act) => self.in_chat(&id, |chat| chat.previews.act(&id, act, cx)),
             Act::Files(of, act) => {
                 let news = self.files(&of).and_then(|files| files.act(&of, act, cx));
@@ -274,6 +283,19 @@ impl Body {
             News::Paired { profile, host } => {
                 self.accounts.paired(profile.clone(), host.clone());
             }
+            News::Terminals(id, TerminalsNews::Captured(attachment)) => {
+                let attachment = attachment.clone();
+                self.in_chat(id, |chat| chat.composer.add(attachment));
+            }
+            // A path the shell printed opens as one in the chat does.
+            News::Terminals(id, TerminalsNews::OpenFile { path, line }) => {
+                let link = ui_view::FileLink {
+                    line: *line,
+                    ..ui_view::FileLink::whole(path)
+                };
+                let open = FilesAct::Open { link, aside: false };
+                self.act(Act::Files(FilesOf::Agent(id.clone()), open), cx);
+            }
             News::Composer(chat, ComposerNews::Pick(command)) => {
                 if let Some(setting) = AgentSetting::named(*command) {
                     self.in_chat(chat, |chat| chat.card.pick_from(setting));
@@ -308,6 +330,15 @@ impl Body {
             }
             _ => {}
         }
+    }
+
+    /// The shells the views of the other chats of `of`'s device show.
+    fn shells_elsewhere(&self, of: &ChatId) -> BTreeSet<String> {
+        let others = self.chats.iter().filter(|(id, _)| {
+            *id != of && id.profile == of.profile && id.agent.host == of.agent.host
+        });
+        let shells = others.flat_map(|(_, chat)| chat.terminals.shells());
+        shells.cloned().collect()
     }
 
     /// The files of a chat, or of a device whose files are looked through.
@@ -345,7 +376,7 @@ impl Body {
         for (id, chat) in &mut self.chats {
             let interest = wanted.entry(id.clone()).or_default();
             chat.around.open = interest.session.open;
-            interest.keep |= chat.composer.holds() || chat.files.holds();
+            interest.keep |= chat.composer.holds() || chat.files.holds() || chat.terminals.holds();
             if interest.session.depth == Depth::Wide {
                 chat.left = None;
                 continue;
@@ -522,7 +553,13 @@ impl Body {
             for one in chat.files.settle(&files, shown, cx) {
                 self.news.push(News::Files(files.clone(), one));
             }
-            chat.terminals.settle(id, tools, cx);
+            // Only the chat in front shows a terminal; another chat's tab is
+            // out of sight.
+            let none = BTreeSet::new();
+            let shown = if chat.around.open { tools } else { &none };
+            for one in chat.terminals.settle(id, shown, cx) {
+                self.news.push(News::Terminals(id.clone(), one));
+            }
             chat.previews.settle(id, tools, cx);
             chat.around.covered = chat.asks.covers(id, cx.told());
             chat.around.comments = chat.review.comments();
@@ -538,7 +575,9 @@ impl Body {
             }
         }
         for id in gone {
-            self.chats.remove(&id);
+            if let Some(mut chat) = self.chats.remove(&id) {
+                chat.terminals.let_go(&id, cx);
+            }
         }
     }
 
@@ -667,6 +706,7 @@ impl Body {
         let chat = self.chats.get(id)?;
         Some(ChatPane {
             rows: chat.feed.rows(id, told)?,
+            terminal: chat.terminals.lines(),
             parts: ChatParts {
                 feed: chat.feed.view(id, told)?,
                 ruler: chat.feed.ruler(id, told)?,

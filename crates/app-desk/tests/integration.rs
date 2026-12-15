@@ -22,6 +22,7 @@ mod settings;
 mod sidebar;
 mod support;
 mod tabs;
+mod terminals;
 mod updates;
 mod usage;
 mod window;

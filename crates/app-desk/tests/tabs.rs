@@ -38,12 +38,17 @@ impl Home {
     }
 
     /// A notification about a terminal of the agent's, clicked.
-    fn notice(&mut self, agent: &AgentKey, terminal: u64) {
+    /// The view of the shell that comes in front.
+    fn notice(&mut self, agent: &AgentKey, shell: &str) -> u64 {
         let notice = FleetAct::Notice {
             agent: agent.clone(),
-            terminal: Some(terminal.to_string()),
+            terminal: Some(shell.to_owned()),
         };
         self.act(notice);
+        let Some(Shows::Terminal(view)) = self.tabs().1 else {
+            panic!("a terminal in front: {:?}", self.tabs());
+        };
+        view
     }
 }
 
@@ -210,36 +215,36 @@ fn a_notice_about_a_terminal_opens_its_chat_with_the_terminal_in_front_and_the_k
     let other = home.agent("other");
     home.open(&other);
     home.go(DeskIntent::OpenPage(Page::Devices));
-    home.notice(&agent, 3);
+    let view = home.notice(&agent, "8a770919e867");
     assert_eq!(home.centre(), Some(agent.clone()));
     assert_eq!(
         home.tabs(),
-        (vec![Shows::Terminal(3)], Some(Shows::Terminal(3)))
+        (vec![Shows::Terminal(view)], Some(Shows::Terminal(view)))
     );
     let chat = home.here.chat(&agent);
-    assert_eq!(home.app.keys(), Some(KeysTarget::Terminal(chat, 3)));
+    assert_eq!(home.app.keys(), Some(KeysTarget::Terminal(chat, view)));
 }
 
 #[test]
 fn the_terminal_key_shows_the_terminal_looked_at_last_and_hides_one_showing() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
-    home.notice(&agent, 4);
-    home.notice(&agent, 3);
+    let four = home.notice(&agent, "0f3e2a6b1c94");
+    home.notice(&agent, "8a770919e867");
     home.tool(ToolsAct::Open(Shows::Review));
     let tab = |home: &Home, shows| {
         let tab = home.tools().tabs.iter().find(|tab| tab.shows == shows);
         tab.unwrap().show.clone()
     };
-    let four = tab(&home, Shows::Terminal(4));
-    home.press_desk(&four);
+    let tab_four = tab(&home, Shows::Terminal(four));
+    home.press_desk(&tab_four);
     let review = tab(&home, Shows::Review);
     home.press_desk(&review);
     let terminal = home.frame().menu.terminal.clone();
     home.press_desk(&terminal);
     assert_eq!(
         home.tabs().1,
-        Some(Shows::Terminal(4)),
+        Some(Shows::Terminal(four)),
         "not the last in the row"
     );
     let terminal = home.frame().menu.terminal.clone();
@@ -251,7 +256,7 @@ fn the_terminal_key_shows_the_terminal_looked_at_last_and_hides_one_showing() {
 fn the_terminal_key_does_nothing_where_no_chat_is_on_screen() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
-    home.notice(&agent, 4);
+    home.notice(&agent, "0f3e2a6b1c94");
     home.tool(ToolsAct::Toggle);
     for page in [Page::Devices, Page::Usage, Page::NewAgent] {
         home.go(DeskIntent::OpenPage(page));

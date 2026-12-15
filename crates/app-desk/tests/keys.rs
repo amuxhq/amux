@@ -41,11 +41,17 @@ impl Home {
         self.go(DeskIntent::Tools(chat, act));
     }
 
-    fn terminal_notice(&mut self, agent: &AgentKey, terminal: u64) {
+    /// A notification about one of the agent's shells, clicked: the view
+    /// of it that comes in front.
+    fn terminal_notice(&mut self, agent: &AgentKey, shell: &str) -> u64 {
         self.act(FleetAct::Notice {
             agent: agent.clone(),
-            terminal: Some(terminal.to_string()),
+            terminal: Some(shell.to_owned()),
         });
+        let Some(KeysTarget::Terminal(_, view)) = self.app.keys() else {
+            panic!("a terminal has the keys: {:?}", self.app.keys());
+        };
+        view
     }
 }
 
@@ -139,8 +145,8 @@ fn the_message_back_after_a_question_ends_takes_no_keys_from_a_search_being_type
 fn nothing_an_agent_does_takes_the_keys_from_a_terminal() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
-    home.terminal_notice(&agent, 3);
-    let terminal = KeysTarget::Terminal(home.here.chat(&agent), 3);
+    let view = home.terminal_notice(&agent, "8a770919e867");
+    let terminal = KeysTarget::Terminal(home.here.chat(&agent), view);
     assert_eq!(home.app.keys(), Some(terminal.clone()));
     home.finishes(&agent, "done");
     home.asks_to_run(&agent);
@@ -152,8 +158,8 @@ fn nothing_an_agent_does_takes_the_keys_from_a_terminal() {
 fn closing_a_terminal_with_the_keys_gives_them_to_the_terminal_after_it_else_the_message() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
-    home.terminal_notice(&agent, 3);
-    home.terminal_notice(&agent, 4);
+    let three = home.terminal_notice(&agent, "8a770919e867");
+    let four = home.terminal_notice(&agent, "0f3e2a6b1c94");
     let chat = home.here.chat(&agent);
     let tab = |home: &Home, terminal| {
         let tabs = &home.frame().tools.as_ref().unwrap().tabs;
@@ -162,11 +168,11 @@ fn closing_a_terminal_with_the_keys_gives_them_to_the_terminal_after_it_else_the
             .find(|tab| tab.shows == Shows::Terminal(terminal));
         tab.unwrap().id
     };
-    let four = tab(&home, 4);
-    home.tools_of(&agent, ToolsAct::Close(four));
-    assert_eq!(home.app.keys(), Some(KeysTarget::Terminal(chat, 3)));
-    let three = tab(&home, 3);
-    home.tools_of(&agent, ToolsAct::Close(three));
+    let tab_four = tab(&home, four);
+    home.tools_of(&agent, ToolsAct::Close(tab_four));
+    assert_eq!(home.app.keys(), Some(KeysTarget::Terminal(chat, three)));
+    let tab_three = tab(&home, three);
+    home.tools_of(&agent, ToolsAct::Close(tab_three));
     assert_eq!(home.app.keys(), Some(home.message(&agent)));
 }
 
@@ -174,7 +180,7 @@ fn closing_a_terminal_with_the_keys_gives_them_to_the_terminal_after_it_else_the
 fn closing_a_terminal_without_the_keys_moves_nothing() {
     let mut home = at_home();
     let agent = home.agent("fix-login");
-    home.terminal_notice(&agent, 3);
+    home.terminal_notice(&agent, "8a770919e867");
     let search = home.search_field();
     home.app.click_into(Some(search.clone()));
     let tabs = &home.frame().tools.as_ref().unwrap().tabs;

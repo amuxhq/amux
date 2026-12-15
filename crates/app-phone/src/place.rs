@@ -54,6 +54,8 @@ pub struct Place {
     offered: bool,
     /// The files open on a page, each let go once its page has gone.
     files: Vec<(FilesOf, u64)>,
+    /// A shell a notification named, for its chat once that is there.
+    asked: Option<(ChatId, String)>,
     ids: u64,
 }
 
@@ -71,6 +73,7 @@ impl Place {
             keys: None,
             offered: false,
             files: Vec::new(),
+            asked: None,
             ids: 0,
         }
     }
@@ -294,6 +297,22 @@ impl Place {
     pub(crate) fn over_chat(&mut self, chat: &ChatId, page: PhonePage) {
         if self.reading() == Some(chat) {
             self.push(Tab::Agents, page);
+        }
+    }
+
+    pub(crate) fn ask_terminal(&mut self, chat: ChatId, terminal: String) {
+        self.asked = Some((chat, terminal));
+    }
+
+    /// The shell a notification named, once its chat is there to show it.
+    pub(crate) fn asked_terminal(&mut self, body: &Body) -> Option<(ChatId, String)> {
+        (self.asked).take_if(|(chat, _)| body.chats.contains_key(chat))
+    }
+
+    /// A page whose view went, wherever it is.
+    pub(crate) fn drop_page(&mut self, page: &PhonePage) {
+        for tab in [Tab::Agents, Tab::Devices] {
+            self.stack_mut(tab).retain(|at| at.page != *page);
         }
     }
 

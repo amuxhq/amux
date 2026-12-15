@@ -21,6 +21,7 @@ use app_core::files::FilesOf;
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Kit, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
 use app_core::settings::Switch;
+use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
 pub use place::{Place, StackPage};
 pub use screen::{
@@ -222,11 +223,18 @@ impl Shape for Phone {
             News::OpenChat(chat) => place.open_chat(body, chat),
             News::OpenTerminal(chat, terminal) => {
                 place.open_chat(body, chat.clone());
-                place.over_chat(
-                    &chat,
-                    PhonePage::Tool(chat.clone(), Tool::Terminal(terminal)),
-                );
+                place.ask_terminal(chat, terminal);
             }
+            // A terminal shown opens as a page over its chat.
+            News::Terminals(chat, TerminalsNews::Shown(view)) => {
+                let page = PhonePage::Tool(chat.clone(), Tool::Terminal(view));
+                place.over_chat(&chat, page);
+            }
+            News::Terminals(chat, TerminalsNews::Gone(view)) => {
+                place.drop_page(&PhonePage::Tool(chat, Tool::Terminal(view)));
+            }
+            // Where each of these goes is built with the pages.
+            News::Terminals(_, TerminalsNews::Captured(_) | TerminalsNews::OpenFile { .. }) => {}
             News::Settled(chat) => place.settled(&chat),
             News::Deleted(chat) => place.forget(&chat),
             News::Files(of, news) => place.heard_of(body, of, news),
@@ -238,7 +246,11 @@ impl Shape for Phone {
     }
 
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
-        place.settle(body, cx.told())
+        let asked = place.asked_terminal(body);
+        if let Some((chat, terminal)) = asked.clone() {
+            body.act(Act::Terminals(chat, TerminalsAct::Show { terminal }), cx);
+        }
+        place.settle(body, cx.told()) || asked.is_some()
     }
 
     fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {

@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 
 use app_core::fleet::FleetAct;
 use app_core::kit::{ChatId, Cx, Have, ProfileId, Told};
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, Attention, Body, ByteKey, Filing, Page, attention};
 
 use crate::files::DeviceFiles;
 use crate::history::Walk;
 use crate::keys::Keys;
 use crate::start::Start;
-use crate::tools::Tools;
+use crate::tools::{Shows, Tools};
 
 /// The part of the window the rail has in front.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
@@ -53,6 +54,8 @@ pub struct Place {
     /// A chat's picker for one of its settings, over its message.
     pub(crate) picker: Option<(ChatId, app_core::composer::ClientCommand)>,
     pub(crate) device: Option<DeviceFiles>,
+    /// A shell a notification named, for its chat once that is there.
+    pub(crate) asked: Option<(ChatId, String)>,
 }
 
 impl Default for Place {
@@ -72,6 +75,7 @@ impl Default for Place {
             start: Start::default(),
             picker: None,
             device: None,
+            asked: None,
         }
     }
 }
@@ -236,10 +240,21 @@ impl Place {
         }
         self.listed = listed;
         let shown = self.chat_shown().cloned();
-        let before = self.tools.len();
-        self.tools
-            .retain(|chat, _| Some(chat) == shown.as_ref() || !put_away(chat, cx.told()));
-        moved |= self.tools.len() != before;
+        let gone: Vec<ChatId> = (self.tools.keys())
+            .filter(|chat| Some(*chat) != shown.as_ref() && put_away(chat, cx.told()))
+            .cloned()
+            .collect();
+        for chat in gone {
+            // Its terminals' tabs close as ✕ closes them.
+            let tools = self.tools.remove(&chat).into_iter().flat_map(|it| it.tabs);
+            for tab in tools {
+                if let Shows::Terminal(view) = tab.shows {
+                    let close = Act::Terminals(chat.clone(), TerminalsAct::Close { view });
+                    body.act(close, cx);
+                }
+            }
+            moved = true;
+        }
         moved
     }
 

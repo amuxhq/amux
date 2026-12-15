@@ -78,6 +78,8 @@ pub enum Why {
     NoDevice,
     /// The device cannot be reached just now.
     OutOfReach,
+    /// The agent's device does not run terminals.
+    NoTerminals,
     NoFolder,
     /// The device has not said which agents it runs.
     NoAgent,

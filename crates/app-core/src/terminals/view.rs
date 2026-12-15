@@ -43,6 +43,8 @@ pub struct TerminalItem {
     pub views: u32,
     pub running_since_ms: u64,
     pub used_at_ms: u64,
+    /// This app's view of it, which has a tab, if it has one.
+    pub tab: Option<u64>,
     pub show: Offer,
 }
 
@@ -180,7 +182,9 @@ impl Terminals {
             let show = TerminalsAct::Show {
                 terminal: summary.id.clone(),
             };
-            item(summary, act(show))
+            let mut views = self.views.iter();
+            let tab = views.find(|(_, view)| view.terminal.as_ref() == Some(&summary.id));
+            item(summary, tab.map(|(id, _)| *id), act(show))
         };
         let tabs = self.views.iter().map(|(id, view)| {
             let summary = shells
@@ -346,7 +350,7 @@ impl View {
     }
 }
 
-fn item(summary: &TerminalSummary, show: Offer) -> TerminalItem {
+fn item(summary: &TerminalSummary, tab: Option<u64>, show: Offer) -> TerminalItem {
     TerminalItem {
         id: summary.id.clone(),
         name: summary.name.clone(),
@@ -362,6 +366,7 @@ fn item(summary: &TerminalSummary, show: Offer) -> TerminalItem {
         views: summary.views,
         running_since_ms: summary.running_since_ms,
         used_at_ms: summary.used_at_ms,
+        tab,
         show,
     }
 }

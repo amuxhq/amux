@@ -242,6 +242,26 @@ fn a_new_terminal_leaves_the_others_as_they_were() {
 }
 
 #[test]
+fn each_shell_listed_says_which_tab_has_it() {
+    let mut desk = at_the_desk();
+    let first = desk.open_terminal();
+    let second = desk.new_terminal();
+    let elsewhere = desk.studio.starts_terminal(&desk.agent);
+    desk.until_drawn();
+    let shells = desk.terminals().shells.iter();
+    let mut tabs: Vec<(String, Option<u64>)> =
+        shells.map(|shell| (shell.id.clone(), shell.tab)).collect();
+    tabs.sort_by_key(|(_, tab)| *tab);
+    let ids: Vec<Option<u64>> = tabs.iter().map(|(_, tab)| *tab).collect();
+    assert_eq!(ids, [None, Some(first), Some(second)]);
+    assert_eq!(
+        tabs[0].0,
+        elsewhere.id(),
+        "the one started elsewhere has none"
+    );
+}
+
+#[test]
 fn keys_typed_while_the_shell_is_made_arrive_once_in_order() {
     let mut desk = at_the_desk();
     let held = desk.hold_reply(Kind::CreateTerminal);

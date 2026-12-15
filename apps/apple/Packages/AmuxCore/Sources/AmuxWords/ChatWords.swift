@@ -674,6 +674,37 @@ public enum ChatWords {
         }
     }
 
+    /// The same from the core's own word on what the composer waits for,
+    /// where it gives one.
+    public static func placeholder(
+        _ composer: Composer?, wait: ComposerWait?, host: String, working: Bool, limit: String? = nil,
+        device: Device = .phone
+    ) -> String {
+        let kept = String(localized: "your draft is kept")
+        switch wait {
+        case nil:
+            return placeholder(composer, host: host, reach: .away, working: working, limit: limit, device: device)
+        case .catchingUp?:
+            return String(localized: "Catching up · \(kept)")
+        case .reconnecting?:
+            return String(localized: "Reconnecting · \(kept)")
+        case .hostAway(let named, let away)?:
+            let host = named ?? host
+            switch away {
+            case .deviceRevoked:
+                return device == .mac
+                    ? String(localized: "\(host) unpaired this Mac · \(kept)")
+                    : String(localized: "\(host) unpaired this phone · \(kept)")
+            case .deviceSignedOut:
+                return device == .mac
+                    ? String(localized: "This Mac is signed out · \(kept)")
+                    : String(localized: "This phone is signed out · \(kept)")
+            case .offline, .relayNeedsPro:
+                return String(localized: "\(host) is out of reach · \(kept)")
+            }
+        }
+    }
+
     public static func queued(_ row: QueuedRow) -> String {
         if row.steered { return String(localized: "steered") }
         if let agent = row.fromAgent { return String(localized: "queued from \(agent)") }

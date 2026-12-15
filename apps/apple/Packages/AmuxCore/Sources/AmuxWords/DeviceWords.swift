@@ -157,10 +157,11 @@ public enum DeviceWords {
         return host.lastSeenMs.map { sentence(day($0, now: now)) }
     }
 
+    /// None where the core keeps no such day, as for this device itself.
     public static func lastSeen(_ row: DeviceRow, now: Date) -> String? {
+        guard let seen = row.lastSeenMs else { return row.line == .notYet ? String(localized: "Not yet") : nil }
         if row.reach.online { return String(localized: "Now") }
-        if row.line == .notYet { return String(localized: "Not yet") }
-        return row.lastSeenMs.map { sentence(day($0, now: now)) }
+        return sentence(day(seen, now: now))
     }
 
     /// When this device paired with it, for its own page.

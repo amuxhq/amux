@@ -56,7 +56,7 @@ struct PlacePicker: View {
             .onKeyPress(.downArrow) { act(.move(1)); return .handled }
             .onKeyPress(.upArrow) { act(.move(-1)); return .handled }
             .onKeyPress(.return) { desk.press(folders.enter); return .handled }
-            .onKeyPress(.escape) { act(.close); return .handled }
+            .onKeyPress(.escape) { desk.press(folders.close); return .handled }
             .onKeyPress(.tab) { look() }
             // With words typed, they move the caret among them.
             .onKeyPress(.rightArrow) { typed ? .ignored : look() }

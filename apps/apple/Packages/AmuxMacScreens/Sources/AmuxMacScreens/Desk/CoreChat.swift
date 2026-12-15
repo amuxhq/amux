@@ -139,6 +139,8 @@ public final class CoreChat: ChatSurface {
         return MessageJump(order: row.order, row: jump.row, number: Int(jump.number))
     }
 
+    public var nothingYet: Bool { feed.nothingYet }
+
     public var leftAt: (row: String, below: CGFloat)? {
         feed.leftAt.map { ($0.row, CGFloat($0.below)) }
     }

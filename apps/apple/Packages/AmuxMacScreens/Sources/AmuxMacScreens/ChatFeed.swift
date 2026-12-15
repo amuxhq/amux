@@ -11,6 +11,9 @@ enum FeedItem: Hashable {
     case older
     /// The chat still empty a moment after opening.
     case loading
+    /// The chat has caught up and holds nothing, so the feed says so rather
+    /// than standing blank.
+    case nothingYet
     case row(String)
     /// A prompt on its way, by its place among those landing.
     case landing(Int)
@@ -214,6 +217,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
             _ = chat.landing
             _ = chat.olderNotice
             _ = chat.empty
+            _ = chat.nothingYet
             _ = chat.loadingHint
             _ = chat.toNewest
             _ = chat.marks
@@ -236,6 +240,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         // Read from its machine and still empty is an empty chat, not one
         // on its way.
         if chat.empty, chat.loadingHint { items.append(.loading) }
+        if chat.nothingYet { items.append(.nothingYet) }
         let activity = chat.activity
         let ids = chat.ids
         let asked = chat.ask?.itemKey
@@ -617,7 +622,7 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
 
     private func configure(_ cell: MacFeedCell, for item: FeedItem, chat: any ChatSurface) {
         switch item {
-        case .older, .loading, .activity:
+        case .older, .loading, .nothingYet, .activity:
             (cell as? MacNoticeCell)?.configure(item: item, chat: chat, host: context.host)
         case .landing(let index):
             guard index < chat.landing.count else { return }

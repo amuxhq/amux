@@ -117,7 +117,7 @@ class MacFeedCell: NSView {
 
     static func kind(for item: FeedItem, chat: any ChatSurface) -> MacFeedCellKind {
         switch item {
-        case .older, .loading, .activity:
+        case .older, .loading, .nothingYet, .activity:
             return .notice
         case .landing:
             return .prompt
@@ -1648,7 +1648,8 @@ final class MacRuleCell: MacFeedCell {
 
 // MARK: - 5. MacNoticeCell (Older, Loading, Activity)
 
-/// Native AppKit cell for feed notices (`.older`, `.loading`, `.activity`).
+/// Native AppKit cell for feed notices (`.older`, `.loading`, `.nothingYet`,
+/// `.activity`).
 @MainActor
 final class MacNoticeCell: MacFeedCell {
     private let label = makeLabel(font: MacFeedTypography.stepFont, color: Palette.nsTextTertiary, maxLines: 2)
@@ -1667,6 +1668,7 @@ final class MacNoticeCell: MacFeedCell {
         case empty
         case older(String)
         case loading(String)
+        case nothingYet
         case activity(Activity, Int, GroupState?)
     }
 
@@ -1700,6 +1702,8 @@ final class MacNoticeCell: MacFeedCell {
             nextMode = .older(text)
         case .loading:
             nextMode = .loading(host)
+        case .nothingYet:
+            nextMode = .nothingYet
         case .activity:
             if let activity = chat.activity {
                 nextMode = .activity(activity, chat.backgroundJobs, chat.liveSubagents)
@@ -1727,6 +1731,11 @@ final class MacNoticeCell: MacFeedCell {
             label.stringValue = "Loading chat from \(hostName)…"
             spinner.isHidden = false
             spinner.startAnimation(nil)
+        case .nothingYet:
+            label.font = MacFeedTypography.stepFont
+            label.textColor = Palette.nsTextTertiary
+            label.alignment = .center
+            label.stringValue = "Nothing here yet. Write to the agent below to start."
         case .activity:
             let dot = workingDot ?? {
                 let d = MacWorkingDotView()
@@ -1783,7 +1792,7 @@ final class MacNoticeCell: MacFeedCell {
         switch mode {
         case .empty: 0
         case .older: 28
-        case .loading: 60
+        case .loading, .nothingYet: 60
         case .activity: 28
         }
     }
@@ -1802,6 +1811,8 @@ final class MacNoticeCell: MacFeedCell {
             let sx = max(0, (w - totalW) / 2)
             spinner.frame = CGRect(x: sx, y: 41, width: 16, height: 16)
             label.frame = CGRect(x: sx + 24, y: 39 + GridLine.words, width: textW, height: GridLine.line)
+        case .nothingYet:
+            label.frame = CGRect(x: 0, y: 39, width: w, height: GridLine.line)
         case .activity:
             workingDot?.frame = CGRect(x: 0, y: 0, width: GridLine.cell, height: GridLine.line)
             label.frame = CGRect(

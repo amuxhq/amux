@@ -84,6 +84,7 @@ impl Composer {
                     self.asked.extend(id);
                 }
             }
+            ComposerAct::Light(command) => self.lit = Some(command),
             ComposerAct::Recall => {
                 let last = cx.told().session(chat);
                 let last = last.and_then(|session| last_message(session.state()));

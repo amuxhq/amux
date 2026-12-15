@@ -1,6 +1,6 @@
 //! Writing to an agent.
 
-use app_core::composer::{ComposerAct, Dictation, Notice};
+use app_core::composer::{ComposerAct, Dictation, Notice, SendOrStop};
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::{Effect, FileBytes, FileId, Hearing, HostNews, Input, Kind, Offer, Words};
 use app_core::message::{MessageAct, NotAttached, NotAttachedWhy};
@@ -1480,6 +1480,20 @@ fn stopping_ends_the_turn_and_leaves_the_words_and_the_agent() {
     desk.press_send();
     desk.w.settle();
     assert_eq!(desk.heard(), ["start", "half a thought"]);
+}
+
+#[test]
+fn one_button_stops_an_agent_at_work_until_there_is_something_to_send() {
+    let mut desk = at_the_desk();
+    let nothing = Offer::Disabled(Why::NothingWritten);
+    assert_eq!(desk.composer().button, SendOrStop::Send(nothing));
+    desk.say("start");
+    let stop = desk.composer().stop.clone();
+    assert!(stop.ready().is_some());
+    assert_eq!(desk.composer().button, SendOrStop::Stop(stop));
+    desk.type_words("and then");
+    let composer = desk.composer();
+    assert_eq!(composer.button, SendOrStop::Queue(composer.send.clone()));
 }
 
 #[test]

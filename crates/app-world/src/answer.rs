@@ -22,7 +22,7 @@ use settings::experiments;
 
 use crate::carry::{Answering, Written};
 use crate::here::Here;
-use crate::{install, pairing as pairs};
+use crate::{install, pairing as pairs, terminals};
 
 /// Starts answering `request` on `here`, asked for by `who`. What the app
 /// says after it is read from `written`.
@@ -328,16 +328,19 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
 
         request @ (Request::Terminals(_)
         | Request::CreateTerminal(_)
+        | Request::EndTerminal(_)
+        | Request::CloseTerminal(_)
         | Request::RenameTerminal(_)
         | Request::CaptureTerminal(_)
-        | Request::AttachTerminal(_)) => {
-            panic!("a world does not carry {:?} yet", request.kind())
-        }
+        | Request::AttachTerminal(_)) => terminals::answer(here, who, request, written)
+            .unwrap_or_else(|| one(async { Err(no_such_service()) })),
     }
 }
 
 /// An answer that comes whole.
-fn one(answer: impl Future<Output = Result<Response, wire::Error>> + 'static) -> Answering {
+pub(crate) fn one(
+    answer: impl Future<Output = Result<Response, wire::Error>> + 'static,
+) -> Answering {
     Box::pin(stream::once(answer))
 }
 

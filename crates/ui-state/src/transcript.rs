@@ -627,6 +627,13 @@ impl Transcript {
             .map(|(&start, segment)| start..=segment.end)
     }
 
+    /// Whether something that ends a run follows the one the item at `order`
+    /// sits in.
+    pub fn run_closed(&self, order: u64) -> bool {
+        let run = self.runs.containing(order);
+        run.is_some_and(|(_, segment)| segment.closed)
+    }
+
     /// Applies one full item under the window rules and returns the keys whose
     /// rows may differ.
     pub(crate) fn upsert(&mut self, item: Item, changed: &mut Changed) {

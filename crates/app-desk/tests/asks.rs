@@ -1,5 +1,6 @@
 //! Answering what an agent asks.
 
+use app_core::accounts::Holder;
 use app_core::asks::{AnswerKey, AskField, AsksAct, AsksView, FormEntry, Questions};
 use app_core::composer::Notice;
 use app_core::kit::{Cx, Effect, HostFacts, Kind, Offer, Told};
@@ -24,7 +25,7 @@ use crate::support::{Desk, far_away, while_it_works};
 const READ_MS: i64 = 500;
 
 impl Desk {
-    fn asked(&mut self, key: &str, ask: Ask) {
+    pub fn asked(&mut self, key: &str, ask: Ask) {
         self.studio.agent_asks(&self.agent, key, ask);
     }
 
@@ -51,7 +52,7 @@ impl Desk {
         FieldId::Ask(self.chat.clone(), self.ask().card.key.clone(), field)
     }
 
-    fn write_in(&mut self, field: AskField, words: &str) {
+    pub fn write_in(&mut self, field: AskField, words: &str) {
         let field = self.ask_field(field);
         self.app.type_into(&field, words);
     }
@@ -144,7 +145,7 @@ fn questions(questions: Vec<Question>) -> Ask {
     Ask::Question(QuestionAsk { questions })
 }
 
-fn three_questions() -> Ask {
+pub fn three_questions() -> Ask {
     questions(vec![
         question("Which?", &["red", "blue"]),
         question("How many?", &["one", "two"]),
@@ -928,6 +929,10 @@ impl Shape for Steps {
 
     fn new(config: DeskConfig) -> Place {
         DeskShape::new(config)
+    }
+
+    fn holder(config: &DeskConfig) -> Holder {
+        DeskShape::holder(config)
     }
 
     fn manner(config: &DeskConfig) -> Manner {

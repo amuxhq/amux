@@ -18,6 +18,13 @@ pub enum Offer<A, W = ()> {
     Ready(A),
 }
 
+/// Nothing to do, until something is offered.
+impl<A, W> Default for Offer<A, W> {
+    fn default() -> Self {
+        Offer::Hidden
+    }
+}
+
 impl<A, W> Offer<A, W> {
     pub fn ready(&self) -> Option<&A> {
         match self {
@@ -120,6 +127,12 @@ impl<T> Shared<T> {
     }
 }
 
+impl<T> From<Arc<T>> for Shared<T> {
+    fn from(value: Arc<T>) -> Self {
+        Self(value)
+    }
+}
+
 impl<T> Clone for Shared<T> {
     fn clone(&self) -> Self {
         Self(self.0.clone())
@@ -219,6 +232,14 @@ impl<T> RowsMoved<T> {
 /// and put back, so a row's place never changes under a reader who did not
 /// see it go.
 pub fn rows_moved<T: Keyed + PartialEq>(was: &[Shared<T>], now: &[Shared<T>]) -> RowsMoved<T> {
+    // Most changes to a long list are to a row or two at its end, and the
+    // rest need not be looked up.
+    let pairs = was.iter().zip(now);
+    let above = pairs.take_while(|(was, now)| was == now).count();
+    let (was, now) = (&was[above..], &now[above..]);
+    let pairs = was.iter().rev().zip(now.iter().rev());
+    let below = pairs.take_while(|(was, now)| was == now).count();
+    let (was, now) = (&was[..was.len() - below], &now[..now.len() - below]);
     let places: HashMap<T::Id, usize> = now
         .iter()
         .enumerate()
@@ -242,15 +263,15 @@ pub fn rows_moved<T: Keyed + PartialEq>(was: &[Shared<T>], now: &[Shared<T>]) ->
             true => {
                 held.insert(row.id(), row);
             }
-            false => removed.push(at),
+            false => removed.push(above + at),
         }
     }
     let mut inserted = Vec::new();
     let mut changed = Vec::new();
     for (at, row) in now.iter().enumerate() {
         match held.get(&row.id()) {
-            None => inserted.push((at, row.clone())),
-            Some(was) if *was != row => changed.push((at, row.clone())),
+            None => inserted.push((above + at, row.clone())),
+            Some(was) if *was != row => changed.push((above + at, row.clone())),
             Some(_) => {}
         }
     }
@@ -310,6 +331,17 @@ mod tests {
         assert_eq!((grown.inserted.len(), grown.changed.len()), (1, 1));
         let paged = level(&[(5, "e")], &[(3, "c"), (4, "d"), (5, "e")]);
         assert!(paged.changed.is_empty() && paged.removed.is_empty());
+    }
+
+    #[test]
+    fn what_moves_between_rows_that_stay_is_placed_in_the_whole_list() {
+        let moved = level(
+            &[(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e")],
+            &[(1, "a"), (6, "f"), (3, "more"), (4, "d"), (5, "e")],
+        );
+        assert_eq!(moved.removed, [1]);
+        assert_eq!(moved.inserted, [(1, Shared::new(Row(6, "f")))]);
+        assert_eq!(moved.changed, [(2, Shared::new(Row(3, "more")))]);
     }
 
     #[test]

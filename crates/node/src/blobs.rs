@@ -137,7 +137,10 @@ pub async fn put(
 }
 
 /// Writes the attachment; the same bytes twice are one file.
-async fn write(host: &impl Host, mut request: PutBlobRequest) -> Result<BlobRef, BlobError> {
+pub(crate) async fn write(
+    host: &impl Host,
+    mut request: PutBlobRequest,
+) -> Result<BlobRef, BlobError> {
     within_limit(&request)?;
     let bytes = std::mem::take(&mut request.bytes);
     let hash = Sha256::digest(&bytes).to_vec();

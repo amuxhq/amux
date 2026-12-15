@@ -19,8 +19,10 @@ mod view;
 
 pub(crate) use rules::{accepted, show_prompt};
 use ui_state::InputId;
+pub use ui_view::ClientCommand;
+use ui_view::ReviewChip;
 pub use view::{ComposerView, QueuedView, UnderwayView};
-use wire::{Attachment, ByteKey};
+use wire::{Attachment, ByteKey, PromptInput};
 
 use crate::act::Gone;
 use crate::kit::{Memo, Ms, Outcome, Words};
@@ -45,8 +47,11 @@ pub enum ComposerAct {
     Resend(ByteKey),
     /// The same, given up.
     Discard(ByteKey),
-    /// Ends the turn under way. The agent stays.
+    /// Ends the turn under way, and the agent stays; in the chat of a
+    /// subagent its parent runs, stops the subagent.
     Stop,
+    /// Writes the chat's last message again, to send or change.
+    Recall,
     Dictate,
     StopDictating,
     PutAwayNotice,
@@ -109,9 +114,9 @@ pub enum Notice {
 /// Review comments waiting to go with the next message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comments {
-    pub count: u32,
-    /// What carries them in a message.
-    pub attachment: Attachment,
+    pub chip: ReviewChip,
+    /// What carries them in a message, once they have been read.
+    pub attachment: Option<Attachment>,
 }
 
 /// What the rest of the chat is, as the composer needs to know it.
@@ -140,13 +145,13 @@ pub struct Composer {
     asked: Vec<InputId>,
     /// The review comments that went with a message, hidden until the
     /// agent's host says what became of them.
-    carried: Option<(InputId, Attachment)>,
+    carried: Option<(InputId, Comments)>,
     once_attached: bool,
     dictation: Dictation,
-    /// What was written when the person began to speak.
-    dictated_onto: Option<Words>,
+    /// While the person speaks.
+    dictated: Option<Dictated>,
     notice: Option<Notice>,
-    lists: Memo<(u64, Vec<InputId>), view::Lists>,
+    lists: Memo<view::From, view::Lists>,
 }
 
 /// What this device keeps of the message being written.
@@ -166,14 +171,31 @@ struct Draft {
 struct Parcel {
     id: InputId,
     message: Message,
-    comments: Option<Attachment>,
+    comments: Option<Comments>,
 }
 
 #[derive(Debug)]
 struct Restarting {
-    /// The message it starts with, and its words as they were written.
-    with: Option<(InputId, Words)>,
+    with: Option<First>,
     outcome: Outcome<wire::ResumeAgentResponse>,
+}
+
+/// The message an agent is started again with.
+#[derive(Debug)]
+struct First {
+    id: InputId,
+    prompt: PromptInput,
+    /// The words it was made of, which stay in the field until it has gone;
+    /// none for one sent again, whose words are only here.
+    typed: Option<Words>,
+}
+
+#[derive(Debug)]
+struct Dictated {
+    /// What was written when the person began to speak.
+    onto: Words,
+    /// That and what was heard since.
+    with: Words,
 }
 
 #[derive(Debug)]
@@ -195,4 +217,11 @@ struct Withdrawing {
     target: InputId,
     text: String,
     attachments: Vec<Attachment>,
+    /// The turn it waited behind.
+    turn: Option<u64>,
+    /// The answer was lost and it still waits: it may yet be taken back, or
+    /// the person may ask again.
+    unsure: bool,
+    /// They did, so that it waits no longer may be the first one's doing.
+    again: bool,
 }

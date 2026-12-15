@@ -35,6 +35,9 @@ pub(crate) struct Shell {
     pub(crate) settings: Rc<HostSettings>,
     pub(crate) offers: Offers,
     pub(crate) workspaces: Arc<Workspaces>,
+    /// The roots of the workspaces it was told to remove, whose terminals
+    /// end with them.
+    pub(crate) emptied: RefCell<Vec<String>>,
     pub(crate) account: Arc<Account>,
     /// The account offered to other devices, and theirs to this one, since
     /// the daemon started.
@@ -85,6 +88,7 @@ impl Shell {
             reports: dir.join("reports"),
             settings,
             workspaces: Arc::new(workspaces),
+            emptied: RefCell::default(),
             sign_ins: RefCell::new(Rc::new(SignInOffers::new(account.clone()))),
             said_pays: Cell::new(None),
             account,

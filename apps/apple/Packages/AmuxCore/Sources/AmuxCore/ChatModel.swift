@@ -1233,43 +1233,17 @@ public final class ChatModel: TerminalSurface {
             case .acted(let acted)?:
                 switch acted {
                 case .done: if composed == typed { clearDraft() }
-                case .rejected(let reason): notice = Self.notSent(reason)
+                case .rejected(let reason): notice = ChatWords.notSent(reason)
                 case .failed(let reason): notice = reason
-                case .notConfirmed: notice = Self.notConfirmed
+                case .notConfirmed: notice = ChatWords.notConfirmed
                 }
             case .refused(let command, let offered, let hint)?:
-                notice = Self.refused(command: command, offered: offered, hint: hint, agent: frame?.provider.name)
+                notice = ChatWords.noSuchCommand(command, offered: offered, hint: hint, agent: frame?.provider.name)
             case .unknown(let command, let value, let offered)?:
-                notice = Self.unknown(command, value: value, offered: offered)
+                notice = ChatWords.noSuchValue(command, value: value, offered: offered)
             case nil:
                 notice = Self.closed
             }
-        }
-    }
-
-    /// "Codex does not run /status here. It runs /compact, /clear." or, for a
-    /// skill, "Codex takes a skill as a mention: type $lint."
-    static func refused(command: String, offered: [String], hint: String? = nil, agent named: String?) -> String {
-        let name = command.hasPrefix("/") ? command : "/" + command
-        let agent = named.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "This agent")
-        if let hint { return String(localized: "\(agent) takes a skill as a mention: type \(hint).") }
-        let runs = offered.map { $0.hasPrefix("/") || $0.hasPrefix("$") ? $0 : "/" + $0 }
-        guard !runs.isEmpty else { return String(localized: "\(agent) does not run \(name) here.") }
-        return String(localized: "\(agent) does not run \(name) here. It runs \(runs.joined(separator: ", ")).")
-    }
-
-    /// "No model named fast. It offers sonnet, opus."
-    static func unknown(_ command: ClientCommand, value: String, offered: [String]) -> String {
-        let list = offered.joined(separator: ", ")
-        switch command {
-        case .effort:
-            return offered.isEmpty
-                ? String(localized: "No effort level named \(value).")
-                : String(localized: "No effort level named \(value). It offers \(list).")
-        default:
-            return offered.isEmpty
-                ? String(localized: "No model named \(value).")
-                : String(localized: "No model named \(value). It offers \(list).")
         }
     }
 
@@ -1305,7 +1279,7 @@ public final class ChatModel: TerminalSurface {
                    takenBack.insert(outcome.inputId).inserted
                 {
                     restore(sent)
-                    notice = Self.notSent(reason)
+                    notice = ChatWords.notSent(reason)
                     source.discard(outcome.inputId)
                 }
             }
@@ -1328,9 +1302,9 @@ public final class ChatModel: TerminalSurface {
             case .done?:
                 if composed == sent { clearDraft() }
                 jumpToNewest()
-            case .rejected(let reason)?: notice = Self.notSent(reason)
+            case .rejected(let reason)?: notice = ChatWords.notSent(reason)
             case .failed(let reason)?: notice = reason
-            case .notConfirmed?: notice = Self.notConfirmed
+            case .notConfirmed?: notice = ChatWords.notConfirmed
             case nil: notice = Self.closed
             }
         }
@@ -1762,31 +1736,8 @@ public final class ChatModel: TerminalSurface {
         if let sent = source.draft(of: refused.inputId) { restore(sent) }
         // A refused prompt marked nothing sent: the chip is back.
         sentChip = nil
-        notice = Self.notSent(refused.reason)
+        notice = ChatWords.notSent(refused.reason)
         source.discard(refused.inputId)
-    }
-
-    /// Why an input was not sent, as a notice.
-    static func notSent(_ refused: Refusal) -> String {
-        String(localized: "Not sent: \(refusal(refused))")
-    }
-
-    /// Why the agent or its host refused an input: the refusal's own words
-    /// when it has them.
-    public static func refusal(_ refused: Refusal) -> String {
-        if let detail = refused.detail { return detail }
-        return switch refused.reason {
-        case .exited: String(localized: "it had exited")
-        case .exiting: String(localized: "it was exiting")
-        case .agentClosed: String(localized: "it is settled")
-        case .draining: String(localized: "its device is shutting down")
-        case .hostUnreachable: String(localized: "its device is away")
-        case .unsupported: String(localized: "this agent can’t take it")
-        case .closedAsk: String(localized: "the ask had already closed")
-        case .notQueued: String(localized: "it was no longer queued")
-        case .tooLong: String(localized: "it is longer than the agent takes")
-        case .unspecified: String(localized: "it was refused")
-        }
     }
 
     /// This client's prompts on their way that are drawn at the feed's
@@ -1873,12 +1824,12 @@ public final class ChatModel: TerminalSurface {
             let outcome = await body(source)
             switch outcome {
             case .done?: done?()
-            case .rejected(let reason)?: notice = Self.notSent(reason)
+            case .rejected(let reason)?: notice = ChatWords.notSent(reason)
             case .failed(let reason)?: notice = reason
             case .notConfirmed?:
                 // An answer the card itself now says was not confirmed, with
                 // Resend and Discard, is not said a second time above it.
-                if case .notConfirmed? = ask?.state {} else { notice = Self.notConfirmed }
+                if case .notConfirmed? = ask?.state {} else { notice = ChatWords.notConfirmed }
             case nil: notice = Self.closed
             }
         }
@@ -1888,8 +1839,6 @@ public final class ChatModel: TerminalSurface {
         String(localized: "\(name) is not attached: \(failure.description)")
     }
 
-    static let notConfirmed = String(
-        localized: "The connection dropped before the agent answered.")
     static let closed = String(localized: "This chat is closed.")
 }
 

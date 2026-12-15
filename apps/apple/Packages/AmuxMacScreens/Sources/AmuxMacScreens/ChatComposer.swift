@@ -1,0 +1,123 @@
+import AmuxAppCore
+import AmuxMirror
+import AmuxValues
+import AmuxWords
+import SwiftUI
+
+/// Where the person writes to a chat's agent, as the app's core has it: the
+/// messages waiting for the agent's turn to end, what the core has to say,
+/// the commands a "/" matches, and the field with its one button.
+public struct ChatComposer: View {
+    private let chat: ChatMirror
+    private let files: PickedFiles
+    private let bytes: (BlobRef) -> Data?
+    private let act: (Act) -> Void
+    @State private var field = DraftFieldHandle()
+
+    /// - Parameters:
+    ///   - files: where the files picked here wait for the core to ask for
+    ///     them.
+    ///   - bytes: a file's bytes, once they are here.
+    public init(
+        _ chat: ChatMirror, files: PickedFiles, bytes: @escaping (BlobRef) -> Data?, act: @escaping (Act) -> Void
+    ) {
+        self.chat = chat
+        self.files = files
+        self.bytes = bytes
+        self.act = act
+    }
+
+    private var composer: AmuxAppCore.ComposerView { chat.parts.composer }
+    private var agent: AgentView { chat.parts.agent }
+
+    public var body: some View {
+        VStack(spacing: 8) {
+            if let notice = composer.notice {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(ChatWords.notice(notice, agent: agent.card?.providerName))
+                        .foregroundStyle(Palette.failure)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    OfferButton(composer.putAwayNotice, act: press) {
+                        Icon(.x, size: 11).foregroundStyle(Palette.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Dismiss")
+                    .accessibilityLabel("Dismiss")
+                }
+                .font(.ui(.meta))
+            }
+            if let signIn = composer.signIn {
+                SignInNotice(signIn: signIn, host: agent.card?.host ?? "")
+            }
+            if !composer.queue.isEmpty {
+                QueueList(queue: composer.queue.map { ($0.row, press($0.sendNow), press($0.withdraw)) })
+            }
+            if composer.field != nil {
+                writing.id(chat.id)
+            } else if composer.mode == .ended {
+                Text(ChatWords.endedForGood(provider: agent.card?.providerName ?? "")).font(.ui(.meta))
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+
+    private var writing: some View {
+        ComposerFrame(field: field) {
+            if !composer.commands.isEmpty {
+                CommandList(commands: composer.commands.map { ($0.command, $0.lit, press($0.pick) ?? {}) })
+            }
+            if let comments = composer.comments {
+                ChipLabel(
+                    icon: .icon(.messageSquareText),
+                    text: ChatWords.reviewChip(comments), menu: false
+                )
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+            }
+        } words: { focused, dropping in
+            MessageField(
+                chat: chat, files: files, bytes: bytes, act: act, placeholder: placeholder, lines: 2...12,
+                handle: field, focused: focused, dropping: dropping)
+        } controls: {
+            AttachButton(field: field, message: "Attach files for \(agent.name)")
+            Spacer(minLength: 8)
+        } action: {
+            button.background {
+                OfferButton(composer.stop, act: press) { Text("Stop") }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder private var button: some View {
+        switch composer.button {
+        case .send(let offer):
+            RoundButton(face: .send, enabled: offer.ready != nil, help: "Send (↩)") { press(offer)?() }
+        case .queue(let offer):
+            RoundButton(face: .send, enabled: offer.ready != nil, help: "Queue (↩)") { press(offer)?() }
+        case .stop(let offer):
+            RoundButton(face: .stop, enabled: offer.ready != nil, help: "Stop (⌘.)") { press(offer)?() }
+        }
+    }
+
+    private func press(_ ready: Act) {
+        field.finish()
+        act(ready)
+    }
+
+    private func press(_ offer: Offer) -> (() -> Void)? {
+        offer.ready.map { ready in { press(ready) } }
+    }
+
+    private var placeholder: String {
+        let working = if case .send = composer.button { false } else { true }
+        return ChatWords.placeholder(
+            composer.mode, host: agent.card?.host ?? "", reach: agent.card?.hostReach ?? .online(.direct),
+            working: working, device: .mac)
+    }
+}

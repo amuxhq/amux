@@ -8,20 +8,29 @@ import ImageIO
 /// sent message draw the same chip, so a message reads the same before and
 /// after it goes; in the composer it has an ✕.
 @MainActor
-final class AttachmentChip: NSTextAttachment {
+class AttachmentChip: NSTextAttachment {
     let view: AttachmentView
     /// What the chip stands for in a draft; nil in a message already sent.
     let drafted: DraftAttachment?
+    /// Whether its ✕ takes it out of the words.
+    let removable: Bool
     /// How far under the line's baseline it reaches.
     fileprivate let below: CGFloat
 
-    /// - Parameter bytes: the attachment's bytes, once they are here.
-    init(_ view: AttachmentView, drafted: DraftAttachment? = nil, bytes: @escaping (BlobRef) -> Data?) {
+    /// - Parameters:
+    ///   - waiting: it is still on its way to the agent, which its name in
+    ///     grey says.
+    ///   - bytes: the attachment's bytes, once they are here.
+    init(
+        _ view: AttachmentView, drafted: DraftAttachment? = nil, removable: Bool = false, waiting: Bool = false,
+        bytes: @escaping (BlobRef) -> Data?
+    ) {
         self.view = view
         self.drafted = drafted
+        self.removable = removable
         below = ChipCell.below
         super.init(data: nil, ofType: nil)
-        attachmentCell = ChipCell(view, removable: drafted != nil, bytes: bytes)
+        attachmentCell = ChipCell(view, removable: removable, waiting: waiting, bytes: bytes)
     }
 
     /// A picture in the line of a message sent, large enough to tell what it
@@ -29,6 +38,7 @@ final class AttachmentChip: NSTextAttachment {
     init(picture blob: BlobRef, font: NSFont, bytes: @escaping (BlobRef) -> Data?) {
         view = .image(blob)
         drafted = nil
+        removable = false
         let cell = PictureCell(blob, middle: font.xHeight / 2, bytes: bytes)
         below = cell.below
         super.init(data: nil, ofType: nil)
@@ -49,7 +59,7 @@ final class AttachmentChip: NSTextAttachment {
 
     /// Whether a click on it, in a message already sent, shows what it names.
     var opens: Bool {
-        guard drafted == nil else { return false }
+        guard !removable else { return false }
         switch view {
         case .image, .video, .file, .sentReview: return true
         case .text, .page, .terminal, .empty: return false
@@ -119,7 +129,7 @@ private final class ChipCell: NSTextAttachmentCell {
     nonisolated private let natural: CGFloat
     private let detailWidth: CGFloat
 
-    init(_ view: AttachmentView, removable: Bool, bytes: @escaping (BlobRef) -> Data?) {
+    init(_ view: AttachmentView, removable: Bool, waiting: Bool, bytes: @escaping (BlobRef) -> Data?) {
         self.view = view
         self.removable = removable
         self.bytes = bytes
@@ -129,7 +139,10 @@ private final class ChipCell: NSTextAttachmentCell {
         // A name with a line break in it still stands on one line.
         name = NSAttributedString(
             string: parts.name.split(whereSeparator: \.isNewline).joined(separator: " "),
-            attributes: [.font: Faces.ui(.body), .foregroundColor: Palette.nsText, .paragraphStyle: middle])
+            attributes: [
+                .font: Faces.ui(.body), .foregroundColor: waiting ? Palette.nsTextTertiary : Palette.nsText,
+                .paragraphStyle: middle,
+            ])
         detail = NSAttributedString(
             string: parts.detail, attributes: [.font: Faces.ui(.meta), .foregroundColor: Palette.nsTextSecondary])
         detailWidth = detail.length == 0 ? 0 : ceil(detail.size().width) + 6
@@ -265,7 +278,7 @@ extension NSLayoutManager {
         let box = NSRect(
             x: line.minX + origin.x, y: line.minY + origin.y + chip.below - size.height, width: size.width, height: size.height)
         guard box.insetBy(dx: 0, dy: -2).contains(point) else { return nil }
-        return (chip, at, chip.drafted != nil && ChipCell.cross(in: box).contains(NSPoint(x: point.x, y: box.midY)))
+        return (chip, at, chip.removable && ChipCell.cross(in: box).contains(NSPoint(x: point.x, y: box.midY)))
     }
 }
 

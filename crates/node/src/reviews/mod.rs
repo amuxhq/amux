@@ -126,16 +126,16 @@ async fn opened(
     let review = tree.review(host).await?;
 
     let mut changes = Vec::new();
-    let (chosen, began_at) = match &review {
+    let (chosen, began_at, known_head) = match &review {
         None => {
-            let (head, common_dir) = tokio::try_join!(tree.head(), tree.common_dir())?;
+            let head = tree.head().await?;
             changes.push(Change::Begin {
                 review: host.new_id().as_bytes().to_vec(),
                 base_branch: request.base_branch.clone().unwrap_or_default(),
                 began_at: head.clone().unwrap_or_default(),
-                common_dir,
+                common_dir: tree.common_dir.clone(),
             });
-            (request.base_branch.clone(), head)
+            (request.base_branch.clone(), head.clone(), Some(head))
         }
         Some(review) => {
             if let Some(branch) = &request.base_branch
@@ -150,38 +150,40 @@ async fn opened(
                 .clone()
                 .or_else(|| Some(review.base_branch.clone()).filter(|branch| !branch.is_empty()));
             let began_at = Some(review.began_at.clone()).filter(|commit| !commit.is_empty());
-            (chosen, began_at)
+            (chosen, began_at, None)
         }
     };
     // The base is found anew only here, when a person opens the review: a
     // snapshot taken now records it, and the latest is compared against it
     // from now on. Every other read uses what a snapshot recorded.
-    let base = base(
-        host,
-        tree.agent,
-        &tree.root,
-        chosen.as_deref(),
-        began_at.as_deref(),
-    )
-    .await?;
-
-    // A snapshot is taken on a first look, and when the tree has moved
-    // since the latest one and no drafts wait on it, or a refresh moves
-    // them on.
+    // Checking whether the tree moved since `latest` is independent of
+    // resolving the base, so both run together.
     let latest = review.as_ref().and_then(Review::latest).cloned();
     let drafts = review.as_ref().map_or(0, |review| review.drafts().count());
-    let moved = match &latest {
-        Some(latest) => snapshot::moved(
+    let (base, moved) = tokio::try_join!(
+        base(
+            host,
+            tree.agent,
             &tree.root,
-            &tree.store,
-            &Limits::default(),
-            &latest.commit,
-            &latest.omitted,
-        )
-        .await
-        .map_err(git_refused)?,
-        None => true,
-    };
+            known_head.as_ref().map(|head| head.as_deref()),
+            chosen.as_deref(),
+            began_at.as_deref(),
+        ),
+        async {
+            match &latest {
+                Some(latest) => snapshot::moved(
+                    &tree.root,
+                    &tree.store,
+                    &Limits::default(),
+                    &latest.commit,
+                    &latest.omitted,
+                )
+                .await
+                .map_err(git_refused),
+                None => Ok(true),
+            }
+        },
+    )?;
     let take = latest.is_none() || (moved && (drafts == 0 || request.refresh));
     let mut moved_drafts = 0;
     if take {
@@ -1007,6 +1009,7 @@ async fn base(
     host: &impl Host,
     agent: AgentId,
     cwd: &Path,
+    known_head: Option<Option<&str>>,
     chosen: Option<&str>,
     began_at: Option<&str>,
 ) -> Result<Base, Error> {
@@ -1024,7 +1027,7 @@ async fn base(
         branch,
         upstream,
         commit,
-    } = compare::base_for_review(cwd, recorded.as_deref(), chosen, began_at)
+    } = compare::base_for_review_in(cwd, known_head, recorded.as_deref(), chosen, began_at)
         .await
         .map_err(git_refused)?;
     let commit = match commit {
@@ -1043,6 +1046,8 @@ struct Tree {
     dir: PathBuf,
     /// The repository's top folder, where every git call runs.
     root: PathBuf,
+    /// The repository's common git directory, absolute.
+    common_dir: String,
     store: ObjectStore,
 }
 
@@ -1059,9 +1064,26 @@ impl Tree {
                 "the agent's folder is gone, so it has nothing to review",
             ));
         }
-        let root = rev_parse(&cwd, &["--show-toplevel"])
-            .await?
+        let parsed = rev_parse(
+            &cwd,
+            &[
+                "--show-toplevel",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ],
+        )
+        .await?
+        .ok_or_else(|| git_refused(GitError::NotARepository))?;
+        let mut lines = parsed.lines();
+        let root = lines
+            .next()
+            .filter(|line| !line.is_empty())
             .map(PathBuf::from)
+            .ok_or_else(|| git_refused(GitError::NotARepository))?;
+        let common_dir = lines
+            .next()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
             .ok_or_else(|| git_refused(GitError::NotARepository))?;
         let dir = host.roots().agent(agent);
         let store = ObjectStore::at(daemon_core::reviews::objects(&dir));
@@ -1069,6 +1091,7 @@ impl Tree {
             agent,
             dir,
             root,
+            common_dir,
             store,
         })
     }
@@ -1132,12 +1155,6 @@ impl Tree {
             .await?
             .remove(path)
             .unwrap_or_default())
-    }
-
-    async fn common_dir(&self) -> Result<String, Error> {
-        rev_parse(&self.root, &["--path-format=absolute", "--git-common-dir"])
-            .await?
-            .ok_or_else(|| git_refused(GitError::NotARepository))
     }
 
     /// Removes from the store every snapshot `review` no longer keeps, and
@@ -1533,6 +1550,7 @@ mod tests {
             store: ObjectStore::at(daemon_core::reviews::objects(&dir)),
             dir,
             root: work.clone(),
+            common_dir: work.join(".git").to_string_lossy().into_owned(),
         };
         let taken = snapshot::take(&work, &tree.store, &Limits::default(), SystemTime::now())
             .await

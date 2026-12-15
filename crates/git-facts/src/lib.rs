@@ -360,12 +360,18 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
         return Ok(None);
     };
     let cwd = Path::new(&root);
-    let branch = answer(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
-    let head = answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?;
-    let (base_branch, listed) = match recorded_base {
-        Some(base) => (Some(base.to_owned()), None),
-        None => default_branch(cwd).await?.unzip(),
-    };
+    let (branch, head, remote, default) = tokio::try_join!(
+        answer(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
+        answer(cwd, &["config", "--get", "remote.origin.url"]),
+        async {
+            match recorded_base {
+                Some(base) => Ok(Some((base.to_owned(), None))),
+                None => default_branch(cwd).await,
+            }
+        },
+    )?;
+    let (base_branch, listed) = default.unzip();
     let against = match &head {
         Some(head) => head.clone(),
         None => empty_tree(cwd).await?,
@@ -379,8 +385,7 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
         },
         _ => None,
     };
-    let remote = answer(cwd, &["config", "--get", "remote.origin.url"])
-        .await?
+    let remote = remote
         .map(|url| remote_identity(&url))
         .filter(|remote| !remote.is_empty());
     Ok(Some(GitFacts {
@@ -677,26 +682,117 @@ pub fn branch_goes(own_commits: Option<u32>) -> bool {
 }
 
 /// The repository's default branch: what `origin/HEAD` names, else the
+/// One line read from `for-each-ref` with [`REF_FORMAT`].
+struct RefLine {
+    checked_out: bool,
+    refname: String,
+    symref: Option<String>,
+    upstream: Option<String>,
+    object: String,
+}
+
+/// What one `for-each-ref` read learned about a candidate base branch: its
+/// refs, whether `HEAD` is symbolically on its local branch, that branch's
+/// verified upstream (if any), and its tip commit.
+pub(crate) struct BranchRefs {
+    pub(crate) refs: Vec<String>,
+    pub(crate) checked_out: bool,
+    pub(crate) upstream: Option<String>,
+    pub(crate) head_commit: Option<String>,
+}
+
+// Put `%(refname)` first so `text()`'s `.trim()` never strips a leading
+// space from `%(HEAD)` when the first listed ref is not checked out.
+const REF_FORMAT: &str = "%(refname)%09%(HEAD)%09%(symref:short)%09%(upstream)%09%(objectname)";
+
+fn parse_ref_lines(listed: &str) -> Vec<RefLine> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            let refname = parts.next()?.to_owned();
+            let head = parts.next()?;
+            let symref = parts
+                .next()
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let upstream = parts
+                .next()
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let object = parts.next().unwrap_or_default().to_owned();
+            Some(RefLine {
+                checked_out: head == "*",
+                refname,
+                symref,
+                upstream,
+                object,
+            })
+        })
+        .collect()
+}
+
+fn extract_branch_refs(lines: &[RefLine], branch: &str) -> BranchRefs {
+    let own = format!("refs/heads/{branch}");
+    let origin = format!("refs/remotes/origin/{branch}");
+    let named = format!("refs/remotes/{branch}");
+    let own_line = lines.iter().find(|line| line.refname == own);
+    let origin_line = lines.iter().find(|line| line.refname == origin);
+    let named_line = lines.iter().find(|line| line.refname == named);
+    let mut refs = Vec::new();
+    if own_line.is_some() {
+        refs.push(own);
+    }
+    if origin_line.is_some() {
+        refs.push(origin);
+    }
+    if refs.is_empty() && named_line.is_some() {
+        refs.push(named);
+    }
+    BranchRefs {
+        refs,
+        checked_out: own_line.is_some_and(|line| line.checked_out),
+        upstream: own_line.and_then(|line| line.upstream.clone()),
+        head_commit: own_line
+            .map(|line| line.object.clone())
+            .filter(|id| !id.is_empty()),
+    }
+}
+
+/// The repository's default branch: origin's HEAD if set, else the
 /// configured default for new repositories, else `main` or `master`,
-/// whichever exists. With it, the refs it is read from ([`branch_refs`])
+/// whichever exists. With it, the refs it is read from ([`BranchRefs`])
 /// when finding it listed them, so reading where HEAD left it next need not
-/// list them again.
-async fn default_branch(cwd: &Path) -> Result<Option<(String, Option<Vec<String>>)>, GitError> {
-    if let Some(remote) = answer(
+/// spawn git to list refs, read `HEAD`, or check `@{upstream}` again.
+async fn default_branch(cwd: &Path) -> Result<Option<(String, Option<BranchRefs>)>, GitError> {
+    // One `for-each-ref` covers origin/HEAD and the common default branches
+    // (`main`, `master`) together with `%(HEAD)` and `%(upstream)`.
+    let listed = answer(
         cwd,
         &[
-            "symbolic-ref",
-            "--quiet",
-            "--short",
+            "for-each-ref",
+            &format!("--format={REF_FORMAT}"),
             "refs/remotes/origin/HEAD",
+            "refs/heads/main",
+            "refs/remotes/origin/main",
+            "refs/heads/master",
+            "refs/remotes/origin/master",
         ],
     )
     .await?
+    .unwrap_or_default();
+    let lines = parse_ref_lines(&listed);
+    if let Some(remote) = lines
+        .iter()
+        .find(|line| line.refname == "refs/remotes/origin/HEAD")
+        .and_then(|line| line.symref.as_deref())
     {
         let name = remote
             .strip_prefix("origin/")
-            .map_or(remote.clone(), str::to_owned);
-        return Ok(Some((name, None)));
+            .map_or_else(|| remote.to_owned(), str::to_owned);
+        let cached =
+            matches!(name.as_str(), "main" | "master").then(|| extract_branch_refs(&lines, &name));
+        return Ok(Some((name, cached)));
     }
     let configured = answer(cwd, &["config", "--get", "init.defaultBranch"]).await?;
     for candidate in configured
@@ -704,9 +800,12 @@ async fn default_branch(cwd: &Path) -> Result<Option<(String, Option<Vec<String>
         .map(String::as_str)
         .chain(["main", "master"])
     {
-        let refs = branch_refs(cwd, candidate).await?;
-        if !refs.is_empty() {
-            return Ok(Some((candidate.to_owned(), Some(refs))));
+        let info = match candidate {
+            "main" | "master" => extract_branch_refs(&lines, candidate),
+            _ => branch_refs(cwd, candidate).await?,
+        };
+        if !info.refs.is_empty() {
+            return Ok(Some((candidate.to_owned(), Some(info))));
         }
     }
     Ok(None)
@@ -717,24 +816,24 @@ async fn default_branch(cwd: &Path) -> Result<Option<(String, Option<Vec<String>
 /// which is how the default rule reports an upstream. So every name the
 /// rule reports as the base can be asked for again and finds the same
 /// commit.
-async fn branch_refs(cwd: &Path, branch: &str) -> Result<Vec<String>, GitError> {
+async fn branch_refs(cwd: &Path, branch: &str) -> Result<BranchRefs, GitError> {
     let own = format!("refs/heads/{branch}");
     let origin = format!("refs/remotes/origin/{branch}");
     let named = format!("refs/remotes/{branch}");
-    // One git for the three: this runs for every read of an agent's facts.
-    // A pattern also matches the refs under it, which are not these.
+    // One git for the three, plus `%(HEAD)` and `%(upstream)`.
     let listed = answer(
         cwd,
-        &["for-each-ref", "--format=%(refname)", &own, &origin, &named],
+        &[
+            "for-each-ref",
+            &format!("--format={REF_FORMAT}"),
+            &own,
+            &origin,
+            &named,
+        ],
     )
     .await?
     .unwrap_or_default();
-    let exists = |name: &String| listed.lines().any(|line| line == name);
-    let found: Vec<String> = [own, origin].into_iter().filter(exists).collect();
-    if found.is_empty() && exists(&named) {
-        return Ok(vec![named]);
-    }
-    Ok(found)
+    Ok(extract_branch_refs(&parse_ref_lines(&listed), branch))
 }
 
 /// Where HEAD left `base`: their merge base. None when the base does not
@@ -749,17 +848,34 @@ async fn branch_refs(cwd: &Path, branch: &str) -> Result<Vec<String>, GitError> 
 async fn fork_point(
     cwd: &Path,
     base: &str,
-    listed: Option<Vec<String>>,
+    listed: Option<BranchRefs>,
 ) -> Result<Option<String>, GitError> {
-    let refs = match listed {
-        Some(refs) => refs,
+    let info = match listed {
+        Some(info) => info,
         None => branch_refs(cwd, base).await?,
     };
-    if refs.is_empty() {
+    fork_point_from(cwd, base, &info).await
+}
+
+async fn fork_point_from(
+    cwd: &Path,
+    base: &str,
+    info: &BranchRefs,
+) -> Result<Option<String>, GitError> {
+    if info.refs.is_empty() {
         return Ok(None);
     }
+    // When HEAD is symbolically on `refs/heads/<base>` and that is the only
+    // ref of the base, `merge-base HEAD refs/heads/<base>` is `HEAD` itself.
+    if info.checked_out
+        && info.refs.len() == 1
+        && info.refs[0] == format!("refs/heads/{base}")
+        && let Some(commit) = &info.head_commit
+    {
+        return Ok(Some(commit.clone()));
+    }
     let mut asked = vec!["merge-base", "HEAD"];
-    asked.extend(refs.iter().map(String::as_str));
+    asked.extend(info.refs.iter().map(String::as_str));
     answer(cwd, &asked).await
 }
 
@@ -777,25 +893,26 @@ async fn fork_point(
 async fn branch_base(
     cwd: &Path,
     base: &str,
-    listed: Option<Vec<String>>,
+    listed: Option<BranchRefs>,
 ) -> Result<Option<UsedBase>, GitError> {
     Ok(branch_base_with_head(cwd, base, listed)
         .await?
         .map(|(used, _)| used))
 }
 
-/// [`branch_base`], also returning the symbolic ref checked out at `HEAD` so
-/// callers that need both do not spawn `symbolic-ref HEAD` twice.
+/// [`branch_base`], also returning whether `HEAD` is symbolically on
+/// `refs/heads/<base>` so callers that need to know do not spawn
+/// `symbolic-ref HEAD` again.
 async fn branch_base_with_head(
     cwd: &Path,
     base: &str,
-    listed: Option<Vec<String>>,
-) -> Result<Option<(UsedBase, Option<String>)>, GitError> {
-    let (fork, checked_out) = tokio::try_join!(
-        fork_point(cwd, base, listed),
-        answer(cwd, &["symbolic-ref", "--quiet", "HEAD"]),
-    )?;
-    let Some(fork) = fork else {
+    listed: Option<BranchRefs>,
+) -> Result<Option<(UsedBase, bool)>, GitError> {
+    let info = match listed {
+        Some(info) => info,
+        None => branch_refs(cwd, base).await?,
+    };
+    let Some(fork) = fork_point_from(cwd, base, &info).await? else {
         return Ok(None);
     };
     let mut used = UsedBase {
@@ -803,33 +920,22 @@ async fn branch_base_with_head(
         upstream: None,
         commit: Some(fork),
     };
-    if checked_out.as_deref() != Some(format!("refs/heads/{base}").as_str()) {
-        return Ok(Some((used, checked_out)));
+    if !info.checked_out {
+        return Ok(Some((used, false)));
     }
-    // A branch with no upstream, or one that is gone, has none to ask.
-    let upstream = answer(
-        cwd,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "--symbolic-full-name",
-            "@{upstream}",
-        ],
-    )
-    .await?;
-    if let Some(upstream) = upstream
-        && let Some(commit) = answer(cwd, &["merge-base", &upstream, "HEAD"]).await?
+    // `%(upstream)` is empty when no upstream is set or when its ref is gone.
+    if let Some(upstream) = &info.upstream
+        && let Some(commit) = answer(cwd, &["merge-base", upstream, "HEAD"]).await?
     {
         let short = upstream
             .strip_prefix("refs/remotes/")
             .or_else(|| upstream.strip_prefix("refs/heads/"))
-            .unwrap_or(&upstream)
+            .unwrap_or(upstream)
             .to_owned();
         used.upstream = Some(short);
         used.commit = Some(commit);
     }
-    Ok(Some((used, checked_out)))
+    Ok(Some((used, true)))
 }
 
 /// The empty tree's id in this repository's hash.

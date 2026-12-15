@@ -86,18 +86,37 @@ pub async fn base_for_review(
     began_at: Option<&str>,
 ) -> Result<UsedBase, GitError> {
     let root = top(cwd).await?;
-    let cwd = root.as_path();
-    let (head, (branch, listed)) = match chosen_branch.or(recorded_branch) {
-        Some(branch) => (
+    base_for_review_in(&root, None, recorded_branch, chosen_branch, began_at).await
+}
+
+/// [`base_for_review`] when the caller already has the repository's top
+/// directory `root` (and optionally `known_head`, `HEAD^{commit}`), so it
+/// does not spawn `rev-parse` again.
+pub async fn base_for_review_in(
+    root: &Path,
+    known_head: Option<Option<&str>>,
+    recorded_branch: Option<&str>,
+    chosen_branch: Option<&str>,
+    began_at: Option<&str>,
+) -> Result<UsedBase, GitError> {
+    let cwd = root;
+    let (head, (branch, listed)) = match (known_head, chosen_branch.or(recorded_branch)) {
+        (Some(head), Some(branch)) => (head.map(str::to_owned), (Some(branch.to_owned()), None)),
+        (Some(head), None) => (head.map(str::to_owned), default_branch(cwd).await?.unzip()),
+        (None, Some(branch)) => (
             answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?,
             (Some(branch.to_owned()), None),
         ),
-        None => {
-            let (head, found) = tokio::try_join!(
-                answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
-                default_branch(cwd),
-            )?;
-            (head, found.unzip())
+        (None, None) => {
+            let (branch, listed) = default_branch(cwd).await?.unzip();
+            let listed = listed.flatten();
+            // When `for-each-ref` already saw `HEAD` symbolically on the base
+            // branch, `HEAD` necessarily points to an existing commit.
+            let head = match listed.as_ref().filter(|info| info.checked_out) {
+                Some(info) => info.head_commit.clone(),
+                None => answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?,
+            };
+            (head, (branch, Some(listed)))
         }
     };
     let began = || began_at.map(str::to_owned);
@@ -108,12 +127,12 @@ pub async fn base_for_review(
             commit: began(),
         });
     };
-    let (mut used, checked_out) = branch_base_with_head(cwd, branch, listed.flatten())
+    let (mut used, on_base_branch) = branch_base_with_head(cwd, branch, listed.flatten())
         .await?
         .ok_or_else(|| GitError::NoForkPoint(branch.clone()))?;
     // `branch_base` runs from HEAD exactly when the base branch itself is
     // checked out and has no upstream to run from.
-    if used.upstream.is_none() && checked_out.as_deref() == Some(&format!("refs/heads/{branch}")) {
+    if used.upstream.is_none() && on_base_branch {
         used.commit = began();
     }
     Ok(used)

@@ -5,6 +5,7 @@
 //! it drew is kept as text so a benchmark can tell what the screen shows
 //! without knowing how the client builds it.
 
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
+use app_core::Act;
 use app_term::{Go, TermConfig, TermIntent};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -43,6 +45,10 @@ pub struct Screen {
     rows: Vec<String>,
     /// Bytes the client wrote to its terminal.
     written: Arc<AtomicU64>,
+    /// How to open each agent the list has shown, by its id: the list is
+    /// not on screen in a chat, and opening one from another is a
+    /// benchmark of its own.
+    opens: HashMap<Vec<u8>, Act>,
 }
 
 impl Screen {
@@ -79,6 +85,7 @@ impl Screen {
             passes: Vec::new(),
             rows: Vec::new(),
             written,
+            opens: HashMap::new(),
         };
         screen.step(|_| {});
         Ok(screen)
@@ -104,6 +111,12 @@ impl Screen {
             start,
             busy: start.elapsed(),
         });
+        for row in self.client.face.screen.agents.iter() {
+            if let Some(open) = row.menu.open.ready() {
+                let id = row.row.card.agent.agent.clone();
+                self.opens.entry(id).or_insert_with(|| open.clone());
+            }
+        }
     }
 
     /// Waits for what the loop wakes for, then takes one pass; false if
@@ -172,13 +185,10 @@ impl Screen {
         while self.next(deadline).await {}
     }
 
-    /// Opens a chat as a click on its home row does.
+    /// Opens a chat as a click on its home row does, from wherever the
+    /// client is.
     pub fn open(&mut self, agent: &[u8]) {
-        let rows = &self.client.face.screen.agents;
-        let open = rows
-            .iter()
-            .find(|row| row.row.card.agent.agent == agent)
-            .and_then(|row| row.menu.open.ready().cloned());
+        let open = self.opens.get(agent).cloned();
         self.step(|client| {
             if let Some(act) = open {
                 client.send(TermIntent::Act(act));

@@ -133,6 +133,7 @@ public final class SharedMirror {
         case .report(let now): pages.set(\.report, now)
         case .export(let now): pages.set(\.export, now)
         case .update(let now): pages.set(\.update, now)
+        case .keys(let now): pages.set(\.keys, now)
         }
     }
 }

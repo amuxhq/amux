@@ -260,15 +260,18 @@ struct ComposerFrame<Above: View, Words: View, Controls: View, Action: View>: Vi
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
         }
-        .background(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).fill(Palette.raised))
+        // On white a hairline alone leaves it flat; on black a shadow
+        // would not show. Cast by the card alone, so the words in it have
+        // none.
+        .background(
+            RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).fill(Palette.raised)
+                .shadow(color: .black.opacity(scheme == .light ? 0.06 : 0), radius: 10, y: 3)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
                 .strokeBorder(
                     droppingIn || droppingRound
                         ? Palette.accent : (focused ? Color.primary.opacity(0.16) : Palette.line)))
-        // On white a hairline alone leaves it flat; on black a shadow
-        // would not show.
-        .shadow(color: .black.opacity(scheme == .light ? 0.06 : 0), radius: 10, y: 3)
         .onTapGesture { field.focus() }
         // Round the field, where there is no place among the words to drop
         // at: files go where the caret is.

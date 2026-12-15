@@ -10,6 +10,10 @@ public final class ChatMirror: Identifiable {
     public let parts: Parts<ChatParts>
     /// Oldest first.
     public private(set) var rows: [Row] = []
+    /// The lines of the terminal on screen.
+    public private(set) var terminal: [AmuxAppCore.TerminalLine] = []
+    /// The rows of its review, while that is on screen.
+    public private(set) var review: [ReviewRow] = []
 
     init(_ id: ChatId, _ parts: ChatParts) {
         self.id = id
@@ -27,6 +31,7 @@ public final class ChatMirror: Identifiable {
         case .asks(let now): parts.set(\.asks, now)
         case .card(let now): parts.set(\.card, now)
         case .review(let now): parts.set(\.review, now)
+        case .reviewMap(let now): parts.set(\.reviewMap, now)
         case .terminals(let now): parts.set(\.terminals, now)
         case .previews(let now): parts.set(\.previews, now)
         }
@@ -34,6 +39,18 @@ public final class ChatMirror: Identifiable {
 
     func move(_ moved: FeedMoved) {
         rows.move(
+            removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.row) },
+            changed: moved.changed.lazy.map { ($0.at, $0.row) })
+    }
+
+    func move(_ moved: TerminalLinesMoved) {
+        terminal.move(
+            removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.line) },
+            changed: moved.changed.lazy.map { ($0.at, $0.line) })
+    }
+
+    func move(_ moved: ReviewMoved) {
+        review.move(
             removed: moved.removed, inserted: moved.inserted.lazy.map { ($0.at, $0.row) },
             changed: moved.changed.lazy.map { ($0.at, $0.row) })
     }
@@ -110,6 +127,8 @@ public final class SharedMirror {
             case .closed(let id): chats[id] = nil
             case .chat(let id, let part): chats[id]?.set(part)
             case .rows(let id, let moved): chats[id]?.move(moved)
+            case .terminalLines(let id, let moved): chats[id]?.move(moved)
+            case .reviewRows(let id, let moved): chats[id]?.move(moved)
             case .filesOpened(let of, let parts): files[of] = FilesMirror(parts)
             case .filesClosed(let of): files[of] = nil
             case .files(let of, let part): files[of]?.set(part)
@@ -128,6 +147,7 @@ public final class SharedMirror {
         case .accounts(let now): pages.set(\.accounts, now)
         case .settings(let now): pages.set(\.settings, now)
         case .account(let now): pages.set(\.account, now)
+        case .devicesAround(let now): pages.set(\.devicesAround, now)
         case .agents(let now): pages.set(\.agents, now)
         case .crashes(let now): pages.set(\.crashes, now)
         case .report(let now): pages.set(\.report, now)

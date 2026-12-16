@@ -14,6 +14,8 @@ pub mod process;
 pub mod signal;
 pub mod stack;
 pub mod system;
+#[cfg(feature = "async")]
+pub mod task;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod wake;

@@ -1,18 +1,7 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxValues
 import SwiftUI
-
-/// What somebody did on the paywall.
-public enum PaywallAction: Equatable, Sendable {
-    case cancel
-    case choose(Plan.Period)
-    case buy
-    case restore
-    /// Offer a purchase amux.sh has not confirmed to it again.
-    case retry
-    /// Open where an App Store subscription is managed.
-    case manage
-}
 
 /// Subscribing.
 ///
@@ -24,12 +13,14 @@ public enum PaywallAction: Equatable, Sendable {
 /// pushed would be pushing on the only door.
 public struct Paywall: View {
     @Environment(\.design) private var design
-    private let model: PaywallStore
-    private let actions: @MainActor (PaywallAction) -> Void
+    @Environment(\.phone) private var phone
+    @Environment(\.openURL) private var openURL
+    private let pro: ProView
+    private let close: @MainActor () -> Void
 
-    public init(model: PaywallStore, actions: @escaping @MainActor (PaywallAction) -> Void) {
-        self.model = model
-        self.actions = actions
+    public init(pro: ProView, close: @escaping @MainActor () -> Void = {}) {
+        self.pro = pro
+        self.close = close
     }
 
     public var body: some View {
@@ -37,7 +28,7 @@ public struct Paywall: View {
             Ground()
             VStack(alignment: .leading, spacing: 0) {
                 heading
-                if model.entitled {
+                if entitled {
                     subscribed
                 } else if settling {
                     // A purchase already exists. Leaving two plans on screen
@@ -63,15 +54,26 @@ public struct Paywall: View {
         .identified("paywall", value: state)
     }
 
+    private var entitled: Bool { pro.stage == .pro }
+
+    private var working: Bool {
+        pro.stage == .buying || pro.stage == .confirming
+    }
+
+    private var chosenLine: PlanLine? {
+        pro.plans?.first(where: \.chosen) ?? pro.plans?.first
+    }
+
     private var state: String {
-        switch model.phase {
-        case .ready: model.chosen.rawValue
+        switch pro.stage {
+        case .ready:
+            chosenLine.map { $0.plan.yearly ? "yearly" : "monthly" } ?? "ready"
         case .buying: "buying"
         case .awaitingApproval: "awaiting approval"
         case .confirming: "confirming"
-        case .unconfirmed(let why): "unconfirmed \(why.named)"
-        case .failed: "failed"
-        case .entitled(let grant): "entitled by \(grant.named)"
+        case .unconfirmed(let why): "unconfirmed \(Self.unconfirmedName(why))"
+        case .nothingToRestore, .failed: "failed"
+        case .pro: "entitled"
         }
     }
 
@@ -96,30 +98,37 @@ public struct Paywall: View {
         "Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it."
     }
 
+    @ViewBuilder
     private var plans: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(model.plans.enumerated()), id: \.element.id) { index, plan in
-                row(plan)
-                if index < model.plans.count - 1 {
-                    Rectangle()
-                        .fill(design.hairline.color)
-                        .frame(height: design.metrics.hairline)
-                        .padding(.leading, 40)
+        if let listed = pro.plans {
+            VStack(spacing: 0) {
+                ForEach(Array(listed.enumerated()), id: \.element.plan.product) { index, line in
+                    row(line)
+                    if index < listed.count - 1 {
+                        Rectangle()
+                            .fill(design.hairline.color)
+                            .frame(height: design.metrics.hairline)
+                            .padding(.leading, 40)
+                    }
                 }
             }
         }
     }
 
-    private func row(_ plan: Plan) -> some View {
-        let chosen = plan.period == model.chosen
-        return Button { actions(.choose(plan.period)) } label: {
+    private func row(_ line: PlanLine) -> some View {
+        let plan = line.plan
+        let chosen = line.chosen
+        let periodKey = plan.yearly ? "yearly" : "monthly"
+        let periodTitle = plan.yearly ? String(localized: "Yearly") : String(localized: "Monthly")
+        let enabled = line.choose.ready != nil && !working
+        return Button { phone.press(line.choose) } label: {
             HStack(spacing: 14) {
                 // The mark is a radio rather than a check:
                 // these two are alternatives, and a check would read as two
                 // things that could both be on.
                 Radio(chosen: chosen)
                     .frame(width: 26)
-                Text(plan.period.title)
+                Text(periodTitle)
                     .designFont(.body, design)
                     .foregroundStyle(design.ink.color)
                 Spacer(minLength: 8)
@@ -138,13 +147,13 @@ public struct Paywall: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.amuxRow)
-        .disabled(model.working)
+        .disabled(!enabled)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
         .identified(
-            "paywall.\(plan.period.rawValue)",
-            label: "\(plan.period.title) \(plan.price)",
-            value: chosen ? "chosen" : "not chosen", enabled: !model.working)
+            "paywall.\(periodKey)",
+            label: "\(periodTitle) \(plan.price)",
+            value: chosen ? "chosen" : "not chosen", enabled: enabled)
     }
 
     /// What is true about every subscription, whichever is chosen. Where it is
@@ -174,6 +183,7 @@ public struct Paywall: View {
     /// this is the one that governs an app that ships none.
     static let termsOfUse = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     static let privacyPolicy = URL(string: "https://amux.sh/privacy-policy/")!
+    static let manageSubscriptions = URL(string: "https://apps.apple.com/account/subscriptions")!
 
     private func legal(_ title: LocalizedStringKey, _ url: URL) -> some View {
         Link(destination: url) {
@@ -185,30 +195,26 @@ public struct Paywall: View {
         .buttonStyle(.amuxControl)
     }
 
-    /// Somebody who already has it. The screen says so and where it came
-    /// from, rather than offering to sell a second subscription for the same
-    /// thing.
-    @ViewBuilder
+    /// Somebody who already has it. The screen says so, rather than offering
+    /// to sell a second subscription for the same thing.
     private var subscribed: some View {
-        if let grant = model.grant {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Self.subscribed(grant))
-                    .designFont(.bodyEmphasis, design)
-                    .foregroundStyle(design.ink.color)
-                Explain(Self.honoured(grant))
-                // Said because it is the one thing that looks broken
-                // otherwise. This phone goes live the moment it re-reads its
-                // own standing; every other device finds out at its next
-                // re-check, and somebody staring at a laptop that still says
-                // "away" needs to know that is the wait rather than a fault.
-                Explain(Self.elsewhere)
-                    .padding(.top, 6)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 14)
-            .accessibilityElement(children: .combine)
-            .identified("paywall.subscribed", value: grant.named)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Pro is on for this account")
+                .designFont(.bodyEmphasis, design)
+                .foregroundStyle(design.ink.color)
+            Explain("A subscription bought in the App Store or on amux.sh carries over across your devices.")
+            // Said because it is the one thing that looks broken
+            // otherwise. This phone goes live the moment it re-reads its
+            // own standing; every other device finds out at its next
+            // re-check, and somebody staring at a laptop that still says
+            // "away" needs to know that is the wait rather than a fault.
+            Explain(Self.elsewhere)
+                .padding(.top, 6)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
+        .identified("paywall.subscribed", value: "pro")
     }
 
     /// What happens on everything that is not this phone. The relay is asked
@@ -216,55 +222,18 @@ public struct Paywall: View {
     /// the others ask on their own schedule.
     static let elsewhere = "Your other devices follow within a few minutes."
 
-    /// Where the subscription was bought, in the preposition that place
-    /// takes: one is a store you are in, the other a site you are on. Access
-    /// that was given was bought nowhere, so it names no place and does not
-    /// call itself a subscription.
-    static func subscribed(_ grant: Grant) -> String {
-        switch grant {
-        case .purchased(.appStore): "Subscribed in the App Store"
-        case .purchased(.playStore): "Subscribed in Google Play"
-        case .purchased(.web): "Subscribed on amux.sh"
-        case .granted: "Pro is on for this account"
-        }
-    }
-
-    /// A subscription bought anywhere counts everywhere, and where it is
-    /// managed is where it was bought. Access that was given is managed
-    /// nowhere, and saying otherwise would send somebody looking for a
-    /// subscription that does not exist.
-    static func honoured(_ grant: Grant) -> String {
-        switch grant {
-        case .purchased(.appStore):
-            "Manage your subscription in the App Store."
-        case .purchased(.playStore):
-            "Manage your subscription in Google Play."
-        case .purchased(.web):
-            "Manage your subscription on amux.sh."
-        case .granted:
-            "Pro is included with this account."
-        }
-    }
-
     /// The one thing pressed, and everything said about pressing it.
-    ///
-    /// Subscribed, the one thing left is managing it where it was bought.
-    /// The App Store's page is a press away; a web subscription is managed
-    /// on amux.sh and access that was given is managed nowhere, so those
-    /// have no button, and going back is the bar's.
     @ViewBuilder
     private var foot: some View {
-        if model.entitled {
-            if model.grant == .purchased(.appStore) {
-                VStack {
-                    Spacer(minLength: 0)
-                    BottomAction {
-                        Button { actions(.manage) } label: {
-                            ActionLabel("Manage Subscription", kind: .outline, fill: true)
-                        }
-                        .buttonStyle(.amuxControl)
-                        .identified("paywall.manage", label: "Manage Subscription")
+        if entitled {
+            VStack {
+                Spacer(minLength: 0)
+                BottomAction {
+                    Button { openURL(Self.manageSubscriptions) } label: {
+                        ActionLabel("Manage Subscription", kind: .outline, fill: true)
                     }
+                    .buttonStyle(.amuxControl)
+                    .identified("paywall.manage", label: "Manage Subscription")
                 }
             }
         } else {
@@ -280,28 +249,29 @@ public struct Paywall: View {
                     trouble
                     // A wait is said in ink beside the breathing mark rather
                     // than on a greyed button nobody can read.
-                    if model.working || waiting {
+                    if working || waiting {
                         WaitingLine(title: title)
                             .identified("paywall.buy", label: title, value: state, enabled: false)
-                    } else {
-                        Button { actions(pressing) } label: {
+                    } else if primaryOffer.shown {
+                        Button { phone.press(primaryOffer) } label: {
                             ActionLabel(title, kind: .primary, fill: true)
                         }
                         .buttonStyle(.amuxControl)
-                        .identified("paywall.buy", label: title, value: state)
+                        .disabled(primaryOffer.ready == nil)
+                        .identified("paywall.buy", label: title, value: state, enabled: primaryOffer.ready != nil)
                     }
-                    if !model.entitled {
-                        Button { actions(.restore) } label: {
+                    if pro.restore.shown {
+                        Button { phone.press(pro.restore) } label: {
                             Text("Restore Purchases")
                                 .designFont(.body, design)
                                 .foregroundStyle(design.accent.color)
                                 .thumbTarget(y: 14)
                         }
                         .buttonStyle(.amuxControl)
-                        .disabled(model.working)
+                        .disabled(pro.restore.ready == nil)
                         .identified(
                             "paywall.restore", label: "Restore Purchases",
-                            enabled: !model.working)
+                            enabled: pro.restore.ready != nil)
                         .reclaimingThumbTarget(y: 14)
                     }
                 }
@@ -312,42 +282,48 @@ public struct Paywall: View {
     /// Whether a purchase has been made and is on its way to amux.sh — posted
     /// and waiting, or waiting to be sent again.
     private var settling: Bool {
-        model.phase == .confirming || unconfirmed
+        pro.stage == .confirming || unconfirmed
     }
 
     /// A purchase the store has taken and cannot finish. Buying again would be
     /// a second charge for the same month, so the button stops offering it.
-    private var waiting: Bool { model.phase == .awaitingApproval }
+    private var waiting: Bool { pro.stage == .awaitingApproval }
 
     /// Whether this purchase is bought and still not this account's. The
     /// button offers it to amux.sh again rather than offering to buy a second
     /// one, which is the one thing that must not happen here.
     private var unconfirmed: Bool {
-        if case .unconfirmed = model.phase { return true }
+        if case .unconfirmed = pro.stage { return true }
         return false
     }
 
-    /// What pressing the one button means, which is not always buying.
-    private var pressing: PaywallAction { unconfirmed ? .retry : .buy }
+    /// What pressing the one button does: Retry when unconfirmed, else Buy.
+    private var primaryOffer: AmuxAppCore.Offer {
+        unconfirmed ? pro.retry : pro.buy
+    }
 
     private var title: String {
-        switch model.phase {
-        case .buying: return "Waiting for the App Store…"
-        case .awaitingApproval: return "Waiting for approval"
-        case .confirming: return "Confirming with amux.sh…"
-        case .unconfirmed: return "Retry"
+        switch pro.stage {
+        case .buying: return String(localized: "Waiting for the App Store…")
+        case .awaitingApproval: return String(localized: "Waiting for approval")
+        case .confirming: return String(localized: "Confirming with amux.sh…")
+        case .unconfirmed: return String(localized: "Retry")
         default: break
         }
-        guard let plan = model.plan else { return "Subscribe" }
-        return "Subscribe · \(plan.price) \(plan.period.spelled)"
+        guard let plan = chosenLine?.plan else { return String(localized: "Subscribe") }
+        let period = plan.yearly ? String(localized: "a year") : String(localized: "a month")
+        return String(localized: "Subscribe · \(plan.price) \(period)")
     }
 
     /// What came back, when it was not a subscription.
     @ViewBuilder
     private var trouble: some View {
-        switch model.phase {
+        switch pro.stage {
         case .failed(let reason):
             note("That did not go through", reason, id: "failed", value: reason)
+        case .nothingToRestore:
+            let detail = String(localized: "No active App Store subscription was found for this Apple Account.")
+            note("Nothing to restore", detail, id: "failed", value: detail)
         case .awaitingApproval:
             // Ask to Buy, or a bank asking for a second factor. Nothing is
             // owed and nothing is bought, and the person has to be told that
@@ -361,9 +337,17 @@ public struct Paywall: View {
         // just opening the app again — offers it once more.
         case .unconfirmed(let why):
             note(
-                Self.trouble(why), Self.unconfirmed(why), id: "unconfirmed", value: why.named)
-        default:
+                Self.trouble(why), Self.unconfirmed(why), id: "unconfirmed", value: Self.unconfirmedName(why))
+        case .ready, .buying, .confirming, .pro:
             EmptyView()
+        }
+    }
+
+    static func unconfirmedName(_ why: Unconfirmed) -> String {
+        switch why {
+        case .unreachable: "unreachable"
+        case .refused: "refused"
+        case .switchingOn: "switching-on"
         }
     }
 
@@ -371,7 +355,7 @@ public struct Paywall: View {
     /// purchase amux.sh has taken is confirmed — saying it is not would be
     /// telling somebody their money went nowhere — so that one is headed by
     /// what is actually still happening.
-    static func trouble(_ why: PaywallStore.Unconfirmed) -> String {
+    static func trouble(_ why: Unconfirmed) -> String {
         switch why {
         case .unreachable, .refused: "Your purchase is not confirmed yet"
         case .switchingOn: "Your subscription is still switching on"
@@ -383,7 +367,7 @@ public struct Paywall: View {
     /// own; amux.sh saying no will not change by waiting, so that one says
     /// where to go instead; and one amux.sh has taken is only waiting, so it
     /// says what to do while it waits.
-    static func unconfirmed(_ why: PaywallStore.Unconfirmed) -> String {
+    static func unconfirmed(_ why: Unconfirmed) -> String {
         switch why {
         case .unreachable:
             "Your purchase is saved, and the app retries confirmation with amux.sh when it next opens."

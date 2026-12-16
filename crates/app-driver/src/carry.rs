@@ -1,0 +1,97 @@
+//! Makes one call. The dispatch is made from the apps' table of calls, so a
+//! call added there is carried or this does not compile.
+
+use app_core::kit::{Request, Response};
+use app_core::with_calls;
+use client::Conn;
+use futures_util::{StreamExt as _, future, stream};
+use tokio::sync::mpsc;
+use tonic::{Status, Streaming};
+
+/// What more the core says on a stream that goes both ways.
+pub(crate) type Says = mpsc::UnboundedReceiver<Request>;
+
+/// Hears each message of a stream as it comes.
+type Hear<'a> = &'a (dyn Fn(Response) + Send + Sync);
+
+/// The generated client of each service in the table.
+macro_rules! service {
+    (InstallationService) => { wire::installation_service_client::InstallationServiceClient<Conn> };
+    (InventoryService) => { wire::inventory_service_client::InventoryServiceClient<Conn> };
+    (SessionService) => { wire::session_service_client::SessionServiceClient<Conn> };
+    (DraftService) => { wire::draft_service_client::DraftServiceClient<Conn> };
+    (ProfileAdminService) => { wire::profile_admin_service_client::ProfileAdminServiceClient<Conn> };
+    (HostService) => { wire::host_service_client::HostServiceClient<Conn> };
+    (AgentService) => { wire::agent_service_client::AgentServiceClient<Conn> };
+    (FileService) => { wire::file_service_client::FileServiceClient<Conn> };
+    (ReviewService) => { wire::review_service_client::ReviewServiceClient<Conn> };
+    (Workspaces1) => { wire::experimental::workspaces1_client::Workspaces1Client<Conn> };
+    (Terminals1) => { wire::experimental::terminals1_client::Terminals1Client<Conn> };
+}
+
+/// How each kind of call travels.
+macro_rules! travel {
+    (Ask $($call:tt)*) => { travel!(once $($call)*) };
+    (Change $($call:tt)*) => { travel!(once $($call)*) };
+    (once $stub:ident $method:ident $name:ident($request:ident) $says:ident $hear:ident) => {{
+        let answer = $stub.$method(*$request).await?.into_inner();
+        Ok(Some(Response::$name(Box::new(answer))))
+    }};
+    (Listen $stub:ident $method:ident $name:ident($request:ident) $says:ident $hear:ident) => {
+        listen($stub.$method(*$request).await?.into_inner(), $hear, |said| {
+            Response::$name(Box::new(said))
+        })
+        .await
+    };
+    (Converse $stub:ident $method:ident $name:ident($request:ident) $says:ident $hear:ident) => {{
+        // What was said before the stream opened waits in `says`, and goes
+        // behind the request that opened it.
+        let more = stream::unfold($says, async |mut says| Some((says.recv().await?, says)))
+            .filter_map(|said| {
+                future::ready(match said {
+                    Request::$name(said) => Some(*said),
+                    _ => None,
+                })
+            });
+        let says = stream::iter([*$request]).chain(more);
+        listen($stub.$method(says).await?.into_inner(), $hear, |said| {
+            Response::$name(Box::new(said))
+        })
+        .await
+    }};
+}
+
+async fn listen<T>(
+    mut stream: Streaming<T>,
+    hear: Hear<'_>,
+    of: fn(T) -> Response,
+) -> Result<Option<Response>, Status> {
+    while let Some(said) = stream.message().await? {
+        hear(of(said));
+    }
+    Ok(None)
+}
+
+macro_rules! dispatch {
+    ($($how:ident $place:ident $service:ident $method:ident $name:ident($request:ty) -> $answer:ty;)*) => {
+        /// Makes the call on `conn` and stays until it ends: with its
+        /// answer, or with none when it was a stream and that closed.
+        pub(crate) async fn run(
+            conn: Conn,
+            request: Request,
+            says: Says,
+            hear: Hear<'_>,
+        ) -> Result<Option<Response>, Status> {
+            let origin = conn.origin();
+            match request {
+                $(Request::$name(request) => {
+                    let mut stub = <service!($service)>::with_origin(conn, origin)
+                        .max_decoding_message_size(wire::CHANNEL_MESSAGE_SIZE_LIMIT)
+                        .max_encoding_message_size(wire::CHANNEL_MESSAGE_SIZE_LIMIT);
+                    travel!($how stub $method $name(request) says hear)
+                })*
+            }
+        }
+    };
+}
+with_calls!(dispatch);

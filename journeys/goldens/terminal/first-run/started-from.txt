@@ -1,13 +1,12 @@
 
-  amux                                                                                                 usage
+  amux
 
   + New Agent
-  ○ Finish setting up (1)
-
+  ○ Finish setting up (1)  ×
+      Your first agent was started from laptop
 
   ▾ Idle 2 ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-  ›   first-agent  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                     [x]
+      first-agent  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work
 
       Name the harbor  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app
       Rosehaven
@@ -31,4 +30,5 @@
 
 
 
-  Started from laptop
+
+  enter open   / filter   n new   ? keys

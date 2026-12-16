@@ -15,11 +15,17 @@ use wire::{
     TrustSshPeerResponse, UnpairRequest, UnpairResponse,
 };
 
-use crate::ProfileId;
+use crate::account_service::OverHttps;
 use crate::api::Caller;
 use crate::edge::Edge;
 use crate::front_door::{failed, info};
+use crate::grpc::{status, streamed};
 use crate::registry::Registry;
+use crate::sign_in::{self, Profiles as _};
+use crate::{ProfileId, crashes, pairing, reports};
+
+/// News of a pairing a client has not read yet: there is a handful in all.
+const ROOM: usize = 16;
 
 /// The administration service of the profile whose socket serves it, or
 /// called in process.
@@ -41,6 +47,28 @@ impl ProfileAdmin {
     fn edge(&self) -> Result<std::sync::Arc<Edge>, Status> {
         Ok(self.registry.edge(self.profile)?)
     }
+
+    /// Signs the profile in with a ticket a paired device had minted for it.
+    async fn redeem(
+        &self,
+        edge: &Edge,
+        ticket: &str,
+        cloud_url: &str,
+    ) -> Result<wire::Profile, Status> {
+        let installation = self.registry.installation()?;
+        let client = edge.sign_in_client();
+        let profile = sign_in::redeem(
+            &OverHttps,
+            &installation,
+            self.profile,
+            client,
+            ticket,
+            cloud_url,
+        )
+        .await
+        .map_err(status)?;
+        Ok(installation.shown(profile)?)
+    }
 }
 
 /// The paired host a call names.
@@ -60,16 +88,16 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<AskToPairRequest>,
     ) -> Result<Response<Self::AskToPairStream>, Status> {
-        let news = self.edge()?.ask_to_pair(request.into_inner()).await?;
-        Ok(Response::new(Box::pin(news)))
+        let news = pairing::ask_to_pair(self.edge()?, request.into_inner()).map_err(status)?;
+        Ok(streamed(Box::pin(news), ROOM))
     }
 
     async fn invite(
         &self,
         request: Request<InviteRequest>,
     ) -> Result<Response<Self::InviteStream>, Status> {
-        let news = self.edge()?.invite(request.into_inner()).await?;
-        Ok(Response::new(Box::pin(news)))
+        let news = pairing::invite(self.edge()?, request.into_inner()).map_err(status)?;
+        Ok(streamed(Box::pin(news), ROOM))
     }
 
     async fn offer_sign_in(
@@ -77,7 +105,10 @@ impl ProfileAdminService for ProfileAdmin {
         request: Request<OfferSignInRequest>,
     ) -> Result<Response<OfferSignInResponse>, Status> {
         let host = host(&request.into_inner().host_id)?;
-        self.edge()?.offer_sign_in(host)?;
+        let edge = self.edge()?;
+        edge.offers()
+            .offer(host, edge.is_trusted(host))
+            .map_err(status)?;
         Ok(Response::new(OfferSignInResponse {}))
     }
 
@@ -87,7 +118,7 @@ impl ProfileAdminService for ProfileAdmin {
     ) -> Result<Response<Self::SubscribeSignInOffersStream>, Status> {
         use futures_util::StreamExt as _;
         Ok(Response::new(Box::pin(
-            self.edge()?.watch_sign_in_offers().map(Ok),
+            self.edge()?.offers().watch().map(Ok),
         )))
     }
 
@@ -111,16 +142,8 @@ impl ProfileAdminService for ProfileAdmin {
             }));
         }
         let (ticket, cloud_url) = edge.take_sign_in_ticket(host).await?;
-        let state = crate::edge::sign_in_offers::redeem_and_bind(
-            &self.registry,
-            self.profile,
-            &edge,
-            ticket,
-            cloud_url,
-        )
-        .await?;
         Ok(Response::new(AnswerSignInOfferResponse {
-            profile: Some(info(state)),
+            profile: Some(self.redeem(&edge, &ticket, &cloud_url).await?),
         }))
     }
 
@@ -138,7 +161,7 @@ impl ProfileAdminService for ProfileAdmin {
         _request: Request<GetDeviceIdentityRequest>,
     ) -> Result<Response<GetDeviceIdentityResponse>, Status> {
         Ok(Response::new(GetDeviceIdentityResponse {
-            identity: Some(self.edge()?.device_identity()),
+            identity: Some(pairing::device_identity(&*self.edge()?)),
         }))
     }
 
@@ -162,7 +185,7 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         _request: Request<ListSshMachinesRequest>,
     ) -> Result<Response<ListSshMachinesResponse>, Status> {
-        Ok(Response::new(self.edge()?.ssh_machines().await?))
+        Ok(Response::new(pairing::ssh_machines(&*self.edge()?).await))
     }
 
     async fn add_over_ssh(
@@ -182,17 +205,9 @@ impl ProfileAdminService for ProfileAdmin {
             .with
             .ok_or_else(|| failed(ErrorCode::InvalidArgument, "name the ticket"))?;
         let edge = self.edge()?;
-        edge.takes_an_account()?;
-        let state = crate::edge::sign_in_offers::redeem_and_bind(
-            &self.registry,
-            self.profile,
-            &edge,
-            with.ticket,
-            with.cloud_url,
-        )
-        .await?;
+        edge.offers().takes_an_account().map_err(status)?;
         Ok(Response::new(RedeemSignInResponse {
-            profile: Some(info(state)),
+            profile: Some(self.redeem(&edge, &with.ticket, &with.cloud_url).await?),
         }))
     }
 
@@ -201,7 +216,7 @@ impl ProfileAdminService for ProfileAdmin {
         _request: Request<ListPeersRequest>,
     ) -> Result<Response<ListPeersResponse>, Status> {
         Ok(Response::new(ListPeersResponse {
-            peers: self.edge()?.list_peers()?,
+            peers: pairing::list_peers(&*self.edge()?),
         }))
     }
 
@@ -209,33 +224,24 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<UnpairRequest>,
     ) -> Result<Response<UnpairResponse>, Status> {
-        let request = request.into_inner();
-        let unpaired = self
-            .edge()?
-            .unpair(&request.host_id, request.others_too)
-            .await?;
-        Ok(Response::new(UnpairResponse {
-            peer: Some(unpaired),
-        }))
+        let unpaired = pairing::unpair(&*self.edge()?, request.into_inner()).await;
+        unpaired.map(Response::new).map_err(status)
     }
 
     async fn set_ignored(
         &self,
         request: Request<SetIgnoredRequest>,
     ) -> Result<Response<SetIgnoredResponse>, Status> {
-        let request = request.into_inner();
-        self.edge()?
-            .set_ignored(&request.host_id, request.ignored)
-            .await?;
-        Ok(Response::new(SetIgnoredResponse {}))
+        let ignored = pairing::set_ignored(&*self.edge()?, request.into_inner()).await;
+        ignored.map(Response::new).map_err(status)
     }
 
     async fn devices_seen(
         &self,
         _request: Request<DevicesSeenRequest>,
     ) -> Result<Response<DevicesSeenResponse>, Status> {
-        self.edge()?.devices_seen().await?;
-        Ok(Response::new(DevicesSeenResponse {}))
+        let seen = pairing::devices_seen(&*self.edge()?).await;
+        seen.map(Response::new).map_err(status)
     }
 
     async fn dump(
@@ -258,10 +264,8 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<wire::SubmitReportRequest>,
     ) -> Result<Response<wire::SubmitReportResponse>, Status> {
-        let response = self
-            .registry
-            .runtime(self.profile)?
-            .submit_report(request.into_inner())
+        let runtime = self.registry.runtime(self.profile)?;
+        let response = reports::submit(&*runtime, request.into_inner())
             .await
             .map_err(|error| crate::grpc::status(error.to_wire()))?;
         Ok(Response::new(response))
@@ -286,10 +290,8 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<wire::SendCrashRequest>,
     ) -> Result<Response<wire::SendCrashResponse>, Status> {
-        let sent = self
-            .registry
-            .runtime(self.profile)?
-            .send_crash(&request.into_inner().report_path)
+        let runtime = self.registry.runtime(self.profile)?;
+        let sent = crashes::send(&*runtime, &request.into_inner().report_path)
             .await
             .map_err(|error| crate::grpc::status(error.to_wire()))?;
         Ok(Response::new(sent))

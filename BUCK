@@ -175,7 +175,7 @@ amux_check(
     # Links are resolved against the list of tracked files; the pages, and
     # the files whose content a page shows, are read.
     srcs = glob(["docs/**"]) + ["scripts/docs-check.py"],
-    deps = ["//build:tracked", "//crates/ui-runtime:examples/fleet.rs"],
+    deps = ["//build:tracked", "//crates/client:examples/fleet.rs"],
 )
 
 amux_check(
@@ -232,7 +232,7 @@ amux_check(
 )
 
 _ANDROID_MODULES = [
-    "app", "core/runtime", "core/values", "core/words", "design", "features", "push", "shell", "test-support",
+    "app", "core/mirror", "core/runtime", "core/values", "core/words", "design", "features", "push", "shell", "test-support",
 ]
 
 _APPLE_SWIFT = [
@@ -241,6 +241,7 @@ _APPLE_SWIFT = [
     "//apps/apple/Packages/AmuxDesign:swift",
     "//apps/apple/Packages/AmuxFeatures:swift",
     "//apps/apple/Packages/AmuxMacScreens:swift",
+    "//apps/apple/Packages/AmuxMirror:swift",
     "//apps/apple/Packages/AmuxPush:swift",
     "//apps/apple/Packages/AmuxShell:swift",
     "//apps/apple/Packages/AmuxTestSupport:swift",
@@ -304,14 +305,18 @@ _CLIENT_KIND_SOURCES = [
         "//apps/apple/Packages/AmuxDesign:swift",
         "//apps/apple/Packages/AmuxFeatures:swift",
         "//apps/apple/Packages/AmuxMacScreens:swift",
+        "//apps/apple/Packages/AmuxMirror:swift",
         "//apps/apple/Packages/AmuxPush:swift",
         "//apps/apple/Packages/AmuxShell:swift",
         "//apps/apple/Packages/AmuxTestSupport:swift",
-        "//crates/app-runtime:files",
+        "//crates/app-core:files",
+        "//crates/app-desk:files",
+        "//crates/app-driver:files",
+        "//crates/app-phone:files",
+        "//crates/app-term:files",
         "//crates/tui:files",
-        "//crates/ui-runtime:files",
         "//crates/ui-state:files",
-        "//crates/ui-view:files",
+        "//crates/ui-format:files",
     "//crates/wire:files",
 ]
 

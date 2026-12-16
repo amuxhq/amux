@@ -9,7 +9,7 @@
 //! with zero per-token string allocations.
 
 use highlight::{Language, TokenSpan};
-use ui_view::{HighlightedCode, LineKind, PatchHunk, PatchLine, TokenKind, line_hash};
+use ui_format::{HighlightedCode, LineKind, PatchHunk, PatchLine, TokenKind, line_hash};
 
 /// A fenced code block, its language from the fence's info string (its
 /// first word, through the alias table agents' words need: `zsh` is

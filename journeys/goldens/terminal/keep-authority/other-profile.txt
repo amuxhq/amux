@@ -1,18 +1,12 @@
 
-  amux
+  Devices
 
-› + New Agent
+  laptop     this device
 
-      no agents yet
+  Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
+  Other machine  ▎ user@host  [add]
 
-
-
-                                 ╭─ Devices ────────────────────────────────╮
-                                 │                                          │
-                                 │   laptop   this device                   │
-                                 │                                          │
-                                 │ a add another   esc close                │
-                                 ╰──────────────────────────────────────────╯
+  [add another device]
 
 
 
@@ -32,3 +26,9 @@
 
 
 
+
+
+
+
+
+  ↑↓ move   esc back

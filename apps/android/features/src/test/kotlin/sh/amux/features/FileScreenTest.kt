@@ -36,18 +36,18 @@ import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxDesign
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.uiview.FileBody
-import sh.amux.uiview.FileCrumb
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FileMarks
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.LinesChanged
-import sh.amux.uiview.MarkedLines
-import sh.amux.uiview.FilePage
-import sh.amux.uiview.HighlightedCode
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProseBlock
+import sh.amux.appcore.FileBody
+import sh.amux.appcore.FileCrumb
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FileMarks
+import sh.amux.appcore.FilesProblem
+import sh.amux.appcore.LinesChanged
+import sh.amux.appcore.MarkedLines
+import sh.amux.appcore.FilePage
+import sh.amux.uiformat.HighlightedCode
+import sh.amux.uiformat.InlineRun
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProseBlock
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

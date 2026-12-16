@@ -577,3 +577,15 @@ pub async fn addressed(runtime: &ProfileRuntime, authority: &str) -> tonic::tran
         .await
         .expect("the socket answers")
 }
+
+/// What `work` answers, which it does without ever waiting.
+pub fn now<T>(work: impl Future<Output = T>) -> T {
+    assert!(
+        tokio::runtime::Handle::try_current().is_err(),
+        "no runtime is about"
+    );
+    match std::pin::pin!(work).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+        std::task::Poll::Ready(answer) => answer,
+        std::task::Poll::Pending => panic!("this waited for something"),
+    }
+}

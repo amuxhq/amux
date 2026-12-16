@@ -10,67 +10,74 @@
 //! [`start`] is the one startup path; [`Daemon::shutdown`] the clean
 //! shutdown that marks the installation clean.
 
+pub mod account_service;
 mod activation;
 mod add_over_ssh;
 pub mod agents;
 mod api;
 mod awake;
-mod blobs;
+pub mod blobs;
 mod carry;
-mod changes;
+pub mod changes;
 mod connection;
-mod crashes;
+pub mod crashes;
+pub mod create;
 mod daemon;
 mod delegation;
+pub mod drafts;
 mod driver;
 mod dump;
 mod edge;
-mod files;
+pub mod files;
 mod front_door;
 pub use front_door::{FrontDoor, info as profile_info};
 mod generation;
 mod grpc;
-mod host_settings;
+pub mod handle;
+pub mod host_settings;
 pub use host_settings::SettingsOptions;
 mod hosts;
 mod install;
 mod names;
 mod offers;
-mod onboarding;
+pub mod onboarding;
 mod outbox;
 mod outside;
+pub mod own_agents;
+pub mod pairing;
 mod peer_calls;
 mod plain_paths;
 mod prices;
 mod profile_admin;
-mod profiles;
-mod reach;
+pub mod profiles;
+pub mod reach;
 mod registry;
-mod relay;
+pub mod relay;
 #[cfg(any(test, feature = "testing"))]
 mod relay_host;
 pub mod release;
 mod replicas;
-mod reports;
-mod repositories;
+pub mod reports;
+pub mod repositories;
 mod retention;
-mod reviews;
+pub mod reviews;
 mod runtime;
 mod seal;
 mod serve;
 mod services;
+pub mod sign_in;
 mod spec;
 mod ssh_machines;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;
-mod terminals;
-mod usage;
+pub mod terminals;
+pub mod usage;
 mod window;
-mod workspaces;
+pub mod workspaces;
 
 pub use activation::{ActivationError, ActivationPipe, InheritedPipe, PIPE_ENV, PREPARED};
-pub use api::Owner;
+pub use api::{At, Caller, CallingAgent, Owner, Surface};
 pub use blobs::BlobError;
 pub use crashes::{CRASH_DIR, CRASH_JSON, Crash, Frame, PANICS, Panicked, Program, Reason};
 pub use daemon::{
@@ -87,8 +94,10 @@ pub use dump::{
     AGENT_RECORD, CLIENT_CHECKPOINT, CLIENT_EVENTS, CLIENT_SESSIONS, CORE_JOURNALS, DAEMON_LOG,
     DumpError, MANIFEST, PERSON, REPORT_LIMIT, SUPERVISOR_LOG, pack,
 };
+pub use edge::account::{Account, AccountRecord, Binding, Login};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use edge::mdns_discovery;
+pub use edge::sign_in_offers::{Accepted, Answered, SignInOffers, TICKET_WAIT, no_ticket};
 pub use edge::{
     Cloud, CloudLinkServer, CloudOptions, DUAL_STACK_ANY, DiscoveryFactory, Edge, EdgeOptions,
     JwtCloudLinkAuthenticator, LAN_PORT_FILE, LINK_SOCKET, LanOptions, LoopbackLink, Relay,
@@ -109,13 +118,13 @@ pub use link_layer::pairing::qr::{QrPairingError, QrPairingPayload, parse_pair_l
 pub use link_layer::pairing::ssh::relay_stdio_to_unix_socket;
 pub use link_layer::pairing::ssh::{read_message, ssh_stdio, write_message};
 pub use link_layer::platform::firewall;
-pub use offers::{CatalogueError, HostCatalogue, PROVIDERS};
+pub use offers::{CatalogueError, HostCatalogue, Offers, PROVIDERS};
 pub use outbox::{
     DrainReport, HttpSender, NoopSender, Push, PushCloud, PushFuture, PushRecipient, PushSender,
 };
 pub use profile_admin::ProfileAdmin;
 pub use profiles::{PROFILE_SOCKET, ProfileId, create_profile, create_profile_as, profile_dir};
-pub use registry::{ProfileRefusal, ProfileState, Registry, SignIn};
+pub use registry::{AccountState, ProfileRefusal, ProfileState, Registry, SignIn};
 pub use relay::RelayError;
 pub use replicas::SourcePolicy;
 pub use reports::{DUMP_ARCHIVE, NotSent, REPORT_SCHEMA, Reporting, archive};
@@ -125,8 +134,9 @@ pub use runtime::{
     ProfileRuntime, RegistryError, Stopped, locked, to_wire,
 };
 pub use serve::{MAX_PAGE, ServeError};
+pub use spec::{Picked, path as spec_path};
 pub use telemetry::Telemetry;
-pub use workspaces::WORKTREES;
+pub use workspaces::{WORKTREES, Workspaces};
 
 /// Internals the testnet harness assembles topologies from. Hidden and
 /// unstable: reachable only for test infrastructure, never for products.

@@ -3,8 +3,8 @@ package sh.amux.words
 import sh.amux.appvalues.Draft
 import sh.amux.appvalues.DraftAttachment
 import sh.amux.appvalues.DraftPart
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.TerminalCard
+import sh.amux.uiformat.AttachmentView
+import sh.amux.uiformat.TerminalCard
 import sh.amux.wire.BlobRef
 
 // A draft is the person's message before it goes: runs of words with each

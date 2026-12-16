@@ -121,6 +121,38 @@ impl ::prost::Name for TerminalEndResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalCloseRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub terminal_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for TerminalCloseRequest {
+    const NAME: &'static str = "TerminalCloseRequest";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCloseRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCloseRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TerminalCloseResponse {
+    #[prost(enumeration = "TerminalClosed", tag = "1")]
+    pub closed: i32,
+}
+impl ::prost::Name for TerminalCloseResponse {
+    const NAME: &'static str = "TerminalCloseResponse";
+    const PACKAGE: &'static str = "amux.experimental";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.experimental.TerminalCloseResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.experimental.TerminalCloseResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TerminalRenameRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
@@ -281,6 +313,11 @@ pub struct TerminalOpen {
     /// The device the view is on, as other views name it ("Sized for iPhone").
     #[prost(string, tag = "5")]
     pub device: ::prost::alloc::string::String,
+    /// The view connects again by itself after its connection broke, rather
+    /// than being opened by the person: it goes in below the views there, so
+    /// it takes the size from nobody.
+    #[prost(bool, tag = "6")]
+    pub again: bool,
 }
 impl ::prost::Name for TerminalOpen {
     const NAME: &'static str = "TerminalOpen";
@@ -928,7 +965,7 @@ impl ::prost::Name for TerminalControlHello {
 pub struct TerminalControlRequest {
     #[prost(uint64, tag = "1")]
     pub id: u64,
-    #[prost(oneof = "terminal_control_request::Of", tags = "2, 3, 4")]
+    #[prost(oneof = "terminal_control_request::Of", tags = "2, 3, 4, 5")]
     pub of: ::core::option::Option<terminal_control_request::Of>,
 }
 /// Nested message and enum types in `TerminalControlRequest`.
@@ -942,6 +979,9 @@ pub mod terminal_control_request {
         Rename(::prost::alloc::string::String),
         #[prost(message, tag = "4")]
         Capture(super::TerminalCaptureRequest),
+        /// Ends the terminal if it waits at its prompt with no view.
+        #[prost(bool, tag = "5")]
+        Close(bool),
     }
 }
 impl ::prost::Name for TerminalControlRequest {
@@ -998,6 +1038,9 @@ pub struct TerminalControlAnswer {
     /// What went wrong, when the request failed.
     #[prost(string, tag = "5")]
     pub error: ::prost::alloc::string::String,
+    /// For close: what it did.
+    #[prost(enumeration = "TerminalClosed", tag = "6")]
+    pub closed: i32,
 }
 impl ::prost::Name for TerminalControlAnswer {
     const NAME: &'static str = "TerminalControlAnswer";
@@ -1007,6 +1050,43 @@ impl ::prost::Name for TerminalControlAnswer {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.experimental.TerminalControlAnswer".into()
+    }
+}
+/// What closing a terminal did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TerminalClosed {
+    Unspecified = 0,
+    /// It waited at its prompt with no view: its shell was hung up on.
+    Ended = 1,
+    /// It runs a command or a view of it is open, so it lives on.
+    Kept = 2,
+    /// It had ended, or was ending, before the call: the workspace has no such
+    /// terminal.
+    Gone = 3,
+}
+impl TerminalClosed {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TERMINAL_CLOSED_UNSPECIFIED",
+            Self::Ended => "TERMINAL_CLOSED_ENDED",
+            Self::Kept => "TERMINAL_CLOSED_KEPT",
+            Self::Gone => "TERMINAL_CLOSED_GONE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TERMINAL_CLOSED_UNSPECIFIED" => Some(Self::Unspecified),
+            "TERMINAL_CLOSED_ENDED" => Some(Self::Ended),
+            "TERMINAL_CLOSED_KEPT" => Some(Self::Kept),
+            "TERMINAL_CLOSED_GONE" => Some(Self::Gone),
+            _ => None,
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -1597,6 +1677,37 @@ pub mod terminals1_client {
                 .insert(GrpcMethod::new("amux.experimental.Terminals1", "EndTerminal"));
             self.inner.unary(req, path, codec).await
         }
+        /// Closes a terminal the caller has no view of, as closing its last view on
+        /// purpose does: it ends if its shell waits at its prompt and no view is
+        /// attached, both looked at as it ends, and is left alone otherwise. Every
+        /// answer is a success. A caller that hears none must not ask again: the
+        /// shell may be at work by then.
+        pub async fn close_terminal(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TerminalCloseRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalCloseResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.experimental.Terminals1/CloseTerminal",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.experimental.Terminals1", "CloseTerminal"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
         /// Names a terminal; an empty name goes back to the derived one.
         pub async fn rename_terminal(
             &mut self,
@@ -1724,6 +1835,18 @@ pub mod terminals1_server {
             request: tonic::Request<super::TerminalRequest>,
         ) -> std::result::Result<
             tonic::Response<super::TerminalEndResponse>,
+            tonic::Status,
+        >;
+        /// Closes a terminal the caller has no view of, as closing its last view on
+        /// purpose does: it ends if its shell waits at its prompt and no view is
+        /// attached, both looked at as it ends, and is left alone otherwise. Every
+        /// answer is a success. A caller that hears none must not ask again: the
+        /// shell may be at work by then.
+        async fn close_terminal(
+            &self,
+            request: tonic::Request<super::TerminalCloseRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TerminalCloseResponse>,
             tonic::Status,
         >;
         /// Names a terminal; an empty name goes back to the derived one.
@@ -1956,6 +2079,51 @@ pub mod terminals1_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = EndTerminalSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.experimental.Terminals1/CloseTerminal" => {
+                    #[allow(non_camel_case_types)]
+                    struct CloseTerminalSvc<T: Terminals1>(pub Arc<T>);
+                    impl<
+                        T: Terminals1,
+                    > tonic::server::UnaryService<super::TerminalCloseRequest>
+                    for CloseTerminalSvc<T> {
+                        type Response = super::TerminalCloseResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TerminalCloseRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Terminals1>::close_terminal(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CloseTerminalSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

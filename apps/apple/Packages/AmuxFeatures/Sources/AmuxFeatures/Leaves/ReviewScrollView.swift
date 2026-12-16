@@ -1,6 +1,8 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
 import AmuxReview
+import AmuxValues
 import AmuxWords
 import SwiftUI
 import UIKit
@@ -72,8 +74,6 @@ final class ReviewHands {
     fileprivate(set) var reading: String?
 
     func scrollToTop() { view?.scrollToTop() }
-    /// Brings a row to the top of the page under its file's head.
-    func go(to key: String) { view?.go(to: key) }
     /// Brings a row into what the keyboard leaves of the page.
     func reveal(_ key: String) { view?.reveal(key) }
 }
@@ -88,32 +88,22 @@ struct ReviewHostEnvironment: Equatable {
     let reportsGeometry: Bool
 }
 
-/// What a touch on the rows asks of the page.
-struct ReviewTouches {
-    /// A line, or a file's head for a comment on all of it.
-    var tapLine: (Int) -> Void = { _ in }
-    var commentOnFile: (Int) -> Void = { _ in }
-    var editComment: (ReviewCommentRow) -> Void = { _ in }
-    /// All of a file, at the line being read.
-    var wholeFile: (String, UInt32?) -> Void = { _, _ in }
-}
-
 // MARK: - The rows
 
 /// A review's rows. Code, breaks, files' heads and notices are drawn; the
 /// comments among them, and what stands above them, are views. It tells the
-/// runtime which files are on screen, to be read first.
+/// core which files are on screen, to be read first, and follows jumps from
+/// the core.
 @MainActor
 final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate,
     UIContextMenuInteractionDelegate
 {
     private static let hostedOverscan: CGFloat = 120
     private static let unmeasuredComment: CGFloat = 72
-    /// How far under the head a line gone to lands, so what leads up to it
-    /// shows.
-    private static let lead: CGFloat = 24
     /// How long lines just opened stay lit.
     private static let freshFor = Duration.milliseconds(1100)
+    /// How long the scroll rests before telling the core where the reader is.
+    private static let rest = Duration.milliseconds(120)
 
     private let hosted = UIView(frame: .zero)
     private let sticky = ReviewStickyHead(frame: .zero)
@@ -121,7 +111,10 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     private let selectionFeedback = UISelectionFeedbackGenerator()
     private lazy var strips = CodeStrips(self) { [weak self] context, rect in self?.draw(rect, in: context) }
 
-    private var session: ReviewSession?
+    private var chat: ChatMirror?
+    private var id: ChatId?
+    private var page: ReviewPageView?
+    private var phone: PhoneDoing?
     private var env: ReviewHostEnvironment
     private(set) var index = ReviewSectionIndex(bottomPadding: 96, dropsSharedIndent: true)
     private let lineCache = ReviewLineCache()
@@ -131,7 +124,6 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
 
     private weak var hands: ReviewHands?
     private var reported: ReportedElements?
-    private var touches = ReviewTouches()
     private var buildAbove: (() -> AnyView)?
     private var aboveSignature = 0
     private var footHeight: CGFloat = 0
@@ -143,20 +135,27 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     private var tap: UITapGestureRecognizer!
     private var hold: UILongPressGestureRecognizer!
 
+    // Incremental section revision cache.
+    private var known: [String: (rows: [ReviewRow], revision: UInt64)] = [:]
+    private var revisions: UInt64 = 0
+    private var places: [String: Int] = [:]
+    private var laid: [(String, UInt64)] = []
+    private var selected: ClosedRange<Int>?
+
     // What the rows were last drawn from.
-    private var lastRevision: UInt64 = .max
     private var lastSnapshot: String?
     private var lastView: ReviewView?
     private var lastRounds: UInt32 = 0
-    private var lastSelected: ClosedRange<Int>?
+    private var lastComments: [ReviewCommentOffers] = []
     private var lastWidth: CGFloat = 0
-    private var observation: UInt64 = 0
 
-    /// The row asked for before the page had it: its file is folded, or
-    /// still being read.
-    private var going: String?
-    /// Its file was asked to open.
-    private var unfolding = false
+    /// The core's last jump, once gone to, and the one waiting for its row.
+    private var goneTo: UInt64 = 0
+    private var waitingJump: ReviewJump?
+    /// Where the reader was last said to be, so the same is not said again.
+    private var said: (at: ReviewSpot?, files: [String], jump: UInt64)?
+    private var resting: Task<Void, Never>?
+
     /// Lines being opened in a file: the row that keeps its place, and the
     /// lines shown before, so the new ones can be lit.
     private var opening: (path: String, hold: String, before: Set<String>)?
@@ -212,18 +211,22 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     deinit {
         edgeScroll?.cancel()
         freshTask?.cancel()
+        resting?.cancel()
     }
 
     /// `above` draws what stands over the files, nil when nothing does, and
     /// `aboveSignature` changes as what it says does.
     func update(
-        session: ReviewSession, env: ReviewHostEnvironment, aboveSignature: Int, footHeight: CGFloat,
-        hands: ReviewHands, reported: ReportedElements, touches: ReviewTouches, above: (() -> AnyView)?
+        chat: ChatMirror, id: ChatId, page: ReviewPageView, phone: PhoneDoing,
+        env: ReviewHostEnvironment, aboveSignature: Int, footHeight: CGFloat,
+        hands: ReviewHands, reported: ReportedElements, above: (() -> AnyView)?
     ) {
         hands.view = self
         self.hands = hands
         self.reported = reported
-        self.touches = touches
+        self.phone = phone
+        self.id = id
+        self.page = page
         self.footHeight = footHeight
         buildAbove = above
 
@@ -234,22 +237,33 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         self.aboveSignature = aboveSignature
         layAbove(changed: restyled || aboveChanged)
 
-        let switched = self.session !== session
+        let switched = self.chat !== chat
         if switched {
-            self.session = session
+            self.chat = chat
             forget()
-            observation &+= 1
-            observe(observation)
         }
         sync(force: switched || aboveChanged)
     }
 
+    private func send(_ act: ReviewAct) {
+        guard let id else { return }
+        phone?.act(.review(id, act))
+    }
+
     private func forget() {
-        lastRevision = .max
+        known.removeAll()
+        places.removeAll()
+        laid.removeAll()
+        selected = nil
         lastSnapshot = nil
         lastView = nil
-        lastSelected = nil
-        going = nil
+        lastRounds = 0
+        lastComments = []
+        goneTo = 0
+        waitingJump = nil
+        said = nil
+        resting?.cancel()
+        resting = nil
         opening = nil
         fresh = []
         endDrag()
@@ -308,6 +322,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
                 index.rebuildAll(heightForRow: rowHeight)
                 relay(holding: nil)
                 arrive()
+                settle()
             } else {
                 repaint()
             }
@@ -370,7 +385,12 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         if index.setAboveHeight(height) { resize() }
     }
 
-    private func dressed(_ view: AnyView) -> AnyView { AnyView(view.environment(\.design, env.design)) }
+    private func dressed(_ view: AnyView) -> AnyView {
+        if let phone {
+            return AnyView(view.environment(\.design, env.design).environment(\.phone, phone))
+        }
+        return AnyView(view.environment(\.design, env.design))
+    }
 
     private func hosting(_ view: AnyView) -> UIHostingController<AnyView> {
         let host = UIHostingController(rootView: dressed(view))
@@ -381,66 +401,92 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         return host
     }
 
-    // MARK: - Following the review
+    // MARK: - Keeping level with the core
 
-    private func observe(_ generation: UInt64) {
-        guard generation == observation, let session else { return }
-        withObservationTracking {
-            _ = session.revision
-            _ = session.selected
-            _ = session.page.header?.snapshot
-            _ = session.page.header?.view
-            _ = session.page.header?.rounds
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self, self.observation == generation else { return }
-                self.observe(generation)
-                self.sync(force: false)
+    /// The rows in files, each file numbered anew only when its rows moved.
+    private func sections(_ rows: [ReviewRow]) -> [ReviewSectionInput] {
+        var out: [ReviewSectionInput] = []
+        var places: [String: Int] = [:]
+        places.reserveCapacity(rows.count)
+        var start = 0
+        func close(_ end: Int) {
+            guard end > start else { return }
+            let slice = Array(rows[start..<end])
+            let path: String = if case .file(let head) = slice[0].of { head.path } else { "" }
+            let revision: UInt64
+            if let was = known[path], was.rows == slice {
+                revision = was.revision
+            } else {
+                revisions += 1
+                revision = revisions
+                known[path] = (slice, revision)
+            }
+            out.append(ReviewSectionInput(path: path, revision: revision, rowOffset: start, rows: slice))
+        }
+        for (at, row) in rows.enumerated() {
+            places[row.key] = at
+            if case .file = row.of, at > start {
+                close(at)
+                start = at
             }
         }
+        close(rows.count)
+        self.places = places
+        let paths = Set(out.map(\.path))
+        known = known.filter { paths.contains($0.key) }
+        return out
     }
 
     private func sync(force: Bool) {
-        guard let session else { return }
-        let header = session.page.header
-        let before = lastSelected
+        guard let chat, let page else { return }
+        let header = page.header
         let another = header?.snapshot != lastSnapshot || header?.view != lastView
-        let moved = force || session.revision != lastRevision || another || header?.rounds ?? 0 != lastRounds
-        let picked = session.selected != before
-        guard moved || picked else { return }
         if another { lineCache.clear() }
-        lastRevision = session.revision
+        let sections = sections(chat.review)
+        let laid = sections.map { ($0.path, $0.revision) }
+        let picked = page.picked.flatMap { picked -> ClosedRange<Int>? in
+            guard let first = places[picked.first], let last = places[picked.last] else { return nil }
+            return min(first, last)...max(first, last)
+        }
+        let before = selected
+        let rowsChanged = force || !laid.elementsEqual(self.laid, by: { $0 == $1 }) || another
+            || header?.rounds ?? 0 != lastRounds
+        let pickChanged = picked != before
+        let commentsChanged = page.comments != lastComments
+
+        self.laid = laid
         lastSnapshot = header?.snapshot
         lastView = header?.view
         lastRounds = header?.rounds ?? 0
-        lastSelected = session.selected
+        selected = picked
+        lastComments = page.comments
 
-        guard moved else {
-            for range in [before, session.selected].compactMap({ $0 }) { redraw(rows: range) }
+        if rowsChanged {
+            let held = opening.flatMap { index.captureAnchor(ofKey: $0.hold, atViewportMinY: top) }
+                ?? index.captureAnchor(atViewportMinY: top)
+            index.sync(
+                sections: sections, showAbove: buildAbove != nil, forceRebuildAll: force, heightForRow: rowHeight)
+            let digits = max(3, index.numberDigits)
+            if digits != self.digits {
+                self.digits = digits
+                if painter != nil {
+                    makePainter()
+                    index.rebuildAll(heightForRow: rowHeight)
+                }
+            }
+            light()
+            relay(holding: held)
+        } else if pickChanged {
+            for range in [before, picked].compactMap({ $0 }) { redraw(rows: range) }
             placeHead()
             if env.reportsElements { report() }
-            return
         }
-        // What is at the top keeps its place as files above it are read, and
-        // under lines being opened the code they were opened from.
-        let held = opening.flatMap { index.captureAnchor(ofKey: $0.hold, atViewportMinY: top) }
-            ?? index.captureAnchor(atViewportMinY: top)
-        index.sync(
-            sections: session.fileSections.map {
-                ReviewSectionInput(path: $0.path, revision: $0.revision, rowOffset: $0.rowOffset, rows: $0.rows)
-            },
-            showAbove: buildAbove != nil, forceRebuildAll: force, heightForRow: rowHeight)
-        let digits = max(3, index.numberDigits)
-        if digits != self.digits {
-            self.digits = digits
-            if painter != nil {
-                makePainter()
-                index.rebuildAll(heightForRow: rowHeight)
-            }
+        if commentsChanged, !rowsChanged {
+            placeViews()
         }
-        light()
-        relay(holding: held)
+        if let jump = page.jump, jump.n > goneTo { waitingJump = jump }
         arrive()
+        if rowsChanged { settle() }
     }
 
     private func redraw(rows: ClosedRange<Int>) {
@@ -452,30 +498,20 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if isDragging { going = nil }
+        if isDragging { waitingJump = nil }
         strips.cover()
         placeViews()
+        settle()
     }
 
     @objc private func pulled() {
-        Task { [weak self] in
-            _ = await self?.session?.refresh()?.value
-            self?.refresh.endRefreshing()
-        }
+        if let offer = page?.refresh { phone?.press(offer) }
+        refresh.endRefreshing()
     }
 
-    // MARK: - Going somewhere
+    // MARK: - Where the reader is & jumps
 
     func scrollToTop() { setContentOffset(CGPoint(x: 0, y: -adjustedContentInset.top), animated: true) }
-
-    /// Brings the row `key` names to the top, under its file's head: a
-    /// file's head itself, a definition's first changed line, or a line
-    /// found. A folded file opens first.
-    func go(to key: String) {
-        going = key
-        unfolding = false
-        arrive()
-    }
 
     func reveal(_ key: String) {
         guard let row = index.rowTop(forKey: key) else { return }
@@ -485,29 +521,62 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             animated: true)
     }
 
-    private func section(of key: String) -> ReviewSectionIndex.Section? {
-        let rest = key.dropFirst(2)
-        return index.sections.filter { rest == $0.path || rest.hasPrefix($0.path + "/") }
-            .max { $0.path.count < $1.path.count }
+    private func settle() {
+        resting?.cancel()
+        resting = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.rest)
+            guard let self, !Task.isCancelled else { return }
+            resting = nil
+            tellReading()
+        }
     }
 
-    /// Goes to the row asked for, once the page is laid out and has it.
+    private func tellReading() {
+        guard let painter, page != nil else { return }
+        let files = index.sectionRange(overlapping: contentOffset.y, maxY: contentOffset.y + bounds.height).map { range in
+            index.sections[range].map(\.path).filter { !$0.isEmpty }
+        } ?? []
+        let at = spot(atTop: top, head: painter.headHeight)
+        if let said, said.at == at, said.files == files, said.jump == goneTo { return }
+        said = (at, files, goneTo)
+        send(.reading(at: at, files: files, jump: goneTo))
+    }
+
+    private func spot(atTop top: CGFloat, head: CGFloat) -> ReviewSpot? {
+        func row(at y: CGFloat) -> (ReviewRow, CGFloat)? {
+            guard let at = index.row(atY: y) else { return nil }
+            let section = index.sections[at.sectionIndex]
+            return (section.rows[at.localIndex], section.top + section.localTops[at.localIndex])
+        }
+        if let (row, rowTop) = row(at: top + 0.5), case .file = row.of {
+            return ReviewSpot(row: row.key, below: Int32((rowTop - top).rounded()))
+        }
+        guard let (row, rowTop) = row(at: top + head) else { return nil }
+        let under: CGFloat = if case .file = row.of { 0 } else { head }
+        return ReviewSpot(row: row.key, below: Int32((rowTop - top - under).rounded()))
+    }
+
+    /// Goes where the core said, once the page has the row.
     private func arrive() {
-        guard let key = going, let painter, let section = section(of: key) else { return }
-        let folded = section.fileHead?.folded == true
-        if folded, !unfolding {
-            unfolding = true
-            session?.fold(section.path, false)
-        }
-        guard !folded, !section.isLoading, let row = index.rowTop(forKey: key) else {
-            // Its file, until the row is there and the page long enough to
-            // bring it to the top.
-            return jump(to: section.top)
-        }
-        going = nil
-        let isHead = key.hasPrefix("f/")
-        jump(to: isHead ? row : row - painter.headHeight - Self.lead)
-        if !isHead { flash([key]) }
+        guard let jump = waitingJump, let painter, let at = index.location(ofKey: jump.row) else { return }
+        let section = index.sections[at.sectionIndex]
+        let row = section.rows[at.localIndex]
+        let rowTop = section.top + section.localTops[at.localIndex]
+        let isHead: Bool = if case .file = row.of { true } else { false }
+        waitingJump = nil
+        goneTo = jump.n
+        self.jump(to: rowTop - CGFloat(jump.below) - (isHead ? 0 : painter.headHeight))
+        if !isHead { flash(run(from: row.key)) }
+        settle()
+    }
+
+    /// The row and the changed lines straight after it, which a jump to a
+    /// change lights together.
+    private func run(from key: String) -> Set<String> {
+        guard let at = index.location(ofKey: key) else { return [key] }
+        let rows = index.sections[at.sectionIndex].rows[at.localIndex...]
+        let changed = rows.prefix { if case .line(let line) = $0.of { line.kind != .context } else { false } }
+        return changed.isEmpty ? [key] : Set(changed.map(\.key))
     }
 
     /// `y` at the top of what can be seen.
@@ -520,7 +589,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     // MARK: - The head, and the rows that are views
 
     private func face(_ head: ReviewFileHead, scope: [String], _ painter: ReviewPainter) -> ReviewHeadFace {
-        let header = session?.page.header
+        let header = page?.header
         return ReviewHeadFace(
             head, scope: scope, since: header?.view == .all && (header?.rounds ?? 0) > 0, width: max(bounds.width, 1),
             height: painter.headHeight, faces: painter.faces, compact: true)
@@ -544,13 +613,15 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             else { return nil }
             return read.file.scopes[at].labels
         }
-        sticky.show(face(head.file, scope: scope ?? [], painter), picked: session?.isSelected(head.globalIndex) == true)
+        sticky.show(
+            face(head.file, scope: scope ?? [], painter),
+            picked: selected?.contains(head.globalIndex) == true)
         let frame = CGRect(x: 0, y: head.y, width: max(bounds.width, 1), height: painter.headHeight)
         if sticky.frame != frame { sticky.frame = frame }
     }
 
     private func placeViews() {
-        guard let session, painter != nil else { return }
+        guard painter != nil else { return }
         let width = max(bounds.width, 1)
         func visible() -> [(key: String, section: Int, frame: CGRect, comment: ReviewCommentRow)] {
             var out: [(String, Int, CGRect, ReviewCommentRow)] = []
@@ -568,7 +639,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         var above: CGFloat = 0
         var grew = false
         for row in first {
-            let height = host(row.comment, key: row.key, session).sizeThatFits(
+            let height = host(row.comment, key: row.key).sizeThatFits(
                 in: CGSize(width: width, height: .greatestFiniteMagnitude)
             ).height
             let update = index.setMeasuredHeight(
@@ -583,7 +654,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
             strips.redraw()
         }
         let rows = grew ? visible() : first
-        for row in rows { host(row.comment, key: row.key, session).view.frame = row.frame }
+        for row in rows { host(row.comment, key: row.key).view.frame = row.frame }
         for key in comments.keys where !rows.contains(where: { $0.key == key }) {
             comments.removeValue(forKey: key)?.host.view.removeFromSuperview()
         }
@@ -591,25 +662,28 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         placeHead()
         let reading = index.topFilePath(forViewportMinY: top)
         if let hands, hands.reading != reading { hands.reading = reading }
-        let wanted = index.prioritizedPaths(
-            overlapping: contentOffset.y, maxY: contentOffset.y + bounds.height, toFetch: session.page.toFetch)
-        if !wanted.isEmpty { session.prioritize(wanted) }
         if env.reportsElements { report() }
     }
 
-    private func host(
-        _ comment: ReviewCommentRow, key: String, _ session: ReviewSession
-    ) -> UIHostingController<AnyView> {
+    private func host(_ comment: ReviewCommentRow, key: String) -> UIHostingController<AnyView> {
+        let editOffer = page?.comments.first(where: { $0.id == comment.id })?.edit
         var hasher = Hasher()
         hasher.combine(comment)
         hasher.combine(env.design.name)
         hasher.combine(env.size)
+        hasher.combine(editOffer?.ready != nil)
         let kind = hasher.finalize()
         let there = comments[key]
         if let there, there.kind == kind { return there.host }
         let card = AnyView(
-            Button { [weak self, weak session] in
-                if comment.folded { session?.toggleComment(comment.id) } else { self?.touches.editComment(comment) }
+            Button { [weak self] in
+                guard let self else { return }
+                if comment.folded {
+                    self.send(.toggle(comment.id))
+                } else if let edit = self.page?.comments.first(where: { $0.id == comment.id })?.edit, edit.ready != nil {
+                    self.phone?.press(edit)
+                    self.reveal(key)
+                }
             } label: {
                 ReviewCommentCard(comment: comment, size: env.size)
             }
@@ -628,8 +702,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         guard let painter else { return }
         context.setFillColor(painter.ink.ground)
         context.fill(rect)
-        guard let session else { return }
-        let selected = session.selected
+        let selected = selected
         let freshness = freshness
         index.forEachVisibleItem(in: rect.minY, maxY: rect.maxY, width: max(bounds.width, 1)) { item, frame in
             guard case .row(let at, let local, let global, let row) = item else { return }
@@ -693,7 +766,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
 
     private func fold(_ file: ReviewFileHead) {
         if !file.folded { holdHead(of: file.path) }
-        session?.fold(file.path, !file.folded)
+        send(.fold(path: file.path, folded: !file.folded))
     }
 
     /// Brings a file's head to the top, when its rows are about to go from
@@ -703,24 +776,23 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     }
 
     private func use(_ part: ReviewHeadFace.Part, _ file: ReviewFileHead) {
-        guard let session, let painter else { return }
+        guard let painter else { return }
         switch part {
-        case .onlyChanges: session.onlyChanges(file.path)
+        case .onlyChanges:
+            send(.onlyChanges(file.path))
         case .wholeFile:
-            touches.wholeFile(file.path, index.lineLeft(atY: top + painter.headHeight, in: file.path))
+            guard let id else { return }
+            let line = index.lineLeft(atY: top + painter.headHeight, in: file.path)
+            phone?.act(.files(.agent(id), .openChanged(path: file.path, line: line)))
         case .read:
             selectionFeedback.selectionChanged()
-            if let next = session.mark(file.path, read: !file.read) {
-                go(to: "f/\(next)")
-            } else if !file.read {
-                holdHead(of: file.path)
-            }
+            if !file.read { holdHead(of: file.path) }
+            send(.read(path: file.path, read: !file.read))
         }
     }
 
     private func comment(on file: ReviewFileHead) {
-        guard let at = index.location(ofKey: "f/\(file.path)") else { return }
-        touches.commentOnFile(at.globalIndex)
+        send(.commentOn("f/\(file.path)"))
     }
 
     private func menu(for file: ReviewFileHead) -> UIMenu {
@@ -737,7 +809,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         if file.status != .deleted {
             items.append(action(ChatWords.reviewWholeFile, .fileText) { $0.use(.wholeFile, file) })
         }
-        items.append(action(String(localized: "Copy Path"), .copy) { _ in UIPasteboard.general.string = file.path })
+        items.append(action(String(localized: "Copy Path"), .copy) { $0.phone?.copy(file.path) })
         return UIMenu(children: items)
     }
 
@@ -753,7 +825,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     private func open(_ lines: ReviewLines, of path: String) {
         guard let section = index.sections.first(where: { $0.path == path }) else { return }
         opening = (path, lines.hold, Self.lines(of: section))
-        session?.open(lines, of: path)
+        send(.lines(path: path, start: lines.start, end: lines.end))
     }
 
     // MARK: - Touches
@@ -788,10 +860,11 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         let point = gesture.location(in: self)
         guard let painter, let at = index.row(atY: point.y) else { return }
         let section = index.sections[at.sectionIndex]
+        let row = section.rows[at.localIndex]
         let local = CGPoint(x: point.x, y: point.y - section.top - section.localTops[at.localIndex])
-        switch section.rows[at.localIndex].of {
+        switch row.of {
         case .file(let head): press(face(head, scope: [], painter), at: local)
-        case .line: touches.tapLine(at.globalIndex)
+        case .line: send(.tap(row.key))
         case .break(let gap):
             if let item = face(gap, painter).item(at: local) { open(item.lines, of: gap.path) }
         case .comment, .loading, .noLines: break
@@ -804,11 +877,12 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         case .began:
             endDrag()
             guard let at = line(at: point) else { return }
+            let row = index.sections[at.sectionIndex].rows[at.localIndex]
             dragSection = at.sectionIndex
             dragReached = at.globalIndex
             dragFinger = point.y - contentOffset.y
             selectionFeedback.selectionChanged()
-            session?.select(at.globalIndex)
+            send(.select(row.key))
             runAtEdge()
         case .changed:
             guard dragSection != nil else { return }
@@ -824,7 +898,8 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         guard let dragSection, let at = index.codeLine(atY: y, withinSection: dragSection), at.globalIndex != dragReached
         else { return }
         dragReached = at.globalIndex
-        session?.extend(to: at.globalIndex)
+        let row = index.sections[at.sectionIndex].rows[at.localIndex]
+        send(.extend(row.key))
     }
 
     private var edgeSpeed: CGFloat {
@@ -898,7 +973,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     }
 
     private func said(_ row: ReviewRow, at global: Int) -> Said? {
-        let picked = session?.isSelected(global) == true
+        let picked = selected?.contains(global) == true
         switch row.of {
         case .file(let head):
             var said = Said(
@@ -919,7 +994,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
                 value: [line.commented ? "commented" : nil, picked ? "selected" : nil].compactMap { $0 }
                     .joined(separator: " "),
                 driven: line.text, traits: picked ? [.selected] : [],
-                actions: [(String(localized: "Select line"), { $0.touches.tapLine(global) })])
+                actions: [(String(localized: "Select line"), { $0.send(.tap(row.key)) })])
         case .break(let gap):
             guard let painter else { return nil }
             let items = face(gap, painter).items
@@ -942,7 +1017,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
 
     override var accessibilityElements: [Any]? {
         get {
-            guard session != nil else { return nil }
+            guard page != nil else { return nil }
             var out: [Any] = []
             var seen: Set<String> = []
             if let above = aboveHost?.view { out.append(above) }
@@ -977,7 +1052,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     }
 
     private func report() {
-        guard let reported, let session else { return }
+        guard let reported, let page else { return }
         var items: [IdentifiedElement] = []
         func add(_ identifier: String, _ label: String?, _ value: String?, _ frame: CGRect) {
             if let prefix = env.reportedPrefix, !identifier.hasPrefix(prefix) { return }
@@ -987,11 +1062,11 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
                     frame: env.reportsGeometry ? convert(frame, to: nil) : .zero, enabled: true))
         }
         if let above = aboveHost?.view, above.frame.maxY > contentOffset.y {
-            if let header = session.page.header, header.views.count > 1 {
+            if let header = page.header, header.views.count > 1 {
                 add("review.views", ChatWords.reviewView(header.view), header.view.rawValue, above.frame)
             }
-            for banner in session.page.banners { add("review.banner", ChatWords.reviewBanner(banner), nil, above.frame) }
-            if let empty = session.page.empty {
+            for banner in page.banners { add("review.banner", ChatWords.reviewBanner(banner), nil, above.frame) }
+            if let empty = page.empty {
                 add("review.empty", ChatWords.reviewEmpty(empty), empty.rawValue, above.frame)
             }
         }
@@ -1011,13 +1086,15 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
 // MARK: - In SwiftUI
 
 struct ReviewFeed: UIViewRepresentable {
-    let session: ReviewSession
+    @Environment(\.phone) private var phone
+    let chat: ChatMirror
+    let id: ChatId
+    let page: ReviewPageView
     let env: ReviewHostEnvironment
     let aboveSignature: Int
     let footHeight: CGFloat
     let hands: ReviewHands
     let reported: ReportedElements
-    let touches: ReviewTouches
     /// What stands over the files; nil when nothing does.
     let above: (() -> AnyView)?
 
@@ -1030,9 +1107,12 @@ struct ReviewFeed: UIViewRepresentable {
     func updateUIView(_ view: ReviewFeedView, context: Context) { update(view) }
 
     private func update(_ view: ReviewFeedView) {
+        // Read `chat.review` here so SwiftUI triggers updateUIView whenever review rows move.
+        _ = chat.review
         view.update(
-            session: session, env: env, aboveSignature: aboveSignature, footHeight: footHeight, hands: hands,
-            reported: reported, touches: touches, above: above)
+            chat: chat, id: id, page: page, phone: phone, env: env,
+            aboveSignature: aboveSignature, footHeight: footHeight,
+            hands: hands, reported: reported, above: above)
     }
 }
 

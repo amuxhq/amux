@@ -58,10 +58,10 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.FilesFound
-import sh.amux.uiview.FoundFile
-import sh.amux.uiview.FoundRun
-import sh.amux.uiview.FoundText
+import sh.amux.appcore.FilesFound
+import sh.amux.appcore.FoundFile
+import sh.amux.uiformat.FoundRun
+import sh.amux.appcore.FoundText
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
 

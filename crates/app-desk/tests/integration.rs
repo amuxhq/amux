@@ -1,0 +1,32 @@
+//! What the desktop app promises, against real daemon code in memory. Most
+//! of it is what every app promises, and is tested here once.
+
+mod accounts;
+mod agents;
+mod asks;
+mod card;
+mod comments;
+mod composer;
+mod crashes;
+mod devices;
+mod elsewhere;
+mod feed;
+mod files;
+mod fleet;
+mod handover;
+mod keys;
+mod menus;
+mod new_agent;
+mod previews;
+mod reports;
+mod review;
+mod seen;
+mod settings;
+mod setup;
+mod sidebar;
+mod support;
+mod tabs;
+mod terminals;
+mod updates;
+mod usage;
+mod window;

@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
-import sh.amux.core.runtime.PushRegistrar
 
 /** Snapshot of Android notification permission and attention-channel state. */
 data class NotificationStatus(
@@ -23,8 +22,7 @@ data class NotificationStatus(
 
 /**
  * Sets up Android notification channels on API 34+, queries permission and
- * channel state, builds system notification-settings intents, and syncs
- * permission status into [PushRegistrar].
+ * channel state, and builds system notification-settings intents.
  */
 object NotificationChannels {
     const val CHANNEL_ATTENTION: String = "amux_attention"
@@ -74,16 +72,6 @@ object NotificationChannels {
             notificationsEnabled = notificationsEnabled,
             attentionChannelEnabled = attentionChannelEnabled,
         )
-    }
-
-    /** Queries current notification status and syncs it into [registrar]. */
-    fun syncPermission(
-        context: Context,
-        registrar: PushRegistrar,
-    ): NotificationStatus {
-        val status = queryStatus(context)
-        registrar.updatePermitted(status.permitted)
-        return status
     }
 
     /**

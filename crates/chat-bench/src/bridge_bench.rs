@@ -8,12 +8,12 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use anyhow::Result;
-use test_chats::bench::Recorder;
-use ui_view::{
+use app_core::{
     AskEvent, AskSpec, AskSpecBody, ChoiceOutcome, ChoiceSpec, CommandView, FormField,
     FormFieldKind, FormValue, QuestionOptionSpec, QuestionSpec, StepAdvance, ask_draft_init,
     ask_reduce, command_matches, form_problems,
 };
+use test_chats::bench::Recorder;
 use uniffi::{Lift, Lower, RustBuffer};
 
 type Tag = app_bridge::UniFfiTag;
@@ -130,9 +130,9 @@ fn bench_ask_reduce(recorder: &mut Recorder) -> Result<()> {
         let (b1, n1) = lower_buf(black_box(spec.clone()));
         let (b2, n2) = lower_buf(black_box(init.draft.clone()));
         let (b3, n3) = lower_buf(black_box(event.clone()));
-        let out = app_bridge::ask_reduce(lift_buf(b1), lift_buf(b2), lift_buf(b3));
+        let out = ask_reduce(&lift_buf(b1), &lift_buf(b2), lift_buf(b3));
         let (bout, nout) = lower_buf(out);
-        let lifted: ui_view::AskTransition = lift_buf(bout);
+        let lifted: app_core::AskTransition = lift_buf(bout);
         payload_bytes = n1 + n2 + n3 + nout;
         black_box(lifted);
     }
@@ -173,9 +173,11 @@ fn bench_command_matches(recorder: &mut Recorder) -> Result<()> {
     for _ in 0..ITERS {
         let (b1, n1) = lower_buf(black_box(commands.clone()));
         let (b2, n2) = lower_buf(black_box(draft.clone()));
-        let out = app_bridge::command_matches(lift_buf(b1), lift_buf(b2));
+        let cmds: Vec<CommandView> = lift_buf(b1);
+        let d: String = lift_buf(b2);
+        let out = command_matches(&cmds, &d);
         let (bout, nout) = lower_buf(out);
-        let lifted: Vec<ui_view::CommandMatch> = lift_buf(bout);
+        let lifted: Vec<app_core::CommandMatch> = lift_buf(bout);
         payload_bytes = n1 + n2 + nout;
         black_box(lifted);
     }
@@ -263,9 +265,11 @@ fn bench_form_problems(recorder: &mut Recorder) -> Result<()> {
     for _ in 0..ITERS {
         let (b1, n1) = lower_buf(black_box(fields.clone()));
         let (b2, n2) = lower_buf(black_box(values.clone()));
-        let out = app_bridge::form_problems(lift_buf(b1), lift_buf(b2));
+        let f: Vec<FormField> = lift_buf(b1);
+        let v: Vec<FormValue> = lift_buf(b2);
+        let out = form_problems(&f, &v);
         let (bout, nout) = lower_buf(out);
-        let lifted: Vec<ui_view::FormProblem> = lift_buf(bout);
+        let lifted: Vec<app_core::FormProblem> = lift_buf(bout);
         payload_bytes = n1 + n2 + nout;
         black_box(lifted);
     }
@@ -296,7 +300,7 @@ fn bench_highlight_block(recorder: &mut Recorder) -> Result<()> {
         let (b2, n2) = lower_buf("rust".to_owned());
         let out = app_values::highlight_block(lift_buf(b1), lift_buf(b2));
         let (bout, nout) = lower_buf(out);
-        let lifted: ui_view::HighlightedCode = lift_buf(bout);
+        let lifted: ui_format::HighlightedCode = lift_buf(bout);
         cold_bytes = n1 + n2 + nout;
         black_box(lifted);
     }
@@ -310,7 +314,7 @@ fn bench_highlight_block(recorder: &mut Recorder) -> Result<()> {
         let (b2, _) = lower_buf(black_box("rust".to_owned()));
         let out = app_values::highlight_block(lift_buf(b1), lift_buf(b2));
         let (bout, _) = lower_buf(out);
-        let lifted: ui_view::HighlightedCode = lift_buf(bout);
+        let lifted: ui_format::HighlightedCode = lift_buf(bout);
         black_box(lifted);
     }
     let warm_us = warm_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;

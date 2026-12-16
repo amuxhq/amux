@@ -1,5 +1,5 @@
 load("//build:rust.bzl", "amux_files")
-load("//apps/apple:defs.bzl", "bridge", "copied", "package_library", "package_tests")
+load("//apps/apple:defs.bzl", "bridge", "package_library", "package_tests")
 load("//build:apple.bzl", "c_headers", "c_module", "rust_archive", "uniffi_swift_bindings")
 
 # The Rust UniFFI bridge (crates/app-bridge) and the values-only staticlib
@@ -17,8 +17,8 @@ uniffi_swift_bindings(
     default_target_platform = "root//build/platforms:macos-shipping-phone-dev",
 )
 
-# Header-only Clang module exporting the five UniFFI C FFI headers (no archive,
-# so both AmuxValues and AmuxCore share one unified RustBuffer C definition
+# Header-only Clang module exporting the UniFFI C FFI headers (no archive,
+# so AmuxValues, AmuxAppCore and AmuxBridge share one unified RustBuffer C definition
 # without duplicate staticlib linkage).
 c_headers(
     name = "AmuxAppFFI",
@@ -62,12 +62,37 @@ c_module(
     default_target_platform = "root//build/platforms:ios-sim-shipping-phone-dev",
 )
 
+# What the apps' Rust cores show and take (wire, ui-state, ui-format,
+# app-core, app-desk, app-phone), compiled below legacy AmuxValues so
+# AmuxValues can reference shared core types without a module cycle.
+package_library(
+    name = "AmuxAppCore",
+    package = "AmuxCore",
+    srcs = glob(["Sources/AmuxValues/**/*.swift"]),
+    src_dirs = [":uniffi-swift[core]"],
+    deps = [":AmuxAppFFI", "//apps/apple/Packages/AmuxPush:AmuxPush"],
+)
+
 package_library(
     name = "AmuxValues",
     package = "AmuxCore",
-    srcs = glob(["Sources/AmuxValues/**/*.swift"]),
+    srcs = [],
     src_dirs = [":uniffi-swift[values]"],
-    deps = [":AmuxAppFFI", "//apps/apple/Packages/AmuxPush:AmuxPush"],
+    deps = [":AmuxAppCore", ":AmuxAppFFI", "//apps/apple/Packages/AmuxPush:AmuxPush"],
+)
+
+# The calls of the Rust library, with the library.
+package_library(
+    name = "AmuxBridge",
+    package = "AmuxCore",
+    srcs = [],
+    src_dirs = [":uniffi-swift[bridge]"],
+    deps = [
+        ":AmuxAppCore",
+        ":AmuxAppFFI",
+        ":AmuxBridgeArchive",
+        ":AmuxValues",
+    ],
 )
 
 # How every Apple client words those values, so the phone and the Mac say
@@ -77,7 +102,7 @@ package_library(
     name = "AmuxWords",
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxWords/**/*.swift"]),
-    deps = [":AmuxValues", "//apps/apple/Packages/AmuxPush:AmuxPush"],
+    deps = [":AmuxAppCore", ":AmuxValues", "//apps/apple/Packages/AmuxPush:AmuxPush"],
 )
 
 # How a chat's list stacks its rows and keeps the reader's place, the same
@@ -122,28 +147,13 @@ package_library(
     deps = [":AmuxValues", ":AmuxWords"],
 )
 
-# Prose parsed by the Rust parser for screens drawn without the bridge: the
-# storybooks, the catalogue and the client tests.
-package_library(
-    name = "AmuxFixtures",
-    package = "AmuxCore",
-    srcs = glob(["Sources/AmuxFixtures/**/*.swift"]),
-    resources = copied("Sources/AmuxFixtures", "Fixtures"),
-    deps = [
-        ":AmuxTerminal",
-        ":AmuxValues",
-        ":AmuxWords",
-    ],
-)
-
 package_library(
     name = "AmuxCore",
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxCore/**/*.swift"]),
-    src_dirs = [":uniffi-swift[bridge]"],
     deps = [
-        ":AmuxAppFFI",
-        ":AmuxBridgeArchive",
+        ":AmuxAppCore",
+        ":AmuxBridge",
         ":AmuxFeed",
         ":AmuxPreview",
         ":AmuxTerminal",
@@ -157,11 +167,11 @@ package_library(
 package_tests(
     name = "AmuxCoreTests",
     package = "AmuxCore",
-    srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]),
+    srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]) + ["Tests/Fixtures/MarkdownFixtures.swift"],
+    resources = {"markdown-fixtures.json": ":markdown-fixtures.json"},
     deps = [
         ":AmuxCore",
         ":AmuxFeed",
-        ":AmuxFixtures",
         ":AmuxPreview",
         ":AmuxReview",
         ":AmuxWords",
@@ -177,7 +187,7 @@ package_tests(
     name = "AmuxTerminalTests",
     package = "AmuxCore",
     srcs = glob(["Tests/AmuxTerminalTests/**/*.swift"]),
-    deps = [":AmuxFixtures", ":AmuxTerminal", ":AmuxValues", ":AmuxValuesArchive"],
+    deps = [":AmuxTerminal", ":AmuxValues", ":AmuxValuesArchive"],
     mac = True,
 )
 
@@ -188,59 +198,28 @@ amux_files(
     srcs = glob(["**/*.swift"]),
 )
 
-# The parsed prose the storybooks draw, on the Android test-support module's
+# The parsed prose the client tests draw, on the Android test-support module's
 # classpath; and as the mirror ios-tools' tests hold to the Rust parser.
 export_file(
     name = "markdown-fixtures.json",
-    src = "Sources/AmuxFixtures/Fixtures/markdown-fixtures.json",
+    src = "Tests/Fixtures/markdown-fixtures.json",
     visibility = ["PUBLIC"],
 )
 
 amux_files(
     name = "mirrors",
-    srcs = ["Sources/AmuxFixtures/Fixtures/markdown-fixtures.json"],
+    srcs = ["Tests/Fixtures/markdown-fixtures.json"],
 )
 
-# Compiled into a driven build of the app itself (apps/apple/BUCK), which
-# reads the fixtures from its own resources.
+# Test-only Swift helpers shared across Apple package test suites.
 export_file(
-    name = "MarkdownFixtures.swift",
-    src = "Sources/AmuxFixtures/MarkdownFixtures.swift",
+    name = "TestMarkdownFixtures.swift",
+    src = "Tests/Fixtures/MarkdownFixtures.swift",
     visibility = ["PUBLIC"],
 )
 
 export_file(
-    name = "HostFixtures.swift",
-    src = "Sources/AmuxFixtures/HostFixtures.swift",
-    visibility = ["PUBLIC"],
-)
-
-export_file(
-    name = "StillLook.swift",
-    src = "Sources/AmuxFixtures/StillLook.swift",
-    visibility = ["PUBLIC"],
-)
-
-export_file(
-    name = "StillReview.swift",
-    src = "Sources/AmuxFixtures/StillReview.swift",
-    visibility = ["PUBLIC"],
-)
-
-export_file(
-    name = "StillTerminal.swift",
-    src = "Sources/AmuxFixtures/StillTerminal.swift",
-    visibility = ["PUBLIC"],
-)
-
-export_file(
-    name = "TerminalStills.swift",
-    src = "Sources/AmuxFixtures/TerminalStills.swift",
-    visibility = ["PUBLIC"],
-)
-
-export_file(
-    name = "UsageFixtures.swift",
-    src = "Sources/AmuxFixtures/UsageFixtures.swift",
+    name = "TestStreamedReplies.swift",
+    src = "Tests/Fixtures/StreamedReplies.swift",
     visibility = ["PUBLIC"],
 )

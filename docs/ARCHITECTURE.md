@@ -112,12 +112,12 @@ The principles that follow from that picture:
   a held file lock, "the peer went away" is end of file on a socket. A
   protocol earns its place only where the kernel has no answer.
 - **A core is a function of its inputs.** The daemon, the relay, the agent
-  process and the supervisor each decide everything in one `step`: a typed
-  input in, typed outputs appended, with no lock, task or await inside.
-  Sockets, codecs, timers and disk belong to a driver around the core,
-  which decodes what arrives into inputs and carries out the outputs. What
-  only produces a result, such as an fsync or a token refresh, is a job the
-  driver runs and reports back as an input.
+  process, the terminal process and the supervisor each decide everything in
+  one `step`: a typed input in, typed outputs appended, with no lock, task or
+  await inside. Sockets, codecs, timers and disk belong to a driver around
+  the core, which decodes what arrives into inputs and carries out the
+  outputs. What only produces a result, such as an fsync or a token refresh,
+  is a job the driver runs and reports back as an input.
 - **The properties are the protocol spec.** Every promise the protocol
   makes is written once, as a sentence and a predicate over a core's state,
   in [`models`](../crates/models/README.md). A checker explores the real
@@ -164,9 +164,10 @@ clients: the journal and the control socket are an agent's only interface.
 
 ### Each process is a core and its driver
 
-Four of these processes decide what they do in a state-machine core, and
-everything else in them is the core's driver. Inside the daemon, and the
-relay, a second kind of core decides one thing per peer:
+The supervisor, the daemon, the agent process, the relay and [the process a
+terminal runs in](TERMINALS.md#the-terminal-process) decide what they do in a
+state-machine core, and everything else in them is the core's driver. Inside
+the daemon, and the relay, a second kind of core decides one thing per peer:
 
 | Process | Core | Driver | What the driver holds |
 |---|---|---|---|
@@ -174,20 +175,23 @@ relay, a second kind of core decides one thing per peer:
 | relay | [`relay-core`](../crates/relay-core/README.md) | [`node`'s relay server](../crates/node/src/edge/relay_server.rs) and its [forwarder](../crates/link-layer/src/link/forwarder.rs) | accepted links, the pair table and the hold buffer for senders not yet admitted |
 | daemon, per peer | [`path-core`](../crates/path-core/README.md), one per peer of a profile | [`link_layer::link::paths`](../crates/link-layer/src/link/paths.rs) | the profile's one link socket, the probes in flight and the route each peer's packets take |
 | agent process | [`agent-core`](../crates/agent-core/README.md) | [`agent`](../crates/agent/src/lib.rs) | the provider child, the control socket, the journal writer and the tool sockets |
+| terminal process | [`terminal-core`](../crates/terminal-core/src/lib.rs) | [`terminal::host`](../crates/terminal/src/host.rs) | the shell and its pseudo-terminal, the views' and the daemon's connections |
 | supervisor | [`supervisor-core`](../crates/supervisor-core/README.md) | [`node::supervisor`](../crates/node/src/supervisor/mod.rs) | the daemon child, its readiness pipe and exit, the release feed and the binaries on disk |
 
 A driver turns what arrives (a socket's bytes, a process exiting, a timer
 firing, a job finishing) into one typed input, steps the core with it, and
 carries out the outputs the step appended: frames to write, timers to arm,
-jobs to run, calls to answer. Each core records every input it steps in a
-ring beside its newest checkpoint ([`core-ring`](../crates/core-ring/src/lib.rs)),
-which is what a dump carries and what a replay steps again.
+jobs to run, calls to answer. Each core but the terminal's, whose inputs are
+a person's keys and screen, records every input it steps in a ring beside
+its newest checkpoint ([`core-ring`](../crates/core-ring/src/lib.rs)), which
+is what a dump carries and what a replay steps again.
 
 On a desktop the daemon steps each profile's core on a thread of its own.
-On the phone the app owns the loop: the profiles' cores step on the app's
-core queue whenever the library's wake descriptor turns readable, and the
-transport (links, channels, the client streams) runs on one thread of its
-own beside them; nothing in the library calls into the app. Suspending
+On the phone `PhoneApp` hosts the installation in process: a dedicated thread
+waits on the installation's wake descriptor and steps its profiles' cores, while
+the transport (links, channels, the client streams) runs on one thread of its
+own beside them, and the app's core (`PhoneCore`, stepped through `app-driver`)
+sits above them; nothing in the library calls into the app. Suspending
 checkpoints every core so a kill after it loses nothing; a relaunch starts
 every core from its store and files, as every start does. While the runtime
 runs, the app's network watch
@@ -251,6 +255,20 @@ three groups:
   through its [driver](../crates/node/src/driver/mod.rs)): subscriptions, history
   pages, the inventory, messaging between agents, blob reads, and the two
   outboxes (deliveries to parents, and pushes).
+
+What a service decides beyond the core (reviews, changed files, the file
+browser, starting an agent, attachments, drafts, usage) is a function in its
+own module of `node` that takes a
+[`Host`](../crates/node/src/handle.rs): the core to ask, the store to read,
+where the files are, the time and an id source. It speaks `amux.v1`'s types
+and finishes without a tokio runtime, so a test calls the function the
+daemon calls over a core it steps itself
+([`without_a_runtime.rs`](../crates/node/tests/without_a_runtime.rs)). The
+tonic services in `node::api` settle the caller, call it and turn its error
+into a status. Signing in, and offering a paired device one's account, are
+written the same way over the account service
+([`AccountService`](../crates/node/src/account_service.rs)), which a test
+answers for ([`signing_in.rs`](../crates/node/tests/signing_in.rs)).
 
 ### The two handles
 
@@ -756,7 +774,7 @@ every message a provider sends or is sent.
 | [`settings`](../crates/settings/src/lib.rs) | Installation, profile and UI settings, and where their files live. |
 | [`redaction`](../crates/redaction/src/lib.rs) | The structural redactor for free text and JSON in reports, logs and captures. |
 | [`log-file`](../crates/log-file/src/lib.rs) | The capped log file every process writes, rotated to one `.1`, and the tail a dump reads. |
-| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the calls a thread is in as offsets into the program (`stack::calls`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library or client. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
+| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), blocking work and short programs that a future hands to tokio inside a runtime and does on its own thread outside one (`task::aside`, `process::finished`), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the calls a thread is in as offsets into the program (`stack::calls`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library or client. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
 | [`tls`](../crates/tls/src/lib.rs) | The cryptography amux's connections use: the one key exchange a link between hosts or to the relay offers (X25519 with ML-KEM-768), and the HTTPS client for servers amux does not run. |
 | [`release`](../crates/release/src/lib.rs) | A release channel's signed manifest: signing, verification and the build a host installs, shared by the daemon, the installer and the release tool; the keys a build trusts and the target it was built for; and the version stamp in a built binary, with re-stamping a copy ([`version_stamp`](../crates/release/src/version_stamp.rs)). |
 | [`exe-resource`](../crates/exe-resource/src/lib.rs) | What each Windows program amux ships is linked with besides its code: the application manifest (`asInvoker`, Windows 10 and 11, long paths, UTF-8) and VERSIONINFO with its crate's version, written as a `.res` file the linker takes. The programs' build scripts call it under Cargo and its binary runs as Buck2's resource step (`windows_resource` in `build/rust.bzl`), so both builds embed the same bytes; it also reads them back out of a built program, for the test that checks they are there. |
@@ -797,6 +815,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`agent-core`](../crates/agent-core/README.md) | The agent process around its interpreter: incarnation, timers, queue and the open ask. |
 | [`core-ring`](../crates/core-ring/src/lib.rs) | The bounded ring of a core's inputs since its last checkpoint, in segments beside their checkpoints; the agent process's facts ring is one. |
 | [`supervisor-core`](../crates/supervisor-core/README.md) | The supervisor's update decisions: which binary to fetch, start, set aside, go with or roll back to. |
+| [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
 | [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. The daemon core composes it under the `workspaces/1` experiment. |
 
 **The UI library** — reaches the daemon only through `client`.
@@ -805,25 +824,33 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 |---|---|
 | [`client`](../crates/client/src/lib.rs) | The client library every client calls its node through: the generated stubs over the profile socket, or in memory on the phone. |
 | [`ui-state`](../crates/ui-state/src/lib.rs) | The pure session and fleet model clients reduce their streams into, with the thin per-kind layer that decodes snapshot bodies, and the plain values the views and the phone bridge share ([`model.rs`](../crates/ui-state/src/model.rs)), from which the Swift mirrors are generated. |
-| [`ui-view`](../crates/ui-view/src/lib.rs) | Pure content values: chat rows, ask cards, the overview, the fleet, the review page, and code coloured by kind of token as the values a client draws. No highlighter, so it builds without a C compiler. |
+| [`ui-format`](../crates/ui-format/src/lib.rs) | Feature-free formatting values shared across clients: markdown, code tokens, patch hunks, changed-word ranges, file links, terminal cells, message segments, draft runs, in-file search and code scopes. No highlighter, so it builds without a C compiler. |
 | [`ui-code`](../crates/ui-code/src/lib.rs) | The colouring of those code values, for the code each client draws itself: a chat's fenced blocks and an edit card's hunks, through `highlight`. Linked by the clients that draw code, not by the browser extension. |
-| [`ui-runtime`](../crates/ui-runtime/src/lib.rs) | The session and fleet drivers: the only place a chat does I/O. |
+| [`app-core`](../crates/app-core/src/lib.rs) | What all four apps decide, as plain state stepped by inputs, with nothing in it that waits: chats, fleet, asks, reviews, files, previews, terminals, devices, settings, setup and usage. |
+| [`app-desk`](../crates/app-desk/src/lib.rs) | The Mac app's core: window, sidebar, tabs, navigation history, menus and keyboard shortcuts over `app-core`. |
+| [`app-phone`](../crates/app-phone/src/lib.rs) | The iPhone and Android apps' core: tabs, navigation stacks, sheets and back handling over `app-core`. |
+| [`app-term`](../crates/app-term/src/lib.rs) | The terminal client's core over `app-core`. |
+| [`app-driver`](../crates/app-driver/src/lib.rs) | Runs an app's core against a daemon: carries the calls it asks for through `client`, posts what comes back, and shares the core between an app's main thread and the thread that steps it. |
 
 **Clients and binaries.**
 
 | Crate | What it is |
 |---|---|
-| [`tui`](../crates/tui/src/lib.rs) | The terminal client: the fleet and the chat, composed from the views. Built for Unix alone. See [the terminal client](TERMINAL.md). |
+| [`tui`](../crates/tui/src/lib.rs) | The terminal client: the fleet and the chat, drawn from `app-term`. Built for Unix alone. See [the terminal client](TERMINAL.md). |
 | [`amux`](../crates/amux/src/main.rs) | The one binary: CLI verbs, the terminal client (not on Windows), the daemon, the supervisor, the relay, and the hidden subcommands agents run. On Windows the launcher ships beside it. |
 | [`launch`](../crates/launch/src/main.rs) | `amux-launch`, the program Windows' login item runs, built with no console: it starts the `amux` beside it with its own arguments and no window, and starts it again when the line dies. It shares only the lineage's pipe and two environment variables with amux, so a launcher of one release works with any release's amux ([the launcher](SUPERVISOR.md#the-launcher-windows)), and links `os` alone. |
-| [`app-runtime`](../crates/app-runtime/src/lib.rs) | The phone's chats and fleet over the local runtime, with changes gathered for the host's next turn. |
+| [`app-values`](../crates/app-values/src/lib.rs) | UniFFI value definitions shared across Swift and Kotlin (config, lifecycle, account requests, highlighting and terminal helpers), plus re-exported scaffolding for `app-desk` and `app-phone` so storybooks draw without linking the runtime. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
-| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The UniFFI bridge over the embedded runtime, its chats and fleet, and the phone apps' one client for the account service ([embedding](EMBEDDED.md), [the cloud page](CLOUD.md)). Generates Swift bindings for iOS/macOS and Kotlin bindings for Android/JVM directly via [`uniffi-bindgen`](../crates/uniffi-bindgen/src/main.rs). |
+| [`app-bridge`](../crates/app-bridge/src/lib.rs) | The UniFFI bridge over `DeskApp`, `PhoneApp`, `ReadFile`, the embedded runtime, and the apps' stateless helpers ([embedding](EMBEDDED.md), [the cloud page](CLOUD.md)). Generates Swift bindings for iOS/macOS and Kotlin bindings for Android/JVM directly via [`uniffi-bindgen`](../crates/uniffi-bindgen/src/main.rs). |
 
 **Verification and tools** — never linked by production code.
 
 | Crate | What it is |
 |---|---|
+| [`app-test`](../crates/app-test/src/lib.rs) | Deterministic test driver (`TestApp`) and in-memory disk for stepping any `app-core` app (`DeskCore`, `PhoneCore`, `TermCore`) without a runtime or clock. |
+| [`app-world`](../crates/app-world/src/lib.rs) | Whole devices in memory (`World`, `Machine`) running real daemon and agent cores over a seeded network so apps attach and run end-to-end deterministically. |
+| [`desk-stories`](../crates/desk-stories/src/main.rs) | Named screens captured from `DeskCore` against `app-world` for the Mac storybook and screen tests. |
+| [`phone-stories`](../crates/phone-stories/src/main.rs) | Named screens captured from `PhoneCore` against `app-world` for the iPhone and Android storybooks and screen tests. |
 | [`patience`](../crates/patience/src/lib.rs) | Waiting in tests: one deadline, one way to fail, and what was last seen. Every test crate waits through it; the harness builds its stream and cursor waits on it. |
 | [`net-harness`](../crates/net-harness/src/lib.rs) | The many-daemons harness: topologies of production runtimes in one process, faults, observations and the served door, with the many-daemon specifications as its tests. The harness alone, so a test that only needs a net to talk to links no client and no model. See [testnet](TESTNET.md). |
 | [`simnet`](../crates/simnet/src/lib.rs) | The simulated net: a topology's daemon and agent cores as values in one process, one schedule per seed, under the harness's verbs, with the stories that run on either net. |
@@ -849,15 +876,16 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 in CI over `cargo metadata`. It enforces architectural boundaries (rather than
 mirroring every crate's `Cargo.toml` edge list):
 
-1. **Production never depends on test support.** `patience`,
+1. **Production never depends on test support.** `app-test`, `app-world`,
+   `desk-stories`, `phone-stories`, `patience`,
    `net-harness`, `simnet`, `testnet`, `qualification`, `provider-fakes`,
    `provider-script`, `fake-amux`, `shot`, `models`, `replay-support`,
    `test-chats` and `chat-bench` may be depended on only by each other.
 2. **The UI never reaches the daemon or a provider.** `client`, `ui-state`,
-   `ui-view`, `ui-code`, `ui-runtime`, `tui` and `app-runtime` may not
-   reach `node`, `store`, `interpret`, `agent`, `acp-protocol`,
-   `claude-protocol` or `codex-protocol`, directly or through
-   any chain of dependencies.
+   `ui-format`, `ui-code`, `app-core`, `app-desk`, `app-phone`, `app-term`,
+   `app-driver`, `app-values` and `tui` may not reach `node`, `store`,
+   `interpret`, `agent`, `acp-protocol`, `claude-protocol` or `codex-protocol`,
+   directly or through any chain of dependencies.
 3. **A core reaches no runtime.** Each state-machine core's edges stay
    within its listed set, an upper bound rather than an exact list, so a
    core takes in its machines one at a time. No core, and not the ring
@@ -883,7 +911,7 @@ The allowed sets encode the layering above:
 | `wire`, `os`, `release`, `highlight`, `acp-protocol`, `claude-protocol`, `codex-protocol`, `exe-resource` | nothing in the workspace | leaves everything else builds on; the protocol crates are types and take in no process, socket or async code; `highlight` is one engine for every client's code; `exe-resource` writes the manifest and version information each Windows program is linked with, run by the build scripts and Buck2's resource step alike |
 | `analytics` | `os`, `tls` | the system's version every request carries |
 | `log-file` | `os` | moves standard error onto the log, and opens it owner-only |
-| `git-facts` | `os` | its scratch folders made owner-only and removed patiently, and a checkout's root in the one canonical path form, never Windows' verbatim one |
+| `git-facts` | `os` | git run to its end inside a runtime or out of one, its scratch folders made owner-only and removed patiently, and a checkout's root in the one canonical path form, never Windows' verbatim one |
 | `journal`, `store`, `attachments`, `redaction` | `wire` | |
 | `settings` | `os`, `wire` | names each experiment's version by the wire's entry for it; the home folder from `os`, and the root in its one canonical path form |
 | `agent-dir` | `os`, `wire` | `os` on Windows alone: the pipe name file's patient rename, and the user's SID a pipe is owned by |
@@ -896,35 +924,39 @@ The allowed sets encode the layering above:
 | `socket-core` | at most `path-core` | names links and paths as the path machine does |
 | `agent-core` | at most `core-ring`, `interpret`, `journal`, `wire` | wraps the interpreter |
 | `supervisor-core` | at most `core-ring`, `release` | reads release manifests and version stamps, and shares the cores' step budget and dump reasons from the ring's crate |
+| `terminal-core` | at most `ghostty-vt`, `wire` | the emulator is part of its state; it names no host or link and has no dump |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |
 | `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `installer`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `settings`, `store`, `supervisor-core`, `tls`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by; `installer` for fetching a release, so the supervisor's update downloads and checks a build as a client's first install does |
 | `client` | `agent-dir`, `wire` | the local socket and the clock come from the contract crate |
-| `ui-state` → `wire`; `ui-view` → `attachments`, `preview`, `ui-state`, `wire`; `ui-code` → `highlight`, `ui-view`; `ui-runtime` → `client`, `ui-state`, `ui-view`, `wire` | | the view library; `ui-view` stays free of highlighting so clients that draw no code (such as the browser extension) do not pull it in; each client that draws code colours what it parses out of a chat through `ui-code` |
-| `tui` | `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform.rs`; built for Unix alone |
-| `app-values` | `ui-code`, `ui-state`, `ui-view`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws |
-| `app-runtime` | `app-values`, `client`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | the phone's chats with no `node` |
-| `app-embedded` | `analytics`, `app-runtime`, `client`, `log-file`, `node`, `os`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
-| `app-bridge` | `app-embedded`, `app-runtime`, `app-values`, `client`, `installer` (desktop only), `node`, `tls`, `ui-state`, `ui-view`, `wire` | the UniFFI bridge over both (`libamux_app.a` on Apple, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |
+| `ui-state` → `wire`; `ui-format` → `attachments`, `preview`, `wire`; `ui-code` → `highlight`, `ui-format` | | the shared model and formatting library; `ui-format` stays free of highlighting and session/fleet state so clients that draw no code (such as the browser extension) do not pull them in; each client that draws code colours what it parses out of a chat through `ui-code` |
+| `app-core` → at most `attachments`, `highlight`, `ui-code`, `ui-format`, `ui-state`, `wire`; `app-desk`, `app-phone`, `app-term` → at most `app-core`; `app-driver` → `app-core`, `client`, `wire` | | what all four apps decide, held to the cores' rule (no async runtime or locks); and the driver that waits on daemon calls for them, which may link the async runtime |
+| `tui` | `app-core`, `app-driver`, `app-term`, `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-format`, `ui-state`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform.rs`; built for Unix alone |
+| `app-values` | `app-core`, `app-desk`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws; it carries the desktop and phone cores' values too, so a storybook draws them without a runtime |
+| `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
+| `app-bridge` | `app-core`, `app-desk`, `app-driver`, `app-embedded`, `app-phone`, `app-values`, `client`, `installer` (desktop only), `node`, `tls`, `ui-format`, `wire` | the UniFFI bridge over `DeskApp`, `PhoneApp` and `ReadFile` (`libamux_app.a` on Apple, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |
 | `uniffi-bindgen` | `app-bridge` | host-only build tool that generates the Swift and Kotlin UniFFI bindings from `build/uniffi.toml` |
-| `amux` | `agent`, `agent-dir`, `analytics`, `client`, `exe-resource`, `log-file`, `node`, `os`, `settings`, `tui`, `ui-state`, `ui-view`, `wire` | the one binary; `exe-resource` in its build script; `tui` on Unix only |
+| `amux` | `agent`, `agent-dir`, `analytics`, `app-core`, `app-term` (Unix only), `client`, `exe-resource`, `installer`, `log-file`, `node`, `os`, `settings`, `terminal`, `tui` (Unix only), `ui-state`, `wire` | the one binary; `exe-resource` in its build script; `tui` and `app-term` on Unix only |
 | `launch` | `exe-resource`, `os` | `amux-launch`, Windows' login item: starts `amux supervise` with no window and starts it again when its line dies; it shares only the lineage's pipe with amux ([Supervisor](SUPERVISOR.md#the-launcher-windows)), so a launcher of one release works with any release's amux; `exe-resource` in its build script |
 | `models` | `agent-core`, `daemon-core`, `interpret`, `journal`, `path-core`, `provider-script`, `relay-core`, `release`, `socket-core`, `store`, `supervisor-core`, `ui-state`, `wire`, `workspace-core` | the properties, explored over the real cores, store and session state |
 | `replay-support` | `core-ring`, `daemon-core`, `interpret`, `journal`, `models`, `provider-fakes`, `relay-core`, `source-tree`, `store`, `supervisor-core`, `ui-state`, `wire` | replays the core's and the sessions' records, judging the models' properties; an agent's record carries no provider's words, so it replays as a stream made up from it through the real interpreter, held to the provider's types by the fakes' conformance; an installation's facts rings replay through the interpreter as they are, and the relay's and supervisor's reports through their cores; `just repro`, a debugging tool nothing links |
 | `qualification` | `net-harness`, `node`, `os`, `provider-fakes`, `redaction`, `source-tree`, `tls`, `wire` | the live lane and the performance workloads over the harness; its probe records a provider's stdio and sanitizes what it records; its OS readers (a process's memory, the machine's model, the load average, the open-file allowance) live in `src/platform/` |
 | `xtask` | `os`, `release`, `source-tree` | signs releases; `os` for the release key's owner-only files |
 | `installer` | `agent-dir`, `os`, `release`, `settings`, `tls` | finds the front door from the settings, checks a download against the manifest, and waits on the local socket, without the daemon; its `fetch` is the one download of a release, which the daemon's supervisor uses too |
-| `ios-tools` | `source-tree`, `ui-view` | runs iOS verification and generates the markdown fixtures |
+| `ios-tools` | `source-tree`, `ui-format` | runs iOS verification and generates the markdown fixtures |
+| `app-test` | `app-core` | deterministic test driver (`TestApp`) for stepping any `app-core` app without a runtime or clock |
+| `app-world` | `agent`, `agent-core`, `app-core`, `app-driver`, `app-test`, `daemon-core`, `git-facts`, `interpret`, `models`, `node`, `settings`, `store`, `terminal-core`, `ui-state`, `wire` | whole devices in memory over real daemon and agent cores, for testing `DeskCore`, `PhoneCore` and `TermCore` deterministically |
+| `desk-stories`, `phone-stories` | `app-core`, `app-desk` / `app-phone`, `app-test`, `app-world`, `ui-format`, `wire` (plus `os`, `ui-state` in `desk-stories`) | build-time screen captures from the real cores for the Mac, iPhone and Android storybooks |
 | `source-tree`, `patience`, `provider-script`, `dev-only` | nothing in the workspace | leaves: where a crate's files are when a test or tool reads them; the one wait every test crate shares; the script a fake plays; the third-party crates only tests use, listed so Buck2's build has them |
 | `test-chats` | `provider-script` | the benchmark chats, as the script a fake plays them from |
 | `provider-fakes` | `acp-protocol`, `claude-protocol`, `codex-protocol`, `os`, `provider-script` | speak each protocol from its recordings and check what they compose against the protocol crates' types, never through a host crate, so a host bug cannot hide behind shared host code; `os` for the session a scripted tool shell leads |
 | `net-harness` | `agent-dir`, `client`, `daemon-core`, `journal`, `node`, `os`, `patience`, `provider-fakes`, `release`, `settings`, `store`, `test-chats`, `wire` | real daemons in process on the fake providers, acted on through the client library as a person's client is; no model and no terminal client |
 | `simnet` | `daemon-core`, `interpret`, `models`, `net-harness`, `node`, `provider-fakes`, `source-tree`, `store`, `wire` | every core of a topology in one process, walked by seed over the composed-net model |
 | `testnet` | `agent-dir`, `net-harness`, `node`, `os`, `provider-fakes`, `shot`, `source-tree`, `test-chats`, `tui` | drives a served net from outside: the control verbs and the client journeys, the terminal client in tmux and its screens drawn through `shot` |
-| `shot` | `interpret`, `os`, `settings`, `source-tree`, `tui`, `ui-code`, `ui-state`, `ui-view`, `wire` | the terminal client's named states and storybook, drawn to PNG |
+| `shot` | `app-core`, `app-desk`, `app-term`, `app-test`, `app-world`, `os`, `provider-script`, `settings`, `source-tree`, `tui`, `ui-format`, `ui-state`, `wire` | the terminal client's named states and storybook, drawn to PNG |
 | `fake-amux` | `agent-dir`, `node`, `os` | the real supervisor over a scripted daemon |
-| `chat-bench` | `agent-dir`, `app-bridge`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-runtime`, `ui-view`, `wire` | the terminal client's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
+| `chat-bench` | `agent-dir`, `app-bridge`, `app-core`, `app-desk`, `app-driver`, `app-term`, `app-values`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-format`, `ui-state`, `wire` | the terminal client's, the apps' core's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
 
 The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks

@@ -1,0 +1,331 @@
+use std::collections::BTreeMap;
+
+use ui_state::{InputState, Refusal, RefusalReason};
+use wire::Input;
+
+use super::view::opens_here;
+use super::{AskField, Asks, AsksAct, Entered, Keys, Questions};
+use crate::kit::{ChatId, Cx, Effect, Field, Ms, Offer, Shared, Told, Words};
+use crate::{
+    Act, AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
+    CardState, FormValue, ask_card, ask_draft_init, ask_reduce, ask_submit_input,
+};
+
+/// How long an ask stands with no key pressed before Return or Escape
+/// answers it. Every key starts the wait again, so steady typing never
+/// answers what was not read.
+pub(super) const QUIET_MS: Ms = 500;
+
+impl Asks {
+    pub fn act(&mut self, chat: &ChatId, act: AsksAct, way: Questions, cx: &mut Cx<'_>) {
+        let Some(card) = self.card(chat, cx.told()) else {
+            return;
+        };
+        match act {
+            AsksAct::KeyPressed => {
+                if let Some(entered) = &mut self.entered
+                    && matches!(entered.keys, Keys::Quiet(_))
+                {
+                    entered.keys = Keys::Quiet(cx.now);
+                }
+            }
+            AsksAct::Key { ask, key } => {
+                let Some(view) = self.view(chat, way, cx.told()) else {
+                    return;
+                };
+                if ask == card.key
+                    && view.takes_keys
+                    && let Offer::Ready(Act::Asks(_, act)) = view.answer(key)
+                {
+                    self.act(chat, act.clone(), way, cx);
+                }
+            }
+            AsksAct::Do { ask, event } => {
+                // It would put skips in the place of answers.
+                let over_answers = event == AskEvent::SkipAllQuestions
+                    && self.entered.as_ref().is_some_and(Entered::answered_any);
+                if ask == card.key && answerable(&card) && !over_answers {
+                    self.change(chat, &card, event, cx);
+                }
+            }
+            AsksAct::Refuse { ask, choice } => {
+                let Some(entered) = self.entered.as_mut().filter(|_| ask == card.key) else {
+                    return;
+                };
+                let Some(refusal) = card.choices.get(choice as usize) else {
+                    return;
+                };
+                if !answerable(&card) {
+                    return;
+                }
+                let event = if refusal.takes_note {
+                    entered.refusing = Some(choice);
+                    AskEvent::OpenDenyNote
+                } else {
+                    AskEvent::ConfirmDeny(choice)
+                };
+                self.change(chat, &card, event, cx);
+            }
+            AsksAct::Typed {
+                ask,
+                field,
+                words,
+                rev,
+            } => {
+                let Some(entered) = self.entered.as_mut().filter(|_| ask == card.key) else {
+                    return;
+                };
+                let Some(held) = entered.fields.get_mut(&field) else {
+                    return;
+                };
+                held.typed(words, rev);
+                let text = held.words().text.clone();
+                let event = match field {
+                    AskField::Note => AskEvent::SetNote(text),
+                    AskField::Reply => AskEvent::SetReply(text),
+                    AskField::Other(question) => AskEvent::SetOther { question, text },
+                    AskField::QuestionNote(question) => {
+                        AskEvent::SetQuestionNote { question, text }
+                    }
+                    AskField::Form(field) => AskEvent::SetFormValue {
+                        field,
+                        value: FormValue::Text(text),
+                    },
+                };
+                self.change(chat, &card, event, cx);
+            }
+            AsksAct::OpenLink { ask } => {
+                let url = opens_here(&card, chat, cx.told());
+                if let Some(url) = url.filter(|_| ask == card.key && answerable(&card)) {
+                    cx.effect(Effect::OpenUrl(url));
+                    self.change(chat, &card, AskEvent::MarkLinkOpened, cx);
+                }
+            }
+            AsksAct::Resend { ask } => {
+                let session = cx.told().session(chat);
+                let given = session.and_then(|session| session.state().answering(&ask));
+                if ask == card.key
+                    && card.state == CardState::NotConfirmed
+                    && let Some(given) = given.map(|given| given.input.clone())
+                {
+                    self.send(chat, &card, given, cx);
+                }
+            }
+            AsksAct::Discard { ask } => {
+                if ask == card.key && card.state == CardState::NotConfirmed {
+                    forget_answer(chat, &card, cx);
+                }
+            }
+        }
+    }
+
+    /// Says why the last answer was turned away, when its ask had already
+    /// closed and nothing else is left to say so.
+    pub fn settle(
+        &mut self,
+        chat: &ChatId,
+        way: Questions,
+        open: bool,
+        cx: &mut Cx<'_>,
+    ) -> Option<Refusal> {
+        self.stand(chat, way, open, cx);
+        self.hear_given(chat, cx)
+    }
+
+    fn stand(&mut self, chat: &ChatId, way: Questions, open: bool, cx: &mut Cx<'_>) {
+        let Some(card) = self.card(chat, cx.told()) else {
+            // One that is only not known to be open any more still may be.
+            let current = cx.told().session(chat);
+            if current.is_some_and(|session| session.state().caught_up()) {
+                self.entered = None;
+            }
+            return;
+        };
+        if card.state == CardState::Dismissed {
+            self.entered = None;
+            return;
+        }
+        let held = self.entered.take();
+        let held = held.filter(|held| held.draft.ask_key == card.key);
+        let entered = self
+            .entered
+            .insert(held.unwrap_or_else(|| Entered::new(&card, way)));
+        entered.keys = match entered.keys {
+            _ if !open => Keys::Away,
+            Keys::Away => Keys::Quiet(cx.now),
+            Keys::Quiet(since) if cx.now >= since + QUIET_MS => Keys::Taken,
+            keys => keys,
+        };
+        if let Keys::Quiet(since) = entered.keys {
+            cx.wake(since + QUIET_MS);
+        }
+    }
+
+    fn hear_given(&mut self, chat: &ChatId, cx: &mut Cx<'_>) -> Option<Refusal> {
+        let (ask, id) = self.given.as_ref()?;
+        let state = cx.told().session(chat)?.state();
+        let open = self
+            .card(chat, cx.told())
+            .is_some_and(|card| card.key == *ask);
+        let given = state.input_state(id);
+        if open || !state.caught_up() || given == Some(InputState::Sent) {
+            return None;
+        }
+        cx.discard(chat, id.clone());
+        self.given = None;
+        match given? {
+            InputState::Rejected(why) if why.reason == RefusalReason::ClosedAsk => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Whether one stands where the message would be written. What an agent
+    /// that exited had asked is only a record.
+    pub fn covers(&self, chat: &ChatId, told: &Told) -> bool {
+        self.card(chat, told)
+            .is_some_and(|card| card.state != CardState::Dismissed)
+    }
+
+    /// Whether an answer was begun and not sent: letting the chat go would
+    /// lose it.
+    pub fn half_written(&self) -> bool {
+        self.entered.as_ref().is_some_and(Entered::begun)
+    }
+
+    /// The ask that stands.
+    pub(super) fn card(&self, chat: &ChatId, told: &Told) -> Option<Shared<AskCard>> {
+        let state = told.session(chat)?.state();
+        let card = self
+            .card
+            .get(state.revision(), || ask_card(state).map(Shared::new));
+        (*card).clone()
+    }
+
+    fn change(&mut self, chat: &ChatId, card: &AskCard, event: AskEvent, cx: &mut Cx<'_>) {
+        let Some(entered) = &mut self.entered else {
+            return;
+        };
+        let AskTransition { draft, submit, .. } = ask_reduce(&card.spec(), &entered.draft, event);
+        entered.draft = draft;
+        if entered.draft.mode != AskMode::DenyNote {
+            entered.refusing = None;
+        }
+        entered.show_words();
+        if let Some(submit) = submit {
+            self.answer(chat, card, submit, cx);
+        }
+    }
+
+    fn answer(&mut self, chat: &ChatId, card: &AskCard, submit: AskSubmit, cx: &mut Cx<'_>) {
+        let Some(input) = ask_submit_input(card, &submit) else {
+            return;
+        };
+        self.send(chat, card, input, cx);
+    }
+
+    fn send(&mut self, chat: &ChatId, card: &AskCard, input: Input, cx: &mut Cx<'_>) {
+        forget_answer(chat, card, cx);
+        let input = Input {
+            input_id: cx.new_id(),
+            ..input
+        };
+        let id = cx.send(chat, input);
+        self.given = id.map(|id| (card.key.clone(), id));
+    }
+}
+
+impl Entered {
+    pub(super) fn new(card: &AskCard, way: Questions) -> Self {
+        let spec = card.spec();
+        let mut draft = ask_draft_init(&spec, None, way == Questions::Together).draft;
+        if let AskSpecBody::Question(questions) = &spec.body {
+            for (question, item) in questions.iter().zip(&mut draft.questions) {
+                // On one card there is always room for another answer, and a
+                // question with nothing to pick takes only that.
+                let room = way == Questions::Together || question.options.is_empty();
+                if question.allow_other && room {
+                    item.other = Some(String::new());
+                }
+            }
+        }
+        let mut entered = Self {
+            fields: fields_of(&spec, &draft),
+            fresh: draft.clone(),
+            draft,
+            refusing: None,
+            keys: Keys::Away,
+        };
+        entered.show_words();
+        entered
+    }
+
+    /// Whether anything was entered.
+    pub(super) fn begun(&self) -> bool {
+        self.draft != self.fresh
+    }
+
+    /// Whether the person answered any of the questions, or said to skip it.
+    pub(super) fn answered_any(&self) -> bool {
+        self.draft.questions != self.fresh.questions
+    }
+
+    /// Has each field show what is held for it: picking an option takes back
+    /// the other answer that was written.
+    fn show_words(&mut self) {
+        for (field, held) in &mut self.fields {
+            let text = text_in(&self.draft, *field);
+            if held.words().text != text {
+                held.give(Words::plain(text));
+            }
+        }
+    }
+}
+
+/// The fields an ask may come to have, each with nothing in it.
+fn fields_of(spec: &AskSpec, draft: &AskDraft) -> BTreeMap<AskField, Field> {
+    let mut fields = vec![AskField::Note, AskField::Reply];
+    if let AskSpecBody::Question(questions) = &spec.body {
+        let each = 0..questions.len() as u32;
+        fields.extend(each.clone().map(AskField::Other));
+        fields.extend(each.map(AskField::QuestionNote));
+    }
+    let typed = |(_, value): &(u32, &FormValue)| matches!(value, FormValue::Text(_));
+    let form = (0..).zip(&draft.form_values).filter(typed);
+    fields.extend(form.map(|(at, _)| AskField::Form(at)));
+    fields
+        .into_iter()
+        .map(|field| (field, Field::default()))
+        .collect()
+}
+
+fn text_in(draft: &AskDraft, field: AskField) -> &str {
+    let question = |at: u32| draft.questions.get(at as usize);
+    match field {
+        AskField::Note => &draft.note,
+        AskField::Reply => &draft.reply,
+        AskField::Other(at) => question(at)
+            .and_then(|item| item.other.as_deref())
+            .unwrap_or_default(),
+        AskField::QuestionNote(at) => question(at).map_or("", |item| &item.note),
+        AskField::Form(at) => match draft.form_values.get(at as usize) {
+            Some(FormValue::Text(text)) => text,
+            _ => "",
+        },
+    }
+}
+
+/// Whether the ask takes an answer now.
+fn answerable(card: &AskCard) -> bool {
+    matches!(card.state, CardState::Open | CardState::Rejected(_))
+}
+
+/// Puts aside an answer that was refused, or that may not have arrived.
+fn forget_answer(chat: &ChatId, card: &AskCard, cx: &mut Cx<'_>) {
+    let session = cx.told().session(chat);
+    let given = session.and_then(|session| session.state().answering(&card.key));
+    let over = given
+        .filter(|given| matches!(given.state, InputState::Rejected(_) | InputState::Uncertain));
+    if let Some(id) = over.map(|given| given.id.clone()) {
+        cx.discard(chat, id);
+    }
+}

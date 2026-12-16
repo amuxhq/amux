@@ -8,6 +8,7 @@
 //! message for another host, and bringing the files a message carries to
 //! the recipient's host before it is sent.
 
+use std::future::Future;
 use std::time::Duration;
 
 use daemon_core::payload::{CallError, ClientRequest, MessageRefusal, Status as CoreStatus};
@@ -19,8 +20,11 @@ use wire::{
     SendInputResponse, SendMessageResponse, ctl_frame, envelope, send_input_response, sender,
 };
 
+use crate::api::Caller;
 use crate::driver::{Ask, Delivered};
-use crate::runtime::{AgentId, ProfileRuntime, Sent, ms};
+use crate::handle::Host;
+use crate::own_agents;
+use crate::runtime::{AgentId, ProfileRuntime, Sent, core_agent, ms, registry_error};
 
 /// How long an input waits for the agent to be connected.
 const CONNECT_PATIENCE: Duration = Duration::from_secs(5);
@@ -152,148 +156,195 @@ fn said(rejected: &Rejected) -> String {
     .to_owned()
 }
 
-impl ProfileRuntime {
-    /// An own agent's id from request bytes: not found, or on another host.
-    async fn own_agent(&self, agent_id: &[u8]) -> Result<AgentId, RelayError> {
-        let id = Uuid::from_slice(agent_id).map_err(|_| RelayError::NoAgent)?;
-        let by_id = agent_id.to_vec();
-        match self
-            .read_rows(move |store| store.agent_by_id(&by_id))
-            .await?
-        {
-            Some(row) if row.agent.host == self.host().as_bytes() => Ok(id),
-            Some(_) => Err(RelayError::OtherHost),
-            None => Err(RelayError::NoAgent),
+/// A host that can hand its agents' processes an input: what sending one
+/// asks of it beside its core.
+pub trait Relays: Host {
+    /// Hands `of` to the agent's process and waits for its verdict, which
+    /// comes back under `input_id`. An agent with no process has exited.
+    fn relay(
+        &self,
+        id: AgentId,
+        input_id: Vec<u8>,
+        of: ctl_frame::Of,
+    ) -> impl Future<Output = Result<SendInputResponse, RelayError>>;
+
+    /// The agent refused an input because it is leaving.
+    fn mark_exiting(&self, id: AgentId);
+}
+
+/// An own agent's id from request bytes: not found, or on another host.
+async fn own_agent(host: &impl Host, agent_id: &[u8]) -> Result<AgentId, RelayError> {
+    let id = Uuid::from_slice(agent_id).map_err(|_| RelayError::NoAgent)?;
+    let by_id = agent_id.to_vec();
+    match host.read(move |store| store.agent_by_id(&by_id)).await? {
+        Some(row) if row.agent.host == host.id().as_bytes() => Ok(id),
+        Some(_) => Err(RelayError::OtherHost),
+        None => Err(RelayError::NoAgent),
+    }
+}
+
+/// AgentService.SendInput: what a person says to one of this host's agents,
+/// or an agent to its own child, and the verdict its interpreter gives.
+pub async fn send_input(
+    host: &impl Relays,
+    caller: &Caller,
+    request: &SendInputRequest,
+) -> Result<SendInputResponse, wire::Error> {
+    let refusal = "an agent sends input only to its own children";
+    let id = own_agents::acting_on(host, caller, &request.agent_id, refusal).await?;
+    // Input from its parent engages the child, as a message does.
+    own_agents::heard_from(host, id, caller)
+        .await
+        .map_err(|error| error.to_wire())?;
+    relay_input(host, request)
+        .await
+        .map_err(|error| error.to_wire())
+}
+
+/// Relays a person's input and returns the interpreter's verdict. An exited
+/// agent is answered here; one that refuses as exiting is from then on
+/// treated as leaving, so a resume waits for it. Every way a person sends
+/// input comes here, from this host's clients or carried from another's, so
+/// this is where input to an agent with no process, or to one leaving of its
+/// own accord, wakes it if it is or ends up suspended (see [`wake_with`]).
+async fn relay_input(
+    host: &impl Relays,
+    request: &SendInputRequest,
+) -> Result<SendInputResponse, RelayError> {
+    let input = request.input.clone().ok_or(RelayError::NoInput)?;
+    let id = own_agent(host, &request.agent_id).await?;
+    let by_id = request.agent_id.clone();
+    let row = host
+        .read(move |store| store.agent_by_id(&by_id))
+        .await?
+        .ok_or(RelayError::NoAgent)?;
+    if row.lifecycle == Lifecycle::Exited as i32 {
+        return Ok(rejected(Refusal::Exited));
+    }
+    if row.native.is_some() {
+        return send_subagent_input(host, &row, input).await;
+    }
+    // A row that says suspended has no process to relay to: asked first, the
+    // wake does not write to a connection its process left behind for a
+    // moment, which would lose the input.
+    let verdict = if row.exit_cause == wire::ExitCause::Suspended as i32 {
+        rejected(Refusal::Exited)
+    } else {
+        let of = ctl_frame::Of::Input(input.clone());
+        host.relay(id, input.input_id.clone(), of).await?
+    };
+    match rejection(&verdict).map(Rejected::refusal) {
+        Some(Refusal::Exited) => wake_with(host, id, input, verdict).await,
+        // On its way out: as it suspends the input waits for the exit and
+        // wakes it. One the daemon is stopping is answered at once, not
+        // after the stop's deadline.
+        Some(Refusal::Exiting) => {
+            host.mark_exiting(id);
+            wake_with(host, id, input, verdict).await
+        }
+        _ => Ok(verdict),
+    }
+}
+
+/// Input the agent's process could not take, as it has none or is on its way
+/// out: a suspended agent, or one suspending, is woken by it, and the input
+/// goes to the new process once it is connected, as it came, for its
+/// interpreter's verdict. The core decides: it waits out an exit the agent
+/// chose (one it refused an input for, or whose row already carries the cause
+/// its journal's last step put there, so a row read as suspended is never one
+/// whose process is handed the input) and then wakes it only if the exit left
+/// it suspended, else the input is refused as exited; an agent the daemon is
+/// stopping is answered at once with the refusal the input had.
+async fn wake_with(
+    host: &impl Relays,
+    id: AgentId,
+    input: wire::Input,
+    mut refused: SendInputResponse,
+) -> Result<SendInputResponse, RelayError> {
+    use crate::runtime::RegistryError;
+    // Twice at most: a process found running is handed the input, and one
+    // that refuses it as it suspends, or is gone by then, is woken once more.
+    for _ in 0..2 {
+        let wake = daemon_core::Resume {
+            agent: core_agent(id),
+            bootstrap: None,
+            if_suspended: true,
+        };
+        let woken = host.ask(ClientRequest::ResumeAgent(Box::new(wake))).await;
+        match woken.map_err(|error| registry_error(id, error)) {
+            // Running: woken now, or started by something else first. A
+            // process on its way out is not one: the wake waits for it to
+            // go.
+            Ok(_) | Err(RegistryError::Live(_)) => {
+                let of = ctl_frame::Of::Input(input.clone());
+                let verdict = host.relay(id, input.input_id.clone(), of).await?;
+                match rejection(&verdict).map(Rejected::refusal) {
+                    Some(Refusal::Exiting) => host.mark_exiting(id),
+                    // Gone between the two: the wake decides again.
+                    Some(Refusal::Exited) => {}
+                    _ => return Ok(verdict),
+                }
+                refused = verdict;
+            }
+            Err(RegistryError::NotSuspended(_)) => return Ok(rejected(Refusal::Exited)),
+            // The daemon is stopping it, or it did not let go of its
+            // directory in time: as refused.
+            Err(RegistryError::Ending(_) | RegistryError::StillLocked(_)) => {
+                return Ok(refused);
+            }
+            Err(error) => return Err(RelayError::Wake(error)),
         }
     }
+    Ok(refused)
+}
 
-    /// Relays a person's input and returns the interpreter's verdict. An
-    /// exited agent is answered here; one that refuses as exiting is from
-    /// then on treated as leaving, so a resume waits for it. Every way a
-    /// person sends input comes here, from this host's clients or carried
-    /// from another's, so this is where input to an agent with no process,
-    /// or to one leaving of its own accord, wakes it if it is or ends up
-    /// suspended (see [`Self::wake_with`]).
+/// A person's input to a provider subagent, which has no process: it goes to
+/// the process of the agent that runs it, whose interpreter takes an answer
+/// to the subagent's ask or a stop of its job and refuses anything else, and
+/// that process's verdict is the answer.
+async fn send_subagent_input(
+    host: &impl Relays,
+    row: &store::AgentRow,
+    input: wire::Input,
+) -> Result<SendInputResponse, RelayError> {
+    let runs_it = row
+        .parent
+        .as_ref()
+        .and_then(|parent| Uuid::from_slice(&parent.agent).ok())
+        .ok_or(RelayError::NoAgent)?;
+    let input_id = input.input_id.clone();
+    let child = wire::ChildInput {
+        agent_id: row.agent.agent.clone(),
+        input_id: input_id.clone(),
+        of: Some(wire::child_input::Of::Input(input)),
+    };
+    host.relay(runs_it, input_id, ctl_frame::Of::ChildInput(child))
+        .await
+}
+
+impl Relays for ProfileRuntime {
+    async fn relay(
+        &self,
+        id: AgentId,
+        input_id: Vec<u8>,
+        of: ctl_frame::Of,
+    ) -> Result<SendInputResponse, RelayError> {
+        self.relay(id, input_id, of).await
+    }
+
+    fn mark_exiting(&self, id: AgentId) {
+        self.mark_exiting(id);
+    }
+}
+
+impl ProfileRuntime {
+    /// Sends a person's input to one of this host's agents, for a test.
+    #[cfg(any(test, feature = "testing"))]
     pub async fn send_input(
         &self,
         request: &SendInputRequest,
     ) -> Result<SendInputResponse, RelayError> {
-        let input = request.input.clone().ok_or(RelayError::NoInput)?;
-        let id = self.own_agent(&request.agent_id).await?;
-        let key = self.key(id);
-        let row = self
-            .read_rows(move |store| store.agent(&key))
-            .await?
-            .ok_or(RelayError::NoAgent)?;
-        if row.lifecycle == Lifecycle::Exited as i32 {
-            return Ok(rejected(Refusal::Exited));
-        }
-        if row.native.is_some() {
-            return self.send_subagent_input(&row, input).await;
-        }
-        // A row that says suspended has no process to relay to: asked
-        // first, the wake does not write to a connection its process left
-        // behind for a moment, which would lose the input.
-        let verdict = if row.exit_cause == wire::ExitCause::Suspended as i32 {
-            rejected(Refusal::Exited)
-        } else {
-            self.relay(
-                id,
-                input.input_id.clone(),
-                ctl_frame::Of::Input(input.clone()),
-            )
-            .await?
-        };
-        let verdict = match rejection(&verdict).map(Rejected::refusal) {
-            Some(Refusal::Exited) => self.wake_with(id, input, verdict).await?,
-            // On its way out: as it suspends the input waits for the exit
-            // and wakes it. One the daemon is stopping is answered at once,
-            // not after the stop's deadline.
-            Some(Refusal::Exiting) => {
-                self.mark_exiting(id);
-                self.wake_with(id, input, verdict).await?
-            }
-            _ => verdict,
-        };
-        Ok(verdict)
-    }
-
-    /// Input the agent's process could not take, as it has none or is on
-    /// its way out: a suspended agent, or one suspending, is woken by it,
-    /// and the input goes to the new process once it is connected, as it
-    /// came, for its interpreter's verdict. The core decides: it waits out an exit the agent chose
-    /// (one it refused an input for, or whose row already carries the
-    /// cause its journal's last step put there, so a row read as suspended
-    /// is never one whose process is handed the input) and then wakes it
-    /// only if the exit left it suspended, else
-    /// the input is refused as exited; an agent the daemon is stopping is
-    /// answered at once with the refusal the input had.
-    async fn wake_with(
-        &self,
-        id: AgentId,
-        input: wire::Input,
-        refused: SendInputResponse,
-    ) -> Result<SendInputResponse, RelayError> {
-        use crate::runtime::RegistryError;
-        let mut refused = refused;
-        // Twice at most: a process found running is handed the input, and
-        // one that refuses it as it suspends, or is gone by then, is woken
-        // once more.
-        for _ in 0..2 {
-            match self.wake(id).await {
-                // Running: woken now, or started by something else first. A
-                // process on its way out is not one: the wake waits for it
-                // to go.
-                Ok(_) | Err(RegistryError::Live(_)) => {
-                    let verdict = self
-                        .relay(
-                            id,
-                            input.input_id.clone(),
-                            ctl_frame::Of::Input(input.clone()),
-                        )
-                        .await?;
-                    match rejection(&verdict).map(Rejected::refusal) {
-                        Some(Refusal::Exiting) => self.mark_exiting(id),
-                        // Gone between the two: the wake decides again.
-                        Some(Refusal::Exited) => {}
-                        _ => return Ok(verdict),
-                    }
-                    refused = verdict;
-                }
-                Err(RegistryError::NotSuspended(_)) => return Ok(rejected(Refusal::Exited)),
-                // The daemon is stopping it, or it did not let go of its
-                // directory in time: as refused.
-                Err(RegistryError::Ending(_) | RegistryError::StillLocked(_)) => {
-                    return Ok(refused);
-                }
-                Err(error) => return Err(RelayError::Wake(error)),
-            }
-        }
-        Ok(refused)
-    }
-
-    /// A person's input to a provider subagent, which has no process: it
-    /// goes to the process of the agent that runs it, whose interpreter
-    /// takes an answer to the subagent's ask or a stop of its job and
-    /// refuses anything else, and that process's verdict is the answer.
-    async fn send_subagent_input(
-        &self,
-        row: &store::AgentRow,
-        input: wire::Input,
-    ) -> Result<SendInputResponse, RelayError> {
-        let host = row
-            .parent
-            .as_ref()
-            .and_then(|parent| Uuid::from_slice(&parent.agent).ok())
-            .ok_or(RelayError::NoAgent)?;
-        let input_id = input.input_id.clone();
-        let child = wire::ChildInput {
-            agent_id: row.agent.agent.clone(),
-            input_id: input_id.clone(),
-            of: Some(wire::child_input::Of::Input(input)),
-        };
-        self.relay(host, input_id, ctl_frame::Of::ChildInput(child))
-            .await
+        relay_input(self, request).await
     }
 
     /// Hands an input or an agent message to the agent over its control
@@ -410,7 +461,7 @@ impl ProfileRuntime {
         if envelope.id.is_empty() {
             envelope.id = Uuid::new_v4().as_bytes().to_vec();
         }
-        let id = self.own_agent(&to.agent_id).await?;
+        let id = own_agent(self, &to.agent_id).await?;
         readable(&envelope)?;
         if let Some(sender::Value::Agent(sender)) =
             envelope.from.as_ref().and_then(|from| from.value.as_ref())

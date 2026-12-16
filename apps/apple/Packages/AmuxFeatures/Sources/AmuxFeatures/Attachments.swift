@@ -1,4 +1,5 @@
-import AmuxCore
+import AmuxAppCore
+import AmuxValues
 import AmuxWords
 import CoreGraphics
 import Foundation
@@ -14,13 +15,13 @@ public struct AttachmentAccess: Sendable {
     public var failed: @MainActor (BlobRef) -> Bool
     public var open: @MainActor (BlobRef) -> Void
     /// Opens the round a review sent into the chat closed.
-    public var openRound: @MainActor (SentRound) -> Void
+    public var openRound: @MainActor (SentReviewRef, String) -> Void
 
     public init(
         bytes: @escaping @MainActor (BlobRef) -> Data?,
         failed: @escaping @MainActor (BlobRef) -> Bool = { _ in false },
         open: @escaping @MainActor (BlobRef) -> Void = { _ in },
-        openRound: @escaping @MainActor (SentRound) -> Void = { _ in }
+        openRound: @escaping @MainActor (SentReviewRef, String) -> Void = { _, _ in }
     ) {
         self.bytes = bytes
         self.failed = failed

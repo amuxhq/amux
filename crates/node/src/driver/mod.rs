@@ -52,7 +52,6 @@ pub(crate) use links::{CoreLinks, Wanted};
 pub use stepped::Cores;
 use store::Sqlite;
 pub use streams::{InventorySubscription, Subscription};
-use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use wire::{GetItemRequest, ListItemsRequest};
@@ -1720,14 +1719,11 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
             let Some(runtime) = runtime.upgrade() else {
                 return;
             };
-            runtime.make_worktree(&repo, &name).await
+            crate::create::make_worktree(runtime.workspaces(), &repo, &name).await
         }
         // Carried out by the driver itself, between the core's outputs.
         Job::Workspace(_) => return,
-        Job::Review(job) => match crate::reviews::run_job(runtime, job).await {
-            Some(result) => result,
-            None => return,
-        },
+        Job::Review(job) => JobResult::Review(crate::reviews::carried_out(job).await),
         Job::SendPush(push) => {
             let Some(runtime) = runtime.upgrade() else {
                 return;
@@ -1742,27 +1738,13 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
         Job::WriteBlob { dir, hash, bytes } => {
             let size = bytes.len() as u64;
             let path = dir.join(crate::blobs::hex(&hash));
-            let written =
-                tokio::task::spawn_blocking(move || crate::blobs::write_blob(&dir, &hash, &bytes))
-                    .await
-                    .unwrap_or_else(|error| Err(std::io::Error::other(error)));
-            match written {
-                Ok(()) => {
-                    if let Some(runtime) = runtime.upgrade() {
-                        runtime.kept_blob(path, size);
-                    }
-                    JobResult::Done
-                }
-                // The core tells a full drive apart by the code.
-                Err(error) => {
-                    let message = error.to_string();
-                    JobResult::Refused(wire::Error {
-                        code: crate::blobs::BlobError::Write(error).to_wire().code,
-                        message,
-                        details: Vec::new(),
-                    })
-                }
+            let kept = tokio::task::spawn_blocking(move || crate::blobs::kept(&dir, &hash, &bytes))
+                .await
+                .unwrap_or_else(|error| JobResult::Failed(error.to_string()));
+            if let (JobResult::Done, Some(runtime)) = (&kept, runtime.upgrade()) {
+                runtime.kept_blob(path, size);
             }
+            kept
         }
         Job::NextSpec {
             agent,
@@ -1773,17 +1755,13 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
                 return;
             };
             let agent = uuid::Uuid::from_bytes(agent.0);
-            match runtime.next_spec(agent, bootstrap, snapshot.as_deref()) {
-                Ok(spec) => JobResult::Spec(spec.map(Box::new)),
-                // What the caller is told as it is: the agent cannot start
-                // as it is configured now, or cannot start again at all.
-                Err(
-                    error @ (crate::runtime::RegistryError::UnknownAgent(_)
-                    | crate::runtime::RegistryError::AgentNotInstalled { .. }
-                    | crate::runtime::RegistryError::Unresumable(_)),
-                ) => JobResult::Refused(error.to_wire()),
-                Err(error) => JobResult::Failed(error.to_string()),
-            }
+            crate::create::respecify(
+                &runtime.launch(),
+                runtime.own_roots(),
+                agent,
+                bootstrap,
+                snapshot.as_deref(),
+            )
         }
     };
     feed(&inputs, Input::JobDone { job, result }).await;
@@ -1798,54 +1776,18 @@ async fn send_file(
     path: std::path::PathBuf,
     range: std::ops::Range<u64>,
 ) {
-    let name = || {
-        path.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
     if let Some(runtime) = runtime.upgrade() {
         runtime.read_blob(&path);
     }
-    let failed = |error: std::io::Error| {
-        Status::Failed(if error.kind() == std::io::ErrorKind::NotFound {
-            CallError::NoBlob(name())
-        } else {
-            CallError::Blob(BlobRefusal::Read(error.to_string()))
-        })
-    };
-    let size = match tokio::fs::metadata(&path).await {
-        Ok(meta) => meta.len(),
-        Err(error) => return calls.end(call, failed(error)),
-    };
-    let wanted = range.end.min(size).saturating_sub(range.start);
-    if wanted > wire::ATTACHMENT_SIZE_LIMIT as u64 {
-        let too_large = BlobRefusal::TooLarge {
-            name: name(),
-            size: wanted,
-        };
-        return calls.end(call, Status::Failed(CallError::Blob(too_large)));
-    }
-    if wanted == 0 {
-        calls.answer(call, Response::Bytes(Vec::new()));
-        calls.end(call, Status::Ok);
-        return;
-    }
-    let read = async {
-        let mut file = tokio::fs::File::open(&path).await?;
-        if range.start > 0 {
-            file.seek(std::io::SeekFrom::Start(range.start)).await?;
-        }
-        let mut bytes = Vec::with_capacity(usize::try_from(wanted).unwrap_or(0));
-        file.take(wanted).read_to_end(&mut bytes).await?;
-        Ok::<Vec<u8>, std::io::Error>(bytes)
-    }
-    .await;
+    let read = tokio::task::spawn_blocking(move || crate::blobs::read_file(&path, range))
+        .await
+        .unwrap_or_else(|error| Err(CallError::Blob(BlobRefusal::Read(error.to_string()))));
     match read {
         Ok(bytes) => {
             calls.answer(call, Response::Bytes(bytes));
             calls.end(call, Status::Ok);
         }
-        Err(error) => calls.end(call, failed(error)),
+        Err(error) => calls.end(call, Status::Failed(error)),
     }
 }
 

@@ -24,7 +24,7 @@ the code it allows and why. An entry that matches nothing fails the check
 too, so the list cannot outlive the code it describes. Sample data decides
 nothing and has to name somebody, so tests and the files that hold only
 sample data are not searched: the terminal's `*_scenes.rs` here, and the
-apps' `AmuxFixtures` below.
+apps' test and story directories below.
 
 The Apple apps' Swift is searched the same way: a `Kind` case written as
 `.claude`, `.codex` or `.acp`, and a provider id written out
@@ -45,10 +45,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # The client crates: what draws and drives an agent on every client.
 CRATES = [
     "crates/ui-state",
-    "crates/ui-view",
-    "crates/ui-runtime",
+    "crates/ui-format",
+    "crates/app-core",
+    "crates/app-desk",
+    "crates/app-phone",
+    "crates/app-term",
+    "crates/app-driver",
     "crates/tui",
-    "crates/app-runtime",
 ]
 
 # The Apple apps, whose Swift is searched too.
@@ -56,7 +59,7 @@ SWIFT = "apps/apple"
 # What of the apps' Swift is not searched: what builds fixtures of every kind
 # for tests, stories and the debug catalogue.
 SWIFT_SKIPPED_DIRS = {
-    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "AmuxFixtures", "AmuxMacStories",
+    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "AmuxMacStories",
     "Storybook", "Debug", ".build",
 }
 
@@ -126,33 +129,16 @@ ALLOWED: list[Allowed] = [
     Allowed("crates/ui-state/src/body.rs", "decode", KIND, DECODE),
     Allowed("crates/ui-state/src/body.rs", "decode_snapshot", KIND, DECODE),
     Allowed("crates/ui-state/src/body.rs", "snapshot_structure", KIND, DECODE),
-    Allowed("crates/ui-view/src/inputs.rs", "act_input", KIND, DECODE),
-    Allowed("crates/ui-view/src/ask.rs", "answer_input", KIND, DECODE),
-    Allowed("crates/ui-view/src/ask.rs", "question_answer", KIND, DECODE),
-    Allowed("crates/ui-view/src/ask.rs", "reply_answer", KIND, DECODE),
-    Allowed("crates/ui-view/src/settings.rs", "setting_input", KIND, DECODE),
+    Allowed("crates/app-core/src/feed/inputs.rs", "act_input", KIND, DECODE),
+    Allowed("crates/app-core/src/asks/ask.rs", "answer_input", KIND, DECODE),
+    Allowed("crates/app-core/src/asks/ask.rs", "question_answer", KIND, DECODE),
+    Allowed("crates/app-core/src/asks/ask.rs", "reply_answer", KIND, DECODE),
+    Allowed("crates/app-core/src/settings/choices.rs", "setting_input", KIND, DECODE),
     # The marks the apps carry, looked up by the id the host lists a
     # provider by; one with no entry is named in words, never given a mark.
     Allowed("apps/apple/Packages/AmuxCore/Sources/AmuxWords/ProviderMarks.swift", "source", r'case "',
             "a table of the provider marks the apps may carry, keyed by the host's provider id; "
             "a lookup, not a decision"),
-    # The host the tests' and the storybook's agents run on.
-    *(
-        Allowed("crates/tui/src/sessions.rs", function, f"{KIND}|{ID}",
-                "storybook fixtures: the host offers Claude and Codex, and lists what each kind "
-                "can do, as a daemon describes them")
-        for function in ("agent", "offered", "offered_providers")
-    ),
-    # The storybook, which draws each kind's vocabulary from fixtures of it.
-    *(
-        Allowed("crates/tui/src/vocabulary.rs", function, f"{KIND}|{ID}",
-                "storybook fixtures: each kind's vocabulary drawn from an authored agent of that kind")
-        for function in (
-            "around_a_chat", "authored_agent", "authored_home", "card", "cards", "chat_markdown",
-            "components", "control_chats", "group", "native_composers", "provider_of",
-            "story_snapshot",
-        )
-    ),
 ]
 
 

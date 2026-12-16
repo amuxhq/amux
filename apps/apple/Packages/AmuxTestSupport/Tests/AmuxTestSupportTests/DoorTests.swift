@@ -76,9 +76,10 @@ final class DoorTests: XCTestCase {
         guard case .cloud(let script) = try decoder.decode(DoorRequest.self, from: refusing) else {
             return XCTFail("that was not a cloud request")
         }
-        XCTAssertEqual(script.state.signIn, .refused("no such account"))
-        XCTAssertEqual(script.state.entitlement, .active(grant: .purchased(.web), renews: nil))
-        XCTAssertEqual(script.state.token, "scripted-connect-token")
+        XCTAssertEqual(script.signIn, "refused")
+        XCTAssertEqual(script.reason, "no such account")
+        XCTAssertEqual(script.entitlement, "active")
+        XCTAssertEqual(script.token, "scripted-connect-token")
 
         // An account with nothing bought is refused a relay credential, which
         // is said by naming the token as nothing rather than by leaving it out.
@@ -87,15 +88,15 @@ final class DoorTests: XCTestCase {
         guard case .cloud(let closed) = try decoder.decode(DoorRequest.self, from: gated) else {
             return XCTFail("that was not a cloud request")
         }
-        XCTAssertEqual(closed.state.entitlement, .none)
-        XCTAssertNil(closed.state.token)
+        XCTAssertEqual(closed.entitlement, "none")
+        XCTAssertNil(closed.token)
 
         let pending = Data(#"{"kind":"store","store":{"purchase":"pending"}}"#.utf8)
         guard case .store(let store) = try decoder.decode(DoorRequest.self, from: pending) else {
             return XCTFail("that was not a store request")
         }
-        XCTAssertEqual(store.state.purchase, .pending)
-        XCTAssertEqual(store.state.plans, ScriptedStoreState.offered)
+        XCTAssertEqual(store.purchase, "pending")
+        XCTAssertTrue(store.selling)
     }
 
     func testRequestsAreTaggedAndFlat() throws {

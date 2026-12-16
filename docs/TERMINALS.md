@@ -32,9 +32,12 @@ restarts and updates, and the daemon dials its socket.
   that owns the PTY. Its scrollback is bounded twice: by lines, and by 64 MB
   of pages, since its own default keeps a few hundred rows.
 
-`crates/terminal` is the process: `pty.rs` the PTY, `shell.rs` the shell and
-its integration, `commands.rs` the marks, `grid.rs` the frames and `host.rs`
-the views. `crates/node/src/terminals.rs` starts and finds them, and
+`crates/terminal-core` decides everything below in one step over typed inputs
+and outputs, with no shell, socket or clock of its own, so a test plays the
+shell and moves the time: `commands.rs` keeps the marks, `grid.rs` writes the
+frames. `crates/terminal` is the process around it: `pty.rs` the PTY,
+`shell.rs` the shell and its integration, and `host.rs` the loop that feeds
+the core and does what it asks. `crates/node/src/terminals.rs` starts and finds them, and
 `crates/node/src/api/host/terminals.rs` answers the calls.
 
 ### Shells
@@ -60,7 +63,13 @@ leaves it running.
   only goes away (a tab switched, the phone in the background, the network
   lost, the daemon restarted) ends nothing: the three look the same at the
   socket, so a close is its own message.
+- A person closes one they have no view of, such as a tab that was not
+  showing, and nobody views it and it waits at its prompt.
 - A person ends it, or its workspace is deleted.
+
+Whether a shell is at its prompt and who views it are looked at in the step
+that ends it, so a close that crosses with another device opening the
+terminal, or with a command the shell has said it started, leaves it running.
 
 Two things leave a shell running out of reach, until the device restarts:
 
@@ -78,6 +87,15 @@ or typed; losing the focus moves nothing. The terminal takes the top view's size
 reflows it to the phone, and leaving gives the size back. A lower view draws
 the grid at the size it has, says whose it is, and offers to take it back.
 
+### Typing while it opens
+
+What is typed, pasted or pressed on a phone's key row while a terminal opens
+waits in one queue and reaches the shell in order once its device answers. A
+terminal opened again whose device has not answered within a second is out of
+reach: what waited is dropped, and so is anything typed until it answers, so a
+command never runs minutes later with nobody looking. The app says that what was
+typed was not sent, until something typed is sent again.
+
 ## The service
 
 `amux.experimental.Terminals1`, on the device that holds the workspace, for
@@ -91,7 +109,9 @@ experiment off too.
 | Call | |
 | --- | --- |
 | `FollowTerminals` | The workspace's terminals, then each change |
-| `CreateTerminal`, `EndTerminal`, `RenameTerminal` | |
+| `CreateTerminal`, `RenameTerminal` | |
+| `EndTerminal` | Ends it, with whatever it runs and whoever views it |
+| `CloseTerminal` | Ends it if it waits at its prompt with no view, and says whether it ended, was kept or had already gone |
 | `AttachTerminal` | One view: frames one way, keys, pastes, acknowledgements, size and focus the other |
 | `CaptureTerminal` | A command, rows or the screen as an attachment for the agent |
 
@@ -117,7 +137,7 @@ open is pushed to the person's phones, sealed like any other push
 
 ## Clients
 
-`crates/app-runtime/src/terminal/` is the shared model: it applies frames,
+`crates/app-core/src/terminals/` is the shared client model: it applies frames,
 keeps the scrollback pages read so far, finds links and paths, works out a
 selection's text and the arrow keys a tap needs, and holds the phone's key
 row. The apps draw what it hands over.

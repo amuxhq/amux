@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.amux.push.Said
 import sh.amux.push.Wants
-import sh.amux.uiview.LastStep
+import sh.amux.appcore.LastStep
 import sh.amux.uistate.ExitCause
 import sh.amux.wire.Kind
-import sh.amux.uiview.SecondLine
+import sh.amux.appcore.SecondLine
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter

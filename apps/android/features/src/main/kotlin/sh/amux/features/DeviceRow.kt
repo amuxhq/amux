@@ -33,8 +33,9 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
+import sh.amux.wire.ByteKey
 import sh.amux.wire.Platform
 import sh.amux.words.DeviceWords
 import sh.amux.words.online
@@ -65,17 +66,74 @@ internal fun DeviceRow(
     modifier: Modifier = Modifier,
     onHome: Boolean = false,
     otherActions: List<CustomAccessibilityAction> = emptyList(),
+) = DeviceRow(
+    id = host.hostId,
+    name = host.name,
+    platform = host.platform,
+    line = DeviceWords.line(host, nowMs),
+    present = present(host.place, host.line, host.online),
+    end = end,
+    onOpen = onOpen,
+    modifier = modifier,
+    onHome = onHome,
+    otherActions = otherActions,
+)
+
+/** The same row, for a device on the core's list. */
+@Composable
+internal fun DeviceRow(
+    row: sh.amux.appcore.DeviceRow,
+    nowMs: Long,
+    end: DeviceRowEnd,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    otherActions: List<CustomAccessibilityAction> = emptyList(),
+    onHome: Boolean = false,
+) = DeviceRow(
+    id = row.host,
+    name = row.name,
+    platform = row.platform,
+    line = DeviceWords.line(row, nowMs),
+    present = present(row.place, row.line, row.line.connected),
+    end = end,
+    onOpen = onOpen,
+    modifier = modifier,
+    otherActions = otherActions,
+    onHome = onHome,
+)
+
+/** A link stands to it now, over a route the line names. */
+internal val DeviceLine.connected: Boolean
+    get() = when (this) {
+        DeviceLine.Local, DeviceLine.Direct, DeviceLine.Ssh, DeviceLine.Relayed, DeviceLine.Online -> true
+        else -> false
+    }
+
+/**
+ * Something can be done with it now, or is about to be possible: it answers,
+ * or it is there to pair with. Anything else reads quieter.
+ */
+private fun present(place: DevicePlace, line: DeviceLine, online: Boolean): Boolean = when (place) {
+    DevicePlace.THIS_DEVICE, DevicePlace.READY -> true
+    DevicePlace.PAIRED -> online || line == DeviceLine.Connecting
+    DevicePlace.IGNORED -> false
+}
+
+@Composable
+private fun DeviceRow(
+    id: ByteKey,
+    name: String,
+    platform: Platform?,
+    line: String,
+    present: Boolean,
+    end: DeviceRowEnd,
+    onOpen: () -> Unit,
+    modifier: Modifier,
+    onHome: Boolean = false,
+    otherActions: List<CustomAccessibilityAction>,
 ) {
     val colors = AmuxTheme.colors
-    val line = DeviceWords.line(host, nowMs)
-    val spoken = stringResource(R.string.device_row_spoken, host.name, line)
-    // Something can be done with it now, or is about to be possible: it
-    // answers, or it is there to pair with. Anything else reads quieter.
-    val present = when (host.place) {
-        DevicePlace.THIS_DEVICE, DevicePlace.READY -> true
-        DevicePlace.PAIRED -> host.online || host.line == DeviceLine.Connecting
-        DevicePlace.IGNORED -> false
-    }
+    val spoken = stringResource(R.string.device_row_spoken, name, line)
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -91,12 +149,12 @@ internal fun DeviceRow(
                 }
                 .padding(start = Space.l, end = if (end is DeviceRowEnd.Opens) Space.l else Space.s)
                 .padding(vertical = Space.m)
-                .testTag(if (onHome) TestTags.homeDevice(host.hostId) else TestTags.hostsRow(host.hostId)),
+                .testTag(if (onHome) TestTags.homeDevice(id) else TestTags.hostsRow(id)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             Icon(
-                icon = deviceGlyph(host.platform),
+                icon = deviceGlyph(platform),
                 contentDescription = null,
                 tint = if (present) colors.inkMuted else colors.inkFaint,
                 modifier = Modifier.size(IconSize.Row),
@@ -106,7 +164,7 @@ internal fun DeviceRow(
                 verticalArrangement = Arrangement.spacedBy(Space.xxs),
             ) {
                 Text(
-                    text = host.name,
+                    text = name,
                     style = AmuxTheme.typography.identifier,
                     color = if (present) colors.ink else colors.inkMuted,
                     maxLines = 1,
@@ -123,7 +181,7 @@ internal fun DeviceRow(
                 AmuxDisclosureChevron()
             }
         }
-        if (end is DeviceRowEnd.Button) DeviceRowButton(end, host.name)
+        if (end is DeviceRowEnd.Button) DeviceRowButton(end, name)
     }
 }
 

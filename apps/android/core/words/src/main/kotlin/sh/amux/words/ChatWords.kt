@@ -1,78 +1,81 @@
 package sh.amux.words
 
+import sh.amux.appcore.ActivityNotice
+import sh.amux.appcore.Dictation
+import sh.amux.appcore.Gone
 import sh.amux.push.PushWords
 import sh.amux.uistate.Activity
 import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.AgentExit
+import sh.amux.appcore.AgentExit
 import sh.amux.wire.AgentNameProblem
-import sh.amux.uiview.AnswerView
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AttachmentView
+import sh.amux.appcore.AnswerView
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
+import sh.amux.uiformat.AttachmentView
 import sh.amux.uistate.Attention
 import sh.amux.wire.BoundaryKind
-import sh.amux.uiview.CallPhase
-import sh.amux.uiview.Choice
-import sh.amux.uiview.ChoiceOutcome
-import sh.amux.uiview.CommandView
+import sh.amux.appcore.CallPhase
+import sh.amux.appcore.Choice
+import sh.amux.appcore.ChoiceOutcome
+import sh.amux.appcore.CommandView
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ControlsSummary
-import sh.amux.uiview.Decision
-import sh.amux.uiview.DecisionView
+import sh.amux.appcore.ControlsSummary
+import sh.amux.appcore.Decision
+import sh.amux.appcore.DecisionView
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.ExploreVerb
-import sh.amux.uiview.FieldProblem
-import sh.amux.uiview.FileChangeView
-import sh.amux.uiview.FileRow
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.GroupState
-import sh.amux.uiview.JobRow
-import sh.amux.uiview.LimitReached
+import sh.amux.appcore.ExploreVerb
+import sh.amux.appcore.FieldProblem
+import sh.amux.appcore.FileChangeView
+import sh.amux.appcore.FileRow
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.GroupState
+import sh.amux.appcore.JobRow
+import sh.amux.appcore.LimitReached
 import sh.amux.push.Said
-import sh.amux.uiview.LineKind
-import sh.amux.uiview.ModeChoice
-import sh.amux.uiview.Offline
-import sh.amux.uiview.PermissionChoice
-import sh.amux.uiview.PermissionGrant
+import sh.amux.uiformat.LineKind
+import sh.amux.appcore.ModeChoice
+import sh.amux.appcore.Offline
+import sh.amux.appcore.PermissionChoice
+import sh.amux.appcore.PermissionGrant
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.NoticeReason
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.Reach
-import sh.amux.uiview.TurnEnding
-import sh.amux.uiview.TurnLine
-import sh.amux.uiview.Resolution
-import sh.amux.uiview.ReviewBanner
-import sh.amux.uiview.ReviewChip
-import sh.amux.uiview.ReviewCommentAt
-import sh.amux.uiview.ReviewCommentState
-import sh.amux.uiview.ReviewEmpty
-import sh.amux.uiview.ReviewFileFlag
-import sh.amux.uiview.ReviewBreak
-import sh.amux.uiview.ReviewWholeOf
-import sh.amux.uiview.ReviewHeader
-import sh.amux.uiview.ReviewNoLines
+import sh.amux.appcore.NoticeReason
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.Reach
+import sh.amux.appcore.TurnEnding
+import sh.amux.appcore.TurnLine
+import sh.amux.appcore.Resolution
+import sh.amux.appcore.ReviewBanner
+import sh.amux.appcore.ReviewChip
+import sh.amux.appcore.ReviewCommentAt
+import sh.amux.appcore.ReviewCommentState
+import sh.amux.appcore.ReviewEmpty
+import sh.amux.appcore.ReviewFileFlag
+import sh.amux.appcore.ReviewBreak
+import sh.amux.appcore.ReviewWholeOf
+import sh.amux.appcore.ReviewHeader
+import sh.amux.appcore.ReviewNoLines
 import sh.amux.appvalues.ReviewOutcome
 import sh.amux.wire.ReviewStatus
-import sh.amux.uiview.ReviewView
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.Run
-import sh.amux.uiview.RunClause
-import sh.amux.uiview.RunClauseKind
-import sh.amux.uiview.RunCount
-import sh.amux.uiview.RunCounts
-import sh.amux.uiview.Scope
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.Segment
-import sh.amux.uiview.ServerView
-import sh.amux.uiview.SettleCuts
-import sh.amux.uiview.SettleWarning
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.ReviewView
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
+import sh.amux.appcore.Run
+import sh.amux.appcore.RunClause
+import sh.amux.appcore.RunClauseKind
+import sh.amux.appcore.RunCount
+import sh.amux.appcore.RunCounts
+import sh.amux.appcore.Scope
+import sh.amux.uiformat.ProsePart
+import sh.amux.uiformat.Segment
+import sh.amux.appcore.ServerView
+import sh.amux.appcore.SettleCuts
+import sh.amux.appcore.SettleWarning
+import sh.amux.appcore.SettingsView
 import sh.amux.wire.SignInState
-import sh.amux.uiview.SignInView
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TasksView
-import sh.amux.uiview.Underway
+import sh.amux.appcore.SignInView
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TasksView
+import sh.amux.appcore.Underway
 import sh.amux.uistate.Waiting
 import java.math.BigDecimal
 import java.time.Instant
@@ -530,6 +533,8 @@ object ChatWords {
     }
 
     /** An attachment as its chip names it, from the reference alone. */
+    private val PASTED_NAME = Regex("^pasted-\\d+$")
+
     fun chip(view: AttachmentView): String {
         val (name, detail) = chipParts(view)
         return if (detail.isEmpty()) name else "$name · $detail"
@@ -543,8 +548,10 @@ object ChatWords {
         is AttachmentView.Image -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
         is AttachmentView.Video -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
         is AttachmentView.File -> ChipParts(view.v1.name, bytes(view.v1.size.toLong()))
-        is AttachmentView.Text ->
-            ChipParts(view.name, if (view.lines == 1u) "1 line" else "${view.lines} lines")
+        is AttachmentView.Text -> {
+            val label = if (view.name.isEmpty() || PASTED_NAME.matches(view.name)) ChatNotices.PASTED_TEXT else view.name
+            ChipParts(label, if (view.lines == 1u) "1 line" else "${view.lines} lines")
+        }
         is AttachmentView.SentReview ->
             ChipParts("Review", if (view.comments == 1u) "1 comment" else "${view.comments} comments")
         is AttachmentView.Page ->
@@ -653,6 +660,39 @@ object ChatWords {
         )
     }
 
+    /** The feed's last line on what the agent does, as the core names it. */
+    fun activityNotice(notice: ActivityNotice, nowMs: Long): ActivityParts {
+        val since = notice.since
+        val elapsedMs = if (nowMs > 0L && since > 0L) maxOf(0L, nowMs - since) else 0L
+        val elapsed = duration((elapsedMs / 1_000L) * 1_000L)
+        return when (notice) {
+            is ActivityNotice.Working -> ActivityParts("Working", null, elapsed)
+            is ActivityNotice.Thinking -> ActivityParts("Thinking", null, null)
+            is ActivityNotice.Running -> ActivityParts("Running", null, elapsed)
+            is ActivityNotice.SubagentsWorking ->
+                ActivityParts("Waiting on subagents", null, if (elapsedMs > 0L) elapsed else null)
+            is ActivityNotice.SubagentsWaiting -> ActivityParts(
+                "${subagentGroup(notice.summary.total.toInt())} · " +
+                    notice.summary.parts.joinToString(" · ") { it.standing.countWords(it.count.toInt()) },
+                null,
+                null,
+            )
+            is ActivityNotice.BackgroundJobs -> ActivityParts(
+                if (notice.count == 1u) "1 background job running" else "${notice.count} background jobs running",
+                null,
+                null,
+            )
+            is ActivityNotice.Compacting -> ActivityParts("Compacting", null, null)
+            is ActivityNotice.SafetyCheck -> ActivityParts("Running safety checks", null, null)
+            is ActivityNotice.Retrying -> {
+                val left = notice.retryAtMs?.let { it - nowMs } ?: 0L
+                val of = notice.maxAttempts?.takeIf { it > 0u }
+                val words = if (of != null) "Retrying · attempt ${notice.attempt} of $of" else "Retrying · attempt ${notice.attempt}"
+                ActivityParts(words, null, if (left > 0L) "in ${duration(left)}" else null)
+            }
+        }
+    }
+
     fun activityParts(
         kind: ActivityKind,
         elapsedMs: Long,
@@ -715,6 +755,24 @@ object ChatWords {
     }
 
     // The composer
+
+    /** A file of the chat's that could not be brought here to open, and why. */
+    fun notOpened(name: String, why: String): String = "Couldn\u2019t open ${name.ifEmpty { "the file" }}. $why"
+
+    /** Why a chat can no longer be served. */
+    fun gone(gone: Gone, host: String): String = when (gone) {
+        Gone.DELETED -> "This agent was deleted."
+        Gone.UNLINKED -> "${PlaceNames.host(host)} unpaired this phone."
+    }
+
+    /** What the composer says of dictation as it goes; nothing while it is off. */
+    fun dictation(dictation: Dictation): String? = when (dictation) {
+        Dictation.OFF -> null
+        Dictation.STARTING -> "Getting ready to listen. Your draft stays here."
+        Dictation.LISTENING -> "Listening. Tap Stop Dictation when you’re done."
+        Dictation.DENIED -> "Dictation needs microphone and speech access. You can allow them in Settings."
+        Dictation.UNAVAILABLE -> "Dictation isn’t available right now. You can keep typing."
+    }
 
     /**
      * What the empty field says: `"Reply"`, or why sending waits while the
@@ -1281,7 +1339,10 @@ object ChatWords {
         ).joinToString(" ")
 
     /** The question before one background job is stopped: `"Stop cargo test?"`. */
-    fun stopJob(job: JobRow): String = "Stop ${firstLine(job.command)}?"
+    fun stopJob(job: JobRow): String = stopJob(job.command)
+
+    /** The question that stops a job, by the words it runs. */
+    fun stopJob(command: String): String = "Stop ${firstLine(command)}?"
 
     /** What stopping one background job leaves alone. */
     const val STOP_JOB_LEAVES: String = "The agent keeps running."
@@ -1349,6 +1410,15 @@ object ChatWords {
         return "Permissions · ${permission(current)}"
     }
 
+    /**
+     * The answer to a new agent's start was lost: what its chat says above
+     * the composer, and that it goes on by itself if the agent did start.
+     */
+    const val START_UNKNOWN: String = "It isn’t known whether the agent started"
+
+    fun startUnknownDetail(host: String): String =
+        "The connection dropped before $host answered. If it did start, this chat carries on."
+
     /** Who must be signed in again, for the card that stands in the composer's place. */
     fun needsSignIn(provider: String): String = "$provider needs you to sign in"
 
@@ -1415,7 +1485,13 @@ object ChatWords {
 
     /** A choice in words: what happens, never rule syntax. */
     fun choice(choice: Choice): String {
-        val label = when (val outcome = choice.outcome) {
+        val label = outcome(choice.outcome)
+        return if (choice.takesNote) "$label\u2026" else label
+    }
+
+    /** What an answer does, in words. */
+    fun outcome(outcome: ChoiceOutcome): String =
+        when (outcome) {
             ChoiceOutcome.AllowOnce -> "Allow once"
             is ChoiceOutcome.AllowAlways -> when {
                 outcome.subjects.isNotEmpty() ->
@@ -1453,8 +1529,6 @@ object ChatWords {
             // The agent's own words for what it keeps deciding itself.
             is ChoiceOutcome.Offered -> outcome.name
         }
-        return if (choice.takesNote) "$label\u2026" else label
-    }
 
     /** A plan approval's switch as the plan card's toggle names it. */
     fun planSwitch(choice: Choice): String {
@@ -1518,3 +1592,17 @@ object ChatWords {
         return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
     }
 }
+
+/** When what the notice says began. */
+val ActivityNotice.since: Long
+    get() = when (this) {
+        is ActivityNotice.Working -> sinceMs
+        is ActivityNotice.Thinking -> sinceMs
+        is ActivityNotice.Running -> sinceMs
+        is ActivityNotice.SubagentsWorking -> sinceMs
+        is ActivityNotice.SubagentsWaiting -> sinceMs
+        is ActivityNotice.BackgroundJobs -> sinceMs
+        is ActivityNotice.Compacting -> sinceMs
+        is ActivityNotice.SafetyCheck -> sinceMs
+        is ActivityNotice.Retrying -> sinceMs
+    }

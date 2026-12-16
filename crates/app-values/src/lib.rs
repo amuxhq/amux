@@ -3,6 +3,10 @@
 //! as JSON and their Swift mirrors are generated from these definitions.
 
 uniffi::setup_scaffolding!("amux_values");
+// What the desktop and phone apps' cores show is drawn with no core
+// running too.
+app_desk::uniffi_reexport_scaffolding!();
+app_phone::uniffi_reexport_scaffolding!();
 
 mod bridge;
 mod code;
@@ -10,18 +14,16 @@ mod terminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use app_core::{
+    ControlsSummary, DeviceLine, DevicePlace, QueuedRow, Reach, RefusedPrompt, Repository,
+    ReviewChip, SentPrompt, SessionComposer, SignInView,
+};
 pub use bridge::*;
 pub use code::*;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 pub use terminal::*;
-use ui_state::{AgentKey, Connection, InputState, Key, PhaseView, Refusal};
-use ui_view::{
-    AskCard, ChatAgents, ComposerView, ControlsSummary, DeviceLine, DevicePlace, FleetView,
-    OnboardingView, Overview, PLACEHOLDER, PairEnd, QueuedRow, Reach, RefusedPrompt, Repository,
-    ReviewAnchor, ReviewChip, ReviewPage, ReviewPagePatch, ReviewView, Row, SentPrompt,
-    SettingsView, SetupStep, SignInView, Splice,
-};
+use ui_format::PLACEHOLDER;
+use ui_state::{AgentKey, Connection, Key, PhaseView};
 use wire::{BlobRef, Platform};
 
 /// What an embedded runtime starts from.
@@ -130,27 +132,6 @@ pub struct AppUpdate {
     pub app: String,
 }
 
-/// Where a report went: written on the device, and sent when it could be.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct ReportSent {
-    /// The report's directory on the device.
-    pub report_path: String,
-    /// The account service's id for it; empty when it was not sent.
-    pub id: String,
-    pub received_at_ms: i64,
-    /// Why it was not sent, in words to show; empty when it was.
-    pub not_sent: String,
-}
-
-/// A crash of the app, kept on the device as a report.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct CrashKept {
-    pub report_path: String,
-    /// Whether to ask the person to send it. Not when it is being sent
-    /// already, nor when it could not be.
-    pub ask: bool,
-}
-
 impl StartConfig {
     pub fn data_dir_path(&self) -> PathBuf {
         PathBuf::from(&self.data_dir)
@@ -187,60 +168,6 @@ fn yes() -> bool {
     true
 }
 
-/// What moved in an open chat since the host last heard: each field only
-/// when it moved.
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct ChatDelta {
-    /// The chat's id within its fleet.
-    pub chat: u64,
-    #[uniffi(default = None)]
-    pub keys: Option<KeysMoved>,
-    /// The rows of every id a splice inserts or a reload hands over, and of
-    /// those that changed among the ids the host held: the host holds a row
-    /// for every id and reads none as it draws.
-    pub rows: Vec<Row>,
-    #[uniffi(default = None)]
-    pub frame: Option<ChatFrame>,
-    #[uniffi(default = None)]
-    pub ask: Option<AskMoved>,
-    #[uniffi(default = None)]
-    pub live: Option<LiveMoved>,
-    #[uniffi(default = None)]
-    pub overview: Option<Overview>,
-    #[uniffi(default = None)]
-    pub settings: Option<SettingsView>,
-    /// How each agent the held rows open stands, from the fleet, and what
-    /// each group of them comes to: a row that opens an agent draws its
-    /// state from here, since the fleet moving changes no row.
-    #[uniffi(default = None)]
-    pub agents: Option<ChatAgents>,
-    /// The review page open on the chat, whole, when it opens or changes
-    /// snapshot/view/file-list: the rows an anchor's indices count are those
-    /// of the page handed over last.
-    #[uniffi(default = None)]
-    pub review: Option<ReviewPage>,
-    /// Incremental patch to the open review page when only a subset of files
-    /// changed (streaming batch, file fold, comment edit, context load).
-    #[uniffi(default = None)]
-    pub review_patch: Option<ReviewPagePatch>,
-    /// The draft this device kept for the agent, once, when it has been
-    /// read: the chat opens without waiting for it, and the host puts it
-    /// back if nothing has been typed meanwhile.
-    #[uniffi(default = None)]
-    pub kept_draft: Option<Draft>,
-    /// The workspace's terminals, whole, when the list moved while the
-    /// chat follows it.
-    #[uniffi(default = None)]
-    pub terminals: Option<TerminalListView>,
-    /// What moved in the terminal open on the chat.
-    #[uniffi(default = None)]
-    pub terminal: Option<TerminalDelta>,
-    /// Where the person's messages are in the whole chat, oldest first, the
-    /// ones not loaded among them; not sent before the chat knows.
-    #[uniffi(default = None)]
-    pub marks: Option<Vec<MessageMark>>,
-}
-
 /// Where one of the person's messages is in its chat.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct MessageMark {
@@ -260,35 +187,6 @@ pub struct MessageCard {
     pub text: String,
     /// The first words of the answer; empty while there is none.
     pub answer: String,
-}
-
-/// How the feed's row ids moved. An id never changes and rows never trade
-/// places, but a turn opening, folding or filling in changes the middle of
-/// the sequence, so it moves by splices.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
-pub enum KeysMoved {
-    /// Every key may be new: the whole window, oldest first.
-    Reload(Vec<Key>),
-    /// The rows moved: each splice, top first, takes the rows `removed`
-    /// out after the row `after` (None: at the top) and puts `inserted` in
-    /// their place. Rows both feeds hold never trade places.
-    Splices(Vec<Splice>),
-}
-
-/// The head ask moved: the card waiting now, if any.
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct AskMoved {
-    #[uniffi(default = None)]
-    pub card: Option<AskCard>,
-}
-
-/// The row carrying the live mark moved: the one now, if any. With none
-/// while the agent works, its activity takes a line of its own under the
-/// rows.
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct LiveMoved {
-    #[uniffi(default = None)]
-    pub row: Option<ui_view::LiveRow>,
 }
 
 /// The branch an agent works on and the one its changes are counted from.
@@ -315,8 +213,8 @@ pub struct ChatFrame {
     /// Structured exit standing when `phase` is `Exited` (resolves `Failed >
     /// Settled > Finished > Stopped` once in Rust).
     #[uniffi(default = None)]
-    pub exit: Option<ui_view::AgentExit>,
-    pub composer: ComposerView,
+    pub exit: Option<app_core::AgentExit>,
+    pub composer: SessionComposer,
     /// The model, effort in force, and a permission or mode other than the
     /// normal one, as the composer says them.
     pub controls: ControlsSummary,
@@ -353,6 +251,11 @@ pub struct ChatFrame {
     /// The runtime no longer serves this chat: the agent is gone.
     #[uniffi(default = None)]
     pub ended: Option<String>,
+    /// The answer to this agent's start was lost, and the fleet does not
+    /// list it: nobody here knows whether it started. A notice above the
+    /// composer says so.
+    #[uniffi(default = false)]
+    pub start_unknown: bool,
     /// The chip the composer shows while the agent's review holds drafts,
     /// from the review's entry on the agent's row.
     #[uniffi(default = None)]
@@ -478,7 +381,7 @@ impl DraftAttachment {
             // cannot carry the entry, so it does not carry the review. The
             // comments are still drafts on the review until a send of it
             // is accepted.
-            Of::Text(_) if ui_view::sent_review::entry(attachment).is_some() => return None,
+            Of::Text(_) if ui_format::sent_review::entry(attachment).is_some() => return None,
             Of::Text(inline) => DraftAttachment::Text {
                 name: inline.name.clone(),
                 text: inline.text.clone(),
@@ -551,63 +454,6 @@ impl Draft {
             _ => None,
         }
     }
-}
-
-/// What became of a prompt: its id, and its state as the chat shows it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SendOutcome {
-    pub input_id: wire::ByteKey,
-    pub state: InputState,
-}
-
-/// What the client did with a draft that names a command it runs itself
-/// (`/model`, `/effort`, `/rename`), or one the agent does not run.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum CommandOutcome {
-    /// Not a command the client runs: send the draft as typed.
-    Send,
-    /// A bare `/model` or `/effort`: open amux's own picker for it.
-    Pick(ui_view::ClientCommand),
-    /// A bare `/rename`: ask for the agent's new name.
-    AskName,
-    /// A setting set or the agent renamed, or how that failed.
-    Acted(ActOutcome),
-    /// The agent does not run this command, and it was not sent: Codex
-    /// runs only the commands amux implements for it. `offered` is what it
-    /// does run; `hint` is the mention to type when the name is a skill.
-    Refused {
-        command: String,
-        offered: Vec<String>,
-        hint: Option<String>,
-    },
-    /// The command names a model or effort the agent does not offer.
-    Unknown {
-        command: ui_view::ClientCommand,
-        value: String,
-        offered: Vec<String>,
-    },
-}
-
-/// What an act on a chat came to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum ActOutcome {
-    Done,
-    /// The agent or its host refused it.
-    Rejected(Refusal),
-    /// The connection dropped before the agent answered.
-    NotConfirmed,
-    /// The call did not reach the agent.
-    Failed(String),
-}
-
-/// What asking for older rows came to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum PageOutcome {
-    Arrived(u32),
-    /// Older history is held only by the agent's host, which cannot be
-    /// reached; never an empty page.
-    OriginUnreachable,
-    Failed(String),
 }
 
 /// A host in the fleet as a screen lists it.
@@ -754,28 +600,6 @@ impl From<wire::AgentCapabilities> for Capabilities {
     }
 }
 
-/// What moved in a profile's fleet since the host last heard: each field
-/// only when it moved.
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct FleetDelta {
-    /// Home's sections.
-    #[uniffi(default = None)]
-    pub view: Option<FleetView>,
-    /// Every host, this device first: whenever the host list moved, even
-    /// where no view of a host did.
-    #[uniffi(default = None)]
-    pub hosts: Option<Vec<HostView>>,
-}
-
-/// The device a person asks to pair with.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum PairTarget {
-    /// One on the device list.
-    Device(wire::ByteKey),
-    /// The one whose QR code this link came from.
-    Link(String),
-}
-
 /// The device at the other end of a pairing.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct PairingDevice {
@@ -806,129 +630,6 @@ impl From<Option<wire::PairOthers>> for PairOthers {
     }
 }
 
-/// A machine SSH reaches and nobody has paired, from this device's SSH
-/// config or its tailnet.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct SshMachine {
-    /// What ssh is given.
-    pub target: String,
-    /// What the person calls it.
-    pub name: String,
-    /// Who ssh would sign in as.
-    pub user: String,
-    /// As its tailnet says. One on Windows cannot be added.
-    pub platform: Option<Platform>,
-    /// Known from the tailnet rather than only from the SSH config.
-    pub on_tailnet: bool,
-}
-
-impl From<wire::SshMachine> for SshMachine {
-    fn from(machine: wire::SshMachine) -> Self {
-        SshMachine {
-            platform: Some(machine.platform()).filter(|said| *said != Platform::Unspecified),
-            target: machine.target,
-            name: machine.name,
-            user: machine.user,
-            on_tailnet: machine.on_tailnet,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct SshMachines {
-    pub machines: Vec<SshMachine>,
-    /// This device's others by name, which one added is paired with too.
-    pub others: Vec<String>,
-}
-
-/// A machine to add over SSH, and what it is given.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct AddMachine {
-    /// A name ssh knows, or `user@host`.
-    pub target: String,
-    /// Who ssh would sign in as; empty when only ssh knows.
-    pub user: String,
-    /// What it is to be called, when amux is new there.
-    pub name: String,
-    /// Pairs it with this device's others too.
-    pub introduce: bool,
-    /// The account to sign it in to, unless it is signed in already.
-    pub account: Option<String>,
-    pub start_at_boot: bool,
-}
-
-/// Where adding a machine stands.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct AddProgress {
-    /// Every step in order.
-    pub steps: Vec<AddStep>,
-    /// What ssh waits to be told.
-    pub question: Option<SshQuestion>,
-    /// It is paired: nothing more is coming.
-    pub added: Option<AddedMachine>,
-    /// Why it stopped, as a sentence to show: nothing more is coming.
-    pub failed: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct AddStep {
-    pub state: ui_view::AddStepState,
-    pub words: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct SshQuestion {
-    pub text: String,
-    /// The answer is not to be shown as it is typed.
-    pub secret: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct AddedMachine {
-    pub host_id: wire::ByteKey,
-    /// What it is called, which is its own name when it had amux already.
-    pub name: String,
-    /// The account it had before, which is left alone.
-    pub own_account: Option<String>,
-    /// A command for the person to run there before amux starts by itself
-    /// when it restarts; none when it does.
-    pub run_there: Option<String>,
-    /// The others that will pair with it too.
-    pub others: Vec<String>,
-}
-
-impl From<&ui_view::Adding> for AddProgress {
-    fn from(adding: &ui_view::Adding) -> Self {
-        let steps = adding.steps().into_iter();
-        let (added, failed) = match &adding.end {
-            None => (None, None),
-            Some(ui_view::AddEnd::Failed(why)) => (None, Some(why.clone())),
-            Some(ui_view::AddEnd::Added(added)) => {
-                let peer = added.peer.clone().unwrap_or_default();
-                let added = AddedMachine {
-                    host_id: wire::ByteKey(peer.host_id),
-                    name: peer.name,
-                    own_account: adding.own_account().map(str::to_owned),
-                    run_there: Some(added.run_there.clone()).filter(|run| !run.is_empty()),
-                    others: added.others.clone(),
-                };
-                (Some(added), None)
-            }
-        };
-        AddProgress {
-            steps: steps
-                .map(|(state, words)| AddStep { state, words })
-                .collect(),
-            question: adding.question.clone().map(|question| SshQuestion {
-                text: question.text,
-                secret: question.secret,
-            }),
-            added,
-            failed,
-        }
-    }
-}
-
 impl From<wire::PairPeer> for PairingDevice {
     fn from(peer: wire::PairPeer) -> Self {
         PairingDevice {
@@ -949,186 +650,6 @@ impl From<wire::Peer> for PairingDevice {
     }
 }
 
-/// Where an ask this device made stands.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
-pub enum PairProgress {
-    /// Still reaching the device.
-    Connecting,
-    /// It answered, and its person and this one's decide.
-    Compare {
-        /// What answers it.
-        token: wire::ByteKey,
-        device: PairingDevice,
-        /// What both screens show, "482 913"; none for a link, which already
-        /// proved the device.
-        #[uniffi(default = None)]
-        digits: Option<String>,
-        others: PairOthers,
-    },
-    Paired(PairingDevice),
-    Ended(PairEnd),
-}
-
-impl From<wire::ask_to_pair_response::News> for PairProgress {
-    fn from(news: wire::ask_to_pair_response::News) -> Self {
-        match news {
-            wire::ask_to_pair_response::News::Compare(compare) => PairProgress::Compare {
-                token: wire::ByteKey(compare.token),
-                device: compare.peer.unwrap_or_default().into(),
-                digits: compare.number.map(ui_view::pairing_digits),
-                others: compare.others.into(),
-            },
-            wire::ask_to_pair_response::News::Paired(peer) => PairProgress::Paired(peer.into()),
-        }
-    }
-}
-
-/// Where a code this device shows stands.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
-pub enum InviteProgress {
-    /// On show: what the QR code says.
-    Open { link: String, others: PairOthers },
-    /// A device scanned it, and its person is deciding.
-    Joining(PairingDevice),
-    /// It paired, which uses the code up.
-    Paired(PairingDevice),
-}
-
-impl From<wire::invite_response::News> for InviteProgress {
-    fn from(news: wire::invite_response::News) -> Self {
-        match news {
-            wire::invite_response::News::Open(open) => InviteProgress::Open {
-                link: open.link,
-                others: open.others.into(),
-            },
-            wire::invite_response::News::Joining(peer) => InviteProgress::Joining(peer.into()),
-            wire::invite_response::News::Paired(peer) => InviteProgress::Paired(peer.into()),
-        }
-    }
-}
-
-/// A device asking to pair with this one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct WaitingAsk {
-    /// The profile it asks.
-    pub profile: String,
-    /// What answers it.
-    pub token: wire::ByteKey,
-    pub device: PairingDevice,
-    /// What both screens show, "482 913".
-    pub digits: String,
-    /// Somebody here said yes, and the other side has not yet.
-    pub answered: bool,
-    /// When it ends by itself, in Unix time.
-    pub until_ms: i64,
-    pub others: PairOthers,
-}
-
-impl From<wire::WaitingAsk> for WaitingAsk {
-    fn from(ask: wire::WaitingAsk) -> Self {
-        WaitingAsk {
-            profile: uuid_text(&ask.profile_id),
-            token: wire::ByteKey(ask.token),
-            device: ask.peer.unwrap_or_default().into(),
-            digits: ui_view::pairing_digits(ask.number),
-            answered: ask.answered,
-            until_ms: i64::try_from(ask.until_ms).unwrap_or(i64::MAX),
-            others: ask.others.into(),
-        }
-    }
-}
-
-/// What a person says to an ask, on either side of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum AskAnswer {
-    /// Yes; and with `introduce`, pair it with the others offered too.
-    Pair {
-        introduce: bool,
-    },
-    NotNow,
-    /// Not now, nor again.
-    Ignore,
-}
-
-impl From<AskAnswer> for wire::answer_ask_request::Answer {
-    fn from(answer: AskAnswer) -> Self {
-        use wire::answer_ask_request::Answer;
-        match answer {
-            AskAnswer::Pair { introduce } => Answer::Pair(wire::PairYes { introduce }),
-            AskAnswer::NotNow => Answer::No(wire::PairNo { ignore: false }),
-            AskAnswer::Ignore => Answer::No(wire::PairNo { ignore: true }),
-        }
-    }
-}
-
-/// An agent to start on a host.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct NewAgent {
-    pub host_id: wire::ByteKey,
-    /// The agent program to start, by the id the host's entry lists it by;
-    /// the host's entry says which kind of agent that starts.
-    pub provider: String,
-    pub folder: String,
-    pub name: String,
-    /// The provider's model, effort, permission and mode, by their values
-    /// in the host's catalogue; the host's default for each one absent, and
-    /// for a mode, the agent's own. One the provider takes no pick of at
-    /// start is not sent.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub model: Option<String>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub effort: Option<String>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub permission: Option<String>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub mode: Option<String>,
-    /// Start it in a worktree of its own, made from the folder's repository.
-    #[serde(default)]
-    #[uniffi(default = false)]
-    pub new_worktree: bool,
-    /// Its first message, if it has one. It goes with the agent, so
-    /// nothing the person sends can come before it.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub first: Option<Draft>,
-    /// The bytes of the photos and files in `first`, which wait on the
-    /// device until the agent exists to store them.
-    #[serde(default)]
-    #[uniffi(default = [])]
-    pub files: Vec<HeldFile>,
-}
-
-/// A photo or file in a new agent's first message, by the hash its
-/// attachment names it by, with its bytes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct HeldFile {
-    pub hash: wire::ByteKey,
-    pub bytes: Vec<u8>,
-}
-
-/// What the host answered a start. A made agent's first message is its
-/// chat's from the press: one that did not go comes back to its composer as
-/// any refused prompt does. Two starts under way are answered each for
-/// itself, by the key each chat opened on.
-// One is made per start, so its size costs nothing.
-#[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum StartOutcome {
-    /// The host made the agent.
-    Started { agent: AgentKey },
-    /// The host did not make it, and why. Its chat is ended; the new-agent
-    /// screen comes back with `asked`, the message and choices as sent.
-    Refused {
-        agent: AgentKey,
-        reason: String,
-        asked: NewAgent,
-    },
-}
-
 /// A directory a host offers to start an agent in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct Directory {
@@ -1146,55 +667,6 @@ pub struct Directory {
     pub last_used_ms: Option<i64>,
 }
 
-/// What a host offers to start an agent in: where agents ran lately and the
-/// repositories its person chose.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Directories {
-    pub recent: Vec<Directory>,
-    pub repositories: Vec<Directory>,
-    /// Where the person's chats outside amux ran lately on the host.
-    #[serde(default)]
-    #[uniffi(default = [])]
-    pub history: Vec<Directory>,
-}
-
-/// A change to the review open on a chat, made at the agent's host, all of
-/// a call's changes or none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum ReviewChange {
-    /// A new draft on the lines `anchor` names, as the chat's
-    /// `ReviewAnchor` request gives them for a selection of the page's rows.
-    Comment { anchor: ReviewAnchor, text: String },
-    /// New words for a comment, draft or sent, by its id; it stays where
-    /// it was written.
-    Reword { id: wire::ByteKey, text: String },
-    /// Deletes a comment, draft or sent, by its id; the chat keeps a sent
-    /// one.
-    Delete(wire::ByteKey),
-    /// Marks a file read, or unread again, at the content the page shows. It
-    /// folds and opens with its mark, and the page shows both at once.
-    Read { path: String, read: bool },
-    /// Deletes every draft, leaving sent comments: the chip's ✕, once the
-    /// person confirmed it.
-    DiscardDrafts,
-    /// Deletes the review: the next look is a first look.
-    StartOver,
-}
-
-/// A choice the person makes on the review page, kept by the chat and
-/// drawn at once.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum ReviewChoice {
-    /// Switches to a view the page's header offers.
-    View(ReviewView),
-    /// Folds a file, or opens a folded one.
-    Fold { path: String, folded: bool },
-    /// Lets go of every line opened out of a file's breaks.
-    OnlyChanges(String),
-    /// Opens a folded outdated comment or folds it again, by id.
-    ToggleComment(wire::ByteKey),
-}
-
 /// What a call on the review came to. The page says what it learned too:
 /// a host it could not reach, or why there is no review.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
@@ -1208,29 +680,6 @@ pub enum ReviewOutcome {
     /// The agent's folder is not a repository, so it has no review.
     Unavailable,
     Failed(String),
-}
-
-/// A change to one agent from outside its chat.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum AgentAct {
-    Rename(String),
-    /// Files it as done with, stopping it now when live. One whose host
-    /// cannot be reached is held, shown on its card, and goes when the
-    /// host is back.
-    Close,
-    /// Takes back a held close.
-    CancelClose,
-    /// Keeps it at the top of the fleet; only an agent with no parent.
-    Pin,
-    /// Files it back as open: un-pinned, or reopened without resuming.
-    Unfile,
-    /// Deletes it, keeping the uncommitted changes of a workspace that goes
-    /// with it: such a workspace stays on disk, no longer amux's.
-    Delete,
-    /// Deletes it, agreeing to lose the uncommitted changes of the workspace
-    /// that goes with it, which its delete warning names. Sent only
-    /// after the person read those and confirmed.
-    DeleteDiscardingChanges,
 }
 
 /// What only the app sees, which the runtime records for product
@@ -1257,404 +706,6 @@ pub enum OfferRole {
     Receiver,
 }
 
-/// A paired machine's offer of its account to this device's profile: shown
-/// with the account's email, so the person knows whose account it is.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SignInOfferView {
-    /// The machine that offered.
-    pub host_id: wire::ByteKey,
-    pub host_name: String,
-    pub email: String,
-    pub account_name: String,
-}
-
-impl From<&wire::SignInOffer> for SignInOfferView {
-    fn from(offer: &wire::SignInOffer) -> Self {
-        SignInOfferView {
-            host_id: wire::ByteKey(offer.host_id.clone()),
-            host_name: offer.host_name.clone(),
-            email: offer.email.clone(),
-            account_name: offer.account_name.clone(),
-        }
-    }
-}
-
-/// The person's answer to a paired machine's offer of its account.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SignInAnswer {
-    /// The machine that offered.
-    pub host_id: wire::ByteKey,
-    /// Accepting signs this device's profile in to the account; declining
-    /// ends the offer.
-    pub accept: bool,
-}
-
-/// What answering a paired machine's offer of its account came to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum SignInOfferOutcome {
-    /// Accepted: this device's profile is signed in to the account now.
-    SignedIn(ProfileView),
-    /// Declined: the offer is gone, here and on the machine that made it.
-    Declined,
-    /// Accepted while the machine that offered could not be reached, or it
-    /// went away before it answered. An offer that still stands stays
-    /// listed, and accepting it again once that machine is back can work.
-    Unreachable,
-}
-
-// --- setting up a desktop ------------------------------------------------
-
-/// The installation's everyday settings, as a desktop client shows them.
-/// Which interface the terminal chats in is the terminal's to show and is
-/// left out.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct MachineSettings {
-    /// What paired devices call this machine; never empty.
-    pub host_name: String,
-    /// Whether amux starts at login; None on an install without a
-    /// supervisor, which has nothing to start.
-    #[uniffi(default = None)]
-    pub start_at_login: Option<bool>,
-    /// On power the machine stays awake while amux runs; on battery only
-    /// while an agent works.
-    pub keep_awake: bool,
-    /// Usage counts are sent.
-    #[uniffi(default = true)]
-    pub telemetry: bool,
-    /// A report is sent on its own when something goes wrong.
-    #[uniffi(default = true)]
-    pub auto_reports: bool,
-    /// The machine follows the nightly channel rather than stable. While
-    /// it does, `telemetry` and `auto_reports` are on and stay on: a
-    /// settings screen shows them locked.
-    #[uniffi(default = false)]
-    pub nightly: bool,
-    /// The folders the machine's config pins, as absolute paths, whether
-    /// or not each is there now; changed only by pinning.
-    pub repositories: Vec<String>,
-    /// Every experiment the machine's build implements, in the order they
-    /// are listed. amux restarts itself to apply a switch, and says it is
-    /// being applied until it has.
-    pub experiments: Vec<ExperimentView>,
-}
-
-/// An experiment a machine's build implements: a feature still taking
-/// shape, which a person switches on for the whole machine.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct ExperimentView {
-    /// What it is switched by, e.g. "workspaces".
-    pub name: String,
-    /// The shape the build implements, e.g. "workspaces/1".
-    pub version: String,
-    /// One line to show beside the switch.
-    pub description: String,
-    /// Whether the machine's settings switch it on.
-    pub enabled: bool,
-    /// amux runs it otherwise than `enabled` says, and is restarting to
-    /// apply the switch: show it as being applied, neither on nor off.
-    pub applying: bool,
-}
-
-impl From<&wire::Settings> for MachineSettings {
-    fn from(settings: &wire::Settings) -> Self {
-        MachineSettings {
-            host_name: settings.host_name.clone(),
-            start_at_login: settings.start_at_login,
-            keep_awake: settings.keep_awake,
-            telemetry: settings.telemetry,
-            auto_reports: settings.auto_reports,
-            nightly: settings.nightly,
-            repositories: settings.repositories.clone(),
-            experiments: settings
-                .experiments
-                .iter()
-                .map(|experiment| ExperimentView {
-                    name: experiment.name.clone(),
-                    version: experiment.version.clone(),
-                    description: experiment.description.clone(),
-                    enabled: experiment.enabled,
-                    applying: experiment.applying,
-                })
-                .collect(),
-        }
-    }
-}
-
-/// A change to the installation's settings: what is None is left as it
-/// is.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SettingsChange {
-    /// Empty returns to the machine's own name.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub host_name: Option<String>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub start_at_login: Option<bool>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub keep_awake: Option<bool>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub telemetry: Option<bool>,
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub auto_reports: Option<bool>,
-    /// Follow the nightly channel, or stable. Turning it on with usage
-    /// counts or reports off is refused, so a client turning it on sends
-    /// both as true with it.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub nightly: Option<bool>,
-    /// The names of the experiments to switch on, the whole new list;
-    /// every other one the build implements is switched off.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub experiments: Option<Vec<String>>,
-}
-
-impl From<SettingsChange> for wire::UpdateSettingsRequest {
-    fn from(change: SettingsChange) -> Self {
-        wire::UpdateSettingsRequest {
-            host_name: change.host_name,
-            start_at_login: change.start_at_login,
-            keep_awake: change.keep_awake,
-            telemetry: change.telemetry,
-            auto_reports: change.auto_reports,
-            nightly: change.nightly,
-            experiments: change
-                .experiments
-                .map(|names| wire::ExperimentList { names }),
-        }
-    }
-}
-
-/// Where one step of setting up stands, as the daemon keeps it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-#[serde(rename_all = "snake_case")]
-pub enum StepState {
-    Needed,
-    Done,
-    Skipped,
-    NotNeeded,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct OnboardingStepState {
-    pub step: SetupStep,
-    pub state: StepState,
-}
-
-/// A profile's setting up as the daemon serves it, with what the shared
-/// rules make of it: where onboarding opens and how many steps "Finish
-/// setting up" offers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct OnboardingState {
-    /// In the order they are shown; steps this build has no name for are
-    /// left out.
-    pub steps: Vec<OnboardingStepState>,
-    /// The person dismissed finishing what they skipped.
-    pub dismissed: bool,
-    pub view: OnboardingView,
-    /// The steps still to do: needed, or skipped.
-    pub open: Vec<SetupStep>,
-    /// The machine has an address in a private range: a phone on the same
-    /// network could reach it.
-    pub private_address: bool,
-    /// The machine's Tailscale address, or empty.
-    pub tailscale_address: String,
-    /// The paired phone's name, or empty.
-    pub paired_phone: String,
-    /// The first agent a paired device started here, and which device.
-    #[uniffi(default = None)]
-    pub first_agent: Option<FirstAgentStarted>,
-    /// Home's cards, in order.
-    pub cards: Vec<ui_view::HomeCard>,
-    /// How many recent chats started outside amux each repository has, for
-    /// `recent_chats_in` to count in the ones kept.
-    pub recent_chats: Vec<RecentChats>,
-    /// Which comes first for an app on the machine, the phone or the
-    /// account: an app is never over SSH, so only the machine's addresses
-    /// decide.
-    pub order: ui_view::SetupOrder,
-}
-
-/// A repository's recent chats started outside amux.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct RecentChats {
-    pub folder: String,
-    pub chats: u32,
-}
-
-/// The first agent a paired device started on this machine.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct FirstAgentStarted {
-    pub agent_id: Vec<u8>,
-    pub device_name: String,
-}
-
-impl From<&wire::Onboarding> for OnboardingState {
-    fn from(onboarding: &wire::Onboarding) -> Self {
-        let steps = onboarding
-            .steps
-            .iter()
-            .filter_map(|step| {
-                let state = match step.state() {
-                    wire::StepState::Needed => StepState::Needed,
-                    wire::StepState::Done => StepState::Done,
-                    wire::StepState::Skipped => StepState::Skipped,
-                    wire::StepState::NotNeeded => StepState::NotNeeded,
-                    wire::StepState::Unspecified => return None,
-                };
-                Some(OnboardingStepState {
-                    step: SetupStep::of(step.id())?,
-                    state,
-                })
-            })
-            .collect::<Vec<_>>();
-        OnboardingState {
-            open: steps
-                .iter()
-                .map(|step| step.step)
-                .filter(|step| ui_view::step_open(onboarding, *step))
-                .collect(),
-            steps,
-            dismissed: onboarding.dismissed,
-            view: ui_view::onboarding_view(onboarding),
-            private_address: onboarding
-                .reach
-                .as_ref()
-                .is_some_and(|reach| reach.private_address),
-            tailscale_address: onboarding
-                .reach
-                .as_ref()
-                .map(|reach| reach.tailscale_address.clone())
-                .unwrap_or_default(),
-            paired_phone: onboarding.paired_phone.clone(),
-            first_agent: onboarding
-                .first_agent
-                .as_ref()
-                .map(|first| FirstAgentStarted {
-                    agent_id: first.agent_id.clone(),
-                    device_name: first.device_name.clone(),
-                }),
-            cards: ui_view::home_cards(onboarding),
-            recent_chats: onboarding
-                .recent_chats
-                .iter()
-                .map(|recent| RecentChats {
-                    folder: recent.folder.clone(),
-                    chats: recent.chats,
-                })
-                .collect(),
-            order: ui_view::setup_order(onboarding.reach.as_ref(), false),
-        }
-    }
-}
-
-impl From<&OnboardingState> for wire::Onboarding {
-    /// The steps as the daemon would serve them, for the shared rules to
-    /// read.
-    fn from(state: &OnboardingState) -> Self {
-        wire::Onboarding {
-            profile_id: Vec::new(),
-            steps: state
-                .steps
-                .iter()
-                .map(|step| wire::OnboardingStep {
-                    id: step.step.id() as i32,
-                    state: match step.state {
-                        StepState::Needed => wire::StepState::Needed,
-                        StepState::Done => wire::StepState::Done,
-                        StepState::Skipped => wire::StepState::Skipped,
-                        StepState::NotNeeded => wire::StepState::NotNeeded,
-                    } as i32,
-                })
-                .collect(),
-            dismissed: state.dismissed,
-            reach: Some(wire::Reach {
-                private_address: state.private_address,
-                tailscale_address: state.tailscale_address.clone(),
-            }),
-            paired_phone: state.paired_phone.clone(),
-            first_agent: state.first_agent.as_ref().map(|first| wire::FirstAgent {
-                agent_id: first.agent_id.clone(),
-                device_name: first.device_name.clone(),
-            }),
-            trial_days: state
-                .cards
-                .iter()
-                .find_map(|card| match card {
-                    ui_view::HomeCard::Trial { days } => Some(*days),
-                    ui_view::HomeCard::TryFromPhone { .. } => None,
-                })
-                .unwrap_or(0),
-            recent_chats: state
-                .recent_chats
-                .iter()
-                .map(|recent| wire::RecentChats {
-                    folder: recent.folder.clone(),
-                    chats: recent.chats,
-                })
-                .collect(),
-        }
-    }
-}
-
-/// What a client tells the daemon of setting up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum OnboardingAnswer {
-    /// The step is on screen: counted, nothing kept.
-    Shown(SetupStep),
-    /// The person confirmed a step only they can confirm: welcome,
-    /// keeping it reachable, home's first-agent card.
-    Done(SetupStep),
-    /// Repositories confirmed, bringing in the recent chats started
-    /// outside amux when `bring_in_recent_chats`.
-    RepositoriesKept { bring_in_recent_chats: bool },
-    /// "Later".
-    Skip(SetupStep),
-    /// "Finish setting up" dismissed: every step still needed is skipped.
-    Dismiss,
-    /// A one-tap sign-in was put in front of the person, on this side.
-    SignInOfferShown(OfferRole),
-    /// Home's trial card dismissed, for good.
-    DismissTrialOffer,
-}
-
-impl OnboardingAnswer {
-    /// The request that carries the answer for `profile_id`.
-    pub fn request(self, profile_id: Vec<u8>) -> wire::AnswerOnboardingRequest {
-        wire::AnswerOnboardingRequest {
-            profile_id,
-            answer: Some(self.into()),
-        }
-    }
-}
-
-impl From<OnboardingAnswer> for wire::answer_onboarding_request::Answer {
-    fn from(answer: OnboardingAnswer) -> Self {
-        use wire::answer_onboarding_request::Answer;
-        match answer {
-            OnboardingAnswer::Shown(step) => Answer::Shown(step.id() as i32),
-            OnboardingAnswer::Done(step) => Answer::Done(step.id() as i32),
-            OnboardingAnswer::RepositoriesKept {
-                bring_in_recent_chats,
-            } => Answer::RepositoriesKept(wire::RepositoriesKept {
-                bring_in_recent_chats,
-            }),
-            OnboardingAnswer::DismissTrialOffer => Answer::DismissTrialOffer(wire::Empty {}),
-            OnboardingAnswer::Skip(step) => Answer::Skip(step.id() as i32),
-            OnboardingAnswer::Dismiss => Answer::Dismiss(wire::Empty {}),
-            OnboardingAnswer::SignInOfferShown(role) => Answer::SignInOfferShown(match role {
-                OfferRole::Offerer => wire::OfferRole::Offerer,
-                OfferRole::Receiver => wire::OfferRole::Receiver,
-            }
-                as i32),
-        }
-    }
-}
-
 /// The tab the subscription page was opened from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "snake_case")]
@@ -1670,60 +721,6 @@ pub enum PaywallFrom {
 pub enum BillingInterval {
     Monthly,
     Yearly,
-}
-
-/// This device as the machines it pairs with know it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Identity {
-    pub host_id: wire::ByteKey,
-    pub name: String,
-    pub fingerprint: String,
-}
-
-/// A machine this device trusts.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct PairedPeer {
-    pub host_id: wire::ByteKey,
-    pub name: String,
-    pub fingerprint: String,
-}
-
-/// This device and the machines it trusts, by name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Roster {
-    pub identity: Identity,
-    pub peers: Vec<PairedPeer>,
-}
-
-impl Roster {
-    /// What the daemon says of this device and its peers.
-    pub fn new(identity: &wire::DeviceIdentity, peers: Vec<wire::Peer>) -> Self {
-        let mut peers: Vec<PairedPeer> = peers
-            .into_iter()
-            .map(|peer| PairedPeer {
-                fingerprint: fingerprint(&peer.pubkey),
-                host_id: wire::ByteKey(peer.host_id),
-                name: peer.name,
-            })
-            .collect();
-        peers.sort_by_key(|peer| peer.name.to_lowercase());
-        Self {
-            identity: Identity {
-                fingerprint: fingerprint(&identity.pubkey),
-                host_id: wire::ByteKey(identity.host_id.clone()),
-                name: identity.name.clone(),
-            },
-            peers,
-        }
-    }
-}
-
-/// A key as a person compares it: hex of its SHA-256.
-pub fn fingerprint(pubkey: &[u8]) -> String {
-    Sha256::digest(pubkey)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// A machine the phone's own browser found on the local network.
@@ -2078,18 +1075,6 @@ pub enum DeletionAnswer {
     },
 }
 
-/// What a device sign-in asks the person to open in their browser while
-/// waiting for approval.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct SignInCodeView {
-    /// The act ticket of the `sign_in` call that produced this code.
-    pub ticket: u64,
-    pub verification_uri: String,
-    pub verification_uri_complete: String,
-    pub user_code: String,
-    pub expires_at_ms: i64,
-}
-
 /// A bearer for the account service, borrowed from the profile's stored opaque
 /// session token. It carries no expiry: the service alone knows when a
 /// session ends, and a `401` says it has.
@@ -2233,7 +1218,7 @@ mod tests {
             text: "Keep it.".into(),
             ..Default::default()
         };
-        let review = ui_view::sent_review::attachment(&summary, &[comment]);
+        let review = ui_format::sent_review::attachment(&summary, &[comment]);
         let text = format!("look{PLACEHOLDER}");
         assert_eq!(
             Draft::of(&text, &[review]).parts,

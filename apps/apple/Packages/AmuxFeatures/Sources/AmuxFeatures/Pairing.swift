@@ -1,37 +1,14 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxValues
 import AmuxWords
 import SwiftUI
-
-/// What somebody did on a pairing screen. Like every other screen these decide
-/// nothing and reach nothing: pairing is the one act in this app that changes
-/// what a machine will let this phone do, so no view of it holds a capability
-/// or writes trust — it says what happened and whoever owns the connection
-/// carries it out.
-public enum PairingAction: Equatable, Sendable {
-    /// The numbers match, or the scanned device is the one they meant; with
-    /// `introduce` it is paired with their other devices too.
-    case agree(introduce: Bool)
-    /// Ask the same device again.
-    case again
-    /// Leave: a pairing still going on is withdrawn.
-    case close
-    /// Get an account, because the machine the invitation names can only be
-    /// reached through the relay and there is no relay without one.
-    case signIn
-    /// Buy the relay tunnel, because only that reaches the device.
-    case subscribe
-    /// "Pair Through My Account", from a code whose machine could not be
-    /// reached: the phone signs in, and the machine is paired from Devices.
-    case throughAccount
-}
 
 /// How a machine gets paired, for a screen that has no machine to offer.
 ///
 /// Pairing is always with one particular machine, so it is never a button on
 /// its own: a machine on this network is offered by name where it is found,
-/// and one that is not found prints a code for the camera. The commands are
-/// set in mono because they are typed exactly as written.
+/// and one that is not found prints a code for the camera.
 public struct PairingHint: View {
     @Environment(\.design) private var design
 
@@ -119,11 +96,17 @@ public struct PairNeedsAnAccount: View {
     /// over this sheet and the sheet stays, so coming back from it finds the
     /// press answered here.
     private let signingIn: Bool
-    private let actions: @MainActor (PairingAction) -> Void
+    private let signIn: @MainActor () -> Void
+    private let close: @MainActor () -> Void
 
-    public init(signingIn: Bool = false, actions: @escaping @MainActor (PairingAction) -> Void) {
+    public init(
+        signingIn: Bool = false,
+        signIn: @escaping @MainActor () -> Void = {},
+        close: @escaping @MainActor () -> Void = {}
+    ) {
         self.signingIn = signingIn
-        self.actions = actions
+        self.signIn = signIn
+        self.close = close
     }
 
     public var body: some View {
@@ -138,13 +121,13 @@ public struct PairNeedsAnAccount: View {
                         "pair-needs-account.signIn", label: SigningIn.title, value: "signing in",
                         enabled: false)
             } else {
-                Button { actions(.signIn) } label: {
+                Button { signIn() } label: {
                     ActionLabel("Sign In", kind: .primary, fill: true)
                 }
                 .buttonStyle(.amuxControl)
                 .identified("pair-needs-account.signIn", label: "Sign In")
             }
-            Button { actions(.close) } label: {
+            Button { close() } label: {
                 ActionLabel("Not Now", kind: .outline, fill: true)
             }
             .buttonStyle(.amuxControl)
@@ -152,7 +135,7 @@ public struct PairNeedsAnAccount: View {
             Explain(String(localized: "Then the pairing goes on from here."))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .pairingChrome(String(localized: "Pair a Device")) { actions(.close) }
+        .pairingChrome(String(localized: "Pair a Device")) { close() }
         .accessibilityElement(children: .contain)
         .identified("pair-needs-account", value: "not on this network")
     }
@@ -208,23 +191,13 @@ struct PairingPanel<Buttons: View>: View {
 /// wait for, only the question whether to pair.
 public struct PairScreen: View {
     @Environment(\.design) private var design
-    private let model: PairingStore
-    /// The device as the list knows it, for its icon.
-    private let device: HostView?
-    /// The device a scanned code names, until it answers itself.
-    private let invited: String?
-    private let actions: @MainActor (PairingAction) -> Void
-    /// The person's own choice on the tick, where it is not the one offered.
-    @State private var introduce: Bool?
+    @Environment(\.phone) private var phone
+    private let pairing: PairingView
+    private let back: @MainActor () -> Void
 
-    public init(
-        model: PairingStore, device: HostView?, invited: String? = nil,
-        actions: @escaping @MainActor (PairingAction) -> Void
-    ) {
-        self.model = model
-        self.device = device
-        self.invited = invited.flatMap { $0.isEmpty ? nil : $0 }
-        self.actions = actions
+    public init(pairing: PairingView, back: @escaping @MainActor () -> Void) {
+        self.pairing = pairing
+        self.back = back
     }
 
     public var body: some View {
@@ -258,7 +231,7 @@ public struct PairScreen: View {
             .padding(.horizontal, design.metrics.gutter)
         }
         // The heading in the middle names the device; the bar is a way out.
-        .pairingChrome("") { actions(.close) }
+        .pairingChrome("") { dismiss() }
         .animation(.snappy(duration: 0.2), value: state)
         // A screen is a container of the things on it, not a name for all of
         // them. Without this the system spreads this identifier over every
@@ -269,12 +242,40 @@ public struct PairScreen: View {
         .identified("pair", value: state)
     }
 
-    private var name: String { model.name ?? device?.name ?? invited ?? PairingWords.someDevice }
+    private func dismiss() {
+        switch pairing.stage {
+        case .compare(_, _, _, let no) where no.ready != nil:
+            phone.press(no)
+        case .asked(let ask) where ask.no.ready != nil:
+            phone.press(ask.no)
+        default:
+            phone.press(pairing.putAway)
+        }
+        back()
+    }
+
+    private var name: String {
+        let raw: String =
+            if case .asked(let ask) = pairing.stage {
+                ask.name
+            } else {
+                pairing.name
+            }
+        return raw.isEmpty ? PairingWords.someDevice : PlaceNames.host(raw)
+    }
+
+    private var platform: Platform {
+        if case .asked(let ask) = pairing.stage {
+            return ask.platform
+        }
+        return pairing.platform
+    }
 
     private var state: String {
-        switch model.phase {
-        case nil, .connecting: "connecting"
-        case .comparing: "comparing"
+        switch pairing.stage {
+        case .asking: "connecting"
+        case .compare: "comparing"
+        case .asked(let ask): ask.waiting ? "waiting" : "comparing"
         case .waiting: "waiting"
         case .paired: "paired"
         case .ended: "ended"
@@ -282,53 +283,44 @@ public struct PairScreen: View {
     }
 
     private var digits: String? {
-        switch model.phase {
-        case .comparing(_, let digits, _), .waiting(_, let digits): digits
+        switch pairing.stage {
+        case .compare(let number, _, _, _), .waiting(let number): number
+        case .asked(let ask): ask.number
         default: nil
         }
     }
 
     private var title: String {
-        switch model.phase {
+        switch pairing.stage {
         case .paired: String(localized: "Paired with \(name)")
-        case .comparing(_, nil, _): String(localized: "Pair with \(name)?")
+        case .compare(nil, _, _, _): String(localized: "Pair with \(name)?")
+        case .asked: String(localized: "\(name) wants to pair")
         case .ended: String(localized: "Not paired with \(name)")
         default: String(localized: "Pairing with \(name)")
         }
     }
 
     private var detail: String? {
-        switch model.phase {
-        case nil, .connecting: nil
-        case .comparing(_, nil, _):
+        switch pairing.stage {
+        case .asking: nil
+        case .compare(nil, _, _, _):
             String(localized: "You scanned its code. This phone can then run agents there as you.")
-        case .comparing, .waiting(_, .some):
+        case .compare(.some, _, _, _), .waiting(.some), .asked:
             String(localized: "Does \(name) show the same number? Confirm on both.")
-        case .waiting(_, nil): nil
+        case .waiting(nil): nil
         case .paired:
-            [
-                String(localized: "Its agents are on your phone now."),
-                model.introducing.isEmpty ? nil : OthersWords.pair.will(model.introducing),
-            ].compactMap { $0 }.joined(separator: " ")
-        case .ended(.unreachable) where model.scanned:
-            // The likely causes in one breath, and the way round them.
-            String(localized: "\(name) isn’t answering. Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro.")
-        case .ended(.unreachable):
+            String(localized: "Its agents are on your phone now.")
+        case .ended(.unreachable, _, _, _):
             PairingWords.ended(.unreachable, with: name) + " "
                 + String(localized: "Scan the code on \(name) instead.")
-        case .ended(let end): PairingWords.ended(end, with: name)
+        case .ended(let why, _, _, _):
+            PairingWords.ended(why, with: name)
         }
     }
 
     private var tile: some View {
-        let paired = if case .paired = model.phase { true } else { false }
-        // One reached by its code need not be on any list, so it says.
-        let platform: Platform? =
-            switch model.phase {
-            case .comparing(let met, _, _), .waiting(let met, _): met.platform
-            default: device?.platform
-            }
-        return Icon(paired ? .check : DeviceRow.glyph(platform), size: 30)
+        let paired = if case .paired = pairing.stage { true } else { false }
+        return Icon(paired ? .check : CoreDeviceRow.glyph(platform), size: 30)
             .foregroundStyle(paired ? design.added.color : design.ink.color)
             .frame(width: 68, height: 68)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(design.sunken.color))
@@ -351,34 +343,55 @@ public struct PairScreen: View {
 
     @ViewBuilder
     private var foot: some View {
-        switch model.phase {
-        case nil, .connecting:
+        switch pairing.stage {
+        case .asking:
             WaitingLine(title: String(localized: "Getting a number to compare"))
                 .identified("pair.connecting", label: String(localized: "Getting a number to compare"))
-            button(String(localized: "Cancel"), .outline, "pair.cancel", .close)
-        case .comparing(_, let digits, let others):
-            let introduces = Binding(get: { introduce ?? others.on }, set: { introduce = $0 })
-            OthersTick(names: others.names, on: introduces)
+            button(String(localized: "Cancel"), .outline, "pair.cancel") { dismiss() }
+        case .compare(let digits, let others, let yes, _):
+            OthersTick(names: others.names, on: phone.flip(others.on, on: others.turnOn, off: others.turnOff))
             button(
-                digits == nil ? String(localized: "Pair") : String(localized: "They Match"), .primary,
-                "pair.match", .agree(introduce: introduces.wrappedValue))
+                digits == nil ? String(localized: "Pair") : String(localized: "They Match"),
+                .primary, "pair.match", enabled: yes.ready != nil
+            ) { phone.press(yes) }
             if digits != nil { nothingThere }
+        case .asked(let ask):
+            if ask.waiting {
+                WaitingLine(title: String(localized: "Waiting for \(name)"))
+                    .identified("pair.waiting", label: String(localized: "Waiting for \(name)"))
+                nothingThere
+            } else {
+                OthersTick(
+                    names: ask.others.names,
+                    on: phone.flip(ask.others.on, on: ask.others.turnOn, off: ask.others.turnOff))
+                button(String(localized: "They Match"), .primary, "pair.match", enabled: ask.yes.ready != nil) {
+                    phone.press(ask.yes)
+                }
+                button(String(localized: "Not Now"), .outline, "pair.cancel", enabled: ask.no.ready != nil) {
+                    phone.press(ask.no)
+                    back()
+                }
+            }
         case .waiting:
             WaitingLine(title: String(localized: "Waiting for \(name)"))
                 .identified("pair.waiting", label: String(localized: "Waiting for \(name)"))
             nothingThere
         case .paired:
-            button(String(localized: "Done"), .primary, "pair.done", .close)
-        case .ended(.needsPro):
-            button(String(localized: "Get Pro"), .primary, "pair.subscribe", .subscribe)
-            button(String(localized: "Not Now"), .outline, "pair.back", .close)
-        case .ended(.unreachable) where model.scanned:
-            button(
-                String(localized: "Pair Through My Account"), .primary, "pair.throughAccount", .throughAccount)
-            button(String(localized: "Try Again"), .outline, "pair.again", .again)
-        case .ended(let end):
-            if PairingWords.worthAnother(end) { button(String(localized: "Try Again"), .primary, "pair.again", .again) }
-            button(String(localized: "Close"), .outline, "pair.back", .close)
+            button(String(localized: "Done"), .primary, "pair.done") { dismiss() }
+        case .ended(_, let tryAgain, let getPro, _):
+            if getPro.shown {
+                button(String(localized: "Get Pro"), .primary, "pair.subscribe", enabled: getPro.ready != nil) {
+                    phone.press(getPro)
+                }
+                button(String(localized: "Not Now"), .outline, "pair.back") { dismiss() }
+            } else {
+                if tryAgain.shown {
+                    button(String(localized: "Try Again"), .primary, "pair.again", enabled: tryAgain.ready != nil) {
+                        phone.press(tryAgain)
+                    }
+                }
+                button(String(localized: "Close"), .outline, "pair.back") { dismiss() }
+            }
         }
     }
 
@@ -391,11 +404,13 @@ public struct PairScreen: View {
     }
 
     private func button(
-        _ title: String, _ kind: ActionLabel.Kind, _ identifier: String, _ action: PairingAction
+        _ title: String, _ kind: ActionLabel.Kind, _ identifier: String,
+        enabled: Bool = true, action: @escaping @MainActor () -> Void
     ) -> some View {
-        Button { actions(action) } label: { ActionLabel(title, kind: kind, fill: true) }
+        Button(action: action) { ActionLabel(title, kind: kind, fill: true) }
             .buttonStyle(.amuxControl)
-            .identified(identifier, label: title)
+            .disabled(!enabled)
+            .identified(identifier, label: title, enabled: enabled)
     }
 }
 

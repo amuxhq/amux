@@ -1,12 +1,12 @@
 package sh.amux.words
 
-import sh.amux.uiview.AgentStanding
-import sh.amux.uiview.CallPhase
+import sh.amux.appcore.AgentStanding
+import sh.amux.appcore.CallPhase
 import sh.amux.uistate.Composer
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.GroupState
 import sh.amux.uistate.JobStop
-import sh.amux.uiview.OpenedAgent
-import sh.amux.uiview.SubagentGroupSummary
+import sh.amux.appcore.OpenedAgent
+import sh.amux.appcore.SubagentGroupSummary
 
 /** `"running"`, `"waiting on you"`, `"done"`, as the row's meta. */
 val AgentStanding.words: String

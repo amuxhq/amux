@@ -2,8 +2,8 @@ package sh.amux.features
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import sh.amux.uiview.LineKind
-import sh.amux.uiview.ReviewCodeLine
+import sh.amux.uiformat.LineKind
+import sh.amux.appcore.ReviewCodeLine
 
 class CodeTextTest {
     private fun line(text: String) = ReviewCodeLine(

@@ -2,15 +2,16 @@ package sh.amux.android
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.view.PixelCopy
 import android.view.View
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +19,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import sh.amux.appcore.Area
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -46,7 +48,6 @@ class ReportFreezerTest {
             pixelCopyRequester = { _, dest, listener, _ ->
                 pixelCopyBitmap = dest
                 lateListener = listener
-                // Intentionally never invoke listener before timeout.
             },
             timeoutMs = 10L,
             drawFallback = { _, canvas -> canvas.drawColor(Color.LTGRAY) },
@@ -59,7 +60,6 @@ class ReportFreezerTest {
         assertNotSame("fallback must allocate its own bitmap instead of reusing PixelCopy bitmap", copyBmp, fallback)
         assertFalse("PixelCopy bitmap must stay unrecycled until its callback finishes", copyBmp.isRecycled)
 
-        // Late callback arrives after fallback already completed: must recycle PixelCopy's bitmap without crashing.
         lateListener!!.onPixelCopyFinished(PixelCopy.SUCCESS)
         assertTrue("late callback must recycle abandoned PixelCopy bitmap", copyBmp.isRecycled)
         assertFalse("fallback bitmap must remain valid for background PNG encoding", fallback.isRecycled)
@@ -89,43 +89,48 @@ class ReportFreezerTest {
     }
 
     @Test
-    fun pixelCopySuccessEncodesPngOffMainThreadAndBindsCaptureAccount() {
-        runBlocking {
-            val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-            val activity = controller.get()
-            val decor = activity.window.decorView
-            decor.measure(
-                View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
-            )
-            decor.layout(0, 0, 120, 200)
-            val composition = (activity.application as AmuxApplication).composition
-            composition.report.dismiss()
+    fun screenshotRedactionPaintsHiddenAreasBlackAndLeavesRestUntouched() {
+        val source = Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.WHITE)
+        }
+        val png = ReportFreezer.encodeAndRecycleBitmap(source)
 
-            val freezer = ReportFreezer(
-                activity = activity,
-                compositionProvider = { composition },
-                pixelCopyRequester = { _, dest, listener, _ ->
-                    dest.eraseColor(Color.WHITE)
-                    listener.onPixelCopyFinished(PixelCopy.SUCCESS)
-                },
-            )
+        // No hidden areas returns the original bytes without re-encoding.
+        assertSame(png, PhonePlatform.blackedOut(png, emptyList()))
 
-            assertTrue(composition.report.offer(freezer))
-            val initialCapture = composition.report.state.value.capture
-            assertNotNull(initialCapture)
-            assertNotNull("framePng deferred should encode off main thread", initialCapture!!.framePng)
+        val redactedBytes = PhonePlatform.blackedOut(
+            png = png,
+            hidden = listOf(
+                Area(x = 10.0, y = 20.0, width = 30.0, height = 25.0),
+                Area(x = 60.0, y = 5.0, width = 15.0, height = 10.0),
+            ),
+        )
+        val redacted = BitmapFactory.decodeByteArray(redactedBytes, 0, redactedBytes.size)
+        assertNotNull("redacted bytes must decode as a valid PNG", redacted)
+        try {
+            assertEquals(100, redacted!!.width)
+            assertEquals(80, redacted.height)
 
-            val encoded = initialCapture.framePng!!.await()
-            assertTrue("encoded PNG must be non-empty", encoded.isNotEmpty())
-            // PNG magic signature: 89 50 4E 47
-            assertEquals(0x89.toByte(), encoded[0])
-            assertEquals(0x50.toByte(), encoded[1])
-            assertEquals(0x4E.toByte(), encoded[2])
-            assertEquals(0x47.toByte(), encoded[3])
+            // Inside first hidden area [10..39, 20..44]
+            assertEquals(Color.BLACK, redacted.getPixel(10, 20))
+            assertEquals(Color.BLACK, redacted.getPixel(25, 32))
+            assertEquals(Color.BLACK, redacted.getPixel(39, 44))
 
-            composition.report.dismiss()
-            controller.pause().stop().destroy()
+            // Inside second hidden area [60..74, 5..14]
+            assertEquals(Color.BLACK, redacted.getPixel(60, 5))
+            assertEquals(Color.BLACK, redacted.getPixel(74, 14))
+
+            // Outside hidden areas remains untouched
+            assertEquals(Color.WHITE, redacted.getPixel(0, 0))
+            assertEquals(Color.WHITE, redacted.getPixel(9, 20))
+            assertEquals(Color.WHITE, redacted.getPixel(40, 20))
+            assertEquals(Color.WHITE, redacted.getPixel(10, 19))
+            assertEquals(Color.WHITE, redacted.getPixel(10, 45))
+            assertEquals(Color.WHITE, redacted.getPixel(59, 5))
+            assertEquals(Color.WHITE, redacted.getPixel(75, 14))
+            assertEquals(Color.WHITE, redacted.getPixel(99, 79))
+        } finally {
+            redacted?.recycle()
         }
     }
 }

@@ -77,36 +77,33 @@ import kotlinx.coroutines.flow.flowOf
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.LiveRow
-import sh.amux.uiview.RowState
-import sh.amux.uiview.SentReviewRef
-import sh.amux.uiview.ReviewPage
-import sh.amux.uiview.ReviewChip
+import sh.amux.appcore.LiveRow
+import sh.amux.appcore.RowState
+import sh.amux.uiformat.SentReviewRef
+import sh.amux.appcore.ReviewPage
+import sh.amux.appcore.ReviewChip
 import sh.amux.uistate.AgentKey
 import sh.amux.wire.AgentNameProblem
-import sh.amux.uiview.AskCard
-import sh.amux.uiview.AskDraft
-import sh.amux.uiview.AttachmentView
+import sh.amux.uiformat.AttachmentView
 import sh.amux.wire.BlobRef
 import sh.amux.wire.ChangeTotals
 import sh.amux.appvalues.ChatFrame
-import sh.amux.uiview.CommandMatch
+import sh.amux.appcore.CommandMatch
 import sh.amux.uistate.Composer
 import sh.amux.uistate.DeleteWarning
-import sh.amux.uiview.FamilyHeader
+import sh.amux.appcore.FamilyHeader
 import sh.amux.wire.Filing
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.GroupState
-import sh.amux.uiview.OpenedAgent
-import sh.amux.uiview.Overview
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.Reach
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.GroupState
+import sh.amux.appcore.OpenedAgent
+import sh.amux.appcore.Overview
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.SentPrompt
-import sh.amux.uiview.SettingChange
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.SentPrompt
+import sh.amux.appcore.SettingChange
+import sh.amux.appcore.SettingsView
 import sh.amux.uistate.Waiting
-import sh.amux.words.AskReducer
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.words.OpenableLink
@@ -120,7 +117,10 @@ object ChatScreenTags {
     const val HEADER: String = "chat.header"
     const val CHANGES: String = "chat.changes"
     const val MORE: String = "chat.more"
+    const val NOT_DONE: String = "chat.notDone"
     const val MENU_OVERVIEW: String = "chat.menu.overview"
+    const val MENU_FILES: String = "chat.menu.files"
+    const val FILE_NOT_OPENED: String = "chat.fileNotOpened"
     const val MENU_SETTINGS: String = "chat.menu.settings"
     const val MENU_REVIEW: String = "chat.menu.review"
     const val MENU_TERMINAL: String = "chat.menu.terminal"
@@ -220,7 +220,6 @@ data class ChatScreenState(
     val keys: List<String> = emptyList(),
     val empty: Boolean = keys.isEmpty(),
     val frame: ChatFrame? = null,
-    val ask: AskCard? = null,
     val overview: Overview? = null,
     val settings: SettingsView? = null,
     val openedAgents: Map<ByteKey, OpenedAgent> = emptyMap(),
@@ -259,7 +258,6 @@ data class ChatScreenState(
     val activitySubject: String? = null,
     val landingInFeed: List<SentPrompt> = emptyList(),
     val landingInQueue: List<SentPrompt> = emptyList(),
-    val keptAskDraft: AskDraft? = null,
     val requestedOverlay: ChatRequestedOverlay? = null,
     val openedAttachment: ChatOpenedAttachmentUi? = null,
     val dictationEnabled: Boolean = false,
@@ -354,9 +352,6 @@ data class ChatScreenCallbacks(
     val onStopJob: (String) -> Unit = {},
     val onToggleDictation: () -> Unit = {},
     val onOpenDictationSettings: () -> Unit = {},
-    val onAskAction: (AskAction) -> Unit = {},
-    val onAskDraftChange: (askKey: String, AskDraft) -> Unit = { _, _ -> },
-    val askReducer: AskReducer? = null,
     val onChangeSetting: (SettingChange) -> Unit = {},
     val onClearRequestedOverlay: () -> Unit = {},
     val onPin: () -> Unit = {},

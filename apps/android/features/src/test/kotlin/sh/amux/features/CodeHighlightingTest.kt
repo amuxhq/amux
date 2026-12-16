@@ -13,9 +13,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import sh.amux.uiview.CodeRun
-import sh.amux.uiview.HighlightedCode
-import sh.amux.uiview.TokenKind
+import sh.amux.uiformat.CodeRun
+import sh.amux.uiformat.HighlightedCode
+import sh.amux.uiformat.TokenKind
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 

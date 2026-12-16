@@ -22,13 +22,13 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.fixtures.deviceFixture
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DevicePlace
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.Offline
+import sh.amux.appcore.Offline
 import sh.amux.wire.Platform
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
-import sh.amux.testsupport.FixtureProviders
+import sh.amux.appvalues.Capabilities
 import sh.amux.appvalues.HostProvider
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,8 +41,8 @@ class HostPageTest {
         reach: Reach = Reach.Online(RouteKind.DIRECT),
         addrs: List<String> = listOf("192.168.1.10:4433", "fe80::1:4433"),
         providers: List<HostProvider> = listOf(
-            FixtureProviders.claude(true),
-            FixtureProviders.codex(false),
+            hostProvider("claude", "Claude", "Run claude and sign in with /login.", signedIn = true),
+            hostProvider("codex", "Codex", "Run codex login.", signedIn = false),
         ),
         lastDialError: String? = null,
         place: DevicePlace = DevicePlace.PAIRED,
@@ -58,6 +58,15 @@ class HostPageTest {
         lastSeenMs = NOW_MS - DAY_MS,
         platform = Platform.MACOS,
         version = "0.9.4",
+    )
+
+    private fun hostProvider(id: String, name: String, hint: String, signedIn: Boolean?): HostProvider = HostProvider(
+        provider = id,
+        name = name,
+        signInHint = hint,
+        version = "",
+        capabilities = Capabilities(stopsJob = true, resumable = true, sendsNow = true, images = true, passesUnknownCommands = true),
+        signedIn = signedIn,
     )
 
     @Test

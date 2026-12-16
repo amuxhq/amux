@@ -12,12 +12,24 @@ struct SignInNotice: View {
     let host: String
 
     var body: some View {
+        ComposerNotice(
+            title: ChatWords.needsSignIn(signIn.providerName),
+            detail: ChatWords.signInDetail(signIn, host: host))
+    }
+}
+
+/// A card above the composer: what is wrong, and what to know or do.
+struct ComposerNotice: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Icon(.circleAlert, size: 15).foregroundStyle(Palette.caution)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
-                Text(ChatWords.needsSignIn(signIn.providerName)).font(.ui(.body, weight: .medium))
-                Text(ChatWords.withCode(ChatWords.signInDetail(signIn, host: host)))
+                Text(title).font(.ui(.body, weight: .medium))
+                Text(ChatWords.withCode(detail))
                     .font(.ui(.meta)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)

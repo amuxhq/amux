@@ -5,8 +5,8 @@
 //! review over. The rows are the core's, written through it; the snapshots
 //! are git's, in a store in the agent's directory.
 //!
-//! Only a person reaches these, for an own agent: the service checks both
-//! before it calls in (`crate::api`).
+//! Only a person reaches these, for an own agent: each call checks both
+//! before anything else.
 //!
 //! One call at a time works on an agent's review. A second Open waits for
 //! the first and then finds the tree as the first's snapshot left it, so two
@@ -22,8 +22,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
-use daemon_core::payload::{CallError, ClientRequest, JobResult, Response, Status as Ended};
+use daemon_core::payload::{CallError, ClientRequest, Response};
 use daemon_core::reviews::{Change, Put, Refusal, Write, Written};
+pub use files::get_files;
 use git_facts::compare::{self, CompareError, Shown};
 use git_facts::objects::ObjectStore;
 use git_facts::snapshot::{self, Limits};
@@ -32,16 +33,18 @@ use highlight::Language;
 use prost::Message as _;
 use store::AgentRow;
 use store::reviews::{Review, Taken};
-use tonic::Status;
 use wire::{
-    ChangedFile, EditReviewRequest, ErrorCode, FileFlag, FileStatus, OpenReviewRequest,
-    ReviewAnchor, ReviewComment, ReviewLineRange, ReviewRound, ReviewSummary, review_edit,
+    ChangedFile, EditReviewRequest, EditReviewResponse, Error, ErrorCode, FileFlag, FileStatus,
+    OpenReviewRequest, OpenReviewResponse, ReviewAnchor, ReviewComment, ReviewLineRange,
+    ReviewRound, ReviewSummary, review_edit,
 };
 
 use self::place::{Maps, Views};
-use crate::driver::{Ask, Delivered};
-use crate::grpc::{status, wire_error};
-use crate::runtime::{AgentId, ProfileRuntime, core_agent};
+use crate::api::Caller;
+use crate::changes::own_agent;
+use crate::grpc::wire_error as refused;
+use crate::handle::Host;
+use crate::runtime::{AgentId, core_agent};
 use crate::spec;
 
 /// The most comments a review holds, drafts and sent together: far past
@@ -60,12 +63,48 @@ pub(crate) const MAX_COMMENT_BYTES: usize = 4 << 20;
 /// The most bytes a client's id for a comment takes; clients make UUIDs.
 const MAX_COMMENT_ID: usize = 64;
 
-/// ReviewService.OpenReview: the review of `row`'s agent as a person opens it.
-pub(crate) async fn open(
-    runtime: &Arc<ProfileRuntime>,
+/// The agent whose review a person asks for, one of this host's own:
+/// refused for an agent, for an agent this host only holds a copy of, and
+/// for a provider's subagent.
+async fn reviewed(host: &impl Host, caller: &Caller, agent: &[u8]) -> Result<AgentRow, Error> {
+    if let Caller::Agent { .. } = caller {
+        return Err(refused(
+            ErrorCode::PermissionDenied,
+            "reviews are written by people",
+        ));
+    }
+    let row = own_agent(host, agent).await?;
+    // A provider's subagent works in its parent's folder, so its changes
+    // are its parent's review's. It has no directory of its own either:
+    // the daemon's startup sweep counts none for it and removes one made
+    // under its id, which would strand the review's rows.
+    if row.native.is_some() {
+        return Err(refused(
+            ErrorCode::FailedPrecondition,
+            "a provider's subagent works in its parent's folder, so its changes are in its parent's review",
+        ));
+    }
+    Ok(row)
+}
+
+/// ReviewService.OpenReview: an agent's review as a person opens it.
+pub async fn open(
+    host: &impl Host,
+    caller: &Caller,
+    request: OpenReviewRequest,
+) -> Result<OpenReviewResponse, Error> {
+    let row = reviewed(host, caller, &request.agent_id).await?;
+    let review = opened(host, row, request).await?;
+    Ok(OpenReviewResponse {
+        review: Some(review),
+    })
+}
+
+async fn opened(
+    host: &impl Host,
     row: AgentRow,
     request: OpenReviewRequest,
-) -> Result<ReviewSummary, Status> {
+) -> Result<ReviewSummary, Error> {
     if request.base_branch.as_deref() == Some("") {
         return Err(refused(
             ErrorCode::InvalidArgument,
@@ -79,24 +118,24 @@ pub(crate) async fn open(
                 "a read-only open neither picks a base nor refreshes",
             ));
         }
-        return read_only(runtime, &row).await;
+        return read_only(host, &row).await;
     }
-    let tree = Tree::of(runtime, &row).await?;
+    let tree = Tree::of(host, &row).await?;
     let turn = tree.turn();
     let _turn = turn.lock().await;
-    let review = tree.review(runtime).await?;
+    let review = tree.review(host).await?;
 
     let mut changes = Vec::new();
-    let (chosen, began_at) = match &review {
+    let (chosen, began_at, known_head) = match &review {
         None => {
-            let (head, common_dir) = tokio::try_join!(tree.head(), tree.common_dir())?;
+            let head = tree.head().await?;
             changes.push(Change::Begin {
-                review: uuid::Uuid::new_v4().as_bytes().to_vec(),
+                review: host.new_id().as_bytes().to_vec(),
                 base_branch: request.base_branch.clone().unwrap_or_default(),
                 began_at: head.clone().unwrap_or_default(),
-                common_dir,
+                common_dir: tree.common_dir.clone(),
             });
-            (request.base_branch.clone(), head)
+            (request.base_branch.clone(), head.clone(), Some(head))
         }
         Some(review) => {
             if let Some(branch) = &request.base_branch
@@ -111,44 +150,46 @@ pub(crate) async fn open(
                 .clone()
                 .or_else(|| Some(review.base_branch.clone()).filter(|branch| !branch.is_empty()));
             let began_at = Some(review.began_at.clone()).filter(|commit| !commit.is_empty());
-            (chosen, began_at)
+            (chosen, began_at, None)
         }
     };
     // The base is found anew only here, when a person opens the review: a
     // snapshot taken now records it, and the latest is compared against it
     // from now on. Every other read uses what a snapshot recorded.
-    let base = base(
-        runtime,
-        tree.agent,
-        &tree.root,
-        chosen.as_deref(),
-        began_at.as_deref(),
-    )
-    .await?;
-
-    // A snapshot is taken on a first look, and when the tree has moved
-    // since the latest one and no drafts wait on it, or a refresh moves
-    // them on.
+    // Checking whether the tree moved since `latest` is independent of
+    // resolving the base, so both run together.
     let latest = review.as_ref().and_then(Review::latest).cloned();
     let drafts = review.as_ref().map_or(0, |review| review.drafts().count());
-    let moved = match &latest {
-        Some(latest) => snapshot::moved(
+    let (base, moved) = tokio::try_join!(
+        base(
+            host,
+            tree.agent,
             &tree.root,
-            &tree.store,
-            &Limits::default(),
-            &latest.commit,
-            &latest.omitted,
-        )
-        .await
-        .map_err(git_refused)?,
-        None => true,
-    };
+            known_head.as_ref().map(|head| head.as_deref()),
+            chosen.as_deref(),
+            began_at.as_deref(),
+        ),
+        async {
+            match &latest {
+                Some(latest) => snapshot::moved(
+                    &tree.root,
+                    &tree.store,
+                    &Limits::default(),
+                    &latest.commit,
+                    &latest.omitted,
+                )
+                .await
+                .map_err(git_refused),
+                None => Ok(true),
+            }
+        },
+    )?;
     let take = latest.is_none() || (moved && (drafts == 0 || request.refresh));
     let mut moved_drafts = 0;
     if take {
         tree.make_folder()?;
         let taken_at = SystemTime::UNIX_EPOCH
-            + Duration::from_millis(u64::try_from(runtime.clock_now()).unwrap_or(0));
+            + Duration::from_millis(u64::try_from(host.now_ms()).unwrap_or(0));
         let taken = snapshot::take(&tree.root, &tree.store, &Limits::default(), taken_at)
             .await
             .map_err(git_refused)?;
@@ -212,9 +253,12 @@ pub(crate) async fn open(
         }
     }
 
-    let review = match changes.is_empty() {
-        true => review,
-        false => write(runtime, tree.agent, changes).await?.review,
+    let (review, entry) = match changes.is_empty() {
+        true => (review, row.review.clone()),
+        false => {
+            let written = write(host, tree.agent, changes).await?;
+            (written.review, written.entry)
+        }
     };
     let review = review.ok_or_else(|| {
         refused(
@@ -222,7 +266,8 @@ pub(crate) async fn open(
             "the review was started over while it was opened",
         )
     })?;
-    if take {
+    let counter = counter_of(entry.as_ref(), &review);
+    let summary = if take {
         let (_, summary) = tokio::join!(
             tree.drop_unkept(&review),
             summary(&tree, &review, moved && !take, moved_drafts),
@@ -230,7 +275,17 @@ pub(crate) async fn open(
         summary
     } else {
         summary(&tree, &review, moved && !take, moved_drafts).await
-    }
+    };
+    summary.map(|summary| ReviewSummary { counter, ..summary })
+}
+
+/// The counter of the row's `entry` that `review`, as read, covers at
+/// least: the entry a write left, or one read before the review was. None
+/// when the entry is of another review.
+fn counter_of(entry: Option<&wire::AgentReview>, review: &Review) -> Option<u64> {
+    entry
+        .filter(|entry| entry.review_id == review.id)
+        .map(|entry| entry.counter)
 }
 
 /// A read-only Open: the review as it stands, changing nothing, and an
@@ -239,29 +294,43 @@ pub(crate) async fn open(
 /// another is taking; what it reads is one store read, whole. The base is
 /// named as it was when the snapshot was shown against it, so a base
 /// branch deleted or rewritten since never stops the review being read.
-async fn read_only(runtime: &Arc<ProfileRuntime>, row: &AgentRow) -> Result<ReviewSummary, Status> {
-    let tree = Tree::of(runtime, row).await?;
-    let Some(review) = tree.review(runtime).await? else {
+async fn read_only(host: &impl Host, row: &AgentRow) -> Result<ReviewSummary, Error> {
+    let tree = Tree::of(host, row).await?;
+    let Some(review) = tree.review(host).await? else {
         return Ok(tree.empty());
     };
     if review.latest().is_none() {
         return Ok(tree.empty());
     }
     let stale = row.review.clone().is_some_and(|entry| entry.moved);
-    summary(&tree, &review, stale, 0).await
+    let counter = counter_of(row.review.as_ref(), &review);
+    let summary = summary(&tree, &review, stale, 0).await?;
+    Ok(ReviewSummary { counter, ..summary })
 }
 
-/// ReviewService.EditReview: a person's edits to the review of `row`'s agent,
-/// all of them or none.
-pub(crate) async fn edit(
-    runtime: &Arc<ProfileRuntime>,
+/// ReviewService.EditReview: a person's edits to an agent's review, all of
+/// them or none.
+pub async fn edit(
+    host: &impl Host,
+    caller: &Caller,
+    request: EditReviewRequest,
+) -> Result<EditReviewResponse, Error> {
+    let row = reviewed(host, caller, &request.agent_id).await?;
+    let review = edited(host, row, request).await?;
+    Ok(EditReviewResponse {
+        review: Some(review),
+    })
+}
+
+async fn edited(
+    host: &impl Host,
     row: AgentRow,
     request: EditReviewRequest,
-) -> Result<ReviewSummary, Status> {
-    let tree = Tree::of(runtime, &row).await?;
+) -> Result<ReviewSummary, Error> {
+    let tree = Tree::of(host, &row).await?;
     let turn = tree.turn();
     let _turn = turn.lock().await;
-    let Some(review) = tree.review(runtime).await? else {
+    let Some(review) = tree.review(host).await? else {
         return without_review(&tree, &request);
     };
     let Some(latest) = review.latest().map(|latest| latest.commit.clone()) else {
@@ -368,7 +437,7 @@ pub(crate) async fn edit(
                     .find(|comment| comment.id == put.id && same_anchor(&comment.anchor, &anchor));
                 let (snippet, scope) = match unmoved {
                     Some(comment) => (comment.snippet.clone(), comment.scope.clone()),
-                    None => files::snippet(runtime, &row, &review, &anchor).await?,
+                    None => files::snippet(host, &row, &review, &anchor).await?,
                 };
                 sizes.insert(put.id.clone(), comment_bytes(&put.text, &snippet, &scope));
                 Change::Put(Box::new(Put {
@@ -423,7 +492,7 @@ pub(crate) async fn edit(
 
     let written = match changes.is_empty() {
         true => None,
-        false => Some(write(runtime, tree.agent, changes).await?),
+        false => Some(write(host, tree.agent, changes).await?),
     };
     let (review, entry) = match written {
         Some(written) => (written.review, written.entry),
@@ -439,8 +508,10 @@ pub(crate) async fn edit(
     // an edit does not look again, nor at the base branch: what the edit
     // made is answered from the store alone, so a save that landed is
     // never reported failed.
+    let counter = counter_of(entry.as_ref(), &review);
     let stale = entry.is_some_and(|entry| entry.moved);
-    summary(&tree, &review, stale, 0).await
+    let summary = summary(&tree, &review, stale, 0).await?;
+    Ok(ReviewSummary { counter, ..summary })
 }
 
 /// What one comment takes in a summary, encoded.
@@ -464,7 +535,7 @@ fn comment_bytes(
 /// An Edit of an agent with no review: deleting and discarding find
 /// nothing to remove, starting over has nothing to start over, and a
 /// comment or a mark has no review to go in.
-fn without_review(tree: &Tree, request: &EditReviewRequest) -> Result<ReviewSummary, Status> {
+fn without_review(tree: &Tree, request: &EditReviewRequest) -> Result<ReviewSummary, Error> {
     let puts = request.edits.iter().any(|edit| {
         matches!(
             &edit.of,
@@ -493,7 +564,7 @@ fn checked<'a>(
     id: &[u8],
     anchor: Option<&'a ReviewAnchor>,
     text: &str,
-) -> Result<&'a ReviewAnchor, Status> {
+) -> Result<&'a ReviewAnchor, Error> {
     let invalid = |words: String| Err(refused(ErrorCode::InvalidArgument, words));
     if id.is_empty() || id.len() > MAX_COMMENT_ID {
         return invalid(format!(
@@ -521,7 +592,7 @@ fn checked<'a>(
 }
 
 /// A cap on what a review holds was reached.
-fn too_much(words: String) -> Status {
+fn too_much(words: String) -> Error {
     refused(ErrorCode::ResourceExhausted, words)
 }
 
@@ -586,7 +657,7 @@ async fn summary(
     review: &Review,
     stale: bool,
     moved_drafts: u32,
-) -> Result<ReviewSummary, Status> {
+) -> Result<ReviewSummary, Error> {
     let latest = review
         .latest()
         .ok_or_else(|| refused(ErrorCode::Internal, "the review holds no snapshot"))?;
@@ -615,8 +686,8 @@ async fn summary(
                 Ok(since) => since,
                 // The last round's snapshot can no longer be read: nothing
                 // is said of what changed since it.
-                Err(status) if status.code() == tonic::Code::DataLoss => Vec::new(),
-                Err(status) => return Err(status),
+                Err(error) if error.code == ErrorCode::DataLoss as i32 => Vec::new(),
+                Err(error) => return Err(error),
             }
         }
         None => Vec::new(),
@@ -685,6 +756,9 @@ async fn summary(
         moved_drafts,
         index,
         read_files,
+        // Which of the row's counters this covers is known only to the
+        // caller, who read the row or wrote the review.
+        counter: None,
     })
 }
 
@@ -697,7 +771,7 @@ pub(super) async fn listed(
     store: &ObjectStore,
     taken: &Taken,
     from: &str,
-) -> Result<Vec<ChangedFile>, Status> {
+) -> Result<Vec<ChangedFile>, Error> {
     let snapshot = taken.commit.as_str();
     let mut files = compare::files(root, store, from, snapshot)
         .await
@@ -757,7 +831,7 @@ pub(super) async fn listed_since(
     now: Shown<'_>,
     omitted: &[String],
     all: &[ChangedFile],
-) -> Result<Vec<ChangedFile>, Status> {
+) -> Result<Vec<ChangedFile>, Error> {
     let since = match compare::since_last(root, store, last, now, None, files::HUNK_CONTEXT).await {
         Ok(since) => since,
         Err(error) => return Err(compare_refused(error)),
@@ -932,13 +1006,14 @@ pub(super) struct Base {
 /// default; on a base branch with no upstream, `began_at`, the commit HEAD
 /// was at when the review began; before the first commit, the empty tree.
 async fn base(
-    runtime: &ProfileRuntime,
+    host: &impl Host,
     agent: AgentId,
     cwd: &Path,
+    known_head: Option<Option<&str>>,
     chosen: Option<&str>,
     began_at: Option<&str>,
-) -> Result<Base, Status> {
-    let recorded = match spec::newest(&runtime.agent_dir(agent)) {
+) -> Result<Base, Error> {
+    let recorded = match spec::newest(&host.roots().agent(agent)) {
         Ok(spec) => spec.and_then(|spec| spec.base_branch),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => {
@@ -952,7 +1027,7 @@ async fn base(
         branch,
         upstream,
         commit,
-    } = compare::base_for_review(cwd, recorded.as_deref(), chosen, began_at)
+    } = compare::base_for_review_in(cwd, known_head, recorded.as_deref(), chosen, began_at)
         .await
         .map_err(git_refused)?;
     let commit = match commit {
@@ -971,13 +1046,15 @@ struct Tree {
     dir: PathBuf,
     /// The repository's top folder, where every git call runs.
     root: PathBuf,
+    /// The repository's common git directory, absolute.
+    common_dir: String,
     store: ObjectStore,
 }
 
 impl Tree {
     /// The tree of `row`'s agent; refused when its folder is gone or is not
     /// a repository.
-    async fn of(runtime: &ProfileRuntime, row: &AgentRow) -> Result<Self, Status> {
+    async fn of(host: &impl Host, row: &AgentRow) -> Result<Self, Error> {
         let agent = AgentId::from_slice(&row.agent.agent)
             .map_err(|_| refused(ErrorCode::InvalidArgument, "an agent id is 16 bytes"))?;
         let cwd = PathBuf::from(&row.folder);
@@ -987,16 +1064,34 @@ impl Tree {
                 "the agent's folder is gone, so it has nothing to review",
             ));
         }
-        let root = rev_parse(&cwd, &["--show-toplevel"])
-            .await?
+        let parsed = rev_parse(
+            &cwd,
+            &[
+                "--show-toplevel",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ],
+        )
+        .await?
+        .ok_or_else(|| git_refused(GitError::NotARepository))?;
+        let mut lines = parsed.lines();
+        let root = lines
+            .next()
+            .filter(|line| !line.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| git_refused(GitError::NotARepository))?;
-        let dir = runtime.agent_dir(agent);
+        let common_dir = lines
+            .next()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| git_refused(GitError::NotARepository))?;
+        let dir = host.roots().agent(agent);
         let store = ObjectStore::at(daemon_core::reviews::objects(&dir));
         Ok(Self {
             agent,
             dir,
             root,
+            common_dir,
             store,
         })
     }
@@ -1012,7 +1107,7 @@ impl Tree {
     /// must not make it again: the snapshot would leave a copy of the
     /// tree's untracked files in the profile, which nothing removes until
     /// the next start's sweep.
-    fn make_folder(&self) -> Result<(), Status> {
+    fn make_folder(&self) -> Result<(), Error> {
         match std::fs::create_dir(self.folder()) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
@@ -1026,16 +1121,15 @@ impl Tree {
         }
     }
 
-    async fn review(&self, runtime: &ProfileRuntime) -> Result<Option<Review>, Status> {
+    async fn review(&self, host: &impl Host) -> Result<Option<Review>, Error> {
         let agent = self.agent.as_bytes().to_vec();
-        runtime
-            .read_rows(move |store| store.review(&agent))
+        host.read(move |store| store.review(&agent))
             .await
             .map_err(|error| refused(ErrorCode::Internal, format!("the store: {error}")))
     }
 
     /// The commit HEAD is at; none before the first commit.
-    async fn head(&self) -> Result<Option<String>, Status> {
+    async fn head(&self) -> Result<Option<String>, Error> {
         rev_parse(&self.root, &["--verify", "--quiet", "HEAD^{commit}"]).await
     }
 
@@ -1045,7 +1139,7 @@ impl Tree {
         &self,
         snapshot: &str,
         paths: &[&'a str],
-    ) -> Result<HashMap<&'a str, String>, Status> {
+    ) -> Result<HashMap<&'a str, String>, Error> {
         let mut held = compare::files_at(&self.root, &self.store, snapshot, paths)
             .await
             .map_err(compare_refused)?;
@@ -1055,18 +1149,12 @@ impl Tree {
             .collect())
     }
 
-    async fn content(&self, snapshot: &str, path: &str) -> Result<String, Status> {
+    async fn content(&self, snapshot: &str, path: &str) -> Result<String, Error> {
         Ok(self
             .contents(snapshot, &[path])
             .await?
             .remove(path)
             .unwrap_or_default())
-    }
-
-    async fn common_dir(&self) -> Result<String, Status> {
-        rev_parse(&self.root, &["--path-format=absolute", "--git-common-dir"])
-            .await?
-            .ok_or_else(|| git_refused(GitError::NotARepository))
     }
 
     /// Removes from the store every snapshot `review` no longer keeps, and
@@ -1140,13 +1228,9 @@ impl Tree {
         // Written under another name and moved into place, so a diff the
         // agent runs meanwhile never reads half an index.
         let making = self.making(snapshot);
-        let made = self
-            .store
-            .reading(&self.root, &["read-tree", snapshot])
-            .env("GIT_INDEX_FILE", &making)
-            .output()
-            .await;
-        match made {
+        let mut read_tree = self.store.reading(&self.root, &["read-tree", snapshot]);
+        read_tree.env("GIT_INDEX_FILE", &making);
+        match os::process::finished(read_tree, None).await {
             Ok(output) if output.status.success() => {}
             Ok(output) => {
                 tracing::warn!(
@@ -1228,14 +1312,13 @@ pub(crate) fn turn(dir: &Path) -> Arc<tokio::sync::Mutex<()>> {
 }
 
 /// What `git rev-parse args` answers in `cwd`; none when git refuses.
-async fn rev_parse(cwd: &Path, args: &[&str]) -> Result<Option<String>, Status> {
-    let output = tokio::process::Command::new(git_facts::program())
-        .args(["-c", "core.fsmonitor=false", "rev-parse"])
+async fn rev_parse(cwd: &Path, args: &[&str]) -> Result<Option<String>, Error> {
+    let mut git = tokio::process::Command::new(git_facts::program());
+    git.args(["-c", "core.fsmonitor=false", "rev-parse"])
         .args(args)
         .current_dir(cwd)
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output()
+        .kill_on_drop(true);
+    let output = os::process::finished(git, None)
         .await
         .map_err(|error| git_refused(GitError::Spawn(error)))?;
     let answer = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -1244,48 +1327,27 @@ async fn rev_parse(cwd: &Path, args: &[&str]) -> Result<Option<String>, Status> 
 
 /// Makes `changes` to the review of the own agent `agent` through the
 /// core, all of them or none.
-async fn write(
-    runtime: &ProfileRuntime,
-    agent: AgentId,
-    changes: Vec<Change>,
-) -> Result<Written, Status> {
+async fn write(host: &impl Host, agent: AgentId, changes: Vec<Change>) -> Result<Written, Error> {
     let request = ClientRequest::Review(Box::new(Write {
         agent: core_agent(agent),
         changes,
     }));
-    let mut answers = runtime.driver().call(Ask::Ready(request), 1).await;
-    let answered = match answers.next().await {
-        Some(Delivered::Answer(Response::Review(written))) => *written,
-        Some(Delivered::Answer(other)) => {
-            return Err(refused(
-                ErrorCode::Internal,
-                format!("a review write was answered with {other:?}"),
-            ));
-        }
-        Some(Delivered::End(Ended::Failed(error))) => return Err(core_refused(error)),
-        Some(Delivered::End(Ended::Ok)) | None => {
-            return Err(refused(
-                ErrorCode::Unavailable,
-                "the profile is no longer running",
-            ));
-        }
-    };
-    // Its end follows its answer at once.
-    let _ = answers.next().await;
-    Ok(answered)
+    match host.ask(request).await {
+        Ok(Some(Response::Review(written))) => Ok(*written),
+        Ok(Some(other)) => Err(refused(
+            ErrorCode::Internal,
+            format!("a review write was answered with {other:?}"),
+        )),
+        Ok(None) => Err(refused(
+            ErrorCode::Unavailable,
+            "the profile is no longer running",
+        )),
+        Err(error) => Err(core_refused(error)),
+    }
 }
 
-/// Carries out a reviews job of the core's; none when the profile has
-/// stopped.
-pub(crate) async fn run_job(
-    runtime: Weak<ProfileRuntime>,
-    job: daemon_core::reviews::Job,
-) -> Option<JobResult> {
-    runtime.upgrade()?;
-    Some(JobResult::Review(carried_out(job).await))
-}
-
-async fn carried_out(job: daemon_core::reviews::Job) -> daemon_core::reviews::Done {
+/// Carries out a reviews job of the core's.
+pub async fn carried_out(job: daemon_core::reviews::Job) -> daemon_core::reviews::Done {
     use daemon_core::reviews::{Done, Job};
     match job {
         // Whether the tree moved since the review's latest snapshot,
@@ -1310,13 +1372,9 @@ async fn carried_out(job: daemon_core::reviews::Job) -> daemon_core::reviews::Do
     }
 }
 
-fn refused(code: ErrorCode, words: impl Into<String>) -> Status {
-    status(wire_error(code, words))
-}
-
 /// A git failure as the caller is told it. Open's FAILED_PRECONDITION
 /// means the folder is no repository, so nothing else answers with it.
-fn git_refused(error: GitError) -> Status {
+fn git_refused(error: GitError) -> Error {
     let code = match &error {
         GitError::NotARepository => ErrorCode::FailedPrecondition,
         // The base branch, picked or recorded, shares no history with the
@@ -1335,7 +1393,7 @@ fn git_refused(error: GitError) -> Status {
 /// review needs can no longer be read (its snapshot store removed, the
 /// repository cloned again, or a rebase's old commits collected), which is
 /// data lost; or git failed, as any git failure is told.
-pub(super) fn compare_refused(error: CompareError) -> Status {
+pub(super) fn compare_refused(error: CompareError) -> Error {
     match error {
         CompareError::Missing(_) => refused(
             ErrorCode::DataLoss,
@@ -1346,7 +1404,7 @@ pub(super) fn compare_refused(error: CompareError) -> Status {
 }
 
 /// The core's refusal of a review write.
-fn core_refused(error: CallError) -> Status {
+fn core_refused(error: CallError) -> Error {
     match error {
         CallError::Review(Refusal::NoReview) => refused(
             ErrorCode::FailedPrecondition,
@@ -1492,6 +1550,7 @@ mod tests {
             store: ObjectStore::at(daemon_core::reviews::objects(&dir)),
             dir,
             root: work.clone(),
+            common_dir: work.join(".git").to_string_lossy().into_owned(),
         };
         let taken = snapshot::take(&work, &tree.store, &Limits::default(), SystemTime::now())
             .await

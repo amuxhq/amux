@@ -2,26 +2,40 @@
 //! tool and Codex's child threads start inside an agent on one host, read,
 //! answered and stopped from clients of that host and of a paired one.
 //!
-//! The clients are the phone's own runtime (`app-runtime`), each on one
-//! host's node called in memory, as the phone calls its own: its fleet, the
-//! chats it opens and the rows and cards those draw. A client of the laptop
-//! reads the desk's agents through the laptop's replicas and addresses
-//! every answer and stop to the desk, which the laptop carries there
-//! unread for the desk to answer as a person's on the laptop.
+//! The clients are the phone's own app core (`app-phone` + `app-driver`), each
+//! on one host's daemon: its fleet, the chats it opens and the rows and cards
+//! those draw. A client of the laptop reads the desk's agents through the
+//! laptop's replicas and addresses every answer and stop to the desk, which the
+//! laptop carries there unread for the desk to answer as a person's on the
+//! laptop.
 //!
 //! Each story reads top to bottom as the promises it holds, each printed as
 //! it is shown, so a run's output is the evidence.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-use app_runtime::{AppRuntime, CHAT_CAP, Chat, Wake};
-use client::SystemClock;
+use app_core::feed::FeedAct;
+use app_core::kit::{ChatId, Effect, Handed as _};
+use app_core::{
+    Act, AskCard, ChatAgents, ChatPane, ChoiceOutcome, FleetCard, Placement, Row, RowKind,
+    ScreenMoved, SectionKind,
+};
+use app_driver::{Changes, Driver, Runner, Wake, Woken};
+use app_phone::{
+    PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart, PhoneScreen,
+};
+use client::{Installation, Surface, SystemClock};
+use futures_util::StreamExt as _;
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Topology};
 use provider_fakes::script::{Ask, Step, Subagent, Tool, ToolClass};
 use tokio::sync::mpsc;
-use ui_state::{AgentKey, Attention, Composer, JobStop};
-use ui_view::{ChoiceOutcome, Placement, Row, RowKind, SectionKind};
+use ui_state::{AgentKey, Attention, Composer, Connection, FleetMsg, FleetState, JobStop};
 use wire::{ExitCause, Lifecycle};
+
+/// Matches `app_core::kit::session::WIDE_CAP`, the most outline entries an open
+/// chat window keeps while following the newest.
+const CHAT_CAP: u32 = 200;
 
 /// How many steps each subagent plays before and after what the story
 /// needs of it: together their rows are more than a client's window holds,
@@ -116,76 +130,321 @@ fn lead_steps(kind: FakeKind) -> Vec<Step> {
     ]
 }
 
-/// One client: the phone's runtime over one host's daemon, the chats it
-/// has open, and the wakes it hands its host.
+/// One client: the phone's core over one host's daemon, its screen copy, and
+/// its fleet mirror.
 struct Client {
     name: &'static str,
-    runtime: AppRuntime,
-    wakes: mpsc::UnboundedReceiver<Wake>,
-    chats: Vec<Arc<Chat>>,
+    profile: Vec<u8>,
+    local_host: Vec<u8>,
+    runner: Arc<Runner<PhoneCore>>,
+    screen: Option<PhoneScreen>,
+    kept: HashMap<String, Option<Vec<u8>>>,
+    wakes: mpsc::UnboundedReceiver<()>,
+    core: Option<std::thread::JoinHandle<()>>,
+    fleet: Arc<Mutex<FleetState>>,
+    fleet_task: tokio::task::JoinHandle<()>,
 }
 
 impl Client {
-    /// Opens the runtime on `host`'s daemon, on home.
+    /// Opens the phone's core on `host`'s daemon, on home.
     async fn connect(net: &Net, host: &str, name: &'static str) -> Client {
-        let (sender, wakes) = mpsc::unbounded_channel();
-        let wake = Arc::new(move |wake: Wake| {
-            let _ = sender.send(wake);
-        });
-        let local = net.host(host).unwrap().host_id.as_bytes().to_vec();
-        let node = client::Client::in_memory(net.entrance(host).unwrap(), client::Surface::Ios);
-        let runtime = AppRuntime::open(node, Arc::new(SystemClock), local, wake)
+        let info = net.host(host).unwrap();
+        let profile = info.profile.as_bytes().to_vec();
+        let local_host = info.host_id.as_bytes().to_vec();
+        let installation = Installation::connect(&info.front_door, Surface::Ios)
             .await
             .unwrap();
-        runtime.fleet_opening();
-        Client {
+        let driver = Driver::new(
+            installation,
+            tokio::runtime::Handle::current(),
+            Arc::new(SystemClock),
+            Wake::new(),
+        );
+        let runner = Arc::new(Runner::<PhoneCore>::start(
+            [0; 32],
+            PhoneConfig::iphone(),
+            driver,
+        ));
+        let (say, wakes) = mpsc::unbounded_channel();
+        let say_core = say.clone();
+        let stepped = runner.clone();
+        let core = std::thread::Builder::new()
+            .name(format!("phone-core-{host}"))
+            .spawn(move || {
+                while stepped.wait_wake(-1) != Woken::Stopped {
+                    if stepped.pump() && say_core.send(()).is_err() {
+                        return;
+                    }
+                }
+            })
+            .unwrap();
+        let fleet = Arc::new(Mutex::new(FleetState::new()));
+        let fleet_state = fleet.clone();
+        let node = client::Client::in_memory(net.entrance(host).unwrap(), Surface::Ios);
+        let fleet_task = tokio::spawn(async move {
+            let Ok(mut stream) = node.inventory().subscribe().await else {
+                return;
+            };
+            fleet_state
+                .lock()
+                .unwrap()
+                .update(FleetMsg::Connection(Connection::Live));
+            while let Some(Ok(event)) = stream.next().await {
+                fleet_state
+                    .lock()
+                    .unwrap()
+                    .update(FleetMsg::Event(Box::new(event)));
+                if say.send(()).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut client = Client {
             name,
-            runtime,
+            profile: profile.clone(),
+            local_host,
+            runner,
+            screen: None,
+            kept: HashMap::new(),
             wakes,
-            chats: Vec::new(),
+            core: Some(core),
+            fleet,
+            fleet_task,
+        };
+        let initial = client.runner.take();
+        client.apply(initial);
+        client
+            .until("the profile's fleet loaded", |client| {
+                client
+                    .screen
+                    .as_ref()
+                    .and_then(|screen| screen.pages.fleet.as_ref())
+                    .filter(|list| list.profile.0 == profile)
+                    .map(|_| ())
+                    .ok_or_else(|| "waiting for profile".to_owned())
+            })
+            .await;
+        client
+    }
+
+    fn apply(&mut self, changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) {
+        self.screen = PhoneScreen::apply(self.screen.take(), changes.screen);
+        for effect in changes.effects {
+            match effect {
+                Effect::Keep { name, bytes } => {
+                    self.kept.insert(name, bytes);
+                }
+                Effect::ReadKept { name } => {
+                    let bytes = self.kept.get(&name).cloned().flatten();
+                    self.runner.kept(name, bytes);
+                }
+                _ => {}
+            }
         }
     }
 
-    /// Opens `agent`'s chat as the phone's model does, with the window a
-    /// chat opens with, once its fleet lists the agent: a person opens a
-    /// chat from a row they see.
-    async fn open(&mut self, agent: &AgentKey) -> Arc<Chat> {
+    fn drain(&mut self) {
+        while self.wakes.try_recv().is_ok() {}
+        let changes = self.runner.take();
+        self.apply(changes);
+    }
+
+    fn send(&mut self, intent: impl Into<PhoneIntent>) {
+        let changes = self.runner.send(intent.into());
+        self.apply(changes);
+    }
+
+    fn chat_id(&self, agent: &AgentKey) -> ChatId {
+        ChatId {
+            profile: self.profile.clone(),
+            agent: agent.clone(),
+        }
+    }
+
+    fn pane(&self, chat: &ChatId) -> Option<&ChatPane> {
+        self.screen.as_ref()?.chats.get(chat)
+    }
+
+    fn rows(&self, chat: &ChatId) -> Vec<Row> {
+        self.pane(chat)
+            .map(|pane| pane.rows.iter().map(|row| (**row).clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn says(&self, chat: &ChatId, wanted: &str) -> bool {
+        self.rows(chat)
+            .iter()
+            .any(|row| shown(row).contains(wanted))
+    }
+
+    fn calls(&self, chat: &ChatId) -> Vec<Row> {
+        self.rows(chat)
+            .into_iter()
+            .filter(|row| row.opens.is_some())
+            .collect()
+    }
+
+    fn ask_card(&self, chat: &ChatId) -> Option<AskCard> {
+        self.pane(chat)?
+            .asks
+            .as_ref()
+            .map(|asks| (*asks.card).clone())
+    }
+
+    fn chat_agents(&self, chat: &ChatId) -> ChatAgents {
+        self.pane(chat)
+            .map(|pane| (*pane.feed.agents).clone())
+            .unwrap_or_default()
+    }
+
+    fn answer_allow_once(&mut self, chat: &ChatId) {
+        let act = self
+            .pane(chat)
+            .and_then(|pane| pane.asks.as_ref())
+            .and_then(|asks| {
+                asks.main
+                    .iter()
+                    .chain(&asks.others)
+                    .find(|offer| offer.outcome == ChoiceOutcome::AllowOnce)
+            })
+            .and_then(|offer| offer.press.ready().cloned())
+            .expect("an allow-once offer");
+        self.send(act);
+    }
+
+    fn stop_job(&mut self, chat: &ChatId) {
+        let act = self
+            .pane(chat)
+            .and_then(|pane| pane.composer.stop.ready().cloned())
+            .expect("a stop offer");
+        self.send(act);
+    }
+
+    fn fleet_card(&self, agent: &AgentKey) -> Option<FleetCard> {
+        app_core::fleet_card(&self.fleet.lock().unwrap(), &self.local_host, &agent.agent)
+    }
+
+    fn need_you(&self) -> u32 {
+        self.screen
+            .as_ref()
+            .and_then(|screen| screen.pages.fleet.as_ref())
+            .map_or(0, |fleet| fleet.need_you)
+    }
+
+    /// Opens `agent`'s chat as the phone does, with the window a chat opens
+    /// with, once its fleet lists the agent: a person opens a chat from a row
+    /// they see.
+    async fn open(&mut self, agent: &AgentKey) -> ChatId {
         let id = agent.agent.clone();
-        self.until("the agent's row in the fleet", |runtime| {
-            self::agent(runtime, &id)
+        self.until("the agent's row in the fleet", |client| {
+            self::agent(client, &id)
                 .map(|_| ())
                 .ok_or_else(|| "not listed".to_owned())
         })
         .await;
-        let chat = self.runtime.open_chat(agent).await.unwrap();
-        chat.opening();
-        self.chats.push(chat.clone());
+        let chat = self.chat_id(agent);
+        self.until("the chat pane opened", |client| {
+            if client.pane(&chat).is_some() {
+                return Ok(());
+            }
+            let on_stack = client.screen.as_ref().is_some_and(|screen| {
+                screen
+                    .frame
+                    .stack
+                    .iter()
+                    .any(|at| at.page == PhonePage::Chat(chat.clone()))
+            });
+            if !on_stack {
+                client.send(PhoneIntent::Open(PhonePage::Chat(chat.clone())));
+            }
+            if client.pane(&chat).is_some() {
+                return Ok(());
+            }
+            Err("pane not open yet".to_owned())
+        })
+        .await;
         chat
+    }
+
+    /// Opens every finished turn with work that the chat holds, as a reader
+    /// opens its line, and waits for each turn's work to finish loading.
+    async fn open_turns(&mut self, chat: &ChatId) {
+        self.until("the chat's turns opened and loaded", |client| {
+            let rows = client.rows(chat);
+            let unopened: Vec<u64> = rows
+                .iter()
+                .filter_map(|row| match &row.kind {
+                    RowKind::TurnLine(line) if line.work && !line.open => Some(line.turn),
+                    RowKind::EarlierWork {
+                        turn, open: false, ..
+                    } => Some(*turn),
+                    _ => None,
+                })
+                .collect();
+            for turn in &unopened {
+                client.send(Act::Feed(chat.clone(), FeedAct::Turn(*turn)));
+            }
+            let rows = client.rows(chat);
+            let loading = rows.iter().any(|row| {
+                matches!(&row.kind, RowKind::TurnLine(line) if line.loading)
+                    || matches!(&row.kind, RowKind::EarlierWork { loading: true, .. })
+            });
+            let still_closed = rows.iter().any(|row| {
+                matches!(&row.kind, RowKind::TurnLine(line) if line.work && !line.open)
+                    || matches!(&row.kind, RowKind::EarlierWork { open: false, .. })
+            });
+            (!loading && !still_closed)
+                .then_some(())
+                .ok_or_else(|| format!("loading {loading}, closed {still_closed}"))
+        })
+        .await;
     }
 
     /// The subagent `name`'s chat with every turn and run opened, once it
     /// holds its `said`th step: a finished turn folds to its answer, and the
     /// steps before it are read when the turn opens; a run folds to its
     /// newest step.
-    async fn whole(&mut self, chat: &Chat, name: &str, said: usize) -> Vec<Row> {
+    async fn whole(&mut self, chat: &ChatId, name: &str, said: usize) -> Vec<Row> {
         // Quoted, so step 1 is not found in step 10.
         let first = format!("\"{name} step 1\"");
         let last = format!("\"{name} step {said}\"");
-        self.until(&format!("{name}'s whole chat"), |_| {
-            let opened = chat.fold_state().turns;
-            let folded_turns: Vec<u64> = chat
-                .session()
-                .state()
-                .transcript()
-                .turns()
-                .map(|turn| turn.record.id)
-                .filter(|turn| !opened.contains(turn))
+        self.until(&format!("{name}'s whole chat"), |client| {
+            let folded_turns: Vec<u64> = client
+                .rows(chat)
+                .iter()
+                .filter_map(|row| match &row.kind {
+                    RowKind::TurnLine(line) if line.work && !line.open => Some(line.turn),
+                    RowKind::EarlierWork {
+                        turn, open: false, ..
+                    } => Some(*turn),
+                    _ => None,
+                })
                 .collect();
             for turn in &folded_turns {
-                chat.toggle_turn_id(*turn);
+                client.send(Act::Feed(chat.clone(), FeedAct::Turn(*turn)));
             }
-            let rows = rows(chat);
-            let folded_runs: Vec<&Row> = rows
+            while let Some(id) = client.rows(chat).iter().find_map(|row| {
+                matches!(
+                    row.placement,
+                    Placement::Folded { .. } | Placement::Under { open: false, .. }
+                )
+                .then(|| row.id.clone())
+            }) {
+                client.send(Act::Feed(chat.clone(), FeedAct::Run(id)));
+            }
+            let rows = client.rows(chat);
+            let reading = rows.iter().any(|row| {
+                matches!(&row.kind, RowKind::TurnLine(line) if line.loading)
+                    || matches!(row.kind, RowKind::EarlierWork { .. })
+            });
+            let still_folded_turns = rows
+                .iter()
+                .filter(|row| {
+                    matches!(&row.kind, RowKind::TurnLine(line) if line.work && !line.open)
+                        || matches!(&row.kind, RowKind::EarlierWork { open: false, .. })
+                })
+                .count();
+            let still_folded_runs = rows
                 .iter()
                 .filter(|row| {
                     matches!(
@@ -193,26 +452,18 @@ impl Client {
                         Placement::Folded { .. } | Placement::Under { open: false, .. }
                     )
                 })
-                .collect();
-            for row in &folded_runs {
-                chat.toggle_run(&row.id);
-            }
-            let reading = rows.iter().any(|row| {
-                matches!(&row.kind, RowKind::TurnLine(line) if line.loading)
-                    || matches!(row.kind, RowKind::EarlierWork { .. })
-            });
-            let whole = chat.frame().caught_up
-                && !reading
-                && folded_turns.is_empty()
-                && folded_runs.is_empty()
-                && says(chat, &first)
-                && says(chat, &last);
+                .count();
+            let whole = !reading
+                && still_folded_turns == 0
+                && still_folded_runs == 0
+                && client.says(chat, &first)
+                && client.says(chat, &last);
             whole.then(|| rows.clone()).ok_or_else(|| {
                 format!(
                     "{} rows, {} turns and {} runs folded",
                     rows.len(),
-                    folded_turns.len(),
-                    folded_runs.len()
+                    still_folded_turns,
+                    still_folded_runs
                 )
             })
         })
@@ -225,15 +476,12 @@ impl Client {
     async fn until<T>(
         &mut self,
         what: &str,
-        mut check: impl FnMut(&AppRuntime) -> Result<T, String>,
+        mut check: impl FnMut(&mut Client) -> Result<T, String>,
     ) -> T {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         loop {
-            self.runtime.fleet_delta();
-            for chat in &self.chats {
-                chat.delta();
-            }
-            let last = match check(&self.runtime) {
+            self.drain();
+            let last = match check(self) {
                 Ok(value) => return value,
                 Err(last) => last,
             };
@@ -247,45 +495,35 @@ impl Client {
     }
 }
 
-/// Opens every turn the chat holds, as a reader opening each line does:
-/// a finished turn's work is read only then.
-/// Opens every finished turn the chat holds, as a reader opens its line,
-/// and reads each one's work in.
-async fn open_turns(chat: &Chat) {
-    let turns: Vec<u64> = chat
-        .session()
-        .state()
-        .transcript()
-        .turns()
-        .map(|turn| turn.record.id)
-        .collect();
-    let opened = chat.fold_state().turns;
-    for turn in turns {
-        if !opened.contains(&turn) {
-            chat.toggle_turn_id(turn);
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.fleet_task.abort();
+        self.runner.stop();
+        if let Some(core) = self.core.take() {
+            let _ = core.join();
         }
-        chat.session().open_turn(turn).await.unwrap();
     }
 }
 
 /// The lead's calls once its turns and the group of them are open: one row
 /// per subagent.
-async fn opened_calls(client: &mut Client, chat: &Chat) -> Vec<Row> {
-    open_turns(chat).await;
+async fn opened_calls(client: &mut Client, chat: &ChatId) -> Vec<Row> {
+    client.open_turns(chat).await;
     let first = client
-        .until("the group's first call", |_| {
-            calls(chat)
+        .until("the group's first call", |client| {
+            client
+                .calls(chat)
                 .into_iter()
                 .next()
                 .ok_or_else(|| "no call drawn".to_owned())
         })
         .await;
     if first.group.as_ref().is_some_and(|group| !group.open) {
-        chat.toggle_group(&first.id);
+        client.send(Act::Feed(chat.clone(), FeedAct::Group(first.id)));
     }
     client
-        .until("the lead's call rows", |_| {
-            let found = calls(chat);
+        .until("the lead's call rows", |client| {
+            let found = client.calls(chat);
             (found.len() == 4)
                 .then_some(found.clone())
                 .ok_or_else(|| format!("{} calls", found.len()))
@@ -294,13 +532,13 @@ async fn opened_calls(client: &mut Client, chat: &Chat) -> Vec<Row> {
 }
 
 /// The fleet's row for the agent `id`, as `wire` carries it.
-fn agent(runtime: &AppRuntime, id: &[u8]) -> Option<wire::Agent> {
-    runtime.fleet().state().find(id).cloned()
+fn agent(client: &Client, id: &[u8]) -> Option<wire::Agent> {
+    client.fleet.lock().unwrap().find(id).cloned()
 }
 
 /// The provider subagents the fleet lists under `parent`, by title.
-fn subagents(runtime: &AppRuntime, parent: &[u8]) -> Vec<wire::Agent> {
-    let fleet = runtime.fleet().state();
+fn subagents(client: &Client, parent: &[u8]) -> Vec<wire::Agent> {
+    let fleet = client.fleet.lock().unwrap();
     let mut found: Vec<wire::Agent> = fleet
         .agents()
         .filter(|agent| agent.native.is_some())
@@ -328,27 +566,8 @@ fn lead_key(net: &Net) -> AgentKey {
     }
 }
 
-/// The chat's rows, from one read of it: ids and rows taken in two reads
-/// straddle whatever lands between them, such as a turn's work arriving.
-fn rows(chat: &Chat) -> Vec<Row> {
-    chat.feed().rows
-}
-
 fn shown(row: &Row) -> String {
     format!("{:?}", row.kind)
-}
-
-/// Whether any row the chat holds says `wanted`.
-fn says(chat: &Chat, wanted: &str) -> bool {
-    rows(chat).iter().any(|row| shown(row).contains(wanted))
-}
-
-/// The rows that open an agent: the calls that started subagents.
-fn calls(chat: &Chat) -> Vec<Row> {
-    rows(chat)
-        .into_iter()
-        .filter(|row| row.opens.is_some())
-        .collect()
 }
 
 /// Every message the lead's provider read from its agent process.
@@ -506,17 +725,18 @@ async fn four_parallel_subagents(kind: FakeKind) {
     let laptop_lead = laptop.open(&lead).await;
     for (client, chat) in [(&mut desk, &desk_lead), (&mut laptop, &laptop_lead)] {
         client
-            .until("the lead's first turn", |_| {
+            .until("the lead's first turn", |client| {
                 // A finished turn folds to its answer.
-                (says(chat, "The first survey is done.") && says(chat, "Second turn, note 20."))
-                    .then_some(())
-                    .ok_or_else(|| format!("{} rows", chat.keys().len()))
+                (client.says(chat, "The first survey is done.")
+                    && client.says(chat, "Second turn, note 20."))
+                .then_some(())
+                .ok_or_else(|| format!("{} rows", client.rows(chat).len()))
             })
             .await;
         println!(
             "{} opens the lead's chat: {} rows, its first turn in view",
             client.name,
-            chat.keys().len()
+            client.rows(chat).len()
         );
     }
 
@@ -569,33 +789,39 @@ async fn four_parallel_subagents(kind: FakeKind) {
     // its head speaking for its member.
     for client in [&mut desk, &mut laptop] {
         client
-            .until("the lead's row waiting on you for bravo", |runtime| {
-                let card = runtime.fleet_card(&lead).ok_or("no card for the lead")?;
-                let view = runtime.fleet_view();
-                let row = view
-                    .sections
-                    .iter()
-                    .find(|section| section.kind == SectionKind::NeedsYou)
-                    .and_then(|section| section.rows.iter().find(|row| row.card.agent == lead))
-                    .ok_or_else(|| format!("the lead is not in need-you: {:?}", card.attention))?;
-                (card.family_attention == Attention::NeedsYou && row.member_asks)
+            .until("the lead's row waiting on you for bravo", |client| {
+                let row = client
+                    .screen
+                    .as_ref()
+                    .and_then(|screen| {
+                        screen.agents.iter().find(|row| {
+                            row.section == SectionKind::NeedsYou && row.row.card.agent == lead
+                        })
+                    })
+                    .ok_or_else(|| {
+                        format!(
+                            "the lead is not in need-you: {:?}",
+                            client.fleet_card(&lead).map(|card| card.attention)
+                        )
+                    })?;
+                (row.row.card.family_attention == Attention::NeedsYou && row.row.member_asks)
                     .then_some(())
                     .ok_or_else(|| {
                         format!(
                             "{:?}, member asks {}",
-                            card.family_attention, row.member_asks
+                            row.row.card.family_attention, row.row.member_asks
                         )
                     })
             })
             .await;
-        let bravo_card = client.runtime.fleet_card(&key_of(&bravo)).unwrap();
+        let bravo_card = client.fleet_card(&key_of(&bravo)).unwrap();
         assert_eq!(bravo_card.attention, Attention::NeedsYou);
         assert!(bravo_card.native);
         println!(
             "{}: the lead's row reads waiting on you, for \"{}\"; need-you counts {}",
             client.name,
             bravo_card.name,
-            client.runtime.fleet_view().need_you
+            client.need_you()
         );
     }
 
@@ -606,8 +832,8 @@ async fn four_parallel_subagents(kind: FakeKind) {
     let mut ask_key = String::new();
     for (client, chat) in [(&mut desk, &desk_bravo), (&mut laptop, &laptop_bravo)] {
         let card = client
-            .until("bravo's ask in its own chat", |_| {
-                chat.ask_card().ok_or_else(|| "no ask".to_owned())
+            .until("bravo's ask in its own chat", |client| {
+                client.ask_card(chat).ok_or_else(|| "no ask".to_owned())
             })
             .await;
         ask_key = card.key.clone();
@@ -616,31 +842,24 @@ async fn four_parallel_subagents(kind: FakeKind) {
             client.name, card.key
         );
     }
-    assert!(desk_lead.ask_card().is_none() && laptop_lead.ask_card().is_none());
+    assert!(desk.ask_card(&desk_lead).is_none() && laptop.ask_card(&laptop_lead).is_none());
 
     // Answered from the laptop's client: it reaches Claude once, keyed to
     // bravo's request, and the ask closes on both clients.
-    let card = laptop_bravo.ask_card().unwrap();
-    let allow = card
-        .choices
-        .iter()
-        .position(|choice| choice.outcome == ChoiceOutcome::AllowOnce)
-        .expect("an allow-once choice");
-    let outcome = laptop_bravo.answer_choice(&card.key, allow, "").await;
-    assert_eq!(outcome, app_runtime::values::ActOutcome::Done);
-    println!("laptop's client allows bravo's command: {outcome:?}");
+    laptop.answer_allow_once(&laptop_bravo);
+    println!("laptop's client allows bravo's command");
     for (client, chat) in [(&mut desk, &desk_bravo), (&mut laptop, &laptop_bravo)] {
         let bravo_id = bravo.agent_id.clone();
         client
-            .until("bravo's ask to close", |runtime| {
-                let waiting = agent(runtime, &bravo_id)
+            .until("bravo's ask to close", |client| {
+                let waiting = agent(client, &bravo_id)
                     .is_some_and(|row| row.phase() == wire::Phase::NeedsYou);
-                (chat.ask_card().is_none() && !waiting)
+                (client.ask_card(chat).is_none() && !waiting)
                     .then_some(())
                     .ok_or_else(|| {
                         format!(
                             "ask {:?}, waiting {waiting}",
-                            chat.ask_card().map(|c| c.key)
+                            client.ask_card(chat).map(|c| c.key)
                         )
                     })
             })
@@ -655,14 +874,17 @@ async fn four_parallel_subagents(kind: FakeKind) {
     // stopped, and the lead carries on.
     let laptop_delta = laptop.open(&key_of(&delta)).await;
     let stop_key = laptop
-        .until("delta waiting, its chat offering Stop", |_| {
-            if !says(&laptop_delta, "delta waits on the long build") {
+        .until("delta waiting, its chat offering Stop", |client| {
+            if !client.says(&laptop_delta, "delta waits on the long build") {
                 return Err("delta has not reached its wait".to_owned());
             }
-            match laptop_delta.frame().composer.mode {
+            let Some(pane) = client.pane(&laptop_delta) else {
+                return Err("no pane".to_owned());
+            };
+            match &pane.composer.mode {
                 Composer::Native {
                     stop: JobStop::Offered { key },
-                } => Ok(key),
+                } if pane.composer.stop.ready().is_some() => Ok(key.clone()),
                 other => Err(format!("{other:?}")),
             }
         })
@@ -675,14 +897,13 @@ async fn four_parallel_subagents(kind: FakeKind) {
             .map(|native| native.provider_child_id.as_str()),
         "the stop names the provider's task for delta"
     );
-    let outcome = laptop_delta.stop_job(&stop_key).await;
-    assert_eq!(outcome, app_runtime::values::ActOutcome::Done);
-    println!("laptop's client stops delta ({stop_key}): {outcome:?}");
+    laptop.stop_job(&laptop_delta);
+    println!("laptop's client stops delta ({stop_key})");
     for client in [&mut desk, &mut laptop] {
         let delta_id = delta.agent_id.clone();
         let cause = client
-            .until("delta to end", |runtime| {
-                agent(runtime, &delta_id)
+            .until("delta to end", |client| {
+                agent(client, &delta_id)
                     .and_then(|row| ended(&row))
                     .ok_or_else(|| "delta still live".to_owned())
             })
@@ -698,15 +919,15 @@ async fn four_parallel_subagents(kind: FakeKind) {
         client
             .until(
                 "alpha, bravo and charlie to finish and the lead to sum up",
-                |runtime| {
+                |client| {
                     let causes: Vec<Option<ExitCause>> = finished
                         .iter()
-                        .map(|id| agent(runtime, id).and_then(|row| ended(&row)))
+                        .map(|id| agent(client, id).and_then(|row| ended(&row)))
                         .collect();
                     (causes
                         .iter()
                         .all(|cause| *cause == Some(ExitCause::Finished))
-                        && says(chat, "All four have reported."))
+                        && client.says(chat, "All four have reported."))
                     .then_some(())
                     .ok_or_else(|| format!("{causes:?}"))
                 },
@@ -729,45 +950,47 @@ async fn four_parallel_subagents(kind: FakeKind) {
     // The parent's history stays in view: the window each client held open
     // while the subagents ran still holds the lead's first turn, and none
     // of their steps; so does a window opened now.
-    let fresh_lead = laptop.open(&lead).await;
-    laptop
-        .until("a fresh window on the lead", |_| {
-            fresh_lead
-                .frame()
-                .caught_up
-                .then_some(())
-                .ok_or_else(|| "catching up".to_owned())
+    let mut fresh = Client::connect(&net, "laptop", "laptop's fresh client").await;
+    let fresh_lead = fresh.open(&lead).await;
+    fresh
+        .until("a fresh window on the lead", |client| {
+            let ready = client
+                .pane(&fresh_lead)
+                .is_some_and(|pane| pane.composer.mode == Composer::Send)
+                && client.says(&fresh_lead, "All four have reported.");
+            ready.then_some(()).ok_or_else(|| "catching up".to_owned())
         })
         .await;
-    for (name, chat) in [
-        ("desk's client, open throughout", &desk_lead),
-        ("laptop's client, open throughout", &laptop_lead),
-        ("laptop's client, opened after", &fresh_lead),
+    for (name, client, chat) in [
+        ("desk's client, open throughout", &desk, &desk_lead),
+        ("laptop's client, open throughout", &laptop, &laptop_lead),
+        ("laptop's client, opened after", &fresh, &fresh_lead),
     ] {
         assert!(
-            says(chat, "The first survey is done."),
+            client.says(chat, "The first survey is done."),
             "{name}: the lead's first turn left the window"
         );
         for sub in ["alpha", "bravo", "charlie", "delta"] {
             assert!(
-                !says(chat, &format!("{sub} step 1")),
+                !client.says(chat, &format!("{sub} step 1")),
                 "{name}: {sub}'s steps are in the lead's chat"
             );
         }
         println!(
             "{name}: the lead's window holds {} rows, its first turn among them, and no subagent's steps",
-            chat.keys().len()
+            client.rows(chat).len()
         );
     }
+    drop(fresh);
 
     // The lead's chat holds one row per subagent, folded into one group of
     // four: the group draws at its first call, its state read from the
     // fleet, and opened draws every call.
-    open_turns(&desk_lead).await;
+    desk.open_turns(&desk_lead).await;
     let ids = [&alpha, &bravo, &charlie, &delta].map(|sub| sub.agent_id.clone());
     let folded = desk
-        .until("the lead's folded group", |_| {
-            let found = calls(&desk_lead);
+        .until("the lead's folded group", |client| {
+            let found = client.calls(&desk_lead);
             (found.len() == 1)
                 .then(|| found[0].clone())
                 .ok_or_else(|| format!("{} calls", found.len()))
@@ -785,7 +1008,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
         opened, ids,
         "one call row for each subagent, in the order started"
     );
-    let groups = desk_lead.agents().groups;
+    let groups = desk.chat_agents(&desk_lead).groups;
     assert_eq!(groups.len(), 1);
     let state = &groups[0].state;
     assert_eq!(
@@ -812,8 +1035,8 @@ async fn four_parallel_subagents(kind: FakeKind) {
         .iter()
         .zip(played)
     {
-        let opened = laptop_lead
-            .agents()
+        let opened = laptop
+            .chat_agents(&laptop_lead)
             .agents
             .into_iter()
             .find(|agent| row.opens.as_deref() == Some(agent.agent.agent.as_slice()))
@@ -847,7 +1070,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
     // Kept in the lead's chat, as they were before subagents were agents of
     // their own, these rows would have pushed its first turn out of every
     // window.
-    let lead_rows = desk_lead.keys().len();
+    let lead_rows = desk.rows(&desk_lead).len();
     assert!(
         lead_rows + held_by_subagents > CHAT_CAP as usize,
         "the story is too small to show the window held: {lead_rows} + {held_by_subagents}"
@@ -869,19 +1092,19 @@ async fn four_parallel_subagents(kind: FakeKind) {
     let tablet_lead = tablet.open(&lead).await;
     // Its turns are over: the calls are in their work.
     tablet
-        .until("the lead's turns", |_| {
-            tablet_lead
-                .frame()
-                .caught_up
-                .then_some(())
-                .ok_or_else(|| "catching up".to_owned())
+        .until("the lead's turns", |client| {
+            let ready = client
+                .pane(&tablet_lead)
+                .is_some_and(|pane| pane.composer.mode == Composer::Send)
+                && client.says(&tablet_lead, "All four have reported.");
+            ready.then_some(()).ok_or_else(|| "catching up".to_owned())
         })
         .await;
     let alpha_row = opened_calls(&mut tablet, &tablet_lead).await[0].clone();
     let opened = tablet
-        .until("alpha in the tablet's fleet", |_| {
-            tablet_lead
-                .agents()
+        .until("alpha in the tablet's fleet", |client| {
+            client
+                .chat_agents(&tablet_lead)
                 .agents
                 .into_iter()
                 .find(|agent| alpha_row.opens.as_deref() == Some(agent.agent.agent.as_slice()))
@@ -897,6 +1120,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
         held.len()
     );
 
+    drop((desk, laptop, tablet));
     net.shutdown().await.unwrap();
 }
 
@@ -1081,14 +1305,16 @@ async fn a_one_shot_host_stays_until_its_background_subagent_and_follow_up_turn_
     );
     assert_eq!(helper_end, ExitCause::Finished);
     let counter_chat = desk.open(&key_of(&counter)).await;
-    desk.until("the subagent's answer", |_| {
-        says(&counter_chat, "There are 3 files.")
+    desk.until("the subagent's answer", |client| {
+        client
+            .says(&counter_chat, "There are 3 files.")
             .then_some(())
-            .ok_or_else(|| format!("{} rows", counter_chat.keys().len()))
+            .ok_or_else(|| format!("{} rows", client.rows(&counter_chat).len()))
     })
     .await;
-    let row = agent(&desk.runtime, &helper_id).unwrap();
+    let row = agent(&desk, &helper_id).unwrap();
     assert_eq!(row.incarnation, 1, "helper ran in one process throughout");
+    drop(desk);
     let said: Vec<u64> = ended_turns(&net, "helper")
         .await
         .iter()

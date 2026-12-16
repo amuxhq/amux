@@ -1,12 +1,12 @@
 package sh.amux.words
 
-import sh.amux.uiview.ActivityBar
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.ActivitySummary
-import sh.amux.uiview.ActivityView
-import sh.amux.uiview.UsageAccount
-import sh.amux.uiview.UsageView
-import sh.amux.uiview.UsedView
+import sh.amux.appcore.ActivityBar
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.ActivitySummary
+import sh.amux.appcore.ActivityView
+import sh.amux.appcore.UsageAccount
+import sh.amux.appcore.UsageView
+import sh.amux.appcore.UsedView
 import sh.amux.wire.ByteKey
 
 /**

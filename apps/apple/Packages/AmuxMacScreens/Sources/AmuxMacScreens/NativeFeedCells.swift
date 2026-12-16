@@ -1,3 +1,4 @@
+import func AmuxAppCore.fileRowLink
 import AmuxValues
 import AmuxWords
 import AppKit
@@ -85,12 +86,18 @@ class MacFeedCell: NSView {
     /// lay out subviews directly without bubbling `needsLayout` to the root
     /// SwiftUI `NSHostingView`.
     var contentDirty = false
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(kind: MacFeedCellKind) {
         self.cellKind = kind
         super.init(frame: .zero)
         wantsLayer = true
+    }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
     }
 
     @available(*, unavailable)
@@ -117,7 +124,7 @@ class MacFeedCell: NSView {
 
     static func kind(for item: FeedItem, chat: any ChatSurface) -> MacFeedCellKind {
         switch item {
-        case .older, .loading, .blank, .activity:
+        case .older, .loading, .nothingYet, .activity:
             return .notice
         case .landing:
             return .prompt
@@ -487,8 +494,8 @@ private final class MacIconView: NSView {
     private var tintColor: NSColor = Palette.nsTextSecondary
     private var rotated: Bool = false
 
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
+    nonisolated override var isFlipped: Bool { true }
+    nonisolated override var isOpaque: Bool { false }
 
     func configure(name: AmuxIcon, size: CGFloat, tint: NSColor, rotated: Bool = false) {
         let changed = iconName != name || iconSize != size || tintColor !== tint || self.rotated != rotated
@@ -525,7 +532,7 @@ private final class MacIconView: NSView {
 @MainActor
 private final class MacColorView: NSView {
     private var color: NSColor
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(color: NSColor, cornerRadius: CGFloat = 0) {
         self.color = color
@@ -561,7 +568,7 @@ class MacWellView: NSView {
     var fillColor: NSColor
     var borderColor: NSColor?
     var cornerRadius: CGFloat
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(fill: NSColor, border: NSColor? = nil, cornerRadius: CGFloat = Radius.well) {
         self.fillColor = fill
@@ -602,7 +609,7 @@ class MacWellView: NSView {
 private final class MacWorkingDotView: NSView {
     private let dot = CALayer()
     private var pulsing = false
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -668,7 +675,7 @@ private final class MacRichTextSegmentView: NSView {
     private var lastMeasuredWidth: CGFloat = -1
     private var cachedHeight: CGFloat = 0
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -896,7 +903,7 @@ private final class MacTableBlockView: NSView {
     private var table: NativeTable?
     private var lastData: ([TableAlign], [[InlineRun]], [[[InlineRun]]])?
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -947,7 +954,7 @@ private final class MacTableBlockView: NSView {
 /// A flipped plain view: the page a table's cells are laid out on.
 @MainActor
 private final class MacFlippedView: NSView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 }
 
 /// Native blockquote: a bar, and the quote's blocks in secondary ink beside it.
@@ -956,7 +963,7 @@ private final class MacQuoteBlockView: NSView {
     private let bar = MacColorView(color: Palette.nsLine, cornerRadius: 1.5)
     private let inner = MacProseBlockListView()
     private var theme: NativeProseTheme { MacFeedTypography.proseTheme(quiet: true) }
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1047,7 +1054,7 @@ final class MacProseBlockListView: NSView {
     private var entries: [Entry] = []
     private var placements: [NativeProsePlacement] = []
     private var quiet = false
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     private var theme: NativeProseTheme { MacFeedTypography.proseTheme(quiet: quiet) }
 
@@ -1152,7 +1159,7 @@ final class MacProseBlockListView: NSView {
 private final class MacAttachedView: NSView {
     private let pictures: MacPicturesView?
     private let chip: MacSelectableTextView?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     init(_ view: AttachmentView, links: MessageLinks) {
         if let blob = view.pictured, Thumbnails.shape(blob, bytes: links.bytes) != .unreadable {
@@ -1544,6 +1551,11 @@ final class MacPromptCell: MacFeedCell {
     private let captionLabel = makeLabel(font: MacFeedTypography.captionFont, color: Palette.nsTextTertiary)
     private var hasCaption = false
     private var bottomPad: CGFloat = 14
+    private var lastParts: [ProsePart]?
+    private var lastSteered = false
+    private var lastUnderway: String?
+    private var lastExpanded = false
+    private var lastAttachments = -1
 
     init() {
         super.init(kind: .prompt)
@@ -1556,6 +1568,16 @@ final class MacPromptCell: MacFeedCell {
         parts: [ProsePart], steered: Bool, underway: String? = nil, expanded: Bool = false,
         toggle: (() -> Void)? = nil, highlighting: CodeHighlighting, attachments: Int = 0, links: MessageLinks
     ) {
+        if lastParts == parts && lastSteered == steered && lastUnderway == underway
+            && lastExpanded == expanded && lastAttachments == attachments
+        {
+            return
+        }
+        lastParts = parts
+        lastSteered = steered
+        lastUnderway = underway
+        lastExpanded = expanded
+        lastAttachments = attachments
         message.configure(
             parts: parts, expanded: expanded, toggle: toggle, highlighting: highlighting, revision: attachments,
             links: links)
@@ -1584,6 +1606,11 @@ final class MacPromptCell: MacFeedCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         bubble.layer?.removeAnimation(forKey: "brighten")
+        lastParts = nil
+        lastSteered = false
+        lastUnderway = nil
+        lastExpanded = false
+        lastAttachments = -1
     }
 
     private func bubbleSize(forWidth width: CGFloat) -> NSSize {
@@ -1646,9 +1673,10 @@ final class MacRuleCell: MacFeedCell {
     }
 }
 
-// MARK: - 5. MacNoticeCell (Older, Loading, Blank, Activity)
+// MARK: - 5. MacNoticeCell (Older, Loading, Activity)
 
-/// Native AppKit cell for feed notices (`.older`, `.loading`, `.blank`, `.activity`).
+/// Native AppKit cell for feed notices (`.older`, `.loading`, `.nothingYet`,
+/// `.activity`).
 @MainActor
 final class MacNoticeCell: MacFeedCell {
     private let label = makeLabel(font: MacFeedTypography.stepFont, color: Palette.nsTextTertiary, maxLines: 2)
@@ -1660,7 +1688,6 @@ final class MacNoticeCell: MacFeedCell {
         return ind
     }()
     private var workingDot: MacWorkingDotView?
-    private var failureMark: MacIconView?
     private var tickTask: Task<Void, Never>?
     private var mode: Mode = .empty
 
@@ -1668,10 +1695,8 @@ final class MacNoticeCell: MacFeedCell {
         case empty
         case older(String)
         case loading(String)
-        case blank
+        case nothingYet
         case activity(Activity, Int, GroupState?)
-        /// Why the agent failed: the composer under it says nothing of it.
-        case ended(String)
     }
 
     init() {
@@ -1692,7 +1717,6 @@ final class MacNoticeCell: MacFeedCell {
         spinner.isHidden = true
         workingDot?.stopPulsing()
         workingDot?.isHidden = true
-        failureMark?.isHidden = true
         mode = .empty
         label.stringValue = ""
     }
@@ -1705,13 +1729,11 @@ final class MacNoticeCell: MacFeedCell {
             nextMode = .older(text)
         case .loading:
             nextMode = .loading(host)
-        case .blank:
-            nextMode = .blank
+        case .nothingYet:
+            nextMode = .nothingYet
         case .activity:
             if let activity = chat.activity {
                 nextMode = .activity(activity, chat.backgroundJobs, chat.liveSubagents)
-            } else if let ended = chat.failedExit {
-                nextMode = .ended(ended)
             } else {
                 nextMode = .empty
             }
@@ -1736,24 +1758,11 @@ final class MacNoticeCell: MacFeedCell {
             label.stringValue = "Loading chat from \(hostName)…"
             spinner.isHidden = false
             spinner.startAnimation(nil)
-        case .blank:
+        case .nothingYet:
             label.font = MacFeedTypography.stepFont
             label.textColor = Palette.nsTextTertiary
             label.alignment = .center
             label.stringValue = "Nothing here yet. Write to the agent below to start."
-        case .ended(let why):
-            let mark = failureMark ?? {
-                let made = MacIconView()
-                addSubview(made)
-                failureMark = made
-                return made
-            }()
-            mark.isHidden = false
-            mark.configure(name: .circleAlert, size: 14, tint: Palette.nsFailure)
-            label.font = MacFeedTypography.stepFont
-            label.textColor = Palette.nsTextSecondary
-            label.alignment = .left
-            label.stringValue = why
         case .activity:
             let dot = workingDot ?? {
                 let d = MacWorkingDotView()
@@ -1810,8 +1819,8 @@ final class MacNoticeCell: MacFeedCell {
         switch mode {
         case .empty: 0
         case .older: 28
-        case .loading, .blank: 60
-        case .activity, .ended: 28
+        case .loading, .nothingYet: 60
+        case .activity: 28
         }
     }
 
@@ -1829,14 +1838,10 @@ final class MacNoticeCell: MacFeedCell {
             let sx = max(0, (w - totalW) / 2)
             spinner.frame = CGRect(x: sx, y: 41, width: 16, height: 16)
             label.frame = CGRect(x: sx + 24, y: 39 + GridLine.words, width: textW, height: GridLine.line)
-        case .blank:
+        case .nothingYet:
             label.frame = CGRect(x: 0, y: 39, width: w, height: GridLine.line)
         case .activity:
             workingDot?.frame = CGRect(x: 0, y: 0, width: GridLine.cell, height: GridLine.line)
-            label.frame = CGRect(
-                x: GridLine.text, y: GridLine.words, width: max(0, w - GridLine.text), height: GridLine.line)
-        case .ended:
-            failureMark?.frame = CGRect(x: 0, y: 0, width: GridLine.cell, height: GridLine.line)
             label.frame = CGRect(
                 x: GridLine.text, y: GridLine.words, width: max(0, w - GridLine.text), height: GridLine.line)
         }
@@ -1900,7 +1905,7 @@ final class MacGridLineView: NSView {
     private var hovering = false
     private var tracking: NSTrackingArea?
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -2423,6 +2428,8 @@ final class MacGridCell: MacFeedCell {
     private var lastHost = ""
     private var lastHighlighting = CodeHighlighting.plain
     private var lastAttachmentRevision = -1
+    private weak var currentChat: (any ChatSurface)?
+    private var currentOpenAgent: (@MainActor (AgentKey) -> Void)?
 
     init() { super.init(kind: .grid) }
 
@@ -2437,6 +2444,8 @@ final class MacGridCell: MacFeedCell {
         closingView?.isHidden = true
         lastRow = nil
         lastAttachmentRevision = -1
+        currentChat = nil
+        currentOpenAgent = nil
     }
 
     private func clearInlines() {
@@ -2470,11 +2479,18 @@ final class MacGridCell: MacFeedCell {
         }
     }
 
+    func rebind(chat: any ChatSurface, openAgent: @escaping @MainActor (AgentKey) -> Void) {
+        currentChat = chat
+        currentOpenAgent = openAgent
+    }
+
     func configure(
         row: Row, chat: any ChatSurface, live: Activity?, pulsing: Bool, host: String,
         highlighting: CodeHighlighting, openAgent: @escaping @MainActor (AgentKey) -> Void,
         links: MessageLinks
     ) {
+        currentChat = chat
+        currentOpenAgent = openAgent
         let rail = RailJoin.of(row, next: chat.row(below: row.id))
         let expanded = chat.isExpanded(row.id)
         let opened = chat.opened(by: row)
@@ -2515,11 +2531,11 @@ final class MacGridCell: MacFeedCell {
                 metaAttributed: groupState.map(Self.groupMetaAttributed),
                 opens: true,
                 open: group.open,
-                toggle: { chat.toggleGroup(group) }))
+                toggle: { [weak self] in self?.currentChat?.toggleGroup(group) }))
             if group.open {
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                    host: host, highlighting: highlighting, openAgent: openAgent,
+                    host: host, highlighting: highlighting,
                     links: links, into: &specs)
             }
         } else {
@@ -2527,28 +2543,28 @@ final class MacGridCell: MacFeedCell {
             case .own, .kept:
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                    host: host, highlighting: highlighting, openAgent: openAgent,
+                    host: host, highlighting: highlighting,
                     links: links, into: &specs)
             case .under(let counts, let clauses, let open):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 specs.append(MacGridLineSpec(
                     glyph: .layers, rail: RailJoin(continues: true), verb: words,
                     opens: true, open: open,
-                    toggle: { if let run = row.run { chat.toggleRun(run) } }))
+                    toggle: { [weak self] in if let run = row.run { self?.currentChat?.toggleRun(run) } }))
                 appendKind(
                     row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                    host: host, highlighting: highlighting, openAgent: openAgent,
+                    host: host, highlighting: highlighting,
                     links: links, into: &specs)
             case .folded(let counts, let clauses, let kept):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 specs.append(MacGridLineSpec(
                     glyph: .layers, rail: kept ? RailJoin(continues: true) : rail, verb: words,
                     opens: true, open: false,
-                    toggle: { if let run = row.run { chat.toggleRun(run) } }))
+                    toggle: { [weak self] in if let run = row.run { self?.currentChat?.toggleRun(run) } }))
                 if kept {
                     appendKind(
                         row: row, chat: chat, rail: rail, expanded: expanded, opened: opened, live: live,
-                        host: host, highlighting: highlighting, openAgent: openAgent,
+                        host: host, highlighting: highlighting,
                         links: links, into: &specs)
                 }
             }
@@ -2599,11 +2615,10 @@ final class MacGridCell: MacFeedCell {
     private func appendKind(
         row: Row, chat: any ChatSurface, rail: RailJoin, expanded: Bool, opened: OpenedAgent?,
         live: Activity?, host: String, highlighting: CodeHighlighting,
-        openAgent: @escaping @MainActor (AgentKey) -> Void,
         links: MessageLinks,
         into specs: inout [MacGridLineSpec]
     ) {
-        let toggle: () -> Void = { chat.toggle(row.id) }
+        let toggle: () -> Void = { [weak self] in self?.currentChat?.toggle(row.id) }
         let denial: String? = {
             guard let d = row.decision, d.outcome == .denied, let note = d.note, !note.isEmpty else { return nil }
             return ChatWords.firstLine(note)
@@ -2638,8 +2653,8 @@ final class MacGridCell: MacFeedCell {
 
         case .turnLine, .earlierWork:
             let f = MacFoldLineCell()
-            f.configure(row: row, host: host) {
-                if let turn = row.foldedTurn { chat.toggleTurn(turn, at: row.id) }
+            f.configure(row: row, host: host) { [weak self] in
+                if let turn = row.foldedTurn { self?.currentChat?.toggleTurn(turn, at: row.id) }
             }
             addSubview(f)
             inlineFold = f
@@ -2694,7 +2709,7 @@ final class MacGridCell: MacFeedCell {
                         .font: MacFeedTypography.stepFont, .foregroundColor: Self.standingInk(standing),
                     ]),
                     quote: denial, live: live, opens: true, onward: true,
-                    toggle: { openAgent(opened.agent) }))
+                    toggle: { [weak self] in self?.currentOpenAgent?(opened.agent) }))
             } else {
                 specs.append(MacGridLineSpec(
                     glyph: glyph(state, action == .stop ? .userMinus : .userPlus),
@@ -2771,7 +2786,7 @@ final class MacGridCell: MacFeedCell {
                     ]),
                     detail: standing.live || answer.isEmpty ? nil : answer, proseDetail: true, detailLines: 2,
                     live: live, opens: opened != nil, onward: true,
-                    toggle: { if let opened { openAgent(opened.agent) } }))
+                    toggle: { [weak self] in if let opened { self?.currentOpenAgent?(opened.agent) } }))
             } else {
                 specs.append(MacGridLineSpec(
                     glyph: .agent, failed: standing == .failed, rail: rail, verb: verb,

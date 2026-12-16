@@ -2,15 +2,15 @@ package sh.amux.features
 
 import androidx.compose.runtime.Immutable
 import sh.amux.uistate.AgentKey
-import sh.amux.uiview.FleetFilter
-import sh.amux.uiview.FleetRow
-import sh.amux.uiview.FleetSection
+import sh.amux.appcore.FleetFilter
+import sh.amux.appcore.FleetRow
+import sh.amux.appcore.FleetSection
 import sh.amux.appvalues.HostView
 import sh.amux.appvalues.PairOthers
 import sh.amux.wire.ByteKey
 import sh.amux.appvalues.RelayLink
-import sh.amux.uiview.PairEnd
-import sh.amux.uiview.SectionKind
+import sh.amux.appcore.PairEnd
+import sh.amux.appcore.SectionKind
 import sh.amux.wire.Platform
 
 /** Which agents [AgentsHome] displays: the live fleet or the settled archive page. */

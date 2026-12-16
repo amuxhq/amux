@@ -1054,8 +1054,8 @@ as often as it is presented; `SignIn` sends an `adopt` event and waits for
 one-time link (from `POST /api/auth/web-links`) that signs a browser in to
 a signed-in profile's account and opens a page of its account service, such
 as the after-sign-in offer page (`/offer`); a path that is not that
-service's own is refused. The rules behind these calls are `node::Registry`'s; the front
-door (`crates/node/src/front_door.rs`) converts.
+service's own is refused. The rules behind these calls are `node::Registry`'s and
+`node::sign_in`'s; the front door (`crates/node/src/front_door.rs`) converts.
 
 `ProfileAdminService`, on each profile's own socket, is that profile's
 administration, so none of its calls names a profile: it signs the profile

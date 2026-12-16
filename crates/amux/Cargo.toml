@@ -40,7 +40,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
 jiff = { workspace = true }
 ui-state = { workspace = true }
-ui-view = { workspace = true }
+app-core = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 wire = { workspace = true, features = ["grpc"] }
 
@@ -48,6 +48,7 @@ wire = { workspace = true, features = ["grpc"] }
 # on Windows (src/ui.rs).
 [target.'cfg(unix)'.dependencies]
 tui = { workspace = true }
+app-term = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }

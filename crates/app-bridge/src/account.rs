@@ -17,7 +17,7 @@
 
 use std::time::Duration;
 
-use app_runtime::values::{
+use app_values::{
     AccountAccess, AccountFailure, AccountGrant, AccountReply, AccountRequest, DeletionAnswer,
     IssuedSession, PurchaseSource, PushEnvironment, PushRegistration, PushTransport, SignInPage,
     StorePurchase,
@@ -65,7 +65,7 @@ pub(crate) fn answer(request: AccountRequest) -> AccountReply {
     runtime.block_on(reply(request))
 }
 
-async fn reply(request: AccountRequest) -> AccountReply {
+pub(crate) async fn reply(request: AccountRequest) -> AccountReply {
     let outcome = match request {
         AccountRequest::StartSignIn { cloud, login_hint } => {
             start_sign_in(&cloud, login_hint.as_deref()).map(AccountReply::SignInPage)

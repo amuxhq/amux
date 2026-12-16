@@ -1,6 +1,6 @@
 shell |  | you | 0,62,402,778
 home |  | signed-out | 0,225,402,566
-hosts |  | 1 reachable | 0,225,402,566
+hosts |  |  | 0,225,402,566
 you |  | none | 0,132,402,708
 you.signIn | Sign In |  | 16,178,370,80
 you.signIn.caption |  |  | 16,266,370,226
@@ -19,9 +19,7 @@ you.dump | Export Diagnostics |  | 16,1848,370,117
 you.help.caption |  |  | 16,1974,365,113
 you.close | Close |  | 342,82,40,36
  | New Agent |  | 319,791,62,62
- | Get notified, When an agent needs you, Turn On |  | 16,229,326,86
- | Dismiss |  | 342,242,44,60
- | decision-claude, Idle, The deploy check passed., work |  | 0,323,402,200
+ | decision-claude, Idle, The deploy check passed., work |  | 0,225,402,200
  | Agents |  | 16,124,176,66
  | Switch account |  | 21,66,33,36
  | All |  | 16,225,123,36

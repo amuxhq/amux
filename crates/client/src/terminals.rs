@@ -7,9 +7,10 @@
 use tokio::sync::mpsc;
 use wire::experimental::terminals1_client::Terminals1Client;
 use wire::experimental::{
-    TerminalCaptureRequest, TerminalClientMessage, TerminalCreateRequest, TerminalFollowRequest,
-    TerminalHostMessage, TerminalList, TerminalOpen, TerminalRenameRequest, TerminalRequest,
-    TerminalSize, TerminalSummary, terminal_capture_request, terminal_client_message,
+    TerminalCaptureRequest, TerminalClientMessage, TerminalCloseRequest, TerminalClosed,
+    TerminalCreateRequest, TerminalFollowRequest, TerminalHostMessage, TerminalList, TerminalOpen,
+    TerminalRenameRequest, TerminalRequest, TerminalSize, TerminalSummary,
+    terminal_capture_request, terminal_client_message,
 };
 
 use crate::{Addressed, Conn, EventStream, RpcError, events, held, stub};
@@ -66,6 +67,20 @@ impl AgentTerminals {
             terminal_id: terminal_id.to_owned(),
         };
         Ok(self.stub()?.end_terminal(request).await?.into_inner().ended)
+    }
+
+    /// Closes a terminal this client has no view of, as closing its last view
+    /// on purpose does: it ends if its shell waits at its prompt with no
+    /// view, and the answer says whether it did. Never ask again after an
+    /// error: the shell may be at work by then, and one left running is
+    /// better than one ended by mistake.
+    pub async fn close(&self, terminal_id: &str) -> Result<TerminalClosed, RpcError> {
+        let request = TerminalCloseRequest {
+            agent_id: self.agent_id.clone(),
+            terminal_id: terminal_id.to_owned(),
+        };
+        let response = self.stub()?.close_terminal(request).await?.into_inner();
+        Ok(response.closed())
     }
 
     /// Names a terminal; an empty name gives it back the name of what it

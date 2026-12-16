@@ -73,14 +73,15 @@ import sh.amux.design.ThumbTarget
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.uistate.JobStop
-import sh.amux.uiview.ChildStanding
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.JobRow
-import sh.amux.uiview.ServerView
-import sh.amux.uiview.TaskLine
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TasksView
+import sh.amux.appcore.ChildStanding
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.JobRow
+import sh.amux.appcore.ServerView
+import sh.amux.appcore.TaskLine
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TasksView
 import sh.amux.wire.BackgroundKind
+import sh.amux.wire.ChangeTotals
 import sh.amux.words.ChatCard
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
@@ -127,6 +128,37 @@ fun OverviewCard(
     confirming: JobRow? = null,
 ) {
     val card = state.card
+    OverviewFrame(room = room, modifier = modifier) {
+        OverviewHead(state, onCopy = { onAction(OverviewAction.Copy(it)) })
+        if (card.reviews) OverviewChanges(card.changes, onReview = { onAction(OverviewAction.Review) })
+        if (card.files) OverviewFiles(onOpen = { onAction(OverviewAction.Files) })
+        card.parent?.let { parent ->
+            OverviewParent(parent, onOpen = { onAction(OverviewAction.OpenAgent(parent.agent)) })
+        }
+        card.tasks?.let { OverviewTasks(it) }
+        if (card.servers.isNotEmpty() || card.jobs.isNotEmpty()) {
+            OverviewBackground(
+                card = card,
+                clock = clock,
+                confirming = confirming,
+                onStop = { onAction(OverviewAction.StopJob(it)) },
+            )
+        }
+        if (card.subagents.isNotEmpty() || card.over.isNotEmpty()) {
+            OverviewSubagents(card, onOpen = { onAction(OverviewAction.OpenAgent(it)) })
+        }
+        if (card.terminals.isNotEmpty()) {
+            OverviewTerminals(card.terminals, onOpen = { onAction(OverviewAction.OpenTerminal(it)) })
+        }
+    }
+}
+
+/**
+ * The card around its rows: as tall as they are, and scrolling inside
+ * itself once that is more than [room], what is under its foot fading out.
+ */
+@Composable
+internal fun OverviewFrame(room: Dp, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val raised = AmuxTheme.colors.raised
     val scroll = rememberScrollState()
     AmuxChrome(modifier = modifier.testTag(AskReviewTags.OVERVIEW)) {
@@ -154,29 +186,8 @@ fun OverviewCard(
                 .verticalScroll(scroll)
                 .padding(vertical = Space.s)
                 .animateContentSize(Motion.standardAnimationSpec()),
-        ) {
-            OverviewHead(state, onCopy = { onAction(OverviewAction.Copy(it)) })
-            if (card.reviews) OverviewChanges(card, onReview = { onAction(OverviewAction.Review) })
-            if (card.files) OverviewFiles(onOpen = { onAction(OverviewAction.Files) })
-            card.parent?.let { parent ->
-                OverviewParent(parent, onOpen = { onAction(OverviewAction.OpenAgent(parent.agent)) })
-            }
-            card.tasks?.let { OverviewTasks(it) }
-            if (card.servers.isNotEmpty() || card.jobs.isNotEmpty()) {
-                OverviewBackground(
-                    card = card,
-                    clock = clock,
-                    confirming = confirming,
-                    onStop = { onAction(OverviewAction.StopJob(it)) },
-                )
-            }
-            if (card.subagents.isNotEmpty() || card.over.isNotEmpty()) {
-                OverviewSubagents(card, onOpen = { onAction(OverviewAction.OpenAgent(it)) })
-            }
-            if (card.terminals.isNotEmpty()) {
-                OverviewTerminals(card.terminals, onOpen = { onAction(OverviewAction.OpenTerminal(it)) })
-            }
-        }
+            content = content,
+        )
     }
 }
 
@@ -186,9 +197,7 @@ fun OverviewCard(
  */
 @Composable
 private fun OverviewHead(state: OverviewState, onCopy: (String) -> Unit) {
-    val colors = AmuxTheme.colors
     val card = state.card
-    val haptics = LocalHapticFeedback.current
     val head = card.head
     val name = when (head) {
         is ChatCard.Head.Branch -> head.name ?: stringResource(R.string.overview_no_branch)
@@ -198,13 +207,34 @@ private fun OverviewHead(state: OverviewState, onCopy: (String) -> Unit) {
         is ChatCard.Head.Branch -> ChatWords.workplace(base = head.base, place = state.place, device = state.device)
         is ChatCard.Head.Folder -> ChatWords.workplace(base = null, place = "", device = state.device)
     }
-    val branch = (head as? ChatCard.Head.Branch)?.name
-    val copies = branch != null || card.folder.isNotEmpty()
+    OverviewHeadRow(
+        repository = head is ChatCard.Head.Branch,
+        name = name,
+        place = place,
+        branch = (head as? ChatCard.Head.Branch)?.name,
+        folder = card.folder,
+        onCopy = onCopy,
+    )
+}
+
+/** The head's row: [name] over [place], holding a menu that copies the branch or the folder. */
+@Composable
+internal fun OverviewHeadRow(
+    repository: Boolean,
+    name: String,
+    place: String,
+    branch: String?,
+    folder: String,
+    onCopy: (String) -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val copies = branch != null || folder.isNotEmpty()
     val holds = stringResource(R.string.overview_head_hold)
     var menu by remember { mutableStateOf(false) }
     Box {
         CardRow(
-            icon = if (head is ChatCard.Head.Branch) AmuxIcon.GitBranch else AmuxIcon.Folder,
+            icon = if (repository) AmuxIcon.GitBranch else AmuxIcon.Folder,
             height = 60.dp,
             modifier = Modifier
                 .then(
@@ -238,15 +268,14 @@ private fun OverviewHead(state: OverviewState, onCopy: (String) -> Unit) {
                 )
             }
             if (branch != null) copy(R.string.overview_copy_branch, AmuxIcon.Copy, branch)
-            if (card.folder.isNotEmpty()) copy(R.string.overview_copy_folder, AmuxIcon.Folder, card.folder)
+            if (folder.isNotEmpty()) copy(R.string.overview_copy_folder, AmuxIcon.Folder, folder)
         }
     }
 }
 
 @Composable
-private fun OverviewChanges(card: ChatCard, onReview: () -> Unit) {
+internal fun OverviewChanges(changes: ChangeTotals?, onReview: () -> Unit) {
     val colors = AmuxTheme.colors
-    val changes = card.changes
     if (changes == null) {
         CardRow(
             icon = AmuxIcon.Review,
@@ -281,7 +310,7 @@ private fun OverviewChanges(card: ChatCard, onReview: () -> Unit) {
 }
 
 @Composable
-private fun OverviewFiles(onOpen: () -> Unit) {
+internal fun OverviewFiles(onOpen: () -> Unit) {
     CardRow(
         icon = AmuxIcon.Folder,
         opens = true,
@@ -295,7 +324,7 @@ private fun OverviewFiles(onOpen: () -> Unit) {
 }
 
 @Composable
-private fun OverviewParent(parent: FleetCard, onOpen: () -> Unit) {
+internal fun OverviewParent(parent: FleetCard, onOpen: () -> Unit) {
     val colors = AmuxTheme.colors
     val waits = parent.attention == Attention.NEEDS_YOU || parent.familyAttention == Attention.NEEDS_YOU
     val name = named(parent)
@@ -327,14 +356,14 @@ private fun OverviewParent(parent: FleetCard, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun named(card: FleetCard): String = card.name.ifEmpty { stringResource(R.string.overview_new_agent) }
+internal fun named(card: FleetCard): String = card.name.ifEmpty { stringResource(R.string.overview_new_agent) }
 
 /**
  * The list as it stands now: how far along, what is under way in its own
  * words, and what is left. What is done is one line until asked for.
  */
 @Composable
-private fun OverviewTasks(tasks: TasksView) {
+internal fun OverviewTasks(tasks: TasksView) {
     var showsDone by remember { mutableStateOf(false) }
     val (done, left) = tasks.entries.withIndex().partition { it.value.mark == TaskMark.DONE }
     Heading(
@@ -431,7 +460,7 @@ private fun OverviewBackground(card: ChatCard, clock: ElapsedClock, confirming: 
         )
         if (key != null && stopping == job) {
             StopQuestion(
-                job = job,
+                job = job.command,
                 onStop = { stopping = null; onStop(key) },
                 onCancel = { stopping = null },
             )
@@ -445,7 +474,7 @@ private fun OverviewBackground(card: ChatCard, clock: ElapsedClock, confirming: 
  * that way in every chat, so it reads as any other row.
  */
 @Composable
-private fun OverviewServer(server: ServerView) {
+internal fun OverviewServer(server: ServerView) {
     val colors = AmuxTheme.colors
     var open by remember { mutableStateOf(false) }
     val explains = server.error.isNotEmpty()
@@ -476,22 +505,43 @@ private fun OverviewServer(server: ServerView) {
  * it has run, and its own Stop where the provider can stop it alone.
  */
 @Composable
-private fun OverviewJob(job: JobRow, index: Int, clock: ElapsedClock, onStop: (() -> Unit)?) {
+private fun OverviewJob(job: JobRow, index: Int, clock: ElapsedClock, onStop: (() -> Unit)?) = OverviewJob(
+    words = job.command,
+    kind = job.kind,
+    startedAtMs = job.startedAtMs,
+    stopping = job.stop == JobStop.Stopping,
+    refused = (job.stop as? JobStop.Refused)?.error.orEmpty(),
+    index = index,
+    clock = clock,
+    onStop = onStop,
+)
+
+/** A job by its parts, as each card has them. */
+@Composable
+internal fun OverviewJob(
+    words: String,
+    kind: BackgroundKind,
+    startedAtMs: Long,
+    stopping: Boolean,
+    refused: String,
+    index: Int,
+    clock: ElapsedClock,
+    onStop: (() -> Unit)?,
+) {
     val colors = AmuxTheme.colors
-    val command = job.kind == BackgroundKind.SHELL || job.kind == BackgroundKind.UNSPECIFIED
-    val stopping = job.stop == JobStop.Stopping
-    val stopWords = ChatWords.stopJob(job)
+    val command = kind == BackgroundKind.SHELL || kind == BackgroundKind.UNSPECIFIED
+    val stopWords = ChatWords.stopJob(words)
     CardRow(
-        icon = if (job.kind == BackgroundKind.MONITOR) AmuxIcon.Eye else AmuxIcon.Terminal,
+        icon = if (kind == BackgroundKind.MONITOR) AmuxIcon.Eye else AmuxIcon.Terminal,
         modifier = Modifier
-            .semantics { reportedLabel = job.command }
+            .semantics { reportedLabel = words }
             .testTag(AskReviewTags.overviewJob(index)),
         tightEnd = onStop != null,
         end = {
             if (stopping) {
                 Text(text = ChatWords.STOPPING_JOB, style = AmuxTheme.typography.detail, color = colors.inkFaint, maxLines = 1)
             } else {
-                JobAge(job.startedAtMs, clock, index)
+                JobAge(startedAtMs, clock, index)
             }
             if (onStop != null) {
                 Box(
@@ -514,12 +564,11 @@ private fun OverviewJob(job: JobRow, index: Int, clock: ElapsedClock, onStop: ((
         },
     ) {
         CardLine(
-            ChatWords.firstLine(job.command),
+            ChatWords.firstLine(words),
             if (command) AmuxTheme.typography.mono else AmuxTheme.typography.body,
             if (stopping) colors.inkFaint else colors.ink,
         )
     }
-    val refused = (job.stop as? JobStop.Refused)?.error.orEmpty()
     if (refused.isNotEmpty()) {
         Text(
             text = ChatWords.firstLine(refused),
@@ -532,7 +581,7 @@ private fun OverviewJob(job: JobRow, index: Int, clock: ElapsedClock, onStop: ((
 
 /** How long a job has run. It alone reads the clock, so a tick redraws only it. */
 @Composable
-private fun JobAge(startedAtMs: Long, clock: ElapsedClock, index: Int) {
+internal fun JobAge(startedAtMs: Long, clock: ElapsedClock, index: Int) {
     Text(
         text = ChatWords.ran(sinceMs = startedAtMs, now = Instant.ofEpochMilli(clock.nowMs())),
         style = AmuxTheme.typography.detail,
@@ -552,7 +601,7 @@ private val JobRow.stopKey: String?
 
 /** "Stop cargo test? The agent keeps running.", with Stop and Cancel. */
 @Composable
-private fun StopQuestion(job: JobRow, onStop: () -> Unit, onCancel: () -> Unit) {
+internal fun StopQuestion(job: String, onStop: () -> Unit, onCancel: () -> Unit) {
     val colors = AmuxTheme.colors
     Well {
         Text(text = ChatWords.stopJob(job), style = AmuxTheme.typography.bodyEmphasis, color = colors.ink)
@@ -600,7 +649,7 @@ private fun OverviewSubagents(card: ChatCard, onOpen: (AgentKey) -> Unit) {
 }
 
 @Composable
-private fun OverviewSubagent(child: FleetCard, standing: ChildStanding, onOpen: (AgentKey) -> Unit) {
+internal fun OverviewSubagent(child: FleetCard, standing: ChildStanding, onOpen: (AgentKey) -> Unit) {
     val colors = AmuxTheme.colors
     val name = named(child)
     val spoken = stringResource(R.string.overview_agent_spoken, name, ChatWords.childState(child))
@@ -631,7 +680,7 @@ private fun OverviewSubagent(child: FleetCard, standing: ChildStanding, onOpen: 
 }
 
 @Composable
-private fun OverviewTerminals(terminals: List<ChatCard.Terminal>, onOpen: (String) -> Unit) {
+internal fun OverviewTerminals(terminals: List<ChatCard.Terminal>, onOpen: (String) -> Unit) {
     val colors = AmuxTheme.colors
     Heading(title = stringResource(R.string.overview_section_terminals), count = terminals.size.toString())
     terminals.forEachIndexed { index, terminal ->
@@ -663,22 +712,22 @@ private fun OverviewTerminals(terminals: List<ChatCard.Terminal>, onOpen: (Strin
 
 // The measures every row of the card shares, so their icons and words stand
 // in one column each.
-private val CardMargin = 18.dp
-private val CardGap = 12.dp
+internal val CardMargin = 18.dp
+internal val CardGap = 12.dp
 
 /** The column the icons stand in, which grows with them as the text does. */
 @Composable
-private fun iconColumn(): Dp = IconSize.Row * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+internal fun iconColumn(): Dp = IconSize.Row * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
 
 /**
  * How many lines a row's words may take: one, cut where it is too long, until
  * the text is large enough that a line would hold a word or two.
  */
 @Composable
-private fun cardLines(): Int = if (LocalDensity.current.fontScale >= 1.5f) Int.MAX_VALUE else 1
+internal fun cardLines(): Int = if (LocalDensity.current.fontScale >= 1.5f) Int.MAX_VALUE else 1
 
 @Composable
-private fun CardLine(
+internal fun CardLine(
     text: String,
     style: TextStyle,
     color: Color,
@@ -696,7 +745,7 @@ private fun CardLine(
  * of it ends where the other rows' ends do.
  */
 @Composable
-private fun CardRow(
+internal fun CardRow(
     modifier: Modifier = Modifier,
     icon: AmuxIcon? = null,
     mark: FleetCard? = null,
@@ -760,7 +809,7 @@ private fun CardRow(
 
 /** The one line the things that are over are, which lists them. */
 @Composable
-private fun Fold(icon: AmuxIcon, words: String, open: Boolean, tag: String, onToggle: () -> Unit) {
+internal fun Fold(icon: AmuxIcon, words: String, open: Boolean, tag: String, onToggle: () -> Unit) {
     CardRow(
         icon = icon,
         quiet = true,
@@ -780,7 +829,7 @@ private fun Fold(icon: AmuxIcon, words: String, open: Boolean, tag: String, onTo
 
 /** A section's heading, ruled off from what is above it. */
 @Composable
-private fun Heading(title: String, count: String) {
+internal fun Heading(title: String, count: String) {
     val colors = AmuxTheme.colors
     Column(modifier = Modifier.padding(horizontal = CardMargin).semantics(mergeDescendants = true) { heading() }) {
         AmuxHairline(modifier = Modifier.padding(top = Space.s, bottom = 14.dp))
@@ -831,7 +880,7 @@ private fun TaskBar(marks: List<TaskMark>, modifier: Modifier = Modifier) {
 
 /** The app's mark for an agent waiting on the person, in its tinted circle. */
 @Composable
-private fun NeedsYouMark() {
+internal fun NeedsYouMark() {
     val colors = AmuxTheme.colors
     Box(
         modifier = Modifier.size(28.dp).background(colors.accent.copy(alpha = 0.14f), CircleShape),
@@ -843,7 +892,7 @@ private fun NeedsYouMark() {
 
 /** Something opened under a row, set into the card. */
 @Composable
-private fun Well(content: @Composable ColumnScope.() -> Unit) {
+internal fun Well(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .padding(start = 14.dp, end = 14.dp, bottom = Space.s)

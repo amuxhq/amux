@@ -1,7 +1,7 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxMacScreens
+import AmuxMirror
 import AmuxValues
-import AmuxWords
 import AppKit
 import SwiftUI
 import XCTest
@@ -9,29 +9,37 @@ import XCTest
 /// The way back to the newest row: after the jump the feed stands at the
 /// bottom and follows, through the heights it corrects and the rows that
 /// arrive; the person scrolling up leaves it again, and the button that
-/// takes them back is offered again.
+/// takes them back is offered again. And a turn opened under the reader
+/// holds still while its work goes in and comes out.
+///
+/// The app's window on a daemon of the test's own, past the edge of every
+/// display; the reader's wheel is handed to the feed.
 @MainActor
 final class FeedJump: XCTestCase {
-    private var stage: Stage?
+    private var desk: LiveDesk?
+
+    override func setUp() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+    }
 
     override func tearDown() async throws {
-        stage?.close()
-        stage = nil
+        desk?.stop()
+        desk = nil
     }
 
     func testAJumpPinsTheFeedToTheBottomAndScrollingUpOffersItAgain() async throws {
-        let model = ChatModel(source: Held(rows: (1...120).map(Self.row)), loadingHintAfter: .zero)
-        let chat = MacChat(model: model, host: "this Mac")
-        let feed = ChatFeedView()
-        let stage = Stage(ChatPane(chat: chat, row: nil, feed: feed), size: CGSize(width: 900, height: 640))
-        self.stage = stage
-        stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        XCTAssertEqual(stage.window.frame.origin.x, -20000, "the window stays past the edge of every display")
-        stage.window.orderBack(nil)
+        let desk = try await LiveDesk(
+            steps: Self.answer(80) + ", \"turn_end\", " + Self.answer(30) + ", \"turn_end\"", chunkMs: 10)
+        self.desk = desk
+        let mirror = try await desk.startAgent(saying: "Tell me everything")
+        _ = try await desk.window(size: CGSize(width: 1100, height: 720))
+        try await desk.idle(mirror)
+        let (chat, feed) = desk.app.feeds.kept(mirror, desk: desk.doing)
 
-        try await until("the feed opens at its newest row") { feed.documentView!.frame.height > 2_000 }
+        try await until("the feed at its newest row") {
+            (feed.documentView?.frame.height ?? 0) > 2_000 && feed.aboveBottom <= 0.5
+        }
         XCTAssertTrue(chat.following)
-        XCTAssertLessThanOrEqual(feed.aboveBottom, 0.5)
 
         // The person scrolls up, a wheel tick at a time.
         for _ in 0..<10 {
@@ -50,15 +58,24 @@ final class FeedJump: XCTestCase {
         XCTAssertLessThanOrEqual(feed.aboveBottom, 0.5, "held at the bottom through the heights measured on the way")
         XCTAssertNil(NewestOffer.of(chat), "nothing is offered at the bottom")
 
-        // Rows arriving, and a row growing, while the reader follows: the
-        // list moves itself and keeps the bottom.
-        model.apply(Self.arrival((121...124).map(Self.row), after: "m120"))
+        // An answer arriving while the reader follows: the list moves itself
+        // and keeps the bottom.
+        let held = feed.documentView?.frame.height ?? 0
+        try await desk.say("Go on", in: mirror)
+        try await desk.idle(mirror)
         try await settle()
+        XCTAssertGreaterThan(feed.documentView?.frame.height ?? 0, held + 500, "the answer came")
         XCTAssertTrue(chat.following)
         XCTAssertLessThanOrEqual(feed.aboveBottom, 0.5, "arrivals keep the bottom")
-        model.apply(Self.arrival([Self.row(125, words: 60)], after: "m124"))
-        try await settle()
-        XCTAssertLessThanOrEqual(feed.aboveBottom, 0.5, "a tall arrival keeps the bottom")
+
+        // Within a thumb's slack of the bottom the reader still follows; the
+        // person bringing the bottom back follows at once.
+        ReaderWheel.scroll(feed, up: 10)
+        XCTAssertTrue(chat.following, "within the slack the reader still follows")
+        ReaderWheel.scroll(feed, up: 300)
+        XCTAssertFalse(chat.following)
+        ReaderWheel.scroll(feed, up: -400)
+        XCTAssertTrue(chat.following, "the bottom brought back follows at once")
 
         // Scrolling up again brings the button back.
         for _ in 0..<4 {
@@ -66,91 +83,72 @@ final class FeedJump: XCTestCase {
             try await frame()
         }
         XCTAssertFalse(chat.following, "the person's scroll leaves the bottom again")
-        XCTAssertGreaterThan(feed.aboveBottom, FeedJump.slack)
+        XCTAssertGreaterThan(feed.aboveBottom, 24)
         try await settle()
         XCTAssertEqual(NewestOffer.of(chat), .arrow, "and the way back is offered again")
     }
 
-    func testAScrollUpWithinTheSlackStillFollowsAndABottomReachedFollowsAgain() async throws {
-        let model = ChatModel(source: Held(rows: (1...60).map(Self.row)), loadingHintAfter: .zero)
-        let chat = MacChat(model: model, host: "this Mac")
-        let feed = ChatFeedView()
-        let stage = Stage(ChatPane(chat: chat, row: nil, feed: feed), size: CGSize(width: 900, height: 640))
-        self.stage = stage
-        stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        stage.window.orderBack(nil)
-        try await until("the feed opens at its newest row") { feed.documentView!.frame.height > 1_000 }
-
-        ReaderWheel.scroll(feed, up: 10)
-        XCTAssertTrue(chat.following, "within a thumb's slack of the bottom the reader still follows")
-        ReaderWheel.scroll(feed, up: 300)
+    /// The person, read a wheel tick above the newest row, clicks a finished
+    /// turn's folded line. Its work goes in below the line, then comes out
+    /// again; the line never moves on screen, nor does the row above it,
+    /// and what came after it is pushed down.
+    func testAClickedTurnLineStaysWhereItIsThroughOpeningAndClosing() async throws {
+        let tool = #"{"tool": {"class": "exploration"}}"#
+        let work = [#"{"text": {"chunks": ["working on it"]}}"#, #"{"text": {"chunks": ["nearly"]}}"#]
+            + Array(repeating: tool, count: 12) + [#"{"text": {"chunks": ["All done."]}}"#, "\"turn_end\""]
+        let desk = try await LiveDesk(steps: Self.answer(40) + ", \"turn_end\", " + work.joined(separator: ", "))
+        self.desk = desk
+        let mirror = try await desk.startAgent(saying: "Tell me everything")
+        _ = try await desk.window(size: CGSize(width: 1100, height: 720))
+        try await desk.idle(mirror)
+        try await desk.say("Now do it", in: mirror)
+        let (chat, feed) = desk.app.feeds.kept(mirror, desk: desk.doing)
+        func line(_ id: String) -> TurnLine? {
+            if case .turnLine(let line)? = chat.row(id)?.kind { return line }
+            return nil
+        }
+        let id = try await desk.value("the second turn folded to its line") {
+            chat.ids.last { line($0).map { $0.work && !$0.open } ?? false }
+        }
+        try await desk.idle(mirror)
+        try await settle()
+        ReaderWheel.scroll(feed, up: 120)
+        try await settle()
         XCTAssertFalse(chat.following)
-        ReaderWheel.scroll(feed, up: -400)
-        XCTAssertTrue(chat.following, "the person bringing the bottom back follows at once")
-    }
+        let at = try XCTUnwrap(chat.ids.firstIndex(of: id))
+        let (above, after) = (chat.ids[at - 1], chat.ids[at + 1])
+        let lineTop = try XCTUnwrap(feed.top(of: id))
+        XCTAssertTrue((0..<720).contains(lineTop), "the line is on screen")
+        let aboveTop = try XCTUnwrap(feed.top(of: above))
+        let afterTop = try XCTUnwrap(feed.top(of: after))
+        let turn = try XCTUnwrap(line(id)).turn
 
-    func testAClickedTurnLineStaysWhereItIsThroughOpeningEachPageAndClosing() async throws {
-        try await assertHeldThroughOpeningEachPageAndClosing("turn-line:1") {
-            Self.turnLine("turn-line:1", open: $0, loading: $1)
-        }
-    }
-
-    func testClickedEarlierWorkStaysWhereItIsThroughOpeningEachPageAndClosing() async throws {
-        try await assertHeldThroughOpeningEachPageAndClosing("earlier-work:1") {
-            Self.earlierWork("earlier-work:1", open: $0, loading: $1)
-        }
-    }
-
-    /// The person clicks a turn's folded row (a finished turn's line, or a
-    /// running turn's earlier work) near the bottom of a chat they follow.
-    /// Its work goes in below the row, page by page, then comes out again;
-    /// the row never moves on screen, nor do the rows above it, and what
-    /// came after it is pushed down.
-    private func assertHeldThroughOpeningEachPageAndClosing(
-        _ line: String, fold: (_ open: Bool, _ loading: Bool) -> Row
-    ) async throws {
-        let rows = (1...40).map(Self.row) + [fold(false, false)] + (61...64).map(Self.row)
-        let model = ChatModel(source: Held(rows: rows), loadingHintAfter: .zero)
-        let chat = MacChat(model: model, host: "this Mac")
-        let feed = ChatFeedView()
-        let stage = Stage(ChatPane(chat: chat, row: nil, feed: feed), size: CGSize(width: 900, height: 640))
-        self.stage = stage
-        stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        stage.window.orderBack(nil)
-        try await until("the feed opens at its newest row") { feed.documentView!.frame.height > 1_000 }
+        chat.toggleTurn(turn, at: id)
+        try await until("the turn's work in") { line(id).map { $0.open && !$0.loading } ?? false }
         try await settle()
-        XCTAssertTrue(chat.following)
-        let lineTop = try XCTUnwrap(feed.top(of: line))
-        XCTAssertTrue((0..<640).contains(lineTop), "the row is on screen")
-        let aboveTop = try XCTUnwrap(feed.top(of: "m40"))
-        let answerTop = try XCTUnwrap(feed.top(of: "m61"))
-        let turn = try XCTUnwrap(model.cell(for: line).row?.foldedTurn, "the row folds a turn")
+        XCTAssertGreaterThan(chat.ids.firstIndex(of: after) ?? 0, at + 1, "its work went in under it")
+        XCTAssertEqual(feed.top(of: id) ?? .nan, lineTop, accuracy: 0.5, "opening moved the line")
+        XCTAssertEqual(feed.top(of: above) ?? .nan, aboveTop, accuracy: 0.5, "opening moved the row above")
+        XCTAssertGreaterThan(feed.top(of: after) ?? .nan, afterTop, "what came after is pushed down")
 
-        chat.toggleTurn(turn, at: line)
-        let first = (41...50).map(Self.row)
-        model.apply(Self.splice([fold(true, true)] + first, inserted: first, after: line))
+        chat.toggleTurn(turn, at: id)
+        try await until("the turn folded again") { line(id).map { !$0.open } ?? false }
         try await settle()
-        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "opening moved the row")
-        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "opening moved the row above")
-        XCTAssertGreaterThan(feed.top(of: "m61") ?? .nan, answerTop, "what came after is pushed down")
-
-        let second = (51...60).map(Self.row)
-        model.apply(Self.splice([fold(true, false)] + second, inserted: second, after: "m50"))
-        try await settle()
-        XCTAssertEqual(model.ids.firstIndex(of: "m60").map { $0 + 1 }, model.ids.firstIndex(of: "m61"))
-        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "a later page moved the row")
-        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "a later page moved the row above")
-
-        chat.toggleTurn(turn, at: line)
-        model.apply(Self.splice([fold(false, false)], removed: (first + second).map(\.id), after: line))
-        try await settle()
-        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "closing moved the row")
-        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above")
+        XCTAssertEqual(feed.top(of: id) ?? .nan, lineTop, accuracy: 0.5, "closing moved the line")
+        XCTAssertEqual(feed.top(of: above) ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above")
     }
 
     // MARK: - Helpers
 
-    private static let slack: CGFloat = 24
+    /// An answer of `paragraphs` paragraphs, a chunk each, as a script's
+    /// step.
+    private static func answer(_ paragraphs: Int) -> String {
+        let chunks = (1...paragraphs).map { n in
+            "Paragraph \(n): " + (0..<(n % 7 == 0 ? 40 : 12)).map { "word\($0 + n)" }.joined(separator: " ")
+                + "\n\n"
+        }
+        return #"{"text": {"chunks": \#(json(chunks))}}"#
+    }
 
     private func frame() async throws {
         try await Task.sleep(for: .milliseconds(16))
@@ -160,176 +158,4 @@ final class FeedJump: XCTestCase {
     private func settle() async throws {
         try await Task.sleep(for: .milliseconds(400))
     }
-
-    private func until(_ what: String, within seconds: TimeInterval = 10, _ check: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !check() {
-            guard Date() < deadline else { return XCTFail("timed out waiting for \(what)") }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    static func row(_ n: Int) -> Row { row(n, words: n % 7 == 0 ? 40 : 8) }
-
-    static func row(_ n: Int, words: Int) -> Row {
-        let text = (0..<words).map { "word\($0 + n)" }.joined(separator: " ")
-        return Row(
-            id: "m\(n)",
-            order: UInt64(n),
-            atMs: 0,
-            kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-            run: nil,
-            placement: .own,
-            decision: nil,
-            attention: false,
-            opens: nil,
-            group: nil,
-            closing: nil)
-    }
-
-    /// A finished turn's line.
-    private static func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
-        Row(
-            id: id,
-            order: 41,
-            atMs: 0,
-            kind: .turnLine(TurnLine(
-                turn: 1,
-                durationMs: 91_000,
-                outcome: .completed,
-                work: true,
-                open: open,
-                loading: loading,
-                unreachable: false,
-                failed: false)),
-            run: nil,
-            placement: .own,
-            decision: nil,
-            attention: false,
-            opens: nil,
-            group: nil,
-            closing: nil)
-    }
-
-    /// A running turn's earlier work, folded to its row.
-    private static func earlierWork(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
-        Row(
-            id: id,
-            order: 41,
-            atMs: 0,
-            kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
-            run: nil,
-            placement: .own,
-            decision: nil,
-            attention: false,
-            opens: nil,
-            group: nil,
-            closing: nil)
-    }
-
-    /// The feed's rows changing in the middle: `rows` handed over, and
-    /// `removed` going and `inserted` landing after `after`.
-    private static func splice(
-        _ rows: [Row], inserted: [Row] = [], removed: [String] = [], after: String?
-    ) -> ChatDelta {
-        ChatDelta(
-            chat: 1,
-            keys: .splices([Splice(after: after, removed: removed, inserted: inserted.map(\.id))]),
-            rows: rows,
-            frame: nil,
-            ask: nil,
-            overview: nil,
-            settings: nil,
-            agents: nil,
-            review: nil,
-            keptDraft: nil)
-    }
-
-    /// Rows arriving after the newest, `after`, as a feed's splice.
-    private static func arrival(_ rows: [Row], after: String?) -> ChatDelta {
-        ChatDelta(
-            chat: 1,
-            keys: .splices([Splice(after: after, removed: [], inserted: rows.map(\.id))]),
-            rows: rows,
-            frame: nil,
-            ask: nil,
-            overview: nil,
-            settings: nil,
-            agents: nil,
-            review: nil,
-            keptDraft: nil)
-    }
-}
-
-/// A chat holding its rows and answering nothing; what arrives reaches the
-/// model through the deltas a test hands it.
-final class Held: ChatSource, @unchecked Sendable {
-    let rows: [Row]
-
-    init(rows: [Row]) { self.rows = rows }
-
-    func opening() -> ChatDelta {
-        ChatDelta(
-            chat: 1,
-            keys: .reload(rows.map(\.id)),
-            rows: rows,
-            frame: Held.frame,
-            ask: nil,
-            overview: nil,
-            settings: nil,
-            agents: nil,
-            review: nil,
-            keptDraft: nil)
-    }
-
-    static let frame = ChatFrame(
-        agent: AgentKey(host: [1], agent: [2]),
-        name: "a",
-        provider: ProviderLabel(provider: "claude", name: "Claude"),
-        capabilities: Capabilities(
-            stopsJob: true, resumable: true, sendsNow: true, images: true,
-            passesUnknownCommands: true),
-        phase: .idle,
-        exit: nil,
-        composer: ComposerView(mode: .send, activity: nil),
-        controls: ControlsSummary(model: nil, effort: nil, permission: nil, mode: nil),
-        changes: nil,
-        git: nil,
-        signIn: nil,
-        connection: .live,
-        caughtUp: true,
-        hasOlder: false,
-        arrivalsHeld: false,
-        queue: [],
-        underway: [],
-        refused: [],
-        askInput: nil,
-        ended: nil,
-        reviewChip: nil)
-
-    func follow(_ following: Bool) {}
-    func rows(for keys: [String]) -> [Row] { rows.filter { keys.contains($0.id) } }
-    func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(RuntimeFailure("held")) }
-    func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome? { nil }
-    func answer(_ ask: String, responses: [QuestionResponse]) async -> ActOutcome? { nil }
-    func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
-    func toggleRun(_ member: String) {}
-    func toggleGroup(_ member: String) {}
-    func toggleTurn(_ turn: UInt64) {}
-    func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
-    func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
-    func draft(of input: [UInt8]) -> Draft? { nil }
-    func sendNow(_ input: [UInt8]) async -> ActOutcome? { nil }
-    func resend(_ input: [UInt8]) async -> SendOutcome? { nil }
-    func discard(_ input: [UInt8]) {}
-    func interrupt() async -> ActOutcome? { nil }
-    func stopJob(_ key: String) async -> ActOutcome? { nil }
-    func change(_ setting: SettingChange) async -> ActOutcome? { nil }
-    func resume(with draft: Draft) async -> ActOutcome? { nil }
-    func pageOlder() async -> PageOutcome? { nil }
-    func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
-    func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
-        .failure(RuntimeFailure("held"))
-    }
-    func blob(_ hash: [UInt8]) -> Data? { nil }
 }

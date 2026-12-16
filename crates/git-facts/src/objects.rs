@@ -14,9 +14,6 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
-
-use tokio::io::AsyncWriteExt as _;
 
 use crate::GitError;
 
@@ -132,35 +129,14 @@ pub(crate) fn alternates(dirs: &[&Path]) -> OsString {
     joined
 }
 
-/// Runs `command` to the end, with `input` written to its standard input
-/// while its output is read, so neither side waits on a full pipe.
-pub(crate) async fn finish(
-    mut command: tokio::process::Command,
-    input: Option<Vec<u8>>,
-) -> Result<Output, GitError> {
-    let Some(input) = input else {
-        return command.output().await.map_err(GitError::Spawn);
-    };
-    let mut child = command
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(GitError::Spawn)?;
-    let mut stdin = child.stdin.take().expect("standard input is piped");
-    let write = async move {
-        let _ = stdin.write_all(&input).await;
-    };
-    let (_, output) = tokio::join!(write, child.wait_with_output());
-    output.map_err(GitError::Spawn)
-}
-
-/// [`finish`], failing unless git succeeded; `name` is the git command
-/// reported when it did not.
+/// Runs `command` to its end with `input` on its standard input, failing
+/// unless git succeeded; `name` is the git command reported when it did not.
 pub(crate) async fn checked(
     name: &str,
     command: tokio::process::Command,
     input: Option<Vec<u8>>,
 ) -> Result<Vec<u8>, GitError> {
-    crate::succeeded(&[name], finish(command, input).await?)
+    crate::succeeded(&[name], crate::finished(command, input).await?)
 }
 
 #[cfg(test)]

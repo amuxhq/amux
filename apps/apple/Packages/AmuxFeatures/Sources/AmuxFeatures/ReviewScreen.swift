@@ -1,5 +1,7 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
+import AmuxValues
 import AmuxWords
 import SwiftUI
 
@@ -21,127 +23,133 @@ import SwiftUI
 public struct ReviewScreen: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.phone) private var phone
     @Environment(\.reportsIdentifiedElements) private var reportsElements
     @Environment(\.reportedIdentifierPrefix) private var reportedPrefix
     @Environment(\.reportsIdentifiedElementGeometry) private var reportsGeometry
     @AppStorage(CodeSize.key) private var kept = 0.0
-    let session: ReviewSession
-    /// The file to open the page at, by its path in the repository.
-    let opening: String?
-    let touches: ReviewActions
-    @State private var writing: Bool
-    /// The comment being edited.
-    @State private var editing: ReviewCommentRow?
-    @State private var note: String
-    @State private var asking: Asking?
+
+    let chat: ChatMirror
+    let id: ChatId
+    let back: @MainActor () -> Void
+
     @State private var mapping = false
     @State private var hands = ReviewHands()
     /// What the rows on screen are, for a driver.
     @State private var reported = ReportedElements()
     @State private var footHeight: CGFloat = 0
     @State private var screen: CGFloat?
-    @State private var opened = false
 
-    public init(
-        session: ReviewSession, opening: String? = nil, writing: Bool = false, editing: ReviewCommentRow? = nil,
-        actions: ReviewActions
-    ) {
-        self.session = session
-        self.opening = opening
-        touches = actions
-        _writing = State(initialValue: writing)
-        _editing = State(initialValue: editing)
-        _note = State(initialValue: editing?.text ?? "")
+    public init(chat: ChatMirror, id: ChatId, back: @escaping @MainActor () -> Void) {
+        self.chat = chat
+        self.id = id
+        self.back = back
     }
 
-    /// What the person is asked to confirm before it happens.
-    enum Asking: Identifiable {
-        case discardDrafts(UInt32)
-        case startOver
-        var id: String {
-            switch self {
-            case .discardDrafts: "discard"
-            case .startOver: "start-over"
+    /// How long a line is held before the finger draws a selection from
+    /// it, as text is selected.
+    static let hold: Double = 0.3
+
+    public var body: some View {
+        let shown = chat.parts.review
+        Group {
+            if let round = shown?.round {
+                ReviewRoundContent(round: round, rows: chat.review, openReview: { phone.press(round.toReview) })
+                    .navigationTitle(ChatWords.reviewRound(round.number))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .backBar()
+            } else if let shown, let page = shown.page {
+                pageBody(shown, page)
+            } else {
+                ZStack {
+                    Ground()
+                    PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review")
+                }
+                .backBar()
+                .accessibilityElement(children: .contain)
+                .reported("review", value: "opening")
+            }
+        }
+        .confirmationDialog(
+            Self.questionTitle(shown?.question),
+            isPresented: phone.shown(shown?.question != nil, putAway: shown?.question.map(Self.questionCancel)),
+            titleVisibility: .visible,
+            presenting: shown?.question
+        ) { question in
+            switch question {
+            case .discard(_, let confirm, _):
+                Button(String(localized: "Discard Drafts"), role: .destructive) { phone.press(confirm) }
+                    .identified("review.discard.confirm", label: String(localized: "Discard Drafts"))
+            case .startOver(_, let confirm, _):
+                Button(String(localized: "Start Over"), role: .destructive) { phone.press(confirm) }
+                    .identified("review.startOver.confirm", label: String(localized: "Start Over"))
+            }
+        } message: { question in
+            switch question {
+            case .discard: Text(ChatWords.discardDraftsDetail)
+            case .startOver: Text(ChatWords.startOverDetail)
             }
         }
     }
 
-    private var page: ReviewPage { session.page }
-
-    public var body: some View {
+    private func pageBody(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
         ZStack(alignment: .bottom) {
             Ground()
-            content
-            foot.modifier(FootFade(shown: footHeight > 1)).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
+            content(page)
+            foot(shown, page)
+                .modifier(FootFade(shown: footHeight > 1))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
         .backBar()
-        .toolbar { bar }
+        .toolbar { bar(shown, page) }
         .sheet(isPresented: $mapping) {
-            ReviewMapSheet(session: session, reading: hands.reading) { hands.go(to: $0) }
+            ReviewMapSheet(chat: chat, id: id, page: page, reading: hands.reading)
                 .surface()
-        }
-        .onAppear { if !opened, let opening { session.include(opening) } }
-        .onChange(of: page.rows.isEmpty, initial: true) {
-            guard !opened, !page.rows.isEmpty else { return }
-            opened = true
-            if let opening { Task { hands.go(to: "f/\(opening)") } }
-        }
-        .confirmationDialog(
-            question, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-            titleVisibility: .visible, presenting: asking
-        ) { asked in
-            switch asked {
-            case .discardDrafts:
-                Button(String(localized: "Discard Drafts"), role: .destructive) { session.discardDrafts() }
-                    .identified("review.discard.confirm", label: String(localized: "Discard Drafts"))
-            case .startOver:
-                Button(String(localized: "Start Over"), role: .destructive) { session.startOver() }
-                    .identified("review.startOver.confirm", label: String(localized: "Start Over"))
-            }
-        } message: { asked in
-            switch asked {
-            case .discardDrafts: Text(ChatWords.discardDraftsDetail)
-            case .startOver: Text(ChatWords.startOverDetail)
-            }
         }
         .accessibilityElement(children: .contain)
         .reported("review", value: page.header.map { "\($0.drafts) drafts" } ?? "opening")
     }
 
-    private var question: String {
-        switch asking {
-        case .discardDrafts(let count)?: ChatWords.discardDrafts(count)
+    private static func questionTitle(_ question: ReviewQuestion?) -> String {
+        switch question {
+        case .discard(let count, _, _)?: ChatWords.discardDrafts(count)
         case .startOver?: ChatWords.startOverQuestion
         case nil: ""
+        }
+    }
+
+    private static func questionCancel(_ question: ReviewQuestion) -> AmuxAppCore.Offer {
+        switch question {
+        case .discard(_, _, let cancel), .startOver(_, _, let cancel): cancel
         }
     }
 
     // MARK: - The bar
 
     @ToolbarContentBuilder
-    private var bar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) { title }
+    private func bar(_ shown: ReviewShown, _ page: ReviewPageView) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) { title(page) }
         if page.header != nil {
             ToolbarItem(placement: .topBarTrailing) {
                 BarButton(.list, label: String(localized: "Changes"), identifier: "review.files") { mapping = true }
             }
-            ToolbarItem(placement: .topBarTrailing) { more }
+            ToolbarItem(placement: .topBarTrailing) { more(shown, page) }
         }
     }
 
     /// "Review" over what it is against and how far the reader is: "Since
     /// main · 2 of 9 read". A tap goes back to the top, as tapping a bar
     /// does.
-    private var title: some View {
+    private func title(_ page: ReviewPageView) -> some View {
         Button { hands.scrollToTop() } label: {
             BarTitle(title: String(localized: "Review"), screen: screen, buttons: page.header == nil ? 0 : 2) {
                 if let header = page.header, let said = subtitle(header) { Text(verbatim: said) }
             }
         }
-        .accessibilityLabel(titleWords)
+        .accessibilityLabel(titleWords(page))
         .accessibilityHint("Goes to the top")
-        .identified("review.summary", label: titleWords)
+        .identified("review.summary", label: titleWords(page))
     }
 
     /// With the two views to switch between, the switch already says what
@@ -152,27 +160,32 @@ public struct ReviewScreen: View {
         return header.views.count > 1 ? read : "\(ChatWords.reviewAgainst(header)) · \(read)"
     }
 
-    private var titleWords: String {
+    private func titleWords(_ page: ReviewPageView) -> String {
         guard let header = page.header else { return String(localized: "Review") }
         return [ChatWords.reviewAgainst(header), ChatWords.reviewCounts(header), ChatWords.reviewRead(header)]
             .joined(separator: ", ")
     }
 
     /// Refreshing, and the two that delete, each asked first.
-    private var more: some View {
+    private func more(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
         Menu {
-            Button { session.refresh() } label: {
-                Label(String(localized: "Refresh"), icon: .refreshCw)
+            if page.refresh.shown {
+                Button { phone.press(page.refresh) } label: {
+                    Label(String(localized: "Refresh"), icon: .refreshCw)
+                }
+                .disabled(page.refresh.ready == nil)
             }
-            if let header = page.header, header.discardDrafts {
-                Button(role: .destructive) { asking = .discardDrafts(header.drafts) } label: {
+            if shown.discard.shown {
+                Button(role: .destructive) { phone.press(shown.discard) } label: {
                     Label(String(localized: "Discard Drafts"), icon: .trash)
                 }
+                .disabled(shown.discard.ready == nil)
             }
-            if page.header?.startOver == true {
-                Button(role: .destructive) { asking = .startOver } label: {
+            if page.startOver.shown {
+                Button(role: .destructive) { phone.press(page.startOver) } label: {
                     Label(String(localized: "Start Over"), icon: .rotateCcw)
                 }
+                .disabled(page.startOver.ready == nil)
             }
         } label: {
             Icon(.ellipsis, fixed: true)
@@ -186,35 +199,26 @@ public struct ReviewScreen: View {
     // MARK: - The page
 
     @ViewBuilder
-    private var content: some View {
-        if page.header == nil && page.banners.isEmpty {
+    private func content(_ page: ReviewPageView) -> some View {
+        if page.opening, page.header == nil, page.banners.isEmpty {
             PagePlaceholder(.waiting(ChatWords.reviewOpening), identifier: "review")
         } else {
-            let rows = !page.rows.isEmpty
-            let above = (page.header?.views.count ?? 0) > 1 || !page.banners.isEmpty || page.empty != nil
+            let hasRows = !chat.review.isEmpty
+            let hasAbove = (page.header?.views.count ?? 0) > 1 || !page.banners.isEmpty || page.empty != nil
             ReviewFeed(
-                session: session,
+                chat: chat, id: id, page: page,
                 env: ReviewHostEnvironment(
                     design: design, dynamicTypeSize: type, size: CodeSize.drawn(kept, at: type),
                     reportsElements: reportsElements, reportedPrefix: reportedPrefix, reportsGeometry: reportsGeometry),
-                aboveSignature: aboveSignature, footHeight: footHeight, hands: hands, reported: reported,
-                touches: ReviewTouches(
-                    tapLine: tap, commentOnFile: commentOnFile,
-                    editComment: { comment in
-                        note = comment.text
-                        writing = false
-                        editing = comment
-                        Task { hands.reveal("c/" + ReviewWords.hex(comment.id)) }
-                    },
-                    wholeFile: touches.wholeFile),
-                above: above ? { AnyView(self.above) } : nil)
+                aboveSignature: aboveSignature(page), footHeight: footHeight, hands: hands, reported: reported,
+                above: hasAbove ? { AnyView(self.above(page)) } : nil)
                 .ignoresSafeArea(edges: .bottom)
-                .accessibilityHidden(!rows && !above)
+                .accessibilityHidden(!hasRows && !hasAbove)
                 .preference(key: IdentifiedElements.self, value: reported.elements)
         }
     }
 
-    private var aboveSignature: Int {
+    private func aboveSignature(_ page: ReviewPageView) -> Int {
         var hasher = Hasher()
         hasher.combine(page.header?.view)
         hasher.combine(page.header?.views)
@@ -226,11 +230,12 @@ public struct ReviewScreen: View {
     /// What stands above the files: the switch between the views, what the
     /// page says about itself, and why there is nothing to read.
     @ViewBuilder
-    private var above: some View {
+    private func above(_ page: ReviewPageView) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             if let header = page.header, header.views.count > 1 {
                 Picker(String(localized: "View"), selection: Binding(
-                    get: { header.view }, set: { session.show($0) }
+                    get: { header.view },
+                    set: { phone.act(.review(id, .view($0))) }
                 )) {
                     ForEach(header.views, id: \.view) { tab in
                         Text(ChatWords.reviewView(tab.view)).tag(tab.view)
@@ -240,7 +245,7 @@ public struct ReviewScreen: View {
                 .identified("review.views", label: ChatWords.reviewView(header.view), value: header.view.rawValue)
             }
             ForEach(Array(page.banners.enumerated()), id: \.offset) { _, banner in
-                ReviewBannerCard(banner: banner) { act(on: banner) }
+                ReviewBannerCard(banner: banner) { act(on: banner, page: page) }
             }
             if let empty = page.empty { emptied(empty) }
         }
@@ -248,10 +253,10 @@ public struct ReviewScreen: View {
         .padding(.vertical, Space.s)
     }
 
-    private func act(on banner: ReviewBanner) {
+    private func act(on banner: ReviewBanner, page: ReviewPageView) {
         switch banner {
-        case .changedSinceYouStarted, .changedSince: session.refresh()
-        case .snapshotFailed: session.open()
+        case .changedSinceYouStarted, .changedSince, .snapshotFailed:
+            phone.press(page.refresh)
         default: break
         }
     }
@@ -271,66 +276,12 @@ public struct ReviewScreen: View {
         .identified("review.empty", label: ChatWords.reviewEmpty(empty), value: empty.rawValue)
     }
 
-    // MARK: - Picking lines
-
-    /// A file's head held for a comment: the selection is the head alone,
-    /// which the page reads as the whole file.
-    private func commentOnFile(_ index: Int) {
-        session.select(index)
-        write()
-    }
-
-    /// A tap on a line: it stretches a selection begun in its file to it,
-    /// and otherwise selects it alone.
-    private func tap(_ index: Int) {
-        if let selected = session.selected, session.anchor != nil,
-           sameFile(selected.lowerBound, index) {
-            if selected == index...index {
-                session.clearSelection()
-            } else {
-                session.extend(to: index)
-            }
-        } else {
-            session.select(index)
-        }
-    }
-
-    /// The two rows are under one file's head, checked in O(log F).
-    private func sameFile(_ one: Int, _ other: Int) -> Bool {
-        let sections = session.fileSections
-        func sectionOf(_ index: Int) -> Int? {
-            var lo = 0
-            var hi = sections.count - 1
-            while lo <= hi {
-                let mid = (lo + hi) >> 1
-                let sec = sections[mid]
-                if index < sec.rowOffset {
-                    hi = mid - 1
-                } else if index >= sec.rowOffset + sec.rows.count {
-                    lo = mid + 1
-                } else {
-                    return mid
-                }
-            }
-            return nil
-        }
-        guard let a = sectionOf(one), let b = sectionOf(other) else { return false }
-        return a == b
-    }
-
-    /// How long a line is held before the finger draws a selection from
-    /// it, as text is selected: the selection follows the finger through
-    /// the lines of the file it began in, and the list runs under a finger
-    /// held at its top or bottom edge. A swipe moves before the hold is up,
-    /// so it scrolls.
-    static let hold: Double = 0.3
-
     // MARK: - The foot
 
     @ViewBuilder
-    private var foot: some View {
+    private func foot(_ shown: ReviewShown, _ page: ReviewPageView) -> some View {
         VStack(spacing: 6) {
-            if let notice = session.notice {
+            if let notice = troubleText(shown, page) {
                 Text(notice)
                     .designFont(.detail, design)
                     .foregroundStyle(design.removed.color)
@@ -341,36 +292,42 @@ public struct ReviewScreen: View {
                     .padding(.horizontal, design.metrics.gutter)
                     .identified("review.notice", label: notice)
             }
-            if let editing {
-                ReviewCommentField(
-                    on: ChatWords.reviewCommentState(editing.state),
-                    remove: {
-                        session.delete(editing.id)
-                        leaveNote()
-                    },
-                    note: $note, cancel: leaveNote
-                ) {
-                    session.reword(editing.id, as: note)
-                    leaveNote()
-                }
-                .padding(.bottom, Space.s)
-            } else if writing, let selected = session.selected, session.canComment {
-                ReviewCommentField(on: commentWords(selected), note: $note, cancel: leaveNote) {
-                    if session.comment(note) != nil { leaveNote() }
-                }
-                .padding(.bottom, Space.s)
-            } else if let selected = session.selected {
+            if let writing = page.writing {
+                CoreReviewCommentField(id: id, writing: writing)
+                    .padding(.bottom, Space.s)
+            } else if let picked = page.picked {
                 PickedBar(
-                    words: pickedWords(selected), action: String(localized: "Comment"), enabled: session.canComment,
-                    identifiers: ("review.selected", "review.deselect", "review.commentOn"), clear: { session.clearSelection() }, act: write)
+                    words: pickedWords(picked),
+                    action: String(localized: "Comment"),
+                    enabled: picked.comment.ready != nil,
+                    identifiers: ("review.selected", "review.deselect", "review.commentOn"),
+                    clear: { phone.act(.review(id, .unselect)) },
+                    act: {
+                        phone.press(picked.comment)
+                        Task { hands.reveal(picked.last) }
+                    })
             } else if let drafts = page.header?.drafts, drafts > 0 {
-                waiting(drafts)
+                waiting(drafts, toMessage: page.toMessage)
             }
         }
     }
 
+    private func troubleText(_ shown: ReviewShown, _ page: ReviewPageView) -> String? {
+        if let trouble = shown.trouble { return Self.notDoneWords(trouble.why) }
+        if let failed = page.writing?.failed { return Self.notDoneWords(failed) }
+        return nil
+    }
+
+    private static func notDoneWords(_ why: NotDone) -> String {
+        switch why {
+        case .unreachable: String(localized: "Its device can’t be reached.")
+        case .notCarried(let words), .unpaired(let words), .refused(let words): words
+        case .mayHaveBeen: String(localized: "No answer came, so it may have been done.")
+        }
+    }
+
     /// The comments that go with the next message, and the way to it.
-    private func waiting(_ drafts: UInt32) -> some View {
+    private func waiting(_ drafts: UInt32, toMessage: AmuxAppCore.Offer) -> some View {
         HStack(spacing: 10) {
             Icon(.messageSquareText, size: 20).foregroundStyle(design.accent.color)
             Text(verbatim: ChatWords.reviewWaiting(drafts: drafts))
@@ -379,7 +336,7 @@ public struct ReviewScreen: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: Space.s)
-            Button(action: touches.writeMessage) {
+            Button { phone.press(toMessage) } label: {
                 Text(ChatWords.reviewWriteMessage)
                     .designFont(.bodyEmphasis, design)
                     .foregroundStyle(design.ground.color)
@@ -392,6 +349,7 @@ public struct ReviewScreen: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.amuxControl)
+            .disabled(toMessage.ready == nil)
             .accessibilityHint("Goes to the chat, where the next message sends the comments")
             .identified("review.done", label: ChatWords.reviewWriteMessage, value: "\(drafts)")
         }
@@ -404,50 +362,65 @@ public struct ReviewScreen: View {
         .padding(.bottom, Space.s)
     }
 
-    private func lines(_ selected: ClosedRange<Int>) -> Int {
-        max(1, selected.count { page.rows.indices.contains($0) && page.rows[$0].isLine })
-    }
-
     /// "3 lines", the file's name for a comment on all of it, or why nothing
     /// can be written on what is picked.
-    private func pickedWords(_ selected: ClosedRange<Int>) -> String {
-        guard let anchor = session.anchor else { return ChatWords.reviewOneFile }
-        return anchor.start == 0 ? (anchor.path as NSString).lastPathComponent : ChatWords.lines(UInt32(lines(selected)))
-    }
-
-    /// "Comment on 3 lines", or on the file.
-    private func commentWords(_ selected: ClosedRange<Int>) -> String {
-        session.anchor?.start == 0 ? String(localized: "Comment on the File") : ChatWords.commentOn(lines: lines(selected))
-    }
-
-    private func write() {
-        note = ""
-        editing = nil
-        writing = true
-        // The lines being written about stay in sight above the keyboard.
-        if let last = session.selected?.upperBound, page.rows.indices.contains(last) {
-            let key = page.rows[last].key
-            Task { hands.reveal(key) }
+    private func pickedWords(_ picked: ReviewPicked) -> String {
+        guard picked.comment.ready != nil else { return ChatWords.reviewOneFile }
+        if picked.first.hasPrefix("f/") {
+            return (String(picked.first.dropFirst(2)) as NSString).lastPathComponent
         }
-    }
-
-    private func leaveNote() {
-        note = ""
-        writing = false
-        editing = nil
+        let rows = chat.review
+        if let a = rows.firstIndex(where: { $0.key == picked.first }),
+           let b = rows.firstIndex(where: { $0.key == picked.last })
+        {
+            let range = min(a, b)...max(a, b)
+            let count = max(1, range.count { rows[$0].isLine })
+            return ChatWords.lines(UInt32(count))
+        }
+        return ChatWords.lines(1)
     }
 }
 
-/// What the review asks of the pages around it.
-public struct ReviewActions {
-    /// To the chat's message, which sends the drafts.
-    let writeMessage: () -> Void
-    /// All of a file, by its path in the repository, at a line.
-    let wholeFile: (String, UInt32?) -> Void
+/// Syncs `ReviewCommentField` with `ReviewWritingView` and dispatches
+/// `.reviewComment(id)` edits and save/cancel/delete offers to the core.
+private struct CoreReviewCommentField: View {
+    @Environment(\.phone) private var phone
+    let id: ChatId
+    let writing: ReviewWritingView
+    @State private var note = ""
+    @State private var rev: UInt64?
 
-    public init(writeMessage: @escaping () -> Void = {}, wholeFile: @escaping (String, UInt32?) -> Void = { _, _ in }) {
-        self.writeMessage = writeMessage
-        self.wholeFile = wholeFile
+    private var heading: String {
+        switch writing.of {
+        case .new:
+            if let first = writing.first, let last = writing.last {
+                let count = Int(last >= first ? last - first + 1 : 1)
+                return ChatWords.commentOn(lines: count)
+            }
+            return String(localized: "Comment on the File")
+        case .draft, .deleted:
+            return ChatWords.reviewCommentState(.draft)
+        case .sent(let round), .sentMeanwhile(let round):
+            return ChatWords.reviewCommentState(.sent(round: round))
+        }
+    }
+
+    var body: some View {
+        ReviewCommentField(
+            on: heading,
+            remove: writing.delete.shown ? { phone.press(writing.delete) } : nil,
+            note: $note,
+            cancel: { phone.press(writing.cancel) },
+            save: { phone.press(writing.save) })
+            .onChange(of: writing.field.rev, initial: true) { _, now in
+                guard now != rev else { return }
+                rev = now
+                note = writing.field.words.text
+            }
+            .onChange(of: note) { _, now in
+                guard let rev, now != writing.field.words.text else { return }
+                phone.act(fieldTyped(field: .reviewComment(id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+            }
     }
 }
 

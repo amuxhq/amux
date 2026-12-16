@@ -3,7 +3,9 @@
 //!
 //! Facts arrive on the stream channel as `{"type": …}`: `ready`, `user`
 //! (a prompt's reflection, or `envelope` for an injected message's),
-//! `text`/`text_done` (a streamed message), `tool`/`tool_result`,
+//! `steered` (the reflection of the prompt sent into the turn),
+//! `text`/`text_done` (a streamed message), `tool`/`tool_result` (a `tool`
+//! with a `child` is the call that opens the provider subagent of that id),
 //! `ask`/`ask_closed`, `turn_start`, `turn_end` and `model`; for a
 //! provider subagent it runs, `subagent_start`, `subagent_text` and
 //! `subagent_end`, each naming the subagent by the provider's id for it
@@ -20,11 +22,23 @@
 //! lasts that long past its turn's end starts housekeeping once, writing
 //! `housekeep`, and the provider's `housekept` ends it.
 //!
+//! `spent` says what work used of the account, as tokens of one `model`.
+//! `title` is the provider's name for the conversation, which shows where
+//! nobody named the agent.
+//!
 //! It also runs provider subagents, each named by the fact's `child`:
 //! `sub_start` (with the `call` that started it, its `title`, and `by`, the
 //! subagent that made the call when it is nested), `sub_text`/
 //! `sub_text_done`, `sub_ask` and `sub_end`. A person's answer to a
 //! subagent's ask writes `answer` with its `child`.
+//!
+//! Where a test needs more of an agent than its asks and turns, a fact
+//! carries the wire's own message, in hex: `ask` with a `body` asks the
+//! [`ClaudeAsk`] it holds, `stands` says everything a provider reports of
+//! its session in one [`Snapshot`] (with a `child`, of a subagent it runs),
+//! and `offers` is its [`wire::Catalogue`]. A change of setting or a job's
+//! stop is written as `input`, and what comes of it is the provider's to
+//! say.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,6 +79,19 @@ pub struct State<const FORGET: bool> {
     /// a `housekeeping` fact asked for it.
     #[serde(default)]
     housekeep_after: Option<i64>,
+    /// The encoded [`Snapshot`] of the last `stands` fact.
+    #[serde(default)]
+    stands: Vec<u8>,
+    /// The attachments, encoded, of each prompt handed to the provider with
+    /// some and not reflected yet, by its input id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attached: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+}
+
+/// The message a fact carries in hex under `key`.
+fn message<M: prost::Message + Default>(value: &Value, key: &str) -> Option<M> {
+    let bytes = crate::from_hex(value.get(key)?.as_str()?).ok()?;
+    M::decode(bytes.as_slice()).ok()
 }
 
 impl<const FORGET: bool> State<FORGET> {
@@ -75,17 +102,33 @@ impl<const FORGET: bool> State<FORGET> {
         self.shared.idle_wake(since, after)
     }
 
+    fn stands(&self) -> Snapshot {
+        Snapshot::decode(self.stands.as_slice()).unwrap_or_default()
+    }
+
     fn report(&mut self) {
+        let said = self.stands();
+        let settings = said.settings();
         self.shared.report(crate::shared::Report {
-            model: self.model.as_deref(),
+            model: self.model.as_deref().or(settings.model.as_deref()),
+            effort: settings.effort.as_deref(),
+            permission: settings.permission.as_deref(),
+            mode: settings.mode.as_deref(),
+            model_name: said.model_name.clone(),
+            sign_in: said.sign_in.clone(),
+            context: said.context,
+            tool_servers: said.tool_servers.clone(),
             ..Default::default()
         });
     }
 
     fn body(&self) -> Vec<u8> {
+        let said = ClaudeSnapshot::decode(self.stands().body.as_slice()).unwrap_or_default();
+        let unknown = unknown::claude();
         ClaudeSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
-            ..unknown::claude()
+            tasks: said.tasks.or(unknown.tasks.clone()),
+            ..unknown
         }
         .encode_to_vec()
     }
@@ -129,6 +172,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
         {
             "ready" => shared.provider_started(),
             "model" => state.model = Some(text_of(&value, "model")),
+            "title" => shared.provider_titled(&text_of(&value, "title")),
             "wake" => state.wake = value.get("at").and_then(Value::as_i64),
             "turn_start" => {
                 shared.turn_started();
@@ -138,17 +182,25 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     shared.message_consumed(envelope.as_bytes());
                     return;
                 }
+                shared.turn_started();
                 let input_id = shared.reflect_prompt().unwrap_or_default();
                 let entry = wire::QueuedInput {
                     input_id: input_id.clone(),
                     sender: Some(crate::shared::person()),
                     ..Default::default()
                 };
+                let attached = &mut state.attached;
+                let at = attached.iter().position(|(of, _)| *of == input_id);
+                let attachments = at.map(|at| attached.remove(at).1);
+                let attachments = attachments.into_iter().flatten();
                 shared.item(
                     emit,
                     ItemDraft {
                         key: id.clone(),
                         text: text_of(&value, "text"),
+                        attachments: attachments
+                            .filter_map(|one| wire::Attachment::decode(one.as_slice()).ok())
+                            .collect(),
                         from_person: !input_id.is_empty() && shared.from_person(&entry),
                         input_id,
                         body: body(claude_item::Kind::Prompt(wire::Prompt::default())),
@@ -160,6 +212,25 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 // opens.
                 if shared.turn().is_some_and(|turn| turn.opened_by.is_empty()) {
                     shared.opened_by(&id);
+                }
+            }
+            "steered" => {
+                if let Some(entry) = shared.steer_reflected(|_| true) {
+                    let key = format!("steered:{}", crate::to_hex(&entry.input_id));
+                    shared.item(
+                        emit,
+                        ItemDraft {
+                            key: key.clone(),
+                            from_person: shared.from_person(&entry),
+                            text: entry.text,
+                            attachments: entry.attachments,
+                            input_id: entry.input_id,
+                            body: body(claude_item::Kind::Steer(wire::Steer {})),
+                            complete: true,
+                            ..Default::default()
+                        },
+                    );
+                    shared.steered(&key);
                 }
             }
             "text" => {
@@ -205,6 +276,11 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     shared.set_working_on(working_on);
                 }
                 state.tools.insert(id.clone(), name.clone());
+                let child = text_of(&value, "child");
+                let child_agent_id = match child.is_empty() {
+                    true => Vec::new(),
+                    false => shared.subagent_id(&child),
+                };
                 shared.item(
                     emit,
                     ItemDraft {
@@ -215,6 +291,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                             )),
                             name,
                             server,
+                            child_agent_id,
                             state: ToolState::Running as i32,
                             ..Default::default()
                         })),
@@ -241,15 +318,49 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     },
                 );
             }
-            "ask" => shared.open_ask(ClaudeAsk {
-                key: id,
-                item_key: text_of(&value, "tool"),
-                body: Some(wire::claude_ask::Body::Permission(ClaudePermissionAsk {
-                    tool_name: text_of(&value, "tool_name"),
+            "ask" => {
+                let permission = || ClaudeAsk {
+                    body: Some(wire::claude_ask::Body::Permission(ClaudePermissionAsk {
+                        tool_name: text_of(&value, "tool_name"),
+                        ..Default::default()
+                    })),
                     ..Default::default()
-                })),
-                opened_at_ms: shared.now_ms(),
-            }),
+                };
+                let asked = message::<ClaudeAsk>(&value, "body").unwrap_or_else(permission);
+                shared.open_ask(ClaudeAsk {
+                    key: id,
+                    item_key: text_of(&value, "tool"),
+                    opened_at_ms: shared.now_ms(),
+                    ..asked
+                });
+            }
+            "stands" => {
+                let said = message::<Snapshot>(&value, "snapshot").unwrap_or_default();
+                let child = text_of(&value, "child");
+                if child.is_empty() {
+                    shared.set_capabilities(*said.capabilities.clone().unwrap_or_default());
+                    shared.set_jobs(said.jobs.clone().unwrap_or_default().jobs);
+                    let notice = said.notice.as_ref().and_then(|notice| notice.of.clone());
+                    if let Some(wire::notice::Of::Blocked(why)) = notice {
+                        shared.stopped_by(why);
+                    }
+                    state.stands = said.encode_to_vec();
+                } else {
+                    let mut sub = shared.subagent(emit, &child);
+                    let status = wire::AgentStatus {
+                        phase: sub.phase() as i32,
+                        ..Default::default()
+                    };
+                    sub.snapshot(Snapshot {
+                        status: Some(Box::new(status)),
+                        ..said
+                    });
+                }
+            }
+            "offers" => {
+                let offered = message(&value, "catalogue").unwrap_or_default();
+                shared.set_catalogue(emit, offered);
+            }
             "ask_closed" => {
                 shared.close_ask(&id);
             }
@@ -293,6 +404,15 @@ impl<const FORGET: bool> TestKind<FORGET> {
             "wakeup_cancelled" => shared.wakeup_gone(&id),
             "housekeeping" => state.housekeep_after = value.get("after").and_then(Value::as_i64),
             "housekept" => shared.housekeeping_ended(),
+            "spent" => {
+                let tokens = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+                shared.usage().spent(wire::Spent {
+                    model: text_of(&value, "model"),
+                    input_tokens: tokens("input_tokens"),
+                    output_tokens: tokens("output_tokens"),
+                    ..wire::Spent::default()
+                });
+            }
             "subagent_start" => {
                 shared
                     .subagent(emit, &text_of(&value, "agent"))
@@ -445,13 +565,33 @@ impl<const FORGET: bool> TestKind<FORGET> {
         let shared = &mut state.shared;
         let id = input.input_id.clone();
         let arm = match input.decode_body() {
-            Some(wire::KindInput::Claude(wire::ClaudeInput { of: Some(arm) })) => arm,
-            _ => return shared.reject(emit, &id, Refusal::Unsupported),
+            Some(wire::KindInput::Claude(wire::ClaudeInput { of })) => of,
+            // Played as a Codex agent, it takes what the two kinds share.
+            Some(wire::KindInput::Codex(wire::CodexInput { of })) => of.and_then(|of| {
+                use wire::codex_input::Of;
+                match of {
+                    Of::Prompt(prompt) => Some(claude_input::Of::Prompt(prompt)),
+                    Of::Interrupt(stop) => Some(claude_input::Of::Interrupt(stop)),
+                    Of::Withdraw(withdraw) => Some(claude_input::Of::Withdraw(withdraw)),
+                    _ => None,
+                }
+            }),
+            _ => None,
+        };
+        let Some(arm) = arm else {
+            return shared.reject(emit, &id, Refusal::Unsupported);
         };
         match arm {
             claude_input::Of::Prompt(prompt) => {
                 if let Some(entry) = shared.admit_prompt(emit, &id, prompt, person()) {
-                    emit.effect(write(&entry.text));
+                    emit.effect(hand(&mut state.attached, &entry));
+                }
+            }
+            claude_input::Of::SendNow(now) => {
+                let running = shared.is_busy();
+                let entry = shared.send_now(emit, &id, &now.queued_input_id, running);
+                if entry.is_some() {
+                    emit.effect(Effect::ProviderWrite(br#"{"type":"steer"}"#.to_vec()));
                 }
             }
             claude_input::Of::Withdraw(withdraw) => {
@@ -479,10 +619,23 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         shared.granted_for_session();
                     }
                     emit.effect(Effect::ProviderWrite(
-                        format!(r#"{{"type":"answer","ask":"{}"}}"#, ask.key).into_bytes(),
+                        serde_json::to_vec(&serde_json::json!({
+                            "type": "answer",
+                            "ask": ask.key,
+                            "input": crate::to_hex(&input.body),
+                        }))
+                        .expect("json"),
                     ));
                     shared.accept(emit, &id, false);
                 }
+            }
+            claude_input::Of::Model(_)
+            | claude_input::Of::Effort(_)
+            | claude_input::Of::Permission(_)
+            | claude_input::Of::Mode(_)
+            | claude_input::Of::StopJob(_) => {
+                emit.effect(written(&input.body));
+                shared.accept(emit, &id, false);
             }
             _ => shared.reject(emit, &id, Refusal::Unsupported),
         }
@@ -500,16 +653,24 @@ impl<const FORGET: bool> TestKind<FORGET> {
         of: wire::child_input::Of,
     ) {
         let shared = &mut state.shared;
+        let stop = |shared: &mut Shared<ClaudeAsk>, emit: &mut Emit, stop: wire::StopJob| {
+            let stop = wire::ClaudeInput {
+                of: Some(claude_input::Of::StopJob(stop)),
+            };
+            emit.effect(written(&stop.encode_to_vec()));
+            shared.accept(emit, &id, false);
+        };
         let answer = match of {
             wire::child_input::Of::Input(input) => match input.decode_body() {
                 Some(wire::KindInput::Claude(wire::ClaudeInput {
                     of: Some(claude_input::Of::Answer(answer)),
                 })) => answer,
+                Some(wire::KindInput::Claude(wire::ClaudeInput {
+                    of: Some(claude_input::Of::StopJob(job)),
+                })) => return stop(shared, emit, job),
                 _ => return shared.reject(emit, &id, Refusal::Unsupported),
             },
-            wire::child_input::Of::StopJob(_) => {
-                return shared.reject(emit, &id, Refusal::Unsupported);
-            }
+            wire::child_input::Of::StopJob(job) => return stop(shared, emit, job),
         };
         let Some(child) = shared.subagent_child(agent_id).map(str::to_owned) else {
             return shared.reject(emit, &id, Refusal::Unsupported);
@@ -545,9 +706,24 @@ fn sub_snapshot(sub: &mut Subagent<'_, ClaudeAsk>) {
     });
 }
 
-fn write(text: &str) -> Effect {
+/// An input handed to the provider as it came.
+fn written(body: &[u8]) -> Effect {
     Effect::ProviderWrite(
-        serde_json::to_vec(&serde_json::json!({ "type": "user", "text": text })).expect("json"),
+        serde_json::to_vec(&serde_json::json!({ "type": "input", "input": crate::to_hex(body) }))
+            .expect("json"),
+    )
+}
+
+/// A prompt as the provider is told it; its attachments wait for the
+/// reflection.
+fn hand(attached: &mut Vec<(Vec<u8>, Vec<Vec<u8>>)>, entry: &wire::QueuedInput) -> Effect {
+    if !entry.attachments.is_empty() {
+        let encoded = entry.attachments.iter().map(|one| one.encode_to_vec());
+        attached.push((entry.input_id.clone(), encoded.collect()));
+    }
+    Effect::ProviderWrite(
+        serde_json::to_vec(&serde_json::json!({ "type": "user", "text": entry.text }))
+            .expect("json"),
     )
 }
 
@@ -564,6 +740,8 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             jobs: BTreeSet::new(),
             wake: None,
             housekeep_after: None,
+            stands: Vec::new(),
+            attached: Vec::new(),
         };
         let step = state.shared.initial_step(Self::unknown_snapshot());
         (state, step)
@@ -636,7 +814,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             Event::Git(git) => state.shared.set_git(git),
         }
         if let Some(entry) = state.shared.next_queued() {
-            emit.effect(write(&entry.text));
+            emit.effect(hand(&mut state.attached, &entry));
         }
         state.report();
         let body = state.body();

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use wire::{Append, Item, Kind, TurnEntry};
 
@@ -63,7 +64,7 @@ impl Held {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transcript {
     kind: Kind,
-    items: BTreeMap<u64, Held>,
+    items: BTreeMap<u64, Arc<Held>>,
     /// Every turn record held, by id: each finished turn whose place is in
     /// the window, and the running turn.
     turns: BTreeMap<u64, HeldTurn>,
@@ -285,7 +286,7 @@ impl Transcript {
                     .by_input
                     .insert(held.item.input_id.clone(), held.item.key.clone());
             }
-            transcript.items.insert(held.item.order, held);
+            transcript.items.insert(held.item.order, Arc::new(held));
         }
         transcript.runs = RunIndex::rebuild(&transcript);
         transcript
@@ -414,7 +415,11 @@ impl Transcript {
             first: *span.start(),
             head: *span.end(),
         });
-        let mut items = self.items.range(..until).map(|(_, held)| held).peekable();
+        let mut items = self
+            .items
+            .range(..until)
+            .map(|(_, held)| &**held)
+            .peekable();
         let mut turns = self
             .placed
             .range(..until)
@@ -585,11 +590,13 @@ impl Transcript {
     }
 
     pub fn get(&self, key: &str) -> Option<&Held> {
-        self.by_key.get(key).and_then(|order| self.items.get(order))
+        self.by_key
+            .get(key)
+            .and_then(|order| self.items.get(order).map(|held| &**held))
     }
 
     pub fn at(&self, order: u64) -> Option<&Held> {
-        self.items.get(&order)
+        self.items.get(&order).map(|held| &**held)
     }
 
     /// The key of the item carrying this input id, a prompt's reflection.
@@ -599,11 +606,11 @@ impl Transcript {
 
     /// Held items, oldest first.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Held> {
-        self.items.values()
+        self.items.values().map(|held| &**held)
     }
 
     pub fn range(&self, range: RangeInclusive<u64>) -> impl DoubleEndedIterator<Item = &Held> {
-        self.items.range(range).map(|(_, held)| held)
+        self.items.range(range).map(|(_, held)| &**held)
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &Key> {
@@ -625,6 +632,13 @@ impl Transcript {
         self.runs
             .containing(order)
             .map(|(&start, segment)| start..=segment.end)
+    }
+
+    /// Whether something that ends a run follows the one the item at `order`
+    /// sits in.
+    pub fn run_closed(&self, order: u64) -> bool {
+        let run = self.runs.containing(order);
+        run.is_some_and(|(_, segment)| segment.closed)
     }
 
     /// Applies one full item under the window rules and returns the keys whose
@@ -1265,7 +1279,7 @@ impl Transcript {
                 .insert(held.item.input_id.clone(), held.item.key.clone());
         }
         changed.key(&held.item.key);
-        self.items.insert(order, held);
+        self.items.insert(order, Arc::new(held));
         if let Some(before) = before {
             self.reindex(order, true);
             self.runs.compare(before, self, changed);
@@ -1306,11 +1320,11 @@ impl Transcript {
         changed.key(&held.item.key);
         if fold_moved {
             let before = self.runs.capture(order, self);
-            self.items.insert(order, held);
+            self.items.insert(order, Arc::new(held));
             self.reindex(order, false);
             self.runs.compare(before, self, changed);
         } else {
-            self.items.insert(order, held);
+            self.items.insert(order, Arc::new(held));
         }
     }
 }
@@ -1326,7 +1340,8 @@ pub(crate) struct Changed {
 
 impl Changed {
     pub(crate) fn key(&mut self, key: &str) {
-        if self.seen.insert(key.to_owned()) {
+        if !self.seen.contains(key) {
+            self.seen.insert(key.to_owned());
             self.keys.push(key.to_owned());
         }
     }
@@ -1375,9 +1390,11 @@ pub struct RunIndex {
     segments: BTreeMap<u64, Segment>,
 }
 
-/// The runs around one order before a change, to compare after it.
+/// The runs around one order before a change, to compare after it: each
+/// held order there, with the run it was in.
 pub(crate) struct Captured {
-    runs: Vec<(u64, Option<Run>)>,
+    orders: Vec<(u64, Option<usize>)>,
+    runs: Vec<Run>,
 }
 
 impl RunIndex {
@@ -1449,12 +1466,23 @@ impl RunIndex {
     }
 
     fn capture(&self, order: u64, transcript: &Transcript) -> Captured {
-        let runs = transcript
-            .items
-            .range(self.span(order))
-            .map(|(&o, _)| (o, self.run_at(o, transcript)))
-            .collect();
-        Captured { runs }
+        let mut captured = Captured {
+            orders: Vec::new(),
+            runs: Vec::new(),
+        };
+        // Every member of a run reads the same run, and a run around a
+        // trimmed edge can hold hundreds of steps: each is read once.
+        let mut last = None;
+        for &at in transcript.items.range(self.span(order)).map(|(at, _)| at) {
+            let start = self.containing(at).map(|(&start, _)| start);
+            if start.is_some() && start != last {
+                last = start;
+                captured.runs.extend(self.run_at(at, transcript));
+            }
+            let run = start.map(|_| captured.runs.len() - 1);
+            captured.orders.push((at, run));
+        }
+        captured
     }
 
     fn reindex(&mut self, order: u64, inserted: bool, transcript: &Transcript) {
@@ -1568,9 +1596,20 @@ impl RunIndex {
     /// Every row whose run changed. A change at one order only touches the
     /// runs beside it, all captured before it.
     fn compare(&self, before: Captured, transcript: &Transcript, changed: &mut Changed) {
-        for (order, run) in &before.runs {
-            if transcript.items.contains_key(order) && self.run_at(*order, transcript) != *run {
-                changed.key(&transcript.items[order].item.key);
+        let mut now: Option<(u64, Run)> = None;
+        for (order, was) in before.orders {
+            let Some(held) = transcript.items.get(&order) else {
+                continue;
+            };
+            let start = self.containing(order).map(|(&start, _)| start);
+            if let Some(start) = start
+                && now.as_ref().is_none_or(|(at, _)| *at != start)
+            {
+                now = self.run_at(order, transcript).map(|run| (start, run));
+            }
+            let is = start.and(now.as_ref()).map(|(_, run)| run);
+            if is != was.map(|at| &before.runs[at]) {
+                changed.key(&held.item.key);
             }
         }
     }

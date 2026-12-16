@@ -9,8 +9,11 @@ amux_uniffi_kotlin_bindings(
     outs = {
         "amux_wire.kt": "sh/amux/wire/amux_wire.kt",
         "amux_ui_state.kt": "sh/amux/uistate/amux_ui_state.kt",
-        "amux_ui_view.kt": "sh/amux/uiview/amux_ui_view.kt",
+        "amux_ui_format.kt": "sh/amux/uiformat/amux_ui_format.kt",
         "amux_values.kt": "sh/amux/appvalues/amux_values.kt",
+        "amux_app_core.kt": "sh/amux/appcore/amux_app_core.kt",
+        "amux_app_desk.kt": "sh/amux/appdesk/amux_app_desk.kt",
+        "amux_app_phone.kt": "sh/amux/appphone/amux_app_phone.kt",
         "Values.kt": "sh/amux/values/Values.kt",
         "amux_bridge.kt": "sh/amux/bridge/amux_bridge.kt",
     },
@@ -22,9 +25,13 @@ amux_jvm_library(
     srcs = glob(["src/main/kotlin/**/*.kt"]) + [
         ":uniffi-kotlin[amux_wire.kt]",
         ":uniffi-kotlin[amux_ui_state.kt]",
-        ":uniffi-kotlin[amux_ui_view.kt]",
+        ":uniffi-kotlin[amux_ui_format.kt]",
         ":uniffi-kotlin[amux_values.kt]",
+        ":uniffi-kotlin[amux_app_core.kt]",
+        ":uniffi-kotlin[amux_app_desk.kt]",
+        ":uniffi-kotlin[amux_app_phone.kt]",
         ":uniffi-kotlin[Values.kt]",
+        ":uniffi-kotlin[amux_bridge.kt]",
     ],
     exported_deps = [
         "//apps/android/push:push",

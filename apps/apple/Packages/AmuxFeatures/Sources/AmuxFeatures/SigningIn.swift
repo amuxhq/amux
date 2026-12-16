@@ -1,5 +1,9 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
+import AmuxValues
+import AmuxWords
+import Foundation
 import SwiftUI
 
 /// What a Sign In shows in its own place while its sign-in is under way: the
@@ -30,26 +34,27 @@ struct SigningIn: View {
     }
 }
 
-extension SignInIntent {
-    /// Whether this is the sign-in back into one account this phone lists.
-    func isReturning(to id: AccountId) -> Bool {
-        if case .returning(let account) = self { return account.id == id }
-        return false
-    }
-}
+/// Asks what a finished sign-in leaves to ask, in the system's own alert and
+/// dialog, over whatever the person was looking at when they pressed Sign In.
+///
+/// Only a refusal and a different account are asked about. A sign-in that was
+/// kept says so by the account appearing where the person is, and one
+/// abandoned in the browser says nothing at all.
+public struct SignInQuestions: View {
+    private let end: SignInEnd?
+    private let shown: Bool
 
-/// What somebody answered about a sign-in that came back with something to
-/// say.
-public enum SignInAnswer: Equatable, Sendable {
-    /// Sign in again, for the account the refused attempt asked for.
-    case retry
-    /// Read the refusal and put it away.
-    case dismiss
-    /// Somebody other than the account asked for came back, and the person
-    /// wants that account on the phone anyway.
-    case keep
-    /// The same, and the person does not.
-    case discard
+    public init(end: SignInEnd?, shown: Bool = true) {
+        self.end = end
+        self.shown = shown
+    }
+
+    public var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .modifier(SignInQuestionsModifier(end: end, shown: shown))
+    }
 }
 
 extension View {
@@ -57,57 +62,57 @@ extension View {
     /// and dialog, over whatever the person was looking at when they pressed
     /// Sign In.
     ///
-    /// Only a refusal and a different account are asked about. A sign-in that
-    /// was kept says so by the account appearing where the person is, and one
-    /// abandoned in the browser says nothing at all.
-    ///
     /// `shown` is whether this view is the one on top: an alert raised from a
     /// view a sheet covers never appears, so each surface that can be on top
     /// carries this and only the topmost one asks.
-    ///
-    /// The bindings never answer for the person. The system reports a dialog
-    /// put away before it reports the press that put it away, and a dialog
-    /// whose dismissal turned the other account down would let go of its
-    /// session before Continue could keep it. Every way out of either one is
-    /// a button: the system presses the cancelling one when the dialog is
-    /// tapped away.
-    public func signInQuestions(
-        _ model: SignInStore, shown: Bool, answer: @escaping @MainActor (SignInAnswer) -> Void
-    ) -> some View {
-        modifier(SignInQuestions(model: model, shown: shown, answer: answer))
+    public func signInQuestions(_ end: SignInEnd?, shown: Bool = true) -> some View {
+        modifier(SignInQuestionsModifier(end: end, shown: shown))
     }
 }
 
-private struct SignInQuestions: ViewModifier {
-    let model: SignInStore
+private struct SignInQuestionsModifier: ViewModifier {
+    @Environment(\.phone) private var phone
+    let end: SignInEnd?
     let shown: Bool
-    let answer: @MainActor (SignInAnswer) -> Void
 
-    private var refusal: String? {
-        if case .failed(let reason) = model.phase { return reason }
+    private var failed: (why: NotTaken, tryAgain: AmuxAppCore.Offer, putAway: AmuxAppCore.Offer)? {
+        if case .failed(let why, let tryAgain, let putAway)? = end {
+            return (why, tryAgain, putAway)
+        }
         return nil
     }
 
-    private var mismatch: (wanted: SignedInAccount, got: SignedInAccount)? {
-        if case .mismatched(let wanted, let got) = model.phase { return (wanted, got) }
+    private var mismatch: (wanted: String, came: String, keep: AmuxAppCore.Offer, letGo: AmuxAppCore.Offer)? {
+        if case .somebodyElse(let wanted, let came, let keep, let letGo)? = end {
+            return (wanted, came, keep, letGo)
+        }
         return nil
     }
 
     func body(content: Content) -> some View {
+        // The bindings never answer for the person. The system reports a
+        // dialog put away before it reports the press that put it away, and a
+        // dialog whose dismissal turned the other account down would let go of
+        // its session before Continue could keep it. Every way out of either
+        // one is a button: the system presses the cancelling one when the
+        // dialog is tapped away.
         content
             .alert(
                 String(localized: "Sign-in did not finish"),
-                isPresented: Binding(get: { shown && refusal != nil }, set: { _ in })
-            ) {
-                Button(String(localized: "Try Again")) { answer(.retry) }
-                    .accessibilityIdentifier("sign-in.retry")
-                Button(String(localized: "Cancel"), role: .cancel) { answer(.dismiss) }
+                isPresented: Binding(get: { shown && failed != nil }, set: { _ in }),
+                presenting: failed
+            ) { failed in
+                if failed.tryAgain.shown {
+                    Button(String(localized: "Try Again")) { phone.press(failed.tryAgain) }
+                        .accessibilityIdentifier("sign-in.retry")
+                }
+                Button(String(localized: "Cancel"), role: .cancel) { phone.press(failed.putAway) }
                     .accessibilityIdentifier("sign-in.dismiss")
-            } message: {
+            } message: { failed in
                 // The cloud's own words. This app does not know what went
                 // wrong on amux.sh, and a friendlier sentence would be a
                 // guess made on somebody else's behalf.
-                Text(refusal ?? "")
+                Text(PhoneNoticeWords.notTaken(failed.why))
             }
             .confirmationDialog(
                 String(localized: "Signed in as another account"),
@@ -115,14 +120,99 @@ private struct SignInQuestions: ViewModifier {
                 titleVisibility: .visible,
                 presenting: mismatch
             ) { mismatch in
-                Button(String(localized: "Continue as \(mismatch.got.email)")) { answer(.keep) }
+                Button(String(localized: "Continue as \(mismatch.came)")) { phone.press(mismatch.keep) }
                     .accessibilityIdentifier("sign-in.keep")
-                Button(String(localized: "Cancel"), role: .cancel) { answer(.discard) }
+                Button(String(localized: "Cancel"), role: .cancel) { phone.press(mismatch.letGo) }
                     .accessibilityIdentifier("sign-in.discard")
             } message: { mismatch in
                 // Which account came back and which one was asked for, so
                 // neither press is a guess.
-                Text("You signed in as \(mismatch.got.email), not \(mismatch.wanted.email).")
+                Text("You signed in as \(mismatch.came), not \(mismatch.wanted).")
             }
+    }
+}
+
+// MARK: - Shared phone helpers
+
+/// Stable textual identifiers for binary wire keys (`ByteKey`, `AgentKey`),
+/// matching UUID formatting for 16-byte IDs so accessibility identifiers stay
+/// consistent across the app and UI tests.
+enum KeyText {
+    static func bytes(_ key: ByteKey) -> String {
+        if key.count == 16 {
+            let uuid = UUID(uuid: (
+                key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7],
+                key[8], key[9], key[10], key[11], key[12], key[13], key[14], key[15]
+            ))
+            return uuid.uuidString.lowercased()
+        }
+        return key.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func host(_ key: ByteKey) -> String { bytes(key) }
+
+    static func agent(_ key: AgentKey) -> String { bytes(key.agent) }
+}
+
+/// How phone screens word the core's failure enums.
+enum PhoneNoticeWords {
+    static func notTaken(_ why: NotTaken) -> String {
+        switch why {
+        case .notRunning: String(localized: "amux isn’t running.")
+        case .lost: String(localized: "No answer came, so it may or may not have happened.")
+        case .said(let words): words
+        }
+    }
+
+    static func whyNot(_ why: WhyNot, device: String? = nil) -> String {
+        switch why {
+        case .refused(let words): words
+        case .outOfReach(let words):
+            words ?? String(localized: "\(device ?? "The device") can’t be reached.")
+        case .lost: String(localized: "No answer came, so it may or may not have happened.")
+        case .notKnown: String(localized: "It isn’t known whether it happened.")
+        }
+    }
+
+    static func notStarted(_ why: WhyNot) -> String {
+        switch why {
+        case .refused(let words): String(localized: "It wasn’t started: \(words)")
+        case .outOfReach(let words):
+            String(localized: "It wasn’t started: \(words ?? "its device can’t be reached.")")
+        case .lost: String(localized: "No answer came, so it may or may not have started.")
+        case .notKnown: String(localized: "It isn’t known whether it started.")
+        }
+    }
+
+    static func notDone(_ why: NotDone) -> String {
+        switch why {
+        case .unreachable: String(localized: "Its device can’t be reached.")
+        case .notCarried(let words), .unpaired(let words), .refused(let words): words
+        case .mayHaveBeen: String(localized: "No answer came, so it may have been done.")
+        }
+    }
+
+    static func deletion(_ why: DeletionFailure) -> String {
+        switch why {
+        case .refused(let words): words
+        case .couldNotTell: String(localized: "No answer came, so the account may have been deleted.")
+        case .unrecognised: String(localized: "That isn’t the account’s email.")
+        }
+    }
+
+    static func seller(_ seller: Seller) -> String {
+        switch seller {
+        case .appStore: String(localized: "the App Store")
+        case .googlePlay: String(localized: "Google Play")
+        case .web: String(localized: "amux.sh")
+        }
+    }
+
+    static func sellerName(_ seller: Seller) -> String {
+        switch seller {
+        case .appStore: "app-store"
+        case .googlePlay: "google-play"
+        case .web: "web"
+        }
     }
 }

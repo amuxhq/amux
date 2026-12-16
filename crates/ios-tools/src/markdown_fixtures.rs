@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use ui_view::{InlineRun, Markdown, inline_runs};
+use ui_format::{InlineRun, Markdown, inline_runs};
 
 fn repository() -> PathBuf {
     source_tree::crate_dir!()
@@ -51,8 +51,7 @@ fn write_or_check(
 /// Where the fixtures live, from the repository root. The Swift package
 /// bundles the file as a resource and the Android storybook reads it from
 /// the same place, so every client draws the same parse.
-pub const OUTPUT: &str =
-    "apps/apple/Packages/AmuxCore/Sources/AmuxFixtures/Fixtures/markdown-fixtures.json";
+pub const OUTPUT: &str = "apps/apple/Packages/AmuxCore/Tests/Fixtures/markdown-fixtures.json";
 
 /// Every text the stories, the catalogue and the client tests draw as prose.
 const SOURCES: &[&str] = &[
@@ -192,7 +191,7 @@ pub fn generate() -> String {
                 runs: inline_runs(source),
             })
             .collect(),
-        gallery: ui_view::gallery()
+        gallery: ui_format::gallery()
             .into_iter()
             .map(|(name, markdown)| Shown {
                 name: name.to_owned(),

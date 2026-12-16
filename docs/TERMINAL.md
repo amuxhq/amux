@@ -236,7 +236,7 @@ agent is to plan, where plan shares the permission's cycle (Claude, Antigravity)
 has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
 agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
 for an agent with nothing to step, such as Grok.
-The folder's panel ([`setup/folder.rs`](../crates/tui/src/setup/folder.rs)) has one field, **Search, or type a
+The folder's panel ([`face/setup.rs`](../crates/tui/src/face/setup.rs)) has one field, **Search, or type a
 path**: what is typed narrows the folders used on that host, allowing for gaps, and a path (`/…`, `~/…`) lists the
 folders it leads to. `Browse Files` looks through the host's folders a level at a time, and **Use “…”** takes the one
 being looked at. `n` there offers a new workspace only where the folder is in a repository. The same driver
@@ -252,7 +252,7 @@ a chat starts from that chat's agent, folder and host instead.
 
 `h`, or the leader then `h` from a chat, opens the devices window over home: this device, every paired host whatever
 its presence, the ones **Ready to pair** and, folded into one row, the ignored ones, in the order every client lists
-devices (`ui_view::devices`). Each says how it is reached (`local` on a network both are on, `direct`, `relayed`,
+devices (`app_core::devices`). Each says how it is reached (`local` on a network both are on, `direct`, `relayed`,
 `ssh`), why it is not (`offline · seen yesterday`, `offline · this device is signed out`, `unpaired this device`,
 `hasn’t connected yet`, `away` and the free plan's words when the relay refused the host for the plan), or where a
 host to pair was found (`on your account`, `nearby`, `through studio`, or `needs Pro` when only the relay reaches it
@@ -274,7 +274,7 @@ that failed says why, and Enter tries again.
 
 ### Pairing
 
-Asking a device opens the pairing window ([`pair.rs`](../crates/tui/src/pair.rs)) in the devices window's place: `Getting
+Asking a device opens the pairing window ([`face/devices.rs`](../crates/tui/src/face/devices.rs)) in the devices window's place: `Getting
 a number to compare`, then `Does desk show this number?` with the digits in a block, then `Waiting for desk`, and how
 it ended when it did not pair, with Enter to try again. Only `y` agrees; Enter does nothing there, so a key pressed a
 moment too late cannot pair. Under the number, `Also pair it with iPhone and winvm` is ticked when those paired devices are
@@ -300,7 +300,7 @@ Enter on a row opens its chat. From top to bottom:
   current, this device signed out, or the host unpaired this device).
 - **The family line**, for an agent with a parent or children: the parent, the number of subagents and how many
   others in the whole family need you, grandchildren and the parent's side included.
-- **The feed**, the shared feed of the chat (`ui_view::feed`, [CLIENT.md](CLIENT.md)) laid out upward from the newest
+- **The feed**, the shared feed of the chat (`app_core::feed`, [CLIENT.md](CLIENT.md)) laid out upward from the newest
   row or from wherever the reader scrolled; the chat reads its history by outline entries and draws only the rows
   the feed holds, each placed in its run:
   - a finished turn folds to what opened it, its steers as plain messages, its line and its final message. The line
@@ -339,7 +339,7 @@ Enter on a row opens its chat. From top to bottom:
     fixed later in the turn folds away with the rest;
   - while the agent is at a run, its newest step shows, with any other step still running beside it, under a
     faint line of what the rest did so far; when the agent speaks again the run folds to its line. The step
-    carrying the chat's live mark (`ui_view::live_row`) is the bright `●` one: the call in flight, with how long it
+    carrying the chat's live mark (`app_core::live_row`) is the bright `●` one: the call in flight, with how long it
     has run (`● Read src/a.rs · 4s`), or between steps the newest. Where no step carries it, the running turn ends
     in its own line (`Working · 33s`, `Thinking`), which folds to the turn's line when it ends;
   - a call that started another agent (a subagent Claude or Codex runs, or an agent amux started for it) is a line
@@ -531,9 +531,8 @@ in Files, and `esc` there comes back.
 
 The leader then `f`, or a file's name in the chat opens **Files**: the folders of the agent's
 repository, or of the folder it works in, on its own device. It reads and changes nothing. The tree, what search finds
-and the files' marks are `ui_runtime::files::Files` ([the client](CLIENT.md#the-drivers)), the same for every client;
-[`files.rs`](../crates/tui/src/chat/files.rs) draws the list and [`files/page.rs`](../crates/tui/src/chat/files/page.rs)
-a file. Folders open in place, a file the agent changed says `+42 −7` and its folders show a dot, and what Git ignores
+and the files' marks are [`app-core::files`](../crates/app-core/src/files/mod.rs) ([the client](CLIENT.md#the-drivers)), the same for every client;
+[`face/files.rs`](../crates/tui/src/face/files.rs) draws the list and the open file. Folders open in place, a file the agent changed says `+42 −7` and its folders show a dot, and what Git ignores
 is faint. `/` searches: names match as each letter is typed, allowing for gaps, and once three letters stand still for a
 moment the lines holding them follow, under the file each is in. With nothing typed it offers the files the agent
 changed and those opened lately.
@@ -546,10 +545,10 @@ file (`src/main.rs:12-18`), as plain text, since that is what the agent reads. N
 the file again; the open folders and what the agent changed in them are read again by themselves when its change totals move.
 
 A file named in the agent's words, or in a step that read or changed it, has a dotted underline, and clicking it opens
-it in Files. ui-view finds them: a markdown link to a file, and inline
+it in Files. `ui-format` finds them: a markdown link to a file, and inline
 code that names one with a folder or a line (`src/main.rs`, `main.rs:12`). A terminal without dotted underlines
 draws a plain one. In an edit's step the name opens the file and the rest of the line opens the diff. A link in a
-markdown page is from the file's own folder, and a path in its inline code from the agent's, as in a reply; ui-view
+markdown page is from the file's own folder, and a path in its inline code from the agent's, as in a reply; `ui-format`
 resolves both.
 
 ### The review page
@@ -559,8 +558,8 @@ at that file. A subagent's chat
 says its changes are reviewed from its parent. How the host keeps the review, its snapshots and rounds is in
 [reviews](REVIEWS.md).
 
-The page is ui-view's `review_page`, composed from what `ui_runtime::review::Review` fetched from the agent's host
-and the person's own choices, and drawn by [`crates/tui/src/chat/review.rs`](../crates/tui/src/chat/review.rs)
+The page is `app-core`'s `review_page`, composed from what the core fetched from the agent's host
+and the person's own choices, and drawn by [`crates/tui/src/face/review.rs`](../crates/tui/src/face/review.rs)
 exactly as the rows are placed. The module owns only the cursor, the lines being selected, the scroll, the comment
 editor and the windows that ask before discarding drafts or starting over; keys answer a `ReviewAction`, which the
 app carries out against the review. At the top stand what is compared, how much changed and how many files are read.
@@ -929,7 +928,7 @@ In the storybook, ← → step, ↑ ↓ jump to the first story of the previous 
 by name or by what it shows. `t` cycles the palette: this terminal's own colours, as the client draws by
 default, then the shipped dark and light. `s` cycles the size: this terminal's, then 80x24, 110x34 and 60x24,
 framed in the middle. It opens where it was left, and it rebuilds itself when a source file of `tui`,
-`ui-view`, `ui-state` or `shot`, or `tests/stories.json`, changes, coming back on the same story; a failed build says so on the bottom
+`app-core`, `app-term`, `ui-format`, `ui-state` or `shot`, or `tests/stories.json`, changes, coming back on the same story; a failed build says so on the bottom
 line and leaves its log in `target/storybook/build.log`.
 
 `capture` draws each story at 80x24, 110x34 and 60x24 in dark and light, as text and PNG, with an `index.md`

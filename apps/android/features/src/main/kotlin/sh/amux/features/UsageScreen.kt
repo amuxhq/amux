@@ -59,11 +59,11 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
 import sh.amux.uistate.AgentKey
-import sh.amux.uiview.ActivityRange
-import sh.amux.uiview.ActivitySummary
-import sh.amux.uiview.ResetView
-import sh.amux.uiview.UsageAccount
-import sh.amux.uiview.UsedView
+import sh.amux.appcore.ActivityRange
+import sh.amux.appcore.ActivitySummary
+import sh.amux.appcore.ResetView
+import sh.amux.appcore.UsageAccount
+import sh.amux.appcore.UsedView
 import sh.amux.wire.ByteKey
 import sh.amux.words.UsageChart
 import sh.amux.words.UsagePage
@@ -109,8 +109,14 @@ fun UsageScreen(
     account: ByteKey? = null,
     /** Whether an agent is still there to open. */
     opens: (AgentKey) -> Boolean = { true },
-    /** Redeems a reset, which cannot be undone, and says what came of it. */
-    redeem: suspend (ResetView, UsageAccount) -> String = { _, _ -> "" },
+    /** Asks to redeem a reset, which cannot be undone. */
+    onRedeem: (ResetView) -> Unit = {},
+    /** The account whose reset is asked about, with what is left of it now. */
+    asking: UsageAccount? = null,
+    /** Yes, or no, to redeeming it. */
+    onAnswer: (yes: Boolean) -> Unit = {},
+    /** What came of the reset redeemed last. */
+    outcome: String? = null,
 ) {
     val shown = page.account(account)
     val scroll = rememberScrollState()
@@ -140,10 +146,15 @@ fun UsageScreen(
                     if (page.current.isNotEmpty()) Accounts(page, onAction)
                 } else {
                     if (shown.signedIn) Limits(shown, page.nowMs)
-                    Resets(shown, page, redeem)
+                    Resets(shown, page, onRedeem, outcome)
                 }
                 Activity(page, shown?.key, opens, onAction)
             }
+        }
+    }
+    asking?.let { account ->
+        AgentDialog(onDismiss = { onAnswer(false) }) {
+            RedeemCard(account = account, onDismiss = { onAnswer(false) }, onConfirm = { onAnswer(true) })
         }
     }
 }
@@ -231,10 +242,7 @@ private fun Limits(account: UsageAccount, nowMs: Long) {
 }
 
 @Composable
-private fun Resets(account: UsageAccount, page: UsagePage, redeem: suspend (ResetView, UsageAccount) -> String) {
-    var confirming by remember { mutableStateOf<ResetView?>(null) }
-    var outcome by rememberSaveable { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+private fun Resets(account: UsageAccount, page: UsagePage, onRedeem: (ResetView) -> Unit, outcome: String?) {
     if (account.resets.isEmpty() && outcome == null) return
     val colors = AmuxTheme.colors
     Section(stringResource(R.string.usage_resets)) {
@@ -263,7 +271,7 @@ private fun Resets(account: UsageAccount, page: UsagePage, redeem: suspend (Rese
                             label = stringResource(R.string.usage_redeem),
                             kind = ActionButtonKind.Quiet,
                             enabled = !page.redeeming && account.redeemOn != null,
-                            onClick = { confirming = reset },
+                            onClick = { onRedeem(reset) },
                             modifier = Modifier.testTag(UsageTags.REDEEM),
                         )
                     }
@@ -278,19 +286,6 @@ private fun Resets(account: UsageAccount, page: UsagePage, redeem: suspend (Rese
                 modifier = Modifier
                     .padding(horizontal = Space.margin, vertical = Space.s)
                     .testTag(UsageTags.REDEEMED),
-            )
-        }
-    }
-    confirming?.let { reset ->
-        AgentDialog(onDismiss = { confirming = null }) {
-            RedeemCard(
-                account = account,
-                onDismiss = { confirming = null },
-                onConfirm = {
-                    confirming = null
-                    outcome = null
-                    scope.launch { outcome = redeem(reset, account) }
-                },
             )
         }
     }

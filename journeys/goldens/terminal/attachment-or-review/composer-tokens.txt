@@ -1,20 +1,20 @@
 
-  reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   [Diff] │ [Home]
+  reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                            [Home]
 
+                                                         Review  Since main  0 of 1 read
+                                                         [refresh] [start over] [send comments] [discard draf…
 
+                                                         ▾ deploy.sh  1 comment                    +2 −1  ·
+                                                            1   #!/bin/sh
+                                                            2   echo deploying
+                                                            3 - rsync build/ prod:/srv
+                                                            3 + rsync --delete build/ prod:/srv
+                                                                ▎ Draft
+                                                                ▎ Why --delete here?
+                                                                ▎ [edit] [delete]
+                                                            4 + echo done
 
-
-
-
-
-
-
-
-
-
-
-
-                             Nothing here yet. Write to the agent below to start.
+ Nothing here yet. Write to the agent below to start.
 
 
 

@@ -1,6 +1,7 @@
 shell |  | agents | 0,62,402,778
 report.screen |  | sent | 0,62,402,778
-report.sent | Report sent | report-1 | 0,116,402,78
+report.sent | Report sent | report-1 | 0,116,402,134
+report.copy | Copy Reference | report-1 | 16,206,154,44
 report.cancel | Close |  | 20,66,40,36
 home |  | ready | 0,198,402,593
 home.subtitle |  | Nothing needs you | 16,166,370,24
@@ -9,7 +10,9 @@ home.callout.notifications.dismiss | Dismiss |  | 342,202,44,60
 home.row.<desk-work> | desk-work, Idle, work | idle | 16,270,370,82
 home.accounts | Switch account | ada | 20,66,36,36
 home.newAgent | New Agent |  | 319,791,62,62
- | Report sent, Quote report-1 if you write to us about it. |  | 16,132,275,62
+ | Report sent |  | 16,132,142,34
+ | Quote report-1 if you write to us about it. |  | 16,174,275,20
+ | Copy Reference |  | 16,206,154,44
  | Close |  | 20,66,40,36
  | Report a Problem |  | 130,73,141,23
  | New Agent |  | 319,791,62,62

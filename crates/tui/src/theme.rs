@@ -99,8 +99,8 @@ impl Tokens {
     /// assignment of hues. A local name is the one exception: there it is
     /// red, as a field is, and here it stays in the reading ink, so that
     /// the two are told apart and a removed line is not red on red.
-    fn ink_for(&mut self, kind: ui_view::TokenKind) -> &mut Token {
-        use ui_view::TokenKind;
+    fn ink_for(&mut self, kind: ui_format::TokenKind) -> &mut Token {
+        use ui_format::TokenKind;
         match kind {
             TokenKind::Plain | TokenKind::Variable => &mut self.text,
             TokenKind::Keyword => &mut self.focus,
@@ -120,8 +120,8 @@ impl Tokens {
 }
 
 /// Every kind of code token.
-const CODE_KINDS: [ui_view::TokenKind; 20] = {
-    use ui_view::TokenKind::*;
+const CODE_KINDS: [ui_format::TokenKind; 20] = {
+    use ui_format::TokenKind::*;
     [
         Plain,
         Keyword,
@@ -149,9 +149,9 @@ const CODE_KINDS: [ui_view::TokenKind; 20] = {
 /// The contrast a kind of code token is held to wherever code is drawn:
 /// a comment recedes as faint words do, and so may punctuation, while every
 /// other kind reads as a label.
-fn code_floor(kind: ui_view::TokenKind) -> f64 {
+fn code_floor(kind: ui_format::TokenKind) -> f64 {
     match kind {
-        ui_view::TokenKind::Comment | ui_view::TokenKind::Punctuation => READABLE_TRIM,
+        ui_format::TokenKind::Comment | ui_format::TokenKind::Punctuation => READABLE_TRIM,
         _ => READABLE_LABEL,
     }
 }
@@ -500,7 +500,7 @@ impl Theme {
         }
     }
 
-    fn color(self, token: Token) -> Color {
+    pub fn color(self, token: Token) -> Color {
         token.resolve(self.mode)
     }
 
@@ -555,7 +555,7 @@ impl Theme {
     /// A code token's colour: each kind takes one of the palette's hues,
     /// the terminal's own when it reported them, and every one has been
     /// lifted to read on the background.
-    pub(crate) fn syntax(self, kind: ui_view::TokenKind) -> Style {
+    pub(crate) fn syntax(self, kind: ui_format::TokenKind) -> Style {
         let mut tokens = self.tokens;
         Style::default().fg(self.color(*tokens.ink_for(kind)))
     }
@@ -570,9 +570,9 @@ impl Theme {
     /// a tinted line, an added or removed one, keeps the line's ink. An
     /// unchanged line has no tint, so its tokens sit on the ground as a
     /// code block's do and keep their colours.
-    pub(crate) fn syntax_on_diff(self, line: Style, kind: ui_view::TokenKind) -> Style {
+    pub(crate) fn syntax_on_diff(self, line: Style, kind: ui_format::TokenKind) -> Style {
         match kind {
-            ui_view::TokenKind::Plain | ui_view::TokenKind::Variable => line,
+            ui_format::TokenKind::Plain | ui_format::TokenKind::Variable => line,
             _ if self.mode == ColorMode::Ansi && line.bg.is_some() => line,
             kind => line.patch(self.syntax(kind)),
         }
@@ -739,7 +739,7 @@ impl Theme {
 /// and only have to be visible.
 const READABLE_BODY: f64 = 7.0;
 const READABLE_LABEL: f64 = 4.5;
-const READABLE_TRIM: f64 = 3.0;
+pub const READABLE_TRIM: f64 = 3.0;
 
 /// How far apart two foregrounds have to be before a reader can see that
 /// one of them is emphasised.
@@ -1130,8 +1130,7 @@ const ANSI_FACES: [(Color, (u8, u8, u8)); 16] = [
 ];
 
 /// The conventional RGB value of one terminal face.
-#[cfg(test)]
-fn ansi_rgb(face: Color) -> (u8, u8, u8) {
+pub fn ansi_rgb(face: Color) -> (u8, u8, u8) {
     Faces(ANSI_FACES).rgb_of_face(face)
 }
 
@@ -1217,14 +1216,8 @@ pub fn detect_color_mode(
 
 #[cfg(test)]
 mod tests {
-    use ratatui::buffer::Buffer;
 
     use super::*;
-    use crate::fixtures::Named;
-
-    fn render_named(state: Named, theme: Theme) -> Buffer {
-        state.render(theme)
-    }
 
     /// The attention ink on the person's message surface.
     fn attention_on_surface(theme: Theme) -> Style {
@@ -1336,57 +1329,6 @@ mod tests {
         assert_eq!(nearest_ansi((250, 10, 10)), Color::LightRed);
         assert_eq!(nearest_ansi((10, 240, 245)), Color::LightCyan);
         assert_eq!(nearest_ansi((248, 248, 248)), Color::White);
-    }
-
-    /// The palettes are only a claim until something paints with them: walk
-    /// the cells of a real frame and hold every painted glyph to the floor
-    /// below.
-    #[test]
-    fn every_theme_paints_a_readable_frame() {
-        for theme in [
-            Theme::dark(ColorMode::TrueColor),
-            Theme::dark(ColorMode::Ansi),
-            Theme::light(ColorMode::TrueColor),
-            Theme::light(ColorMode::Ansi),
-        ] {
-            let surface = match theme.mode {
-                ColorMode::TrueColor => theme.tokens.background.rgb,
-                ColorMode::Ansi => ansi_rgb(theme.tokens.background.ansi),
-            };
-            let painted = |color: Color| match color {
-                Color::Rgb(red, green, blue) => (red, green, blue),
-                Color::Reset => surface,
-                face => ansi_rgb(face),
-            };
-            for state in [
-                Named::ClaudeWorking,
-                Named::ClaudePermissionAsk,
-                Named::CodexApproval,
-            ] {
-                let buffer = render_named(state, theme);
-                for cell in buffer.content() {
-                    if cell.symbol().trim().is_empty() {
-                        continue;
-                    }
-                    // A hairline rule separates and is never read, so it sits
-                    // below the floor on purpose.
-                    if cell.symbol() == "─" && cell.fg == theme.color(theme.tokens.hairline) {
-                        continue;
-                    }
-                    let ratio = contrast(painted(cell.fg), painted(cell.bg));
-                    assert!(
-                        ratio >= READABLE_TRIM,
-                        "{} {:?} {:?} paints {:?} at {ratio:.1}:1, {:?} on {:?}",
-                        state.name(),
-                        theme.tokens.background.rgb,
-                        theme.mode,
-                        cell.symbol(),
-                        cell.fg,
-                        cell.bg
-                    );
-                }
-            }
-        }
     }
 
     // --- the two shipped palettes -------------------------------------
@@ -1683,7 +1625,7 @@ mod tests {
                 // tokens take their colours as they do on the ground.
                 if !matches!(
                     kind,
-                    ui_view::TokenKind::Plain | ui_view::TokenKind::Variable
+                    ui_format::TokenKind::Plain | ui_format::TokenKind::Variable
                 ) {
                     assert_eq!(
                         theme.syntax_on_diff(theme.diff_context(), kind),

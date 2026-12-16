@@ -33,6 +33,14 @@ CORES_ALLOWED_LOCAL = {
     "agent-core": {"core-ring", "interpret", "journal", "wire"},
     "supervisor-core": {"core-ring", "release"},
     "workspace-core": set(),
+    # What every client app decides. It knows the wire and what reduces it,
+    # and nothing that could fetch, wait or draw. Colouring a file is pure
+    # work on its text, which a native calls off the core's lock.
+    "app-core": {"attachments", "highlight", "ui-code", "ui-format", "ui-state", "wire"},
+    "app-desk": {"app-core"},
+    "app-phone": {"app-core"},
+    "app-term": {"app-core"},
+    "terminal-core": {"ghostty-vt", "wire"},
 }
 
 # What no core may link, itself or through any crate it is built from: the
@@ -46,7 +54,7 @@ RUNTIME_FREE = [*CORES_ALLOWED_LOCAL, "core-ring"]
 # the daemon, its store, the interpreters or a provider. The phone bridge
 # (app-bridge, app-embedded) hosts the runtime in process
 # and is not one of them.
-UI_CRATES = {"client", "ui-state", "ui-view", "ui-code", "ui-runtime", "tui", "app-runtime", "app-values"}
+UI_CRATES = {"app-core", "app-desk", "app-phone", "app-term", "app-driver", "client", "ui-state", "ui-format", "ui-code", "tui", "app-values"}
 FORBIDDEN_FOR_UI = {
     "node", "store", "interpret", "agent", "acp-protocol", "claude-protocol", "codex-protocol",
 }
@@ -62,6 +70,10 @@ PURE_EXTERNAL = {
 # Test-infrastructure and developer-tool crates: no production crate may
 # depend on any of these (also consumed by build/checks/shipping.py).
 TEST_SUPPORT = {
+    "app-test",
+    "app-world",
+    "desk-stories",
+    "phone-stories",
     "patience",
     "net-harness",
     "simnet",

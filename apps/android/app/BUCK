@@ -37,6 +37,7 @@ APP_VERSION_NAME = read_config("amux", "android_version_name", VERSION_NAME)
 DEPS = [
     "//apps/android/core/values:values",
     "//apps/android/core/words:words",
+    "//apps/android/core/mirror:mirror",
     "//apps/android/push:push",
     "//apps/android/core/runtime:runtime",
     "//apps/android/design:design",
@@ -327,6 +328,7 @@ amux_robolectric_test(
     compose = True,
     serialization = True,
     vm_args = HOST_UNIFFI_VM_ARGS,
+    env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
 )
 
 # The automated Compose accessibility audit across every registered story,
@@ -345,6 +347,7 @@ amux_robolectric_test(
     compose = True,
     serialization = True,
     vm_args = HOST_UNIFFI_VM_ARGS,
+    env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
     test_class_names = ["sh.amux.android.AccessibilityAuditTest"],
 )
 
@@ -366,6 +369,7 @@ amux_robolectric_test(
     compose = True,
     serialization = True,
     vm_args = HOST_UNIFFI_VM_ARGS,
+    env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
     test_class_names = ["sh.amux.android.StorybookCaptureTest"],
 )
 

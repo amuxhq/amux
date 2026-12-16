@@ -1,5 +1,5 @@
 
-  planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                              [Diff] │ [Home]
+  planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                       [Home]
 
 
 
@@ -25,7 +25,7 @@
     2. Point the daemon at it.
     3. Delete the old journal.
 
-    Working
+    Working · <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message planner-codex                                                                                │

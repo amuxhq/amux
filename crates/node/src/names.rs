@@ -4,21 +4,16 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::Stdio;
 
 /// The names a new branch in `cwd`'s repository could not take: every local
 /// branch, and each folder a branch sits under (`a/b` rules out `a`). Empty
 /// when `cwd` is not in a repository or git cannot be run.
 pub async fn branch_names(cwd: &Path) -> HashSet<String> {
-    let output = tokio::process::Command::new(git_facts::program())
-        .args(["for-each-ref", "--format=%(refname)", "refs/heads"])
+    let mut git = tokio::process::Command::new(git_facts::program());
+    git.args(["for-each-ref", "--format=%(refname)", "refs/heads"])
         .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .await;
-    let Ok(output) = output else {
+        .env("GIT_OPTIONAL_LOCKS", "0");
+    let Ok(output) = os::process::finished(git, None).await else {
         return HashSet::new();
     };
     if !output.status.success() {

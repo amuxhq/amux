@@ -1,19 +1,13 @@
 
-  amux                                                           usage · signed out · amux login · desk away
+  Devices
 
-  + New Agent
-  ○ Finish setting up (1)
+  laptop     this device
+  desk       offline · this device is signed out  [unpair]
 
+  Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
+  Other machine  ▎ user@host  [add]
 
-  ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-  › ○ guarded  Claude · /tmp/j╭─ Devices ──────────────────────────────────────╮                       [x]
-      Only this account reache│                                                │
-                              │   laptop   this device                         │
-                              │ › desk     offline · this device is signed out │
-                              │                                                │
-                              │ x unpair   a add another   esc close           │
-                              ╰────────────────────────────────────────────────╯
+  [add another device]
 
 
 
@@ -32,3 +26,9 @@
 
 
 
+
+
+
+
+
+  ↑↓ move   esc back

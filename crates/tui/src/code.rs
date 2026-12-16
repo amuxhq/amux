@@ -3,7 +3,7 @@
 //! views, and edit cards.
 
 use ratatui::style::Style;
-use ui_view::{CodeRun, PatchHunk};
+use ui_format::{CodeRun, PatchHunk};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::text;
@@ -148,8 +148,9 @@ pub(crate) fn widened(mut runs: Runs) -> Runs {
 
 #[cfg(test)]
 mod tests {
+    use app_core::PatchHead;
     use ratatui::text::Line;
-    use ui_view::{LineKind, PatchHead, PatchHunk, PatchLine, TokenKind};
+    use ui_format::{LineKind, PatchHunk, PatchLine, TokenKind};
 
     use super::*;
 

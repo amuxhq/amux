@@ -1,13 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
-
-
-
-
-
-
-
-
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
 
 
 
@@ -26,7 +18,15 @@
     Worked for <t> ⌄
 
   │ Answered 2 of 3 questions
-                                          ↓ Jump to Bottom  ctrl+end
+  │ How should the settings screen be laid out?
+  │   → Stacked
+  │ Where should the screen open from?
+  │   → From the help panel
+  │ Which section should come first?
+  │   → skipped
+
+    Thanks, I'll build it that way.
+
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message asker                                                                                        │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯

@@ -4,11 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertTextEquals
-import sh.amux.uiview.FileCrumb
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.FolderChoice
-import sh.amux.uiview.FolderChoices
-import sh.amux.uiview.FoundRun
+import sh.amux.appcore.FileCrumb
+import sh.amux.appcore.FilesProblem
+import sh.amux.appcore.FolderChoice
+import sh.amux.appcore.FolderChoices
+import sh.amux.uiformat.FoundRun
 import sh.amux.fixtures.deviceFixture
 import sh.amux.wire.ByteKey
 
@@ -36,20 +36,20 @@ import org.robolectric.annotation.Config
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.wire.AgentNameProblem
-import sh.amux.uiview.Changeability
+import sh.amux.appcore.Changeability
 import sh.amux.appvalues.Directory
-import sh.amux.uiview.EffortChoice
+import sh.amux.appcore.EffortChoice
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.ModeChoice
-import sh.amux.uiview.ModelChoice
-import sh.amux.uiview.NewAgentPick
-import sh.amux.uiview.Offline
-import sh.amux.uiview.PermissionChoice
+import sh.amux.appcore.ModeChoice
+import sh.amux.appcore.ModelChoice
+import sh.amux.appcore.NewAgentPick
+import sh.amux.appcore.Offline
+import sh.amux.appcore.PermissionChoice
 import sh.amux.wire.Platform
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.SettingsView
-import sh.amux.testsupport.FixtureProviders
+import sh.amux.appcore.SettingsView
+import sh.amux.appvalues.Capabilities
 import sh.amux.appvalues.HostProvider
 
 @RunWith(RobolectricTestRunner::class)
@@ -63,14 +63,23 @@ class NewAgentScreenTest {
         name: String,
         reach: Reach = Reach.Online(RouteKind.DIRECT),
         providers: List<HostProvider> = listOf(
-            FixtureProviders.claude(true),
-            FixtureProviders.codex(true),
+            hostProvider("claude", "Claude", "Run claude and sign in with /login.", signedIn = true),
+            hostProvider("codex", "Codex", "Run codex login.", signedIn = true),
         ),
     ): HostView = deviceFixture(
         hostId = ByteKey(ByteArray(16) { index.toByte() }),
         name = name,
         reach = reach,
         providers = providers,
+    )
+
+    private fun hostProvider(id: String, name: String, hint: String, signedIn: Boolean?): HostProvider = HostProvider(
+        provider = id,
+        name = name,
+        signInHint = hint,
+        version = "",
+        capabilities = Capabilities(stopsJob = true, resumable = true, sendsNow = true, images = true, passesUnknownCommands = true),
+        signedIn = signedIn,
     )
 
     private val sampleSettings = SettingsView(

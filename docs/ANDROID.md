@@ -22,8 +22,9 @@ under `apps/android/`, and every command goes through `just android <recipe>`
 
 ## Rust core and UniFFI bridge
 
-Android hosts the same embedded Rust daemon (`app-embedded`), session runtime
-(`app-runtime`) and UniFFI bridge (`app-bridge`) as the [iPhone app](IOS.md).
+Android hosts the same embedded Rust daemon (`app-embedded`), shared phone core
+(`app-phone` / `app-core` via `app-driver`) and UniFFI bridge (`app-bridge`,
+exporting `PhoneApp` and `ReadFile`) as the [iPhone app](IOS.md).
 Rather than maintaining a hand-written JNI wrapper, `crates/app-bridge` builds
 as `libamux_app.so` (`cdylib`), and `crates/uniffi-bindgen` generates the
 Kotlin value types and JNA bridge bindings from `build/uniffi.toml` at build
@@ -53,21 +54,22 @@ release APK, and Buck2's cache means a Kotlin-only edit builds no Rust.
 
 Buck2 builds the app (see [Building](#building)); each module is a package
 with its own `BUCK` file, and the libraries' versions live in one catalog,
-`apps/android/libs.versions.toml`. Dependency injection is
-manual constructor wiring in `Composition.kt` (no Hilt, Dagger, KAPT or
-Retrofit), with OkHttp and `kotlinx.serialization` behind plain interfaces.
+`apps/android/libs.versions.toml`. Dependency wiring is plain constructor
+assembly in `PhoneHost` and `PhonePlatform` (no Hilt, Dagger, KAPT or
+Retrofit).
 
 | Module | Plugin | Owns |
 | --- | --- | --- |
-| `:core:values` | Pure JVM | UniFFI-generated Kotlin value types mirroring `wire`, `ui-state`, `ui-view` and `app-values` (`uniffi-bindgen`), written by the build and never committed; zero Android imports |
-| `:core:words` | Pure JVM | Wording (`ChatWords`, `ChatCard` and `LiveWork`, what the overview lists and what its tab says, `FleetWords`, `FleetRow`, `DeleteWords`, `SignInWords`, `PlaceNames`, `Elapsed`, `OpenableLink`, `RowState`, `RailJoin`, `Subagents`); zero Android imports, runs on the JVM. It parses no markdown: prose arrives parsed from the shared view layer as `Markdown` blocks and inline runs, which `:features`' `MarkdownView` draws |
+| `:core:values` | Pure JVM | UniFFI-generated Kotlin bindings for `wire`, `ui-state`, `ui-format`, `app-values`, `app-core`, `app-desk`, `app-phone` and `app-bridge` (`amux_bridge.kt`, `Values.kt`), written by the build and never committed; zero Android imports |
+| `:core:words` | Pure JVM | Wording (`ChatWords`, `ChatCard`, `FleetWords`, `FleetRow`, `DeleteWords`, `SignInWords`, `PlaceNames`, `Elapsed`, `OpenableLink`, `RowState`, `RailJoin`, `Subagents`, `UsageWords`, `ReportWords`, `FilesWords`, `AccountWords`, `CloudWords`); zero Android imports, runs on the JVM. It parses no markdown: prose arrives parsed from `ui-format` as `Markdown` blocks and inline runs, which `:features`' `MarkdownView` draws |
 | `:push` | Pure JVM | `Said.kt`, `OpenedPush`, `PushWords`, `PushAlert`, the HPKE opener (`Hpke`, `SealedPush`: `X25519` + `HKDF-SHA256` + `ChaCha20-Poly1305`, info `amux push 1`) and `PushKeyStore`; its tests open the sealed pushes the daemon's tests write (`apps/apple/Packages/AmuxPush/Tests/AmuxPushTests/Fixtures/sealed-pushes.json`, shared with the iPhone's); zero Rust and zero Android UI |
-| `:core:runtime` | Android library | Generated UniFFI bridge bindings (`amux_bridge.kt`), `CoreLoop`, `Runtime`, `Profile`, `Chat`, `RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `ReviewSession`, `Files` and `FilesModel`, `TerminalSession`, `FleetStore`, `HostsStore`, `PairingStore`, `NewAgentStore`, `AccountRegistry`, `SignInStore`, `SignInOffers`, `RemovalStore`, `DeletionStore`, `EntitlementWatch`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`, `AppLifecycleObserver`, `AmuxCloudService`, `ReportStore` / `ReportAssembly`, and the `PushRegistrar` and `BillingStoreFront` seams |
+| `:core:mirror` | Android library (Compose) | `PhoneCore` (drives `PhoneApp` across the main thread and `amux-core` wake thread), `PhoneMirror`, `SharedMirror` and `Part` (Compose-observable mirror of every frame, page and open chat `app-phone` hands over) |
+| `:core:runtime` | Android library | Android platform runtime helpers (`InstallationPaths`, `Identifiers`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`) and `host-jni` (`libamux_app.so` for host JVM tests) |
 | `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, code and diff colours after One Dark Pro and One Light, bundled Geist (words) and JetBrains Mono (code) fonts, a terminal's 16 colours and the contrast they are held to (`TerminalPalette`), tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
 | `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `OverviewCard`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewMap`, `ReviewRoundSheet`, `FolderScreen`, `FilesSearchScreen`, `FileScreen`, `TerminalScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `UsageScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
-| `:shell` | Android library (Compose) | `Router`, `Route`, `Shell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings route, Extended FAB, predictive back), `DeepLink`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `NotificationChannels`, one route composable per screen (`AgentsRoute`, `HostsRoute`, `ChatRoute`, `ReviewRoute`, `FolderRoute`, `FilesSearchRoute`, `FileRoute`, `TerminalRoute`, `SettingsRoute`, `NewAgentRoute`) that collects its own stores, and pure per-screen mappers (`ChatMappers`, `AgentsMappers`, `HostsMappers` and the rest) |
-| `:test-support` | Android library (debug/test only) | `Door` NDJSON protocol, `ScriptedChat`, `ScriptedCloudService`, `ScriptedBillingStoreFront` and `Stories` aligned with `tests/stories.json`; never linked into `release` |
-| `:app` | Android application | `AmuxApplication`, edge-to-edge portrait `MainActivity`, `Composition.kt`, `ReportFreezer`, `FileProvider`; under `src/debug/`: `DoorServer`, `DoorHost`, `StorybookActivity` and debug hooks; under `src/release/`: no-op hooks |
+| `:shell` | Android library (Compose) | `PhoneShell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings and New Agent pages, predictive back driven by `PhoneMirror`), `CoreAccounts`, `CoreFiles`, `CorePreview`, `CoreReview`, `CoreTerminal`, `CoreUsage`, `BridgeCodeHighlighting`, `KeptCodeSize`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `PreviewRules` and `NotificationChannels` |
+| `:test-support` | Android library (debug/test only) | `Door` NDJSON protocol, `PhoneScreens` (`crates/phone-stories` snapshots), `PhoneVisit`, `ScriptedSignIn`, `MarkdownFixtures` and `Stories` aligned with `tests/stories.json`; never linked into `release` |
+| `:app` | Android application | `AmuxApplication`, edge-to-edge portrait `MainActivity`, `PhoneHost`, `PhonePlatform`, `PhoneStore` (Google Play Billing), `PickedFiles`, `AndroidPushKeyStore`, `AmuxMessagingService`, `FirebasePushBridge`, `ReportFreezer`, `FileProvider`; under `src/debug/`: `DoorServer`, `DoorHost`, `BenchDoor`, `StorybookActivity` and debug hooks; under `src/release/`: no-op hooks |
 
 `just android lint` runs three checks, each a Buck2 test (`//apps/android:feature-lint`,
 `:strings-lint` and `:test-waits-lint`) that the gate runs too:
@@ -93,74 +95,57 @@ drift, since the build generates them from Rust, and `:push`'s tests verify
 
 ## From the runtime to a screen
 
-`Composition` builds one `RuntimeCoordinator` per process and starts the
-embedded installation under `context.filesDir/amux/installation`, reading the
-phone's local store before any network is dialled so the first frame shows what
-the phone last held.
+`AmuxApplication` owns one `PhoneHost` per process, which starts `PhoneApp`
+(`phoneStart`) off the main thread under `context.filesDir/amux/installation`,
+reading the phone's local store before any network is dialled so the first frame
+shows what the phone last held.
 
-Kotlin owns the loop (`CoreLoop` in `:core:runtime`):
+`PhoneCore` in `:core:mirror` drives `PhoneApp` and keeps `PhoneMirror` level:
 
-- One single-threaded daemon executor (`amux-core`) owns every blocking or
-  stepping call (`runtimeStart`, `runtimeStop`, `profileOpen`, `sessionOpen`,
-  `runtimeFeed`, `runtimeStep`).
-- A dedicated wake-watcher thread blocks in `AmuxRuntime.waitWake`,
-  which calls `libc::poll` over the bridge's `wake_fd` and a per-runtime stop
-  latch. `interruptWake` and `stop` set the latch, which nothing
-  ever reads, so the watcher leaves even when a step has just read the wake
-  descriptor empty, on both Android and host JVM tests. Whenever the descriptor becomes readable, the
-  watcher schedules `step()` on `amux-core` and waits for the step to drain the
-  descriptor before polling again.
-- Each step decodes fleet deltas, chat deltas, sign-in offers, onboarding
-  state, pairing updates, profile list changes and ticketed act answers off the
-  main thread, then delivers deltas and answers together in one ordered
-  dispatch onto `Dispatchers.Main.immediate`. Any caller awaiting an act
-  therefore always observes the post-delta UI state. The answers are read
-  apart from the deltas, so a delta this build cannot read is logged and its
-  step skipped, as on iPhone, while every act waiting on that step still
-  answers.
-- When the bridge itself fails and the runtime stops without being asked,
-  `CoreLoop` tells `RuntimeCoordinator`, which lets the runtime go and raises
-  the store failure, so the app shows the failure screen with Relaunch rather
-  than a fleet that no longer moves.
-- Nothing on the main thread waits for the core thread: opening a profile or
-  a chat suspends, and stopping the runtime finishes off the main thread.
+- On the main thread, `PhoneCore.send(PhoneIntent)` and `PhoneCore.host(HostNews)`
+  step `PhoneCore` synchronously and return a `PhoneChanges` in the same turn,
+  which `PhoneMirror.apply` commits to Compose state before `PhonePlatform.run`
+  executes any returned `Effect`s.
+- A dedicated daemon thread (`amux-core`) blocks in `PhoneApp.waitWake(-1)` and
+  calls `PhoneApp.pump()`. When `pump()` returns `true` (daemon replies, stream
+  updates or timers moved the core), it posts a single main-thread turn to call
+  `PhoneApp.take()` and apply the coalesced `PhoneChanges`. Inside `PhoneApp`,
+  a dedicated `amux-installation` thread steps the embedded installation's cores
+  while one confined Tokio thread runs links, channels and gRPC.
+- A separate single-threaded `amux-lifecycle` executor in `PhoneHost` runs
+  blocking installation lifecycle calls (`phoneStart`, `PhoneApp.lifecycle`,
+  `PhoneApp.warm`) in order without ever blocking the main thread.
+- If `phoneStart` fails (for instance because the installation store cannot be
+  opened), `PhoneHost.state` moves to `PhoneHost.State.Failed`, replacing
+  `PhoneShell` with `StoreFailureScreen` and a **Relaunch** action.
 
-`StoreBundle` manages the open `FleetStore`, `HostsStore`, `PairingStore`,
-`NewAgentStore`, `UsageStore`, `SignInOffers` and open `ChatModel` instances for one account.
-`UsageStore` holds what is left of each provider account, read from the fleet
-when the hosts move and every half minute while the list or the page shows (a
-window resets with the clock alone), and asks every host what its agents used
-only while a Usage page is open.
-`HostsStore` keeps which paired computers the phone is still dialling since
-the app came forward (12 seconds at most) and tells the runtime each time they
-change; the runtime lists them as connecting, by name among the relayed
-computers, so the Computers tab, the host page and the New
-Agent picker draw the group and order they are handed.
-`ChatModel` maintains the windowed row keys, `following` and `arrivalsHeld`
-state, top-edge paging, reset reloads, per-key row invalidation, persisted
-drafts as `Draft` values (words with each attachment where it was put among
-them), attachment checks (the shared layer's `Chat::attachment_refusal`: one
-too large, or of a kind the agent takes none of, is refused in its words before
-anything is read or stored), slash-command autocomplete (`command_matches`),
-held stops, subagent status stamping from
-`ChatAgents`. A picked photo or file is named by the SHA-256 of its bytes, as
-the agent's host names what it stores, so it goes into the draft at the caret
-at once while `put_blob` runs behind; sending waits for it, and one that
-cannot be stored leaves the draft with a notice saying why. A new agent's
-first message goes with the request that starts it (`NewAgent.first`,
-`NewAgent.files`; see [the shared start](ATTACHMENTS.md)). Active chats are retained
-through refcounted viewer leases plus a five-minute cache so moving between a
-chat and its Changes view never evicts a live chat. A route takes its lease in a `RememberObserver`, so a composition
-that is abandoned before it commits releases it; a chat already open is leased
-at once, and one that is not opens on the core thread while the route draws
-its ground.
+All application state — fleet, devices, pairing, new agent, usage, sign-in
+offers, accounts, reviews, files, previews, terminals and open chats — lives in
+Rust (`app-phone` / `app-core`) and is mirrored into Compose state by
+`PhoneMirror` and `SharedMirror`. `PhoneShell` renders the active tab, stack
+pages, sheets and dialogs directly from `PhoneMirror` and sends every user
+action back as a `PhoneIntent`, while `PhonePlatform` performs OS effects
+(keeping state on disk, reading picked files off the main thread and calling
+`PhoneApp.fileRead`, launching Custom Tabs OAuth, Google Play Billing via
+`PhoneStore`, push tokens, dictation, and sharing/saving files) and posts
+results back through `HostNews`.
+
+For each open chat, `app-core` maintains the windowed row keys, `following` and
+`newActivity` state, top-edge paging, reset reloads, per-key row updates,
+persisted drafts (words with each attachment at its place), attachment checks,
+slash-command autocomplete, held stops and subagent standing. A picked photo or
+file is read off the main thread and hashed in Rust via `PhoneApp.fileRead`;
+a new agent's first message travels with the start request (see
+[the shared start](ATTACHMENTS.md)). Active chats stay open in `app-core` as
+long as their pages or tools remain on the stack, so moving between a chat and
+its Changes, Files or Terminal views never evicts a live chat.
 
 ## The agents list
 
 `AgentsHome` draws what the iPhone's does: Settled at the head, the agents
 that have stopped or need the person as cards, then those at work, a line
-each under a **Working** heading. A chat counts as looked at while its
-route is resumed (`ChatRoute`), which is what quiets its card.
+each under a **Working** heading. A chat counts as looked at while it is on top
+of the stack with the app foregrounded, which is what quiets its card.
 
 ## Chat messages and the composer
 
@@ -304,26 +289,22 @@ Platform chrome follows Android conventions:
   files, since a tap there picks an answer.
 - **One size for code:** `CodeSize` holds the size code is drawn at in Files,
   Review and terminals, in sp so that the system's text size still applies on
-  top. `Shell` provides the one the phone keeps as `LocalCodeSize`, and a
+  top. `PhoneShell` provides the one the phone keeps as `LocalCodeSize`, and a
   pinch over code sets it in steps of half a point, because each step lays out
   what is on screen again.
 
 ## Files
 
 The folders, the search and the file pages of one agent, or of one device,
-draw one look through its files ([FILES.md](FILES.md)). `OpenFiles` in
-`:core:runtime` opens a look when a screen first needs it and leases it to
-every screen that shows a part, so going back shows what was there; one that
-nobody shows stays a while, with the files opened lately. `FilesModel` turns
-what moves in it into state, and `FileSession` is one file on its page: it
-reads as the page opens and when the person asks, and shows the page read
-before meanwhile. The last few files read are kept, since a file can be
-megabytes.
-
-`Route.Folder`, `Route.FilesSearch` and `Route.File` are pushed over what
-opened them: the chat card, a device's page, the review, or another file. A
-file the review opens is named from the top of the repository, which the look
-says once it has begun.
+draw one look through its files ([FILES.md](FILES.md)), owned by `app-core` and
+adapted for Compose in `CoreFiles` (`:shell`). `PhonePage.Tool` (for an agent)
+and `PhonePage.DeviceFiles` (for a device alone) sit on `app-phone`'s stack
+over what opened them: the chat card, a device's page, the review, or another
+file. File content is fetched off the main thread through `PhoneCore.file`
+(`ReadFile`), which supplies text, bytes, syntax highlighting, parsed markdown
+and in-file search results without blocking the UI thread. A file the review
+opens is named from the top of the repository, which the look says once it has
+begun.
 
 Both ways of drawing a file are lazy: prose is a markdown block to a row, and
 source is a line to a row, found by its offset in the text (`FileLines`). A
@@ -340,32 +321,32 @@ Only the number column picks lines, so holding the text still selects it.
 Startup requires no account. With nobody signed in, the installation holds one
 unbound profile and reaches paired machines on the local network. The first
 sign-in binds that profile; additional accounts get their own profiles, and
-switching accounts swaps the active `StoreBundle` without restarting the
-installation.
+switching accounts swaps the active profile in `app-core` without restarting
+the installation.
 
 `AndroidManifest.xml` sets `android:allowBackup="false"`, and both
 `data_extraction_rules.xml` and `backup_rules.xml` exclude `amux/installation`
 so device keys and session tokens never leave the phone through cloud backup or
 device-to-device transfer.
 
-`AppLifecycleObserver` wires `ProcessLifecycleOwner` into runtime lifecycle
-inputs (`Foreground`, `Background`, and `Suspending`, which closes links
-and checkpoints every profile's SQLite WAL before returning). `AndroidNetworkWatch`
+`PhoneHost` wires `ProcessLifecycleOwner` into `PhoneApp.lifecycle` inputs
+(`Foreground`, `Background`, and `Suspending`, which closes links and
+checkpoints every profile's SQLite WAL before returning). `AndroidNetworkWatch`
 registers a `ConnectivityManager.NetworkCallback` and feeds `NetworkChanged`
 whenever connectivity or link properties move, suppressing initial registration
 bursts and signal-strength noise.
 
-`EntitlementWatch` refreshes the account's plan from `amux.sh` on foreground
-and when Settings opens (at most once per 30 seconds), asking the relay link to
-re-read its credential whenever entitlement changes.
+`app-core` refreshes the account's plan from `amux.sh` on foreground and when
+Settings opens (at most once per 30 seconds), asking the relay link to re-read
+its credential whenever entitlement changes.
 
-`AmuxCloudService` calls `amux.sh` through the shared client in Rust
-(`StatelessRequest::Account`), the one the iPhone app calls too, so the
+`PhonePlatform` calls `amux.sh` through the shared client in Rust
+(`accountRequest` in `app-bridge`), the one the iPhone app calls too, so the
 requests, the answers and the choices between them (where a blocked deletion
-sends the person, which store bought a subscription) are made once. What it
-keeps is the phone's own: the Custom Tabs sign-in, a sign-in's session token
-until the runtime keeps it, and the app's words for each `AccountFailure`.
-[The cloud page](CLOUD.md) has the calls.
+sends the person, which store bought a subscription) are made once. What
+Android keeps is the phone's own: the Custom Tabs sign-in (`OAuthBrowser`),
+handing the result back to `PhoneCore` via `HostNews`, and wording account
+failures. [The cloud page](CLOUD.md) has the calls.
 
 ## Platform integrations
 
@@ -383,26 +364,24 @@ until the runtime keeps it, and the app's words for each `AccountFailure`.
   `android:launchMode="singleTask"` so the redirect closes the Custom Tab
   without stacking a second activity. A sign-in returning a different account
   opens a confirmation dialog before binding any token.
-- **App Links (`DeepLink`):** `MainActivity` claims `https://amux.sh/p` with
+- **App Links:** `MainActivity` claims `https://amux.sh/p` with
   `android:autoVerify="true"` for both cold and warm launches. Invitation
   payloads stay in the URL fragment (`https://amux.sh/p#<invitation>`), which no
-  web server sees, and are validated before opening the pairing sheet.
-- **Account offered across a pairing (`SignInOffers`):** A paired machine can
-  offer its `amux.sh` account over the encrypted link, raising a bottom sheet to
-  accept or decline without another browser round trip; a signed-in phone can
+  web server sees, and are forwarded to `PhoneCore` to open the pairing sheet.
+- **Account offered across a pairing:** A paired machine can offer its `amux.sh`
+  account over the encrypted link, raising a bottom sheet (`CoreSignInOfferSheet`)
+  to accept or decline without another browser round trip; a signed-in phone can
   likewise offer its account to a signed-out computer it just paired.
-- **Report a Problem (`ReportFreezer`, `ReportSheet`, `ReportStore`):**
+- **Report a Problem (`ReportFreezer`, `CoreReport`, `PhonePlatform`):**
   `MainActivity` registers API 34's `Activity.ScreenCaptureCallback`
   (`DETECT_SCREEN_CAPTURE`). Taking a screenshot freezes the window via
   `PixelCopy` (one owner for each bitmap at a time, a `View.draw` fallback,
-  `WindowInspector` overlay compositing and off-main-thread PNG encoding), starts
-  the profile's diagnostic dump bound to the active account/profile ID, and shows
-  a dismissible banner offering to open **Report a Problem** (also reachable from
-  Settings). In the report overlay, the user can drag boxes to mark areas or tap
-  **Hide** on a box; `BitmapReportImageRedactor` burns opaque black rectangles
-  directly into the uploaded `frame.png` off the main thread before
-  `ReportAssembly` hands `report.json`, `frame.png` and the dump to
-  `Profile.submitReport`.
+  `WindowInspector` overlay compositing and off-main-thread PNG encoding), and
+  hands it to `PhoneCore` to begin a report (also reachable from Settings). In
+  the report overlay, the user can drag boxes to mark areas or tap **Hide** on
+  a box; `PhonePlatform` burns opaque black rectangles directly into the
+  uploaded `frame.png` off the main thread in response to `Effect.ReadPicture`
+  and returns the redacted bytes through `PhoneApp.fileRead`.
 - **Voice dictation (`AndroidSpeechDictation`):** Wraps Android's
   `SpeechRecognizer` (`RECORD_AUDIO` permission and `RecognitionService` query)
   behind `DictationController`, distinguishing user-initiated `stop()` (which
@@ -428,24 +407,26 @@ the shell is replaced by `StoreFailureScreen` with a single **Relaunch** action.
 
 ## Push and billing
 
-- **Push delivery (`PushRegistrar`):** when the build carries a
-  `google-services.json`, `Composition` wires `FcmPushRegistrar`: each
+- **Push delivery (`FirebasePushBridge`, `AmuxMessagingService`):** when the
+  build carries a `google-services.json`, `PhonePlatform` fetches the FCM token
+  via `FirebasePushBridge` and reports it to `PhoneCore` via `HostNews`: each
   profile's key lives in `AndroidPushKeyStore` (Android Keystore AES-GCM under
-  the backup-excluded `amux/installation/push-keys`), the FCM token is
-  registered with `amux.sh`, and `AmuxMessagingService` opens each push with
+  the backup-excluded `amux/installation/push-keys`), `app-core` registers the
+  token with the profile, and `AmuxMessagingService` opens each push with
   `SealedPush` and posts it on a `NotificationChannels` channel
   (`POST_NOTIFICATIONS`). A tap opens the agent's chat, or the terminal whose
   command finished; that notice is posted over an open chat, and opening the
-  chat does not clear it, since the chat does not say what it says. The file is not committed: put the Firebase
-  console's copy at `apps/android/app/google-services.json`, and the build
-  writes the resources Firebase starts from out of it
-  (`apps/android/tools/google-services.py`). Without the file,
-  `NoOpPushRegistrar` takes its place.
-- **Google Play Billing (`BillingStoreFront` / `StubBillingStoreFront`):**
-  `PaywallStore` and `PaywallScreen` speak only to `BillingStoreFront`.
-  `StubBillingStoreFront` reports in-app purchases unavailable while keeping
-  the Pro and trial entitlements read from `amux.sh`, and sends people to
-  `amux.sh` to subscribe or manage their plan.
+  chat does not clear it, since the chat does not say what it says. The file is
+  not committed: put the Firebase console's copy at
+  `apps/android/app/google-services.json`, and the build writes the resources
+  Firebase starts from out of it (`apps/android/tools/google-services.py`).
+  Without the file, `FirebasePushBridge.isAvailable` returns `false` cleanly.
+- **Google Play Billing (`PhoneStore`):** `PhonePlatform` delegates store
+  effects from `app-core` (fetching plans, launching the Play Billing sheet,
+  restoring purchases, acknowledging finished purchases) to `PhoneStore` over
+  `BillingClient`, reporting results back through `HostNews.Store`. When Play
+  Billing is unavailable, users keep the Pro and trial entitlements read from
+  `amux.sh` and can manage their plan on `amux.sh`.
 
 ## Building
 

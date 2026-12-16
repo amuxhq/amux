@@ -15,25 +15,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import sh.amux.core.runtime.AccountId
-import sh.amux.core.runtime.PushAccount
-import sh.amux.core.runtime.PushRegistrar
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class NotificationChannelsTest {
-    private class RecordingPushRegistrar : PushRegistrar {
-        val permittedHistory = mutableListOf<Boolean>()
-
-        override fun updateAccounts(accounts: List<PushAccount>) = Unit
-        override fun updatePermitted(permitted: Boolean) {
-            permittedHistory += permitted
-        }
-        override fun updateToken(token: ByteArray) = Unit
-        override suspend fun withdraw(account: AccountId) = Unit
-        override suspend fun settled() = Unit
-    }
-
     @Test
     fun ensureCreatedCreatesAttentionAndGeneralChannelsIdempotently() {
         val app = RuntimeEnvironment.getApplication()
@@ -57,31 +42,25 @@ class NotificationChannelsTest {
     }
 
     @Test
-    fun syncPermissionReflectsPermissionAndChannelStateInPushRegistrar() {
+    fun queryStatusReflectsPermissionAndChannelState() {
         val app = RuntimeEnvironment.getApplication()
         val manager = app.getSystemService(NotificationManager::class.java)
-        val registrar = RecordingPushRegistrar()
 
         NotificationChannels.ensureCreated(app)
 
-        // Initially denied
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val deniedStatus = NotificationChannels.syncPermission(app, registrar)
+        val deniedStatus = NotificationChannels.queryStatus(app)
         assertFalse(deniedStatus.permissionGranted)
         assertFalse(deniedStatus.permitted)
-        assertEquals(listOf(false), registrar.permittedHistory)
 
-        // Grant permission with enabled notifications and attention channel
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(manager).setNotificationsEnabled(true)
-        val grantedStatus = NotificationChannels.syncPermission(app, registrar)
+        val grantedStatus = NotificationChannels.queryStatus(app)
         assertTrue(grantedStatus.permissionGranted)
         assertTrue(grantedStatus.notificationsEnabled)
         assertTrue(grantedStatus.attentionChannelEnabled)
         assertTrue(grantedStatus.permitted)
-        assertEquals(listOf(false, true), registrar.permittedHistory)
 
-        // Mute the attention channel
         manager.createNotificationChannel(
             NotificationChannel(
                 NotificationChannels.CHANNEL_ATTENTION,
@@ -89,10 +68,9 @@ class NotificationChannelsTest {
                 NotificationManager.IMPORTANCE_NONE,
             ),
         )
-        val mutedStatus = NotificationChannels.syncPermission(app, registrar)
+        val mutedStatus = NotificationChannels.queryStatus(app)
         assertFalse(mutedStatus.attentionChannelEnabled)
         assertFalse(mutedStatus.permitted)
-        assertEquals(listOf(false, true, false), registrar.permittedHistory)
     }
 
     @Test

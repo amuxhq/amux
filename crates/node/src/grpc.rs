@@ -14,12 +14,11 @@ use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 
 use agent_dir::local_socket::{LocalListener, LocalStream};
-use futures_util::Stream;
+use futures_util::{Stream, StreamExt as _};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tonic::Status;
-use uuid::Uuid;
-use wire::ErrorCode;
 use wire::profile_admin_service_server::ProfileAdminServiceServer;
 
 use crate::runtime::{AgentId, ProfileRuntime};
@@ -41,15 +40,36 @@ pub(crate) fn upgrade(runtime: &Weak<ProfileRuntime>) -> Result<Arc<ProfileRunti
 }
 
 pub(crate) fn agent_id(bytes: &[u8]) -> Result<AgentId, Status> {
-    Uuid::from_slice(bytes).map_err(|_| {
-        status(wire_error(
-            ErrorCode::InvalidArgument,
-            format!("an agent id is 16 bytes, not {}", bytes.len()),
-        ))
-    })
+    crate::changes::named_agent(bytes).map_err(status)
 }
 
 pub(crate) type EventStream<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
+
+/// `parts` as a call answers them, worked out on a task of their own up to
+/// `ahead` of what the caller has read. The caller ending the call ends the
+/// work.
+pub(crate) fn streamed<T: Send + 'static>(
+    mut parts: crate::handle::Parts<T>,
+    ahead: usize,
+) -> tonic::Response<EventStream<T>> {
+    let (send, mut sent) = mpsc::channel(ahead);
+    tokio::spawn(async move {
+        loop {
+            let part = tokio::select! {
+                biased;
+                () = send.closed() => return,
+                part = parts.next() => part,
+            };
+            let Some(part) = part else { return };
+            if send.send(part.map_err(status)).await.is_err() {
+                return;
+            }
+        }
+    });
+    tonic::Response::new(Box::pin(futures_util::stream::poll_fn(move |cx| {
+        sent.poll_recv(cx)
+    })))
+}
 
 /// A connection accepted on a local socket, as tonic serves it.
 pub(crate) struct Connection(LocalStream);

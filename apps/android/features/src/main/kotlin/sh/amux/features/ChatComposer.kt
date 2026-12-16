@@ -24,9 +24,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TasksView
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TasksView
 import sh.amux.design.IconSize
 import sh.amux.design.AmuxShapes
 import androidx.compose.animation.core.LinearEasing
@@ -55,7 +55,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.graphics.Color
-import sh.amux.uiview.draftRuns
+import sh.amux.uiformat.draftRuns
 import sh.amux.design.AmuxFonts
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
@@ -105,31 +105,32 @@ import sh.amux.design.ThumbTarget
 import sh.amux.design.spillTarget
 import androidx.compose.foundation.layout.heightIn
 import sh.amux.uistate.Activity
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.CommandMatch
+import sh.amux.uiformat.AttachmentView
+import sh.amux.appcore.CommandMatch
+import sh.amux.appcore.CommandView
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ComposerView
-import sh.amux.uiview.ControlsSummary
+import sh.amux.appcore.SessionComposer
+import sh.amux.appcore.ControlsSummary
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.GroupState
 import sh.amux.uistate.JobStop
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.Reach
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.Reach
 import sh.amux.uistate.Refusal
 import sh.amux.uistate.RefusalReason
-import sh.amux.uiview.RefusedPrompt
+import sh.amux.appcore.RefusedPrompt
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.SentPrompt
-import sh.amux.uiview.SignInView
-import sh.amux.uiview.Underway
+import sh.amux.appcore.SentPrompt
+import sh.amux.appcore.SignInView
+import sh.amux.appcore.Underway
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
 import sh.amux.words.EMPTY_GROUP_STATE
 import sh.amux.words.nativeRunner
 import sh.amux.words.nativeTakesNoMessages
 import sh.amux.words.signInDetail
-import sh.amux.uiview.ReviewChip
+import sh.amux.appcore.ReviewChip
 import sh.amux.appvalues.Draft
 import sh.amux.words.EMPTY_DRAFT
 import sh.amux.words.isBlank
@@ -155,6 +156,7 @@ object ChatComposerTags {
     const val EXITED_HEAD: String = "chat.exited"
     const val ENDED: String = "chat.ended"
     const val SIGN_IN_NOTICE: String = "chat.foot.sign-in"
+    const val START_UNKNOWN: String = "chat.foot.start-unknown"
     const val NOTICE: String = "chat.notice"
     const val DOCK: String = "chat.dock"
     const val SLASH_POPUP: String = "chat.slash.popup"
@@ -193,7 +195,7 @@ object ChatComposerTags {
  */
 @Immutable
 data class ChatComposerState(
-    val composer: ComposerView,
+    val composer: SessionComposer,
     /** The draft: its words with each attachment where it was put among them. */
     val message: Draft = EMPTY_DRAFT,
     /** How many of the composer's edits the model had taken when it wrote [message]. */
@@ -218,6 +220,8 @@ data class ChatComposerState(
     val activitySubject: String? = null,
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val signIn: SignInView? = null,
+    /** Nobody knows whether this new agent started. */
+    val startUnknown: Boolean = false,
     val queued: List<QueuedRow> = emptyList(),
     val underway: List<SentPrompt> = emptyList(),
     val refused: List<RefusedPrompt> = emptyList(),
@@ -302,18 +306,29 @@ fun ChatComposer(
         // provider subagent takes no messages, so it has no notice, nor
         // has an agent nothing resumes.
         if (state.signIn != null && nativeMode == null && !ended) {
-            SignInNoticeCard(
-                signIn = state.signIn,
-                host = state.host,
+            val signIn = state.signIn
+            NoticeCard(
+                title = remember(signIn.providerName) { ChatWords.needsSignIn(signIn.providerName) },
+                detail = remember(signIn, state.host) { ChatWords.signInDetail(signIn, host = state.host) },
+                tag = ChatComposerTags.SIGN_IN_NOTICE,
+            )
+        }
+
+        if (state.startUnknown) {
+            NoticeCard(
+                title = ChatWords.START_UNKNOWN,
+                detail = remember(state.host) { ChatWords.startUnknownDetail(state.host) },
+                tag = ChatComposerTags.START_UNKNOWN,
             )
         }
 
         ChatDockCard(state = state, callbacks = callbacks)
 
         if (nativeMode == null && state.slashMatches.isNotEmpty()) {
+            val matches = state.slashMatches.take(MAX_SLASH_POPUP_ITEMS)
             SlashMatchesPopup(
-                matches = state.slashMatches.take(MAX_SLASH_POPUP_ITEMS),
-                onPick = callbacks.onPickCommand,
+                commands = matches.map { it.command },
+                onPick = { callbacks.onPickCommand(matches[it]) },
             )
         }
 
@@ -321,7 +336,7 @@ fun ChatComposer(
             NativeSubagentComposerCard(
                 stop = nativeMode.stop,
                 provider = state.provider,
-                phase = state.phase,
+                exited = (state.phase as? PhaseView.Exited)?.cause,
                 onStop = callbacks.onStopNative,
             )
         } else if (ended) {
@@ -347,14 +362,13 @@ fun ChatComposer(
 }
 
 @Composable
-private fun SignInNoticeCard(
-    signIn: SignInView,
-    host: String,
+internal fun NoticeCard(
+    title: String,
+    detail: String,
+    tag: String,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
-    val title = remember(signIn.providerName) { ChatWords.needsSignIn(signIn.providerName) }
-    val detail = remember(signIn, host) { ChatWords.signInDetail(signIn, host = host) }
 
     AmuxChrome(
         modifier = Modifier
@@ -365,7 +379,7 @@ private fun SignInNoticeCard(
                 reportedLabel = title
                 reportedValue = detail
             }
-            .testTag(ChatComposerTags.SIGN_IN_NOTICE),
+            .testTag(tag),
     ) {
         Row(
             modifier = Modifier
@@ -531,7 +545,7 @@ private fun ChatDockCard(
 
 /** A prompt on one line after its glyph, its state under it, and its acts as glyphs at the row's end. */
 @Composable
-private fun DockTrayRow(
+internal fun DockTrayRow(
     text: String,
     state: String,
     warn: Boolean,
@@ -592,10 +606,10 @@ private fun DockTrayRow(
 }
 
 /** The dock's rows: a head or background row, and a prompt row with its state under it. */
-private val DockRowHeight = 52.dp
+internal val DockRowHeight = 52.dp
 
 /** The column the dock's leading glyphs sit in. */
-private val DockGlyph = 18.dp
+internal val DockGlyph = 18.dp
 
 /** "Not sent · why", in the words every refusal in the chat uses. */
 @Composable
@@ -603,9 +617,9 @@ private fun refusalMessage(refusal: Refusal): String =
     stringResource(R.string.chat_composer_refused_prefix, ChatNotices.refusal(refusal))
 
 @Composable
-private fun SlashMatchesPopup(
-    matches: List<CommandMatch>,
-    onPick: (CommandMatch) -> Unit,
+internal fun SlashMatchesPopup(
+    commands: List<CommandView>,
+    onPick: (Int) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
@@ -620,15 +634,14 @@ private fun SlashMatchesPopup(
                 .fillMaxWidth()
                 .padding(vertical = Space.xs),
         ) {
-            matches.forEachIndexed { index, match ->
+            commands.forEachIndexed { index, command ->
                 if (index > 0) AmuxHairline(color = colors.hairline.copy(alpha = 0.5f))
-                val command = match.command
                 val spoken = remember(command) { ChatWords.command(command) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = ThumbTarget.MinSize)
-                        .clickable(role = Role.Button, onClick = { onPick(match) })
+                        .clickable(role = Role.Button, onClick = { onPick(index) })
                         .semantics { contentDescription = spoken }
                         .padding(horizontal = Space.l, vertical = Space.s)
                         .testTag(ChatComposerTags.slashMatch(command.name)),
@@ -812,7 +825,7 @@ private fun StandardComposerCard(
             // controls' targets sit close below it.
             DraftTextField(
                 field = field,
-                images = state.images,
+                images = state.images::get,
                 placeholder = placeholder,
                 style = typography.body.copy(color = colors.ink),
                 outputTransformation = markdown,
@@ -978,7 +991,7 @@ private fun StandardComposerCard(
  * capsule's ends would cut into a second line.
  */
 @Composable
-private fun ModelChip(
+internal fun ModelChip(
     chip: ChatWords.ControlsChip,
     warnsPermission: Boolean,
     provider: String?,
@@ -1115,10 +1128,10 @@ private val ModelChipHeight = 34.dp
 internal const val LARGE_TEXT_SCALE = 1.3f
 
 /** The composer's round attach, send and stop controls, as iOS draws them. */
-private val ComposerDisc = 34.dp
+internal val ComposerDisc = 34.dp
 
 /** The one gap between the footer's drawn controls: a 48 dp target's spill on each side. */
-private val ComposerGap = ThumbTarget.MinSize - ComposerDisc
+internal val ComposerGap = ThumbTarget.MinSize - ComposerDisc
 
 @Composable
 private fun ComposerPrimaryControl(
@@ -1193,18 +1206,17 @@ private fun ComposerPrimaryControl(
 }
 
 @Composable
-private fun NativeSubagentComposerCard(
+internal fun NativeSubagentComposerCard(
     stop: JobStop,
     provider: String?,
-    phase: PhaseView,
+    exited: ExitCause?,
     onStop: (key: String) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
     val runnerTitle = remember(provider) { ChatWords.nativeRunner(provider) }
-    val subtitle = remember(phase) {
-        val exited = phase as? PhaseView.Exited
-        if (exited != null) ChatWords.exited(exited.cause) else ChatWords.nativeTakesNoMessages
+    val subtitle = remember(exited) {
+        if (exited != null) ChatWords.exited(exited) else ChatWords.nativeTakesNoMessages
     }
 
     AmuxChrome(
@@ -1293,11 +1305,12 @@ private fun NativeSubagentComposerCard(
  * person's own work, kept on the agent's computer, not something picked.
  */
 @Composable
-private fun ReviewChipView(
+internal fun ReviewChipView(
     chip: ReviewChip,
     onOpen: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
+    asks: Boolean = true,
 ) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
@@ -1366,7 +1379,7 @@ private fun ReviewChipView(
             }
         }
         IconButton(
-            onClick = { confirming = true },
+            onClick = { if (asks) confirming = true else onDiscard() },
             modifier = Modifier.testTag(ChatComposerTags.REVIEW_DISCARD),
         ) {
             Icon(
@@ -1413,7 +1426,7 @@ private fun ReviewChipView(
  * draft's length are the typed ones. The runs are the shared reading every
  * client styles its draft from.
  */
-private class DraftMarkdown(private val faint: Color, private val muted: Color) : OutputTransformation {
+internal class DraftMarkdown(private val faint: Color, private val muted: Color) : OutputTransformation {
     override fun TextFieldBuffer.transformOutput() {
         val length = this.length
         for (run in draftRuns(asCharSequence().toString())) {

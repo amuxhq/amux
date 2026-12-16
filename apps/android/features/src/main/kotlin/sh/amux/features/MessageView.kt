@@ -56,11 +56,11 @@ import sh.amux.design.AmuxFonts
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProsePart
+import sh.amux.uiformat.AttachmentView
+import sh.amux.uiformat.InlineRun
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProsePart
 import sh.amux.wire.BlobRef
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink

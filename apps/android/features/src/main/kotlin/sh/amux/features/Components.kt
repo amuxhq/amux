@@ -121,7 +121,7 @@ import sh.amux.design.ProvideAmuxBackdrop
 import sh.amux.design.ThumbTarget
 import sh.amux.design.backdrop
 import sh.amux.design.edgeTarget
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 
 /**
  * The single chromatic attention dot spent strictly on "needs you".
@@ -713,9 +713,25 @@ fun AmuxSheet(
         containerColor = colors.raised,
         contentColor = colors.ink,
         contentWindowInsets = contentWindowInsets,
+        dragHandle = null,
     ) {
         ProvideAmuxBackdrop(Backdrop.Raised) {
-            Column(Modifier.onSizeChanged { height = it.height }) { content() }
+            Column(Modifier.onSizeChanged { height = it.height }) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 32.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(colors.inkFaint.copy(alpha = 0.4f)),
+                    )
+                }
+                content()
+            }
         }
     }
 }

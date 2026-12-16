@@ -5,10 +5,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import sh.amux.appcore.DeviceRow
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
-import sh.amux.uiview.Reach
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
+import sh.amux.appcore.Reach
 import sh.amux.wire.Platform
 
 /** This device itself. */
@@ -80,19 +81,36 @@ object DeviceWords {
      * Local", "Windows · seen yesterday". Until somebody has looked, a device
      * another one brought along says which: nobody paired it here.
      */
-    fun line(host: HostView, nowMs: Long): String {
-        val words = short(host, nowMs)
-        host.introducedBy?.let { by ->
-            if (host.isNew) return "Added by ${PlaceNames.host(by)} · $words"
-        }
-        val platform = host.platform?.label
-        return if (host.unpaired || platform == null) words else "$platform · $words"
+    fun line(host: HostView, nowMs: Long): String = line(
+        line = host.line,
+        lastSeenMs = host.lastSeenMs,
+        broughtBy = host.introducedBy.takeIf { host.isNew },
+        platform = host.platform.takeUnless { host.unpaired },
+        nowMs = nowMs,
+    )
+
+    /** The same, for a row of the core's device list. */
+    fun line(row: DeviceRow, nowMs: Long): String = line(
+        line = row.line,
+        lastSeenMs = row.lastSeenMs,
+        broughtBy = row.introducedBy.takeIf { row.new },
+        platform = row.platform.takeIf { row.place == DevicePlace.PAIRED || row.place == DevicePlace.THIS_DEVICE },
+        nowMs = nowMs,
+    )
+
+    private fun line(line: DeviceLine, lastSeenMs: Long?, broughtBy: String?, platform: Platform?, nowMs: Long): String {
+        val words = short(line, lastSeenMs, nowMs)
+        if (broughtBy != null) return "Added by ${PlaceNames.host(broughtBy)} · $words"
+        val label = platform?.label
+        return if (label == null) words else "$label · $words"
     }
 
     private val HostView.isNew: Boolean
         get() = fresh && introducedBy != null
 
-    private fun short(host: HostView, nowMs: Long): String = when (val line = host.line) {
+    private fun short(host: HostView, nowMs: Long): String = short(host.line, host.lastSeenMs, nowMs)
+
+    private fun short(line: DeviceLine, lastSeenMs: Long?, nowMs: Long): String = when (line) {
         DeviceLine.ThisDevice -> "This phone"
         DeviceLine.Local -> "Local"
         DeviceLine.Direct -> "Direct"
@@ -104,7 +122,7 @@ object DeviceWords {
         DeviceLine.NotYet -> "Hasn’t connected yet"
         DeviceLine.SignedOut -> "Offline · sign in to reach it"
         DeviceLine.Unpaired -> "Unpaired this phone"
-        DeviceLine.Offline -> seen(host, nowMs) ?: "Offline"
+        DeviceLine.Offline -> seen(lastSeenMs, nowMs) ?: "Offline"
         DeviceLine.OnAccount -> "On your account"
         DeviceLine.Nearby -> "Nearby"
         is DeviceLine.Through -> "Through ${PlaceNames.host(line.name)}"
@@ -112,7 +130,9 @@ object DeviceWords {
         DeviceLine.NotAround -> "Not around"
     }
 
-    private fun seen(host: HostView, nowMs: Long): String? = host.lastSeenMs?.let { "seen ${day(it, nowMs)}" }
+    private fun seen(lastSeenMs: Long?, nowMs: Long): String? = lastSeenMs?.let { "seen ${day(it, nowMs)}" }
+
+    private fun seen(host: HostView, nowMs: Long): String? = seen(host.lastSeenMs, nowMs)
 
     /**
      * When the two were last connected, for a device's own page; null when
@@ -185,4 +205,40 @@ object DeviceWords {
     /** Agents run on computers, never on a phone. */
     private val HostView.runsAgents: Boolean
         get() = platform != Platform.IOS && platform != Platform.ANDROID
+
+    // The same words, for a device on the core's list.
+
+    /** Its own page's status line. */
+    fun status(row: DeviceRow, nowMs: Long): String {
+        if (row.new && row.introducedBy != null) return line(row, nowMs)
+        val short = short(row.line, row.lastSeenMs, nowMs)
+        return when (row.line) {
+            DeviceLine.Local, DeviceLine.Direct, DeviceLine.Ssh, DeviceLine.Relayed -> "Connected · $short"
+            DeviceLine.Offline -> seen(row.lastSeenMs, nowMs)?.let { "Offline · $it" } ?: "Offline"
+            else -> short
+        }
+    }
+
+    fun lastSeen(row: DeviceRow, nowMs: Long): String? = when {
+        row.reach is Reach.Online -> "Now"
+        row.line == DeviceLine.NotYet -> "Not yet"
+        else -> row.lastSeenMs?.let { sentence(day(it, nowMs)) }
+    }
+
+    fun paired(row: DeviceRow, nowMs: Long): String? = row.pairedAtMs?.let { sentence(day(it, nowMs)) }
+
+    fun meaning(row: DeviceRow): String? = when (row.line) {
+        DeviceLine.Away ->
+            "It’s online, but only a relayed connection reaches it, and relayed connections need Pro."
+        DeviceLine.NotYet -> "It hears about this the next time both are on. Nothing to do here."
+        DeviceLine.Unpaired ->
+            "${PlaceNames.host(row.name)} no longer trusts this phone. Pair again to reach it, or remove it from your list."
+        DeviceLine.Offline, DeviceLine.SignedOut ->
+            if (row.platform != Platform.IOS && row.platform != Platform.ANDROID) {
+                "Its agents’ status updates when it’s back online."
+            } else {
+                null
+            }
+        else -> null
+    }
 }

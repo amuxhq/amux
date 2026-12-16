@@ -262,7 +262,7 @@ fn short(net: &Net, host_id: &[u8]) -> String {
 fn refusal(error: RpcError) -> wire::Error {
     match error {
         RpcError::Refused(error) => error,
-        RpcError::Transport(lost) => panic!("no answer: {lost}"),
+        lost => panic!("no answer: {lost}"),
     }
 }
 

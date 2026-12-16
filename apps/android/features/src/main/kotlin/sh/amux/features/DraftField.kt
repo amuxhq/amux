@@ -58,6 +58,7 @@ import sh.amux.wire.ByteKey
 import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
 import sh.amux.words.pictured
+import sh.amux.uiformat.AttachmentView
 import sh.amux.words.view
 
 /**
@@ -86,17 +87,36 @@ import sh.amux.words.view
  * and the field takes it, keeping the caret as far from the end as it was,
  * so a file picked at the caret leaves the caret after it.
  */
+/**
+ * A field whose text holds attachments, each as one character of its own
+ * that [DraftTextField] draws as a chip.
+ */
+internal interface ChipField {
+    val state: TextFieldState
+    val typing: InputTransformation?
+
+    /** Whether [c] stands for an attachment here, rather than for itself. */
+    fun isMark(c: Char): Boolean
+
+    /** What the attachment [c] stands for is, to draw. */
+    fun viewAt(c: Char): AttachmentView?
+
+    /** Takes out the attachment whose character is at [index], as a deletion would. */
+    fun remove(index: Int)
+}
+
 @Stable
 internal class DraftField(
     initial: Draft,
     handedEdits: Int,
     private val pastesAsAttachment: (String) -> Boolean,
-) {
+) : ChipField {
     private val held = mutableMapOf<Char, DraftAttachment>()
     private var next = FIRST_MARK
 
-    /** Whether [c] stands for an attachment here, rather than for itself. */
-    fun isMark(c: Char): Boolean = c in held
+    override fun isMark(c: Char): Boolean = c in held
+
+    override fun viewAt(c: Char): AttachmentView? = held[c]?.view
 
     /** The text last handed to the model or taken from it. */
     private var settled: String
@@ -106,7 +126,7 @@ internal class DraftField(
 
     private var made: TextFieldState? = null
 
-    val state: TextFieldState
+    override val state: TextFieldState
         get() = made!!
 
     init {
@@ -133,8 +153,6 @@ internal class DraftField(
         if (words.isNotEmpty()) parts += DraftPart.Text(words.toString())
         return Draft(parts = parts)
     }
-
-    fun attachmentAt(c: Char): DraftAttachment? = held[c]
 
     /** [draft] as the field's text, each attachment keeping the character it has where it can. */
     fun encode(draft: Draft): String {
@@ -186,7 +204,7 @@ internal class DraftField(
      * and the only account of it.
      */
     @OptIn(ExperimentalFoundationApi::class)
-    val typing = InputTransformation {
+    override val typing = InputTransformation {
         if (changes.changeCount == 1) {
             val range = changes.getRange(0)
             val pasted = asCharSequence().substring(range.min, range.max)
@@ -200,8 +218,7 @@ internal class DraftField(
         }
     }
 
-    /** Takes out the attachment whose character is at [index], as a deletion would. */
-    fun remove(index: Int) {
+    override fun remove(index: Int) {
         if (index !in 0 until state.text.length || !isMark(state.text[index])) return
         state.edit { delete(index, index + 1) }
     }
@@ -283,8 +300,8 @@ private class ChipPlaces {
  */
 @Composable
 internal fun DraftTextField(
-    field: DraftField,
-    images: Map<ByteKey, ByteArray>,
+    field: ChipField,
+    images: (ByteKey) -> ByteArray?,
     placeholder: String,
     style: TextStyle,
     outputTransformation: OutputTransformation?,
@@ -309,8 +326,8 @@ internal fun DraftTextField(
     val marks = field.state.text.filter(field::isMark)
     val widths: Map<Char, TextUnit> = remember(marks.toString(), metrics) {
         marks.associateWith { mark ->
-            val attachment = field.attachmentAt(mark) ?: return@associateWith 0.sp
-            with(density) { (metrics.width(attachment.view, removable = true) + ChipGap).toSp() }
+            val view = field.viewAt(mark) ?: return@associateWith 0.sp
+            with(density) { (metrics.width(view, removable = true) + ChipGap).toSp() }
         }
     }
     val chipsKept = remember(widths, outputTransformation) {
@@ -354,8 +371,8 @@ internal fun DraftTextField(
             }
             .semantics {
                 customActions = marks.mapNotNull { mark ->
-                    val attachment = field.attachmentAt(mark) ?: return@mapNotNull null
-                    CustomAccessibilityAction(removeLabel.format(ChatWords.chipParts(attachment.view).name)) {
+                    val view = field.viewAt(mark) ?: return@mapNotNull null
+                    CustomAccessibilityAction(removeLabel.format(ChatWords.chipParts(view).name)) {
                         val index = field.state.text.indexOf(mark)
                         if (index < 0) return@CustomAccessibilityAction false
                         field.remove(index)
@@ -406,9 +423,9 @@ private val CrossReach = 22.dp
  */
 @Composable
 private fun DraftChips(
-    field: DraftField,
+    field: ChipField,
     marks: String,
-    images: Map<ByteKey, ByteArray>,
+    images: (ByteKey) -> ByteArray?,
     metrics: ChipMetrics,
     places: ChipPlaces,
     scrollState: ScrollState,
@@ -419,20 +436,20 @@ private fun DraftChips(
         modifier = modifier,
         content = {
             for (mark in marks) {
-                val attachment = field.attachmentAt(mark) ?: continue
-                val blob = attachment.view.pictured
+                val view = field.viewAt(mark) ?: continue
+                val blob = view.pictured
                 val thumbnail = rememberDecodedImage(
-                    bytes = blob?.let { images[it.hash] },
+                    bytes = blob?.let { images(it.hash) },
                     maxPx = thumbPx,
                     key = blob?.hash,
                     crop = true,
                 ).bitmapOrNull
                 InlineChip(
-                    view = attachment.view,
+                    view = view,
                     metrics = metrics,
                     removable = true,
                     thumbnail = thumbnail,
-                    spoken = ChatWords.chip(attachment.view),
+                    spoken = ChatWords.chip(view),
                 )
             }
         },

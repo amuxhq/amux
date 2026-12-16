@@ -5,13 +5,24 @@
 //! one installation, which the daemon's registry creates, binds and
 //! deletes.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 
-use app_embedded::{Cores, EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
-use app_runtime::values::{
-    AccountBinding, BillingInterval, Draft, PaywallFrom, ProfileView, RelayLink, UsageEvent,
+use app_core::composer::ComposerAct;
+use app_core::kit::{ChatId, Effect, Handed as _, HostNews, Words};
+use app_core::message::MessageAct;
+use app_core::{
+    Act, ChatPane, ChatProblem, ComposerWait, DevicePlace, FleetCard, PairEnd, RowKind, ScreenMoved,
 };
-use app_runtime::{AppRuntime, Wake};
+use app_driver::{Changes, Driver, Runner, Wake, Woken};
+use app_embedded::{Cores, EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
+use app_phone::{
+    PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart, PhoneScreen,
+};
+use app_values::{
+    AccountBinding, BillingInterval, Found, HostProvider, HostView, PaywallFrom, ProfileView,
+    RelayLink, UsageEvent,
+};
 use client::{Surface, SystemClock};
 use futures_util::StreamExt as _;
 use net_harness::pairing::{Shown, YES, link_at};
@@ -19,8 +30,8 @@ use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Relay, Topology};
 use node::SourcePolicy;
 use patience::{PATIENCE, until};
 use provider_fakes::script::Step;
-use ui_state::{AgentKey, Connection};
-use ui_view::{DevicePlace, FleetCard, PairEnd};
+use tokio::sync::mpsc;
+use ui_state::{AgentKey, Composer, Connection, FleetMsg, FleetState};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -92,16 +103,285 @@ fn loopback() -> EdgeOverrides {
     }
 }
 
-async fn app(embedded: &EmbeddedRuntime, profile: ProfileId) -> AppRuntime {
-    let wake = Arc::new(|_: Wake| {});
-    AppRuntime::open(
-        embedded.node(profile).unwrap(),
-        Arc::new(SystemClock),
-        embedded.host_id(profile).unwrap(),
-        wake,
-    )
-    .await
-    .unwrap()
+struct App {
+    profile: ProfileId,
+    local_host: Vec<u8>,
+    client: client::Client,
+    runner: Arc<Runner<PhoneCore>>,
+    screen: Option<PhoneScreen>,
+    kept: HashMap<String, Option<Vec<u8>>>,
+    moved: mpsc::UnboundedReceiver<()>,
+    core: Option<std::thread::JoinHandle<()>>,
+    fleet: Arc<Mutex<FleetState>>,
+    fleet_task: tokio::task::JoinHandle<()>,
+}
+
+impl App {
+    async fn open(embedded: &EmbeddedRuntime, profile: ProfileId) -> App {
+        let client = embedded.node(profile).unwrap();
+        let local_host = embedded.host_id(profile).unwrap();
+        let installation = embedded.installation().unwrap();
+        let driver = Driver::new(
+            installation,
+            tokio::runtime::Handle::current(),
+            Arc::new(SystemClock),
+            Wake::new(),
+        );
+        let runner = Arc::new(Runner::<PhoneCore>::start(
+            [0; 32],
+            PhoneConfig::iphone(),
+            driver,
+        ));
+        let (say, moved) = mpsc::unbounded_channel();
+        let say_core = say.clone();
+        let stepped = runner.clone();
+        let core = std::thread::Builder::new()
+            .name("phone-core".to_owned())
+            .spawn(move || {
+                while stepped.wait_wake(-1) != Woken::Stopped {
+                    if stepped.pump() && say_core.send(()).is_err() {
+                        return;
+                    }
+                }
+            })
+            .unwrap();
+        let fleet = Arc::new(Mutex::new(FleetState::new()));
+        let fleet_state = fleet.clone();
+        let fleet_client = client.clone();
+        let fleet_task = tokio::spawn(async move {
+            let Ok(mut stream) = fleet_client.inventory().subscribe().await else {
+                return;
+            };
+            fleet_state
+                .lock()
+                .unwrap()
+                .update(FleetMsg::Connection(Connection::Live));
+            while let Some(Ok(event)) = stream.next().await {
+                fleet_state
+                    .lock()
+                    .unwrap()
+                    .update(FleetMsg::Event(Box::new(event)));
+                if say.send(()).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut app = App {
+            profile,
+            local_host,
+            client,
+            runner,
+            screen: None,
+            kept: HashMap::new(),
+            moved,
+            core: Some(core),
+            fleet,
+            fleet_task,
+        };
+        let initial = app.runner.take();
+        app.apply(initial);
+        app.eventually("the profile's fleet loaded", |app| {
+            app.screen
+                .as_ref()
+                .and_then(|screen| screen.pages.fleet.as_ref())
+                .is_some_and(|list| list.profile.0 == profile.as_bytes())
+        })
+        .await;
+        app
+    }
+
+    fn apply(&mut self, changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) {
+        self.screen = PhoneScreen::apply(self.screen.take(), changes.screen);
+        for effect in changes.effects {
+            match effect {
+                Effect::Keep { name, bytes } => {
+                    self.kept.insert(name, bytes);
+                }
+                Effect::ReadKept { name } => {
+                    let bytes = self.kept.get(&name).cloned().flatten();
+                    self.runner.kept(name, bytes);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn drain(&mut self) {
+        while self.moved.try_recv().is_ok() {}
+        let changes = self.runner.take();
+        self.apply(changes);
+    }
+
+    fn send(&mut self, intent: impl Into<PhoneIntent>) {
+        let changes = self.runner.send(intent.into());
+        self.apply(changes);
+    }
+
+    fn set_foreground(&mut self, foreground: bool) {
+        let changes = self.runner.host(HostNews::Foreground(foreground));
+        self.apply(changes);
+    }
+
+    fn client(&self) -> &client::Client {
+        &self.client
+    }
+
+    fn chat_id(&self, agent: &AgentKey) -> ChatId {
+        ChatId {
+            profile: self.profile.as_bytes().to_vec(),
+            agent: agent.clone(),
+        }
+    }
+
+    fn open_chat(&mut self, agent: &AgentKey) -> ChatId {
+        let chat = self.chat_id(agent);
+        self.send(PhoneIntent::Open(PhonePage::Chat(chat.clone())));
+        chat
+    }
+
+    fn pane(&self, chat: &ChatId) -> Option<&ChatPane> {
+        self.screen.as_ref()?.chats.get(chat)
+    }
+
+    fn rows(&self, chat: &ChatId) -> Vec<String> {
+        self.pane(chat)
+            .map(|pane| {
+                pane.rows
+                    .iter()
+                    .map(|row| format!("{:?}", row.kind))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn says(&self, chat: &ChatId, wanted: &str) -> bool {
+        self.rows(chat).iter().any(|row| row.contains(wanted))
+    }
+
+    fn send_words(&mut self, chat: &ChatId, words: &str) {
+        let rev = self
+            .pane(chat)
+            .and_then(|pane| pane.composer.field.as_ref())
+            .expect("the composer field")
+            .rev;
+        self.send(Act::Composer(
+            chat.clone(),
+            ComposerAct::Write(MessageAct::Typed {
+                words: Words::plain(words),
+                rev,
+            }),
+        ));
+        self.send(Act::Composer(chat.clone(), ComposerAct::Send));
+    }
+
+    fn fleet_card(&self, agent: &AgentKey) -> Option<FleetCard> {
+        let screen = self.screen.as_ref()?;
+        screen
+            .agents
+            .iter()
+            .find(|row| row.row.card.agent == *agent)
+            .map(|row| row.row.card.clone())
+            .or_else(|| {
+                screen
+                    .chats
+                    .get(&self.chat_id(agent))
+                    .and_then(|pane| pane.agent.card.clone())
+            })
+    }
+
+    fn agent_row(&self, agent: &AgentKey) -> Option<wire::Agent> {
+        self.fleet.lock().unwrap().agent(agent).cloned()
+    }
+
+    async fn delete_warning(&self, agent: &AgentKey) -> Option<ui_state::DeleteWarning> {
+        let address = wire::AgentRef {
+            host_id: agent.host.clone(),
+            agent_id: agent.agent.clone(),
+        };
+        let preview = self.client.agent(&address).preview_delete().await;
+        ui_state::DeleteWarning::previewed(preview.as_ref().map(Option::as_ref))
+    }
+
+    fn hosts(&self) -> Vec<HostView> {
+        let fleet = self.fleet.lock().unwrap();
+        let dialling = HashSet::new();
+        let devices = app_core::devices(&fleet, &self.local_host, &dialling);
+        devices
+            .iter()
+            .map(|device| {
+                let host = device.entry;
+                let trusted = host
+                    .trusted()
+                    .filter(|_| device.place == DevicePlace::Paired);
+                HostView {
+                    host_id: wire::ByteKey(host.host_id().to_vec()),
+                    name: host.name().to_owned(),
+                    place: device.place,
+                    line: device.line.clone(),
+                    fresh: host.fresh,
+                    paired_at_ms: trusted
+                        .map(|trusted| trusted.paired_at_ms)
+                        .filter(|at| *at > 0),
+                    last_seen_ms: trusted
+                        .and_then(|trusted| trusted.last_seen_ms)
+                        .filter(|at| *at > 0),
+                    introduced_by: trusted
+                        .map(|trusted| trusted.introduced_by.clone())
+                        .filter(|name| !name.is_empty()),
+                    unpair_others: trusted
+                        .map(|_| app_core::unpair_others(&devices, host))
+                        .unwrap_or_default(),
+                    reach: app_core::reach(&fleet, &self.local_host, host.host_id()),
+                    link: fleet.links(host.host_id()),
+                    platform: Some(host.platform())
+                        .filter(|platform| *platform != wire::Platform::Unspecified),
+                    version: host.version().map(str::to_owned),
+                    last_dial_error: host
+                        .offline()
+                        .and_then(|offline| offline.last_dial_error.clone()),
+                    addrs: host
+                        .candidate()
+                        .map(|candidate| candidate.addrs.clone())
+                        .unwrap_or_default(),
+                    signed_in: host.account_signed_in(),
+                    current: host.current(),
+                    providers: host.providers.iter().map(HostProvider::from).collect(),
+                }
+            })
+            .collect()
+    }
+
+    /// Waits until `check` holds of the app's state; the failure names the
+    /// hosts the app lists then.
+    async fn eventually(&mut self, what: &str, mut check: impl FnMut(&App) -> bool) {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            self.drain();
+            if check(self) {
+                return;
+            }
+            if tokio::time::timeout_at(deadline, self.moved.recv())
+                .await
+                .is_err()
+            {
+                panic!("never saw {what}; hosts: {:?}", self.hosts());
+            }
+        }
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.fleet_task.abort();
+        self.runner.stop();
+        if let Some(core) = self.core.take() {
+            let _ = core.join();
+        }
+    }
+}
+
+async fn app(embedded: &EmbeddedRuntime, profile: ProfileId) -> App {
+    App::open(embedded, profile).await
 }
 
 /// Scans a link and says yes to whichever device it names.
@@ -132,20 +412,6 @@ async fn only_profile(embedded: &EmbeddedRuntime) -> ProfileId {
     profiles[0].id.parse().unwrap()
 }
 
-/// Waits until `check` holds of the app's state; the failure names the
-/// hosts the app lists then.
-async fn eventually(app: &AppRuntime, what: &str, mut check: impl FnMut() -> bool) {
-    until(what, || {
-        std::future::ready(
-            check()
-                .then_some(())
-                .ok_or_else(|| format!("hosts: {:?}", app.hosts())),
-        )
-    })
-    .await
-    .unwrap();
-}
-
 fn worker_key(net: &Net) -> AgentKey {
     let agent = net.agent("worker").unwrap();
     AgentKey {
@@ -156,25 +422,24 @@ fn worker_key(net: &Net) -> AgentKey {
 
 /// Reads a desk agent's chat from this device's replica rows and sends it a
 /// prompt the desk's agent answers.
-async fn converse(app: &AppRuntime, net: &Net) {
+async fn converse(app: &mut App, net: &Net) {
     let agent = worker_key(net);
-    eventually(app, "the desk's agent in the fleet", || {
+    app.eventually("the desk's agent in the fleet", |app| {
         app.fleet_card(&agent).is_some()
     })
     .await;
-    let chat = app.open_chat(&agent).await.unwrap();
-    let says = |wanted: &str| {
-        let keys = chat.keys();
-        chat.rows_for(&keys)
-            .iter()
-            .any(|row| format!("{:?}", row.kind).contains(wanted))
-    };
-    eventually(app, "the first turn from the desk", || {
-        chat.frame().caught_up && says("turn one")
+    let chat = app.open_chat(&agent);
+    app.eventually("the first turn from the desk", |app| {
+        app.pane(&chat)
+            .is_some_and(|pane| pane.composer.mode == Composer::Send)
+            && app.says(&chat, "turn one")
     })
     .await;
-    chat.send(&Draft::words("hello from the phone")).await;
-    eventually(app, "the desk's answer", || says("answered from the phone")).await;
+    app.send_words(&chat, "hello from the phone");
+    app.eventually("the desk's answer", |app| {
+        app.says(&chat, "answered from the phone")
+    })
+    .await;
 }
 
 /// Shows a code on the desk, for as long as it is held.
@@ -263,7 +528,7 @@ async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
         embedded.host_id(other).unwrap(),
         embedded.host_id(phone).unwrap()
     );
-    let admin = app(&embedded, other).await.client().admin();
+    let admin = embedded.node(other).unwrap().admin();
     assert!(admin.list_peers().await.unwrap().is_empty());
     // Two profiles of one installation pair like any two hosts; each
     // trusts the other and nobody else.
@@ -289,8 +554,8 @@ async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
     delete(&embedded, other).await.unwrap();
     assert_eq!(profiles(&embedded).await.len(), 1);
 
-    let app = app(&embedded, phone).await;
-    converse(&app, &net).await;
+    let mut app = app(&embedded, phone).await;
+    converse(&mut app, &net).await;
     let hosts = app.hosts();
     assert!(
         hosts
@@ -317,26 +582,22 @@ async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
     // Leaving the foreground closes every session, the open chat's
     // included; returning reopens each, and the chat carries on.
     let agent = worker_key(&net);
-    let chat = app.open_chat(&agent).await.unwrap();
-    let session = app.fleet().session(&agent).expect("the worker's session");
+    let chat = app.open_chat(&agent);
     app.set_foreground(false);
-    assert!(session.suspended());
-    assert_eq!(chat.frame().connection, Connection::Reconnecting);
+    let pane = app.pane(&chat).expect("the worker's chat");
+    assert_eq!(pane.feed.problem, Some(ChatProblem::Reconnecting));
+    assert_eq!(pane.composer.wait, Some(ComposerWait::Reconnecting));
     app.set_foreground(true);
-    eventually(&app, "the chat back and current", || {
-        let frame = chat.frame();
-        frame.connection == Connection::Live && frame.caught_up
+    app.eventually("the chat back and current", |app| {
+        app.pane(&chat)
+            .is_some_and(|pane| pane.feed.problem.is_none() && pane.composer.mode == Composer::Send)
     })
     .await;
-    chat.send(&Draft::words("still there?")).await;
-    eventually(&app, "the desk's answer after the return", || {
-        let keys = chat.keys();
-        chat.rows_for(&keys)
-            .iter()
-            .any(|row| format!("{:?}", row.kind).contains("answered after the phone came back"))
+    app.send_words(&chat, "still there?");
+    app.eventually("the desk's answer after the return", |app| {
+        app.says(&chat, "answered after the phone came back")
     })
     .await;
-    drop((chat, session));
 
     // In the background only the chats asked for keep a source.
     assert_eq!(embedded.source_policy(phone).unwrap(), SourcePolicy::Listed);
@@ -353,7 +614,7 @@ async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
         .unpair(desk.host_id.as_bytes().to_vec(), false)
         .await
         .unwrap();
-    eventually(&app, "the desk to leave the trusted hosts", || {
+    app.eventually("the desk to leave the trusted hosts", |app| {
         !app.hosts()
             .iter()
             .any(|host| host.name == "desk" && host.place == DevicePlace::Paired)
@@ -369,8 +630,8 @@ async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
 }
 
 /// The desk as the phone's browser resolves it.
-fn found(desk: node::HostId, addrs: Vec<String>) -> app_runtime::values::Found {
-    app_runtime::values::Found {
+fn found(desk: node::HostId, addrs: Vec<String>) -> Found {
+    Found {
         host_id: desk.as_bytes().into(),
         name: "desk".into(),
         addrs,
@@ -380,7 +641,7 @@ fn found(desk: node::HostId, addrs: Vec<String>) -> app_runtime::values::Found {
 }
 
 /// Whether the phone reaches the desk right now.
-fn desk_online(app: &AppRuntime) -> bool {
+fn desk_online(app: &App) -> bool {
     app.hosts()
         .iter()
         .any(|host| host.name == "desk" && host.reach.online())
@@ -412,46 +673,44 @@ async fn a_phone_links_to_its_desk_again_once_its_browser_finds_the_desk_back() 
     let phone = only_profile(&embedded).await;
     let desk = net.host("desk").unwrap().host_id;
     pair(&embedded, phone, &net).await;
-    let app = app(&embedded, phone).await;
-    eventually(&app, "the desk online", || desk_online(&app)).await;
+    let mut app = app(&embedded, phone).await;
+    app.eventually("the desk online", desk_online).await;
 
     net.stop_daemon("desk").await.unwrap();
-    eventually(&app, "the desk out of reach", || !desk_online(&app)).await;
+    app.eventually("the desk out of reach", |app| !desk_online(app))
+        .await;
     net.restart_daemon("desk").await.unwrap();
     // The phone's own browser sees the desk advertise again and hands it
     // over; nothing else tells the phone the desk is back.
     let addrs = desk_addrs(&net).await;
     embedded.discovered(vec![found(desk, addrs.clone())]);
-    eventually(&app, "the desk online again", || desk_online(&app)).await;
+    app.eventually("the desk online again", desk_online).await;
 
     // Handed over while the desk is still down, the dial fails; the phone
     // tries again while its browser lists the desk, and links once the
     // desk answers.
     net.stop_daemon("desk").await.unwrap();
-    eventually(&app, "the desk out of reach again", || !desk_online(&app)).await;
+    app.eventually("the desk out of reach again", |app| !desk_online(app))
+        .await;
     embedded.discovered(vec![found(desk, addrs.clone())]);
     // The dial's outcome: its error on the desk's row, which the route
     // coming up earlier had cleared.
-    eventually(&app, "the dial to the stopped desk to fail", || {
+    app.eventually("the dial to the stopped desk to fail", |app| {
         app.hosts()
             .iter()
             .any(|host| host.name == "desk" && host.last_dial_error.is_some())
     })
     .await;
     net.restart_daemon("desk").await.unwrap();
-    eventually(&app, "the desk online after a failed dial", || {
-        desk_online(&app)
-    })
-    .await;
+    app.eventually("the desk online after a failed dial", desk_online)
+        .await;
 
     // The desk loses power and comes back where it listened before: the
     // address the browser handed over still reaches it.
     net.checkpoint_host("desk").await.unwrap();
     net.rewind_host("desk", &[]).await.unwrap();
-    eventually(&app, "the desk online after losing power", || {
-        desk_online(&app)
-    })
-    .await;
+    app.eventually("the desk online after losing power", desk_online)
+        .await;
 
     drop(app);
     embedded.shutdown().await.unwrap();
@@ -494,7 +753,7 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
     .unwrap();
     let phone = only_profile(&embedded).await;
     pair(&embedded, phone, &net).await;
-    let app = app(&embedded, phone).await;
+    let mut app = app(&embedded, phone).await;
 
     let desk = net.host("desk").unwrap();
     let site = desk.work.with_file_name("repositories").join("site");
@@ -515,15 +774,13 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
         .await
         .unwrap();
     let agent = ui_state::agent_key(&created);
-    let made = |app: &AppRuntime| {
-        app.fleet()
-            .state()
-            .agent(&agent)
+    let made = |app: &App| {
+        app.agent_row(&agent)
             .and_then(|row| wire::experimental::WORKSPACE.get(&row.experimental))
             .filter(|workspace| !workspace.creating)
     };
-    eventually(&app, "the desk's workspace on the phone's row", || {
-        made(&app).is_some()
+    app.eventually("the desk's workspace on the phone's row", |app| {
+        made(app).is_some()
     })
     .await;
     let workspace = made(&app).unwrap();
@@ -779,8 +1036,8 @@ async fn a_phone_signed_in_to_the_account_reaches_its_hosts_over_the_relay() {
     // desk listens on no local network: the pairing goes over the relay.
     pair(&embedded, phone, &net).await;
 
-    let app = app(&embedded, phone).await;
-    converse(&app, &net).await;
+    let mut app = app(&embedded, phone).await;
+    converse(&mut app, &net).await;
 
     drop(app);
     embedded.shutdown().await.unwrap();
@@ -855,43 +1112,38 @@ async fn the_apps_own_events_are_recorded_on_its_profiles() {
     embedded.shutdown().await.unwrap();
 }
 
-fn app_card_idle(app: &AppRuntime, agent: &AgentKey) -> bool {
+fn app_card_idle(app: &App, agent: &AgentKey) -> bool {
     app.fleet_card(agent)
         .is_some_and(|card| card.attention == ui_state::Attention::Idle)
 }
 
 /// What the phone shows of the desk's agent: its fleet card, less how
 /// reachable the desk is now, and every row of its chat.
-async fn shown(app: &AppRuntime, agent: &AgentKey) -> (FleetCard, Vec<String>) {
-    let chat = app.open_chat(agent).await.unwrap();
-    let rows = || {
-        let keys = chat.keys();
-        chat.rows_for(&keys)
-            .iter()
-            .map(|row| format!("{:?}", row.kind))
-            .collect::<Vec<_>>()
-    };
+async fn shown(app: &mut App, agent: &AgentKey) -> (FleetCard, Vec<String>) {
+    let chat = app.open_chat(agent);
     // The chat's rows stream apart from the card: the answering turn's
     // end can follow the card going idle, and until it lands the turn
     // draws as running, with no line.
-    eventually(app, "the chat's rows from the store", || {
-        matches!(chat.frame().phase, ui_state::PhaseView::Idle)
-            && !chat
-                .session()
-                .state()
-                .transcript()
-                .entries()
-                .any(|entry| matches!(entry, ui_state::Entry::Running { .. }))
-            && rows()
-                .iter()
-                .any(|row| row.contains("answered from the phone"))
+    app.eventually("the chat's rows from the store", |app| {
+        let Some(pane) = app.pane(&chat) else {
+            return false;
+        };
+        let turn_lines = pane
+            .rows
+            .iter()
+            .filter(|row| matches!(row.kind, RowKind::TurnLine(_)))
+            .count();
+        app_card_idle(app, agent)
+            && turn_lines >= 2
+            && pane.feed.live.is_none()
+            && app.says(&chat, "answered from the phone")
     })
     .await;
     // Read once the chat has the turn's end: the card can go idle before
     // the last of the agent's status lands, which moves when its phase
     // began, and the relaunch shows the status as it last landed.
     let card = app.fleet_card(agent).expect("the worker's fleet card");
-    (card, rows())
+    (card, app.rows(&chat))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -919,16 +1171,15 @@ async fn a_phone_relaunched_after_a_suspend_shows_the_fleet_and_chat_it_left() {
     .unwrap();
     let phone = only_profile(&embedded).await;
     pair(&embedded, phone, &net).await;
-    let first = app(&embedded, phone).await;
-    converse(&first, &net).await;
+    let mut first = app(&embedded, phone).await;
+    converse(&mut first, &net).await;
     let agent = worker_key(&net);
     // The answer's text arrives before its turn ends; the turn's end can
     // reach the store after the card is read, and the relaunch shows it.
-    eventually(&first, "the answering turn ended", || {
-        app_card_idle(&first, &agent)
-    })
-    .await;
-    let before = shown(&first, &agent).await;
+    first
+        .eventually("the answering turn ended", |app| app_card_idle(app, &agent))
+        .await;
+    let before = shown(&mut first, &agent).await;
 
     // The app is suspended, then the system ends it: the store's main
     // file is at a checkpoint, the ring starts at it, and nothing shuts
@@ -969,12 +1220,12 @@ async fn a_phone_relaunched_after_a_suspend_shows_the_fleet_and_chat_it_left() {
     .await
     .unwrap();
     assert_eq!(only_profile(&embedded).await, phone);
-    let app = app(&embedded, phone).await;
-    eventually(&app, "the desk's agent in the fleet again", || {
+    let mut app = app(&embedded, phone).await;
+    app.eventually("the desk's agent in the fleet again", |app| {
         app.fleet_card(&agent).is_some()
     })
     .await;
-    let (card, rows) = shown(&app, &agent).await;
+    let (card, rows) = shown(&mut app, &agent).await;
     // Only how the desk is reached, and so the row's state and whether it
     // reads as news, may differ.
     assert_eq!(
@@ -1024,11 +1275,11 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
     .unwrap();
     let phone = only_profile(&embedded).await;
     let desk = net.host("desk").unwrap().host_id;
-    let app = app(&embedded, phone).await;
+    let mut app = app(&embedded, phone).await;
 
     let addrs = desk_addrs(&net).await;
     embedded.discovered(vec![found(desk, addrs)]);
-    eventually(&app, "the desk offered", || {
+    app.eventually("the desk offered", |app| {
         app.hosts()
             .iter()
             .any(|host| host.name == "desk" && host.place == DevicePlace::Ready)
@@ -1050,7 +1301,7 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
     );
     here.unwrap();
     there.unwrap();
-    eventually(&app, "the desk online", || desk_online(&app)).await;
+    app.eventually("the desk online", desk_online).await;
 
     let admin = embedded.node(phone).unwrap().admin();
     let mut offers = admin.subscribe_sign_in_offers().await.unwrap();
@@ -1066,7 +1317,7 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
         loop {
             let now = offers.next().await.unwrap().unwrap();
             if let Some(offer) = now.offers.first() {
-                return app_runtime::values::SignInOfferView::from(offer);
+                return offer.clone();
             }
         }
     })
@@ -1077,7 +1328,7 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
 
     let profile = admin
         .answer_sign_in_offer(wire::AnswerSignInOfferRequest {
-            host_id: offer.host_id.into_vec(),
+            host_id: offer.host_id,
             accept: true,
         })
         .await
@@ -1091,4 +1342,35 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
     drop(app);
     embedded.shutdown().await.unwrap();
     net.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_phone_may_share_is_kept_for_its_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config(dir.path());
+    let start = || {
+        EmbeddedRuntime::start_with(
+            &config,
+            loopback(),
+            Arc::new(SystemClock),
+            queue(),
+            Surface::Android,
+        )
+    };
+    let embedded = start().await.unwrap();
+    let installation = embedded.installation().unwrap();
+    let off = wire::UpdateSettingsRequest {
+        telemetry: Some(false),
+        auto_reports: Some(true),
+        ..Default::default()
+    };
+    installation.update_settings(off).await.unwrap();
+    drop(installation);
+    embedded.shutdown().await.unwrap();
+
+    let embedded = start().await.unwrap();
+    let settings = embedded.installation().unwrap().get_settings().await;
+    let settings = settings.unwrap();
+    assert!(!settings.telemetry && settings.auto_reports, "{settings:?}");
+    embedded.shutdown().await.unwrap();
 }

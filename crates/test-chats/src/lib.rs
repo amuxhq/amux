@@ -311,6 +311,12 @@ pub fn generate(name: &str, seed: u64, turns: usize) -> Chat {
 /// messages streamed in pieces, at [`STREAM_ITEMS_PER_SECOND`] with a burst
 /// of [`STREAM_BURST`] every [`STREAM_BURST_EVERY`] seconds, then an answer.
 pub fn stream() -> Turn {
+    stream_ending("The stream ends here.")
+}
+
+/// The streaming turn, its answer ending in `mark`: the same stream again,
+/// told apart from the first by where it ends.
+pub fn stream_ending(mark: &str) -> Turn {
     let mut rng = Rng::new(SEED ^ 0x5354_5245_414d);
     let mut items = Vec::new();
     let pause = 1_000 / STREAM_ITEMS_PER_SECOND as u64;
@@ -343,7 +349,7 @@ pub fn stream() -> Turn {
             }
         }
     }
-    let mark = "The stream ends here.".to_owned();
+    let mark = mark.to_owned();
     let answer = format!("{}\n\n{mark}", prose(&mut rng, 600, 1_500));
     items.push(Item::Text {
         chunks: pieces(&answer, 20),

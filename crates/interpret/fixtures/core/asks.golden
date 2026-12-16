@@ -21,7 +21,7 @@ effect reply p2 queued
 snapshot NEEDS_YOU queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[a1]
 notice ask a1 use "" "Bash" why="" more=0
 ## 8 input {"answer":{"answer":{"allow":{}},"ask":"a1"},"id":"ans1"}
-effect write "{\"type\":\"answer\",\"ask\":\"a1\"}"
+effect write "{\"ask\":\"a1\",\"input\":\"12080a02613112020a00\",\"type\":\"answer\"}"
 effect reply ans1 accepted
 snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 9 input {"answer":{"answer":{"deny":{"note":"no"}},"ask":"a1"},"id":"ans2"}

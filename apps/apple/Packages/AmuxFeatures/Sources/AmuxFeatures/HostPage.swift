@@ -1,109 +1,99 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
+import AmuxValues
 import AmuxWords
 import SwiftUI
-
-/// What the device page asks of whoever pushed it.
-public enum HostPageAction: Equatable, Sendable {
-    case back
-    /// Pair with it: for the first time, or again with one that no longer
-    /// trusts this phone.
-    case pair(HostId)
-    /// Keep a device nobody paired out of what is offered, or (false) offer
-    /// it again.
-    case ignore(HostId, Bool)
-    /// The subscription that reaches a device only the relay can see.
-    case subscribe
-    /// Its files, from its home folder.
-    case browse
-}
 
 /// One device, opened from its row: how this phone stands with it, and what
 /// there is to do about that.
 ///
 /// A paired one says when it was paired and last seen, what it runs, and its
-/// key in full, and can be unpaired: the last row, which asks first. One
+/// coding tools, and can be unpaired: the last row, which asks first. One
 /// nobody paired says why to pair it, with Ignore in plain sight.
 public struct HostPage: View {
     @Environment(\.design) private var design
-    private let model: HostsStore
-    private let host: HostId
-    /// Stops trusting it, answering why not when that failed.
-    private let unpair: @MainActor (HostId, Bool) async -> String?
-    private let actions: @MainActor (HostPageAction) -> Void
-    @State private var confirming: Bool
-    @State private var failure: String?
+    @Environment(\.phone) private var phone
+    private let mirror: PhoneMirror
+    private let host: ByteKey
+    private let back: @MainActor () -> Void
 
-    public init(
-        model: HostsStore, host: HostId, confirming: Bool = false,
-        unpair: @escaping @MainActor (HostId, Bool) async -> String? = { _, _ in nil },
-        actions: @escaping @MainActor (HostPageAction) -> Void
-    ) {
-        self.model = model
+    public init(mirror: PhoneMirror, host: ByteKey, back: @escaping @MainActor () -> Void = {}) {
+        self.mirror = mirror
         self.host = host
-        self.unpair = unpair
-        self.actions = actions
-        _confirming = State(initialValue: confirming)
+        self.back = back
     }
 
     public var body: some View {
-        ZStack(alignment: .topLeading) {
-            Ground()
-            if let view = model.known(host), view.unpaired {
-                offered(view)
-            } else {
-                ScrollView {
-                    if let view = model.known(host) {
-                        content(view)
-                    } else {
-                        // Unpaired here or elsewhere, or gone from the
-                        // network: it has left the list this page was
-                        // opened from.
-                        Explain(String(localized: "This device is no longer on your list."))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, design.metrics.gutter)
-                            .padding(.top, 8)
-                            .identified("host.gone")
+        let devices = mirror.shared.pages.devices
+        let row = devices?.rows.first(where: { $0.host == host })
+        let unpairQuestion = devices?.unpair.flatMap { $0.host == host ? $0 : nil }
+
+        TimelineView(.everyMinute) { time in
+            let now = time.date
+            ZStack(alignment: .topLeading) {
+                Ground()
+                if let row, row.place == .ready || row.place == .ignored {
+                    offered(row, now: now)
+                } else {
+                    ScrollView {
+                        if let row {
+                            content(row, unpairQuestion: unpairQuestion, now: now)
+                        } else {
+                            // Unpaired here or elsewhere, or gone from the
+                            // network: it has left the list this page was
+                            // opened from.
+                            Explain(String(localized: "This device is no longer on your list."))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, design.metrics.gutter)
+                                .padding(.top, 8)
+                                .identified("host.gone")
+                        }
                     }
+                    .scrollIndicators(.hidden)
                 }
-                .scrollIndicators(.hidden)
             }
         }
         .backBar()
         .alert(
             String(localized: "Couldn’t unpair it"),
-            isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }),
-            presenting: failure
+            isPresented: Binding(
+                get: { unpairQuestion?.failed != nil },
+                set: { if !$0, let q = unpairQuestion { phone.press(q.cancel) } }),
+            presenting: unpairQuestion?.failed
         ) { _ in
-            Button("OK", role: .cancel) {}
+            Button("OK", role: .cancel) {
+                if let q = unpairQuestion { phone.press(q.cancel) }
+            }
         } message: { why in
-            Text("It can still reach this phone. \(why)")
+            Text("It can still reach this phone. \(PhoneNoticeWords.notTaken(why))")
         }
         .accessibilityElement(children: .contain)
-        .identified("host", value: model.known(host)?.name ?? "")
+        .identified("host", value: row?.name ?? "")
     }
 
     /// A device nobody paired: what it is, what pairing gives, and the two
     /// things to do with it.
-    private func offered(_ view: HostView) -> some View {
-        VStack(spacing: 0) {
+    private func offered(_ row: AmuxAppCore.DeviceRow, now: Date) -> some View {
+        let name = PlaceNames.host(row.name)
+        return VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 12) {
-                Icon(DeviceRow.glyph(view), size: 30)
+                Icon(CoreDeviceRow.glyph(row.platform), size: 30)
                     .foregroundStyle(design.ink.color)
                     .frame(width: 68, height: 68)
                     .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(design.sunken.color))
                     .accessibilityHidden(true)
-                Text(view.name)
+                Text(name)
                     .designFont(.screenTitle, design)
                     .foregroundStyle(design.ink.color)
-                    .identified("host.name", value: view.name)
-                Text([view.platform?.name, DeviceWords.line(view, now: model.now)]
+                    .identified("host.name", value: name)
+                Text([row.platform.name, DeviceWords.status(row, now: now)]
                     .compactMap { $0 }.joined(separator: " · "))
                     .designFont(.detail, design)
                     .foregroundStyle(design.inkMuted.color)
-                    .identified("host.reach", value: view.line.name)
-                Text(view.line == .needsPro
+                    .identified("host.reach", value: row.line.name)
+                Text(row.line == .needsPro
                     ? String(localized: "Only a relayed connection reaches it, and relayed connections need Pro.")
                     : String(localized: "Pair to see its agents here and start new ones on it."))
                     .designFont(.body, design)
@@ -115,27 +105,38 @@ public struct HostPage: View {
             Spacer()
             Spacer()
             VStack(spacing: 10) {
-                if view.place == .ignored {
-                    Button { actions(.ignore(host, false)) } label: {
+                if row.restore.shown {
+                    Button { phone.press(row.restore) } label: {
                         ActionLabel(String(localized: "Restore"), kind: .primary, fill: true)
                     }
-                    .identified("host.restore", label: String(localized: "Restore"))
+                    .disabled(row.restore.ready == nil)
+                    .identified("host.restore", label: String(localized: "Restore"), enabled: row.restore.ready != nil)
                 } else {
-                    if view.line == .needsPro {
-                        Button { actions(.subscribe) } label: {
+                    if row.line == .needsPro {
+                        Button {
+                            if row.getPro.ready != nil {
+                                phone.press(row.getPro)
+                            } else {
+                                phone.send(.open(.pro))
+                            }
+                        } label: {
                             ActionLabel(String(localized: "Get Pro"), kind: .primary, fill: true)
                         }
                         .identified("host.subscribe", label: String(localized: "Get Pro"))
-                    } else {
-                        Button { actions(.pair(host)) } label: {
+                    } else if row.pair.shown {
+                        Button { phone.press(row.pair) } label: {
                             ActionLabel(String(localized: "Pair"), kind: .primary, fill: true)
                         }
-                        .identified("host.pair", label: String(localized: "Pair"))
+                        .disabled(row.pair.ready == nil)
+                        .identified("host.pair", label: String(localized: "Pair"), enabled: row.pair.ready != nil)
                     }
-                    Button { actions(.ignore(host, true)) } label: {
-                        ActionLabel(String(localized: "Ignore"), kind: .outline, fill: true)
+                    if row.ignore.shown {
+                        Button { phone.press(row.ignore) } label: {
+                            ActionLabel(String(localized: "Ignore"), kind: .outline, fill: true)
+                        }
+                        .disabled(row.ignore.ready == nil)
+                        .identified("host.ignore", label: String(localized: "Ignore"), enabled: row.ignore.ready != nil)
                     }
-                    .identified("host.ignore", label: String(localized: "Ignore"))
                 }
             }
             .buttonStyle(.amuxControl)
@@ -145,20 +146,24 @@ public struct HostPage: View {
         .padding(.horizontal, design.metrics.gutter)
     }
 
-    private func content(_ view: HostView) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
+    private func content(
+        _ row: AmuxAppCore.DeviceRow, unpairQuestion: UnpairQuestion?, now: Date
+    ) -> some View {
+        let name = PlaceNames.host(row.name)
+        let facts = self.facts(row, now: now)
+        return VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(view.name)
+                Text(name)
                     .designFont(.screenTitle, design)
                     .foregroundStyle(design.ink.color)
                     .fixedSize(horizontal: false, vertical: true)
-                    .identified("host.name", value: view.name)
-                Text(DeviceWords.status(view, now: model.now))
+                    .identified("host.name", value: name)
+                Text(DeviceWords.status(row, now: now))
                     .designFont(.detail, design)
                     .foregroundStyle(design.inkMuted.color)
                     .fixedSize(horizontal: false, vertical: true)
-                    .identified("host.reach", value: view.line.name)
-                if let meaning = DeviceWords.meaning(view) {
+                    .identified("host.reach", value: row.line.name)
+                if let meaning = DeviceWords.meaning(row) {
                     Explain(meaning)
                         .padding(.top, 4)
                         .identified("host.meaning", value: meaning)
@@ -166,42 +171,67 @@ public struct HostPage: View {
             }
             // A device that dropped this phone is still on its list; pairing
             // again is the way back, and the first thing to offer.
-            if view.line == .unpaired {
-                Button { actions(.pair(host)) } label: {
+            if row.line == .unpaired, row.pair.shown {
+                Button { phone.press(row.pair) } label: {
                     ActionLabel(String(localized: "Pair Again"), kind: .primary, fill: true)
                 }
                 .buttonStyle(.amuxControl)
-                .accessibilityLabel(String(localized: "Pair Again with \(view.name)"))
-                .identified("host.pairAgain", label: String(localized: "Pair Again"))
+                .disabled(row.pair.ready == nil)
+                .accessibilityLabel(String(localized: "Pair Again with \(name)"))
+                .identified("host.pairAgain", label: String(localized: "Pair Again"), enabled: row.pair.ready != nil)
             }
             // Away is the one a subscription reaches: offered here, where
             // somebody looking at it wants to use it.
-            if view.line == .away {
-                Button { actions(.subscribe) } label: {
+            if row.line == .away {
+                Button {
+                    if row.getPro.ready != nil {
+                        phone.press(row.getPro)
+                    } else {
+                        phone.send(.open(.pro))
+                    }
+                } label: {
                     ActionLabel(String(localized: "Subscribe"), kind: .primary, fill: true)
                 }
                 .buttonStyle(.amuxControl)
-                .accessibilityLabel(String(localized: "Subscribe to reach \(view.name)"))
+                .accessibilityLabel(String(localized: "Subscribe to reach \(name)"))
                 .identified("host.subscribe", label: String(localized: "Subscribe"))
             }
-            if view.line != .unpaired {
+            if row.files.shown || row.newAgent.shown {
                 Surface {
-                    Button { actions(.browse) } label: {
-                        FieldRow(label: FilesWords.browse, glyph: .folder)
+                    VStack(spacing: 0) {
+                        if row.files.shown {
+                            Button { phone.press(row.files) } label: {
+                                FieldRow(label: FilesWords.browse, glyph: .folder)
+                            }
+                            .buttonStyle(.amuxRow)
+                            .disabled(row.files.ready == nil)
+                            .identified("host.files", label: FilesWords.browse, enabled: row.files.ready != nil)
+                        }
+                        if row.files.shown && row.newAgent.shown { rule }
+                        if row.newAgent.shown {
+                            Button { phone.press(row.newAgent) } label: {
+                                FieldRow(label: FilesWords.newAgentHere, glyph: .plus)
+                            }
+                            .buttonStyle(.amuxRow)
+                            .disabled(row.newAgent.ready == nil)
+                            .identified("host.newAgent", label: FilesWords.newAgentHere, enabled: row.newAgent.ready != nil)
+                        }
                     }
-                    .buttonStyle(.amuxRow)
-                    .identified("host.files", label: FilesWords.browse)
                 }
             }
-            Surface {
-                VStack(spacing: 0) {
-                    ForEach(Array(facts(view).enumerated()), id: \.element.id) { index, fact in
-                        if index > 0 { rule }
-                        factRow(fact)
+            if !facts.isEmpty {
+                Surface {
+                    VStack(spacing: 0) {
+                        ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
+                            if index > 0 { rule }
+                            factRow(fact)
+                        }
                     }
                 }
             }
-            Surface { unpairRow(view) }
+            if row.unpair.shown || row.remove.shown {
+                Surface { unpairRow(row, question: unpairQuestion, now: now) }
+            }
         }
         .padding(.horizontal, design.metrics.gutter)
         .padding(.top, 8)
@@ -210,47 +240,79 @@ public struct HostPage: View {
 
     /// One that already unpaired this phone is taken off the list with
     /// nothing to ask: nothing is lost that is not lost already.
-    private func unpairRow(_ view: HostView) -> some View {
-        let gone = view.line == .unpaired
-        let others = view.unpairOthers
+    private func unpairRow(
+        _ row: AmuxAppCore.DeviceRow, question: UnpairQuestion?, now: Date
+    ) -> some View {
+        let name = PlaceNames.host(row.name)
+        let gone = row.remove.shown && !row.unpair.shown
         let verb = gone ? String(localized: "Remove From List") : String(localized: "Unpair This Device")
-        return Button { if gone { end(othersToo: false) } else { confirming = true } } label: {
+        let offer = gone ? row.remove : row.unpair
+        let asking = question != nil && question?.failed == nil
+        return Button { phone.press(offer) } label: {
             FieldRow(label: verb, chevron: false, tint: design.removed.color)
         }
         .buttonStyle(.amuxRow)
-        .accessibilityLabel(gone ? String(localized: "Remove \(view.name)") : String(localized: "Unpair \(view.name)"))
-        .identified("host.revoke", label: verb)
+        .disabled(offer.ready == nil)
+        .accessibilityLabel(gone ? String(localized: "Remove \(name)") : String(localized: "Unpair \(name)"))
+        .identified("host.revoke", label: verb, enabled: offer.ready != nil)
         // On the row, not the page: the system draws the dialog as a popover
         // pointing at the view that holds it.
         .confirmationDialog(
-            String(localized: "Unpair \(view.name)?"), isPresented: $confirming, titleVisibility: .visible
-        ) {
+            String(localized: "Unpair \(name)?"),
+            isPresented: Binding(
+                get: { asking },
+                set: { if !$0, asking, let q = question { phone.press(q.cancel) } }),
+            titleVisibility: .visible,
+            presenting: question
+        ) { q in
             // A system dialog holds no tick, so the choice is in the buttons.
-            if others.isEmpty {
-                Button(String(localized: "Unpair"), role: .destructive) { end(othersToo: false) }
-                    .accessibilityIdentifier("host.revoke.confirm")
+            if q.others.isEmpty {
+                Button(String(localized: "Unpair"), role: .destructive) {
+                    phone.press(q.unpair)
+                }
+                .accessibilityIdentifier("host.revoke.confirm")
             } else {
-                Button(String(localized: "Unpair Everywhere"), role: .destructive) { end(othersToo: true) }
-                    .accessibilityIdentifier("host.revoke.everywhere")
-                Button(String(localized: "Unpair This Phone Only"), role: .destructive) { end(othersToo: false) }
-                    .accessibilityIdentifier("host.revoke.confirm")
+                Button(String(localized: "Unpair Everywhere"), role: .destructive) {
+                    if !q.othersToo { phone.press(q.turnOn) }
+                    phone.press(q.unpair)
+                }
+                .accessibilityIdentifier("host.revoke.everywhere")
+                Button(String(localized: "Unpair This Phone Only"), role: .destructive) {
+                    if q.othersToo { phone.press(q.turnOff) }
+                    phone.press(q.unpair)
+                }
+                .accessibilityIdentifier("host.revoke.confirm")
             }
-        } message: {
-            let words = DeviceWords.unpairing(view, now: model.now)
-            Text(others.isEmpty ? words : "\(words)\n\n\(everywhere(others))")
+            Button(String(localized: "Cancel"), role: .cancel) { phone.press(q.cancel) }
+        } message: { q in
+            let words = unpairingWords(row, now: now)
+            Text(q.others.isEmpty ? words : "\(words)\n\n\(everywhere(q.others))")
         }
+    }
+
+    private func unpairingWords(_ row: AmuxAppCore.DeviceRow, now: Date) -> String {
+        let name = PlaceNames.host(row.name)
+        var parts: [String] = []
+        let paired = DeviceWords.paired(row, now: now).map { String(localized: "Paired \($0.lowercased())") }
+        let last: String? =
+            row.reach.online
+            ? String(localized: "connected now")
+            : DeviceWords.lastSeen(row, now: now).map { String(localized: "seen \($0.lowercased())") }
+        let facts = [paired, last].compactMap { $0 }.joined(separator: ", ")
+        if !facts.isEmpty {
+            parts.append(facts.prefix(1).uppercased() + facts.dropFirst() + ".")
+        }
+        let runsAgents = row.platform != .ios && row.platform != .android
+        parts.append(
+            runsAgents
+                ? String(localized: "\(name) can no longer reach \(DeviceWords.here), and its agents leave your list.")
+                : String(localized: "\(name) can no longer reach \(DeviceWords.here)."))
+        parts.append(String(localized: "To undo this, pair again."))
+        return parts.joined(separator: " ")
     }
 
     private func everywhere(_ others: [String]) -> String {
         String(localized: "If you unpair it everywhere, \(OthersWords.unpair.will(others))")
-    }
-
-    /// Unpairs it and leaves the page, which is about a device no longer on
-    /// the list, or stays to say that it did not work.
-    private func end(othersToo: Bool) {
-        Task {
-            if let why = await unpair(host, othersToo) { failure = why } else { actions(.back) }
-        }
     }
 
     /// Under the row's words, not its edge, as Settings rules its rows.
@@ -262,7 +324,7 @@ public struct HostPage: View {
     }
 
     /// A fact on one line beside its label, or under it when it runs to
-    /// several, as an address list or a key does.
+    /// several, as an address list does.
     @ViewBuilder
     private func factRow(_ fact: Fact) -> some View {
         Group {
@@ -296,46 +358,43 @@ public struct HostPage: View {
         var stacked = false
     }
 
-    private func facts(_ view: HostView) -> [Fact] {
+    private func facts(_ row: AmuxAppCore.DeviceRow, now: Date) -> [Fact] {
         var facts: [Fact] = []
-        if let paired = DeviceWords.paired(view, now: model.now) {
+        if let paired = DeviceWords.paired(row, now: now) {
             facts.append(Fact(id: "paired", label: String(localized: "Paired"), value: paired))
         }
-        if let seen = DeviceWords.lastSeen(view, now: model.now) {
+        if let seen = DeviceWords.lastSeen(row, now: now) {
             facts.append(Fact(id: "last-seen", label: String(localized: "Last seen"), value: seen))
         }
-        if let platform = view.platform?.name {
+        if let platform = row.platform.name {
             facts.append(Fact(id: "platform", label: String(localized: "Platform"), value: platform))
         }
-        if let version = view.version {
+        if let version = row.version, !version.isEmpty {
             facts.append(Fact(id: "version", label: String(localized: "Version"), value: version, mono: true))
         }
-        // Keyed by the provider's id, which no two rows share; the name is
-        // only the label, and a person's own agents may share one. Only an
-        // agent the host has asked says whether it is signed in.
-        for offered in view.providers where !offered.provider.isEmpty {
-            guard let signedIn = offered.signedIn else { continue }
+        if let signedIn = row.signedIn {
             facts.append(Fact(
-                id: "provider.\(offered.provider)", label: offered.name,
+                id: "account", label: String(localized: "amux account"),
                 value: signedIn ? String(localized: "Signed in") : String(localized: "Not signed in")))
         }
-        // The dial's own error names an address and a status code, which say
-        // nothing a person can act on. A machine that dropped this phone has
-        // its reason said above it; any other failed dial is said in words.
-        if !view.online, view.line != .unpaired, let error = view.lastDialError, !error.isEmpty {
+        for tool in row.tools where !tool.provider.isEmpty {
+            let value: String =
+                switch tool.state {
+                case .signedIn: String(localized: "Signed in")
+                case .signedOut: String(localized: "Not signed in")
+                case .notInstalled: String(localized: "Not installed")
+                }
+            facts.append(Fact(id: "provider.\(tool.provider)", label: tool.name, value: value))
+        }
+        if !row.reach.online, row.line != .unpaired, let error = row.lastError, !error.isEmpty {
             facts.append(Fact(
                 id: "last-error", label: String(localized: "Last try"),
                 value: String(localized: "Could not connect")))
         }
-        if !view.addrs.isEmpty {
+        if !row.addresses.isEmpty {
             facts.append(Fact(
                 id: "addresses", label: String(localized: "Addresses"),
-                value: view.addrs.joined(separator: "\n"), mono: true, stacked: true))
-        }
-        if let peer = model.devices.first(where: { $0.hostId == view.hostId }) {
-            facts.append(Fact(
-                id: "fingerprint", label: String(localized: "Fingerprint"),
-                value: Fingerprint.grouped(peer.fingerprint), mono: true, stacked: true))
+                value: row.addresses.joined(separator: "\n"), mono: true, stacked: true))
         }
         return facts
     }

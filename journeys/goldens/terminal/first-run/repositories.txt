@@ -1,20 +1,15 @@
 
-  amux                                                      ✓ Welcome   ○ Phone   ✓ Account   ● Repositories
-
+  amux   ✓ Welcome   ✓ Phone   ✓ Account   ● Repositories
 
   Where should agents work?
-  Your agents ran here lately. New agents offer the ticked ones first.
+  New agents offer the ticked ones first.
 
+  [x] /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app
 
-        Repository    Folder                                             Recent chats
-    ─────────────────────────────────────────────────────────────────────────────────
-  › [x] app           /tmp/journey/aj-xxxxxxxx/net/desk/home/code/app               1
-    +   Add a repository…
+  [x] Bring in 1 recent chat
+      From the last 30 days. Writing to one continues a copy, and the original stays as it is.
 
-
-    [x] Bring in 1 recent chat
-        From the last 30 days. Writing to one continues a copy, and the original stays
-        as it is.
+  [continue] [later]
 
 
 
@@ -31,4 +26,9 @@
 
 
 
-  enter finish   space toggle   esc later
+
+
+
+
+
+  ↑↓ move   enter continue   esc later

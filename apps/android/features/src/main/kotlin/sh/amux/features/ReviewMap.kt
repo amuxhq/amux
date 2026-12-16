@@ -59,12 +59,12 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.FoundRun
-import sh.amux.uiview.ReviewFileHead
-import sh.amux.uiview.ReviewFound
-import sh.amux.uiview.ReviewFoundDefinition
-import sh.amux.uiview.ReviewHeader
-import sh.amux.uiview.ReviewOutlineEntry
+import sh.amux.uiformat.FoundRun
+import sh.amux.appcore.ReviewFileHead
+import sh.amux.appcore.ReviewFound
+import sh.amux.appcore.ReviewFoundDefinition
+import sh.amux.appcore.ReviewHeader
+import sh.amux.appcore.ReviewOutlineEntry
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
 

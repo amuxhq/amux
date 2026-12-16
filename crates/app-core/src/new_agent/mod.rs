@@ -1,0 +1,275 @@
+//! Starting an agent: its first message, where it runs, which agent it is
+//! and with what settings.
+//!
+//! - There is one page a profile, and what is written on it stays until it
+//!   has gone to an agent: while another page, chat or profile is in front,
+//!   and when the app is closed. Its choices stay for as long as its words
+//!   do; a page left with nothing written is fresh the next time.
+//! - An agent is started once. The app names it, so its chat opens and takes
+//!   messages from the press, and a start whose answer was lost is looked
+//!   for by that name.
+//! - A start that came to nothing brings everything written for it back to
+//!   the page, with why. Where other words are being written there, it waits
+//!   behind them.
+//! - What is started is what the page showed when it was pressed.
+//!
+//! `rules` is the page, `starts` the agents on their way, `folders` the
+//! chooser of a folder, `offers` what each agent can be started with, `keep`
+//! what outlives the app, and `view` what is shown.
+
+mod folders;
+mod keep;
+mod offers;
+mod rules;
+mod starts;
+mod view;
+
+use std::collections::VecDeque;
+
+use folders::{Choosing, FolderChange};
+pub use folders::{
+    FolderGroup, FolderGroupOf, FolderPlace, FoldersAct, FoldersView, PlaceRow, TakeFolder,
+};
+use keep::Keeping;
+pub use offers::Offered;
+use offers::Offers;
+use starts::Start;
+pub use starts::UnsureStart;
+use ui_state::AgentKey;
+pub use view::{AgentChoice, ChosenFolder, DeviceChoice, NewAgentView};
+use wire::ByteKey;
+
+use crate::NewAgentChoices;
+use crate::kit::{ChatId, Failure, Field, NotSent};
+use crate::message::{Message, MessageAct, NotAttached};
+pub use crate::{FolderChoice, NewAgentPick};
+
+/// What differs between apps in how an agent is started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manner {
+    /// Nothing starts until something is written: a stray Return is easy
+    /// where there is a keyboard, and a button on a phone is pressed on
+    /// purpose.
+    pub needs_words: bool,
+    /// The agent to start with is the one most recently at work, rather
+    /// than always the first its device offers.
+    pub last_at_work: bool,
+    /// The folder the app itself was started in, for an app that is started
+    /// in one.
+    pub folder: Option<String>,
+}
+
+impl Default for Manner {
+    fn default() -> Self {
+        Self {
+            needs_words: true,
+            last_at_work: true,
+            folder: None,
+        }
+    }
+}
+
+/// What a person does on the page, or to an agent they are starting.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum NewAgentAct {
+    Write(MessageAct),
+    Name {
+        words: crate::kit::Words,
+        rev: u64,
+    },
+    /// Starts it on this device, with a folder of that device.
+    OnDevice(ByteKey),
+    /// Starts it in this folder: one asked for elsewhere in the app, or
+    /// dropped on the page. Whether it is in a repository may not be known.
+    InFolder {
+        device: ByteKey,
+        path: String,
+        in_repository: Option<bool>,
+    },
+    Folders(FoldersAct),
+    /// Which agent, by its id.
+    Agent(String),
+    /// A setting, of the agent it was offered for.
+    Pick {
+        agent: String,
+        pick: NewAgentPick,
+    },
+    NewWorkspace(bool),
+    /// Opens the list of agents and their settings to pick from, or closes
+    /// it.
+    Picking(bool),
+    /// Another agent like this one: its device, folder, agent and settings.
+    Like(AgentKey),
+    /// Starts what the page shows, which the offer names.
+    Start(Target),
+    PutAwayNotices,
+    /// Asks again for an agent nobody knows was started, as the same one.
+    TryAgain(AgentKey),
+    /// Gives up waiting to know, and takes what was written back.
+    TakeBack(AgentKey),
+}
+
+/// What a press starts.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Target {
+    pub device: ByteKey,
+    pub folder: String,
+    pub agent: String,
+}
+
+/// What happened here that the rest of the app follows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NewAgentNews {
+    /// The chat of an agent being started is there.
+    Started(ChatId),
+    NotMade(NotMade),
+}
+
+/// An agent that was not started.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NotMade {
+    /// Its chat, which is gone.
+    pub chat: ChatId,
+    /// How its first message begins.
+    pub begins: String,
+    pub why: WhyNot,
+    /// What was written is on the page. It waits behind what is being
+    /// written there otherwise.
+    pub on_page: bool,
+}
+
+/// Why something asked of a device did not happen. Each client words it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum WhyNot {
+    /// In the device's own words.
+    Refused(String),
+    /// The device could not be reached, with the node's words for why when
+    /// it has any.
+    OutOfReach(Option<String>),
+    /// The connection broke, and the device has heard nothing of it.
+    Lost,
+    /// The connection broke, and it may have happened.
+    NotKnown,
+}
+
+impl From<&Failure> for WhyNot {
+    fn from(failure: &Failure) -> Self {
+        match failure {
+            Failure::NotSent(NotSent::Unreachable) => Self::OutOfReach(None),
+            Failure::NotSent(NotSent::Lapsed(words) | NotSent::Revoked(words)) => {
+                Self::OutOfReach(Some(words.clone()))
+            }
+            Failure::Refused(error) => Self::Refused(error.message.clone()),
+            Failure::Unsure(_) => Self::NotKnown,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct NewAgent {
+    page: Page,
+    shown: bool,
+    /// Oldest first.
+    starts: Vec<Start>,
+    /// Starts that came to nothing while the page held other words, oldest
+    /// first, each as a page of its own.
+    returned: VecDeque<Page>,
+    /// Where the last agent was started and what it was: the next page
+    /// begins there.
+    last: Option<Place>,
+    offers: Offers,
+    choosing: Option<Choosing>,
+    /// Folders being kept or taken off a device's list.
+    changes: Vec<FolderChange>,
+    /// Why the last of those was not done.
+    not_changed: Option<WhyNot>,
+    keeping: Keeping,
+}
+
+/// What the next page keeps of this one.
+#[derive(Clone, Debug)]
+struct Place {
+    device: Device,
+    folder: Option<Folder>,
+    agent: Option<Agent>,
+    new_workspace: bool,
+}
+
+/// What is asked for.
+#[derive(Debug, Default)]
+struct Page {
+    message: Message,
+    name: Field,
+    device: Device,
+    folder: Option<Folder>,
+    agent: Option<Agent>,
+    /// The agent the person picked, by name, that its device stopped
+    /// offering.
+    gave_way: Option<String>,
+    /// What was picked of its settings. The rest is the device's to say.
+    chosen: NewAgentChoices,
+    /// The model and the effort that came with another agent's settings:
+    /// nobody picked them, so no later agent starts on them.
+    copied: (Option<String>, Option<String>),
+    new_workspace: bool,
+    /// The list of agents and their settings is open.
+    picking: bool,
+    unattached: Option<NotAttached>,
+    /// Why this page is back.
+    why: Option<WhyNot>,
+    /// What was asked for, when it may have been done after all. Asked
+    /// again just so, it is the same agent.
+    again: Option<wire::CreateAgentRequest>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Device {
+    /// None yet: the first that suits is taken.
+    #[default]
+    Any,
+    On(Vec<u8>),
+    /// The one chosen is no longer paired. The person says which instead.
+    Gone,
+}
+
+impl Device {
+    fn id(&self) -> Option<&Vec<u8>> {
+        match self {
+            Device::On(id) => Some(id),
+            Device::Any | Device::Gone => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Folder {
+    path: String,
+    /// What whoever chose it said. Otherwise its device's list says.
+    in_repository: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Agent {
+    id: String,
+    /// As its device last named it.
+    name: String,
+    picked: bool,
+}
+
+impl NewAgent {
+    /// Whether this app is starting the agent, or does not know that it did.
+    pub fn is_starting(&self, agent: &AgentKey) -> bool {
+        self.starts.iter().any(|start| start.agent == *agent)
+    }
+
+    /// Something is written on the page.
+    pub fn half_written(&self) -> bool {
+        !self.page.message.is_blank()
+    }
+
+    /// How the message waiting on the page begins, for the list of agents.
+    pub fn begins(&self) -> Option<String> {
+        let message = &self.page.message;
+        (!message.is_blank()).then(|| message.begins())
+    }
+}

@@ -23,18 +23,9 @@ _DRIVEN = select({
     "root//build/constraints:release": False,
 })
 
-# The door's sources, and the fixtures, scripted cloud and door wire types
-# compiled into a driven build rather than linked as a package, so a release
-# leaves them out entirely.
-_DRIVING_SOURCES = glob(["Amux/Debug/*.swift"]) + [
-    _PACKAGES + "AmuxCore:HostFixtures.swift",
-    _PACKAGES + "AmuxCore:MarkdownFixtures.swift",
-    _PACKAGES + "AmuxCore:StillLook.swift",
-    _PACKAGES + "AmuxCore:StillReview.swift",
-    _PACKAGES + "AmuxCore:StillTerminal.swift",
-    _PACKAGES + "AmuxCore:TerminalStills.swift",
-    _PACKAGES + "AmuxCore:UsageFixtures.swift",
-]
+# The door's sources, compiled into a driven build rather than linked as a
+# package, so a release leaves them out entirely.
+_DRIVING_SOURCES = glob(["Amux/Debug/*.swift"])
 
 swift_library(
     name = "Amux-module",
@@ -52,11 +43,17 @@ swift_library(
         "root//build/constraints:release": [],
     }),
     deps = [
+        _PACKAGES + "AmuxCore:AmuxAppCore",
+        _PACKAGES + "AmuxCore:AmuxBridge",
         _PACKAGES + "AmuxCore:AmuxCore",
+        _PACKAGES + "AmuxCore:AmuxPreview",
         _PACKAGES + "AmuxCore:AmuxTerminal",
+        _PACKAGES + "AmuxCore:AmuxValues",
         _PACKAGES + "AmuxCore:AmuxWords",
         _PACKAGES + "AmuxDesign:AmuxDesign",
         _PACKAGES + "AmuxFeatures:AmuxFeatures",
+        _PACKAGES + "AmuxMirror:AmuxMirror",
+        _PACKAGES + "AmuxMirror:AmuxPhone",
         _PACKAGES + "AmuxPush:AmuxPush",
         _PACKAGES + "AmuxShell:AmuxShell",
     ],
@@ -79,6 +76,7 @@ apple_binary(
         "root//build/constraints:release": ["-Xlinker", "-no_exported_symbols"],
     }),
     default_target_platform = SIMULATOR,
+    visibility = ["//apps/apple/..."],
 )
 
 _APP_RESOURCES = {
@@ -89,12 +87,10 @@ _APP_RESOURCES = {
 
 # What only a driven build carries: the picture a report fixture is frozen
 # on (a report screen is a photograph of another screen, so a declared
-# report state has to carry one), the door's copy, and the prose the Rust
-# parser read for the catalogue's rows.
+# report state has to carry one) and the door's copy.
 _DRIVING_RESOURCES = {
     "DebugCopy.xcstrings": _PACKAGES + "AmuxTestSupport:DebugCopy.xcstrings",
     "frozen-frame.png": _PACKAGES + "AmuxTestSupport:frozen-frame.png",
-    "markdown-fixtures.json": _PACKAGES + "AmuxCore:markdown-fixtures.json",
 }
 
 
@@ -197,8 +193,13 @@ apple_bundle(
     values = ios_versions(),
     resources = _APP_RESOURCES | _DRIVING_RESOURCES,
     app_icon = "AppIcon",
-    plugins = [":AmuxNotifications", ":AmuxAppTests-bundle"],
+    plugins = [
+        ":AmuxNotifications",
+        ":AmuxAppTests-bundle",
+        _PACKAGES + "AmuxShell:AmuxShellTests-bundle",
+    ],
     default_target_platform = SIMULATOR,
+    visibility = ["//apps/apple/..."],
 )
 
 apple_xctest(
@@ -296,12 +297,15 @@ amux_files(
 # 0.0.0: a release writes its own into a copy of the built app (docs/MAC.md),
 # so the build's cache never depends on a version number.
 _MAC_PACKAGES = [
-    _PACKAGES + "AmuxCore:AmuxCore",
+    _PACKAGES + "AmuxCore:AmuxAppCore",
+    _PACKAGES + "AmuxCore:AmuxBridge",
     _PACKAGES + "AmuxCore:AmuxPreview",
     _PACKAGES + "AmuxCore:AmuxTerminal",
     _PACKAGES + "AmuxCore:AmuxValues",
     _PACKAGES + "AmuxCore:AmuxWords",
     _PACKAGES + "AmuxMacScreens:AmuxMacScreens",
+    _PACKAGES + "AmuxMirror:AmuxDesk",
+    _PACKAGES + "AmuxMirror:AmuxMirror",
 ]
 
 swift_library(
@@ -400,13 +404,11 @@ swift_library(
     name = "AmuxMacBench-module",
     module_name = "AmuxMacBench",
     srcs = glob(["Mac/Sources/*.swift"], exclude = ["Mac/Sources/AmuxMacApp.swift"]) + [
-        "Mac/Tests/AskNotices.swift",
+        "Mac/Tests/BenchSupport.swift",
         "Mac/Tests/ChatBench.swift",
-        "Mac/Tests/ChatPerf.swift",
         "Mac/Tests/NeverSaw.swift",
         "Mac/Tests/ReaderWheel.swift",
-        "Mac/Tests/ReviewPerf.swift",
-        "Mac/Tests/SetupWalk.swift",
+        "Mac/Tests/TypingBench.swift",
     ],
     deps = _MAC_PACKAGES,
     xctest = True,
@@ -488,7 +490,11 @@ swift_library(
         # so both apps check the same thing.
         _PACKAGES + "AmuxFeatures:CodeContrast.swift",
     ],
-    deps = _MAC_PACKAGES + [_PACKAGES + "AmuxMacScreens:AmuxMacStories"],
+    deps = _MAC_PACKAGES + [
+        _PACKAGES + "AmuxMacScreens:AmuxMacStories",
+        _PACKAGES + "AmuxMirror:AmuxDesk",
+        _PACKAGES + "AmuxMirror:AmuxMirror",
+    ],
     xctest = True,
     default_target_platform = MAC,
 )

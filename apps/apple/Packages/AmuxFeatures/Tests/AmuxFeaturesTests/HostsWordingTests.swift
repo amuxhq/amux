@@ -1,5 +1,4 @@
 import AmuxCore
-import AmuxFixtures
 import Foundation
 import XCTest
 @testable import AmuxFeatures
@@ -16,9 +15,32 @@ final class HostsWordingTests: XCTestCase {
         introducedBy: String? = nil, reach: Reach = .online(.direct), platform: Platform? = .macos,
         addrs: [String] = []
     ) -> HostView {
-        .fixture(
-            [UInt8](repeating: 6, count: 16), "studio", place: place, line: line, fresh: fresh,
-            lastSeenMs: seen, introducedBy: introducedBy, reach: reach, platform: platform, addrs: addrs)
+        let resolvedLine: DeviceLine = if let line {
+            line
+        } else {
+            switch place {
+            case .thisDevice: .thisDevice
+            case .ready: addrs.isEmpty ? .onAccount : .nearby
+            case .ignored: addrs.isEmpty ? .notAround : .nearby
+            case .paired:
+                switch reach {
+                case .online(.local): .local
+                case .online(.direct): .direct
+                case .online(.relay): .relayed
+                case .online(.ssh): .ssh
+                case .online(.unspecified): .online
+                case .away: .away
+                case .offline(.revoked): .unpaired
+                case .offline(.signedOut): .signedOut
+                case .offline(.plain): .offline
+                }
+            }
+        }
+        return HostView(
+            hostId: [UInt8](repeating: 6, count: 16), name: "studio", place: place, line: resolvedLine,
+            fresh: fresh, pairedAtMs: nil, lastSeenMs: seen, introducedBy: introducedBy, unpairOthers: [],
+            reach: reach, link: 0, platform: platform, version: nil, lastDialError: nil, addrs: addrs,
+            signedIn: nil, current: true, providers: [])
     }
 
     private func ago(days: Double) -> Int64 {
@@ -100,9 +122,6 @@ final class HostsWordingTests: XCTestCase {
 
     func testAnAwayDeviceNamesTheFreePlan() {
         XCTAssertEqual(DeviceWords.status(host(reach: .away), now: now), "Online, needs Pro")
-        XCTAssertEqual(
-            ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .away).place,
-            "studio · away on the free plan")
     }
 
     /// One still being dialled as the app comes forward reads as it did when
@@ -110,8 +129,5 @@ final class HostsWordingTests: XCTestCase {
     func testADeviceStillBeingDialledIsConnecting() {
         XCTAssertEqual(
             DeviceWords.line(host(.connecting, reach: .offline(.plain)), now: now), "macOS · Connecting")
-        XCTAssertEqual(
-            ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .offline(.plain), connecting: true).place,
-            ChatSubject(name: "a", host: "studio", directory: "~/src", reach: .online(.direct)).place)
     }
 }

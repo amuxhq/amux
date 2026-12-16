@@ -38,7 +38,7 @@ pub fn opening(name: &str) -> Opening {
     }
 }
 
-/// Writes the bytes as `name`, a [`ui_view::saved_file_name`], into a new
+/// Writes the bytes as `name`, a [`ui_format::saved_file_name`], into a new
 /// private folder, answering the file's path.
 /// The folder outlives this call, since the app reading it starts later;
 /// the system clears its temporary folders in time.
@@ -50,6 +50,17 @@ pub fn save(name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     let path = folder.join(name);
     std::fs::write(&path, bytes)?;
     Ok(path)
+}
+
+/// Saves a file of the chat's, already named as it is saved, and hands it
+/// to the system: straight to its app when it only shows its content,
+/// otherwise into view in its folder.
+pub fn show(name: &str, bytes: &[u8]) -> io::Result<()> {
+    let path = save(name, bytes)?;
+    match opening(name) {
+        Opening::Open => crate::platform::system_open(&path.to_string_lossy()),
+        Opening::Reveal => crate::platform::reveal(&path),
+    }
 }
 
 #[cfg(test)]

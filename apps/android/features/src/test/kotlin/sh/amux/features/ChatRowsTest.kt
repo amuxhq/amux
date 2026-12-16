@@ -1,6 +1,6 @@
 package sh.amux.features
 
-import sh.amux.uiview.SentReviewRef
+import sh.amux.uiformat.SentReviewRef
 import sh.amux.wire.ByteKey
 
 import androidx.compose.runtime.getValue
@@ -29,9 +29,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import sh.amux.uiview.TurnLine
-import sh.amux.uiview.TurnClosing
-import sh.amux.uiview.TurnEnding
+import sh.amux.appcore.TurnLine
+import sh.amux.appcore.TurnClosing
+import sh.amux.appcore.TurnEnding
 import androidx.compose.ui.test.assert
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,39 +44,39 @@ import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.uistate.AgentKey
-import sh.amux.uiview.AnswerView
-import sh.amux.uiview.AskRow
-import sh.amux.uiview.AttachmentView
+import sh.amux.appcore.AnswerView
+import sh.amux.appcore.AskRow
+import sh.amux.uiformat.AttachmentView
 import sh.amux.wire.BlobRef
 import sh.amux.wire.BoundaryKind
-import sh.amux.uiview.CallPhase
-import sh.amux.uiview.ChildAction
-import sh.amux.uiview.Decision
-import sh.amux.uiview.DecisionView
+import sh.amux.appcore.CallPhase
+import sh.amux.appcore.ChildAction
+import sh.amux.appcore.Decision
+import sh.amux.appcore.DecisionView
 import sh.amux.wire.EnvelopeKind
-import sh.amux.uiview.ExploreVerb
-import sh.amux.uiview.FileChangeView
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FileRow
-import sh.amux.uiview.Granted
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.ExploreVerb
+import sh.amux.appcore.FileChangeView
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FileRow
+import sh.amux.appcore.Granted
+import sh.amux.appcore.GroupState
 import sh.amux.wire.Kind
-import sh.amux.uiview.OpenedAgent
-import sh.amux.uiview.PermissionGrant
+import sh.amux.appcore.OpenedAgent
+import sh.amux.appcore.PermissionGrant
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.Placement
-import sh.amux.uiview.PlanVerdict
-import sh.amux.uiview.QuestionView
-import sh.amux.uiview.Resolution
+import sh.amux.appcore.Placement
+import sh.amux.appcore.PlanVerdict
+import sh.amux.appcore.QuestionView
+import sh.amux.appcore.Resolution
 import sh.amux.wire.ReviewStatus
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.Run
-import sh.amux.uiview.RunCounts
-import sh.amux.uiview.Segment
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
+import sh.amux.appcore.Run
+import sh.amux.appcore.RunCounts
+import sh.amux.uiformat.Segment
 import sh.amux.wire.SendState
-import sh.amux.uiview.SubagentGroup
-import sh.amux.uiview.ProsePart
+import sh.amux.appcore.SubagentGroup
+import sh.amux.uiformat.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.OptionView
 import sh.amux.testsupport.QuestionView
@@ -418,7 +418,7 @@ class ChatRowsTest {
             name = "audit-pass",
             kind = Kind.CLAUDE,
             phase = PhaseView.NeedsYou,
-            standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
+            standing = sh.amux.appcore.AgentStanding.NEEDS_YOU,
         )
 
         val subagentRow = makeRow(
@@ -459,14 +459,14 @@ class ChatRowsTest {
             ended = 0u,
             failed = 0u,
             unknown = 0u,
-            summary = sh.amux.uiview.SubagentGroupSummary(
+            summary = sh.amux.appcore.SubagentGroupSummary(
                 total = 4u,
                 parts = listOf(
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
-                    sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.DONE, 1u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.RUNNING, 2u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.NEEDS_YOU, 1u),
+                    sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.DONE, 1u),
                 ),
-                standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
+                standing = sh.amux.appcore.AgentStanding.NEEDS_YOU,
             ),
         )
 

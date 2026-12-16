@@ -1,0 +1,44 @@
+[package]
+name = "app-world"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Whole devices in memory, running amux's own daemon and agent code, for a test to attach apps to"
+publish = false
+autotests = false
+
+[dependencies]
+agent = { workspace = true }
+agent-core = { workspace = true }
+app-core = { workspace = true }
+app-driver = { workspace = true }
+app-test = { workspace = true }
+daemon-core = { workspace = true }
+futures-util = { workspace = true }
+git-facts = { workspace = true }
+interpret = { workspace = true, features = ["testkind"] }
+models = { workspace = true }
+node = { workspace = true, features = ["testing"] }
+prost = { workspace = true }
+serde_json = { workspace = true }
+settings = { workspace = true }
+store = { workspace = true }
+tempfile = { workspace = true }
+terminal-core = { workspace = true }
+tokio = { workspace = true }
+ui-state = { workspace = true }
+uuid = { workspace = true }
+wire = { workspace = true, features = ["grpc"] }
+
+[dev-dependencies]
+app-desk = { workspace = true }
+app-phone = { workspace = true }
+app-term = { workspace = true }
+ui-format = { workspace = true }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[lints]
+workspace = true

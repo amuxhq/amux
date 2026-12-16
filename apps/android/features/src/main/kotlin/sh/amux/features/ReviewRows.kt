@@ -4,9 +4,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
-import sh.amux.uiview.FileStatus
-import sh.amux.uiview.ReviewBreak
-import sh.amux.uiview.ReviewLines
+import sh.amux.appcore.FileStatus
+import sh.amux.appcore.ReviewBreak
+import sh.amux.appcore.ReviewLines
 import sh.amux.design.AmuxIcon
 import sh.amux.design.Icon
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -65,15 +65,15 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.LineKind
-import sh.amux.uiview.TokenKind
-import sh.amux.uiview.ReviewBanner
-import sh.amux.uiview.ReviewCodeLine
-import sh.amux.uiview.ReviewCommentAt
-import sh.amux.uiview.ReviewCommentRow
-import sh.amux.uiview.ReviewCommentState
-import sh.amux.uiview.ReviewFileHead
-import sh.amux.uiview.RowState
+import sh.amux.uiformat.LineKind
+import sh.amux.uiformat.TokenKind
+import sh.amux.appcore.ReviewBanner
+import sh.amux.appcore.ReviewCodeLine
+import sh.amux.appcore.ReviewCommentAt
+import sh.amux.appcore.ReviewCommentRow
+import sh.amux.appcore.ReviewCommentState
+import sh.amux.appcore.ReviewFileHead
+import sh.amux.appcore.RowState
 import sh.amux.words.ChatWords
 
 // The review page's rows, each drawn from one of the shared page's rows as

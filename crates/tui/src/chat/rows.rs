@@ -1,13 +1,11 @@
 //! Chat rows as terminal lines. Each row is one line of glyph, verb, subject
 //! and ` · ` meta; rows that open show their detail below when the reader
-//! expands them. Wording lives here; the facts come from `ui_view::Row`.
+//! expands them. Wording lives here; the facts come from `app_core::Row`.
 
+use app_core::{CallPhase, ExploreVerb, NoticeReason, NoticeSeverity, PatchHead, Row, RowKind};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ui_view::{
-    AttachmentView, CallPhase, ExploreVerb, LineKind, NoticeReason, NoticeSeverity, PatchHead,
-    ProsePart, Row, RowKind, Segment,
-};
+use ui_format::{AttachmentView, LineKind, ProsePart, Segment};
 use wire::{BoundaryKind, EnvelopeKind, SendState};
 
 use super::selection::Join;
@@ -33,7 +31,7 @@ pub struct RowFacts {
     /// agent's, never the call's, since a call can return while its
     /// subagent runs on. None when the row opens nothing or the fleet does
     /// not hold the agent, and then the call's own state is drawn.
-    pub opened: Option<ui_view::OpenedAgent>,
+    pub opened: Option<app_core::OpenedAgent>,
     /// The folded group of subagents this row draws for, with where its
     /// agents stand; or, on an open group's first call, the line above it.
     pub group: Option<GroupLine>,
@@ -48,7 +46,7 @@ pub struct RowFacts {
 /// The line a group of subagents draws at its first call.
 #[derive(Clone, Debug)]
 pub struct GroupLine {
-    pub state: ui_view::GroupState,
+    pub state: app_core::GroupState,
     pub open: bool,
 }
 
@@ -193,7 +191,7 @@ pub(crate) type LinkedLine = (Line<'static>, Vec<Link>, (usize, usize, Join, boo
 /// and ends its words and how it continues the one before when copied.
 /// `streaming` is for words still being written.
 pub(crate) fn markdown_linked(
-    markdown: &ui_view::Markdown,
+    markdown: &ui_format::Markdown,
     streaming: bool,
     width: usize,
     theme: Theme,
@@ -284,7 +282,7 @@ pub enum Opened {
     /// The round a sent review closed, as the agent's host holds it, or
     /// the text the agent read when the host no longer does.
     Round {
-        review: ui_view::SentReviewRef,
+        review: ui_format::SentReviewRef,
         text: String,
     },
 }
@@ -433,7 +431,7 @@ pub(crate) fn segment_rows(
 
 /// The columns of a [`patch_lines`] row before its code: the line number,
 /// its rule and the sign.
-pub(crate) fn patch_gutter(patch: &ui_view::PatchHead) -> usize {
+pub(crate) fn patch_gutter(patch: &app_core::PatchHead) -> usize {
     let digits = patch
         .lines()
         .filter_map(|line| line.number)
@@ -767,7 +765,8 @@ pub(crate) fn rule(words: &str, width: usize, theme: Theme) -> Line<'static> {
 
 #[cfg(test)]
 mod tests {
-    use ui_view::{LineKind, PatchHead, PatchHunk, PatchLine};
+    use app_core::PatchHead;
+    use ui_format::{LineKind, PatchHunk, PatchLine};
 
     use super::*;
 

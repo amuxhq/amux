@@ -14,26 +14,22 @@ use std::sync::{Arc, Weak};
 
 use agent_dir::local_socket::LocalStream;
 use futures_util::{Stream, StreamExt as _};
-use store::AgentRow;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
+use wire::ErrorCode;
 use wire::experimental::terminals1_server::Terminals1;
 use wire::experimental::{
-    TERMINAL_CAPTURE, TerminalCaptureRequest, TerminalCaptureResponse, TerminalClientMessage,
-    TerminalCreateRequest, TerminalEndResponse, TerminalFollowRequest, TerminalHostMessage,
-    TerminalList, TerminalRenameRequest, TerminalRequest, TerminalSummary, terminal_client_message,
-    terminal_control_request,
+    TerminalCaptureRequest, TerminalCaptureResponse, TerminalClientMessage, TerminalCloseRequest,
+    TerminalCloseResponse, TerminalClosed, TerminalCreateRequest, TerminalEndResponse,
+    TerminalFollowRequest, TerminalHostMessage, TerminalList, TerminalRenameRequest,
+    TerminalRequest, TerminalSummary, terminal_client_message, terminal_control_request,
 };
-use wire::{Attachment, ErrorCode, InlineText, PutBlobRequest, attachment};
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
-use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
+use crate::grpc::{EventStream, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
-use crate::terminals::{Terminal, Terminals};
-
-/// Output up to this long goes into the chat as text; longer, as a file.
-const INLINE_TEXT: usize = 8 * 1024;
+use crate::terminals::{self, Terminal, Terminals};
 
 pub(in crate::api) fn mount(
     routes: &mut RoutesBuilder,
@@ -70,14 +66,11 @@ struct TerminalsService {
     runtime: Weak<ProfileRuntime>,
 }
 
-/// A call as a person makes it of the workspace an own agent works in.
+/// A person's call, and what this host answers it with.
 struct Asked {
     runtime: Arc<ProfileRuntime>,
     terminals: Arc<Terminals>,
-    row: AgentRow,
-    /// The workspace's root.
-    root: String,
-    caller: Caller,
+    of: terminals::Asked,
 }
 
 fn refused(code: ErrorCode, message: impl Into<String>) -> Status {
@@ -86,47 +79,30 @@ fn refused(code: ErrorCode, message: impl Into<String>) -> Status {
 
 impl TerminalsService {
     async fn asked(&self, caller: Caller, agent: &[u8]) -> Result<Asked, Status> {
-        if let Caller::Agent { .. } = caller {
-            return Err(refused(
-                ErrorCode::PermissionDenied,
-                "terminals are a person's: agents do not drive them",
-            ));
-        }
         let runtime = upgrade(&self.runtime)?;
-        let row = runtime
-            .own_row(agent_id(agent)?)
+        let of = terminals::asked(&*runtime, &caller, agent)
             .await
-            .map_err(|error| status(error.to_wire()))?;
-        let backends = runtime.workspaces().clone();
-        let folder = row.folder.clone();
-        let resolved = tokio::task::spawn_blocking(move || backends.resolve(&folder))
-            .await
-            .map_err(|error| Status::internal(error.to_string()))?;
+            .map_err(status)?;
         Ok(Asked {
             terminals: runtime.terminals(),
             runtime,
-            row,
-            root: resolved.workspace.id,
-            caller,
+            of,
         })
     }
 
     fn terminal(asked: &Asked, id: &str) -> Result<Arc<Terminal>, Status> {
-        asked.terminals.get(&asked.root, id).ok_or_else(|| {
-            refused(
-                ErrorCode::NotFound,
-                "no such terminal in this agent's workspace: it may have ended",
-            )
-        })
+        let terminal = asked.terminals.get(&asked.of.root, id);
+        terminal.ok_or_else(|| status(terminals::not_there()))
     }
 }
 
 /// The agent the call names, as a push about the terminal names it.
-fn opener(asked: &Asked) -> crate::terminals::Opener {
-    crate::terminals::Opener {
-        host_id: asked.row.agent.host.clone(),
-        agent_id: asked.row.agent.agent.clone(),
-        name: asked.row.name.clone(),
+fn opener(asked: &Asked) -> terminals::Opener {
+    let row = &asked.of.row;
+    terminals::Opener {
+        host_id: row.agent.host.clone(),
+        agent_id: row.agent.agent.clone(),
+        name: row.name.clone(),
     }
 }
 
@@ -148,7 +124,12 @@ impl Terminals1 for TerminalsService {
         let caller = Caller::of(&request)?;
         let asked = self.asked(caller, &request.get_ref().agent_id).await?;
         let changes = asked.terminals.changes();
-        let state = (asked.terminals, asked.root, changes, None::<TerminalList>);
+        let state = (
+            asked.terminals,
+            asked.of.root,
+            changes,
+            None::<TerminalList>,
+        );
         let stream = futures_util::stream::unfold(
             state,
             |(terminals, root, mut changes, last)| async move {
@@ -175,8 +156,8 @@ impl Terminals1 for TerminalsService {
         // starts drops this call, and the shell would run with no terminal
         // known for it.
         let made = tokio::spawn(async move {
-            let summary = asked.terminals.create(&asked.root, request.size).await?;
-            if let Some(terminal) = asked.terminals.get(&asked.root, &summary.id) {
+            let summary = asked.terminals.create(&asked.of.root, request.size).await?;
+            if let Some(terminal) = asked.terminals.get(&asked.of.root, &summary.id) {
                 terminal.opened_by(opener(&asked));
             }
             Ok(summary)
@@ -208,6 +189,27 @@ impl Terminals1 for TerminalsService {
         Ok(Response::new(TerminalEndResponse { ended }))
     }
 
+    async fn close_terminal(
+        &self,
+        request: Request<TerminalCloseRequest>,
+    ) -> Result<Response<TerminalCloseResponse>, Status> {
+        let caller = Caller::of(&request)?;
+        let request = request.into_inner();
+        let asked = self.asked(caller, &request.agent_id).await?;
+        let closed = match asked.terminals.get(&asked.of.root, &request.terminal_id) {
+            Some(terminal) => terminal.close().await.ok_or_else(|| {
+                refused(
+                    ErrorCode::Unavailable,
+                    "the terminal did not say whether it closed",
+                )
+            })?,
+            None => TerminalClosed::Gone,
+        };
+        Ok(Response::new(TerminalCloseResponse {
+            closed: closed as i32,
+        }))
+    }
+
     async fn rename_terminal(
         &self,
         request: Request<TerminalRenameRequest>,
@@ -222,11 +224,8 @@ impl Terminals1 for TerminalsService {
             .await
             .ok_or_else(|| refused(ErrorCode::NotFound, "the terminal ended"))?;
         // The new name arrives on the terminal's next summary.
-        let want = request.name.trim().to_owned();
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while !(terminal.summary().named == !want.is_empty()
-                && (want.is_empty() || terminal.summary().name == want))
-            {
+            while !terminals::renamed(&terminal.summary(), &request.name) {
                 if changes.changed().await.is_err() {
                     return;
                 }
@@ -256,7 +255,7 @@ impl Terminals1 for TerminalsService {
         let terminal = Self::terminal(&asked, &open.terminal_id)?;
         terminal.opened_by(opener(&asked));
         if open.device.is_empty() {
-            open.device = device_of(&asked);
+            open.device = asked.of.device();
         }
         let stream = Terminals::view(&terminal, open).await.map_err(|error| {
             refused(
@@ -279,42 +278,9 @@ impl Terminals1 for TerminalsService {
             .ask(terminal_control_request::Of::Capture(request.clone()))
             .await
             .ok_or_else(|| refused(ErrorCode::NotFound, "the terminal ended"))?;
-        if !answer.error.is_empty() {
-            return Err(refused(ErrorCode::InvalidArgument, answer.error));
-        }
-        let card = answer.capture.unwrap_or_default();
-        let name = file_name(&card.command);
-        let mut text = answer.text;
-        let of = if text.len() <= INLINE_TEXT {
-            attachment::Of::Text(InlineText { name, text })
-        } else {
-            // What does not fit an attachment keeps its end, where a
-            // command's failure is.
-            let limit = wire::ATTACHMENT_SIZE_LIMIT;
-            if text.len() > limit {
-                let mut cut = text.len() - limit;
-                while !text.is_char_boundary(cut) {
-                    cut += 1;
-                }
-                text.drain(..cut);
-            }
-            let blob = asked
-                .runtime
-                .put_blob(PutBlobRequest {
-                    agent_id: asked.row.agent.agent.clone(),
-                    name,
-                    mime: "text/plain".into(),
-                    bytes: text.into_bytes(),
-                })
-                .await
-                .map_err(|error| status(error.to_wire()))?;
-            attachment::Of::File(blob)
-        };
-        let mut attachment = Attachment {
-            of: Some(of),
-            ..Default::default()
-        };
-        TERMINAL_CAPTURE.put(&mut attachment.experimental, &card);
+        let attachment = terminals::captured(&*asked.runtime, &asked.of, answer)
+            .await
+            .map_err(status)?;
         Ok(Response::new(TerminalCaptureResponse {
             attachment: Some(attachment),
         }))
@@ -352,42 +318,6 @@ fn carry(
             .ok()??;
         Some((Ok(message), read))
     })
-}
-
-/// What a view from `asked`'s caller is called when the client gave no
-/// name: the app it uses, as a person names it.
-fn device_of(asked: &Asked) -> String {
-    use analytics::Client;
-    let Caller::Person { surface, .. } = &asked.caller else {
-        return "an agent".into();
-    };
-    match surface {
-        Client::Terminal => "the terminal",
-        Client::Mac => "Mac",
-        Client::Ios => "iPhone",
-        Client::Android => "Android",
-        Client::Browser => "the browser",
-        Client::Other => "another app",
-    }
-    .into()
-}
-
-/// A capture's file name: its command's first word, else "terminal".
-fn file_name(command: &str) -> String {
-    let word: String = command
-        .split_whitespace()
-        .next()
-        .unwrap_or("terminal")
-        .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        .take(40)
-        .collect();
-    let word = if word.is_empty() {
-        "terminal".to_owned()
-    } else {
-        word
-    };
-    format!("{word}-output.txt")
 }
 
 #[cfg(test)]

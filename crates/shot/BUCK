@@ -7,7 +7,6 @@ amux_rust_library(
     deps = DEPS,
     srcs = native.glob(["src/**", "assets/**"]),
     include = {"//:tests/stories.json": "tests/stories.json"},
-    test_resources = ["//crates/interpret:fixtures"],
 )
 
 amux_rust_binary(

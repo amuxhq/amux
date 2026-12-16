@@ -1829,5 +1829,5 @@ A checklist for a client of the services:
 8. Decode bodies with the per-kind messages named by `kind`, and draw an
    unknown kind or arm as a fixed fallback rather than failing.
 
-The shared implementation of all of this is `ui-state`, `ui-runtime` and the
+The shared implementation of all of this is `ui-state`, `app-core`, `app-driver` and the
 kind-aware layer they use; see [the client](CLIENT.md).

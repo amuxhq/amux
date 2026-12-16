@@ -42,9 +42,16 @@ pub(crate) struct Provider {
     at: usize,
     said: VecDeque<Said>,
     holding: Option<Holding>,
+    /// What it asked between the steps of its script, still open.
+    asked: Vec<String>,
     /// Prompts handed while a turn ran, reflected once it ends.
     prompts: VecDeque<String>,
     turn: bool,
+    /// Whether a turn is running as the agent has heard it so far: set when a
+    /// prompt is handed to the provider or when `say()` delivers a turn-opening
+    /// fact (`turn_start`, `wakeup_fired`, or a prompt reflection), cleared
+    /// when `say()` delivers `turn_end` or provider exit.
+    heard_turn: bool,
     alive: bool,
     /// Ids for what it says, so each item has its own key.
     next: u64,
@@ -63,17 +70,25 @@ impl Provider {
     /// A provider that has just started and says it is ready, its ids
     /// going on from `named`, the last its session's earlier processes
     /// named: a provider's ids are unique within its session, so a resumed
-    /// one never names an item the session already closed.
-    pub(crate) fn start(named: u64) -> Self {
+    /// one never names an item the session already closed. It plays its
+    /// script from the step `at`.
+    pub(crate) fn start(named: u64, at: usize) -> Self {
         Self {
-            at: 0,
+            at,
             said: VecDeque::from([Said::Fact(fact(json!({"type": "ready"})))]),
             holding: None,
+            asked: Vec::new(),
             prompts: VecDeque::new(),
             turn: false,
+            heard_turn: false,
             alive: true,
             next: named,
         }
+    }
+
+    /// How many steps of its script it has played.
+    pub(crate) fn played(&self) -> usize {
+        self.at
     }
 
     /// The last id it named.
@@ -81,14 +96,11 @@ impl Provider {
         self.next
     }
 
-    /// Whether a turn runs as the agent hears it: one is playing, or the
-    /// end of one is said and not yet heard.
+    /// Whether a turn runs as the agent hears it: a prompt was handed to the
+    /// provider or a turn-opening fact was delivered, and its `turn_end` has
+    /// not yet been delivered.
     pub(crate) fn turn_running(&self) -> bool {
-        self.turn
-            || self
-                .said
-                .iter()
-                .any(|said| matches!(said, Said::Fact(payload) if is_turn_end(payload)))
+        self.heard_turn
     }
 
     /// Whether it has something to say now, with `gates` open.
@@ -118,12 +130,23 @@ impl Provider {
             self.play(script);
         }
         match self.said.pop_front()? {
-            Said::Fact(payload) => Some(agent_core::Input::Provider(Fact {
-                channel: Channel::Stream,
-                payload,
-            })),
+            Said::Fact(payload) => {
+                if let Ok(value) = serde_json::from_slice::<Value>(&payload) {
+                    match value["type"].as_str() {
+                        Some("turn_start" | "wakeup_fired") => self.heard_turn = true,
+                        Some("user") if value.get("envelope").is_none() => self.heard_turn = true,
+                        Some("turn_end") => self.heard_turn = false,
+                        _ => {}
+                    }
+                }
+                Some(agent_core::Input::Provider(Fact {
+                    channel: Channel::Stream,
+                    payload,
+                }))
+            }
             Said::Exit(code) => {
                 self.alive = false;
+                self.heard_turn = false;
                 self.said.clear();
                 Some(agent_core::Input::ProviderExited { code, signal: None })
             }
@@ -142,6 +165,7 @@ impl Provider {
                 };
                 match written["type"].as_str() {
                     Some("user") => {
+                        self.heard_turn = true;
                         let text = written["text"].as_str().unwrap_or_default().to_owned();
                         if self.turn {
                             self.prompts.push_back(text);
@@ -154,11 +178,16 @@ impl Provider {
                         if matches!(&self.holding, Some(Holding::Answer { ask: held }) if held == ask)
                         {
                             self.holding = None;
-                            self.said.push_back(Said::Fact(fact(
-                                json!({"type": "ask_closed", "id": ask}),
-                            )));
+                            self.ask_closed(ask);
                             self.play(script);
+                        } else if let Some(at) = self.asked.iter().position(|one| one == ask) {
+                            self.asked.remove(at);
+                            self.ask_closed(ask);
                         }
+                    }
+                    Some("steer") if self.turn => {
+                        self.said
+                            .push_back(Said::Fact(fact(json!({"type": "steered"}))));
                     }
                     Some("interrupt") if self.turn => self.end_turn_early(script),
                     _ => {}
@@ -180,6 +209,36 @@ impl Provider {
         }
     }
 
+    /// Its script has more to it: it plays on, in a turn it starts by itself
+    /// when none runs.
+    pub(crate) fn go_on(&mut self, script: &[Step]) {
+        if !self.alive {
+            return;
+        }
+        if !self.turn {
+            self.said
+                .push_back(Said::Fact(fact(json!({"type": "turn_start"}))));
+            self.turn = true;
+        }
+        self.play(script);
+    }
+
+    /// It says `said` between the steps of its script.
+    pub(crate) fn says(&mut self, said: &Value) {
+        if !self.alive {
+            return;
+        }
+        if said["type"] == "ask" {
+            self.asked.extend(said["id"].as_str().map(str::to_owned));
+        }
+        self.said.push_back(Said::Fact(fact(said.clone())));
+    }
+
+    fn ask_closed(&mut self, ask: &str) {
+        self.said
+            .push_back(Said::Fact(fact(json!({"type": "ask_closed", "id": ask}))));
+    }
+
     /// Asked to finish: what it already said stands, and it exits.
     pub(crate) fn close(&mut self) {
         if self.alive {
@@ -191,6 +250,7 @@ impl Provider {
     /// Its process group is killed: it says nothing more.
     pub(crate) fn kill(&mut self) {
         self.alive = false;
+        self.heard_turn = false;
         self.said.clear();
     }
 
@@ -213,6 +273,9 @@ impl Provider {
     /// are dropped.
     fn end_turn_early(&mut self, script: &[Step]) {
         self.holding = None;
+        for ask in std::mem::take(&mut self.asked) {
+            self.ask_closed(&ask);
+        }
         while let Some(step) = script.get(self.at) {
             self.at += 1;
             if *step == Step::TurnEnd {
@@ -396,7 +459,7 @@ mod tests {
             Step::WaitFor { path: "go".into() },
             Step::TurnEnd,
         ]);
-        let mut provider = Provider::start(0);
+        let mut provider = Provider::start(0, 0);
         let mut gates = BTreeSet::new();
         assert_eq!(facts(&mut provider, &script, &gates), ["ready"]);
         provider.take(

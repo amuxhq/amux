@@ -1,0 +1,918 @@
+//! The devices a profile is paired with, and pairing another: asking one
+//! and comparing a number, a code another device scans, or over SSH; the
+//! asks other devices make of this one; ignoring a device, and unpairing
+//! one.
+
+pub mod adding;
+mod asked;
+mod asking;
+pub(crate) mod code;
+pub mod list;
+pub mod pairing;
+mod ssh;
+mod view;
+
+use std::collections::{BTreeSet, HashSet};
+
+use asked::Asked;
+use asking::{Asking, Pairing};
+use code::Code;
+use ssh::Ssh;
+pub use view::{
+    AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
+    CodeView, DeviceRow, DeviceTool, DeviceToolState, DevicesAround, DevicesProblem, DevicesView,
+    FoundThere, ListChange, Others, PairingStage, PairingView, SshOffer, SshQuestionView,
+    UnpairQuestion,
+};
+use wire::ask_to_pair_request::Of;
+use wire::{ByteKey, HostEntry, answer_ask_request};
+
+pub use crate::Reach;
+use crate::accounts::AccountsAct;
+use crate::body::News;
+use crate::kit::{Cx, Failure, Follow, Outcome, ProfileId, Told, Words};
+use crate::{Act, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
+
+/// What a person does to the device list, or with a device on it.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum DevicesAct {
+    /// Opens a device's page.
+    Open(ByteKey),
+    /// Opens the way to add a device in its place.
+    AddDevice,
+    /// Looks through a device's own files.
+    Files(ByteKey),
+    /// Opens New Agent to start one on this device.
+    NewAgent(ByteKey),
+    /// Asks a device on the list to pair, or opens the question it already
+    /// asked this profile.
+    Pair(ByteKey),
+    /// Asks whichever device a code, or its link, names.
+    PairByLink(String),
+    /// Whether the device being paired is paired with the others too.
+    PairOthers(bool),
+    /// The number is the one the other device shows.
+    TheyMatch,
+    NotTheSame,
+    TryAgain,
+    /// Ends the pairing on screen: one under way is withdrawn there too.
+    PutAwayPairing,
+    /// Answers a device that asked this profile.
+    Answer {
+        token: ByteKey,
+        yes: bool,
+    },
+    AnswerOthers {
+        token: ByteKey,
+        on: bool,
+    },
+    /// Says no, and to ask no more.
+    IgnoreAsker(ByteKey),
+    PutAwayAskFailed,
+    ShowCode,
+    CodeOthers(bool),
+    CloseCode,
+    Ignore(ByteKey),
+    Restore(ByteKey),
+    /// Asks first.
+    Unpair(ByteKey),
+    UnpairOthers(bool),
+    ConfirmUnpair,
+    CancelUnpair,
+    /// Takes off the list a device that already unpaired this one.
+    Remove(ByteKey),
+    /// Asks how to add the machine SSH reaches by this name: one listed,
+    /// or `user@host` typed by hand.
+    Add(String),
+    TargetTyped {
+        words: Words,
+        rev: u64,
+    },
+    /// Asks how to add the machine typed.
+    AddTyped,
+    ConnectsAsTyped {
+        words: Words,
+        rev: u64,
+    },
+    AddNameTyped {
+        words: Words,
+        rev: u64,
+    },
+    AddChoice {
+        choice: AddChoice,
+        on: bool,
+    },
+    /// Adds the machine as chosen.
+    ConfirmAdd,
+    CancelAdd,
+    ReplyTyped {
+        words: Words,
+        rev: u64,
+    },
+    Reply,
+    StopAdding,
+    AddAgain,
+    PutAwayAdding,
+    PutAwayProblem,
+}
+
+/// A choice about a machine to add over SSH.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AddChoice {
+    SignIn,
+    Introduce,
+    StartAtBoot,
+}
+
+#[derive(Debug, Default)]
+pub struct Devices {
+    /// The device whose page is open; none is the way to add one.
+    open: Option<Vec<u8>>,
+    pairing: Option<Pairing>,
+    asked: Asked,
+    code: Option<Code>,
+    ssh: Ssh,
+    unpairing: Option<Unpairing>,
+    changing: Vec<Changing>,
+    problem: Option<(ListChange, String, NotTaken)>,
+    /// What was new on the list while the person was in front of it, marked
+    /// until they leave it.
+    marked: BTreeSet<Vec<u8>>,
+    seeing: Option<Outcome<wire::DevicesSeenResponse>>,
+    /// The new devices the daemon was told were looked at.
+    told_seen: BTreeSet<Vec<u8>>,
+}
+
+#[derive(Debug)]
+struct Unpairing {
+    host: Vec<u8>,
+    others_too: bool,
+    call: Option<Outcome<wire::UnpairResponse>>,
+    failed: Option<NotTaken>,
+}
+
+/// A change to the list on its way, with the device it is of.
+#[derive(Debug)]
+struct Changing {
+    change: ListChange,
+    host: Vec<u8>,
+    name: String,
+    call: Call,
+}
+
+#[derive(Debug)]
+enum Call {
+    Ignored(Outcome<wire::SetIgnoredResponse>),
+    Unpaired(Outcome<wire::UnpairResponse>),
+}
+
+impl Devices {
+    pub fn act(&mut self, profile: &ProfileId, act: DevicesAct, cx: &mut Cx<'_>) -> Option<News> {
+        match act {
+            DevicesAct::Open(host) => {
+                // A profile just put in front may not have its list yet;
+                // settling closes a page whose device is not on it.
+                let fleet = cx.told().fleet(profile);
+                let unlisted =
+                    matches!(fleet, crate::kit::Have::Have(fleet) if fleet.host(&host.0).is_none());
+                if !unlisted {
+                    // The code is on the way to add a device, which this
+                    // takes the place of.
+                    self.code = None;
+                    self.open = Some(host.0);
+                }
+            }
+            DevicesAct::AddDevice => self.open = None,
+            DevicesAct::Files(host) => {
+                let entry = listed(profile, &host.0, cx.told())?;
+                if runs_agents(entry) {
+                    return Some(News::OpenFiles(crate::files::FilesOf::Device {
+                        profile: ByteKey(profile.clone()),
+                        host,
+                    }));
+                }
+            }
+            DevicesAct::NewAgent(host) => {
+                let fleet = cx.told().fleet(profile).newest()?;
+                if starts_there(fleet, &host.0) {
+                    return Some(News::NewAgentOn {
+                        profile: profile.clone(),
+                        host: host.0,
+                    });
+                }
+            }
+            DevicesAct::Pair(host) => self.pair(profile, host.0, cx),
+            DevicesAct::PairByLink(link) => {
+                let unknown = wire::Platform::Unspecified;
+                let name = link_peer_name(&link).unwrap_or_default();
+                let asking = Asking::new(profile, Of::Link(link), name, unknown, cx);
+                self.put_away_pairing(cx);
+                self.pairing = Some(Pairing::Asking(asking));
+            }
+            DevicesAct::PairOthers(on) => {
+                if let Some(Pairing::Asking(asking)) = &mut self.pairing {
+                    asking.others(on);
+                }
+            }
+            DevicesAct::TheyMatch | DevicesAct::NotTheSame => {
+                let yes = act == DevicesAct::TheyMatch;
+                if let Some(Pairing::Asking(asking)) = &mut self.pairing {
+                    asking.answer(profile, yes, cx);
+                }
+                if !yes {
+                    self.put_away_pairing(cx);
+                }
+            }
+            DevicesAct::TryAgain => {
+                if let Some(Pairing::Asking(asking)) = &mut self.pairing {
+                    asking.again(profile, cx);
+                }
+            }
+            DevicesAct::PutAwayPairing => self.put_away_pairing(cx),
+            DevicesAct::Answer { token, yes } => {
+                let answer = match yes {
+                    true => answer_ask_request::Answer::Pair(wire::PairYes::default()),
+                    false => answer_ask_request::Answer::No(wire::PairNo::default()),
+                };
+                self.asked.answer(profile, token.0, answer, cx);
+            }
+            DevicesAct::AnswerOthers { token, on } => self.asked.others(token.0, on),
+            DevicesAct::IgnoreAsker(token) => {
+                let no = wire::PairNo { ignore: true };
+                let answer = answer_ask_request::Answer::No(no);
+                self.asked.answer(profile, token.0, answer, cx);
+            }
+            DevicesAct::PutAwayAskFailed => self.asked.put_away_failed(),
+            DevicesAct::ShowCode => {
+                self.open = None;
+                if self.code.is_none() {
+                    let introduce = true;
+                    self.code = Some(Code::new(profile, introduce, cx));
+                }
+            }
+            DevicesAct::CodeOthers(on) => {
+                if let Some(code) = &mut self.code {
+                    code.others(profile, on, cx);
+                }
+            }
+            DevicesAct::CloseCode => self.code = None,
+            DevicesAct::Ignore(host) => self.ignore(profile, host.0, true, cx),
+            DevicesAct::Restore(host) => self.ignore(profile, host.0, false, cx),
+            DevicesAct::Unpair(host) => {
+                let asks =
+                    (self.unpairing.as_ref()).is_none_or(|unpairing| unpairing.call.is_none());
+                if asks && unpair_asked(profile, &host.0, cx.told()) {
+                    self.unpairing = Some(Unpairing {
+                        host: host.0,
+                        others_too: true,
+                        call: None,
+                        failed: None,
+                    });
+                }
+            }
+            DevicesAct::UnpairOthers(on) => {
+                if let Some(unpairing) = &mut self.unpairing {
+                    unpairing.others_too = on;
+                }
+            }
+            DevicesAct::ConfirmUnpair => {
+                let unpairing = self.unpairing.as_mut();
+                let unpairing = unpairing.filter(|unpairing| unpairing.call.is_none())?;
+                let others = unpair_others(profile, &unpairing.host, cx.told());
+                let request = wire::UnpairRequest {
+                    host_id: unpairing.host.clone(),
+                    others_too: unpairing.others_too && !others.is_empty(),
+                };
+                unpairing.failed = None;
+                unpairing.call = Some(cx.profile(profile).change(request));
+            }
+            DevicesAct::CancelUnpair => {
+                self.unpairing.take_if(|unpairing| unpairing.call.is_none());
+            }
+            DevicesAct::Remove(host) => {
+                let name = unpaired_here(profile, &host.0, cx.told())?;
+                let request = wire::UnpairRequest {
+                    host_id: host.0.clone(),
+                    others_too: false,
+                };
+                self.changing.push(Changing {
+                    change: ListChange::Remove,
+                    host: host.0,
+                    name,
+                    call: Call::Unpaired(cx.profile(profile).change(request)),
+                });
+            }
+            DevicesAct::Add(target) => self.ssh.choose(&target),
+            DevicesAct::TargetTyped { words, rev } => self.ssh.target_typed(words, rev),
+            DevicesAct::AddTyped => self.ssh.choose_typed(),
+            DevicesAct::ConnectsAsTyped { words, rev } => self.ssh.connects_as_typed(words, rev),
+            DevicesAct::AddNameTyped { words, rev } => self.ssh.name_typed(words, rev),
+            DevicesAct::AddChoice { choice, on } => self.ssh.tick(choice, on),
+            DevicesAct::ConfirmAdd => {
+                let account = signed_in_as(profile, cx.told());
+                self.ssh.add(profile, account, cx);
+            }
+            DevicesAct::CancelAdd => self.ssh.cancel(),
+            DevicesAct::ReplyTyped { words, rev } => self.ssh.typed(words, rev),
+            DevicesAct::Reply => self.ssh.reply(cx),
+            DevicesAct::StopAdding | DevicesAct::PutAwayAdding => self.ssh.stop(),
+            DevicesAct::AddAgain => self.ssh.again(profile, cx),
+            DevicesAct::PutAwayProblem => self.problem = None,
+        }
+        None
+    }
+
+    /// A device whose own ask waits here is answered rather than asked
+    /// again.
+    fn pair(&mut self, profile: &ProfileId, host: Vec<u8>, cx: &mut Cx<'_>) {
+        let busy = matches!(&self.pairing, Some(Pairing::Asking(asking)) if asking.busy());
+        if busy {
+            return;
+        }
+        let told = cx.told();
+        let ask = asked::waiting(profile, told)
+            .find(|ask| ask.peer.as_ref().is_some_and(|peer| peer.host_id == host));
+        let pairing = match ask {
+            Some(ask) => {
+                let peer = ask.peer.clone().unwrap_or_default();
+                Pairing::Answering {
+                    token: ask.token.clone(),
+                    host,
+                    platform: peer.platform(),
+                    name: peer.name,
+                    number: crate::pairing_digits(ask.number),
+                }
+            }
+            None => {
+                let fleet = told.fleet(profile).newest();
+                let Some(entry) = fleet.and_then(|fleet| fleet.host(&host)) else {
+                    return;
+                };
+                let (name, platform) = (entry.name().to_owned(), entry.platform());
+                Pairing::Asking(Asking::new(profile, Of::HostId(host), name, platform, cx))
+            }
+        };
+        self.put_away_pairing(cx);
+        self.pairing = Some(pairing);
+    }
+
+    fn put_away_pairing(&mut self, cx: &mut Cx<'_>) {
+        if let Some(Pairing::Asking(asking)) = self.pairing.take() {
+            asking.put_away(cx);
+        }
+    }
+
+    fn ignore(&mut self, profile: &ProfileId, host: Vec<u8>, ignored: bool, cx: &mut Cx<'_>) {
+        let fleet = cx.told().fleet(profile).newest();
+        let entry = fleet.and_then(|fleet| fleet.host(&host));
+        let Some(name) = entry
+            .filter(|entry| entry.candidate().is_some())
+            .map(HostEntry::name)
+        else {
+            return;
+        };
+        let name = name.to_owned();
+        let request = wire::SetIgnoredRequest {
+            host_id: host.clone(),
+            ignored,
+        };
+        self.changing.push(Changing {
+            host,
+            change: match ignored {
+                true => ListChange::Ignore,
+                false => ListChange::Restore,
+            },
+            name,
+            call: Call::Ignored(cx.profile(profile).change(request)),
+        });
+    }
+
+    /// Whether a pairing sheet is open or under way.
+    pub fn is_pairing(&self) -> bool {
+        self.pairing.is_some()
+    }
+
+    /// What is half done on the list goes with it: a pairing on screen is
+    /// withdrawn, a code stops working, and adding a machine stops after the
+    /// step under way.
+    pub fn settle(
+        &mut self,
+        profile: &ProfileId,
+        shown: bool,
+        seen: bool,
+        cx: &mut Cx<'_>,
+    ) -> Vec<News> {
+        cx.follow(Follow::PairingAsks);
+        let mut news = self.asked.settle(profile, cx);
+        self.settle_changes(cx);
+        news.extend(self.ssh.settle(profile, shown, cx));
+        if !shown {
+            self.put_away_pairing(cx);
+            self.code = None;
+            self.unpairing.take_if(|unpairing| unpairing.call.is_none());
+        }
+        if !seen {
+            self.marked.clear();
+            self.told_seen.clear();
+        }
+        if let Some(Pairing::Asking(asking)) = &mut self.pairing {
+            news.extend(asking.settle(profile, cx));
+        }
+        if let Some(code) = &mut self.code {
+            news.extend(code.settle(profile, cx));
+        }
+        self.settle_unpairing(profile, cx);
+        // A page goes with its device.
+        if let crate::kit::Have::Have(fleet) = cx.told().fleet(profile) {
+            self.open.take_if(|host| fleet.host(host).is_none());
+        }
+        if seen {
+            self.settle_seen(profile, cx);
+        }
+        news
+    }
+
+    fn settle_changes(&mut self, cx: &mut Cx<'_>) {
+        let mut i = 0;
+        while i < self.changing.len() {
+            let landed = match &mut self.changing[i].call {
+                Call::Ignored(call) => cx.heard(call).map(|landed| landed.map(drop)),
+                Call::Unpaired(call) => cx.heard(call).map(|landed| landed.map(drop)),
+            };
+            let Some(landed) = landed else {
+                i += 1;
+                continue;
+            };
+            let one = self.changing.remove(i);
+            if let Err(failure) = landed {
+                self.problem = Some((one.change, one.name, failure.into()));
+            }
+        }
+    }
+
+    /// The question goes with its device: once it is no longer paired,
+    /// saying yes would act on nothing, or on another.
+    fn settle_unpairing(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        let Some(unpairing) = &mut self.unpairing else {
+            return;
+        };
+        if let Some(landed) = cx.landed(&mut unpairing.call) {
+            match landed {
+                Ok(_) => self.unpairing = None,
+                Err(failure) => unpairing.failed = Some(failure.into()),
+            }
+            return;
+        }
+        if unpairing.call.is_none() && !unpair_asked(profile, &unpairing.host, cx.told()) {
+            self.unpairing = None;
+        }
+    }
+
+    /// The devices new on the list are looked at once the person is in
+    /// front of it, and the daemon is told so for every client. Each stays
+    /// marked here until the person leaves the list.
+    fn settle_seen(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        cx.landed(&mut self.seeing);
+        let fleet = cx.told().fleet(profile).newest();
+        let fresh = fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        let fresh: BTreeSet<Vec<u8>> = fresh
+            .filter(|host| host.fresh)
+            .map(|host| host.host_id().to_vec())
+            .collect();
+        if !cx.facts().active || fresh.is_subset(&self.told_seen) || self.seeing.is_some() {
+            return;
+        }
+        self.marked.extend(fresh.iter().cloned());
+        self.told_seen.extend(fresh);
+        let seen = wire::DevicesSeenRequest::default();
+        self.seeing = Some(cx.profile(profile).change(seen));
+    }
+
+    /// Whether how a machine is to be added over SSH is being asked.
+    pub fn choosing(&self) -> bool {
+        self.ssh.choosing()
+    }
+
+    pub fn view(&self, profile: &ProfileId, told: &Told) -> DevicesView {
+        let ready = |act| view::offer(act, profile);
+        let fleet = told.fleet(profile);
+        let loading = !matches!(fleet, crate::kit::Have::Have(_));
+        let fleet = fleet.newest();
+        let here = fleet
+            .and_then(|fleet| fleet.here())
+            .map_or(&[][..], HostEntry::host_id);
+        let devices = fleet.map_or_else(Vec::new, |fleet| {
+            crate::devices(fleet, here, &HashSet::new())
+        });
+        let asking = match &self.pairing {
+            Some(Pairing::Asking(asking)) if asking.busy() => asking.host(),
+            _ => None,
+        };
+        let changing = |host: &[u8]| self.changing.iter().any(|one| one.host == host);
+        let (ssh_typed, add_typed) = self.ssh.typed_view(profile);
+        let rows = devices.iter().map(|device| {
+            let entry = device.entry;
+            let host = entry.host_id();
+            let key = || ByteKey(host.to_vec());
+            let trusted = entry.trusted();
+            let busy = changing(host);
+            let when = |shown: bool, act: DevicesAct| match (shown, busy) {
+                (false, _) => Offer::Hidden,
+                (true, true) => Offer::Disabled(Why::Working),
+                (true, false) => ready(act),
+            };
+            let pairs =
+                matches!(device.place, DevicePlace::Ready) || device.line == DeviceLine::Unpaired;
+            let paired = (device.place == DevicePlace::Paired)
+                .then_some(trusted)
+                .flatten();
+            // Every row is of the fleet read.
+            let reach = fleet.map_or(Reach::Offline(crate::Offline::Plain), |fleet| {
+                crate::reach(fleet, here, host)
+            });
+            let can = |may: bool, act: DevicesAct| match may {
+                true => ready(act),
+                false => Offer::Hidden,
+            };
+            DeviceRow {
+                host: key(),
+                name: entry.name().to_owned(),
+                platform: entry.platform(),
+                place: device.place,
+                line: device.line.clone(),
+                // This device is here, not seen.
+                last_seen_ms: trusted
+                    .filter(|_| device.place != DevicePlace::ThisDevice)
+                    .and_then(|trusted| trusted.last_seen_ms)
+                    .filter(|at| *at > 0),
+                introduced_by: (trusted.filter(|_| entry.fresh))
+                    .map(|trusted| trusted.introduced_by.clone())
+                    .filter(|name| !name.is_empty()),
+                new: entry.fresh || self.marked.contains(host),
+                version: entry.version().map(str::to_owned),
+                signed_in: entry.account_signed_in(),
+                paired_at_ms: paired
+                    .map(|trusted| trusted.paired_at_ms)
+                    .filter(|at| *at > 0),
+                last_error: (!matches!(reach, Reach::Online(_))
+                    && device.place == DevicePlace::Paired
+                    && device.line != DeviceLine::Unpaired)
+                    .then(|| entry.offline()?.last_dial_error.clone())
+                    .flatten()
+                    .filter(|error| !error.is_empty()),
+                reach,
+                addresses: entry
+                    .candidate()
+                    .map(|candidate| candidate.addrs.clone())
+                    .unwrap_or_default(),
+                tools: tools(entry),
+                open: ready(DevicesAct::Open(key())),
+                files: can(runs_agents(entry), DevicesAct::Files(key())),
+                new_agent: can(
+                    fleet.is_some_and(|fleet| starts_there(fleet, host)),
+                    DevicesAct::NewAgent(key()),
+                ),
+                get_pro: match reach {
+                    Reach::Away => {
+                        Offer::Ready(Act::Accounts(AccountsAct::GetPro(ByteKey(profile.clone()))))
+                    }
+                    _ => Offer::Hidden,
+                },
+                pair: match (pairs, asking) {
+                    (false, _) => Offer::Hidden,
+                    (true, Some(_)) => Offer::Disabled(Why::Working),
+                    (true, None) => ready(DevicesAct::Pair(key())),
+                },
+                ignore: when(
+                    device.place == DevicePlace::Ready,
+                    DevicesAct::Ignore(key()),
+                ),
+                restore: when(
+                    device.place == DevicePlace::Ignored,
+                    DevicesAct::Restore(key()),
+                ),
+                unpair: when(
+                    device.place == DevicePlace::Paired && device.line != DeviceLine::Unpaired,
+                    DevicesAct::Unpair(key()),
+                ),
+                remove: when(
+                    device.line == DeviceLine::Unpaired,
+                    DevicesAct::Remove(key()),
+                ),
+            }
+        });
+        DevicesView {
+            profile: ByteKey(profile.clone()),
+            rows: rows.collect(),
+            open: self.open.clone().map(ByteKey),
+            add_device: match self.open {
+                Some(_) => ready(DevicesAct::AddDevice),
+                None => Offer::Hidden,
+            },
+            loading,
+            pairing: self.pairing_view(profile, told),
+            code: self.code.as_ref().map(|code| code.view(profile)),
+            show_code: match self.code {
+                Some(_) => Offer::Hidden,
+                None => ready(DevicesAct::ShowCode),
+            },
+            ssh: self.ssh.offers(profile, &devices),
+            ssh_typed,
+            add_typed,
+            choosing: self.ssh.choices(profile, signed_in_as(profile, told)),
+            adding: self.ssh.view(profile),
+            unpair: self.unpair_view(profile, &devices),
+            problem: self
+                .problem
+                .as_ref()
+                .map(|(change, name, why)| DevicesProblem {
+                    change: *change,
+                    name: name.clone(),
+                    why: why.clone(),
+                    put_away: ready(DevicesAct::PutAwayProblem),
+                }),
+        }
+    }
+
+    fn pairing_view(&self, profile: &ProfileId, told: &Told) -> Option<PairingView> {
+        let put_away = view::offer(DevicesAct::PutAwayPairing, profile);
+        match self.pairing.as_ref()? {
+            Pairing::Asking(asking) => {
+                let ssh = self
+                    .ssh
+                    .reaches(asking.name())
+                    .filter(|_| asking.unanswered());
+                let add = ssh.map_or(Offer::Hidden, |target| {
+                    view::offer(DevicesAct::Add(target.to_owned()), profile)
+                });
+                Some(asking.view(profile, add))
+            }
+            Pairing::Answering {
+                token,
+                host,
+                name,
+                platform,
+                number,
+            } => {
+                let ask = asked::waiting(profile, told).find(|ask| ask.token == *token);
+                let paired = told
+                    .fleet(profile)
+                    .newest()
+                    .and_then(|fleet| fleet.host(host));
+                let paired = paired.is_some_and(|entry| entry.trusted().is_some());
+                let stage = match ask {
+                    Some(ask) => PairingStage::Asked(self.asked.view(ask, None)),
+                    None if self.asked.answering(token) => PairingStage::Waiting {
+                        number: Some(number.clone()),
+                    },
+                    None => match asked::ended(&self.asked, name, paired) {
+                        None => PairingStage::Paired,
+                        Some(why) => PairingStage::Ended {
+                            why,
+                            try_again: Offer::Hidden,
+                            get_pro: Offer::Hidden,
+                            add_over_ssh: Offer::Hidden,
+                        },
+                    },
+                };
+                Some(PairingView {
+                    name: name.clone(),
+                    platform: *platform,
+                    stage,
+                    put_away,
+                })
+            }
+        }
+    }
+
+    fn unpair_view(&self, profile: &ProfileId, devices: &[Device]) -> Option<UnpairQuestion> {
+        let unpairing = self.unpairing.as_ref()?;
+        let device = devices
+            .iter()
+            .find(|device| device.entry.host_id() == unpairing.host)?;
+        let ready = |act| view::offer(act, profile);
+        let others = crate::unpair_others(devices, device.entry);
+        let working = unpairing.call.is_some();
+        let turn = |on: bool| match (others.is_empty() || unpairing.others_too == on, working) {
+            (true, _) => Offer::Hidden,
+            (false, true) => Offer::Disabled(Why::Working),
+            (false, false) => ready(DevicesAct::UnpairOthers(on)),
+        };
+        Some(UnpairQuestion {
+            host: ByteKey(unpairing.host.clone()),
+            name: device.entry.name().to_owned(),
+            platform: device.entry.platform(),
+            turn_on: turn(true),
+            turn_off: turn(false),
+            others_too: unpairing.others_too && !others.is_empty(),
+            others,
+            failed: unpairing.failed.clone(),
+            unpair: match working {
+                true => Offer::Disabled(Why::Working),
+                false => ready(DevicesAct::ConfirmUnpair),
+            },
+            cancel: match working {
+                true => Offer::Disabled(Why::Working),
+                false => ready(DevicesAct::CancelUnpair),
+            },
+        })
+    }
+
+    /// The asks waiting in this profile, and the yeses that did not pair.
+    /// `other` names the profile when it is not the one in front.
+    pub fn around(
+        &self,
+        profile: &ProfileId,
+        other: Option<String>,
+        told: &Told,
+        around: &mut DevicesAround,
+    ) {
+        let asks = asked::waiting(profile, told);
+        around
+            .asks
+            .extend(asks.map(|ask| self.asked.view(ask, other.clone())));
+        around.failed.extend(self.asked.failed().iter().cloned());
+    }
+
+    /// The first device asking to pair with this profile, as the asks
+    /// around show it.
+    pub(crate) fn ask_here(&self, profile: &ProfileId, told: &Told) -> Option<AskView> {
+        let ask = asked::waiting(profile, told).next()?;
+        Some(self.asked.view(ask, None))
+    }
+
+    /// Whether the list has a device on it not looked at yet.
+    pub fn new_on_list(&self, profile: &ProfileId, told: &Told) -> bool {
+        let fleet = told.fleet(profile).newest();
+        let mut hosts = fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        hosts.any(|host| host.fresh && !self.marked.contains(host.host_id()))
+    }
+}
+
+/// A device on the list, as the fleet has it now.
+fn listed<'a>(profile: &ProfileId, host: &[u8], told: &'a Told) -> Option<&'a HostEntry> {
+    told.fleet(profile).newest()?.host(host)
+}
+
+/// The peer's name embedded in a version-2 QR pairing link (`https://<host>/p#<b64url>`),
+/// so failures before reaching the peer (such as NeedsPro) still name the device.
+fn link_peer_name(link: &str) -> Option<String> {
+    let encoded = link.trim().split_once("/p#")?.1;
+    let bytes = decode_base64url(encoded)?;
+    // Version (1) + host_id (16) + secret (32) + port (2) + name_len (1) = 52.
+    const HEAD_LEN: usize = 52;
+    if bytes.len() < HEAD_LEN || bytes[0] != 2 {
+        return None;
+    }
+    let name_len = usize::from(bytes[HEAD_LEN - 1]);
+    let name = bytes.get(HEAD_LEN..HEAD_LEN + name_len)?;
+    std::str::from_utf8(name)
+        .ok()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+fn decode_base64url(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for byte in input.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let val = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// A phone has no files to look through and runs no agents.
+fn runs_agents(entry: &HostEntry) -> bool {
+    !entry.platform().is_phone()
+}
+
+/// Whether New Agent is offered on another device: one in reach with a
+/// coding tool on it. This one's is the page itself.
+fn starts_there(fleet: &ui_state::FleetState, host: &[u8]) -> bool {
+    let Some(entry) = fleet.host(host) else {
+        return false;
+    };
+    let here = fleet.here().map_or(&[][..], HostEntry::host_id);
+    let online = matches!(crate::reach(fleet, here, host), Reach::Online(_));
+    !entry.here()
+        && online
+        && runs_agents(entry)
+        && entry.providers.iter().any(|provider| provider.installed)
+}
+
+/// The coding tools a device has that said whether they are signed in;
+/// with none there, the ones most people start with, to install.
+fn tools(entry: &HostEntry) -> Vec<DeviceTool> {
+    if !runs_agents(entry) {
+        return Vec::new();
+    }
+    let named = entry.providers.iter();
+    let named = named.filter(|provider| !provider.provider.is_empty());
+    let installed: Vec<_> = named
+        .clone()
+        .filter(|provider| provider.installed)
+        .collect();
+    let shown: Vec<_> = match installed.is_empty() {
+        true => named
+            .filter(|provider| !provider.install_url.is_empty())
+            .collect(),
+        false => installed
+            .into_iter()
+            .filter(|provider| provider.signed_in.is_some())
+            .collect(),
+    };
+    shown
+        .into_iter()
+        .map(|provider| DeviceTool {
+            provider: provider.provider.clone(),
+            name: provider.name().to_owned(),
+            state: match provider.signed_in {
+                _ if !provider.installed => DeviceToolState::NotInstalled {
+                    url: provider.install_url.clone(),
+                },
+                Some(true) => DeviceToolState::SignedIn,
+                _ => DeviceToolState::SignedOut {
+                    command: wire::agents::provider(&provider.provider)
+                        .map_or_else(String::new, |known| known.sign_in_command.to_owned()),
+                },
+            },
+        })
+        .collect()
+}
+
+/// Why a pairing came to nothing, from how its call failed.
+fn end_of(failure: Failure) -> PairEnd {
+    match failure {
+        Failure::Refused(error) => match error.detail::<wire::PairingError>() {
+            Some(why) => PairEnd::of(&why),
+            None => PairEnd::Failed {
+                words: error.message,
+            },
+        },
+        Failure::NotSent(_) => PairEnd::Unreachable,
+        Failure::Unsure(words) => PairEnd::Failed { words },
+    }
+}
+
+/// Whether unpairing this device is asked about: it is paired, and still
+/// trusts this one.
+fn unpair_asked(profile: &ProfileId, host: &[u8], told: &Told) -> bool {
+    let fleet = told.fleet(profile).newest();
+    let Some(fleet) = fleet else {
+        return false;
+    };
+    let here = fleet.here().map_or(&[][..], HostEntry::host_id);
+    let device = crate::devices(fleet, here, &HashSet::new())
+        .into_iter()
+        .find(|device| device.entry.host_id() == host);
+    device.is_some_and(|device| {
+        device.place == DevicePlace::Paired && device.line != DeviceLine::Unpaired
+    })
+}
+
+/// The name of a paired device that no longer trusts this one.
+fn unpaired_here(profile: &ProfileId, host: &[u8], told: &Told) -> Option<String> {
+    let fleet = told.fleet(profile).newest()?;
+    let here = fleet.here().map_or(&[][..], HostEntry::host_id);
+    let devices = crate::devices(fleet, here, &HashSet::new());
+    let device = devices
+        .into_iter()
+        .find(|device| device.entry.host_id() == host)?;
+    (device.line == DeviceLine::Unpaired).then(|| device.entry.name().to_owned())
+}
+
+fn unpair_others(profile: &ProfileId, host: &[u8], told: &Told) -> Vec<String> {
+    let Some(fleet) = told.fleet(profile).newest() else {
+        return Vec::new();
+    };
+    let here = fleet.here().map_or(&[][..], HostEntry::host_id);
+    let devices = crate::devices(fleet, here, &HashSet::new());
+    let device = devices.iter().find(|device| device.entry.host_id() == host);
+    device.map_or_else(Vec::new, |device| {
+        crate::unpair_others(&devices, device.entry)
+    })
+}
+
+/// The account a machine added from this profile is signed in to.
+fn signed_in_as(profile: &ProfileId, told: &Told) -> Option<String> {
+    let profile = crate::accounts::profile(profile, told)?;
+    let signed_in = crate::accounts::Standing::of(profile).signed_in();
+    (signed_in && !profile.email.is_empty()).then(|| profile.email.clone())
+}

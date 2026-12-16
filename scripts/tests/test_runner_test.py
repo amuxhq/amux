@@ -23,12 +23,23 @@ FAKE = textwrap.dedent(
     """
     import os, subprocess, sys, time
     room, name = sys.argv[1], sys.argv[3]
+    if sys.argv[2] == "--test-threads=1":
+        names = sys.argv[4:]
+        for name in names:
+            if name.startswith("takes-a-while"):
+                time.sleep(0.6)
+            ok = name == "passes" or name.startswith("takes-a-while")
+            print(f"test {name} ... " + ("ok" if ok else "FAILED"), flush=True)
+        sys.exit(0 if all(name == "passes" or name.startswith("takes-a-while") for name in names) else 101)
 
     def wait_for(path):
         while not os.path.exists(path):
             time.sleep(0.02)
 
     if name == "passes":
+        sys.exit(0)
+    if name.startswith("takes-a-while"):
+        time.sleep(0.6)
         sys.exit(0)
     if name == "fails":
         sys.exit(1)
@@ -143,6 +154,27 @@ class TestRunnerTest(unittest.TestCase):
     def test_a_test_passes_or_fails_by_its_exit_status(self):
         self.assertEqual(self.run_test("passes")[0], "pass")
         self.assertEqual(self.run_test("fails")[0], "fail")
+
+    def test_tests_run_together_pass_or_say_why_they_did_not_alone(self):
+        names = ["passes", "fails", "flaky-once"]
+        (self.dir / "flaky-once.ran").write_text("1")  # it passes alone
+        results = runner.run_together(self.binary, names, slow=60, terminate_after=1, local=False)
+        self.assertEqual([(name, status) for name, status, _, _ in results], [
+            ("passes", "pass"), ("fails", "fail"), ("flaky-once", "fail"),
+        ])
+        self.assertIn(b"passed alone", results[2][3])
+
+    def test_tests_run_together_each_have_a_tests_time_not_one_between_them(self):
+        names = [f"takes-a-while-{n}" for n in range(3)]
+        results = runner.run_together(self.binary, names, slow=0.5, terminate_after=2, local=False)
+        self.assertEqual([status for _, status, _, _ in results], ["pass"] * 3)
+
+    def test_every_test_is_dealt_to_one_process(self):
+        names = [f"t{i}" for i in range(13)]
+        for hands in (1, 4, 20):
+            dealt = runner.dealt(names, hands)
+            self.assertEqual(sorted(sum(dealt, [])), sorted(names))
+            self.assertLessEqual(len(dealt), hands)
 
     def test_ignored_test_receives_ignored_flag(self):
         _, status, _, _ = runner.run_one(

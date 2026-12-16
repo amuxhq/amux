@@ -10,9 +10,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.geometry.Offset
 import sh.amux.wire.BackgroundKind
 import sh.amux.uistate.JobStop
-import sh.amux.uiview.JobRow
-import sh.amux.uiview.ChildStanding
-import sh.amux.uiview.FamilyChild
+import sh.amux.appcore.JobRow
+import sh.amux.appcore.ChildStanding
+import sh.amux.appcore.FamilyChild
 import sh.amux.words.draftOf
 import sh.amux.words.words
 import sh.amux.wire.ByteKey
@@ -25,7 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import java.io.File
-import sh.amux.uiview.CommandView
+import sh.amux.appcore.CommandView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -47,48 +47,49 @@ import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.uistate.AgentKey
-import sh.amux.uiview.AskBody
-import sh.amux.uiview.AskCard
+import sh.amux.appcore.AskBody
+import sh.amux.appcore.AskCard
 import sh.amux.uistate.Attention
-import sh.amux.uiview.CardState
+import sh.amux.appcore.CardState
 import sh.amux.wire.ChangeTotals
-import sh.amux.uiview.Changeability
+import sh.amux.appcore.Changeability
 import sh.amux.appvalues.ChatFrame
-import sh.amux.uiview.Choice
-import sh.amux.uiview.ChoiceOutcome
+import sh.amux.appcore.Choice
+import sh.amux.appcore.ChoiceOutcome
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ComposerView
+import sh.amux.appcore.SessionComposer
 import sh.amux.uistate.Connection
-import sh.amux.uiview.ControlsSummary
-import sh.amux.uiview.FamilyHeader
+import sh.amux.appcore.ControlsSummary
+import sh.amux.appcore.FamilyHeader
 import sh.amux.wire.Filing
-import sh.amux.uiview.FleetCard
+import sh.amux.appcore.FleetCard
 import sh.amux.wire.Kind
-import sh.amux.uiview.ModelChoice
-import sh.amux.uiview.Offline
-import sh.amux.uiview.Overview
+import sh.amux.appcore.ModelChoice
+import sh.amux.appcore.Offline
+import sh.amux.appcore.Overview
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.Placement
-import sh.amux.uiview.RowState
-import sh.amux.uiview.TurnEnding
-import sh.amux.uiview.TurnLine
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Placement
+import sh.amux.appcore.RowState
+import sh.amux.appcore.TurnEnding
+import sh.amux.appcore.TurnLine
+import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
-import sh.amux.uiview.Segment
-import sh.amux.uiview.SentReviewRef
-import sh.amux.uiview.SettingsView
-import sh.amux.uiview.TaskLine
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TasksView
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
+import sh.amux.uiformat.Segment
+import sh.amux.uiformat.SentReviewRef
+import sh.amux.appcore.SettingsView
+import sh.amux.appcore.TaskLine
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TasksView
 import sh.amux.uistate.Waiting
 import sh.amux.testsupport.DoorReading
-import sh.amux.uiview.ProsePart
+import sh.amux.uiformat.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.prosePart
 import sh.amux.testsupport.MarkdownFixtures
-import sh.amux.testsupport.FixtureProviders
+import sh.amux.appvalues.Capabilities
+import sh.amux.appvalues.ProviderLabel
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -110,10 +111,16 @@ class ChatScreenTest {
     ): ChatFrame = ChatFrame(
         agent = agentKey,
         name = name,
-        provider = FixtureProviders.of(Kind.CLAUDE).first,
-        capabilities = FixtureProviders.of(Kind.CLAUDE).second,
+        provider = ProviderLabel(provider = "claude", name = "Claude"),
+        capabilities = Capabilities(
+            stopsJob = true,
+            resumable = true,
+            sendsNow = true,
+            images = true,
+            passesUnknownCommands = true,
+        ),
         phase = phase,
-        composer = ComposerView(mode = mode, activity = null),
+        composer = SessionComposer(mode = mode, activity = null),
         controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
         connection = Connection.LIVE,
         caughtUp = true,
@@ -431,105 +438,6 @@ class ChatScreenTest {
         composeRule.onNodeWithTag(ChatScreenTags.familyChild("worker-a")).assertIsDisplayed().performClick()
         assertEquals(listOf(childKey), opened)
         composeRule.onNodeWithTag(AskReviewTags.OVERVIEW).assertDoesNotExist()
-    }
-
-    @Test
-    fun askCardTakesOverComposerAreaAndEmitsAnswer() {
-        val askActions = mutableListOf<AskAction>()
-        val rows = sampleRows()
-        val ask = AskCard(
-            kind = Kind.CLAUDE,
-            key = "ask-1",
-            itemKey = "item-1",
-            position = 1u,
-            count = 1u,
-            body = AskBody.Command("cargo test", "", "Verify changes", ""),
-            choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
-            ),
-            replyInstead = false,
-            stopsTurn = true,
-            defaultToNo = false,
-            state = CardState.Open,
-        )
-        val state = ChatScreenState(
-            subject = ChatSubject(name = "refactor-auth", host = "desk"),
-            keys = rows.map { it.id },
-            frame = baseFrame(phase = PhaseView.NeedsYou),
-            ask = ask,
-            message = draftOf("kept draft text"),
-        )
-
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatScreen(
-                    state = state,
-                    rowSource = StaticChatRowSource(rows),
-                    callbacks = ChatScreenCallbacks(
-                        onAskAction = { askActions += it },
-                        askReducer = sh.amux.core.runtime.NativeChatBridge,
-                    ),
-                )
-            }
-        }
-
-        // Transcript stays visible above ask card, composer is hidden
-        composeRule.onNodeWithText("Fix the retry loop.").assertIsDisplayed()
-        composeRule.onNodeWithTag(AskReviewTags.ASK_CARD).assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatComposerTags.ROOT).assertDoesNotExist()
-
-        composeRule.onNodeWithTag(AskReviewTags.askChoice(0)).performClick()
-        assertEquals(listOf(AskAction.Choose(0, null, askKey = "ask-1")), askActions)
-    }
-
-    private fun accessAsk(paths: Int): AskCard = AskCard(
-        kind = Kind.CLAUDE,
-        key = "ask-access",
-        itemKey = "item-access",
-        position = 1u,
-        count = 1u,
-        body = AskBody.Access(
-            reason = "Read build inputs",
-            read = (1..paths).map { "/var/cache/module-$it/artifacts" },
-            write = emptyList(),
-            network = false,
-            hosts = emptyList(),
-        ),
-        choices = listOf(
-            Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
-            Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
-        ),
-        replyInstead = false,
-        stopsTurn = true,
-        defaultToNo = false,
-        state = CardState.Open,
-    )
-
-    @Test
-    fun tallAskLeavesAGlimpseOfTheTranscriptUnderBannersAndANotice() {
-        val rows = sampleRows()
-        val state = ChatScreenState(
-            subject = ChatSubject(name = "refactor-auth", host = "desk", closeHeld = true),
-            keys = rows.map { it.id },
-            frame = baseFrame(phase = PhaseView.NeedsYou),
-            ask = accessAsk(paths = 60),
-            notice = "File exceeds the 64 MB limit.",
-        )
-
-        composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatScreen(
-                    state = state,
-                    rowSource = StaticChatRowSource(rows),
-                    callbacks = ChatScreenCallbacks(askReducer = sh.amux.core.runtime.NativeChatBridge),
-                )
-            }
-        }
-
-        val feed = composeRule.onNodeWithTag(ChatScreenTags.FEED).getBoundsInRoot()
-        assertTrue("feed is ${feed.height}", feed.height >= 48.dp)
-        composeRule.onNodeWithTag(AskReviewTags.ASK_GRANT).assertIsDisplayed()
     }
 
     @Test

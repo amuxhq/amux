@@ -1,5 +1,14 @@
 package sh.amux.features
 
+import sh.amux.uiformat.FoundPlace
+import sh.amux.uiformat.FoundInFile
+import sh.amux.design.AmuxShapes
+import sh.amux.design.AmuxChrome
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.imePadding
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -68,15 +77,15 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.CodeScope
-import sh.amux.uiview.FileBody
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.FileMarks
-import sh.amux.uiview.FilePage
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.HighlightedCode
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.MarkedLines
+import sh.amux.uiformat.CodeScope
+import sh.amux.appcore.FileBody
+import sh.amux.uiformat.FileLink
+import sh.amux.appcore.FileMarks
+import sh.amux.appcore.FilePage
+import sh.amux.appcore.FilesProblem
+import sh.amux.uiformat.HighlightedCode
+import sh.amux.uiformat.Markdown
+import sh.amux.appcore.MarkedLines
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
 import sh.amux.words.OpenableLink
@@ -94,6 +103,12 @@ object FileTags {
     const val REVIEW: String = "file.review"
     const val MORE: String = "file.more"
     const val REFRESH: String = "file.refresh"
+    const val FIND: String = "file.find"
+    const val FIND_FIELD: String = "file.find.field"
+    const val FIND_CLOSE: String = "file.find.close"
+    const val FIND_COUNT: String = "file.find.count"
+    const val FIND_NEXT: String = "file.find.next"
+    const val FIND_PREVIOUS: String = "file.find.previous"
     const val SHARE: String = "file.share"
     const val LINES: String = "file.lines"
     const val PAGE: String = "file.page"
@@ -133,7 +148,15 @@ data class FileScreenState(
     val pick: FilePick = FilePick.Message,
     /** The lines of [link] stand out: they were asked for, not only where reading goes on. */
     val marksLink: Boolean = true,
+    /** The file's text can be searched. */
+    val canFind: Boolean = false,
+    /** The search of the file's text, while one is open. */
+    val find: FileFindUi? = null,
 )
+
+/** A search of a file's text: the words, and where they are once that is known. */
+@Immutable
+data class FileFindUi(val words: String, val found: FoundInFile?)
 
 /** What the person does on the page of a file. */
 sealed interface FileAction {
@@ -154,6 +177,11 @@ sealed interface FileAction {
 
     /** A file this one links to, its path read from this one's folder. */
     data class OpenFile(val link: FileLink) : FileAction
+
+    /** Opens a search of the file's text, types in it, or closes it. */
+    data object Find : FileAction
+    data class FindTyped(val words: String) : FileAction
+    data object FindClose : FileAction
 }
 
 /** Lines kept above the one a page opens on, so it is read in its place. */
@@ -206,7 +234,19 @@ fun FileScreen(
                 ?.let { (lines.rowOf(it.toInt()) + rowsBefore - LINES_ABOVE).coerceAtLeast(0) } ?: 0,
         )
     }
-    val drawsLines = text.isNotEmpty() && (prose == null || source)
+    // A search is of the source, so prose shows its source while one is open.
+    val find = state.find
+    val drawsLines = text.isNotEmpty() && (prose == null || source || find != null)
+    val places = find?.found?.places.orEmpty()
+    var at by remember(find?.found) { mutableIntStateOf(0) }
+    val current = places.getOrNull(at)
+    val hits = remember(find?.found) { places.groupBy { it.line.toInt() } }
+    // Each match stepped to is brought into view, with lines above it.
+    LaunchedEffect(current) {
+        val place = current ?: return@LaunchedEffect
+        linesState.scrollToItem((lines.rowOf(place.line.toInt()) + rowsBefore - LINES_ABOVE).coerceAtLeast(0))
+    }
+    BackHandler(enabled = find != null) { onAction(FileAction.FindClose) }
     val top by remember(lines, linesState, rowsBefore) {
         derivedStateOf {
             val row = linesState.firstVisibleItemIndex - rowsBefore
@@ -272,6 +312,8 @@ fun FileScreen(
                                         before = toggle,
                                         picked = picked,
                                         onPick = { picked = it },
+                                        hits = hits,
+                                        current = current,
                                         modifier = Modifier.weight(1f),
                                     )
                                     else -> FileProse(
@@ -286,8 +328,20 @@ fun FileScreen(
                         }
                     }
                 }
+                if (page != null && find != null) {
+                    FileFindBar(
+                        find = find,
+                        at = at,
+                        onStep = { by -> if (places.isNotEmpty()) at = Math.floorMod(at + by, places.size) },
+                        onAction = onAction,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .imePadding()
+                            .padding(bottom = navigationBarHeight()),
+                    )
+                }
                 val bar = picked
-                if (page != null && drawsLines && bar != null) {
+                if (page != null && drawsLines && bar != null && find == null) {
                     CodePickBar(
                         words = FilesWords.lines(bar),
                         action = if (state.pick == FilePick.Message) FilesWords.ADD_TO_MESSAGE else FilesWords.COPY,
@@ -388,6 +442,12 @@ private fun FileTopBar(
                 FilesMenuItem(FilesWords.REFRESH, AmuxIcon.RefreshCw, FileTags.REFRESH) {
                     moreOpen = false
                     onAction(FileAction.Refresh)
+                }
+                if (state.canFind) {
+                    FilesMenuItem(FilesWords.FIND, AmuxIcon.Search, FileTags.FIND) {
+                        moreOpen = false
+                        onAction(FileAction.Find)
+                    }
                 }
             }
         }
@@ -531,6 +591,8 @@ private fun FileSource(
     before: (LazyListScope.() -> Unit)?,
     picked: IntRange?,
     onPick: (IntRange?) -> Unit,
+    hits: Map<Int, List<FoundPlace>>,
+    current: FoundPlace?,
     modifier: Modifier = Modifier,
 ) {
     val styles = rememberCodeStyles(digits = lines.lineCount.toString().length)
@@ -560,6 +622,8 @@ private fun FileSource(
                     lit = lit?.contains(line) == true,
                     mark = lineMark(marks, line),
                     onPick = pick,
+                    hits = hits[line],
+                    current = current?.takeIf { it.line.toInt() == line },
                 )
             }
         }
@@ -587,6 +651,8 @@ private fun FileLineRow(
     lit: Boolean,
     mark: LineMark?,
     onPick: (Int) -> Unit,
+    hits: List<FoundPlace>?,
+    current: FoundPlace?,
 ) {
     val colors = AmuxTheme.colors
     val number = lines.line(row)
@@ -597,6 +663,18 @@ private fun FileLineRow(
         val runs = (if (lines.isWhole(row)) colours else null).runsAt(number - 1, words)
         val spaced = runs.map { it.copy(text = it.text.replace("\t", TAB)) }
         if (spaced.isEmpty()) AnnotatedString(" ") else colors.codeText(spaced)
+    }.let { plain ->
+        // Matches are marked where the row holds its whole line, which their
+        // places are counted along; a tab drawn wider moves what follows it.
+        if (hits.isNullOrEmpty() || !lines.isWhole(row)) return@let plain
+        AnnotatedString.Builder(plain).apply {
+            for (hit in hits) {
+                val start = drawnAt(words, hit.start.toInt()).coerceAtMost(plain.length)
+                val end = drawnAt(words, hit.end.toInt()).coerceAtMost(plain.length)
+                val tint = colors.accent.copy(alpha = if (hit == current) FOUND_HERE else FOUND)
+                if (start < end) addStyle(SpanStyle(background = tint), start, end)
+            }
+        }.toAnnotatedString()
     }
     val spoken = if (numbered) stringResource(R.string.file_line_spoken, number, words) else words
     val pickLabel = stringResource(R.string.file_pick_line)
@@ -642,6 +720,67 @@ private fun FileLineRow(
 
 /** How strongly picked lines are tinted. */
 internal const val LIT = 0.14f
+
+/** How strongly the words a search found are tinted, and the one stepped to. */
+private const val FOUND = 0.22f
+private const val FOUND_HERE = 0.5f
+
+/** Where a place in [words] falls in its drawn text, where each tab is [TAB]. */
+private fun drawnAt(words: String, at: Int): Int {
+    var tabs = 0
+    for (i in 0 until minOf(at, words.length)) if (words[i] == '\t') tabs += 1
+    return at + tabs * (TAB.length - 1)
+}
+
+/** The search of a file's text over its foot: how many it found, the way between them, and its field. */
+@Composable
+private fun FileFindBar(
+    find: FileFindUi,
+    at: Int,
+    onStep: (Int) -> Unit,
+    onAction: (FileAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AmuxTheme.colors
+    val found = find.found
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (found != null && find.words.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Space.margin),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                AmuxChrome(shape = AmuxShapes.Pill) {
+                    Row(modifier = Modifier.padding(start = Space.l), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (found.count == 0u) FilesWords.NOTHING else FilesWords.match(at + 1, found.count.toInt()),
+                            style = AmuxTheme.typography.caption,
+                            color = colors.inkMuted,
+                            modifier = Modifier.testTag(FileTags.FIND_COUNT),
+                        )
+                        val steps = found.places.size > 1
+                        IconButton(onClick = { onStep(-1) }, enabled = steps, modifier = Modifier.testTag(FileTags.FIND_PREVIOUS)) {
+                            Icon(AmuxIcon.ChevronUp, contentDescription = FilesWords.PREVIOUS_MATCH, tint = colors.ink)
+                        }
+                        IconButton(onClick = { onStep(1) }, enabled = steps, modifier = Modifier.testTag(FileTags.FIND_NEXT)) {
+                            Icon(AmuxIcon.ChevronDown, contentDescription = FilesWords.NEXT_MATCH, tint = colors.ink)
+                        }
+                    }
+                }
+            }
+        }
+        FinderField(
+            words = find.words,
+            placeholder = FilesWords.FIND_IN_FILE,
+            onType = { onAction(FileAction.FindTyped(it)) },
+            fieldTag = FileTags.FIND_FIELD,
+            closeTag = FileTags.FIND_CLOSE,
+            onDone = { onStep(1) },
+            onClose = { onAction(FileAction.FindClose) },
+        )
+    }
+}
 
 /** A bar by a line the agent wrote, or a notch where lines it removed were. */
 private fun DrawScope.mark(mark: LineMark, color: Color, start: Dp) {

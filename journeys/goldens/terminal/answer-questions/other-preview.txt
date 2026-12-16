@@ -1,9 +1,5 @@
 
-  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
-
-
-
-
+  asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
 
 
 
@@ -23,12 +19,16 @@
   │                                                                                                        │
   │ How should the settings screen be laid out?                                                            │
   │                                                                                                        │
-  │   1. Sidebar           │ Relay ──────────                                                              │
-  │ › 2. Stacked           │   Address  relay.amux.dev                                                     │
-  │   3. Something else    │ Theme ──────────                                                              │
-  │                        │   Palette  terminal                                                           │
-  │   Skip                 │                                                                               │
-  │   Reply instead  esc   │                                                                               │
+  │   1. Sidebar  Sections on the left, the chosen one on the right.                                       │
+  │ › 2. Stacked  One scrolling page, a heading per section.                                               │
+  │   3. Something else…                                                                                   │
+  │                                                                                                        │
+  │   Relay ──────────                                                                                     │
+  │     Address  relay.amux.dev                                                                            │
+  │   Theme ──────────                                                                                     │
+  │     Palette  terminal                                                                                  │
+  │                                                                                                        │
+  │ [next] [skip] [add a note] [reply instead]                                                             │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
 
-  enter choose   ←/→ questions   tab note   ctrl+x interrupt
+  ctrl+x interrupt   ctrl+a more

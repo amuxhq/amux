@@ -1,11 +1,5 @@
 
-  lead │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                       [Diff] │ [Home]
-  1 subagent
-
-
-
-
-
+  lead │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                                [Home]
 
 
 
@@ -24,9 +18,15 @@
 
     Worked for <t> ⌄
 
-  ▸ 4 subagents · 3 done · 1 stopped
+  ▾ 4 subagents · 3 done · 1 stopped
+  │ Ran subagent Survey the redraw paths · <t>
+  │ Ran subagent Look for stale fixtures · <t>
+  │ Ran subagent Check the journal's retention · <t>
+  │ Ran subagent Read the store's migrations · stopped · <t>
 
-                                          ↓ Jump to Bottom  ctrl+end
+    Three of the four reported: redraws come from the tick and inventory events, settled journals stay 30
+    days, and one fixture is stale. The migrations survey was stopped.
+
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message lead                                                                                         │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯

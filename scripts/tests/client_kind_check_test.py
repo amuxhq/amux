@@ -18,7 +18,7 @@ kinds = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = kinds
 SPEC.loader.exec_module(kinds)
 
-FLEET = "crates/ui-view/src/fleet.rs"
+FLEET = "crates/app-core/src/fleet/projection.rs"
 HOME = "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift"
 
 
@@ -112,22 +112,22 @@ class ClientKindCheckTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_sample_data_is_not_searched(self):
-        self.plant("crates/tui/src/usage_scenes.rs", 'let _ = "codex";')
+        self.plant("crates/ui-format/src/markdown/tests.rs", 'let _ = "codex";')
         self.plant_swift(
-            "apps/apple/Packages/AmuxCore/Sources/AmuxFixtures/UsageFixtures.swift", 'let codex = "codex"')
+            "apps/apple/Packages/AmuxCore/Tests/AmuxCoreTests/UsageTests.swift", 'let codex = "codex"')
         code, out = self.check()
         self.assertEqual(code, 0, out)
 
     def test_an_entry_that_matches_nothing_fails(self):
-        source = self.root / "crates/tui/src/vocabulary.rs"
+        source = self.root / "crates/app-core/src/settings/choices.rs"
         source.write_text(
             source.read_text().replace(
-                "fn provider_of(kind: wire::Kind)", "fn renamed_provider_of(kind: wire::Kind)"
+                "pub fn setting_input(", "pub fn renamed_setting_input("
             )
         )
         code, out = self.check()
         self.assertEqual(code, 1, out)
-        self.assertIn("stale entry: crates/tui/src/vocabulary.rs provider_of", out)
+        self.assertIn("stale entry: crates/app-core/src/settings/choices.rs setting_input", out)
 
 
     def plant_swift(self, path: str, line: str):
@@ -157,7 +157,7 @@ class ClientKindCheckTest(unittest.TestCase):
         self.plant_swift(HOME, "// .codex is named in words only")
         for fixture in [
             "apps/apple/Packages/AmuxFeatures/Tests/AmuxFeaturesTests/ChatWordsTests.swift",
-            "apps/apple/Amux/Debug/ComponentCatalog.swift",
+            "apps/apple/Amux/Debug/DoorHost.swift",
         ]:
             self.plant_swift(fixture, 'let codex = provider == "codex"')
         code, out = self.check()

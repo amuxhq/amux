@@ -51,7 +51,7 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.FolderChoice
+import sh.amux.appcore.FolderChoice
 import sh.amux.words.FilesWords
 
 /** The room a folder's mark takes, whether it is a repository's tile or a plain folder. */
@@ -180,7 +180,7 @@ internal fun NewAgentFolderPage(
     }
 }
 
-private fun LazyListScope.header(key: String, title: @Composable () -> String) =
+internal fun LazyListScope.header(key: String, title: @Composable () -> String) =
     item(key = "header/$key") { AmuxSectionHeader(title = title(), modifier = Modifier.padding(top = Space.m)) }
 
 private fun LazyListScope.folders(
@@ -204,7 +204,7 @@ private fun LazyListScope.folders(
 }
 
 @Composable
-private fun FolderNote(words: String) = Text(
+internal fun FolderNote(words: String) = Text(
     text = words,
     style = AmuxTheme.typography.body,
     color = AmuxTheme.colors.inkMuted,
@@ -214,7 +214,7 @@ private fun FolderNote(words: String) = Text(
 )
 
 @Composable
-private fun BrowseRow(label: String, first: Boolean, onClick: () -> Unit) {
+internal fun BrowseRow(label: String, first: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -257,7 +257,7 @@ private fun FolderMark(folder: FolderChoice?) = Box(Modifier.size(MarkSize), con
  * repositories or not, and off its recent folders.
  */
 @Composable
-private fun FolderChoiceRow(
+internal fun FolderChoiceRow(
     folder: FolderChoice,
     chosen: Boolean,
     kept: Boolean,

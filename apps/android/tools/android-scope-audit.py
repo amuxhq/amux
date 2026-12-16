@@ -7,7 +7,7 @@ NDK's tools as arguments. It:
 1. Reads R8's `mapping.txt` for the release build, which names every class
    that survived shrinking by its source name, and proves no debug or
    test-support class ships (`DoorServer`, `DoorHost`, `StorybookActivity`,
-   `sh.amux.testsupport`, `ScriptedChat`, `ScriptedCloudService`,
+   `sh.amux.testsupport`, `ScriptedCloudService`,
    `ScriptedBillingStoreFront`). The DEX itself names classes as R8 renamed
    them, so a renamed debug class would pass a look at the DEX.
 2. Extracts `lib/<abi>/libamux_app.so` from the APK, or `base/lib/<abi>/`
@@ -39,7 +39,6 @@ FORBIDDEN_CLASS_PATTERNS: tuple[str, ...] = (
     "DoorHost",
     "StorybookActivity",
     "sh.amux.testsupport.",
-    "ScriptedChat",
     "ScriptedCloudService",
     "ScriptedBillingStoreFront",
 )

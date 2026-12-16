@@ -23,6 +23,7 @@ pub mod path;
 pub mod presence;
 pub mod relay;
 pub mod replication;
+pub mod rng;
 pub mod single_daemon;
 pub mod socket;
 pub mod subagents;

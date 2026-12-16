@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.min
 import sh.amux.design.AmuxColors
 import sh.amux.design.AmuxTheme
-import sh.amux.uiview.AttachmentView
+import sh.amux.uiformat.AttachmentView
 import sh.amux.words.ChatWords
 
 /**

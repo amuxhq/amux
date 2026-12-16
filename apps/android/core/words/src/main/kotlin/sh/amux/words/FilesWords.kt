@@ -1,6 +1,6 @@
 package sh.amux.words
 
-import sh.amux.uiview.FilesProblem
+import sh.amux.appcore.FilesProblem
 
 /** What the app says around a device's files. */
 object FilesWords {
@@ -19,6 +19,13 @@ object FilesWords {
     const val EMPTY: String = "Empty"
     const val CUT: String = "There is more here than is listed."
     const val TRY_AGAIN: String = "Try Again"
+    const val FIND: String = "Find"
+    const val FIND_IN_FILE: String = "Find in this file"
+    const val NEXT_MATCH: String = "Next Match"
+    const val PREVIOUS_MATCH: String = "Previous Match"
+
+    /** "3 of 12": the match shown, of all the file holds. */
+    fun match(at: Int, of: Int): String = "$at of $of"
 
     /**
      * The search field over a folder: names and text are found in all of a

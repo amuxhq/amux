@@ -2,6 +2,8 @@
 //! the same buffers the component goldens compare, rasterized with
 //! vendored fonts so a reviewer sees what the text goldens describe.
 
+pub mod goldens;
+pub mod seen;
 pub mod stories;
 
 use std::fs::{self, File};
@@ -16,7 +18,8 @@ use serde::Deserialize;
 use thiserror::Error;
 use tui::Theme;
 use tui::dotted::DOTTED;
-use tui::vocabulary::components;
+
+use crate::goldens::components;
 
 /// Pixel width of one terminal cell.
 pub const CELL_WIDTH: u32 = 10;
@@ -495,10 +498,10 @@ mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::style::{Color, Modifier};
-    use tui::vocabulary::components;
     use tui::{ColorMode, Theme};
 
     use super::{CELL_HEIGHT, CELL_WIDTH, Fonts, ShotError, rasterize, report_frame};
+    use crate::goldens::components;
 
     /// Every non-ASCII glyph the vocabulary draws has a vendored face in
     /// every style, so no capture shows a missing-glyph box for chrome.

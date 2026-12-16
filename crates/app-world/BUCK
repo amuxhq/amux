@@ -1,0 +1,18 @@
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps", "cargo_dev_deps")
+
+DEPS = cargo_deps()
+
+amux_rust_library(
+    tool = True,
+    deps = DEPS,
+)
+
+amux_rust_test(
+    name = "integration",
+    # Four parallel Buck2 actions sharing the binary. The seeded runs are
+    # sixteen tests of several seconds each, and the cases are dealt out in
+    # name order, so each shard gets one of each app's and they run beside
+    # the other test binaries instead of as one long tail after them.
+    shards = 4,
+    deps = DEPS + cargo_dev_deps(),
+)

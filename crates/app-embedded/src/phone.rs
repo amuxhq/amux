@@ -128,7 +128,8 @@ impl Phone {
         let ringing = Rings(self.wake.clone());
         self.transport.handle.spawn(async move {
             let _ringing = ringing;
-            let _ = done.send(work.await);
+            let sender = done;
+            let _ = sender.send(work.await);
         });
         loop {
             let seen = self.wake.rung();
@@ -142,12 +143,14 @@ impl Phone {
     }
 
     /// Stops serving and flushes every store, then ends the transport.
-    pub fn stop(mut self) {
-        if let Some(embedded) = self.embedded.take().and_then(Arc::into_inner) {
-            let _ = self.wait(async move { embedded.shutdown().await });
+    /// Callable through a shared hold and idempotent.
+    pub fn stop(&self) {
+        if let Some(embedded) = self.embedded.clone() {
+            let _ = self.wait(async move { embedded.stop().await });
         }
         // Whatever is left of the cores ends with the transport's tasks.
         self.cores.step();
+        self.transport.stop();
     }
 }
 
@@ -167,8 +170,8 @@ impl Drop for Rings {
 /// The confined thread the transport runs on.
 struct Transport {
     handle: Handle,
-    stop: Option<oneshot::Sender<()>>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    stop: Mutex<Option<oneshot::Sender<()>>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl Transport {
@@ -193,20 +196,26 @@ impl Transport {
             })?;
         Ok(Transport {
             handle,
-            stop: Some(stop),
-            thread: Some(thread),
+            stop: Mutex::new(Some(stop)),
+            thread: Mutex::new(Some(thread)),
         })
+    }
+
+    fn stop(&self) {
+        if let Some(stop) = self.stop.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.lock().unwrap_or_else(|p| p.into_inner()).take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
     }
 }
 
 impl Drop for Transport {
     fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        self.stop();
     }
 }
 

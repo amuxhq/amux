@@ -19,7 +19,8 @@ TEST_DEPS = [
 INTEGRATION_TEST_DEPS = [
     "//crates/interpret:interpret",
     "//crates/replay-support:replay-support",
-    "//crates/ui-view:ui-view",
+    "//crates/app-core:app-core",
+    "//crates/ui-format:ui-format",
 ]
 
 amux_rust_library(

@@ -302,7 +302,8 @@ impl ProfileRuntime {
                     last_used_at_ms: Some(chat.said.last_used_at_ms),
                     ..copy_of(&chat.said)
                 };
-                if let Err(error) = self.make(request, &person, Some(copied)).await {
+                let started = crate::create::make(&*self, &person, request, Some(copied)).await;
+                if let Err(error) = started {
                     let session = &chat.said.session;
                     tracing::warn!(%error, session, "bringing in a recent chat");
                 }

@@ -43,15 +43,17 @@ import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.rememberBreath
 import sh.amux.design.Space
 import sh.amux.uistate.Activity
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.ActivityNotice
+import sh.amux.appcore.GroupState
+import sh.amux.words.ChatWords.ActivityParts
 import sh.amux.words.ChatWords
 
 /**
- * The step running now, provided to the row that is it: the row's own line
- * draws the working dot for its glyph, its subject in full ink and its time
- * counting up where its facts were. Null everywhere else.
+ * When the step running now began, provided to the row that is it: the
+ * row's own line draws the working dot for its glyph, its subject in full
+ * ink and its time counting up where its facts were. Null everywhere else.
  */
-internal val LocalLiveStep = compositionLocalOf<Activity?> { null }
+internal val LocalLiveStep = compositionLocalOf<Long?> { null }
 
 /**
  * The step a row's line breathes on with no time counting: the agent is
@@ -138,12 +140,12 @@ internal fun tickingNowMs(): Long {
     return now
 }
 
-/** How long [live] has run, a second at a time. */
+/** How long the step that began at [sinceMs] has run, a second at a time. */
 @Composable
-internal fun liveTime(live: Activity): String {
+internal fun liveTime(sinceMs: Long): String {
     val now = tickingNowMs()
-    if (now <= 0L || live.sinceMs <= 0L) return ""
-    return ChatWords.duration(((now - live.sinceMs).coerceAtLeast(0L) / 1_000L) * 1_000L)
+    if (now <= 0L || sinceMs <= 0L) return ""
+    return ChatWords.duration(((now - sinceMs).coerceAtLeast(0L) / 1_000L) * 1_000L)
 }
 
 /**
@@ -156,11 +158,23 @@ internal fun liveTime(live: Activity): String {
  */
 @Composable
 internal fun FeedEndLine(activity: Activity?, ended: String?, subagents: GroupState) {
+    val now = tickingNowMs()
+    val parts = activity?.let { remember(it, now, subagents) { ChatWords.activityRow(it, now, subagents) } }
+    FeedEndLine(parts, ended)
+}
+
+/** The same, for what the core says the agent does. */
+@Composable
+internal fun FeedEndLine(notice: ActivityNotice?, ended: String?) {
+    val now = tickingNowMs()
+    FeedEndLine(notice?.let { remember(it, now) { ChatWords.activityNotice(it, now) } }, ended)
+}
+
+@Composable
+private fun FeedEndLine(parts: ActivityParts?, ended: String?) {
     val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
-    if (activity != null) {
-        val now = tickingNowMs()
-        val parts = remember(activity, now, subagents) { ChatWords.activityRow(activity, now, subagents) }
+    if (parts != null) {
         val spoken = listOfNotNull(parts.words, parts.subject, parts.time).joinToString(", ")
         Row(
             modifier = Modifier

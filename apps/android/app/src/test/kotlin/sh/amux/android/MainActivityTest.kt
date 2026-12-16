@@ -7,9 +7,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import java.io.File
-import java.nio.ByteBuffer
-import java.util.Base64
-import java.util.UUID
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -23,98 +20,37 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import sh.amux.core.runtime.HostId
-import sh.amux.shell.PairingModal
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MainActivityTest {
-    private fun pairingUri(host: HostId): Uri {
-        val name = "desk".toByteArray(Charsets.UTF_8)
-        val payload = ByteBuffer.allocate(1 + 16 + 32 + 2 + 1 + name.size + 4).apply {
-            put(2.toByte())
-            put(host.byteArray)
-            put(ByteArray(32) { 0x11 })
-            putShort(4433)
-            put(name.size.toByte())
-            put(name)
-            put(byteArrayOf(192.toByte(), 168.toByte(), 1, 20))
-        }
-        val fragment = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.array())
-        return Uri.parse("https://amux.sh/p#$fragment")
-    }
-
     @Test
-    fun launchesMainActivityAndHandlesColdAndWarmPairingAppLinks() {
-        val coldHost = HostId(UUID.fromString("12345678-1234-5678-9abc-def012345678"))
-        val coldIntent = Intent(Intent.ACTION_VIEW, pairingUri(coldHost))
-
-        val controller = Robolectric.buildActivity(MainActivity::class.java, coldIntent).setup()
-        val activity = controller.get()
-        assertEquals("amux", activity.getString(R.string.app_name))
-        assertTrue(DebugHooks.enabled)
-
-        val app = activity.application as AmuxApplication
-        val coldModal = app.composition.router.snapshot.pairing
-        assertTrue(coldModal is PairingModal.Link)
-        assertEquals(coldHost, (coldModal as PairingModal.Link).invitation.host)
-
-        // Warm App Link via onNewIntent replaces the pairing modal cleanly
-        val warmHost = HostId(UUID.fromString("87654321-4321-8765-cba9-fed098765432"))
-        val warmIntent = Intent(Intent.ACTION_VIEW, pairingUri(warmHost))
-        controller.newIntent(warmIntent)
-        val warmModal = app.composition.router.snapshot.pairing
-        assertTrue(warmModal is PairingModal.Link)
-        assertEquals(warmHost, (warmModal as PairingModal.Link).invitation.host)
-
-        controller.pause().stop().destroy()
-    }
-
-    @Test
-    fun deliversWarmOAuthCallbackToPendingBrowserSessionBeforeResume() {
+    fun launchesMainActivityAndDeliversWarmOAuthCallbackBeforeResume() {
         runBlocking {
             val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
             val activity = controller.get()
-            val composition = (activity.application as AmuxApplication).composition
+            assertEquals("amux", activity.getString(R.string.app_name))
+            assertTrue(DebugHooks.enabled)
 
+            val oauth = (activity.application as AmuxApplication).phone.platform.oauth
             val pending = async {
-                composition.oauthBrowser.present(
+                oauth.present(
                     url = "https://amux.sh/sign-in/app?client=mobile&state=xyz",
                     callbackScheme = "amux",
                 )
             }
-            // Let present() register the pending session on this coroutine dispatcher
             kotlinx.coroutines.yield()
-            assertTrue(composition.oauthBrowser.hasPendingSession)
+            assertTrue(oauth.hasPendingSession)
 
             val callbackUri = Uri.parse("amux://callback?code=abc123&state=xyz")
             controller.newIntent(Intent(Intent.ACTION_VIEW, callbackUri))
             controller.resume()
 
             assertEquals(callbackUri.toString(), pending.await())
-            assertEquals(callbackUri.toString(), composition.lastAuthCallback.value)
-            assertFalse(composition.oauthBrowser.hasPendingSession)
+            assertFalse(oauth.hasPendingSession)
 
             controller.pause().stop().destroy()
         }
-    }
-
-    @Test
-    fun screenCaptureCallbackOffersReportWithFrozenCapture() {
-        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val activity = controller.get()
-        val composition = (activity.application as AmuxApplication).composition
-        composition.report.dismiss()
-
-        activity.screenCaptureCallback.onScreenCaptured()
-
-        val state = composition.report.state.value
-        assertTrue("screenshot callback should raise report offer", state.offering)
-        assertFalse("screenshot offer should not immediately cover screen", state.open)
-        assertNotNull("capture should be attached", state.capture)
-
-        composition.report.dismiss()
-        controller.pause().stop().destroy()
     }
 
     @Test
@@ -137,9 +73,6 @@ class MainActivityTest {
             activityInfo.launchMode,
         )
 
-        // Inspect the merged debug manifest XML directly for autoVerify and
-        // <queries> intents: the one the build gave Robolectric, which it
-        // names in the test config on the classpath.
         val testConfig = java.util.Properties().apply {
             MainActivityTest::class.java.getResourceAsStream("/com/android/tools/test_config.properties")?.use { load(it) }
         }
@@ -193,10 +126,10 @@ class MainActivityTest {
         val filesDir = java.nio.file.Files.createTempDirectory("amux-door-path-test").toFile()
         try {
             val defaultDir = DoorHost.resolveDoorDataDir(filesDir, null)
-            assertTrue(defaultDir.path.startsWith(java.io.File(filesDir, "amux-door").canonicalPath))
+            assertTrue(defaultDir.path.startsWith(File(filesDir, "amux-door").canonicalPath))
 
             val subDir = DoorHost.resolveDoorDataDir(filesDir, "run-1")
-            assertTrue(subDir.path.startsWith(java.io.File(filesDir, "amux-door").canonicalPath))
+            assertTrue(subDir.path.startsWith(File(filesDir, "amux-door").canonicalPath))
 
             for (bad in listOf("..", "../amux/installation", ".", "/tmp/escape")) {
                 var rejected = false

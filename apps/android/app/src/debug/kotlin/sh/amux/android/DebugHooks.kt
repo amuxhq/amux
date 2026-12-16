@@ -8,24 +8,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import sh.amux.design.LocalBreathing
 import sh.amux.testsupport.TestSupport
 
 internal object DebugHooks {
     val enabled: Boolean = TestSupport.enabled
 
-    @Volatile
-    var compositionOverrides: CompositionOverrides? = null
-
-    fun onApplicationCreated(application: AmuxApplication, composition: Composition) {
-        @Suppress("UNUSED_VARIABLE")
-        val ignoredApp = application
-        @Suppress("UNUSED_VARIABLE")
-        val ignoredComposition = composition
-    }
-
-    fun onActivityCreated(activity: Activity, composition: Composition) {
+    fun onActivityCreated(activity: Activity) {
         TestSupport.attach(activity)
-        DoorHost.attach(activity, composition)
+        DoorHost.attach(activity)
     }
 
     fun onNewIntent(activity: Activity, intent: Intent?) {
@@ -39,18 +30,12 @@ internal object DebugHooks {
     @Composable
     fun ContentWrapper(content: @Composable () -> Unit) {
         val fontScale by DoorHost.fontScaleOverride.collectAsState()
-        val overrideScale = fontScale
-        if (overrideScale != null) {
-            val baseDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(
-                    density = baseDensity.density,
-                    fontScale = overrideScale,
-                ),
-            ) {
-                content()
-            }
-        } else {
+        val breathing by BenchDoor.breathing.collectAsState()
+        val baseDensity = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides (fontScale?.let { Density(density = baseDensity.density, fontScale = it) } ?: baseDensity),
+            LocalBreathing provides breathing,
+        ) {
             content()
         }
     }

@@ -14,15 +14,15 @@
 
 use std::collections::BTreeMap;
 
+use app_core::{
+    AnswerView, AskRow, CallPhase, ChildAction, DecisionView, ExitCause, FileChangeView, FileRow,
+    GroupState, OpenedAgent, PlanVerdict, QuestionView, Resolution, Row, RowKind, Run, RunCounts,
+    TurnClosing, TurnEnding, TurnLine,
+};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
+use ui_format::{AttachmentView, FileLink, Markdown, ProsePart, Segment};
 use ui_state::{AgentKey, Key, PhaseView};
-use ui_view::{
-    AnswerView, AskRow, AttachmentView, CallPhase, ChildAction, DecisionView, ExitCause,
-    FileChangeView, FileLink, FileRow, GroupState, Markdown, OpenedAgent, PlanVerdict, ProsePart,
-    QuestionView, Resolution, Row, RowKind, Run, RunCounts, Segment, TurnClosing, TurnEnding,
-    TurnLine,
-};
 use wire::BlobRef;
 
 use super::rows::{
@@ -60,7 +60,7 @@ pub enum FeedHit {
     /// Open the round a sent review closed; `text` is what the agent read,
     /// shown when its host no longer holds the round.
     Round {
-        review: ui_view::SentReviewRef,
+        review: ui_format::SentReviewRef,
         text: String,
     },
     /// One line of an image's thumbnail, `row` lines below its top.
@@ -176,16 +176,20 @@ impl Drawn {
     }
 }
 
+/// How many rows and columns a picture's thumbnail takes in the feed.
+const THUMB_ROWS: u16 = 10;
+const THUMB_COLUMNS: u16 = 40;
+
 /// Whether this image leaves room for a thumbnail. One too big to fetch
 /// unasked stays a chip.
 fn takes_thumbnail(blob: &BlobRef, thumbnails: bool) -> bool {
-    thumbnails && blob.size <= ui_view::THUMBNAIL_SIZE_LIMIT
+    thumbnails && blob.size <= ui_format::THUMBNAIL_SIZE_LIMIT
 }
 
 fn thumbnail_lines(blob: &BlobRef, column: usize) -> Vec<(Line<'static>, LineHits)> {
-    (0..super::thumbs::ROWS)
+    (0..THUMB_ROWS)
         .map(|row| {
-            let span = (column, column + usize::from(super::thumbs::COLUMNS));
+            let span = (column, column + usize::from(THUMB_COLUMNS));
             let hit = FeedHit::Thumbnail {
                 blob: blob.clone(),
                 row,
@@ -222,34 +226,34 @@ pub(crate) fn lines_words(lines: u32) -> String {
 /// below what the window holds, and with no numbers at all ("Read files,
 /// ran commands") when the running turn's unread earlier work cuts it.
 pub fn counts_words(counts: &RunCounts, run: &Run) -> String {
-    let clauses = ui_view::run_clauses(counts, run);
-    let format_part = |count: ui_view::RunCount, verb: &str, one: &str, many: &str| match count {
-        ui_view::RunCount::Uncounted => format!("{verb} {many}"),
-        ui_view::RunCount::AtLeast(n) => format!("{verb} {n}+ {many}"),
-        ui_view::RunCount::Exact(1) => format!("{verb} 1 {one}"),
-        ui_view::RunCount::Exact(n) => format!("{verb} {n} {many}"),
+    let clauses = app_core::run_clauses(counts, run);
+    let format_part = |count: app_core::RunCount, verb: &str, one: &str, many: &str| match count {
+        app_core::RunCount::Uncounted => format!("{verb} {many}"),
+        app_core::RunCount::AtLeast(n) => format!("{verb} {n}+ {many}"),
+        app_core::RunCount::Exact(1) => format!("{verb} 1 {one}"),
+        app_core::RunCount::Exact(n) => format!("{verb} {n} {many}"),
     };
     let parts: Vec<String> = clauses
         .into_iter()
         .map(|clause| match (clause.kind, clause.count) {
-            (ui_view::RunClauseKind::Reads, c) => format_part(c, "read", "file", "files"),
-            (ui_view::RunClauseKind::Edits, c) => format_part(c, "edited", "file", "files"),
-            (ui_view::RunClauseKind::Commands, c) => format_part(c, "ran", "command", "commands"),
-            (ui_view::RunClauseKind::Searches, ui_view::RunCount::Uncounted) => {
+            (app_core::RunClauseKind::Reads, c) => format_part(c, "read", "file", "files"),
+            (app_core::RunClauseKind::Edits, c) => format_part(c, "edited", "file", "files"),
+            (app_core::RunClauseKind::Commands, c) => format_part(c, "ran", "command", "commands"),
+            (app_core::RunClauseKind::Searches, app_core::RunCount::Uncounted) => {
                 "searched".to_owned()
             }
-            (ui_view::RunClauseKind::Searches, ui_view::RunCount::Exact(1)) => {
+            (app_core::RunClauseKind::Searches, app_core::RunCount::Exact(1)) => {
                 "searched once".to_owned()
             }
-            (ui_view::RunClauseKind::Searches, c) => format_part(c, "searched", "time", "times"),
-            (ui_view::RunClauseKind::Lists, c) => format_part(c, "listed", "folder", "folders"),
-            (ui_view::RunClauseKind::Fetches, c) => format_part(c, "fetched", "page", "pages"),
-            (ui_view::RunClauseKind::OtherTools, c) => format_part(c, "used", "tool", "tools"),
-            (ui_view::RunClauseKind::Subagents, c) => {
+            (app_core::RunClauseKind::Searches, c) => format_part(c, "searched", "time", "times"),
+            (app_core::RunClauseKind::Lists, c) => format_part(c, "listed", "folder", "folders"),
+            (app_core::RunClauseKind::Fetches, c) => format_part(c, "fetched", "page", "pages"),
+            (app_core::RunClauseKind::OtherTools, c) => format_part(c, "used", "tool", "tools"),
+            (app_core::RunClauseKind::Subagents, c) => {
                 format_part(c, "started", "subagent", "subagents")
             }
-            (ui_view::RunClauseKind::Denied, c) => format_part(c, "denied", "step", "steps"),
-            (ui_view::RunClauseKind::Steps, c) => format_part(c, "took", "step", "steps"),
+            (app_core::RunClauseKind::Denied, c) => format_part(c, "denied", "step", "steps"),
+            (app_core::RunClauseKind::Steps, c) => format_part(c, "took", "step", "steps"),
         })
         .collect();
     let words = parts.join(", ");
@@ -402,12 +406,12 @@ pub fn row_lines(
                 resolution,
                 ..
             }) => {
-                let asked = super::ask::access_words(read, write, *network, hosts);
+                let asked = crate::words::access_words(read, write, *network, hosts);
                 let words = match (resolution, granted) {
                     (Resolution::Open, _) => format!("Wants access to {asked}"),
                     (Resolution::Answered, Some(granted)) => format!(
                         "Granted {} · for this {}",
-                        super::ask::access_words(
+                        crate::words::access_words(
                             &granted.read,
                             &granted.write,
                             granted.network,
@@ -582,11 +586,7 @@ pub(crate) fn turn_words(turn: &TurnLine) -> String {
 
 /// The words a finished turn closes with, under the row that carries
 /// them: why it failed, in the failure ink, or that its provider exited.
-pub(crate) fn turn_closing(
-    closing: &TurnClosing,
-    width: usize,
-    theme: Theme,
-) -> Vec<Line<'static>> {
+pub fn turn_closing(closing: &TurnClosing, width: usize, theme: Theme) -> Vec<Line<'static>> {
     let ink = if closing.failed {
         theme.error()
     } else {
@@ -848,8 +848,10 @@ pub fn queued_line(
     let ink = if lit { theme.text() } else { theme.faint() };
     let controls = entry.controls();
     let shows_controls = lit && !controls.is_empty();
+    // How it waits stays in sight beside what can be done with it.
+    let pressed = controls.join(" ");
     let right = if shows_controls {
-        controls.join(" ")
+        format!("{}  {pressed}", entry.state_words())
     } else {
         entry.state_words()
     };
@@ -879,7 +881,7 @@ pub fn queued_line(
     };
     if shows_controls {
         let end = EDGE + inner - inset;
-        let mut col = end.saturating_sub(text::str_width(&right));
+        let mut col = end.saturating_sub(text::str_width(&pressed));
         for control in controls {
             let to = col + text::str_width(control);
             out.controls.push((col, to));
@@ -1460,17 +1462,17 @@ pub(crate) fn phase_word(phase: &PhaseView) -> Option<&'static str> {
     if matches!(phase, PhaseView::Starting) {
         return None;
     }
-    Some(standing_word(ui_view::AgentStanding::of_phase(phase)))
+    Some(standing_word(app_core::AgentStanding::of_phase(phase)))
 }
 
-fn standing_word(standing: ui_view::AgentStanding) -> &'static str {
+fn standing_word(standing: app_core::AgentStanding) -> &'static str {
     match standing {
-        ui_view::AgentStanding::Running => "running",
-        ui_view::AgentStanding::NeedsYou => "waiting on you",
-        ui_view::AgentStanding::Idle => "idle",
-        ui_view::AgentStanding::Done => "done",
-        ui_view::AgentStanding::Stopped => "stopped",
-        ui_view::AgentStanding::Failed => "failed",
+        app_core::AgentStanding::Running => "running",
+        app_core::AgentStanding::NeedsYou => "waiting on you",
+        app_core::AgentStanding::Idle => "idle",
+        app_core::AgentStanding::Done => "done",
+        app_core::AgentStanding::Stopped => "stopped",
+        app_core::AgentStanding::Failed => "failed",
     }
 }
 
@@ -1486,7 +1488,7 @@ pub(crate) fn group_words(state: &GroupState, theme: Theme) -> Vec<(String, Styl
         ),
         if matches!(
             summary.standing,
-            ui_view::AgentStanding::Running | ui_view::AgentStanding::NeedsYou
+            app_core::AgentStanding::Running | app_core::AgentStanding::NeedsYou
         ) {
             theme.bright()
         } else {
@@ -1495,10 +1497,10 @@ pub(crate) fn group_words(state: &GroupState, theme: Theme) -> Vec<(String, Styl
     )];
     for part in summary.parts {
         let ink = match part.standing.tone() {
-            ui_view::Tone::Attention => theme.attention(),
-            ui_view::Tone::Error => theme.error(),
-            ui_view::Tone::Muted => theme.muted(),
-            ui_view::Tone::Quiet | ui_view::Tone::Warning => theme.faint(),
+            app_core::Tone::Attention => theme.attention(),
+            app_core::Tone::Error => theme.error(),
+            app_core::Tone::Muted => theme.muted(),
+            app_core::Tone::Quiet | app_core::Tone::Warning => theme.faint(),
         };
         parts.push((
             format!("{} {}", part.count, standing_word(part.standing)),
@@ -1821,7 +1823,7 @@ fn decided(mut parts: Vec<String>, row: &Row, verb_says_denied: bool) -> String 
     if let Some(decision) = &row.decision {
         match decision.outcome {
             DecisionView::Allowed => parts.push(match &decision.granted {
-                Some(granted) => super::ask::grant_words(granted),
+                Some(granted) => crate::words::grant_words(granted),
                 None => "allowed".into(),
             }),
             DecisionView::AutoApproved => parts.push("auto-approved".into()),
@@ -2209,12 +2211,10 @@ pub(crate) fn local_time(at_ms: i64) -> Option<jiff::Zoned> {
     Some(at.to_zoned(zone))
 }
 
-#[cfg(feature = "fixtures")]
-fn times_in_utc() -> bool {
-    crate::vocabulary::TIMES_IN_UTC.load(std::sync::atomic::Ordering::Relaxed)
-}
+/// Times are drawn in UTC rather than the machine's zone, so a drawing
+/// made for a golden reads the same wherever it is made.
+pub static TIMES_IN_UTC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[cfg(not(feature = "fixtures"))]
 fn times_in_utc() -> bool {
-    false
+    TIMES_IN_UTC.load(std::sync::atomic::Ordering::Relaxed)
 }

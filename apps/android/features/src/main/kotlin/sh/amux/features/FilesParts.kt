@@ -38,10 +38,10 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.FileCrumb
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.FoundRun
-import sh.amux.uiview.RowState
+import sh.amux.appcore.FileCrumb
+import sh.amux.appcore.FilesProblem
+import sh.amux.uiformat.FoundRun
+import sh.amux.appcore.RowState
 import sh.amux.words.FilesWords
 
 /** Test tags of the pages that show a device's files. */

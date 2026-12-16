@@ -3,7 +3,7 @@
 //! draws the same screen from these values in its own colours.
 
 use serde::Serialize;
-pub use ui_view::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
+pub use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
 
 /// The terminals of an agent's workspace, as a list shows them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -296,26 +296,4 @@ pub enum TerminalCopyOf {
 pub struct TerminalCursorRoom {
     pub before: u32,
     pub after: u32,
-}
-
-/// What a terminal act came to.
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Enum)]
-pub enum TerminalOutcome {
-    Done,
-    /// The terminal an open found or made, though another was asked for or
-    /// its view left since.
-    Opened {
-        id: String,
-    },
-    /// A capture: the attachment, ready for the composer.
-    Captured {
-        attachment: crate::DraftAttachment,
-    },
-    /// The text asked for with a copy.
-    Copied {
-        text: String,
-    },
-    Failed {
-        reason: String,
-    },
 }

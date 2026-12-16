@@ -33,13 +33,13 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.testsupport.MarkdownFixtures
 import sh.amux.testsupport.plainMarkdown
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.Markdown
+import sh.amux.uiformat.InlineRun
+import sh.amux.uiformat.Markdown
 import sh.amux.design.AmuxDesign
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProseItem
-import sh.amux.uiview.TableAlign
+import sh.amux.uiformat.FileLink
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProseItem
+import sh.amux.uiformat.TableAlign
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
@@ -182,7 +182,7 @@ class MarkdownViewTest {
         composeRule.onNodeWithText("See amux docs and ignored.").assertIsDisplayed()
 
         // Verify the built AnnotatedString carries only the openable https link and invokes onOpenLink.
-        val paragraph = parsed(md).blocks.single() as sh.amux.uiview.ProseBlock.Paragraph
+        val paragraph = parsed(md).blocks.single() as sh.amux.uiformat.ProseBlock.Paragraph
         val annotated = buildInlineAnnotatedString(
             runs = paragraph.text,
             colors = sh.amux.design.AmuxDesign.App.colors(Appearance.Light),

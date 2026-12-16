@@ -1,5 +1,5 @@
 //! Terminal markdown for agent text. The text comes parsed, as the blocks
-//! every client draws ([`ui_view::Markdown`]), and is drawn here as
+//! every client draws ([`ui_format::Markdown`]), and is drawn here as
 //! typography in the chat's inks, never as its syntax: headings bold,
 //! stepping down in ink by level, with a blank line above and none below,
 //! bullets, quotes on a faint rail, links as underlined text that opens on
@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
-use ui_view::{FileLink, InlineRun, Markdown, ProseBlock, ProseItem, TableAlign};
+use ui_format::{FileLink, InlineRun, Markdown, ProseBlock, ProseItem, TableAlign};
 
 use crate::dotted::DOTTED;
 use crate::text::{Join, clip_to_width, str_width};
@@ -1323,7 +1323,7 @@ mod tests {
     #[test]
     fn a_streaming_message_colours_both_closed_and_open_blocks_immediately() {
         let theme = Theme::default();
-        let keyword = theme.syntax(ui_view::TokenKind::Keyword);
+        let keyword = theme.syntax(ui_format::TokenKind::Keyword);
         let source = "Closed:\n\n```rust\nstruct Closed;\n```\n\nOpen:\n\n```rust\nstruct Open;\nenum Partial";
 
         let parsed = Markdown::parse(source, true);

@@ -36,8 +36,8 @@ Each suite proves things at one boundary.
 | Single daemon | Ingest commits a step's items, snapshot and cursor together, assigns revisions, pages and subscribes without loss, and reclaims only what was ingested. | `crates/journal`, `crates/store`, `crates/node/tests` |
 | Many daemons | Discovery, trust, routing, relay, replication, inventory, families and blobs hold across production runtimes under faults. | `crates/net-harness/tests`, `crates/simnet/tests` |
 | Client model | `update(state, msg)` gives the same state under any arrival order; inputs reach a settled, rejected or uncertain state. | `crates/ui-state/tests/spec` |
-| Store, effects, bridge | Runtimes and the embedded owner reach the right service; Swift and Kotlin decode and apply the Rust view and command contract. | `crates/ui-runtime`, `crates/app-runtime`, `crates/app-embedded`, `crates/app-bridge`, `crates/client`, Swift and Kotlin unit suites |
-| Views | Each view is a pure function of session state; row ids are item keys and never move. | `crates/ui-view/tests` |
+| Store, effects, bridge | Drivers and the embedded owner reach the right service; Swift and Kotlin mirror and apply the Rust core's screen and effect contract. | `crates/app-driver`, `crates/app-embedded`, `crates/app-bridge`, `crates/client`, Swift and Kotlin unit suites |
+| App cores and views | Each app core (`DeskCore`, `PhoneCore`, `TermCore`) and view is a pure function of state and inputs; row ids are item keys and never move. | `crates/app-core/tests`, `crates/app-desk/tests`, `crates/app-phone/tests`, `crates/app-term/tests` |
 | Native presentation | The terminal and the phones draw a view correctly and interaction sends the right command. No picture of either phone is compared in CI ([the iPhone app](IOS.md#no-picture-is-compared), [the Android app](ANDROID.md#headless-storybook)). | `crates/tui/tests`, `apps/apple` unit suites, `apps/android` unit and Robolectric suites |
 | System composition | Built binaries launch, survive, stop and clean up as promised: agents outlive a killed daemon, the supervisor updates and rolls back. | `crates/amux/tests`, `crates/agent/tests/lifecycle.rs`, `crates/node/tests/supervisor.rs` |
 | Journeys | A person completes a declared task through a real client and the production path. | `journeys/`, `crates/testnet/src/journey`, `crates/amux/tests/system_journeys.rs` |
@@ -83,9 +83,9 @@ A fixed seed keeps a run repeatable.
 
 No protocol rule is written twice. The rules live only in the cores' code; there is no abstract model of the
 protocol to keep in step with it and no conformance copy. A property states what must be true and the checker
-runs the real code to find out. The phone's Swift chat model writes none of them again: it applies the deltas the
-runtime computes, and app-runtime's tests walk the client model's seeded schedules and hold the keys those deltas
-leave equal to the session's window at every cut.
+runs the real code to find out. The Mac, iPhone and Android apps write none of them again: their native mirrors
+(`AmuxMirror` / `:core:mirror`) apply the `DeskChanges` and `PhoneChanges` the Rust cores compute, and
+`app-core`'s, `app-desk`'s and `app-phone`'s tests walk deterministic schedules against `app-world`.
 
 ## A plant round before deletion
 
@@ -460,7 +460,7 @@ targets re-records every Rust golden in the table.
 | Live-run captures: sessions amux's own agent drove on the installed provider; each kind's folder is its whole corpus | `crates/interpret/fixtures/{claude,codex}/live` | `just live <kind>`, then `claude-probe join` or `codex-probe join` from `target/live/recordings/<kind>/<scenario>`; see each README |
 | Agent-process replays cut from those recordings | `crates/agent/tests/replay` | by hand; see its README |
 | Interpreter emission goldens (`*.json` input, `*.golden` output) per kind | `crates/interpret/fixtures` | `just goldens //crates/interpret:unit //crates/interpret:integration` |
-| View data goldens | `crates/ui-view/tests/goldens` | `just goldens //crates/ui-view:integration` |
+| View data goldens | `crates/app-core/tests/goldens` | `just goldens //crates/app-core:integration` |
 | Terminal component goldens (text plus style map) | `crates/tui/tests/golden` | `just goldens //crates/tui:unit //crates/tui:integration` |
 | Fake-provider scripts and served topologies | `journeys/scripts`, `journeys/topologies` | by hand |
 | Journey screen goldens: terminal frames and styles, phone element geometry | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1`; every terminal story with `just goldens //crates/testnet:terminal-journeys`, one with `UPDATE_JOURNEY_GOLDENS=1 just journey terminal <story>` |

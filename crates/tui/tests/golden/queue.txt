@@ -2,7 +2,7 @@
     Check the deployment once.                                               waiting for laptop…
     Stop the server.                                                        may not have arrived
 
-    Then run the relay tests.                                              [Send Now] [Withdraw]
+    Then run the relay tests.                                      queued  [Send Now] [Withdraw]
 --- styles
 ..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU..
 ..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU..

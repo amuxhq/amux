@@ -32,10 +32,10 @@ repository, and every git call it makes runs with one pinned configuration
 | The tables (`reviews`, `review_*`) | [`crates/store/src/reviews.rs`](../crates/store/src/reviews.rs) |
 | The text the agent reads, and the sent review's attachment | [`crates/attachments/src/sent_review.rs`](../crates/attachments/src/sent_review.rs) ([sent reviews](ATTACHMENTS.md#sent-reviews)) |
 | The calls, addressed to the agent's host | `AgentReviews` in [`crates/client/src/reviews.rs`](../crates/client/src/reviews.rs), from `Agent::reviews()` |
-| Fetching, caching and following the row | `ui_runtime::review::Review` in [`crates/ui-runtime/src/review.rs`](../crates/ui-runtime/src/review.rs) ([the client](CLIENT.md#the-drivers)) |
-| The page as rows, what a break offers, what search finds, changed words, the chip | `review_page`, `anchor` and `review_chip` in [`crates/ui-view/src/review_page.rs`](../crates/ui-view/src/review_page.rs), [`review_rows.rs`](../crates/ui-view/src/review_rows.rs), [`review_find.rs`](../crates/ui-view/src/review_find.rs), [`scopes.rs`](../crates/ui-view/src/scopes.rs), [`changed_words.rs`](../crates/ui-view/src/changed_words.rs) |
-| The apps' page | `app_runtime::ReviewSession` ([`crates/app-runtime/src/review.rs`](../crates/app-runtime/src/review.rs)), the review types in [`crates/app-values/src/lib.rs`](../crates/app-values/src/lib.rs), answered on `app_bridge::AmuxChat` ([`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs)) via UniFFI ([embedding](EMBEDDED.md)), Swift's `ReviewSession` in `AmuxCore` |
-| Drawing it | the terminal's [`crates/tui/src/chat/review/`](../crates/tui/src/chat/review/draw.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` and virtualized `ReviewFeedView` ([`ReviewScrollView.swift`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/ReviewScrollView.swift), [Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
+| Fetching, caching and following the row | [`crates/app-core/src/review/mod.rs`](../crates/app-core/src/review/mod.rs) ([the client](CLIENT.md#the-drivers)) |
+| The page as rows, what a break offers, what search finds, changed words, the chip | `review_page`, `anchor` and `review_chip` in [`crates/app-core/src/review/page.rs`](../crates/app-core/src/review/page.rs), [`diff_rows.rs`](../crates/app-core/src/review/diff_rows.rs), [`find.rs`](../crates/app-core/src/review/find.rs), [`scopes.rs`](../crates/ui-format/src/scopes.rs), [`changed_words.rs`](../crates/ui-format/src/changed_words.rs) |
+| The apps' page | `DeskApp` and `PhoneApp` in [`crates/app-bridge/src/core.rs`](../crates/app-bridge/src/core.rs) via UniFFI ([embedding](EMBEDDED.md)) |
+| Drawing it | the terminal's [`crates/tui/src/face/review.rs`](../crates/tui/src/face/review.rs) ([terminal](TERMINAL.md#the-review-page)), the Mac's `ReviewPagePane` and virtualized `ReviewFeedView` ([`ReviewScrollView.swift`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/ReviewScrollView.swift), [Mac](MAC.md#the-main-window)), the iPhone's `ReviewScreen` and `ReviewRows` ([selecting lines](IOS.md#selecting-a-range-in-a-diff-is-a-uikit-hold)), Android's `ReviewScreen` and `ReviewRows` ([selecting lines](ANDROID.md#visual-design-and-android-conventions)) |
 | Caps and their reasons | [parameters](PARAMETERS.md) |
 
 ## What a review is
@@ -465,7 +465,7 @@ one round. So:
 
 A client finds the round a sent review closed by the input it was sent in:
 the chat's chip names the id of the item that holds it, and the round is
-the one recorded with that input (`ui_runtime::review::round_of`). Not by
+the one recorded with that input (`app_core::review::round`). Not by
 its comments: two sends queued at once can carry the same comment, the
 first closing a round with it and the second another without it. A message
 whose comments were all sent or edited before the agent took it closed
@@ -512,6 +512,14 @@ counts afresh, so a client compares id and counter together (`RowMark`):
 - only `moved`: the page says the tree changed under its snapshot, and
   nothing on it changes.
 
+Every summary the host answers with names the counter it covers at least
+(`ReviewSummary.counter`): the counter its write left, or the row's as read
+before the review was. A client already holding a summary at the row's
+counter, or a later one, reads nothing more, so its own open or edit is not
+followed by a read of what it was just told; while one of its edits is on
+its way it waits for that answer rather than reading. A summary without a
+counter leaves the client reading again as the row moves.
+
 The composer's chip is that draft count, and says the drafts were
 written on older code while `moved` is set. No client polls.
 
@@ -548,20 +556,17 @@ was started over meanwhile, each worth trying again.
 The page is composed once, in the view layer, and drawn by the terminal, the
 Mac and the iPhone exactly as the rows are placed:
 
-- **`ui_runtime::review::Review`** makes the calls and keeps what they
-  fetched. Every read names commits, whose content never changes, so it is
-  kept by request in a process-wide cache (32 MiB of encoded answers) and,
-  apart from that, by the open page for as long as it shows it, so eviction
-  never blanks a page. When opening or switching views, any files already in
-  the process-wide cache are hydrated synchronously before the first render
-  so warm reopens need no round trip. A review already loaded
-  reads with its host asleep; only edits need the host. **The page never
-  changes under its reader**: a summary read again because the review changed
-  is taken only while it describes the snapshot the page shows; one that
-  moved on leaves the page where it is, marked stale, until the person
-  refreshes or opens it again. The page then stays as it was until the files
-  it had loaded are loaded of the new snapshot, and changes in one go.
-- **`ui_view::review_page`** turns the summary, the fetched bodies, the
+- **`app_core::review`** (`crates/app-core/src/review/`) owns the review state
+  machine and asks `app-driver` to make the daemon calls. Every read names
+  commits, whose content never changes, so fetched bodies are cached in memory
+  and hydrated synchronously on warm reopens without a round trip. A review
+  already loaded reads with its host asleep; only edits need the host. **The
+  page never changes under its reader**: a summary read again because the
+  review changed is taken only while it describes the snapshot the page shows;
+  one that moved on leaves the page where it is, marked stale, until the person
+  refreshes or opens it again. The page then stays as it was until the files it
+  had loaded are loaded of the new snapshot, and changes in one go.
+- **`app_core::review_page`** turns the summary, the fetched bodies, the
   extra lines and the person's own choices (the view, folded files, the lines
   asked for, notices)
   into a header, banners and rows: file heads with their flags, outline and
@@ -573,26 +578,24 @@ Mac and the iPhone exactly as the rows are placed:
   the reader while others come and go above it.
   `ReviewPageComposer` caches each file's composed rows and emits incremental
   per-file `ReviewPagePatch` updates when batches land, files fold/unfold, or
-  comments change. It lists the files still to fetch, which a client asks for
+  comments change. It lists the files still to fetch, which the core asks for
   in batches. Generated files, lock files, vendored code and large changes
   start folded, as do files marked read, except on a past round's page, which
   opens every file.
   `anchor` turns a selection of rows into the commit and lines a comment is
-  on. **Changed words** within an edited line are worked out here
+  on. **Changed words** within an edited line are worked out in `ui-format`
   (`changed_words`): each removed line is paired with the added line most
   like it, at least half alike by bytes of shared words, and the words that
   differ are marked, by an in-house longest common subsequence over words,
-  since every client builds the view layer.
-- **The apps** hold an `app_runtime::ReviewSession` per open page, reached
-  through the review cases of the chat's requests and acts on the bridge.
-  The runtime hands a whole `ReviewPage` on open or view switch and
-  incremental `ReviewPagePatch` deltas on batches, folds, and edits; clients
-  can also call `prioritize_review_files` to preempt background fetching for
-  files currently visible in the viewport.
-  - Search in a review (`ReviewSession::find`) looks through the change's file
-    names, the functions and types it touches and its changed lines, among the
-    files fetched, without asking the host.
-  - **Mac** keeps the session open for as long as the review has its tab, and
+  since every client builds the formatting layer.
+- **The apps** mirror the review page through `DeskApp` / `PhoneApp` and
+  `AmuxMirror` (`ChatMirror.review`) / `:core:mirror` (`CoreReview.kt`).
+  `app-core` emits incremental updates on batches, folds and edits, and accepts
+  viewport-prioritized file requests (`ReviewAct`).
+  - Search in a review (`app_core::find_in_change`) looks through the change's
+    file names, the functions and types it touches and its changed lines, among
+    the files fetched, without asking the host.
+  - **Mac** keeps the review open for as long as the review has its tab, and
     opens it again each time it comes on screen, except under a comment
     being written. It (`ReviewScrollView.swift`, `ReviewFiles.swift`) uses virtualized
     AppKit `NSScrollView`s with O(log F) per-file layout, viewport-sized 8-bit
@@ -607,7 +610,7 @@ Mac and the iPhone exactly as the rows are placed:
     `CALayer` strips 128 points tall that stay where they are in the document,
     so a scroll draws only the strips it uncovers; with `UIHostingController` only for visible `above`
     content, breaks, and comments, plus viewport-prioritized fetching.
-  - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `ReviewSession.kt`) uses
+  - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `CoreReview.kt`) uses
     an O(F) `ReviewSectionIndex` driving sectioned Compose `LazyColumn`
     `stickyHeader` + `items(count = ...)` intervals (~F intervals instead of N
     per-row `item` calls), decoupled selection observation, single-`BasicText`
@@ -705,8 +708,8 @@ opening at once loses the reader's place.
 | Opening and editing in memory: first and later looks, drafts holding the page, refresh moving drafts, placements (moved, outdated, file, compared, renamed, changed near), discarding and starting over, two agents in one folder, the base on a branch with no upstream, since-last after a merge, kept snapshots, two opens at once, the row entry and its counter, read-only opens, a rewritten base branch, the agent's command truthful and writing nothing, rounds closing exactly the named drafts when the agent takes the prompt, on the snapshot the text names through refreshes while it waits, read marks kept and cleared by content, deleting the agent while a snapshot is taken, and a dump holding nothing of a review | [`crates/node/tests/reviews.rs`](../crates/node/tests/reviews.rs) | `just test-crate node` |
 | File bodies: colouring from whole files, how far hunks reach, definitions and outlines on either side, more lines, since-last limits, caps, the object-id cache, snippets | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |
 | A person on a paired host reviewing through the carrier, the copy following the review, two clients agreeing on what is read, deletion removing rows, folder and copy; agents and copies refused | `spec_reviews` in [`crates/net-harness/tests/`](../crates/net-harness/tests/) | `scripts/buck2 run //crates/net-harness:integration -- ^spec_reviews::` |
-| The page as rows, compared comments, every rule for showing more lines, searching it; changed words | [`crates/ui-view/tests/reviews.rs`](../crates/ui-view/tests/reviews.rs) and its golden, `changed_words.rs` | `just test-crate ui-view` |
-| Fetching, caching, following the row, rounds found by the input that closed them | [`crates/ui-runtime/tests/review.rs`](../crates/ui-runtime/tests/review.rs) | `just test-crate ui-runtime` |
+| The page as rows, compared comments, every rule for showing more lines, searching it; changed words | [`crates/app-core/tests/reviews.rs`](../crates/app-core/tests/reviews.rs) and its golden, `changed_words.rs` | `just test-crate app-core`, `just test-crate ui-format` |
+| Fetching, caching, following the row, rounds found by the input that closed them | [`crates/app-desk/tests/review.rs`](../crates/app-desk/tests/review.rs) | `just test-crate app-desk` |
 | The sent review's text and entry, and body escaping | [`crates/attachments/tests/attachments.rs`](../crates/attachments/tests/attachments.rs) | `just test-crate attachments` |
 | The terminal's page and keys; the `attachment-or-review` journey on the terminal and the phone | `crates/tui/src/tests/review_page.rs`, [`journeys/`](../journeys/manifest.json) | `just test-tui`, `just journey terminal attachment-or-review`, `just ios journey attachment-or-review` |
 | A real Claude and Codex reading a sent review: each quotes the code exactly and runs the command, Codex inside its read-only sandbox | the `review_attachment` scenario | `just live claude review_attachment`, `just live codex review_attachment` |

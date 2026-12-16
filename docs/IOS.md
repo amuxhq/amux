@@ -21,20 +21,21 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 
 | Component | Owns |
 | --- | --- |
-| `AmuxCore` | The Swift side of the bridge (`Runtime`, `Profile`, `Chat`), the observable stores screens read (`RuntimeCoordinator`, `StoreBundle`, `ChatModel`, `FleetStore`, `HostsStore`, `AccountRegistry`), the account service adapter (over the shared client in Rust) and the App Store's, web sign-in, local-network discovery, report assembly and signposts; builds for macOS too, for the [Mac app](MAC.md) |
-| `AmuxCore/AmuxValues` | Swift mirrors of every value the bridge carries, generated from the Rust definitions; never edited by hand |
-| `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so the Mac's storybook can link it |
-| `AmuxCore/AmuxTerminal` | The terminal both Apple apps draw: its screen kept from the runtime's deltas, the 16 colours in light and dark, box drawing as shapes, the painter of cells, cursor, selection and command marks, the card a sent command makes in a message, and the protocol an app's terminal page drives (`TerminalSurface`, which `ChatModel` is). Free of the bridge, so both storybooks draw it. How terminals work is [TERMINALS.md](TERMINALS.md) |
+| `AmuxCore` | Platform adapters shared across Apple apps: `AppStoreFront` (StoreKit), `WebSignIn` (`ASWebAuthenticationSession`), `LocalDiscovery` (`NWBrowser`), `SystemNetworkWatch`, `PushPayload`, `Signposts`, identifiers and UniFFI value/bridge helpers; builds for macOS too, for the [Mac app](MAC.md) |
+| `AmuxCore/AmuxAppCore` & `AmuxValues` | Swift mirrors of every core screen, intent, effect and value type (`wire`, `ui-state`, `ui-format`, `app-core`, `app-desk`, `app-phone`, `app-values`), generated from Rust via `uniffi-bindgen`; never edited by hand |
+| `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so storybooks can link it |
+| `AmuxCore/AmuxTerminal` | The terminal both Apple apps draw: its screen kept from the core's updates, the 16 colours in light and dark, box drawing as shapes, the painter of cells, cursor, selection and command marks, the card a sent command makes in a message, and the `TerminalSurface` protocol an app's terminal page drives. Free of the bridge, so both storybooks draw it. How terminals work is [TERMINALS.md](TERMINALS.md) |
 | `AmuxCore/LaunchClock` | The one piece of C in the app: an image initialiser that marks the end of dynamic loading for the cold-start split |
 | `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass, motion and thumb-target geometry |
 | `AmuxFeatures` | The screens, as functions of the state and actions they are handed, plus the registered UIKit leaves |
 | `AmuxPush` | What opening a push takes: push keys in the keychain, opening and decoding what a daemon sealed, and the words a notification says. No Rust and none of the other packages, because the notification extension links it |
-| `AmuxShell` | Tabs (Agents, Hosts) and the Settings sheet, routes, deep links and speech dictation |
+| `AmuxMirror` | A native copy of the screen an app's Rust core decides, brought level in order by what the core hands over (`PhoneMirror`, `DeskMirror`, and the pages and chats every app shares in `SharedMirror` / `ChatMirror`), and the adapters for what a toolkit owns itself: the words being written (`CoreField`, over `NSTextView` and `UITextView`, input methods included), who has the keys (`FocusFollower`) and a stack of pages under a finger (`CoreStack`). Free of the bridge, so storybooks draw from it. `AmuxPhone` (`Phone`) and `AmuxDesk` (`Desk`) run `PhoneApp` and `DeskApp` with it, and `AmuxPhoneScreens` / `AmuxDeskScreens` hold screens those cores made at build time (`crates/phone-stories`, `crates/desk-stories`) for stories and tests |
+| `AmuxShell` | `PhoneShell` (driven by `PhoneMirror`): the two tabs (`Agents`, `Devices`) under `CoreStack`, sheets for New Agent / Settings / Accounts / Pairing, global alerts, and adapters for files, previews, terminals and usage |
 | `AmuxTestSupport` | The driving door's protocol and the scripted account, App Store and chat stand-ins |
-| `apps/apple/Amux` | The app target: entry point, `Composition` (which assembles every store and service), report capture, and under `Debug/` the door server and the component catalogue |
+| `apps/apple/Amux` | The app target: `AmuxApp` entry point, `RootView`, `PhoneHost` (which starts `PhoneApp` over the embedded installation and forwards lifecycle, pushes and local discovery), `PhonePlatformImpl` (which runs `Effect`s only iOS can carry out), report capture, and under `Debug/` the door server and visible tree |
 | `apps/apple/AmuxNotifications` | The notification service extension: opens a push on its way to the screen and writes what it says over the plain alert |
 
-`AmuxCore` links `app-bridge` via UniFFI (`AmuxBridge` / `AmuxValues`): the
+`AmuxCore` links `app-bridge` via UniFFI (`AmuxBridge` / `AmuxAppCore` / `AmuxValues`): the
 bridge's static library for the platform being built and the Swift bindings
 generated by `uniffi-bindgen`, both Buck2 outputs (see
 [building the bridge](EMBEDDED.md)).
@@ -44,10 +45,8 @@ generated by `uniffi-bindgen`, both Buck2 outputs (see
 platform conditionals, and no spinners. A screen waits by showing what it
 already has, marked as not yet confirmed, rather than covering it.
 `apps/apple/Tools/test-waits-lint.sh`, run beside it, refuses a Swift test
-that yields a fixed number of times and hopes a task has finished: an
-action that waits on a host returns its task (`ChatModel.send()`,
-`attach`, `reachedTop()`, an answer), and a test awaits that, or yields
-until a condition holds.
+that yields a fixed number of times and hopes a task has finished: tests drive
+synchronous core turns or yield until a condition holds.
 
 ## From the runtime to a screen
 
@@ -58,16 +57,18 @@ the screen. Both are what a cold launch's first frame is made of, and
 building both tabs and every row for a launch that showed one tab and
 ten rows was most of its time.
 
-The tabs are the bottom page of one stack, `PageStack`, and every page is
+The tabs are the bottom page of one stack, `CoreStack`, and every page is
 pushed over them: it covers the tab bar, New Agent and the list's title bar,
 and a swipe back uncovers them together. That stack is a
 `UINavigationController`. SwiftUI's `.toolbar(.hidden, for: .tabBar)` brings
 the bar back only after the swipe has ended, and a tab's `NavigationStack`
 inside another SwiftUI stack loses its title bar, so each tab keeps a SwiftUI
-stack for its title bar alone and nothing is pushed on it. The `Router` still
-holds a path per tab, and the stack shows the one of the tab it is over. New
-Agent is a button of the app's own laid beside the tab bar (`NewAgentButton`),
-since the system moves the tabs to the leading edge for a prominent tab.
+stack for its title bar alone and nothing is pushed on it. `app-phone` owns
+each tab's `StackPage` path, `PhoneMirror` mirrors the active tab's stack in
+`frame.stack`, and `PhoneShell` binds `CoreStack` to it (sending
+`PhoneIntent.leave` on pop). New Agent is a button of the app's own laid beside
+the tab bar (`NewAgentButton`), since the system moves the tabs to the leading
+edge for a prominent tab.
 
 Each page carries its own title bar (`PageController`), and the stack's own is
 kept out of sight. Two simpler arrangements do not hold up under a finger. One
@@ -110,73 +111,63 @@ navigation bar's own pans is cancelled under the finger; while the card is open
 the system's swipe back is off, so the left edge puts the card away and not the
 chat.
 
-`Composition` builds one `RuntimeCoordinator` per process. The coordinator
-starts the installation under Application Support (`amux/installation`),
-reading the phone's own store before any network is dialled, so the first
-frame after a launch is what the phone last held. It opens the fleet of the
-profile on screen and feeds that profile's `StoreBundle`: the fleet, hosts,
-pairing and New Agent stores one account's screens draw from.
+`PhoneHost` starts one `PhoneApp` (`phone_start`, wrapped in `AmuxPhone.Phone`)
+per process under Application Support (`amux/installation`), reading the
+phone's own store before any network is dialled, so the first frame after a
+launch is what the phone last held. `Phone` owns one `PhoneMirror` (holding the
+`PhoneFrame` and `SharedMirror` for all shared pages and open `ChatMirror`s)
+and runs every `Effect` returned by `PhoneApp` through `PhonePlatformImpl`
+(conforming to `PhonePlatform`).
 
-Swift owns the loop. The library's cores step on one serial queue,
-`CoreLoop`'s in `Runtime.swift`; links, channels and gRPC run on one confined
-Rust thread, which never calls into Swift. Whenever something waits for a
-step, the library makes a descriptor readable, and a dispatch source watching
-it from the core queue steps there. A step hands back what to do: what moved
-in each open fleet and chat, as deltas decoded on the core queue and applied
-on the main actor; the answers to acts, each to whoever awaits its ticket,
-after the deltas of what the act moved; and the profile list when it moved.
-The cores' timers sleep on the confined Rust thread
-and come back as ordinary inputs that make the descriptor readable, so Swift
-arms none. Reads return at once on the main thread. Every call that blocks
-until the cores have done something (starting and stopping, opening a profile
-or a chat, the profile list, a moment of the app's life) steps them on the
-thread that makes it, so it is made on the core queue, never on the main
-thread, even when the main thread waits for it.
+The main thread hands user gestures to `Phone.send(_:)` (`PhoneApp.send`) and
+platform news to `Phone.host(_:)` (`PhoneApp.host`), receiving a `PhoneChanges`
+in the same turn to apply to `PhoneMirror` and run as effects. A background
+thread in `AmuxPhone.Phone` loops on `PhoneApp.waitWake(timeoutMs: -1)` and
+`PhoneApp.pump()`: whenever daemon replies, streams or timers move `PhoneCore`,
+it schedules a single main-actor turn to call `PhoneApp.take()` and apply the
+coalesced `PhoneChanges`. Inside `PhoneApp`, a dedicated `amux-installation`
+thread steps the embedded installation's cores and one confined Tokio thread
+runs links, channels and gRPC; nothing in Rust ever calls into Swift.
 
-The fleet and each chat open whole, and after that the runtime hands over only
-what moved in them, each field of a delta only when it changed: home's
-sections and the hosts for the fleet; for a chat its keys, the rows that
-changed, the frame, the head ask, the overview and the settings. Rust keeps
-what it last handed over, so nothing is read back or compared on the main
-thread. A chat is a `ChatModel` over an open `Chat`:
+The initial `take()` opens the whole screen (`PhoneOpened`), and every later
+`PhoneChanges` hands over only the parts of `PhoneFrame`, `Pages` and each open
+chat that changed (`SharedMoved`). Rust keeps what it last handed over, so
+nothing is read back or compared on the main thread. Each open chat is mirrored
+in a `ChatMirror` (`AmuxMirror`):
 
-- It holds the feed's row ids, oldest first, as the deltas move them. An id
-  never changes and rows never trade places, so every move is a splice:
-  newer rows at the bottom, older ones at the top when the reader scrolls
-  up, the oldest the window drops as it trims to its cap of 200 entries
-  while the reader follows, and a turn's work going in under its line or
-  out again as it opens and folds.
-- `following` is told to the session whenever it changes: leaving the newest
-  row, and returning to it by reaching the bottom, New activity, or a send.
-  In history the session holds arrivals apart from the window, and New
-  activity shows from the frame's `arrivalsHeld`; the return releases them,
-  or reloads the newest rows when more arrived than the window holds.
+- It holds the feed's rows (`rows`), oldest first, updated incrementally by
+  `ChatPart` / splice moves from `app-core`. Row ids never change and rows
+  never trade places, so every move is a splice: newer rows at the bottom,
+  older ones at the top when the reader scrolls up, the oldest the window drops
+  as it trims to its cap of 200 entries while the reader follows, and a turn's
+  work going in under its line or out again as it opens and folds.
+- `following` is sent to the core whenever it changes: leaving the newest row,
+  and returning to it by reaching the bottom, New activity, or a send. In
+  history the core holds arrivals apart from the window, and New activity shows
+  from `FeedView.newActivity`; returning releases them, or reloads the newest
+  rows when more arrived than the window holds.
 - The list lays out only the rows near the screen, so the whole sequence is
   its data and nothing bounds what it draws. A page of older entries is
   asked for when one of the 20 oldest rows comes on screen and the reader
-  is in history or the whole chat fits the screen
-  (`FeedFollowing.asksOlder`); the runtime picks the page's size. New
-  activity, a send and a Reset show the newest rows again.
-- Each row is a `RowCell`. A delta hands over the row of every id a splice
-  inserts and of every id it held that changed, so one changed item redraws
-  one cell.
-  Opening or closing a run is handed over the same way, by the next delta.
-- The whole list is handed over again only when a delta reloads it, which is
-  what a Reset's swap and the reload of a head that moved on do: the rows on
-  screen stay until the rebuilt transcript replaces them, and the cells kept
-  are read again in place.
-- It keeps the head ask's unsent answers for as long as the chat is open,
-  so leaving the page loses none of them; a review's comments are saved on
-  the agent's host as they are written. The
-  draft and its attachments last longer: the chat hands each one, as it
-  changes, to the profile's own daemon on the phone, as the terminal hands
-  its drafts to its machine's (docs/CLIENT.md), so a draft outlives its
-  chat's session and the app being closed, and the chat opens with it again.
-  Drafts never
-  leave the device, and removing an account deletes its profile and its
-  drafts with it. The daemon forgets a deleted agent's draft, wherever it
-  was deleted, and nothing typed into its chat while the page leaves is
-  kept.
+  is in history or the whole chat fits the screen (`FeedFollowing.asksOlder`);
+  the core picks the page's size. New activity, a send and a Reset show the
+  newest rows again.
+- `ChatMirror` tracks per-row revisions (`revisions`) and `lastChangedIds`, so
+  one changed item redraws and re-measures only that row. Opening or closing a
+  run is handed over the same way, in the next `PhoneChanges`.
+- The whole list is handed over again only on a reload, such as a Reset's swap
+  or returning to a head that moved past the window: the rows on screen stay
+  until the rebuilt transcript replaces them.
+- `app-core` keeps the head ask's unsent answers for as long as the chat is
+  open, so leaving the page loses none of them; a review's comments are saved on
+  the agent's host as they are written. The draft and its attachments last
+  longer: the core hands each one, as it changes, to the profile's own daemon
+  on the phone, as the terminal hands its drafts to its machine's
+  ([CLIENT.md](CLIENT.md)), so a draft outlives its chat's session and the app
+  being closed, and the chat opens with it again. Drafts never leave the
+  device, and removing an account deletes its profile and its drafts with it.
+  The daemon forgets a deleted agent's draft, wherever it was deleted, and
+  nothing typed into its chat while the page leaves is kept.
 - A file the agent named is a link inside the app only: the run carries a
   private `amux-open-file` address that `NativeText` writes and
   `OpenableLink` refuses, so an agent cannot write one itself. A tap pushes
@@ -285,11 +276,11 @@ account back means pairing again. Deleting the account takes the same path.
 When the account on screen is removed, it is replaced by one still signed
 in, then any account, then the unbound profile.
 
-`AccountRegistry` remembers only which account is on screen and, per account,
-what it last listed and what the account service last said. Which accounts
-exist, their addresses and whether they are signed in are the registry's to
-say. A profile alone holds its account's session token; the app borrows it
-as a bearer for its own calls to amux.sh.
+`app-core`'s accounts feature tracks which profile is on screen and keeps its
+persisted selection through the platform's `kept` storage. Which accounts
+exist, their addresses and whether they are signed in come from the daemon's
+profile registry. A profile alone holds its account's session token; the app
+borrows it as a bearer for its own calls to amux.sh.
 
 The account disc at the top left of the Agents list opens a menu of the
 accounts, Add Account and Settings, a sheet with its own navigation stack.
@@ -299,9 +290,9 @@ when it binds the profile, and the embedded runtime's account view carries
 it to the app. Initials stand in until it loads, and where there is none.
 
 What the account buys changes away from the phone: bought on amux.sh,
-cancelled in the App Store, lapsed. `EntitlementWatch` asks amux.sh again as
-the app comes to the front and as Settings opens, no more than once in
-any 30 seconds, and at once after a purchase. When the answer changed, or
+cancelled in the App Store, lapsed. `app-core` refreshes entitlement from
+amux.sh as the app comes to the front and as Settings opens, no more than once
+in any 30 seconds, and at once after a purchase. When the answer changed, or
 disagrees with what the relay link last said, the profile's relay link is
 asked to read it too, rather than carrying the old answer until its
 credential next renews.
@@ -333,10 +324,11 @@ down, and cancelling revokes its session and lets it go.
 
 The calls on amux.sh, their answers and the choices between them (where a
 blocked deletion sends the person, which store bought a subscription) are the
-shared client's in Rust, which Android calls too; `AmuxCloudService` holds
-what is the phone's own: the browser sheet, a sign-in's session token until it
-is kept, and the app's words for each `AccountFailure`. What the app asks of
-amux.sh, and how purchases reach it, is on [the cloud page](CLOUD.md).
+shared client's in Rust (`account_request` in `app-bridge`), which Android
+calls too; `PhonePlatformImpl` handles what is the phone's own: launching
+`WebSignIn` for OAuth, handing the session back to `PhoneCore` via `HostNews`,
+and wording account failures. What the app asks of amux.sh, and how purchases
+reach it, is on [the cloud page](CLOUD.md).
 
 ## The local network
 
@@ -499,11 +491,13 @@ the chat.
 ## Files
 
 The folders, the search and the file pages of one agent, or of one device,
-draw one look through its files ([FILES.md](FILES.md)), which `FilesModel`
-turns into state. `Route.folder` and `Route.file` are pushed over what opened
-them: the chat card, a device's page, the review, or another file. A folder's
-page (`FolderScreen`) pushes the folders in it, its trail goes to the ones
-above, and the search at its foot covers the page while it is in use.
+draw one look through its files ([FILES.md](FILES.md)), driven by `app-core`
+and adapted for Swift views through `CoreFiles` (`AmuxShell`) and `FilesModel`
+(`AmuxWords`). Folder and file pages (`PhonePage.tool` / `PhonePage.deviceFiles`)
+are pushed on the core's stack over what opened them: the chat card, a device's
+page, the review, or another file. A folder's page (`FolderScreen`) pushes the
+folders in it, its trail goes to the ones above, and the search at its foot
+covers the page while it is in use.
 
 A file's page (`FileScreen`) reads when it opens and when the person asks, and
 keeps showing the page read before meanwhile. Its code is one text view
@@ -519,20 +513,20 @@ pinch over any code (`CodePinch`) sets it for all three.
 
 ## Foreground, background and pushes
 
-`RootView` tells the coordinator whether the scene is in the background. In
+`RootView` tells `PhoneHost` whether the scene is in the background. In
 front of somebody, the browser runs and the profile on screen lists every
 agent's source. Put away, the browser stops and forgets what it found, and
 only the chats a push opens keep a source. Coming back to the front starts
 the browser again and lists every agent again.
 
-The runtime is told of each moment as a lifecycle input, fed on the core
-queue: Foreground on coming to the front, Background on going to the back,
-Suspending when the app is put away and the system is about to suspend it
-(and when a push that woke it in the background is done, if nobody has
-brought the app to the front while it waited), and Woken when a push wakes
-it in the background. The coordinator hands them over one at a time, in the
-order it decided them, so coming to the front just after a suspend dials
-everything again rather than being overtaken by it. Suspending says goodbye on every link,
+The installation is told of each moment as a `Lifecycle` input through
+`Phone.lifecycle(_:)` on `PhoneHost`'s serial `lifecycleQueue`: Foreground on
+coming to the front, Background on going to the back, Suspending when the app
+is put away and the system is about to suspend it (and when a push that woke it
+in the background is done, if nobody has brought the app to the front while it
+waited), and Woken when a push wakes it in the background. `PhoneHost` hands
+them over one at a time, in the order it decided them, so coming to the front
+just after a suspend dials everything again rather than being overtaken by it. Suspending says goodbye on every link,
 closes them and the relay link, stops dialling and takes no connection
 until it runs again, so a host that redials the phone at once on a path of
 its own is refused rather than given a link the phone sleeps holding; then
@@ -555,8 +549,7 @@ The same moments drive [product analytics](guide/understand/what-amux-sends.md),
 runtime keeps and sends: coming to the front counts the app as opened (at
 most once an hour), and going to the back sends what is waiting before the
 system may suspend the app. The paywall opening and a purchase starting are
-seen only by the app, which records them on the account on screen
-(`RuntimeCoordinator.record`). The App Store privacy label says what is
+recorded through `app-core` on the account on screen. The App Store privacy label says what is
 collected. **Share Usage** in **Settings** turns it off; the
 choice is kept in the app's defaults and handed to the runtime at start and
 on every change. Only the App Store build sends. **Send Automatic Reports**
@@ -578,16 +571,16 @@ the Rust bridge reached it.
 
 When one wakes the app in the background, the system hands over the raw
 payload rather than the extension's rewrite, so `PushPayload` opens `sealed`
-itself, and `RuntimeCoordinator.warm` brings the account whose profile trusts
-that host on screen, opens that one chat, waits for it to be current, and
-returns. A tap on the notification opens the chat. One the extension couldn't
-open is tried again then, since the phone may have been unlocked since, and one
-that still names nobody opens the fleet. A push for a host no profile trusts is
-left alone. In front of somebody the account on screen never changes under
-them; a tap on a notification for another account's host brings that account
-forward. A push about the chat on screen shows nothing, since the chat already
-says it (`Router.chatOnScreen`), and a sheet over the chat means it isn't on
-screen.
+itself, and `Phone.warm` (`PhoneApp::warm`) brings the notified agent's replica
+current on the profile that trusts that host without pulling other agents,
+waits for it to catch up, and returns. A tap on the notification opens the chat
+via `PhoneHost`. One the extension couldn't open is tried again then, since the
+phone may have been unlocked since, and one that still names nobody opens the
+fleet. A push for a host no profile trusts is left alone. In front of somebody
+the account on screen never changes under them; a tap on a notification for
+another account's host brings that account forward. A push about the chat on
+screen shows nothing, since the chat already says it (checked against
+`PhoneMirror`'s top page), and a sheet over the chat means it isn't on screen.
 
 A notification only opens its chat; it carries no Allow or Deny, since the
 request makes sense only beside what the agent was doing. The app asks for
@@ -603,10 +596,11 @@ Both are offered only to an account on screen that is signed in with Pro, since
 a push is sent for nobody else; Debug and Measured builds offer them to anybody,
 for a push handed to the simulator.
 
-`PushRegistrar` keeps each profile's notifications as they should be. A profile
-wants them when iOS allows them and its account is signed in with Pro, by the
-relay link's word or else what the account service last said. It then has a
-dedicated Curve25519 key, never the identity key, kept in a keychain group the
+`app-core`'s notifications feature and `PhonePlatformImpl` keep each profile's
+notifications as they should be. A profile wants them when iOS allows them and
+its account is signed in with Pro, by the relay link's word or else what the
+account service last said. It then has a dedicated Curve25519 key, never the
+identity key, kept in a keychain group the
 extension shares, on this device only and readable after the first unlock so a
 locked phone can open a push. The public half is said to the runtime
 (`want_notifications`), which puts it on the profile's own inventory entry, and
@@ -647,24 +641,25 @@ over it; the person can mark rectangles and write a note. There is no shake
 gesture. The offer and the report are drawn over whichever surface is on
 top, a sheet included: the app hands them down as `ReportLayers`, every
 surface that can be on top carries `surface()`, and the last of those to
-appear draws them. The app takes the report's bundle (the same one Export
-Diagnostics saves) the moment the frame freezes, and on Send hands the runtime what only it has
-(`ReportAssembly`): a `report.json` declaring the frame present and the
-trace absent (the phone records none), and the frozen `frame.png`. The runtime
-writes them beside the bundle and uploads the report (`Profile.submitReport`), as
-it does the terminal's; the bundle carries the minute of the installation's
-`runtime.log` before it, masked. The build stamps its checkout revision into the app, and each report carries it as
-`git_sha`.
+appear draws them. `PhoneHost.beginReport()` freezes the frame and hands its
+source to `PhoneCore` (`app-core`'s reports feature), which requests the
+profile's diagnostic dump and, on Send, asks `PhonePlatformImpl` to redact any
+hidden boxes out of `frame.png` (`Effect.readPicture`, answered via
+`PhoneApp.fileRead`) before submitting the report through `app-driver`. The
+bundle carries the minute of the installation's `runtime.log` before it,
+masked. The build stamps its checkout revision into the app, and each report
+carries it as `git_sha`.
 
 A report is filed under the account on screen when it is signed in, and under
 nobody otherwise. A failed send keeps the same bytes and creation time, and Retry
 names the report the runtime kept so the same one goes again. Captured
 reports are read with [the debugging guide](DEBUGGING.md).
 
-A crash of the app itself is told by MetricKit at the next launch. The app asks
+A crash of the app itself is told by MetricKit (`PhoneCrashes` in `PhoneHost`)
+at the next launch and forwarded to `app-core`'s crashes feature. The app asks
 whether to send it, or sends it without asking when **Send Automatic Reports**
 is on; its answers are Send, Always Send, which turns that on, and Don't Send
-(`CrashStore`, `crashQuestion`, shared with the Mac app). What is sent is on
+(`crashQuestion`, shared with the Mac app). What is sent is on
 [reading a crash](DEBUGGING.md#reading-a-crash).
 
 ## Building
@@ -1048,14 +1043,14 @@ below says what would reopen its question.
 
 The transcript is the longest list, the only one that grows while somebody
 reads it, and the one people scroll for minutes. Its rows are SwiftUI: one
-`ChatRowView` per row, drawn from the row's value, observing its own
-`RowCell` so that a change to one row redraws one cell. What holds them is
+`ChatRowView` per row, drawn from the row's value and re-measured only when
+`ChatMirror.revisions` advances for that row. What holds them is
 a `UICollectionView` (`Leaves/TranscriptList.swift`), each cell a
 `UIHostingConfiguration` around the same row view, with the app's own
 environment (design, photographed, reduce flags, the driving door's
 identification) carried into the cell because a hosted cell sits under the
 window's traits rather than the screen's environment. The list's data is
-every key `ChatModel` holds; nothing bounds what it draws, because it lays
+every row `ChatMirror` holds; nothing bounds what it draws, because it lays
 out only the cells in view.
 
 The rows' heights are the leaf's own, not UIKit's self-sizing. Its layout
@@ -1098,7 +1093,7 @@ lays out the visible cells, keeps the reader's place itself, and the
 suite's streaming numbers ([performance](PERFORMANCE.md), "The phone")
 are its measurement.
 
-What the leaf owns, and what stays in `ChatModel`:
+What the leaf owns, and what stays in `app-core` / `ChatMirror`:
 
 - The reader's place. On every change to the sequence while the reader is
   in history (a page landing, a notice above the oldest row coming or
@@ -1133,11 +1128,11 @@ What the leaf owns, and what stays in `ChatModel`:
   within 24 pt follows again at once, mid-flick included. Any other move
   follows only by landing on the bottom, as UIKit does when the rows under
   a reader shrink, so the status bar's scroll to the top is not held back.
-  The list's own moves change neither. `ChatModel` is told each time that changes and
-  tells the session. A cell among the first twenty coming on screen asks
-  the model for the page before the oldest row.
-- Going to the newest row. `ChatModel.toNewest` is bumped when somebody
-  asks for it (a send, a resume, a reset, the way back), never on an
+  The list's own moves change neither. The core is told each time that changes
+  via `PhoneIntent.act`. A cell among the first twenty coming on screen asks
+  the core for the page before the oldest row.
+- Going to the newest row. `FeedView.toNewest` is bumped by `app-core` when
+  somebody asks for it (a send, a resume, a reset, the way back), never on an
   arrival; the leaf goes to the bottom at once with the move that keeps
   it, which is nothing when the list is already there.
 - What the door reads. Each hosted cell reports the elements it declared
@@ -1162,12 +1157,12 @@ draws an `NSTextAttachment`, so the field is a `UITextView`
 keeping the caret in view as it grows. Putting a chip in and taking one out
 are each an undo step of their own.
 
-The field reads and writes a `DraftSurface`: the chat's `ChatModel`, or the
-New Agent page's first message, which holds its files until the agent
-exists. A picked file's bytes are taken by the surface first (the chat
-stores them behind, as the Mac does) and the chip goes in at the caret.
-The chips' frames are reported back to SwiftUI, which lays an element over
-each one: VoiceOver reads a chip by its name and offers Remove on a target
+The composer's field and the New Agent page's first message field are driven by
+`AmuxMirror.CoreField` over `UITextView` (with `DraftSurface` /
+`TokenTextField` for fixture/preview surfaces). A picked file's bytes are read
+off the main thread and handed to `PhoneApp.fileRead`, and the chip goes in at
+the caret. The chips' frames are reported back to SwiftUI, which lays an element
+over each one: VoiceOver reads a chip by its name and offers Remove on a target
 of at least 44 points, and the door finds a chip as `chat.attachment`.
 
 A chip names the file cut in its middle, so the extension stays, with its

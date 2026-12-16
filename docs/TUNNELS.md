@@ -37,10 +37,10 @@ services that answer them.
 | The channel class, its priority and windows | `ChannelClass::Tunnels` in [`crates/link-layer/src/link/channels.rs`](../crates/link-layer/src/link/channels.rs), `LowerPriority` in [`crates/link-layer/src/transport/io.rs`](../crates/link-layer/src/transport/io.rs), the class chosen in [`crates/node/src/carry.rs`](../crates/node/src/carry.rs) |
 | The listener every front end is made of | [`crates/client/src/tunnels.rs`](../crates/client/src/tunnels.rs); the socket's own tunnel channel in [`crates/client/src/transport.rs`](../crates/client/src/transport.rs) |
 | `amux tunnel` and `amux forward` | [`crates/amux/src/tunnels.rs`](../crates/amux/src/tunnels.rs) ([command-line verbs](TERMINAL.md#command-line-verbs)) |
-| The preview proxy, its problems and suspension | [`crates/app-runtime/src/previews.rs`](../crates/app-runtime/src/previews.rs); the phone's grace period in [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) |
-| What a preview is, its name, links and addresses | [`crates/ui-view/src/preview.rs`](../crates/ui-view/src/preview.rs); `.html` pages in [`crates/ui-view/src/page_file.rs`](../crates/ui-view/src/page_file.rs) |
-| Apple's web view (Mac and iPhone) | `apps/apple/Packages/AmuxCore/Sources/AmuxPreview/`, `Previews.swift` beside it |
-| Android's web view | `BrowserRoute.kt` and `PreviewRules.kt` in `apps/android/shell/` |
+| The preview proxy, its problems and suspension | [`crates/app-driver/src/proxies.rs`](../crates/app-driver/src/proxies.rs); the phone's grace period in [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) |
+| What a preview is, its name, links and addresses | [`crates/app-core/src/previews/target.rs`](../crates/app-core/src/previews/target.rs); `.html` pages in [`crates/app-core/src/previews/page_file.rs`](../crates/app-core/src/previews/page_file.rs) |
+| Apple's web view (Mac and iPhone) | `apps/apple/Packages/AmuxCore/Sources/AmuxPreview/`, `CorePreview.swift` (`AmuxShell`) and `PreviewPane.swift` (`AmuxMacScreens`) |
+| Android's web view | `CorePreview.kt` and `PreviewRules.kt` in `apps/android/shell/` |
 | The workspace id | [Workspaces](WORKSPACES.md#its-id) |
 
 ## The experiment and how a device says it
@@ -210,7 +210,7 @@ in memory, with no HTTP/2 hop between them.
 `amux tunnel`, `amux forward`, `amux forward --socks` and the preview's
 proxy are the same thing: accept a connection, open a tunnel, pump bytes.
 `client::tunnels` holds it once, over `client::Client`, so both the CLI and
-`crates/app-runtime` reach it:
+`crates/app-driver` reach it:
 
 - `Client::tunnels(host_id)` gives the device's `Tunnels`, whose `connect`
   opens one connection and answers once the device has made it.
@@ -246,13 +246,12 @@ The terminal client has no preview; the guide points terminal users at
 
 ## The preview proxy
 
-The app runtime (`crates/app-runtime/src/previews.rs`, through
-`crates/app-bridge` to Swift and Kotlin) opens a proxy for a device:
-`open_preview(host_id)` binds a SOCKS5 listener on `127.0.0.1` at a port the
-system picks and answers a `PreviewProxy` with the preview's number and the
-port (`ActResult::Preview` on the bridge); `close_preview` stops it and the
-connections it carries. On the Mac the runtime reaches its daemon over the
-profile socket, on the tunnel channel above; on the phone, in memory.
+The app driver (`crates/app-driver/src/proxies.rs`, coordinated by
+`crates/app-core/src/previews/`) opens a proxy for a device: binding a SOCKS5
+listener on `127.0.0.1` at a port the system picks and reporting its port back
+to the core; closing the preview stops it and the connections it carries. On
+the Mac the driver reaches its daemon over the profile socket, on the tunnel
+channel above; on the phone, in memory.
 
 **Problems, in words.** The runtime keeps each preview's last failed
 connection, cleared once a later one opens, and a pane shows it in place of
@@ -277,7 +276,7 @@ would not reach a web view holding this one. A listening socket that fails
 any other way is bound again on the same port too. The phone closes every
 link when it is backgrounded; while any preview in the process has a
 connection open (`previews_live`), it holds them first for up to 25 s
-(`suspending()` in each app's `RuntimeCoordinator`), within the roughly 30 s
+(`suspending()` in each app's `PhoneHost`), within the roughly 30 s
 of background time iOS grants, so a trip to the password manager mid-form
 keeps the page's connections. The app waits, not the runtime, whose one
 queue the app needs the moment it is back; somebody back within the wait
@@ -291,7 +290,7 @@ does: agents sharing a checkout share the server, the name, the cookies and
 the storage, so a person signs in to their app once per workspace. Which
 tabs are open belongs to the agent's chat.
 
-`ui_view::preview_target` decides whether an agent has a preview: its row
+`app_core::preview_target` decides whether an agent has a preview: its row
 (for a provider subagent, which is no workspace member, its parent's row)
 carries a workspace entry with an id that is not still `creating`, and the
 row's device answers tunnels. The target holds the device, the workspace id
@@ -317,7 +316,7 @@ secure context browsers give plain HTTP on `localhost`, the device reads it
 as loopback without a resolver, and the same address works in the
 developer's own browser on that device.
 
-What a person sees and types (`crates/ui-view/src/preview.rs`):
+What a person sees and types (`crates/app-core/src/previews/target.rs`):
 
 - **Chat links.** A link to `localhost`, a loopback address, `0.0.0.0` or
   `[::]` (dev servers often print `http://0.0.0.0:8000`) opens in the
@@ -465,9 +464,8 @@ holds them to loose bounds):
 | What | Where |
 | --- | --- |
 | Bytes both ways with either side finishing first, resets both ways, nothing listening, names not the device, agent callers, the experiment off, through the relay and the lapsed plan's refusal, the entry written and cleared with the switch, the workspace id shared in one checkout and kept across a restart, stalled readers each way holding up no other connection or call, the loss threshold, and the CLI's three front ends with a real `ssh` | `spec_tunnels` in [`crates/net-harness/tests/`](../crates/net-harness/tests/spec_tunnels.rs) |
-| The proxy over SOCKS, its port kept across suspension and freed on close, and its problems | `crates/app-runtime/tests/previews.rs` |
-| The measurements above | `crates/app-bridge/tests/bridge.rs` |
-| The device's name rules and the names, links and addresses | Unit tests in `crates/node/src/api/host/tunnels.rs` and `crates/ui-view/src/preview.rs` |
+| The proxy over SOCKS, its port kept across suspension and freed on close, and its problems | `crates/app-driver/tests/proxy.rs` and `crates/app-desk/tests/previews.rs` / `crates/app-phone/tests/previews.rs` |
+| The device's name rules and the names, links and addresses | Unit tests in `crates/node/src/api/host/tunnels.rs` and `crates/app-core/src/previews/target.rs` |
 | A phone opening an agent's `localhost` link and an `.html` report from a desk | The `phone-preview` journey (`journeys/topologies/phone-preview.json`) |
 | A real Vite app on both phones: signing in through its proxied API, cookies, a hot update, the page after time in the background, and the notice for a literal loopback call | The `preview-vite` journey (`journeys/topologies/phone-preview-vite.json`), run by hand |
 

@@ -1,5 +1,5 @@
 
-  backups │ /tmp/journey/aj-xxxxxxxx/net/cabin/work · cabin       cabin away · not current │ [Diff] │ [Home]
+  backups │ /tmp/journey/aj-xxxxxxxx/net/cabin/work · cabin                cabin away · not current │ [Home]
 
 
 
@@ -14,7 +14,7 @@
 
 
 
-                        Its device is away, and nothing of this chat is held here yet.
+
 
 
 

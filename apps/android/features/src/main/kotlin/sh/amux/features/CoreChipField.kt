@@ -1,0 +1,173 @@
+package sh.amux.features
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.TextRange
+import sh.amux.appcore.Chip
+import sh.amux.appcore.GivenView
+import sh.amux.appcore.Words
+import sh.amux.uiformat.AttachmentView
+import sh.amux.uiformat.pastesAsAttachment
+
+/**
+ * The core's words in a field that draws each of their files as a chip.
+ *
+ * Each file the core lists among the words has a character of its own in
+ * the field, from the private use area as [DraftField]'s are, so a
+ * deletion, a cut or an undo moves or takes it as it would a letter; it
+ * goes to the core as [FILE_PLACE], the files in the order their characters
+ * stand. Otherwise it is a [CoreField]: the field owns what is being
+ * written, each edit goes to the core whole with the number of the words it
+ * was made to, and words the core hands back under a new number replace
+ * what the field holds.
+ *
+ * A paste the shared layer takes as an attachment is not put in: it goes to
+ * the core as one, to come back among the words as a file.
+ */
+@Stable
+internal class CoreChipField(
+    private val given: () -> GivenView?,
+    private val chips: () -> List<Chip>,
+    private val typed: (Words, ULong) -> Unit,
+    private val pasted: (text: String, at: UInt) -> Unit,
+    private val composing: (TextFieldState) -> TextRange? = { it.composition },
+) : ChipField {
+    override val state = TextFieldState()
+
+    private val marks = mutableMapOf<UInt, Char>()
+    private val files = mutableMapOf<Char, UInt>()
+    private var next = DraftField.FIRST_MARK
+
+    /** The number of the words the field was last given. */
+    private var rev: ULong? = null
+
+    /** The core's text last handed over or given, so an edit that changes none of it sends nothing. */
+    private var said: String? = null
+
+    override fun isMark(c: Char): Boolean = c in files
+
+    override fun viewAt(c: Char): AttachmentView? = files[c]?.let { file -> chips().firstOrNull { it.file == file }?.view }
+
+    override fun remove(index: Int) {
+        if (index !in 0 until state.text.length || !isMark(state.text[index])) return
+        state.edit { delete(index, index + 1) }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    override val typing = InputTransformation {
+        if (changes.changeCount != 1) return@InputTransformation
+        val range = changes.getRange(0)
+        val words = asCharSequence().substring(range.min, range.max)
+        if (words.length > 1 && words.none(::isMark) && pastesAsAttachment(words)) {
+            replace(range.min, range.max, "")
+            selection = TextRange(range.min)
+            // Kept as the agent reads text, each line ending in a line feed.
+            pasted(words.replace("\r\n", "\n"), range.min.toUInt())
+        }
+    }
+
+    /** Hands each edit the field makes to the core, syncing deferred core updates once IME composition ends. */
+    suspend fun hand() {
+        snapshotFlow { state.text.toString() to composing(state) }.collect { (text, composition) ->
+            val rev = rev ?: return@collect
+            val words = core(text)
+            if (words.text != said) {
+                said = words.text
+                typed(words, rev)
+            }
+            if (composition == null) level()
+        }
+    }
+
+    /** Takes the core's words if they are others than the field was given. */
+    fun level() {
+        val given = given() ?: return
+        if (composing(state) != null || given.rev == rev) return
+        rev = given.rev
+        said = given.words.text
+        val shown = shown(given.words)
+        val now = state.text.toString()
+        if (shown == now) return
+        // The caret goes before what stood after it, as when something is
+        // put in there or ahead of everything, else to the end.
+        val after = now.substring(state.selection.max.coerceAtMost(now.length))
+        val caret = if (shown.endsWith(after)) shown.length - after.length else shown.length
+        state.edit {
+            replace(0, length, shown)
+            selection = TextRange(caret)
+        }
+    }
+
+    /** The field's text as the core has it. */
+    private fun core(text: String): Words {
+        val inOrder = mutableListOf<UInt>()
+        val words = buildString {
+            for (c in text) {
+                val file = files[c]
+                if (file == null) {
+                    append(c)
+                } else {
+                    inOrder += file
+                    append(FILE_PLACE)
+                }
+            }
+        }
+        return Words(text = words, files = inOrder)
+    }
+
+    /** The core's words as the field shows them. */
+    private fun shown(words: Words): String {
+        var at = 0
+        return buildString {
+            for (c in words.text) {
+                val file = if (c == FILE_PLACE) words.files.getOrNull(at++) else null
+                append(if (file == null) c else mark(file))
+            }
+        }
+    }
+
+    private fun mark(file: UInt): Char = marks.getOrPut(file) {
+        var mark = next
+        while (mark in files) mark = if (mark == DraftField.LAST_MARK) DraftField.FIRST_MARK else mark + 1
+        next = if (mark == DraftField.LAST_MARK) DraftField.FIRST_MARK else mark + 1
+        files[mark] = file
+        mark
+    }
+}
+
+/**
+ * A [CoreChipField] over what [given] reads, the files in it drawn from
+ * [chips]; each edit goes to [typed], and a long paste to [pasted].
+ */
+@Composable
+internal fun rememberCoreChipField(
+    given: () -> GivenView?,
+    chips: () -> List<Chip>,
+    typed: (Words, ULong) -> Unit,
+    pasted: (text: String, at: UInt) -> Unit,
+): CoreChipField {
+    val read by rememberUpdatedState(given)
+    val files by rememberUpdatedState(chips)
+    val send by rememberUpdatedState(typed)
+    val paste by rememberUpdatedState(pasted)
+    val field = remember {
+        CoreChipField(
+            given = { read() },
+            chips = { files() },
+            typed = { words, rev -> send(words, rev) },
+            pasted = { text, at -> paste(text, at) },
+        ).also { it.level() }
+    }
+    LaunchedEffect(field) { field.hand() }
+    LaunchedEffect(given()?.rev) { field.level() }
+    return field
+}

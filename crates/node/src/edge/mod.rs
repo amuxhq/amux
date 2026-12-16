@@ -14,7 +14,6 @@
 pub(crate) mod account;
 mod admin;
 pub(crate) mod asking;
-mod binding;
 mod cloud;
 pub(crate) mod first_flight;
 mod peer;
@@ -22,7 +21,6 @@ mod relay_server;
 pub(crate) mod sign_in_offers;
 mod status;
 pub mod token;
-mod web_sign_in;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -565,7 +563,7 @@ impl Edge {
             reachability,
             discovery,
             advert: Arc::new(Mutex::new(advert)),
-            sign_in_offers: sign_in_offers::SignInOffers::default(),
+            sign_in_offers: sign_in_offers::SignInOffers::new(account.clone()),
             sign_in_client: options.sign_in_client.clone(),
             found,
             scope: options.discovery_scope.clone(),
@@ -942,6 +940,11 @@ impl Edge {
         self.status.subscribe()
     }
 
+    /// The client kind this device signs in as.
+    pub(crate) fn sign_in_client(&self) -> &str {
+        &self.sign_in_client
+    }
+
     pub(crate) fn account(&self) -> &Arc<Account> {
         &self.account
     }
@@ -980,12 +983,19 @@ impl Edge {
         self.account.session_token()
     }
 
+    /// The account service the profile is signed in to, and its session
+    /// token there: none while it is signed in nowhere.
+    pub fn account_session(&self) -> Option<(String, String)> {
+        Some((
+            self.account.service()?.as_str().to_owned(),
+            self.account.session_token()?,
+        ))
+    }
+
     /// Who a push goes through: none for a profile that is not signed in.
     pub(crate) fn push_cloud(&self) -> Option<crate::outbox::PushCloud> {
-        Some(crate::outbox::PushCloud {
-            url: self.account.service()?.as_str().to_owned(),
-            session_token: self.account.session_token()?,
-        })
+        let (url, session_token) = self.account_session()?;
+        Some(crate::outbox::PushCloud { url, session_token })
     }
 
     /// Starts the cloud link if the profile is signed in and none runs.

@@ -70,44 +70,6 @@ pub(crate) fn content_width(rows: &[Line<'static>]) -> usize {
     rows.iter().map(text::line_width).max().unwrap_or(0)
 }
 
-/// Draws `lines` (a bordered panel) with its foot on the row above `above`
-/// and its left edge two columns left of `anchor` where it fits inside
-/// `area`. Returns where it was drawn and how many of its first lines were
-/// cut for want of room.
-pub(crate) fn rise(
-    paint: &mut Paint<'_>,
-    lines: Vec<Line<'static>>,
-    anchor: u16,
-    above: u16,
-    area: Rect,
-) -> Option<(Rect, usize)> {
-    let width = content_width(&lines) as u16;
-    let height = (lines.len() as u16).min(above.saturating_sub(area.y));
-    if height == 0 || width == 0 {
-        return None;
-    }
-    let right = area.x + area.width.saturating_sub(2);
-    // The border sits two columns left of the words it rises from, so its
-    // contents line up under them.
-    let x = anchor
-        .saturating_sub(2)
-        .min(right.saturating_sub(width))
-        .max(area.x + 2);
-    let skip = lines.len() - usize::from(height);
-    let rect = Rect {
-        x,
-        y: above - height,
-        width: width.min(right.saturating_sub(x)),
-        height,
-    };
-    paint.render_widget(Clear, rect);
-    paint.render_widget(
-        Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-        rect,
-    );
-    Some((rect, skip))
-}
-
 /// Draws `lines` (a bordered panel) centred across `area`, a little above
 /// the middle where the eye already is. Returns where it was drawn.
 pub(crate) fn centre(paint: &mut Paint<'_>, lines: Vec<Line<'static>>, area: Rect) -> Rect {
@@ -162,27 +124,4 @@ pub(crate) fn legend(keys: &[(&str, &str)], theme: Theme) -> Line<'static> {
             .push(Span::styled(format!(" {action}"), theme.faint()));
     }
     line
-}
-
-/// `label` with the first `letter` in it (any case) brightened and
-/// underlined: the key's mnemonic, where the word holds it.
-pub(crate) fn mnemonic(label: &str, letter: char, theme: Theme) -> Vec<Span<'static>> {
-    let lower = letter.to_ascii_lowercase();
-    match label
-        .char_indices()
-        .find(|(_, c)| c.to_ascii_lowercase() == lower && letter.is_ascii_alphabetic())
-    {
-        Some((at, c)) => {
-            let end = at + c.len_utf8();
-            vec![
-                Span::styled(label[..at].to_owned(), theme.faint()),
-                Span::styled(
-                    label[at..end].to_owned(),
-                    theme.bright().add_modifier(Modifier::UNDERLINED),
-                ),
-                Span::styled(label[end..].to_owned(), theme.faint()),
-            ]
-        }
-        None => vec![Span::styled(label.to_owned(), theme.faint())],
-    }
 }

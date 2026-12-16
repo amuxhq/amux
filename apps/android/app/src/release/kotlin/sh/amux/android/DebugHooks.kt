@@ -7,13 +7,7 @@ import androidx.compose.runtime.Composable
 internal object DebugHooks {
     val enabled: Boolean = false
 
-    val compositionOverrides: CompositionOverrides? = null
-
-    fun onApplicationCreated(application: AmuxApplication, composition: Composition) {
-        // Release builds ship with no debug hooks.
-    }
-
-    fun onActivityCreated(activity: Activity, composition: Composition) {
+    fun onActivityCreated(activity: Activity) {
         // Release builds ship with no debug hooks.
     }
 

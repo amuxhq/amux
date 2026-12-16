@@ -13,10 +13,10 @@ use tokio::sync::mpsc;
 use tonic::Code;
 use wire::experimental::{
     TERMINAL_CAPTURE, TerminalAppearance, TerminalCaptureRequest, TerminalClientMessage,
-    TerminalCreateRequest, TerminalFollowRequest, TerminalFrame, TerminalHostMessage,
-    TerminalInput, TerminalList, TerminalOpen, TerminalRenameRequest, TerminalRequest,
-    TerminalSize, terminal_capture_request, terminal_client_message, terminal_host_message,
-    terminal_input, terminals1_client,
+    TerminalCloseRequest, TerminalClosed, TerminalCreateRequest, TerminalFollowRequest,
+    TerminalFrame, TerminalHostMessage, TerminalInput, TerminalList, TerminalOpen,
+    TerminalRenameRequest, TerminalRequest, TerminalSize, TerminalState, terminal_capture_request,
+    terminal_client_message, terminal_host_message, terminal_input, terminals1_client,
 };
 
 use crate::support;
@@ -89,6 +89,7 @@ impl View {
                 }),
                 appearance: TerminalAppearance::Dark as i32,
                 device: device.into(),
+                again: false,
             })),
         })
         .await
@@ -479,6 +480,59 @@ async fn views_come_and_go() {
             v.last.as_ref().unwrap().size == Some(TerminalSize { cols: 80, rows: 24 })
         })
         .await;
+}
+
+/// A terminal closed with no view of one's own lives on while anyone views
+/// it, ends once nobody does, and is then gone, which is an answer too.
+#[tokio::test]
+async fn closing_ends_a_terminal_nobody_uses() {
+    let install = Install::new();
+    let agent = agent_in(&install, "coder", &install.path("code"));
+    let host = Host::start(install, launch()).await;
+    let mut client = person(&host.runtime, analytics::Client::Mac);
+    let mut follow = client
+        .follow_terminals(TerminalFollowRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let id = client
+        .create_terminal(TerminalCreateRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+            size: None,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .id;
+    let close = TerminalCloseRequest {
+        agent_id: agent.id.as_bytes().to_vec(),
+        terminal_id: id.clone(),
+    };
+    let mut view = View::open(&mut client, agent.id.as_bytes(), &id, (80, 24), "").await;
+    view.until("the prompt", |v| {
+        v.last.as_ref().unwrap().summary.as_ref().unwrap().state() == TerminalState::Prompt
+    })
+    .await;
+    next_list(&mut follow, |list| {
+        list.terminals.iter().any(|t| t.views == 1)
+    })
+    .await;
+    let answer = client.close_terminal(close.clone()).await.unwrap();
+    assert_eq!(answer.into_inner().closed(), TerminalClosed::Kept);
+    drop(view);
+    next_list(&mut follow, |list| {
+        list.terminals
+            .iter()
+            .any(|t| t.views == 0 && t.state() == TerminalState::Prompt)
+    })
+    .await;
+    let answer = client.close_terminal(close.clone()).await.unwrap();
+    assert_eq!(answer.into_inner().closed(), TerminalClosed::Ended);
+    next_list(&mut follow, |list| list.terminals.is_empty()).await;
+    let answer = client.close_terminal(close).await.unwrap();
+    assert_eq!(answer.into_inner().closed(), TerminalClosed::Gone);
 }
 
 /// A capture is an attachment: short output as text, long output as a

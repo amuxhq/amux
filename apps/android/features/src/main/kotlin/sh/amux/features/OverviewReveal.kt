@@ -240,8 +240,22 @@ fun OverviewLayer(
     lesson: OverviewLesson? = null,
     card: @Composable (room: Dp) -> Unit,
 ) {
-    BackHandler(enabled = reveal.open) { reveal.close() }
     LaunchedEffect(reveal.open) { if (reveal.open) lesson?.learned() }
+    OverviewLayer(reveal, live, speaks(live, reveal, agent, lesson), insets, dock, onOpen, card)
+}
+
+/** The layer as above, with [speaks] said by whoever knows when the tab speaks. */
+@Composable
+fun OverviewLayer(
+    reveal: OverviewReveal,
+    live: LiveWork?,
+    speaks: Boolean,
+    insets: PaddingValues,
+    dock: Dp,
+    onOpen: () -> Unit,
+    card: @Composable (room: Dp) -> Unit,
+) {
+    BackHandler(enabled = reveal.open) { reveal.close() }
     var cardPx by remember { mutableIntStateOf(0) }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // The reply box's width less a glimpse of the chat, and all of it
@@ -303,7 +317,6 @@ fun OverviewLayer(
         // What the tab says last, for it to leave with once nothing is live.
         var said by remember { mutableStateOf(live) }
         if (live != null && live != said) said = live
-        val speaks = speaks(live, reveal, agent, lesson)
         // A finger that took it by its tab keeps the tab until it lets go.
         val taken = remember(reveal.dragging) { reveal.dragging && live != null }
         AnimatedVisibility(

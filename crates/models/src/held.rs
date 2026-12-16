@@ -16,7 +16,7 @@ use store::{AgentKey, Dump, Marker, Sqlite};
 
 /// One host: its core, as its checkpoint, and its store, as its dump.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Held {
+pub struct Held {
     pub(crate) core: Vec<u8>,
     pub(crate) store: Dump,
 }

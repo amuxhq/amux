@@ -15,9 +15,9 @@ import sh.amux.wire.ByteKey
 
 
 
-import sh.amux.uiview.TaskMark
-import sh.amux.uiview.TaskLine
-import sh.amux.uiview.TasksView
+import sh.amux.appcore.TaskMark
+import sh.amux.appcore.TaskLine
+import sh.amux.appcore.TasksView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,32 +56,32 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.uistate.Activity
 import sh.amux.uistate.ActivityKind
-import sh.amux.uiview.AttachmentView
+import sh.amux.uiformat.AttachmentView
 import sh.amux.wire.BlobRef
-import sh.amux.uiview.CommandMatch
-import sh.amux.uiview.CommandView
+import sh.amux.appcore.CommandMatch
+import sh.amux.appcore.CommandView
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ComposerView
-import sh.amux.uiview.ControlsSummary
+import sh.amux.appcore.SessionComposer
+import sh.amux.appcore.ControlsSummary
 import sh.amux.uistate.ExitCause
-import sh.amux.uiview.GroupState
+import sh.amux.appcore.GroupState
 import sh.amux.uistate.JobStop
 import sh.amux.wire.Kind
-import sh.amux.uiview.Lands
-import sh.amux.uiview.Offline
+import sh.amux.appcore.Lands
+import sh.amux.appcore.Offline
 import sh.amux.uistate.PhaseView
-import sh.amux.uiview.QueuedRow
-import sh.amux.uiview.Reach
+import sh.amux.appcore.QueuedRow
+import sh.amux.appcore.Reach
 import sh.amux.uistate.Refusal
 import sh.amux.uistate.RefusalReason
-import sh.amux.uiview.RefusedPrompt
-import sh.amux.uiview.Segment
+import sh.amux.appcore.RefusedPrompt
+import sh.amux.uiformat.Segment
 import sh.amux.testsupport.plainMarkdown
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.SentPrompt
+import sh.amux.uiformat.ProsePart
+import sh.amux.appcore.SentPrompt
 import sh.amux.wire.SignInState
-import sh.amux.uiview.SignInView
-import sh.amux.uiview.Underway
+import sh.amux.appcore.SignInView
+import sh.amux.appcore.Underway
 import sh.amux.uistate.Waiting
 
 @RunWith(RobolectricTestRunner::class)
@@ -99,7 +99,7 @@ class ChatComposerTest {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatComposer(
                     state = ChatComposerState(
-                        composer = ComposerView(mode = Composer.Send),
+                        composer = SessionComposer(mode = Composer.Send),
                         dictationEnabled = true,
                         dictationSentence = "Dictation needs microphone and speech access. You can allow them in Settings.",
                         dictationDenied = true,
@@ -124,7 +124,7 @@ class ChatComposerTest {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 key(writing) {
                     ChatComposer(
-                        state = ChatComposerState(composer = ComposerView(mode = Composer.Send), writing = writing),
+                        state = ChatComposerState(composer = SessionComposer(mode = Composer.Send), writing = writing),
                         callbacks = ChatComposerCallbacks(),
                     )
                 }
@@ -144,7 +144,7 @@ class ChatComposerTest {
     fun sendDisabledWhenEmptyAndEnabledWithDraft() {
         var sentCount = 0
         val emptyState = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send),
+            composer = SessionComposer(mode = Composer.Send),
             message = EMPTY_DRAFT,
             canSend = true,
         )
@@ -165,7 +165,7 @@ class ChatComposerTest {
     fun sendEnabledWithDraftDispatchesOnSend() {
         var sentCount = 0
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send),
+            composer = SessionComposer(mode = Composer.Send),
             message = draftOf("Run the migration tests"),
             canSend = true,
         )
@@ -187,7 +187,7 @@ class ChatComposerTest {
     fun workingWithoutDraftShowsInterruptAndActivityWithSubagents() {
         var interrupted = false
         val state = ChatComposerState(
-            composer = ComposerView(
+            composer = SessionComposer(
                 mode = Composer.Send,
                 activity = Activity(
                     kind = ActivityKind.Subagents(count = 3u),
@@ -206,13 +206,13 @@ class ChatComposerTest {
                 ended = 0u,
                 failed = 0u,
                 unknown = 0u,
-                summary = sh.amux.uiview.SubagentGroupSummary(
+                summary = sh.amux.appcore.SubagentGroupSummary(
                     total = 3u,
                     parts = listOf(
-                        sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.RUNNING, 2u),
-                        sh.amux.uiview.StandingCount(sh.amux.uiview.AgentStanding.NEEDS_YOU, 1u),
+                        sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.RUNNING, 2u),
+                        sh.amux.appcore.StandingCount(sh.amux.appcore.AgentStanding.NEEDS_YOU, 1u),
                     ),
-                    standing = sh.amux.uiview.AgentStanding.NEEDS_YOU,
+                    standing = sh.amux.appcore.AgentStanding.NEEDS_YOU,
                 ),
             ),
         )
@@ -234,7 +234,7 @@ class ChatComposerTest {
     fun resumeModeWaitsForADraft() {
         var resumeCount = 0
         val emptyState = ChatComposerState(
-            composer = ComposerView(mode = Composer.Resume),
+            composer = SessionComposer(mode = Composer.Resume),
             phase = PhaseView.Exited(ExitCause.Finished),
             message = EMPTY_DRAFT,
             canResume = true,
@@ -260,7 +260,7 @@ class ChatComposerTest {
     fun sendingToAStoppedAgentResumesIt() {
         var resumed = false
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Resume),
+            composer = SessionComposer(mode = Composer.Resume),
             phase = PhaseView.Exited(ExitCause.Finished),
             message = draftOf("Pick up from step 3"),
             canResume = true,
@@ -283,7 +283,7 @@ class ChatComposerTest {
     @Test
     fun waitingModeDisablesSendAndShowsKeptDraftPlaceholder() {
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Waiting(Waiting.DETACHED)),
+            composer = SessionComposer(mode = Composer.Waiting(Waiting.DETACHED)),
             message = EMPTY_DRAFT,
             host = "desk",
             reach = Reach.Offline(Offline.PLAIN),
@@ -304,7 +304,7 @@ class ChatComposerTest {
     fun nativeSubagentComposerShowsRunnerStopAndRefusal() {
         val stoppedKeys = mutableListOf<String>()
         val state = ChatComposerState(
-            composer = ComposerView(
+            composer = SessionComposer(
                 mode = Composer.Native(
                     stop = JobStop.Refused(key = "sub-7", error = "Subagent already finishing"),
                 ),
@@ -358,7 +358,7 @@ class ChatComposerTest {
         )
 
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send),
+            composer = SessionComposer(mode = Composer.Send),
             queued = listOf(queuedRow),
             underway = listOf(underwayRow),
             refused = listOf(refusedRow),
@@ -411,7 +411,7 @@ class ChatComposerTest {
             )
         }
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send),
+            composer = SessionComposer(mode = Composer.Send),
             message = draftOf("/cmd"),
             slashMatches = matches,
         )
@@ -433,6 +433,24 @@ class ChatComposerTest {
     }
 
     @Test
+    fun aStartNobodyHeardTheEndOfIsSaidAboveTheComposer() {
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatComposer(
+                    state = ChatComposerState(
+                        composer = SessionComposer(mode = Composer.Send),
+                        host = "studio",
+                        startUnknown = true,
+                    ),
+                    callbacks = ChatComposerCallbacks(),
+                )
+            }
+        }
+        composeRule.onNodeWithTag(ChatComposerTags.START_UNKNOWN).assertIsDisplayed()
+        composeRule.onNodeWithText("The connection dropped before studio answered. If it did start, this chat carries on.").assertIsDisplayed()
+    }
+
+    @Test
     fun signInAttachmentsModelChipAndDockWork() {
         var openedSettings = false
         val changed = mutableListOf<Draft>()
@@ -440,7 +458,7 @@ class ChatComposerTest {
 
         val blob = BlobRef(hash = ByteKey.of(4, 5), name = "screenshot.png", mime = "image/png", size = 512_000uL)
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send),
+            composer = SessionComposer(mode = Composer.Send),
             host = "studio",
             provider = "Claude",
             signIn = SignInView(state = SignInState.SIGNED_OUT, account = "ada@example.com", message = "Session expired.", providerName = "Claude", hint = "Run claude and sign in with /login."),
@@ -504,7 +522,7 @@ class ChatComposerTest {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatComposer(
                     state = ChatComposerState(
-                        composer = ComposerView(mode = Composer.Send),
+                        composer = SessionComposer(mode = Composer.Send),
                         message = model.message,
                         draftEdits = model.edits,
                     ),
@@ -602,7 +620,7 @@ class ChatComposerTest {
                 field = rememberDraftField(withChip, 0, { false }, { handed += it })
                 DraftTextField(
                     field = field,
-                    images = emptyMap(),
+                    images = { null },
                     placeholder = "Message",
                     style = AmuxTheme.typography.body,
                     outputTransformation = null,
@@ -631,7 +649,7 @@ class ChatComposerTest {
                     for ((tag, draft) in listOf("words" to draftOf("now"), "chip" to Draft(listOf(chip)))) {
                         DraftTextField(
                             field = rememberDraftField(draft, 0, { false }, {}),
-                            images = emptyMap(),
+                            images = { null },
                             placeholder = "Message",
                             style = AmuxTheme.typography.body,
                             outputTransformation = null,
@@ -682,7 +700,7 @@ class ChatComposerTest {
                 val field = rememberDraftField(EMPTY_DRAFT, 0, { false }, {})
                 DraftTextField(
                     field = field,
-                    images = emptyMap(),
+                    images = { null },
                     placeholder = "Message",
                     style = AmuxTheme.typography.body,
                     outputTransformation = null,

@@ -1,20 +1,15 @@
 
-  amux                                                                                      • new device · h
+  Devices
 
-› + New Agent
+  laptop     this device
 
-      no agents yet
+  Ready to pair ────────────────────────────────────────────────────────────────────────────────────────────
+  desk •     nearby  [pair] [ignore]
 
+  Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
+  Other machine  ▎ user@host  [add]
 
-                            ╭─ Devices ─────────────────────────────────────────╮
-                            │                                                   │
-                            │   laptop   this device                            │
-                            │                                                   │
-                            │ Ready to pair                                     │
-                            │ › desk •   nearby                                 │
-                            │                                                   │
-                            │ enter pair   i ignore   a add another   esc close │
-                            ╰───────────────────────────────────────────────────╯
+  [add another device]
 
 
 
@@ -32,3 +27,8 @@
 
 
 
+
+
+
+
+  ↑↓ move   esc back

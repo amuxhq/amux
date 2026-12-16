@@ -4,17 +4,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.fail
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.amux.appvalues.ProfileView
+import sh.amux.appphone.PhoneConfig
+import sh.amux.appphone.Showing
 import sh.amux.appvalues.StartConfig
+import sh.amux.bridge.PhoneApp
+import sh.amux.bridge.phoneStart
 import sh.amux.bridge.version as bridgeVersion
-import sh.amux.core.runtime.Runtime
-import sh.amux.core.runtime.RuntimeFailure
 
 /**
  * Runs on the minified release build (`just android release-smoke`), in the
@@ -23,12 +22,12 @@ import sh.amux.core.runtime.RuntimeFailure
  * R8 renames and removes what no Kotlin code names, while JNA/UniFFI finds
  * `UniffiLib` and JNA structures by reflection. A rule missing for any of
  * them builds cleanly and fails only on a phone, so this test takes each path
- * once: start the runtime, take the step that lists its profiles, run an act,
- * and have the bridge refuse a call.
+ * once: start the phone core, take its first screen with its profile, and stop
+ * cleanly.
  */
 class ReleaseLaunchTest {
     @Test
-    fun theShippingBuildStartsStepsActsAndRefusesThroughTheBridge() {
+    fun theShippingBuildStartsStepsActsAndStopsThroughTheBridge() {
         assertFalse(
             "the shipping library carries no driving tools",
             bridgeVersion().endsWith("+debug-tools"),
@@ -39,9 +38,8 @@ class ReleaseLaunchTest {
             deleteRecursively()
             mkdirs()
         }
-        val listed = CompletableFuture<List<ProfileView>>()
-        val runtime = Runtime.start(
-            config = StartConfig(
+        val app: PhoneApp = phoneStart(
+            StartConfig(
                 dataDir = dir.absolutePath,
                 deviceName = "Release Launch",
                 autoReports = false,
@@ -54,26 +52,25 @@ class ReleaseLaunchTest {
                 relayTcp = null,
                 telemetry = false,
             ),
-            dispatch = { it() },
-            onProfilesMoved = { profiles -> if (profiles.isNotEmpty()) listed.complete(profiles) },
-            onStopped = { why -> listed.completeExceptionally(IllegalStateException(why)) },
+            PhoneConfig(newAgent = Showing.PAGE, settings = Showing.PAGE, systemBack = true),
         )
         try {
-            val profiles = listed.get(30, TimeUnit.SECONDS)
-            assertEquals("a fresh installation holds one profile", 1, profiles.size)
-
-            val created = runBlocking { runtime.createProfile() }.getOrThrow()
-            assertNotEquals(profiles.single().id, created.id)
-
-            try {
-                runBlocking { runtime.openProfile("no-such-profile-id") {} }
-                fail("opening a missing profile must be refused by the bridge")
-            } catch (refused: RuntimeFailure) {
-                // The bridge's own words: a call R8 broke fails with others.
-                assertEquals("the profile is not a profile id", refused.description)
+            val opened = CompletableFuture<Boolean>()
+            val first = app.take()
+            if (first.opened?.pages?.fleet != null) {
+                opened.complete(true)
+            } else {
+                app.watch {
+                    val next = app.take()
+                    if (next.opened?.pages?.fleet != null || next.shared.isNotEmpty()) {
+                        opened.complete(true)
+                    }
+                }
             }
+            assertTrue("the phone core delivered its first screen", opened.get(30, TimeUnit.SECONDS))
+            assertNotNull(app.take())
         } finally {
-            runtime.stop()
+            app.stop()
             dir.deleteRecursively()
         }
     }

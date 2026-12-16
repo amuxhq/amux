@@ -6,7 +6,8 @@
 //! value; an agent's journal is bytes on its host. A step restores the one
 //! core it feeds over this thread's store and directories, steps it, and
 //! takes it back, so a net clones, hashes and compares like any model's
-//! state.
+//! state. A net that is none of a checker's keeps its cores alive instead
+//! (see [`Cores`]).
 //!
 //! Everything the drivers do between the cores is a delivery waiting in a
 //! lane: a peer's call on its way, the answers coming back, a timer that
@@ -23,13 +24,19 @@
 //! network: a dial is answered with a link when the link between the two
 //! is whole and both ends run, and is silence otherwise, until the link
 //! can carry it or the core gives up on it. Nothing brings a link up but a
-//! dial.
+//! dial. A host that unpaired another lets go of its links and refuses it
+//! from then on, and the other hears that it did.
+//!
+//! Two hosts pair over a connection of their own, as one asks the other
+//! ([`Net::ask_peer`]): what their cores say goes from one to the other in
+//! order, until either ends it or the link between them is cut.
 //!
 //! Time is the net's clock and moves only when it is advanced: a timer
 //! armed for now is a delivery at once, one armed for later fires when the
-//! clock passes it. Jobs are carried out by fakes: nothing outside the
-//! agents' journals is written, a kill ends the process at once, git reads
-//! find no repository. A core asking for a dump, which every step whose
+//! clock passes it. Jobs are carried out by fakes, unless the net's cores
+//! stand on a [`Ground`](super::Ground): nothing outside the agents' journals
+//! is written, a kill ends the process at once, git reads find no
+//! repository. A core asking for a dump, which every step whose
 //! invariants break does, fails the net.
 
 use std::cell::RefCell;
@@ -40,15 +47,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_core::{Agent, AgentValue, ConnId, Resumed};
+use daemon_core::blobs::BLOBS;
+use daemon_core::pairing::{Asking, Opened, PairFailure};
 use daemon_core::payload::{
-    Answer, CallError, CarrierKind, ClientRequest, JobResult, MessageRefusal, PeerFailure,
-    PeerReply, PeerRequest, PeerWrite, Response, Status, report_envelope,
+    Answer, CallError, CarrierKind, ClientRequest, JobResult, MessageRefusal, PairMessage,
+    PeerFailure, PeerReply, PeerRequest, PeerWrite, Response, Status, report_envelope,
 };
 use daemon_core::reach::{AttemptOutcome, Dialling};
-use daemon_core::trust::TrustChange;
+use daemon_core::trust::{Reachability, TrustChange, TrustChanged};
 use daemon_core::{
     AgentId, AttemptId, CallId, Daemon, Ended, Fingerprint, HostId, Input, Job, JobId, LinkId,
-    Output, Presence, Settings, StartOptions, StepBudget, TimerId,
+    Output, PairingId, Presence, Settings, ShellWork, StartOptions, StepBudget, TimerId,
 };
 use interpret::testkind::TestKind;
 use prost::Message as _;
@@ -56,6 +65,7 @@ use provider_script::Step;
 use store::Sqlite;
 use wire::{CtlFrame, Lifecycle, ctl_frame};
 
+use super::cores::{AsValues, Cores};
 use super::provider::{Provider, flatten, is_turn_end};
 use crate::held::{Held, Slot};
 use crate::lifecycle::{
@@ -95,7 +105,7 @@ impl<T: Debug> Debug for Dbg<T> {
 
 /// An agent's lifecycle and interpreter, as the agent core gives them.
 #[derive(Clone, PartialEq, Eq, Hash)]
-struct Core(AgentValue);
+pub(super) struct Core(pub(super) AgentValue);
 
 impl Debug for Core {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -108,10 +118,11 @@ pub use crate::held::{Journal, journal_end};
 
 /// Appends a framed step as the journal writer does: an empty step writes
 /// nothing, and a frame that would take a non-empty segment past its size
-/// starts the next.
-fn append(journal: &mut Journal, step: &wire::Step) {
+/// starts the next. Returns the segment written to, by its start, and the
+/// frame.
+fn append(journal: &mut Journal, step: &wire::Step) -> Option<(u64, Vec<u8>)> {
     if step.encoded_len() == 0 {
-        return;
+        return None;
     }
     let frame = journal::encode_frame(step);
     let end = journal_end(journal);
@@ -121,9 +132,11 @@ fn append(journal: &mut Journal, step: &wire::Step) {
                 || last.get().len() as u64 + frame.len() as u64 <= SEGMENT_BYTES =>
         {
             last.get_mut().extend_from_slice(&frame);
+            Some((*last.key(), frame))
         }
         _ => {
-            journal.insert(end, frame);
+            journal.insert(end, frame.clone());
+            Some((end, frame))
         }
     }
 }
@@ -227,6 +240,8 @@ struct HostPlan {
     trusted: Vec<HostId>,
     /// What its daemon is configured with at every start.
     settings: Settings,
+    /// Whether its daemon runs the workspaces experiment.
+    workspaces: bool,
 }
 
 /// One host: its core while it runs and its store, its agents' journals,
@@ -234,10 +249,11 @@ struct HostPlan {
 #[derive(Clone, Debug)]
 pub struct HostState {
     /// The core as its checkpoint, empty while the daemon is down, and the
-    /// store as its dump: what reached the drive.
-    held: Held,
+    /// store as its dump: what reached the drive. Empty in a net that keeps
+    /// its cores alive, which holds them itself.
+    pub(super) held: Held,
     /// The core as a checker tells it apart, while it runs.
-    print: Option<Fingerprint>,
+    pub(super) print: Option<Fingerprint>,
     up: bool,
     /// The machine's boot: a new one after each unclean reboot.
     boot: u32,
@@ -252,7 +268,8 @@ pub struct HostState {
     /// The ids its driver gives calls arriving from clients and peers.
     next_call: u64,
     next_link: u64,
-    journals: BTreeMap<AgentId, Journal>,
+    next_pairing: u64,
+    pub(super) journals: BTreeMap<AgentId, Journal>,
 }
 
 /// The installation's record of its last run: the boot it started under,
@@ -286,8 +303,8 @@ struct Link {
 pub struct Process {
     pub host: usize,
     pub agent: AgentId,
-    /// Its core while it runs.
-    core: Option<Core>,
+    /// Its core while it runs, in a net held as a value.
+    pub(super) core: Option<Core>,
     provider: Provider,
     pub running: bool,
     /// The connection to its daemon, as both ends know it.
@@ -349,6 +366,8 @@ pub enum Lane {
     Job(usize, JobId),
     /// What a host's driver hears of its link to another host, in order.
     Link(usize, usize),
+    /// What a pairing conversation brings a host from its other side.
+    Pairing(usize, PairingId),
     /// A host's own driver telling its core what it saw at once.
     Local(usize),
     /// A call a host made, on its way to the host it went to.
@@ -418,6 +437,15 @@ struct World {
     /// The dials out, from a host to the host it dials, each under its
     /// core's attempt; a core has one out to a host at a time.
     dialling: BTreeMap<(usize, usize), AttemptId>,
+    /// The hosts each host has unpaired and not paired with since: it
+    /// refuses their dials, and says why.
+    unpaired: BTreeSet<(usize, usize)>,
+    /// The other side of each pairing conversation, by the side that has
+    /// not ended its own.
+    pairings: BTreeMap<(usize, PairingId), (usize, PairingId)>,
+    /// How each conversation that came to nothing did, until who asked
+    /// takes it.
+    fell_through: BTreeMap<(usize, PairingId), PairFailure>,
     outgoing: BTreeMap<(usize, CallId), Outgoing>,
     /// Calls a host serves for a peer: the caller and its id for each.
     served: BTreeMap<(usize, CallId), (usize, CallId)>,
@@ -429,17 +457,29 @@ struct World {
     /// How many steps of its recorded journal each agent playing one has
     /// written, in any of its processes.
     played: BTreeMap<AgentId, usize>,
+    /// How much of its script each agent told its as it goes
+    /// ([`Net::go_on`]) had played when its last process ended: its next
+    /// one goes on from there, where a scripted agent's begins again.
+    told: BTreeMap<AgentId, usize>,
+    /// What each host announces of itself as a link to it comes up, as its
+    /// driver's handshake does: only for the hosts whose own entry was fed
+    /// from outside, so a net that never feeds one runs as it did.
+    announced: BTreeMap<usize, wire::Host>,
     failure: Option<Failure>,
 }
 
 /// A topology's daemons and agents as cores, and what is on its way
-/// between them: a value, compared and hashed by what changes as it runs.
+/// between them: with its cores [`AsValues`] a value, compared and hashed by
+/// what changes as it runs.
 #[derive(Clone)]
-pub struct Net {
+pub struct Net<C = AsValues> {
     plan: Arc<Plan>,
+    cores: C,
     w: World,
     /// One line per delivery, when tracing.
     trace: Vec<String>,
+    /// What the agents wrote to their providers, when tracing.
+    written: Vec<(AgentId, Vec<u8>)>,
     /// Deliveries made.
     steps: u64,
 }
@@ -462,6 +502,9 @@ struct Canon<'a> {
     lanes: Vec<(Lane, Vec<DeliveryCanon<'a>>)>,
     /// Without the attempts: each is the one its core has out to the host.
     dialling: Vec<(usize, usize)>,
+    unpaired: &'a BTreeSet<(usize, usize)>,
+    pairings: &'a BTreeMap<(usize, PairingId), (usize, PairingId)>,
+    fell_through: &'a BTreeMap<(usize, PairingId), PairFailure>,
     outgoing: Vec<((usize, CallId), &'a Outgoing)>,
     served: Vec<((usize, CallId), (usize, CallId))>,
     clients: &'a BTreeMap<(usize, CallId), ClientCall>,
@@ -624,6 +667,9 @@ impl World {
             resumes: &self.resumes,
             lanes,
             dialling: self.dialling.keys().copied().collect(),
+            unpaired: &self.unpaired,
+            pairings: &self.pairings,
+            fell_through: &self.fell_through,
             outgoing,
             served: self
                 .served
@@ -657,7 +703,7 @@ impl Hash for Net {
     }
 }
 
-impl Debug for Net {
+impl<C> Debug for Net<C> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let lanes: Vec<String> = self
             .w
@@ -707,12 +753,40 @@ impl Debug for Net {
 impl Net {
     /// An empty net; `tracing` writes each delivery down as it is made.
     pub fn new(tracing: bool) -> Self {
+        Self::of(AsValues, tracing)
+    }
+
+    /// Reads two hosts' stores side by side, as their drives hold them.
+    pub fn read_two<R>(&self, a: usize, b: usize, read: impl FnOnce(&Sqlite, &Sqlite) -> R) -> R {
+        let (ia, ib) = (self.plan.hosts[a].id, self.plan.hosts[b].id);
+        assert_ne!(ia, ib, "two hosts read side by side are two");
+        with_scratch(|scratch| {
+            scratch.of(ia);
+            let (mut slot_a, dir_a) = scratch.hosts.remove(&ia).expect("just made");
+            let result = scratch
+                .of(ib)
+                .0
+                .read(&self.w.hosts[b].held.store, |store_b| {
+                    slot_a.read(&self.w.hosts[a].held.store, |store_a| {
+                        read(store_a, store_b)
+                    })
+                });
+            scratch.hosts.insert(ia, (slot_a, dir_a));
+            result
+        })
+    }
+}
+
+impl<C: Cores> Net<C> {
+    /// An empty net whose cores `cores` holds.
+    pub fn of(cores: C, tracing: bool) -> Self {
         crate::share_sqlite_across_threads();
         Self {
             plan: Arc::new(Plan {
                 tracing,
                 ..Plan::default()
             }),
+            cores,
             w: World {
                 now_ms: START_MS,
                 link_ahead_ms: 0,
@@ -723,16 +797,22 @@ impl Net {
                 specs: BTreeMap::new(),
                 resumes: BTreeMap::new(),
                 played: BTreeMap::new(),
+                told: BTreeMap::new(),
                 lanes: BTreeMap::new(),
                 dialling: BTreeMap::new(),
+                unpaired: BTreeSet::new(),
+                pairings: BTreeMap::new(),
+                fell_through: BTreeMap::new(),
                 outgoing: BTreeMap::new(),
                 served: BTreeMap::new(),
                 clients: BTreeMap::new(),
                 unlocking: Vec::new(),
                 gates: BTreeSet::new(),
+                announced: BTreeMap::new(),
                 failure: None,
             },
             trace: Vec::new(),
+            written: Vec::new(),
             steps: 0,
         }
     }
@@ -744,12 +824,9 @@ impl Net {
             id,
             trusted,
             settings: Settings::default(),
+            workspaces: false,
         });
-        let store = Sqlite::open_in_memory(id.0).expect("a store opens in memory");
-        let held = Held {
-            core: Vec::new(),
-            store: store.dump().expect("a store dumps"),
-        };
+        let held = self.cores.added(id);
         self.w.hosts.push(HostState {
             held,
             print: None,
@@ -760,6 +837,7 @@ impl Net {
             timers: BTreeMap::new(),
             next_call: 0,
             next_link: 0,
+            next_pairing: 0,
             journals: BTreeMap::new(),
         });
         self.w.hosts.len() - 1
@@ -769,6 +847,12 @@ impl Net {
     /// on, where a story needs other than the product's.
     pub fn configure(&mut self, h: usize, settings: Settings) {
         Arc::make_mut(&mut self.plan).hosts[h].settings = settings;
+    }
+
+    /// Has the host's daemon run the workspaces experiment from its next
+    /// start on. Its work is done by the net's ground.
+    pub fn run_workspaces(&mut self, h: usize) {
+        Arc::make_mut(&mut self.plan).hosts[h].workspaces = true;
     }
 
     /// Adds a link between two hosts, down until both ends run.
@@ -787,6 +871,31 @@ impl Net {
         let plan = Arc::make_mut(&mut self.plan);
         plan.names.insert(agent, name.to_owned());
         plan.scripts.insert(agent, flatten(script));
+    }
+
+    /// The agent's provider goes on to `steps` at once: in the turn that
+    /// runs, once it has played what it has left, or in one it starts by
+    /// itself.
+    pub fn go_on(&mut self, agent: AgentId, steps: &[Step]) {
+        let plan = Arc::make_mut(&mut self.plan);
+        let script = plan.scripts.entry(agent).or_default();
+        script.extend(flatten(steps));
+        self.w.told.entry(agent).or_default();
+        if let Some(&p) = self.w.running.get(&agent) {
+            self.w.processes[p].provider.go_on(script);
+        }
+    }
+
+    /// The agent's provider says this now, whatever its script is at.
+    pub fn provider_says(&mut self, agent: AgentId, fact: &serde_json::Value) {
+        let p = self.w.running[&agent];
+        self.w.processes[p].provider.says(fact);
+    }
+
+    /// Takes what has been written to the agents' providers, oldest first,
+    /// when tracing.
+    pub fn take_written(&mut self) -> Vec<(AgentId, Vec<u8>)> {
+        std::mem::take(&mut self.written)
     }
 
     /// Names an agent whose process plays a recorded journal: on its
@@ -836,6 +945,11 @@ impl Net {
 
     pub fn failure(&self) -> Option<&Failure> {
         self.w.failure.as_ref()
+    }
+
+    /// The trace since it was last taken.
+    pub fn take_trace(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.trace)
     }
 
     /// Every delivery made so far, one line each, when tracing.
@@ -891,6 +1005,16 @@ impl Net {
         self.w.clients.remove(&(h, call))
     }
 
+    /// What the host answered the client since this was last asked, taken
+    /// from the net; how the call ended stays to be read.
+    pub fn hear_client(&mut self, h: usize, call: CallId) -> Vec<Response> {
+        let Some(client) = self.w.clients.get_mut(&(h, call)) else {
+            return Vec::new();
+        };
+        let said = std::mem::take(&mut client.responses);
+        said.into_iter().map(|response| response.0).collect()
+    }
+
     /// The verdict on a person's input relayed to the process, once it
     /// came.
     pub fn verdict(&self, p: usize, input_id: &[u8]) -> Option<&wire::SendInputResponse> {
@@ -936,27 +1060,17 @@ impl Net {
     /// or not.
     pub fn read_held<R>(&self, h: usize, read: impl FnOnce(&Sqlite) -> R) -> R {
         let id = self.plan.hosts[h].id;
-        with_scratch(|scratch| scratch.of(id).0.read(&self.w.hosts[h].held.store, read))
+        self.cores.read_store(id, &self.w.hosts[h], read)
     }
 
-    /// Reads two hosts' stores side by side, as their drives hold them.
-    pub fn read_two<R>(&self, a: usize, b: usize, read: impl FnOnce(&Sqlite, &Sqlite) -> R) -> R {
-        let (ia, ib) = (self.plan.hosts[a].id, self.plan.hosts[b].id);
-        assert_ne!(ia, ib, "two hosts read side by side are two");
-        with_scratch(|scratch| {
-            scratch.of(ia);
-            let (mut slot_a, dir_a) = scratch.hosts.remove(&ia).expect("just made");
-            let result = scratch
-                .of(ib)
-                .0
-                .read(&self.w.hosts[b].held.store, |store_b| {
-                    slot_a.read(&self.w.hosts[a].held.store, |store_a| {
-                        read(store_a, store_b)
-                    })
-                });
-            scratch.hosts.insert(ia, (slot_a, dir_a));
-            result
-        })
+    /// Writes a host's store while its daemon is down.
+    pub fn write_held<R>(&mut self, h: usize, write: impl FnOnce(&mut Sqlite) -> R) -> R {
+        assert!(
+            !self.w.hosts[h].up,
+            "a running host's store is its daemon's"
+        );
+        let id = self.plan.hosts[h].id;
+        self.cores.write_store(id, &mut self.w.hosts[h], write)
     }
 
     /// Whether `near` reads `far` online over a link of its own.
@@ -984,11 +1098,7 @@ impl Net {
             return None;
         }
         let id = self.plan.hosts[h].id;
-        let mut held = self.w.hosts[h].held.clone();
-        Some(with_scratch(|scratch| {
-            let (slot, _) = scratch.of(id);
-            slot.with_core(&mut held, |daemon| read(daemon)).0
-        }))
+        Some(self.cores.read_core(id, &self.w.hosts[h], read))
     }
 
     /// Every lane with a delivery waiting, in a fixed order: the choices of
@@ -1023,6 +1133,33 @@ impl Net {
                     matches!(
                         delivery,
                         Delivery::Peer(..) | Delivery::Host(_, Dbg(Input::PeerAnswer { .. }))
+                    )
+                })
+    }
+
+    /// Whether the lane's first delivery is what host `of` tells a host
+    /// that follows it of its agents.
+    pub fn tells_agents(&self, lane: Lane, of: usize) -> bool {
+        let Lane::Answer(caller, call) = lane else {
+            return false;
+        };
+        let to_of = self.w.outgoing.get(&(caller, call));
+        to_of.is_some_and(|outgoing| outgoing.to == of)
+            && self
+                .w
+                .lanes
+                .get(&lane)
+                .and_then(VecDeque::front)
+                .is_some_and(|delivery| {
+                    matches!(
+                        delivery,
+                        Delivery::Host(
+                            _,
+                            Dbg(Input::PeerAnswer {
+                                answer: Answer::Inventory(_),
+                                ..
+                            })
+                        )
                     )
                 })
     }
@@ -1086,7 +1223,9 @@ impl Net {
         self.transition(|t| {
             t.w.links[l].severed = true;
             t.pass_link_time(NOTICED_AFTER_MS);
-            t.link_down(l);
+            t.link_down(l, wire::LinkCloseReason::Unspecified);
+            let (a, b) = (t.w.links[l].a, t.w.links[l].b);
+            t.break_pairings(|near, far| (near, far) == (a, b) || (near, far) == (b, a));
         });
     }
 
@@ -1097,6 +1236,40 @@ impl Net {
             t.w.links[l].severed = false;
             t.answer_dials(l);
         });
+    }
+
+    /// Whether a connection `near` opens reaches `far`: a link may carry it,
+    /// whether the two are paired or not, and both run.
+    pub fn reaches(&self, near: usize, far: usize) -> bool {
+        self.w.links.iter().any(|link| {
+            let between = [(near, far), (far, near)].contains(&(link.a, link.b));
+            between && !link.severed
+        }) && self.is_up(near)
+            && self.is_up(far)
+    }
+
+    /// `near` asks `far` to pair over a connection of its own, for the call
+    /// `asking` names. `shown` is what `far` says it is, and `back` how it
+    /// may reach `near` again.
+    pub fn ask_peer(
+        &mut self,
+        near: usize,
+        asking: Asking,
+        far: usize,
+        shown: wire::PairingIdentity,
+        back: Option<Reachability>,
+    ) -> PairingId {
+        let asked = Opened::Asked {
+            local: shown,
+            reachability: back,
+            admitted: true,
+        };
+        self.transition(|t| t.ask_peer(near, asking, far, asked))
+    }
+
+    /// Why the conversation `near` opened came to nothing, once it has.
+    pub fn fell_through(&mut self, near: usize, asked: PairingId) -> Option<PairFailure> {
+        self.w.fell_through.remove(&(near, asked))
     }
 
     /// A client's call on the host, stepped at once as its driver hands it
@@ -1112,13 +1285,24 @@ impl Net {
 
     /// Steps the host's core with one input from its shell.
     pub fn feed(&mut self, h: usize, input: Input) {
+        if let Input::OwnHost(entry) = &input
+            && let Some(host) = &entry.host
+        {
+            self.w.announced.insert(h, host.clone());
+        }
         self.transition(|t| t.feed(h, input));
     }
 
     /// Hands a person's input to the process on its connection, as the
     /// shell relays it; its verdict comes back as [`Net::verdict`].
     pub fn relay(&mut self, p: usize, input: wire::Input) -> Result<(), String> {
-        self.transition(|t| t.relay(p, input))
+        let id = input.input_id.clone();
+        self.relay_frame(p, id, ctl_frame::Of::Input(input))
+    }
+
+    /// Hands the process any frame it answers with a verdict under `id`.
+    pub fn relay_frame(&mut self, p: usize, id: Vec<u8>, of: ctl_frame::Of) -> Result<(), String> {
+        self.transition(|t| t.relay(p, id, of))
     }
 
     /// The process hears of a child its tool server asked it for: the
@@ -1189,18 +1373,23 @@ impl Net {
         hosts.chain(processes).chain(unlocking).min()
     }
 
-    fn transition<R>(&mut self, f: impl FnOnce(&mut Transition<'_>) -> R) -> R {
+    fn transition<R>(&mut self, f: impl FnOnce(&mut Transition<'_, C>) -> R) -> R {
         let steps = self.steps;
-        let Self { plan, w, trace, .. } = self;
-        with_scratch(|scratch| {
-            let mut t = Transition {
-                plan: plan.as_ref(),
-                w,
-                trace,
-                scratch,
-                steps,
-            };
-            f(&mut t)
+        let Self {
+            plan,
+            cores,
+            w,
+            trace,
+            written,
+            ..
+        } = self;
+        f(&mut Transition {
+            plan: plan.as_ref(),
+            w,
+            trace,
+            written,
+            cores,
+            steps,
         })
     }
 }
@@ -1225,30 +1414,22 @@ fn trust_of(trusted: Vec<HostId>) -> daemon_core::trust::TrustStore {
 
 /// Where a host listens in the net: an address of its own, made from its
 /// id, which only the net's links reach.
-fn address_of(host: HostId) -> std::net::SocketAddr {
+pub fn address_of(host: HostId) -> std::net::SocketAddr {
     let [a, b, ..] = host.0;
     std::net::SocketAddr::from(([10, 0, a, b], 7700))
 }
 
-fn agents_home(id: HostId) -> PathBuf {
-    PathBuf::from(format!("/net/{}/agents", interpret::to_hex(&id.0)))
-}
-
-fn host_home(id: HostId) -> PathBuf {
-    PathBuf::from(format!("/net/{}", interpret::to_hex(&id.0)))
-}
-
-/// One change to a net under way, over this thread's stores and
-/// directories.
-struct Transition<'a> {
+/// One change to a net under way.
+struct Transition<'a, C> {
     plan: &'a Plan,
     w: &'a mut World,
     trace: &'a mut Vec<String>,
-    scratch: &'a mut Scratch,
+    written: &'a mut Vec<(AgentId, Vec<u8>)>,
+    cores: &'a mut C,
     steps: u64,
 }
 
-impl Transition<'_> {
+impl<C: Cores> Transition<'_, C> {
     fn name(&self, h: usize) -> &str {
         &self.plan.hosts[h].name
     }
@@ -1380,7 +1561,7 @@ impl Transition<'_> {
         let played = self.w.played.entry(agent_id).or_default();
         let step = &self.plan.recorded[&agent_id][*played];
         *played += 1;
-        append(self.w.hosts[h].journals.entry(agent_id).or_default(), step);
+        self.append(h, agent_id, step);
         if self.plan.tracing {
             let line = format!("{} plays its journal", self.agent_name(p));
             self.trace.push(line);
@@ -1395,6 +1576,19 @@ impl Transition<'_> {
             );
         }
         true
+    }
+
+    /// The agent's journal on host `h` grows by `step`.
+    fn append(&mut self, h: usize, agent: AgentId, step: &wire::Step) {
+        let journal = self.w.hosts[h].journals.entry(agent).or_default();
+        if let Some((start, frame)) = append(journal, step) {
+            self.cores
+                .journal_grew(self.plan.hosts[h].id, agent, start, &frame);
+        }
+    }
+
+    fn agents_home(&self, h: usize) -> PathBuf {
+        self.cores.home(self.plan.hosts[h].id).join("agents")
     }
 
     fn describe(&self, delivery: &Delivery) -> String {
@@ -1427,11 +1621,10 @@ impl Transition<'_> {
 
     // --- hosts ------------------------------------------------------------
 
-    /// Steps the host's core with each input in turn over this thread's
-    /// store and directory, checking the store whole after each write and
-    /// what each step answered and made of the other hosts' presence, and
-    /// returns what the steps asked for, its paths named at the host's
-    /// home.
+    /// Steps the host's core with each input in turn, checking the store
+    /// whole after each write and what each step answered and made of the
+    /// other hosts' presence, and returns what the steps asked for, its
+    /// paths named at the host's home.
     fn step_host(&mut self, h: usize, inputs: Vec<Input>) -> Vec<Output> {
         let id = self.plan.hosts[h].id;
         let name = &self.plan.hosts[h].name;
@@ -1442,12 +1635,8 @@ impl Transition<'_> {
             .filter(|other| other.id != id)
             .map(|other| (other.id, other.name.as_str()))
             .collect();
-        let host = &mut self.w.hosts[h];
-        let (slot, dir) = self.scratch.of(id);
-        dir.lay_out(&host.journals);
-        let home = agents_home(id);
         let mut broke = None;
-        let (out, print) = slot.with_core(&mut host.held, |daemon| {
+        let out = self.cores.step_host(id, &mut self.w.hosts[h], |daemon| {
             let mut out = Vec::new();
             for input in inputs {
                 let kind = input.kind();
@@ -1459,15 +1648,10 @@ impl Transition<'_> {
             }
             out
         });
-        host.print = Some(print);
-        dir.reclaimed(&mut host.journals);
-        let scratch = dir.path().to_path_buf();
         if let Some((promise, what)) = broke {
             self.fail(Failure::Broke(promise, what));
         }
-        out.into_iter()
-            .map(|output| rehome(output, &scratch, &home))
-            .collect()
+        out
     }
 
     /// Steps the host's core with one input, as its driver does: the clock
@@ -1504,8 +1688,7 @@ impl Transition<'_> {
         let now = self.w.now_ms;
         let plan = &self.plan.hosts[h];
         let id = plan.id;
-        let home = host_home(id);
-        let agents = agents_home(id);
+        let home = self.cores.home(id);
         let link = now + self.w.link_ahead_ms;
         let host = &mut self.w.hosts[h];
         host.up = true;
@@ -1553,6 +1736,7 @@ impl Transition<'_> {
             generation,
             replicas: home.join("replicas"),
             budget: StepBudget::UNLIMITED,
+            workspaces: plan.workspaces,
             ..StartOptions::default()
         };
         let entry = wire::HostEntry {
@@ -1566,9 +1750,7 @@ impl Transition<'_> {
         let trusted = plan.trusted.clone();
         let settings = plan.settings;
         let running = &self.w.running;
-        let (slot, dir) = self.scratch.of(id);
-        dir.lay_out(&host.journals);
-        let (out, print) = slot.start_with(&mut host.held, options, |daemon| {
+        let out = self.cores.start_host(id, host, options, |daemon| {
             let mut out = Vec::new();
             let mut step = |daemon: &mut Daemon, input: Input| {
                 daemon_core::ingest::step_with_journals(daemon, input, &mut out)
@@ -1582,7 +1764,10 @@ impl Transition<'_> {
             );
             step(daemon, Input::Configure(settings));
             step(daemon, Input::Entropy(entropy));
-            daemon.trust_for_test(trust_of(trusted));
+            // A host given nobody to trust trusts whoever its store says.
+            if !trusted.is_empty() {
+                daemon.trust_for_test(trust_of(trusted));
+            }
             step(daemon, Input::Started);
             step(daemon, Input::OwnHost(Box::new(entry)));
             let live: Vec<AgentId> = daemon
@@ -1612,16 +1797,9 @@ impl Transition<'_> {
             step(daemon, Input::Dialling(Dialling::All));
             out
         });
-        host.print = Some(print);
-        dir.reclaimed(&mut host.journals);
-        let scratch = dir.path().to_path_buf();
         if let Some((promise, what)) = broke {
             self.fail(Failure::Broke(promise, what));
         }
-        let out = out
-            .into_iter()
-            .map(|output| rehome(output, &scratch, &agents))
-            .collect();
         self.carry_out(h, out);
         // Dials waiting on the host are answered now that it listens.
         for l in 0..self.w.links.len() {
@@ -1640,16 +1818,17 @@ impl Transition<'_> {
             return;
         }
         host.up = false;
-        host.held.core = Vec::new();
-        host.print = None;
+        self.cores.stop_host(self.plan.hosts[h].id, host);
         host.ticked = None;
         host.timers.clear();
         self.w.dialling.retain(|(near, _), _| *near != h);
         for l in 0..self.w.links.len() {
             if self.w.links[l].a == h || self.w.links[l].b == h {
-                self.link_down(l);
+                self.link_down(l, wire::LinkCloseReason::Unspecified);
             }
         }
+        self.break_pairings(|near, far| near == h || far == h);
+        self.w.pairings.retain(|(near, _), _| *near != h);
         let calls: Vec<(usize, CallId)> = self
             .w
             .outgoing
@@ -1737,6 +1916,25 @@ impl Transition<'_> {
                     },
                 ),
             );
+            if let Some(said) = self.w.announced.get(&far) {
+                // The driver's own host always says whether it is signed
+                // in: one with no account says it is not.
+                let said = wire::Host {
+                    account_signed_in: Some(said.account_signed_in == Some(true)),
+                    ..said.clone()
+                };
+                let hello = wire::Hello {
+                    host: Some(said),
+                    ..wire::Hello::default()
+                };
+                let frame = wire::LinkMessage {
+                    body: Some(wire::link_message::Body::Hello(hello)),
+                };
+                self.push(
+                    Lane::Link(near, far),
+                    host(near, Input::LinkControl { link, frame }),
+                );
+            }
         }
     }
 
@@ -1746,9 +1944,55 @@ impl Transition<'_> {
         let Some(far) = self.host_index(to) else {
             return;
         };
+        if self.w.unpaired.contains(&(far, near))
+            && self.w.hosts[far].up
+            && (self.link_between(near, far)).is_some_and(|l| !self.w.links[l].severed)
+        {
+            self.refuse(near, to, attempt);
+            return;
+        }
         self.w.dialling.insert((near, far), attempt);
         if let Some(l) = self.link_between(near, far) {
             self.answer_dials(l);
+        }
+    }
+
+    /// Answers the dial of a host that the one it dials has unpaired.
+    fn refuse(&mut self, near: usize, to: HostId, attempt: AttemptId) {
+        let refused = Input::AttemptEnded {
+            host: to,
+            attempt,
+            outcome: AttemptOutcome::Revoked,
+        };
+        self.push(Lane::Local(near), host(near, refused));
+    }
+
+    /// The host trusts another no more, or again, as its core has just
+    /// stored: its shell lets go of the links the other has here, each
+    /// saying why, and refuses its dials.
+    fn trust_changed(&mut self, h: usize, other: HostId, changed: &TrustChanged) {
+        let Some(far) = self.host_index(other) else {
+            return;
+        };
+        match changed {
+            TrustChanged::Paired(_) => {
+                self.w.unpaired.remove(&(h, far));
+            }
+            TrustChanged::Removed(_) => {
+                self.w.unpaired.insert((h, far));
+                let own = self.plan.hosts[h].id;
+                if let Some(l) = self.link_between(h, far)
+                    && self.w.links[l].live.is_some()
+                {
+                    let revoked = Input::PeerRevoked { host: own };
+                    self.push(Lane::Link(far, h), host(far, revoked));
+                    self.link_down(l, wire::LinkCloseReason::UserRevoked);
+                }
+                if let Some(attempt) = self.w.dialling.remove(&(far, h)) {
+                    self.refuse(far, own, attempt);
+                }
+            }
+            TrustChanged::Remembered | TrustChanged::Unchanged => {}
         }
     }
 
@@ -1786,16 +2030,15 @@ impl Transition<'_> {
             .position(|link| (link.a, link.b) == (near, far) || (link.a, link.b) == (far, near))
     }
 
-    /// The link goes as a dead connection does: each end that runs hears
-    /// it go, and every call between them breaks.
-    fn link_down(&mut self, l: usize) {
+    /// The link goes: each end that runs hears it go, and why if that was
+    /// said, and every call between them breaks.
+    fn link_down(&mut self, l: usize, reason: wire::LinkCloseReason) {
         let Some(ids) = self.w.links[l].live.take() else {
             return;
         };
         let (a, b) = (self.w.links[l].a, self.w.links[l].b);
         for (near, far, link) in [(a, b, ids.0), (b, a, ids.1)] {
             if self.w.hosts[near].up {
-                let reason = wire::LinkCloseReason::Unspecified;
                 self.push(
                     Lane::Link(near, far),
                     host(near, Input::LinkDown { link, reason }),
@@ -1813,6 +2056,74 @@ impl Transition<'_> {
             .collect();
         for (caller, call) in calls {
             self.break_call(caller, call);
+        }
+    }
+
+    // --- pairing ------------------------------------------------------------
+
+    fn ask_peer(&mut self, near: usize, asking: Asking, far: usize, asked: Opened) -> PairingId {
+        let mut id = |h: usize| {
+            self.w.hosts[h].next_pairing += 1;
+            PairingId(self.w.hosts[h].next_pairing)
+        };
+        let (here, there) = ((near, id(near)), (far, id(far)));
+        self.w.pairings.extend([(here, there), (there, here)]);
+        let opened = |(h, session): (usize, PairingId), opened| {
+            host(h, Input::PairingOpened { session, opened })
+        };
+        // The connection opens there before anything is said on it.
+        self.push(Lane::Pairing(far, there.1), opened(there, asked));
+        let Delivery::Host(_, Dbg(asks)) = opened(here, Opened::Asker(Box::new(asking))) else {
+            unreachable!("a host's input");
+        };
+        self.feed(near, asks);
+        here.1
+    }
+
+    /// What a host's core says in a pairing conversation sets off for the
+    /// other side, if that has not ended it.
+    fn say_to_peer(&mut self, h: usize, session: PairingId, message: PairMessage) {
+        let Some(&there) = self.w.pairings.get(&(h, session)) else {
+            return;
+        };
+        if self.w.pairings.contains_key(&there) {
+            let (far, session) = there;
+            let said = Input::PairingMessage { session, message };
+            self.push(Lane::Pairing(far, session), host(far, said));
+        }
+    }
+
+    /// A host's core ends its side of a pairing conversation: the other
+    /// side hears it over, and why.
+    fn pairing_ended(&mut self, h: usize, session: PairingId, failure: Option<PairFailure>) {
+        let Some(there) = self.w.pairings.remove(&(h, session)) else {
+            return;
+        };
+        if let Some(failure) = &failure {
+            self.w.fell_through.insert((h, session), failure.clone());
+        }
+        if self.w.pairings.contains_key(&there) {
+            let (far, session) = there;
+            let status = failure;
+            let closed = Input::PairingClosed { session, status };
+            self.push(Lane::Pairing(far, session), host(far, closed));
+        }
+    }
+
+    /// The connection under every pairing conversation `between` picks, by
+    /// its two hosts, breaks: each side that runs hears it go.
+    fn break_pairings(&mut self, between: impl Fn(usize, usize) -> bool) {
+        let broken: Vec<(usize, PairingId)> = self
+            .w
+            .pairings
+            .iter()
+            .filter(|((near, _), (far, _))| between(*near, *far))
+            .map(|(side, _)| *side)
+            .collect();
+        for (h, session) in broken {
+            let status = None;
+            let closed = Input::PairingClosed { session, status };
+            self.push(Lane::Pairing(h, session), host(h, closed));
         }
     }
 
@@ -2060,6 +2371,24 @@ impl Transition<'_> {
                 Output::HangUp { call } => self.hang_up(h, call),
                 Output::Answer { call, response } => self.answered(h, call, response),
                 Output::EndCall { call, status } => self.ended(h, call, status),
+                Output::Shell(ShellWork::Trust {
+                    changed: Some((other, changed)),
+                    ..
+                }) => self.trust_changed(h, other, &changed),
+                Output::Shell(work) => {
+                    let host = self.plan.hosts[h].id;
+                    if let Some(ground) = self.cores.ground() {
+                        ground.shell(host, work);
+                    }
+                }
+                Output::Ingested { report, .. } => {
+                    let host = self.plan.hosts[h].id;
+                    if report.turn_ends > 0
+                        && let Some(ground) = self.cores.ground()
+                    {
+                        ground.turn_ended(host);
+                    }
+                }
                 Output::DialAgent { agent } => match self.process_of(agent) {
                     Some(p) => self.push(Lane::Dial(p), Delivery::Dial(p)),
                     None => {
@@ -2078,7 +2407,12 @@ impl Transition<'_> {
                         self.w.processes[p].written.remove(&input_id);
                     }
                 }
-                Output::SpawnAgent { spec, .. } => self.spawn_process(h, *spec),
+                Output::SpawnAgent { dir, spec, .. } => {
+                    if let Some(ground) = self.cores.ground() {
+                        ground.spawned(&dir, &spec);
+                    }
+                    self.spawn_process(h, *spec);
+                }
                 Output::Job { id, op } => {
                     self.push(Lane::Job(h, id), Delivery::Job(h, id, Dbg(op)));
                 }
@@ -2093,27 +2427,36 @@ impl Transition<'_> {
                         "{name}'s core asked for a dump: {reason:?}"
                     )));
                 }
+                Output::SendFile { call, path, range } => {
+                    let Some(ground) = self.cores.ground() else {
+                        continue;
+                    };
+                    match ground.read_file(&path, range) {
+                        Ok(read) => {
+                            self.answered(h, call, read);
+                            self.ended(h, call, Status::Ok);
+                        }
+                        Err(error) => self.ended(h, call, Status::Failed(error)),
+                    }
+                }
                 Output::Dial { host, attempt, .. } => self.dial(h, host, attempt),
                 Output::Abandon { host, .. } => {
                     if let Some(far) = self.host_index(host) {
                         self.w.dialling.remove(&(h, far));
                     }
                 }
+                Output::Pair { session, message } => self.say_to_peer(h, session, message),
+                Output::PairEnded { session, failure } => self.pairing_ended(h, session, failure),
                 // Channels are the links' own here: a call is carried
-                // whenever its link is up. Pairing, relays and the shell's
+                // whenever its link is up. Relays and the shell's other
                 // bookkeeping have no part in a net of cores.
                 Output::Channel(_)
                 | Output::DropRoute { .. }
                 | Output::DialRelay { .. }
                 | Output::Rediscover
-                | Output::SendFile { .. }
                 | Output::ForgetAgent { .. }
-                | Output::Ingested { .. }
                 | Output::Drained { .. }
                 | Output::Retained(_)
-                | Output::Shell(_)
-                | Output::Pair { .. }
-                | Output::PairEnded { .. }
                 | Output::RefuseResumed { .. }
                 | Output::PeerAddresses { .. }
                 | Output::ObservedAddress { .. }
@@ -2159,17 +2502,17 @@ impl Transition<'_> {
         );
     }
 
-    /// Runs a job the way the drivers' fakes do; none when its result
-    /// waits on something else.
+    /// Runs a job: what ends or waits on a process is the net's own, and
+    /// the rest its ground's, or done the way the drivers' fakes do; none
+    /// when its result waits on something else.
     fn run_job(&mut self, h: usize, id: JobId, op: Job) -> Option<JobResult> {
+        if let Job::RemoveDir { path } = &op {
+            let home = self.agents_home(h);
+            self.w.hosts[h]
+                .journals
+                .retain(|agent, _| daemon_core::ingest::agent_dir(&home, *agent) != *path);
+        }
         Some(match op {
-            Job::RemoveDir { path } => {
-                let home = agents_home(self.plan.hosts[h].id);
-                self.w.hosts[h]
-                    .journals
-                    .retain(|agent, _| daemon_core::ingest::agent_dir(&home, *agent) != path);
-                JobResult::Done
-            }
             Job::KillAgent { agent } => match self.process_of(agent) {
                 Some(p) => {
                     self.w.processes[p].provider.kill();
@@ -2186,6 +2529,10 @@ impl Transition<'_> {
                     self.w.unlocking.push((h, id, agent, until));
                     return None;
                 }
+            }
+            op if self.cores.ground().is_some() => {
+                let host = self.plan.hosts[h].id;
+                self.cores.ground()?.job(host, op)
             }
             Job::NextSpec {
                 agent, bootstrap, ..
@@ -2208,7 +2555,8 @@ impl Transition<'_> {
             }),
             // Nothing reads back what these write: the trust file, the
             // store's main file, blobs and drafts.
-            Job::Fsync { .. }
+            Job::RemoveDir { .. }
+            | Job::Fsync { .. }
             | Job::WriteBlob { .. }
             | Job::CheckpointWal
             | Job::RefreshToken { .. }
@@ -2252,12 +2600,13 @@ impl Transition<'_> {
             .rev()
             .find(|process| process.agent == agent_id)
             .map_or(0, |process| process.provider.named());
+        let told = self.w.told.get(&agent_id).copied().unwrap_or(0);
         let p = self.w.processes.len();
         self.w.processes.push(Process {
             host: h,
             agent: agent_id,
-            core: Some(Core(core.value())),
-            provider: Provider::start(named),
+            core: None,
+            provider: Provider::start(named, told),
             running: true,
             conn: None,
             conns: 0,
@@ -2266,6 +2615,7 @@ impl Transition<'_> {
             timers: BTreeMap::new(),
         });
         self.w.running.insert(agent_id, p);
+        self.cores.start_agent(p, &mut self.w.processes[p], core);
         self.carry_out_agent(p, out);
     }
 
@@ -2276,11 +2626,6 @@ impl Transition<'_> {
         if !process.running {
             return;
         }
-        let Some(Core(value)) = &process.core else {
-            return;
-        };
-        let mut core = Agent::<Kind>::from_value(value).expect("an agent's value restores");
-        let deciding = core.exiting().is_none();
         let at_turn_end =
             matches!(&input, agent_core::Input::Provider(fact) if is_turn_end(&fact.payload));
         let at_turn_end_or_deadline =
@@ -2294,21 +2639,25 @@ impl Transition<'_> {
         let turn_running = at_turn_end || process.provider.turn_running();
         let kind = agent_input(&input);
         let mut out = Vec::new();
-        core.step(agent_core::Input::Tick { now_ms: now }, &mut out);
-        core.step(input, &mut out);
-        let early = core
-            .exiting()
-            .filter(|cause| {
-                deciding
-                    && !decided_in_its_time(
-                        cause,
-                        at_turn_end_or_deadline,
-                        at_suspension_deadline,
-                        turn_running,
-                    )
-            })
-            .map(|cause| format!("decided to exit {cause:?} on {kind} while a turn ran"));
-        process.core = Some(Core(core.value()));
+        let stepped = self.cores.step_agent(p, process, |core| {
+            let deciding = core.exiting().is_none();
+            core.step(agent_core::Input::Tick { now_ms: now }, &mut out);
+            core.step(input, &mut out);
+            core.exiting()
+                .filter(|cause| {
+                    deciding
+                        && !decided_in_its_time(
+                            cause,
+                            at_turn_end_or_deadline,
+                            at_suspension_deadline,
+                            turn_running,
+                        )
+                })
+                .map(|cause| format!("decided to exit {cause:?} on {kind} while a turn ran"))
+        });
+        let Some(early) = stepped else {
+            return;
+        };
         if let Some(early) = early {
             let what = format!("{} {early}", self.agent_name(p));
             self.fail(Failure::Broke(EXITS_AT_TURN_END, what));
@@ -2326,21 +2675,32 @@ impl Transition<'_> {
                 return;
             }
             match output {
-                // Nothing reads back the facts ring, the blobs or the log.
-                Out::Record(_) | Out::WriteBlob { .. } | Out::Log { .. } => {}
+                // Nothing reads back the facts ring or the log.
+                Out::Record(_) | Out::Log { .. } => {}
+                Out::WriteBlob { hash, bytes } => {
+                    let process = &self.w.processes[p];
+                    let dir = daemon_core::ingest::agent_dir(
+                        &self.agents_home(process.host),
+                        process.agent,
+                    );
+                    if let Some(ground) = self.cores.ground() {
+                        ground.write_blob(&dir.join(BLOBS), &hash, &bytes);
+                    }
+                }
                 // A process playing a recorded journal writes that instead.
                 Out::AppendJournal(_)
                     if self.plan.recorded.contains_key(&self.w.processes[p].agent) => {}
                 Out::AppendJournal(step) => {
-                    let process = &self.w.processes[p];
-                    let journal = self.w.hosts[process.host]
-                        .journals
-                        .entry(process.agent)
-                        .or_default();
-                    append(journal, &step);
+                    let (h, agent) = (self.w.processes[p].host, self.w.processes[p].agent);
+                    self.append(h, agent, &step);
                 }
                 Out::WriteProvider(effect) => {
                     let process = &mut self.w.processes[p];
+                    if self.plan.tracing
+                        && let interpret::Effect::ProviderWrite(bytes) = &effect
+                    {
+                        self.written.push((process.agent, bytes.clone()));
+                    }
                     let script = self
                         .plan
                         .scripts
@@ -2376,7 +2736,12 @@ impl Transition<'_> {
                     id,
                     op: agent_core::AgentJob::ReadGit,
                 } => {
-                    let result = agent_core::JobResult::Git(None);
+                    let spec = self.w.specs.get(&self.w.processes[p].agent);
+                    let git = self
+                        .cores
+                        .ground()
+                        .and_then(|ground| ground.read_git(&spec.expect("a process has a spec").0));
+                    let result = agent_core::JobResult::Git(git);
                     self.push(
                         Lane::AgentJob(p, id),
                         agent(p, agent_core::Input::JobDone { job: id, result }),
@@ -2424,9 +2789,11 @@ impl Transition<'_> {
         process.running = false;
         process.timers.clear();
         let (h, agent_id) = (process.host, process.agent);
-        if let Some(Core(value)) = process.core.take() {
-            let core = Agent::<Kind>::from_value(&value).expect("an agent's value restores");
-            self.w.resumes.insert(agent_id, core.checkpoint());
+        if let Some(told) = self.w.told.get_mut(&agent_id) {
+            *told = process.provider.played();
+        }
+        if let Some(checkpoint) = self.cores.end_agent(p, process) {
+            self.w.resumes.insert(agent_id, checkpoint);
         }
         if self.w.running.get(&agent_id) == Some(&p) {
             self.w.running.remove(&agent_id);
@@ -2557,15 +2924,13 @@ impl Transition<'_> {
         }
     }
 
-    fn relay(&mut self, p: usize, input: wire::Input) -> Result<(), String> {
+    fn relay(&mut self, p: usize, id: Vec<u8>, of: ctl_frame::Of) -> Result<(), String> {
         let process = &mut self.w.processes[p];
         let Some(connection) = process.conn.filter(|_| process.running) else {
             return Err("the agent's process is not connected".to_owned());
         };
-        process.relayed.insert(input.input_id.clone(), None);
-        let frame = CtlFrame {
-            of: Some(ctl_frame::Of::Input(input)),
-        };
+        process.relayed.insert(id, None);
+        let frame = CtlFrame { of: Some(of) };
         self.push(
             Lane::ToAgent(p, connection),
             agent(p, agent_core::Input::Control { connection, frame }),
@@ -2638,10 +3003,16 @@ impl Transition<'_> {
     }
 }
 
-/// An output whose path names an agent's directory under this thread's
-/// directory, named under the host's home instead, so what the net holds
-/// reads the same on every thread.
-fn rehome(output: Output, scratch: &Path, home: &Path) -> Output {
+/// What a step asked for, each path naming an agent's directory under this
+/// thread's directory named under the host's home instead, so what the net
+/// holds reads the same on every thread.
+pub(super) fn rehome(out: Vec<Output>, scratch: &Path, home: &Path) -> Vec<Output> {
+    out.into_iter()
+        .map(|output| rehomed(output, scratch, home))
+        .collect()
+}
+
+fn rehomed(output: Output, scratch: &Path, home: &Path) -> Output {
     let moved = |path: PathBuf| match path.strip_prefix(scratch) {
         Ok(rest) => home.join(rest),
         Err(_) => path,
@@ -2834,12 +3205,12 @@ fn frame_kind(frame: &CtlFrame) -> &'static str {
 
 /// This thread's stores and agents' directories, one of each per host it
 /// has stepped.
-struct Scratch {
+pub(super) struct Scratch {
     hosts: HashMap<HostId, (Slot, Dir)>,
 }
 
 impl Scratch {
-    fn of(&mut self, id: HostId) -> &mut (Slot, Dir) {
+    pub(super) fn of(&mut self, id: HostId) -> &mut (Slot, Dir) {
         self.hosts.entry(id).or_insert_with(|| {
             let dir = Dir::new();
             (Slot::beside(&id.0, &dir), dir)
@@ -2847,7 +3218,7 @@ impl Scratch {
     }
 }
 
-fn with_scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
+pub(super) fn with_scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
     thread_local! {
         static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch { hosts: HashMap::new() });
     }

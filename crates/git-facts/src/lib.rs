@@ -21,8 +21,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::{LazyLock, Mutex};
 
-use tokio::io::AsyncWriteExt;
-
 pub mod browse;
 pub mod compare;
 pub mod objects;
@@ -329,21 +327,19 @@ pub async fn add_worktree(
     }
     let destination_text = destination.to_string_lossy();
     // Long paths on, so a deep repository's files fit on Windows.
-    let added = as_configured(repository)
-        .args([
-            "-c",
-            "core.longpaths=true",
-            "worktree",
-            "add",
-            "--quiet",
-            "-b",
-            branch,
-            &destination_text,
-            "HEAD",
-        ])
-        .output()
-        .await
-        .map_err(GitError::Spawn)?;
+    let mut add = as_configured(repository);
+    add.args([
+        "-c",
+        "core.longpaths=true",
+        "worktree",
+        "add",
+        "--quiet",
+        "-b",
+        branch,
+        &destination_text,
+        "HEAD",
+    ]);
+    let added = finished(add, None).await?;
     if !added.status.success() {
         return Err(WorktreeError::Git(text(&added.stderr)));
     }
@@ -364,27 +360,32 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
         return Ok(None);
     };
     let cwd = Path::new(&root);
-    let branch = answer(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
-    let head = answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?;
-    let base_branch = match recorded_base {
-        Some(base) => Some(base.to_owned()),
-        None => default_branch(cwd).await?,
-    };
+    let (branch, head, remote, default) = tokio::try_join!(
+        answer(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        answer(cwd, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
+        answer(cwd, &["config", "--get", "remote.origin.url"]),
+        async {
+            match recorded_base {
+                Some(base) => Ok(Some((base.to_owned(), None))),
+                None => default_branch(cwd).await,
+            }
+        },
+    )?;
+    let (base_branch, listed) = default.unzip();
     let against = match &head {
         Some(head) => head.clone(),
         None => empty_tree(cwd).await?,
     };
     let uncommitted = Some(totals(cwd, &against).await?);
     let on_branch = match (&base_branch, &head) {
-        (Some(base), Some(head)) => match branch_base(cwd, base).await? {
+        (Some(base), Some(head)) => match branch_base(cwd, base, listed.flatten()).await? {
             Some(used) if used.commit.as_deref() == Some(head.as_str()) => uncommitted,
             Some(used) => Some(totals(cwd, used.commit.as_deref().unwrap_or(head)).await?),
             None => None,
         },
         _ => None,
     };
-    let remote = answer(cwd, &["config", "--get", "remote.origin.url"])
-        .await?
+    let remote = remote
         .map(|url| remote_identity(&url))
         .filter(|remote| !remote.is_empty());
     Ok(Some(GitFacts {
@@ -423,15 +424,10 @@ pub fn checkout(dir: &Path) -> Option<Checkout> {
 pub fn working_tree(dir: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
     let dir = os::fs::canonical(dir).ok()?;
     let root = dir.ancestors().find(|dir| dir.join(".git").exists())?;
-    let dot_git = root.join(".git");
     let mut main = None;
-    if dot_git.is_file()
-        && let Ok(text) = std::fs::read_to_string(&dot_git)
-        && let Some(gitdir) = text.trim().strip_prefix("gitdir:")
-    {
+    if let Some(gitdir) = linked_dir(root) {
         // `<repository>/.git/worktrees/<name>`; a submodule's points under
         // `.git/modules` and is a repository of its own.
-        let gitdir = root.join(gitdir.trim());
         if let Some(worktrees) = gitdir.parent()
             && worktrees
                 .file_name()
@@ -444,6 +440,24 @@ pub fn working_tree(dir: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
         }
     }
     Some((root.to_owned(), main))
+}
+
+/// The private git directory of the working tree whose top is `root`, as
+/// [`working_tree`] names it, read from the file system alone: its `.git`
+/// folder, or where a linked worktree's or submodule's `.git` file points.
+pub fn private_dir(root: &Path) -> Option<PathBuf> {
+    let dot_git = root.join(".git");
+    match dot_git.is_dir() {
+        true => Some(dot_git),
+        false => os::fs::canonical(&linked_dir(root)?).ok(),
+    }
+}
+
+/// Where the `.git` file at the top of `root` points, uncanonical.
+fn linked_dir(root: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(root.join(".git")).ok()?;
+    let gitdir = text.trim().strip_prefix("gitdir:")?;
+    Some(root.join(gitdir.trim()))
 }
 
 /// Where the origin of the repository at `cwd` points, as
@@ -522,14 +536,15 @@ fn is_drive(letter: &str, rest: &str) -> bool {
 /// ran from, with which lines changed of the files `lines_of`. The person's
 /// index is not touched and nothing is stored.
 pub async fn changes(cwd: &Path, base: &Base, lines_of: &[String]) -> Result<Changes, GitError> {
-    let inside = run(cwd, None, &["rev-parse", "--is-inside-work-tree"], None).await?;
-    if !inside.status.success() || text(&inside.stdout) != "true" {
-        return Err(GitError::NotARepository);
-    }
-    let root = answer(cwd, &["rev-parse", "--show-toplevel"])
-        .await?
-        .map(PathBuf::from)
-        .ok_or(GitError::NotARepository)?;
+    // One git for both: inside the `.git` folder git is in a repository
+    // but no working tree, and fails to name a top.
+    let asked = ["rev-parse", "--is-inside-work-tree", "--show-toplevel"];
+    let inside = run(cwd, None, &asked, None).await?;
+    let said = text(&inside.stdout);
+    let root = match said.split_once('\n') {
+        Some(("true", root)) if inside.status.success() && !root.is_empty() => PathBuf::from(root),
+        _ => return Err(GitError::NotARepository),
+    };
     // Everything from here runs at the top: git names files from there,
     // and listing untracked files from a subfolder would see only that
     // subfolder, so an agent working in one would get a partial answer.
@@ -542,7 +557,7 @@ pub async fn changes(cwd: &Path, base: &Base, lines_of: &[String]) -> Result<Cha
         },
         Base::Branch(branch) => {
             let fork = match head {
-                Some(_) => fork_point(cwd, branch).await?,
+                Some(_) => fork_point(cwd, branch, None).await?,
                 None => None,
             };
             UsedBase {
@@ -552,12 +567,12 @@ pub async fn changes(cwd: &Path, base: &Base, lines_of: &[String]) -> Result<Cha
             }
         }
         Base::Default { recorded_branch } => {
-            let branch = match recorded_branch {
-                Some(branch) => Some(branch.clone()),
-                None => default_branch(cwd).await?,
+            let (branch, listed) = match recorded_branch {
+                Some(branch) => (Some(branch.clone()), None),
+                None => default_branch(cwd).await?.unzip(),
             };
             match (branch, &head) {
-                (Some(branch), Some(_)) => branch_base(cwd, &branch)
+                (Some(branch), Some(_)) => branch_base(cwd, &branch, listed.flatten())
                     .await?
                     .ok_or(GitError::NoForkPoint(branch))?,
                 // Before the first commit, or with no base branch to be
@@ -621,9 +636,9 @@ pub async fn own_commits(cwd: &Path) -> Result<Option<u32>, GitError> {
         return Ok(None);
     };
     let cwd = cwd.to_owned();
-    tokio::task::spawn_blocking(move || branch_own_commits(&cwd, &branch))
+    os::task::aside(move || branch_own_commits(&cwd, &branch))
         .await
-        .map_err(|error| GitError::Spawn(std::io::Error::other(error)))?
+        .map_err(GitError::Spawn)?
 }
 
 /// How many commits `branch` of the repository `repository` (any folder in
@@ -667,25 +682,117 @@ pub fn branch_goes(own_commits: Option<u32>) -> bool {
 }
 
 /// The repository's default branch: what `origin/HEAD` names, else the
+/// One line read from `for-each-ref` with [`REF_FORMAT`].
+struct RefLine {
+    checked_out: bool,
+    refname: String,
+    symref: Option<String>,
+    upstream: Option<String>,
+    object: String,
+}
+
+/// What one `for-each-ref` read learned about a candidate base branch: its
+/// refs, whether `HEAD` is symbolically on its local branch, that branch's
+/// verified upstream (if any), and its tip commit.
+pub(crate) struct BranchRefs {
+    pub(crate) refs: Vec<String>,
+    pub(crate) checked_out: bool,
+    pub(crate) upstream: Option<String>,
+    pub(crate) head_commit: Option<String>,
+}
+
+// Put `%(refname)` first so `text()`'s `.trim()` never strips a leading
+// space from `%(HEAD)` when the first listed ref is not checked out.
+const REF_FORMAT: &str = "%(refname)%09%(HEAD)%09%(symref:short)%09%(upstream)%09%(objectname)";
+
+fn parse_ref_lines(listed: &str) -> Vec<RefLine> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            let refname = parts.next()?.to_owned();
+            let head = parts.next()?;
+            let symref = parts
+                .next()
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let upstream = parts
+                .next()
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let object = parts.next().unwrap_or_default().to_owned();
+            Some(RefLine {
+                checked_out: head == "*",
+                refname,
+                symref,
+                upstream,
+                object,
+            })
+        })
+        .collect()
+}
+
+fn extract_branch_refs(lines: &[RefLine], branch: &str) -> BranchRefs {
+    let own = format!("refs/heads/{branch}");
+    let origin = format!("refs/remotes/origin/{branch}");
+    let named = format!("refs/remotes/{branch}");
+    let own_line = lines.iter().find(|line| line.refname == own);
+    let origin_line = lines.iter().find(|line| line.refname == origin);
+    let named_line = lines.iter().find(|line| line.refname == named);
+    let mut refs = Vec::new();
+    if own_line.is_some() {
+        refs.push(own);
+    }
+    if origin_line.is_some() {
+        refs.push(origin);
+    }
+    if refs.is_empty() && named_line.is_some() {
+        refs.push(named);
+    }
+    BranchRefs {
+        refs,
+        checked_out: own_line.is_some_and(|line| line.checked_out),
+        upstream: own_line.and_then(|line| line.upstream.clone()),
+        head_commit: own_line
+            .map(|line| line.object.clone())
+            .filter(|id| !id.is_empty()),
+    }
+}
+
+/// The repository's default branch: origin's HEAD if set, else the
 /// configured default for new repositories, else `main` or `master`,
-/// whichever exists.
-async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
-    if let Some(remote) = answer(
+/// whichever exists. With it, the refs it is read from ([`BranchRefs`])
+/// when finding it listed them, so reading where HEAD left it next need not
+/// spawn git to list refs, read `HEAD`, or check `@{upstream}` again.
+async fn default_branch(cwd: &Path) -> Result<Option<(String, Option<BranchRefs>)>, GitError> {
+    // One `for-each-ref` covers origin/HEAD and the common default branches
+    // (`main`, `master`) together with `%(HEAD)` and `%(upstream)`.
+    let listed = answer(
         cwd,
         &[
-            "symbolic-ref",
-            "--quiet",
-            "--short",
+            "for-each-ref",
+            &format!("--format={REF_FORMAT}"),
             "refs/remotes/origin/HEAD",
+            "refs/heads/main",
+            "refs/remotes/origin/main",
+            "refs/heads/master",
+            "refs/remotes/origin/master",
         ],
     )
     .await?
+    .unwrap_or_default();
+    let lines = parse_ref_lines(&listed);
+    if let Some(remote) = lines
+        .iter()
+        .find(|line| line.refname == "refs/remotes/origin/HEAD")
+        .and_then(|line| line.symref.as_deref())
     {
-        return Ok(Some(
-            remote
-                .strip_prefix("origin/")
-                .map_or(remote.clone(), str::to_owned),
-        ));
+        let name = remote
+            .strip_prefix("origin/")
+            .map_or_else(|| remote.to_owned(), str::to_owned);
+        let cached =
+            matches!(name.as_str(), "main" | "master").then(|| extract_branch_refs(&lines, &name));
+        return Ok(Some((name, cached)));
     }
     let configured = answer(cwd, &["config", "--get", "init.defaultBranch"]).await?;
     for candidate in configured
@@ -693,8 +800,12 @@ async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
         .map(String::as_str)
         .chain(["main", "master"])
     {
-        if !branch_refs(cwd, candidate).await?.is_empty() {
-            return Ok(Some(candidate.to_owned()));
+        let info = match candidate {
+            "main" | "master" => extract_branch_refs(&lines, candidate),
+            _ => branch_refs(cwd, candidate).await?,
+        };
+        if !info.refs.is_empty() {
+            return Ok(Some((candidate.to_owned(), Some(info))));
         }
     }
     Ok(None)
@@ -705,26 +816,24 @@ async fn default_branch(cwd: &Path) -> Result<Option<String>, GitError> {
 /// which is how the default rule reports an upstream. So every name the
 /// rule reports as the base can be asked for again and finds the same
 /// commit.
-async fn branch_refs(cwd: &Path, branch: &str) -> Result<Vec<String>, GitError> {
-    let mut found = Vec::new();
-    for name in [
-        format!("refs/heads/{branch}"),
-        format!("refs/remotes/origin/{branch}"),
-    ] {
-        if exists(cwd, &name).await? {
-            found.push(name);
-        }
-    }
+async fn branch_refs(cwd: &Path, branch: &str) -> Result<BranchRefs, GitError> {
+    let own = format!("refs/heads/{branch}");
+    let origin = format!("refs/remotes/origin/{branch}");
     let named = format!("refs/remotes/{branch}");
-    if found.is_empty() && exists(cwd, &named).await? {
-        found.push(named);
-    }
-    Ok(found)
-}
-
-async fn exists(cwd: &Path, name: &str) -> Result<bool, GitError> {
-    let found = answer(cwd, &["rev-parse", "--verify", "--quiet", name]).await?;
-    Ok(found.is_some())
+    // One git for the three, plus `%(HEAD)` and `%(upstream)`.
+    let listed = answer(
+        cwd,
+        &[
+            "for-each-ref",
+            &format!("--format={REF_FORMAT}"),
+            &own,
+            &origin,
+            &named,
+        ],
+    )
+    .await?
+    .unwrap_or_default();
+    Ok(extract_branch_refs(&parse_ref_lines(&listed), branch))
 }
 
 /// Where HEAD left `base`: their merge base. None when the base does not
@@ -735,14 +844,38 @@ async fn exists(cwd: &Path, name: &str) -> Result<bool, GitError> {
 /// while the local branch was last pulled days ago, and commits made on the
 /// local branch may not be pushed yet. HEAD left the base at the last
 /// commit it shares with either, which is what git answers for one commit
-/// against several.
-async fn fork_point(cwd: &Path, base: &str) -> Result<Option<String>, GitError> {
-    let refs = branch_refs(cwd, base).await?;
-    if refs.is_empty() {
+/// against several. `listed` are `base`'s refs when they are known.
+async fn fork_point(
+    cwd: &Path,
+    base: &str,
+    listed: Option<BranchRefs>,
+) -> Result<Option<String>, GitError> {
+    let info = match listed {
+        Some(info) => info,
+        None => branch_refs(cwd, base).await?,
+    };
+    fork_point_from(cwd, base, &info).await
+}
+
+async fn fork_point_from(
+    cwd: &Path,
+    base: &str,
+    info: &BranchRefs,
+) -> Result<Option<String>, GitError> {
+    if info.refs.is_empty() {
         return Ok(None);
     }
+    // When HEAD is symbolically on `refs/heads/<base>` and that is the only
+    // ref of the base, `merge-base HEAD refs/heads/<base>` is `HEAD` itself.
+    if info.checked_out
+        && info.refs.len() == 1
+        && info.refs[0] == format!("refs/heads/{base}")
+        && let Some(commit) = &info.head_commit
+    {
+        return Ok(Some(commit.clone()));
+    }
     let mut asked = vec!["merge-base", "HEAD"];
-    asked.extend(refs.iter().map(String::as_str));
+    asked.extend(info.refs.iter().map(String::as_str));
     answer(cwd, &asked).await
 }
 
@@ -757,23 +890,29 @@ async fn fork_point(cwd: &Path, base: &str) -> Result<Option<String>, GitError> 
 /// its own, though its merge base is HEAD as on `base` itself: asking its
 /// upstream would count `base`'s commits since it was pushed as the
 /// agent's.
-async fn branch_base(cwd: &Path, base: &str) -> Result<Option<UsedBase>, GitError> {
-    Ok(branch_base_with_head(cwd, base)
+async fn branch_base(
+    cwd: &Path,
+    base: &str,
+    listed: Option<BranchRefs>,
+) -> Result<Option<UsedBase>, GitError> {
+    Ok(branch_base_with_head(cwd, base, listed)
         .await?
         .map(|(used, _)| used))
 }
 
-/// [`branch_base`], also returning the symbolic ref checked out at `HEAD` so
-/// callers that need both do not spawn `symbolic-ref HEAD` twice.
+/// [`branch_base`], also returning whether `HEAD` is symbolically on
+/// `refs/heads/<base>` so callers that need to know do not spawn
+/// `symbolic-ref HEAD` again.
 async fn branch_base_with_head(
     cwd: &Path,
     base: &str,
-) -> Result<Option<(UsedBase, Option<String>)>, GitError> {
-    let (fork, checked_out) = tokio::try_join!(
-        fork_point(cwd, base),
-        answer(cwd, &["symbolic-ref", "--quiet", "HEAD"]),
-    )?;
-    let Some(fork) = fork else {
+    listed: Option<BranchRefs>,
+) -> Result<Option<(UsedBase, bool)>, GitError> {
+    let info = match listed {
+        Some(info) => info,
+        None => branch_refs(cwd, base).await?,
+    };
+    let Some(fork) = fork_point_from(cwd, base, &info).await? else {
         return Ok(None);
     };
     let mut used = UsedBase {
@@ -781,33 +920,22 @@ async fn branch_base_with_head(
         upstream: None,
         commit: Some(fork),
     };
-    if checked_out.as_deref() != Some(format!("refs/heads/{base}").as_str()) {
-        return Ok(Some((used, checked_out)));
+    if !info.checked_out {
+        return Ok(Some((used, false)));
     }
-    // A branch with no upstream, or one that is gone, has none to ask.
-    let upstream = answer(
-        cwd,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "--symbolic-full-name",
-            "@{upstream}",
-        ],
-    )
-    .await?;
-    if let Some(upstream) = upstream
-        && let Some(commit) = answer(cwd, &["merge-base", &upstream, "HEAD"]).await?
+    // `%(upstream)` is empty when no upstream is set or when its ref is gone.
+    if let Some(upstream) = &info.upstream
+        && let Some(commit) = answer(cwd, &["merge-base", upstream, "HEAD"]).await?
     {
         let short = upstream
             .strip_prefix("refs/remotes/")
             .or_else(|| upstream.strip_prefix("refs/heads/"))
-            .unwrap_or(&upstream)
+            .unwrap_or(upstream)
             .to_owned();
         used.upstream = Some(short);
         used.commit = Some(commit);
     }
-    Ok(Some((used, checked_out)))
+    Ok(Some((used, true)))
 }
 
 /// The empty tree's id in this repository's hash.
@@ -956,8 +1084,14 @@ impl<'a> Scratch<'a> {
 
     /// The copy of the person's index alone, nothing marked in it.
     async fn copied(cwd: &'a Path) -> Result<Self, GitError> {
-        let own = text(&checked(cwd, None, &["rev-parse", "--absolute-git-dir"]).await?);
-        Self::copied_with_git_dir(cwd, Path::new(&own)).await
+        // The disk says where it is without a git of its own, as it does
+        // for every working tree but one git alone can find.
+        let read = working_tree(cwd).and_then(|(root, _)| private_dir(&root));
+        let own = match read {
+            Some(own) => own,
+            None => text(&checked(cwd, None, &["rev-parse", "--absolute-git-dir"]).await?).into(),
+        };
+        Self::copied_with_git_dir(cwd, &own).await
     }
 
     /// [`Self::copied`] when the repository's git directory is already known,
@@ -1046,10 +1180,7 @@ impl<'a> Scratch<'a> {
             .env("GIT_DIR", &own)
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_COMMON_DIR");
-        succeeded(
-            &["update-index"],
-            unsplit.output().await.map_err(GitError::Spawn)?,
-        )?;
+        succeeded(&["update-index"], finished(unsplit, None).await?)?;
         std::fs::File::options()
             .write(true)
             .open(self.index())
@@ -1466,7 +1597,7 @@ async fn attributes_at(
     args.extend(&ATTRIBUTES[1..]);
     let mut check = store.reading(cwd, &args);
     check.env("GIT_INDEX_FILE", &index);
-    let output = objects::finish(check, Some(input.clone())).await?;
+    let output = finished(check, Some(input.clone())).await?;
     if output.status.success() {
         return Ok(output.stdout);
     }
@@ -1524,7 +1655,7 @@ async fn sizes(
     let args = ["cat-file", "--batch-check=%(objectname) %(objectsize)"];
     let output = succeeded(
         &args,
-        objects::finish(read_with(cwd, store, &args), Some(input.into_bytes())).await?,
+        finished(read_with(cwd, store, &args), Some(input.into_bytes())).await?,
     )?;
     Ok(text(&output)
         .lines()
@@ -1545,59 +1676,35 @@ async fn objects(
     store: Option<&objects::ObjectStore>,
     ids: &[&str],
 ) -> Result<Vec<Vec<u8>>, GitError> {
-    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     let args = ["cat-file", "--batch"];
     let input: String = ids.iter().map(|id| format!("{id}\n")).collect();
-    let mut child = read_with(cwd, store, &args)
+    let mut command = read_with(cwd, store, &args);
+    if !os::task::in_a_runtime() {
+        let output = succeeded(&args, finished(command, Some(input.into_bytes())).await?)?;
+        return heads(output.as_slice(), ids.len())
+            .await
+            .map_err(GitError::Spawn);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .spawn()
         .map_err(GitError::Spawn)?;
     let mut stdin = child.stdin.take().expect("standard input is piped");
-    let mut stdout = tokio::io::BufReader::new(child.stdout.take().expect("output is piped"));
+    let stdout = tokio::io::BufReader::new(child.stdout.take().expect("output is piped"));
     let mut stderr = child.stderr.take().expect("errors are piped");
     // Written while the output is read, so neither side waits on a full
     // pipe; closing it when done is what lets git finish.
     let write = async move {
         let _ = stdin.write_all(input.as_bytes()).await;
     };
-    let read = async {
-        // Each object is `id type size LF`, its bytes, then LF; one missing
-        // is `id missing LF`.
-        let mut contents = Vec::with_capacity(ids.len());
-        let mut header = Vec::new();
-        while contents.len() < ids.len() {
-            header.clear();
-            if stdout.read_until(b'\n', &mut header).await? == 0 {
-                break;
-            }
-            let header = String::from_utf8_lossy(&header);
-            let header = header.trim_end();
-            let size = header
-                .rsplit(' ')
-                .next()
-                .and_then(|size| size.parse::<u64>().ok())
-                .filter(|_| !header.ends_with(" missing"));
-            let Some(size) = size else {
-                contents.push(Vec::new());
-                continue;
-            };
-            let window = size.min(HEADER_BYTES as u64);
-            let mut head = Vec::with_capacity(window as usize);
-            (&mut stdout).take(window).read_to_end(&mut head).await?;
-            tokio::io::copy(
-                &mut (&mut stdout).take(size - window + 1),
-                &mut tokio::io::sink(),
-            )
-            .await?;
-            contents.push(head);
-        }
-        // Drained, so git never waits on a pipe no one reads.
-        tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await?;
-        Ok::<_, std::io::Error>(contents)
-    };
     let mut errors = Vec::new();
-    let (_, read, _) = tokio::join!(write, read, stderr.read_to_end(&mut errors));
+    let (_, read, _) = tokio::join!(
+        write,
+        heads(stdout, ids.len()),
+        stderr.read_to_end(&mut errors)
+    );
     let status = child.wait().await.map_err(GitError::Spawn)?;
     succeeded(
         &args,
@@ -1607,8 +1714,49 @@ async fn objects(
             stderr: errors,
         },
     )?;
-    let mut contents = read.map_err(GitError::Spawn)?;
-    contents.resize(ids.len(), Vec::new());
+    read.map_err(GitError::Spawn)
+}
+
+/// [`objects`] as `cat-file --batch` writes `count` of them to `out`, read
+/// to its end so git never waits on a pipe no one reads.
+async fn heads(
+    mut out: impl tokio::io::AsyncBufRead + Unpin,
+    count: usize,
+) -> std::io::Result<Vec<Vec<u8>>> {
+    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+
+    // Each object is `id type size LF`, its bytes, then LF; one missing is
+    // `id missing LF`.
+    let mut contents = Vec::with_capacity(count);
+    let mut header = Vec::new();
+    while contents.len() < count {
+        header.clear();
+        if out.read_until(b'\n', &mut header).await? == 0 {
+            break;
+        }
+        let header = String::from_utf8_lossy(&header);
+        let header = header.trim_end();
+        let size = header
+            .rsplit(' ')
+            .next()
+            .and_then(|size| size.parse::<u64>().ok())
+            .filter(|_| !header.ends_with(" missing"));
+        let Some(size) = size else {
+            contents.push(Vec::new());
+            continue;
+        };
+        let window = size.min(HEADER_BYTES as u64);
+        let mut head = Vec::with_capacity(window as usize);
+        (&mut out).take(window).read_to_end(&mut head).await?;
+        tokio::io::copy(
+            &mut (&mut out).take(size - window + 1),
+            &mut tokio::io::sink(),
+        )
+        .await?;
+        contents.push(head);
+    }
+    tokio::io::copy(&mut out, &mut tokio::io::sink()).await?;
+    contents.resize(count, Vec::new());
     Ok(contents)
 }
 
@@ -1659,22 +1807,17 @@ async fn run(
     args: &[&str],
     input: Option<Vec<u8>>,
 ) -> Result<Output, GitError> {
-    let mut command = command(cwd, index, args);
-    if input.is_some() {
-        command.stdin(Stdio::piped());
-    }
-    let Some(input) = input else {
-        return command.output().await.map_err(GitError::Spawn);
-    };
-    let mut child = command.spawn().map_err(GitError::Spawn)?;
-    let mut stdin = child.stdin.take().expect("standard input is piped");
-    // Written while the output is read, so neither side waits on a full
-    // pipe; a git that stops reading early says why on its way out.
-    let write = async move {
-        let _ = stdin.write_all(&input).await;
-    };
-    let (_, output) = tokio::join!(write, child.wait_with_output());
-    output.map_err(GitError::Spawn)
+    finished(command(cwd, index, args), input).await
+}
+
+/// Runs `command` to its end with `input` on its standard input.
+async fn finished(
+    command: tokio::process::Command,
+    input: Option<Vec<u8>>,
+) -> Result<Output, GitError> {
+    os::process::finished(command, input)
+        .await
+        .map_err(GitError::Spawn)
 }
 
 /// Configuration every git call here runs with, over the person's, so what
@@ -1869,11 +2012,10 @@ fn as_configured(cwd: &Path) -> tokio::process::Command {
 /// Git run on the calling thread, for the callers that are on a thread of
 /// their own rather than in a runtime.
 mod blocking {
-    use std::io::Write as _;
     use std::path::Path;
-    use std::process::{Command, Output, Stdio};
+    use std::process::Output;
 
-    use super::{CONFIG, GitError, no_hooks, program, succeeded, text};
+    use super::{GitError, succeeded, text};
 
     /// [`super::answer`], blocking.
     pub(super) fn answer(cwd: &Path, args: &[&str]) -> Result<Option<String>, GitError> {
@@ -1895,35 +2037,8 @@ mod blocking {
     }
 
     fn run(cwd: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<Output, GitError> {
-        let mut command = Command::new(program());
-        command
-            .args(CONFIG)
-            .arg("-c")
-            .arg(no_hooks())
-            .args(args)
-            .current_dir(cwd)
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_INDEX_FILE", super::no_index());
-        let mut child = command.spawn().map_err(GitError::Spawn)?;
-        let Some(input) = input else {
-            return child.wait_with_output().map_err(GitError::Spawn);
-        };
-        let mut stdin = child.stdin.take().expect("standard input is piped");
-        // Written on a thread of its own while the output is read, so
-        // neither side waits on a full pipe.
-        std::thread::scope(|scope| {
-            scope.spawn(move || {
-                let _ = stdin.write_all(&input);
-            });
-            child.wait_with_output().map_err(GitError::Spawn)
-        })
+        os::process::finished_here(super::command(cwd, None, args).into_std(), input)
+            .map_err(GitError::Spawn)
     }
 }
 

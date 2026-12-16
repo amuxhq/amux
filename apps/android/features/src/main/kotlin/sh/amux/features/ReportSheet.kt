@@ -89,7 +89,7 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.RowState
+import sh.amux.appcore.RowState
 
 /**
  * Local test tags for [ReportOfferBanner], [ReportOverlay], and [ReportOverlayContent].

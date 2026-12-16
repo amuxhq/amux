@@ -1,11 +1,9 @@
 
-  amux                                                                                                 usage
+  amux
 
   + New Agent
 
-
   ▾ Idle 4 ─────────────────────────────────────────────────────────────────────────────────────────────────
-
   ›   reviewer  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                        [x]
 
     ✓ keeper  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work
@@ -15,8 +13,10 @@
 
       decision-claude  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work
 
-
   ▸ Settled 1 ──────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
 
 
 

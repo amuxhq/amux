@@ -113,7 +113,7 @@ pub(crate) trait Holder: Send + Sync {
 }
 
 /// One profile's backends.
-pub(crate) struct Workspaces {
+pub struct Workspaces {
     git: git::GitBackend,
     // out of scope on Windows: wt
     #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
@@ -194,6 +194,18 @@ impl Workspaces {
                 made_here: false,
             };
         };
+        // Where the folder's working tree is, read from the disk: a folder
+        // in no repository is in no worktree either, and this runs for
+        // every folder each time the host's own entry is worked out.
+        let Some((root, _)) = git_facts::working_tree(&canonical) else {
+            return Resolved {
+                workspace: Key {
+                    kind: Kind::Folder,
+                    id: canonical.to_string_lossy().into_owned(),
+                },
+                made_here: false,
+            };
+        };
         // out of scope on Windows: wt
         #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
         if let Some(resolved) = self.wt.resolve(&canonical) {
@@ -202,9 +214,6 @@ impl Workspaces {
         if let Some(resolved) = self.git.resolve(&canonical) {
             return resolved;
         }
-        let root = toplevel(&canonical)
-            .and_then(|root| crate::plain_paths::canonical(&root).ok())
-            .unwrap_or(canonical);
         Resolved {
             workspace: Key {
                 kind: Kind::Folder,
@@ -271,7 +280,7 @@ impl Workspaces {
             .map_or(Ok(()), |holder| holder.stop_when_unheld(workspace))
     }
 
-    pub fn environment(&self, workspace: &Key) -> Result<Option<Environment>, String> {
+    pub(crate) fn environment(&self, workspace: &Key) -> Result<Option<Environment>, String> {
         self.holder(workspace.kind)
             .map_or(Ok(None), |holder| holder.environment(workspace))
     }
@@ -279,7 +288,7 @@ impl Workspaces {
 
 /// Runs one of the core's workspace jobs, blocking, and says what it came
 /// to. A claim taken here is one that waited for a stop hook.
-pub(crate) fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
+pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
     match job {
         WorkspaceJob::Plan { folder, name } => {
             WorkspaceDone::Planned(backends.plan(Path::new(&folder), &name))

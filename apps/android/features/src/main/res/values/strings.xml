@@ -81,6 +81,11 @@
     <string name="network_unseen_no_wifi">Join the Wi-Fi your device is on, and amux looks for it there.</string>
     <string name="network_unseen_refused">Android didn’t let amux look for devices on this network. Try again, or join another Wi-Fi.</string>
     <string name="network_unseen_open_wifi">Open Wi-Fi Settings</string>
+    <string name="network_unexplained_title">amux looks for your devices on this network</string>
+    <string name="network_unexplained_detail">It finds the computers running amux here, so you can pair with one without typing anything.</string>
+    <string name="network_look">Look for Devices</string>
+    <string name="network_refused">amux isn’t allowed to look for devices on this network. Allow it in Settings.</string>
+    <string name="network_open_settings">Open Settings</string>
     <string name="first_run_have_account">Have an amux account?</string>
 
     <!-- Account switcher -->

@@ -1,10 +1,7 @@
+import AmuxAppCore
 import AmuxValues
 import AmuxWords
 import SwiftUI
-
-/// Asks what deleting an agent does to its workspace: nil when the
-/// workspace stays. The answer can wait on the agent's host.
-public typealias DeleteWarningAsk = @MainActor (AgentKey) async -> Result<DeleteWarning?, any Error>
 
 /// The confirmation before an agent is deleted, as a sheet on the window.
 ///
@@ -12,34 +9,25 @@ public typealias DeleteWarningAsk = @MainActor (AgentKey) async -> Result<Delete
 /// dialog would not do: what it says changes once the agent's host has said
 /// what the delete takes, and a dialog's words are fixed when it opens.
 /// Until the answer comes the sheet says it is checking, with a spinner by
-/// the buttons, and Delete waits for it: deleting is a choice made on what
-/// the sheet says, so it is not offered before the sheet can say it. When
-/// the answer is that uncommitted work goes, Delete is drawn solid red.
+/// the buttons. When the answer is that uncommitted work goes, Delete is
+/// drawn solid red.
 public struct DeleteSheet: View {
     let card: FleetCard
-    let ask: DeleteWarningAsk
-    let cancel: @MainActor () -> Void
-    let confirm: @MainActor (AgentAct) -> Void
+    /// What goes from the disk: nil where nothing does.
+    let warning: DeleteWarning?
+    let delete: Offer
+    let cancel: Offer
+    @Environment(\.desk) private var desk
 
-    /// Checking until the agent's host answers, then its answer: nil when
-    /// the workspace stays.
-    @State private var warning: DeleteWarning? = .checking
-
-    public init(
-        card: FleetCard,
-        ask: @escaping DeleteWarningAsk,
-        cancel: @escaping @MainActor () -> Void,
-        confirm: @escaping @MainActor (AgentAct) -> Void
-    ) {
+    public init(card: FleetCard, warning: DeleteWarning?, delete: Offer, cancel: Offer) {
         self.card = card
-        self.ask = ask
+        self.warning = warning
+        self.delete = delete
         self.cancel = cancel
-        self.confirm = confirm
     }
 
     public var body: some View {
         let checking = DeleteWords.awaitsAnswer(warning)
-        let discards = DeleteWords.discards(warning)
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 14) {
                 Icon(.trash2, size: 18)
@@ -65,14 +53,12 @@ public struct DeleteSheet: View {
                         .accessibilityLabel("Checking for uncommitted changes")
                 }
                 Spacer()
-                Button("Cancel", role: .cancel, action: cancel)
+                Button("Cancel", role: .cancel) { desk.press(cancel) }
                     .buttonStyle(PillButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button("Delete", role: .destructive) {
-                    confirm(discards ? .deleteDiscardingChanges : .delete)
-                }
+                Button("Delete", role: .destructive) { desk.press(delete) }
                 .buttonStyle(DestroyButtonStyle(solid: true))
-                .disabled(checking)
+                .disabled(checking || delete.ready == nil)
                 .help(checking ? "Checking what gets deleted…" : "Delete this agent")
             }
         }
@@ -80,13 +66,6 @@ public struct DeleteSheet: View {
         .frame(width: 440)
         .textTiers()
         .background(Palette.raised)
-        .task {
-            guard DeleteWords.awaitsAnswer(warning) else { return }
-            let answer = await ask(card.agent)
-            // A sheet put away before its answer came has nothing to show it on.
-            guard !Task.isCancelled else { return }
-            warning = DeleteWords.answered(warning, with: answer)
-        }
     }
 
     /// The shared words, the branch's name in the monospaced face and
@@ -133,10 +112,4 @@ private struct DestroyButtonStyle: ButtonStyle {
             .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .onHover { hovering = $0 }
     }
-}
-
-/// Answers that the host could not be asked, for a window given no way to
-/// ask: a worktree with changes then stays on disk.
-public struct DeleteUnasked: Error {
-    public init() {}
 }

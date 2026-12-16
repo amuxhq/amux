@@ -1,5 +1,5 @@
 
-  backups │ /tmp/journey/aj-xxxxxxxx/net/cabin/work · cabin                                  [Diff] │ [Home]
+  backups │ /tmp/journey/aj-xxxxxxxx/net/cabin/work · cabin                                           [Home]
 
 
 
@@ -13,7 +13,7 @@
 
 
 
-                             Nothing here yet. Write to the agent below to start.
+
 
 
 

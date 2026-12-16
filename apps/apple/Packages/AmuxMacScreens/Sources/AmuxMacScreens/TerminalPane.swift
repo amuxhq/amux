@@ -1,131 +1,106 @@
-import AmuxTerminal
+import AmuxAppCore
+import AmuxMirror
 import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// One of the tool window's terminals: what its tab is of, or a new one. It
-/// is left as the pane goes, so a terminal nobody looks at takes its size
-/// from whoever does; come back to, it shows as it was left until it
-/// answers.
-public struct TerminalPane: View {
-    let surface: any TerminalSurface
-    /// The terminal the tab shows; nil until one is found or made.
-    let terminal: String?
-    /// With no terminal yet, makes a new one rather than open the one used
-    /// last.
-    let new: Bool
-    /// Takes the keyboard as it shows: the person asked for the terminal
-    /// rather than came to an agent whose tools were left on it.
-    @Binding var focus: Bool
-    /// The terminal the tab shows from now.
-    let opened: @MainActor (String) -> Void
-    /// ⌘T: another terminal, in a tab of its own.
-    let another: () -> Void
-    let openLink: (TerminalLink) -> Void
-    /// Closes the tab, once its shell finished.
-    let close: () -> Void
+/// One of the tool window's terminals: a bar with the folder its shell is
+/// in and what can be done to it, the grid, and what the core says of it
+/// around them. Off screen it lets go of its shell; come back to, it shows
+/// as it was left until the shell answers.
+struct TerminalPane: View {
+    let chat: ChatId
+    let view: UInt64
+    let terminals: TerminalsView
+    let lines: [AmuxAppCore.TerminalLine]
 
+    @Environment(\.desk) private var desk
+    @Environment(\.keys) private var keys
     @Environment(\.colorScheme) private var scheme
-    @State private var size: (cols: Int, rows: Int)?
-    /// What this pane opened last, to leave it by.
-    @State private var opening: Int?
-    @AppStorage(CodeSize.key) private var fontSize = CodeSize.usual
-    @State private var renaming: String?
+    @Environment(\.codeSize) private var codeSize
+    @State private var renaming = false
     @State private var name = ""
-    /// A terminal to end whose command would stop with it, asked about.
-    @State private var ending: TerminalItem?
 
-    public init(
-        surface: any TerminalSurface, terminal: String? = nil, new: Bool = true,
-        focus: Binding<Bool> = .constant(false), opened: @escaping @MainActor (String) -> Void = { _ in },
-        another: @escaping () -> Void = {}, openLink: @escaping (TerminalLink) -> Void = { _ in },
-        close: @escaping () -> Void = {}
-    ) {
-        self.surface = surface
-        self.terminal = terminal
-        self.new = new
-        _focus = focus
-        self.opened = opened
-        self.another = another
-        self.openLink = openLink
-        self.close = close
-    }
+    /// The screen, while it is this tab's.
+    private var screen: TerminalScreenView? { terminals.screen.flatMap { $0.view == view ? $0 : nil } }
+    private var tab: TerminalTab? { terminals.tabs.first { $0.view == view } }
+    private var state: TerminalState? { screen?.state ?? tab?.state }
 
-    private var screen: TerminalScreen? { terminal.flatMap { surface.terminalScreen($0) } }
-    private var header: TerminalHeader? { screen?.header }
-
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 0) {
             bar
-            if let header, !header.sizedHere, !header.exited { sizedElsewhere(header) }
+            if let problem = terminals.problem { said(problem) }
+            if case .for(let device, let take) = screen?.sized, !ended { sizedElsewhere(device, take) }
             grid
-            if let header, header.exited { exited(header) }
+            if case .ended(let code) = state { exited(code) }
         }
-        .onDisappear { if let opening { surface.leaveTerminal(opening) } }
-        .onChange(of: header?.finished) { _, finished in if finished == true { close() } }
-        .alert("End Terminal?", isPresented: endingShown, presenting: ending) { item in
-            Button("Cancel", role: .cancel) { ending = nil }
-            Button("End", role: .destructive) {
-                surface.endTerminal(item.id)
-                ending = nil
-            }
-        } message: { item in
-            Text(TerminalWords.endQuestion(item))
+        .alert(
+            "Paste \(screen?.paste?.lines ?? 0) lines?", isPresented: shown(screen?.paste != nil),
+            presenting: screen?.paste
+        ) { ask in
+            Button("Cancel", role: .cancel) { desk.press(ask.keep) }
+            Button("Paste") { desk.press(ask.paste) }
+        } message: { _ in
+            Text("Each line runs as a command as soon as it is pasted.")
         }
-        .alert("Rename Terminal", isPresented: renamingShown) {
+        .alert("End Terminal?", isPresented: shown(screen?.ending != nil), presenting: screen?.ending)
+        { ask in
+            Button("Cancel", role: .cancel) { desk.press(ask.keep) }
+            Button("End", role: .destructive) { desk.press(ask.end) }
+        } message: { ask in
+            Text(
+                ask.command.isEmpty
+                    ? String(localized: "The command running in it stops.")
+                    : String(localized: "\(ask.command) is running, and stops with it."))
+        }
+        .alert("Rename Terminal", isPresented: $renaming) {
             TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) { renaming = nil }
-            Button("Rename") {
-                if let id = renaming { surface.renameTerminal(id, to: name) }
-                renaming = nil
-            }
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { rename() }
         }
     }
 
-    private func end(_ header: TerminalHeader) {
-        if header.item.state == .running { ending = header.item } else { surface.endTerminal(header.id) }
+    private var ended: Bool {
+        if case .ended = state { true } else { false }
     }
 
-    private var endingShown: Binding<Bool> {
-        Binding(get: { ending != nil }, set: { if !$0 { ending = nil } })
+    /// A question the core asks stays up while it asks it, and goes once
+    /// one of its buttons is pressed; Escape presses its Cancel.
+    private func shown(_ asked: Bool) -> Binding<Bool> {
+        Binding(get: { asked }, set: { _ in })
+    }
+
+    /// The name typed, in place of the one the rename offer carries.
+    private func rename() {
+        guard case .ready(.terminals(let chat, .rename(let view, _))) = screen?.rename else { return }
+        desk.act(.terminals(chat, .rename(view: view, name: name)))
     }
 
     private var grid: some View {
         TerminalGrid(
-            surface: surface, screen: screen, revision: screen?.revision ?? 0,
-            fontSize: CGFloat(fontSize), dark: scheme == .dark, focus: focus, focused: { focus = false },
-            sized: { cols, rows in sized(cols, rows) },
-            another: another, openLink: openLink
+            chat: chat, view: view, screen: screen, lines: screen == nil ? [] : lines,
+            fontSize: CGFloat(codeSize), dark: scheme == .dark, sends: screen?.sendScreen.ready != nil,
+            act: { [desk, chat] in desk.act(.terminals(chat, $0)) }, keys: keys
         )
-        .opacity(header?.connected == false ? 0.45 : 1)
-        .overlay { if screen == nil { coming } }
-        .onChange(of: scheme) { _, scheme in surface.terminalAppearance(dark: scheme == .dark) }
-    }
-
-    /// The grid's first size opens the terminal at it; each after resizes it.
-    private func sized(_ cols: Int, _ rows: Int) {
-        let first = size == nil
-        size = (cols, rows)
-        if first { open(new: terminal == nil && new) } else { surface.resizeTerminal(cols: cols, rows: rows) }
-    }
-
-    /// Opens the tab's terminal, or one for it.
-    private func open(new: Bool) {
-        guard let size else { return }
-        opening = surface.openTerminal(
-            new ? nil : terminal, new: new, cols: size.cols, rows: size.rows, dark: scheme == .dark, opened: opened)
+        .opacity(state == .lost ? 0.45 : 1)
+        .overlay { coming }
     }
 
     @ViewBuilder private var coming: some View {
-        if let problem = surface.terminalProblem {
+        switch state {
+        case .failed(let why)?:
             VStack(spacing: 10) {
-                Text(problem).font(.ui(.body)).foregroundStyle(Palette.textSecondary)
+                Text(Self.words(why)).font(.ui(.body)).foregroundStyle(Palette.textSecondary)
                     .multilineTextAlignment(.center)
-                Button("Try Again") { open(new: new) }
+                if let screen { ActButton("Try Again", screen.tryAgain) }
             }
             .padding(24)
-        } else {
+        case .making?, nil:
             ProgressView().controlSize(.small)
+        case .coming? where lines.isEmpty:
+            ProgressView().controlSize(.small)
+        default:
+            EmptyView()
         }
     }
 
@@ -135,25 +110,30 @@ public struct TerminalPane: View {
     /// be done to it.
     private var bar: some View {
         HStack(spacing: 8) {
-            if let under = header.flatMap({ TerminalWords.under($0) }) {
+            if let under {
                 Text(under).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
                     .lineLimit(1).truncationMode(.head)
             }
             Spacer(minLength: 0)
-            if let header, header.views > 1 {
+            if let screen, screen.views > 1 {
                 Icon(.devices, size: 14).foregroundStyle(Palette.textTertiary)
                     .help("Open on another device too")
                     .accessibilityLabel("Open on another device too")
             }
             Menu {
-                Button("New Terminal", action: another).keyboardShortcut("t")
-                if let header {
+                ActButton(terminals.new) { Text("New Terminal") }.keyboardShortcut("t")
+                if let screen {
                     Divider()
-                    Button("Rename…") {
-                        name = header.item.name
-                        renaming = header.id
+                    if screen.rename.shown {
+                        Button("Rename…") {
+                            name = tab?.shell?.name ?? ""
+                            renaming = true
+                        }
+                        .disabled(screen.rename.ready == nil)
+                        .whyNot(screen.rename.why)
                     }
-                    Button("End Terminal", role: .destructive) { end(header) }
+                    ActButton("Send Screen to Chat", screen.sendScreen)
+                    ActButton(screen.end) { Text("End Terminal") }
                 }
             } label: {
                 Icon(.ellipsis, size: 15, optical: false)
@@ -173,14 +153,42 @@ public struct TerminalPane: View {
         .frame(height: 36)
     }
 
+    /// Beside the terminal's name: that what was typed at it out of reach
+    /// was dropped, that it is out of reach, or the folder the shell is in.
+    private var under: String? {
+        if screen?.unsent == true, !ended { return String(localized: "What you typed wasn’t sent") }
+        if state == .lost { return String(localized: "Reconnecting…") }
+        let folder = tab?.shell?.cwd ?? ""
+        return folder.isEmpty ? nil : PlaceNames.path(folder)
+    }
+
+    /// Something asked of a terminal that did not happen.
+    private func said(_ problem: TerminalsProblem) -> some View {
+        HStack(spacing: 8) {
+            Text(Self.words(problem)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+            Spacer(minLength: 0)
+            ActButton(terminals.dismiss) { Icon(.x, size: 12, optical: false) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.textSecondary)
+                .help("Dismiss")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+        .background(Palette.well)
+    }
+
     /// The last viewer to open it, or type in it, sizes it; here it is
     /// another device, so this view draws it at that device's size until
     /// asked.
-    private func sizedElsewhere(_ header: TerminalHeader) -> some View {
+    private func sizedElsewhere(_ device: String, _ take: Offer) -> some View {
         HStack(spacing: 8) {
-            Text(TerminalWords.sizedFor(header.sizedFor)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+            Text(
+                device.isEmpty
+                    ? String(localized: "Sized for another window") : String(localized: "Sized for \(device)")
+            )
+            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
             Spacer(minLength: 0)
-            Button("Use This Window") { surface.raiseTerminal() }
+            ActButton("Use This Window", take)
                 .buttonStyle(.plain)
                 .font(.ui(.meta, weight: .medium))
                 .foregroundStyle(Palette.accent)
@@ -190,21 +198,45 @@ public struct TerminalPane: View {
         .background(Palette.well)
     }
 
-    private func exited(_ header: TerminalHeader) -> some View {
+    private func exited(_ code: Int32?) -> some View {
         HStack(spacing: 8) {
-            Text(TerminalWords.ended(header.exitCode)).font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
+            Text(
+                code.map { $0 != 0 } == true
+                    ? String(localized: "Ended with exit \(code ?? 0)") : String(localized: "Ended")
+            )
+            .font(.ui(.meta)).foregroundStyle(Palette.textSecondary)
             Spacer(minLength: 0)
-            Button("New Terminal") { open(new: true) }
-                .buttonStyle(.plain)
-                .font(.ui(.meta, weight: .medium))
-                .foregroundStyle(Palette.accent)
+            if let screen {
+                ActButton("New Terminal", screen.new)
+                    .buttonStyle(.plain)
+                    .font(.ui(.meta, weight: .medium))
+                    .foregroundStyle(Palette.accent)
+            }
         }
         .padding(.horizontal, 12)
         .frame(height: 32)
         .background(Palette.well)
     }
 
-    private var renamingShown: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    // MARK: - Words
+
+    static func words(_ why: TerminalProblem) -> String {
+        switch why {
+        case .unreachable: String(localized: "The device couldn’t be reached in time.")
+        case .notOffered: String(localized: "This device doesn’t run terminals.")
+        case .ended: String(localized: "The device no longer has this terminal.")
+        case .unreadable: String(localized: "Not all of it could be read in time.")
+        case .said(let said): said
+        }
+    }
+
+    static func words(_ problem: TerminalsProblem) -> String {
+        let did = switch problem.did {
+        case .send: String(localized: "Couldn’t send it to the chat")
+        case .copy: String(localized: "Couldn’t copy it")
+        case .end: String(localized: "Couldn’t end the terminal")
+        case .rename: String(localized: "Couldn’t rename the terminal")
+        }
+        return "\(did): \(words(problem.why))"
     }
 }

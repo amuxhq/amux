@@ -256,7 +256,7 @@ async fn handle_unary(state: &BridgeState, request: Request) -> Result<Value, to
             let request = wire::CreateAgentRequest {
                 agent_id,
                 folder: cwd,
-                ..ui_view::create_request(&provider, &ui_view::NewAgentChoices::default())
+                ..app_core::create_request(&provider, &app_core::NewAgentChoices::default())
             };
             let created = client
                 .host(&local_host)
@@ -326,8 +326,8 @@ async fn handle_unary(state: &BridgeState, request: Request) -> Result<Value, to
                     ..Default::default()
                 })
                 .collect();
-            let act = ui_view::Act::Prompt(wire::PromptInput { text, attachments });
-            let of = ui_view::act_input(kind, act).ok_or_else(|| {
+            let act = app_core::feed::inputs::Act::Prompt(wire::PromptInput { text, attachments });
+            let of = app_core::act_input(kind, act).ok_or_else(|| {
                 tonic::Status::failed_precondition("an agent of a kind this build does not know")
             })?;
             let input = wire::Input::new(input_id, of);
@@ -407,7 +407,7 @@ async fn subscribe_fleet(
 }
 
 fn fleet_rows(state: &FleetState, local_host: &[u8], profile: &str) -> (Vec<Value>, Vec<Value>) {
-    let view = ui_view::fleet_view(state, local_host, &HashMap::new(), &|_| true);
+    let view = app_core::fleet_view(state, local_host, &HashMap::new(), &|_| true);
     let mut agents = Vec::new();
     for section in view.sections {
         for row in section.rows {
@@ -421,7 +421,7 @@ fn fleet_rows(state: &FleetState, local_host: &[u8], profile: &str) -> (Vec<Valu
                 "hostName": card.host,
                 "cwd": card.folder,
                 "repository": card.repository.map(|repository| repository.name).unwrap_or_default(),
-                "closed": section.kind == ui_view::SectionKind::Closed,
+                "closed": section.kind == app_core::SectionKind::Closed,
                 "needsYou": card.attention == ui_state::Attention::NeedsYou,
                 "local": card.agent.host == local_host,
             }));

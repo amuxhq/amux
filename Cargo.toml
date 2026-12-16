@@ -6,8 +6,14 @@ members = [
     "crates/agent-core",
     "crates/analytics",
     "crates/app-bridge",
+    "crates/app-core",
+    "crates/app-desk",
+    "crates/app-driver",
     "crates/app-embedded",
-    "crates/app-runtime",
+    "crates/app-phone",
+    "crates/app-term",
+    "crates/app-test",
+    "crates/app-world",
     "crates/app-values",
     "crates/agent-dir",
     "crates/amux",
@@ -19,6 +25,8 @@ members = [
     "crates/codex-protocol",
     "crates/core-ring",
     "crates/daemon-core",
+    "crates/desk-stories",
+    "crates/phone-stories",
     "crates/exe-resource",
     "crates/fake-amux",
     "crates/ghostty-vt",
@@ -54,12 +62,12 @@ members = [
     "crates/test-chats",
     "crates/testnet",
     "crates/terminal",
+    "crates/terminal-core",
     "crates/tls",
     "crates/tui",
-    "crates/ui-runtime",
     "crates/ui-code",
     "crates/ui-state",
-    "crates/ui-view",
+    "crates/ui-format",
     "crates/uniffi-bindgen",
     "crates/release",
     "crates/wire",
@@ -93,10 +101,16 @@ supervisor-core = { path = "crates/supervisor-core" }
 workspace-core = { path = "crates/workspace-core" }
 agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
+app-core = { path = "crates/app-core" }
+app-desk = { path = "crates/app-desk" }
 app-bridge = { path = "crates/app-bridge" }
+app-driver = { path = "crates/app-driver" }
 app-embedded = { path = "crates/app-embedded" }
-app-runtime = { path = "crates/app-runtime" }
+app-phone = { path = "crates/app-phone" }
+app-term = { path = "crates/app-term" }
+app-test = { path = "crates/app-test" }
 app-values = { path = "crates/app-values" }
+app-world = { path = "crates/app-world" }
 node = { path = "crates/node" }
 link-layer = { path = "crates/link-layer" }
 patience = { path = "crates/patience" }
@@ -115,15 +129,16 @@ preview = { path = "crates/preview" }
 ghostty-vt = { path = "crates/ghostty-vt" }
 git-facts = { path = "crates/git-facts" }
 highlight = { path = "crates/highlight" }
-ui-runtime = { path = "crates/ui-runtime" }
 ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
-ui-view = { path = "crates/ui-view" }
+ui-format = { path = "crates/ui-format" }
 tui = { path = "crates/tui" }
+shot = { path = "crates/shot" }
 provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
 terminal = { path = "crates/terminal" }
+terminal-core = { path = "crates/terminal-core" }
 tls = { path = "crates/tls" }
 acp-protocol = { path = "crates/acp-protocol" }
 claude-protocol = { path = "crates/claude-protocol" }
@@ -307,6 +322,180 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.release]
+opt-level = 3
+
+# Libraries the app tests spend much of their time in, optimised in
+# development builds too (Buck2's third-party/rust/fixups say the same): they
+# compile once and are cached, so an edit costs nothing more, and the app
+# tests' worlds parse JSON and protobuf, query SQLite and run tokio on every
+# step. Generic code is compiled where it is used, so this speeds only each
+# library's own code.
+[profile.dev.package.aho-corasick]
+opt-level = 3
+
+[profile.dev.package.base64]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.bytes]
+opt-level = 3
+
+[profile.dev.package.compact_str]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.dashmap]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.foldhash]
+opt-level = 3
+
+[profile.dev.package.futures-channel]
+opt-level = 3
+
+[profile.dev.package.futures-core]
+opt-level = 3
+
+[profile.dev.package.futures-util]
+opt-level = 3
+
+[profile.dev.package.h2]
+opt-level = 3
+
+[profile.dev.package.hashbrown]
+opt-level = 3
+
+[profile.dev.package.hashlink]
+opt-level = 3
+
+[profile.dev.package.http]
+opt-level = 3
+
+[profile.dev.package.hyper]
+opt-level = 3
+
+[profile.dev.package.indexmap]
+opt-level = 3
+
+[profile.dev.package.itoa]
+opt-level = 3
+
+[profile.dev.package.jiff]
+opt-level = 3
+
+[profile.dev.package.lock_api]
+opt-level = 3
+
+[profile.dev.package.memchr]
+opt-level = 3
+
+[profile.dev.package.mime]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.parking_lot]
+opt-level = 3
+
+[profile.dev.package.parking_lot_core]
+opt-level = 3
+
+[profile.dev.package.postcard]
+opt-level = 3
+
+[profile.dev.package.prost]
+opt-level = 3
+
+[profile.dev.package.pulldown-cmark]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
+[profile.dev.package.regex]
+opt-level = 3
+
+[profile.dev.package.rusqlite]
+opt-level = 3
+
+[profile.dev.package.ryu]
+opt-level = 3
+
+[profile.dev.package.serde]
+opt-level = 3
+
+[profile.dev.package.serde_core]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.sha1_smol]
+opt-level = 3
+
+[profile.dev.package.slab]
+opt-level = 3
+
+[profile.dev.package.smallvec]
+opt-level = 3
+
+[profile.dev.package.tokio-util]
+opt-level = 3
+
+[profile.dev.package.tokio]
+opt-level = 3
+
+[profile.dev.package.toml]
+opt-level = 3
+
+[profile.dev.package.toml_edit]
+opt-level = 3
+
+[profile.dev.package.toml_parser]
+opt-level = 3
+
+[profile.dev.package.tonic]
+opt-level = 3
+
+[profile.dev.package.tracing-core]
+opt-level = 3
+
+[profile.dev.package.tracing-subscriber]
+opt-level = 3
+
+[profile.dev.package.tracing]
+opt-level = 3
+
+[profile.dev.package.unicode-segmentation]
+opt-level = 3
+
+[profile.dev.package.unicode-width]
+opt-level = 3
+
+[profile.dev.package.uuid]
+opt-level = 3
+
+[profile.dev.package.winnow]
+opt-level = 3
+
+[profile.dev.package.zmij]
+opt-level = 3
+
+[profile.dev.package.zstd-safe]
+opt-level = 3
+
+[profile.dev.package.zstd]
 opt-level = 3
 
 # Full optimisation for the CI and nightly protocol-model runs, which explore

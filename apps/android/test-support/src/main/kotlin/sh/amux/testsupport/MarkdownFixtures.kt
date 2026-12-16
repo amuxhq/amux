@@ -14,16 +14,16 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
-import sh.amux.uiview.AnswerView
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.OptionView
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProseItem
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.QuestionView
-import sh.amux.uiview.TableAlign
+import sh.amux.appcore.AnswerView
+import sh.amux.uiformat.FileLink
+import sh.amux.uiformat.InlineRun
+import sh.amux.uiformat.Markdown
+import sh.amux.appcore.OptionView
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProseItem
+import sh.amux.uiformat.ProsePart
+import sh.amux.appcore.QuestionView
+import sh.amux.uiformat.TableAlign
 
 /**
  * Prose as the Rust parser reads it, for screens drawn from values alone.

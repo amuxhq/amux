@@ -56,7 +56,8 @@ it goes back to the Mac's size by itself. While another device has it, the
 Mac shows **Sized for** and that device's name, with **Use This Window** to
 take it back.
 
-If the connection drops, the last screen stays, dimmed, until it's back.
+If the connection drops, the last screen stays, dimmed, until it's back. What
+you type while it's dimmed isn't sent, then or later, and the terminal says so.
 
 ## Type on a phone
 

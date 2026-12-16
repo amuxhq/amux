@@ -58,7 +58,7 @@ def package_library(name, package, srcs, deps = [], resources = {}, mac = False,
         **kwargs
     )
 
-def package_tests(name, package, srcs, deps, resources = {}, mac = False, test_srcs = [], test_deps = [], env = {}):
+def package_tests(name, package, srcs, deps, resources = {}, mac = False, test_srcs = [], test_deps = [], env = {}, bundle_loader = None, host = None):
     """A package's test target: the module, the test bundle around it, and
     `name` the test that runs it."""
     platform = MAC if mac else SIMULATOR
@@ -77,6 +77,7 @@ def package_tests(name, package, srcs, deps, resources = {}, mac = False, test_s
         product_name = name,
         kind = "bundle",
         deps = [":" + name + "-module"],
+        bundle_loader = bundle_loader,
         xctest = True,
         default_target_platform = platform,
     )
@@ -88,10 +89,12 @@ def package_tests(name, package, srcs, deps, resources = {}, mac = False, test_s
         binary = ":" + name + "-binary",
         info = {"CFBundlePackageType": "BNDL", "CFBundleExecutable": name, "CFBundleName": name, "CFBundleIdentifier": "sh.amux." + name, "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en"},
         default_target_platform = platform,
+        visibility = ["//apps/apple:"] if host else [],
     )
     apple_xctest(
         name = name,
         bundle = ":" + name + "-bundle",
+        host = host,
         srcs = test_srcs,
         deps = test_deps,
         env = env,

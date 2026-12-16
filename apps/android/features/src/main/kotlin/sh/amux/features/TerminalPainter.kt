@@ -15,9 +15,9 @@ import sh.amux.appvalues.TerminalLine
 import sh.amux.design.AmuxFonts
 import sh.amux.design.MonoTypefaces
 import sh.amux.design.TerminalPalette
-import sh.amux.uiview.TerminalInk
-import sh.amux.uiview.TerminalSpan
-import sh.amux.uiview.TerminalUnderlineStyle
+import sh.amux.uiformat.TerminalInk
+import sh.amux.uiformat.TerminalSpan
+import sh.amux.uiformat.TerminalUnderlineStyle
 
 /**
  * Draws a terminal's lines onto a canvas, each character in its cell: the

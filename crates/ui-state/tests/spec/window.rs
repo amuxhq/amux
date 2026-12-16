@@ -212,3 +212,46 @@ fn the_revision_moves_with_every_message_and_a_clone_keeps_it() {
         "no two sessions share a change"
     );
 }
+
+#[test]
+fn leaving_or_evicting_blobs_clears_their_status_and_references_follow_held_rows() {
+    for kind in KINDS {
+        let mut state = open_with(kind, 1..=1);
+        let blob = wire::BlobRef {
+            hash: vec![7; 32],
+            name: "shot.png".into(),
+            mime: "image/png".into(),
+            size: 2048,
+        };
+        let mut with_image = prompt(kind, 2, 11, "see \u{FFFC}", b"p1");
+        with_image.attachments = vec![wire::Attachment {
+            of: Some(wire::attachment::Of::Image(blob.clone())),
+            ..Default::default()
+        }];
+        apply_checked(&mut state, ev_item(with_image));
+        assert!(state.references_blob(&blob.hash));
+        assert!(state.transcript_references_blob(&blob.hash));
+
+        state.update(Msg::Blob {
+            hash: blob.hash.clone(),
+            status: BlobStatus::Ready,
+        });
+        assert_eq!(state.blob(&blob.hash), BlobStatus::Ready);
+
+        // Eviction reports Missing and drops the status entry cleanly.
+        let outcome = state.update(Msg::Blob {
+            hash: blob.hash.clone(),
+            status: BlobStatus::Missing,
+        });
+        assert_eq!(outcome.changed, vec!["k2"]);
+        assert_eq!(state.blob(&blob.hash), BlobStatus::Missing);
+
+        // Leaving a chat clears every cached blob status.
+        state.update(Msg::Blob {
+            hash: blob.hash.clone(),
+            status: BlobStatus::Ready,
+        });
+        state.update(Msg::Left);
+        assert_eq!(state.blob(&blob.hash), BlobStatus::Missing);
+    }
+}

@@ -1,19 +1,13 @@
 
-  amux                                                                                                 usage
+  Devices
 
-› + New Agent
+  laptop     this device
+  desk •     local  [unpair]
 
+  Add over SSH ─────────────────────────────────────────────────────────────────────────────────────────────
+  Other machine  ▎ user@host  [add]
 
-  ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-      desk-work  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk
-                                 ╭─ Devices ────────────────────────────────╮
-                                 │                                          │
-                                 │   laptop   this device                   │
-                                 │ › desk     local                         │
-                                 │                                          │
-                                 │ x unpair   a add another   esc close     │
-                                 ╰──────────────────────────────────────────╯
+  [add another device]
 
 
 
@@ -32,3 +26,9 @@
 
 
 
+
+
+
+
+
+  ↑↓ move   esc back

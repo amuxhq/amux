@@ -10,11 +10,13 @@ use tokio::sync::watch;
 use wire::ErrorCode;
 
 use crate::ProfileId;
+use crate::account_service::OverHttps;
 use crate::api::Entrance;
 use crate::daemon::{Hosted, Installation};
-use crate::edge::{Cloud, Edge, account};
+use crate::edge::{Cloud, Edge};
 use crate::profiles::{self, PROFILE_SOCKET};
 use crate::runtime::ProfileRuntime;
+use crate::sign_in::{self, SignInVia};
 
 /// How long a profile's removal waits for its store to close before it
 /// removes the profile's files.
@@ -120,7 +122,7 @@ impl ProfileRefusal {
     }
 
     /// Why a sign-in failed, as analytics reads the refusal.
-    fn sign_in_failure(&self) -> analytics::SignInFailure {
+    pub(crate) fn sign_in_failure(&self) -> analytics::SignInFailure {
         use analytics::SignInFailure;
         match self {
             Self::Rejected(_) => SignInFailure::Rejected,
@@ -152,6 +154,36 @@ pub(crate) fn state(hosted: &Hosted) -> ProfileState {
     }
 }
 
+/// The hosted profile `id` as the registry lists it.
+pub(crate) fn one(
+    installation: &Installation,
+    id: ProfileId,
+) -> Result<ProfileState, ProfileRefusal> {
+    installation
+        .hosted
+        .lock()
+        .unwrap()
+        .get(&id)
+        .map(state)
+        .ok_or(ProfileRefusal::NoProfile(id))
+}
+
+/// The network edge of the hosted profile `id`.
+pub(crate) fn edge_of(
+    installation: &Installation,
+    id: ProfileId,
+) -> Result<Arc<Edge>, ProfileRefusal> {
+    installation
+        .hosted
+        .lock()
+        .unwrap()
+        .get(&id)
+        .ok_or(ProfileRefusal::NoProfile(id))?
+        .runtime
+        .edge()
+        .ok_or(ProfileRefusal::NotInService)
+}
+
 /// The installation's profiles, for the front door and for an embedder
 /// that calls them in process.
 #[derive(Clone)]
@@ -168,12 +200,6 @@ impl Registry {
         self.installation.upgrade().ok_or(ProfileRefusal::Stopping)
     }
 
-    /// The name this machine goes by, which a sign-in shows on the account
-    /// service's approval page.
-    pub(crate) fn host_name(&self) -> Result<String, ProfileRefusal> {
-        Ok(wire::HostName::lossy(&self.installation()?.host_name()).into_string())
-    }
-
     /// Every hosted profile, oldest first.
     pub fn list(&self) -> Result<Vec<ProfileState>, ProfileRefusal> {
         Ok(Self::listed(&*self.installation()?))
@@ -184,16 +210,6 @@ impl Registry {
         let mut hosted: Vec<&Hosted> = hosted.values().collect();
         hosted.sort_by_key(|hosted| (hosted.entry.created_ms, hosted.entry.id));
         hosted.into_iter().map(state).collect()
-    }
-
-    fn one(installation: &Installation, id: ProfileId) -> Result<ProfileState, ProfileRefusal> {
-        installation
-            .hosted
-            .lock()
-            .unwrap()
-            .get(&id)
-            .map(state)
-            .ok_or(ProfileRefusal::NoProfile(id))
     }
 
     /// A hosted profile's runtime.
@@ -228,19 +244,7 @@ impl Registry {
 
     /// A hosted profile's network edge.
     pub fn edge(&self, id: ProfileId) -> Result<Arc<Edge>, ProfileRefusal> {
-        Self::edge_of(&*self.installation()?, id)
-    }
-
-    fn edge_of(installation: &Installation, id: ProfileId) -> Result<Arc<Edge>, ProfileRefusal> {
-        installation
-            .hosted
-            .lock()
-            .unwrap()
-            .get(&id)
-            .ok_or(ProfileRefusal::NoProfile(id))?
-            .runtime
-            .edge()
-            .ok_or(ProfileRefusal::NotInService)
+        edge_of(&*self.installation()?, id)
     }
 
     /// Rings whenever the profile list moves from now on; the list is
@@ -252,38 +256,20 @@ impl Registry {
     /// A new profile nobody has signed in on, named `label` or "profile".
     pub async fn create(&self, label: Option<&str>) -> Result<ProfileState, ProfileRefusal> {
         let installation = self.installation()?;
-        let label = label
-            .map(str::trim)
-            .filter(|label| !label.is_empty())
-            .unwrap_or("profile");
         let _change = installation.profile_changes.lock().await;
         let id = installation
-            .create(label)
+            .create(profiles::label(label))
             .await
             .map_err(ProfileRefusal::failed)?;
-        Self::one(&installation, id)
+        one(&installation, id)
     }
 
     /// Names a profile afresh; no two profiles share a name.
     pub async fn rename(&self, id: ProfileId, label: &str) -> Result<ProfileState, ProfileRefusal> {
         let installation = self.installation()?;
-        let label = label.trim();
-        if label.is_empty() {
-            return Err(ProfileRefusal::NoName);
-        }
         let _change = installation.profile_changes.lock().await;
-        let profiles = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
-        if profiles
-            .iter()
-            .any(|entry| entry.id != id && entry.label == label)
-        {
-            return Err(ProfileRefusal::NameTaken(label.to_owned()));
-        }
-        let mut entry = profiles
-            .into_iter()
-            .find(|entry| entry.id == id)
-            .ok_or(ProfileRefusal::NoProfile(id))?;
-        entry.label = label.to_owned();
+        let listed = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
+        let entry = profiles::renamed(&listed, id, label)?;
         profiles::write_entry(&installation.data_dir, &entry).map_err(ProfileRefusal::failed)?;
         let renamed = {
             let mut hosted = installation.hosted.lock().unwrap();
@@ -301,25 +287,17 @@ impl Registry {
     pub async fn delete(&self, id: ProfileId) -> Result<(), ProfileRefusal> {
         let installation = self.installation()?;
         let _change = installation.profile_changes.lock().await;
-        let profiles = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
-        if !profiles.iter().any(|entry| entry.id == id) {
-            return Err(ProfileRefusal::NoProfile(id));
-        }
-        if profiles.len() == 1 {
-            return Err(ProfileRefusal::LastProfile);
-        }
+        let listed = profiles::list(&installation.data_dir).map_err(ProfileRefusal::failed)?;
         let runtime = installation
             .hosted
             .lock()
             .unwrap()
             .get(&id)
             .map(|hosted| hosted.runtime.clone());
-        if runtime
+        let agents_run = runtime
             .as_ref()
-            .is_some_and(|runtime| !runtime.live().is_empty())
-        {
-            return Err(ProfileRefusal::AgentsRunning);
-        }
+            .is_some_and(|runtime| !runtime.live().is_empty());
+        profiles::may_delete(&listed, id, agents_run)?;
         // A terminal outlives the daemon, so one left running would outlive
         // the profile with nothing to find it by.
         if let Some(runtime) = &runtime {
@@ -359,54 +337,19 @@ impl Registry {
     /// picks the profile already bound to that account, else one that
     /// holds nothing, else a new one.
     pub async fn bind(&self, sign_in: SignIn) -> Result<ProfileState, ProfileRefusal> {
-        self.bind_via(sign_in, analytics::SignInVia::Browser).await
-    }
-
-    /// Binds as [`Registry::bind`] does, counting the sign-in as having
-    /// come `via` that way.
-    pub(crate) async fn bind_via(
-        &self,
-        sign_in: SignIn,
-        via: analytics::SignInVia,
-    ) -> Result<ProfileState, ProfileRefusal> {
         let installation = self.installation()?;
-        let named = sign_in.profile;
-        let bound = account::bind(&installation, sign_in).await;
-        // A failure that named no profile is the installation's: its oldest
-        // profile records it.
-        let analytics = bound
-            .as_ref()
-            .ok()
-            .copied()
-            .or(named)
-            .and_then(|profile| {
-                let hosted = installation.hosted.lock().unwrap();
-                hosted
-                    .get(&profile)
-                    .map(|hosted| hosted.runtime.analytics().clone())
-            })
-            .or_else(|| installation.first_analytics());
-        if let Some(analytics) = analytics {
-            analytics.record(match &bound {
-                Ok(_) => analytics::Event::SignedIn { via },
-                Err(refusal) => analytics::Event::SignInFailed {
-                    reason: refusal.sign_in_failure(),
-                },
-            });
-        }
-        let id = bound?;
-        installation.publish();
-        Self::one(&installation, id)
+        let id = sign_in::bind(&OverHttps, &installation, &sign_in, SignInVia::Browser).await?;
+        one(&installation, id)
     }
 
     /// Signs a profile out: its relay link goes down and its session is
     /// revoked and forgotten, but it stays tied to its account.
     pub async fn sign_out(&self, id: ProfileId) -> Result<ProfileState, ProfileRefusal> {
         let installation = self.installation()?;
-        let edge = Self::edge_of(&installation, id)?;
+        let edge = edge_of(&installation, id)?;
         edge.sign_out().await.map_err(ProfileRefusal::failed)?;
         edge.analytics().record(analytics::Event::SignedOut);
         installation.publish();
-        Self::one(&installation, id)
+        one(&installation, id)
     }
 }

@@ -1,6 +1,8 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
+import AmuxMirror
 import AmuxReview
+import AmuxValues
 import AmuxWords
 import SwiftUI
 
@@ -11,39 +13,40 @@ public struct ReviewMapSheet: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.dismiss) private var dismiss
-    let session: ReviewSession
+    @Environment(\.phone) private var phone
+    let chat: ChatMirror
+    let id: ChatId
+    let page: ReviewPageView
     /// The file at the top of the page behind.
     let reading: String?
-    /// Goes to a row of the page.
-    let go: (String) -> Void
     /// Files whose definitions show where they otherwise would not, or the
     /// other way.
     @State private var turned: Set<String> = []
-    @State private var words: String
-    @State private var searching: Bool
-    @State private var found: ReviewFound?
+    @State private var words = ""
+    @State private var rev: UInt64?
+    @State private var searching = false
     @FocusState private var focused: Bool
 
-    public init(session: ReviewSession, reading: String?, words: String = "", go: @escaping (String) -> Void) {
-        self.session = session
+    public init(chat: ChatMirror, id: ChatId, page: ReviewPageView, reading: String?) {
+        self.chat = chat
+        self.id = id
+        self.page = page
         self.reading = reading
-        self.go = go
-        _words = State(initialValue: words)
-        _searching = State(initialValue: !words.isEmpty)
-        _found = State(initialValue: session.find(words))
     }
+
+    private var hasQuery: Bool { !words.trimmingCharacters(in: .whitespaces).isEmpty }
 
     public var body: some View {
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if let found, !words.isEmpty { results(found) } else { map }
+                        if hasQuery { results(page.found) } else { map }
                     }
                     .padding(.bottom, Space.m)
                 }
                 .scrollDismissesKeyboard(.immediately)
-                .onAppear { if words.isEmpty, let reading { scroll.scrollTo(reading, anchor: .center) } }
+                .onAppear { if !hasQuery, let reading { scroll.scrollTo(reading, anchor: .center) } }
             }
             .background(Ground())
             .safeAreaBar(edge: .bottom) {
@@ -68,12 +71,20 @@ public struct ReviewMapSheet: View {
                 }
             }
         }
-        .onChange(of: words) { found = session.find(words) }
-        .onChange(of: session.revision) { found = session.find(words) }
+        .onChange(of: page.search.rev, initial: true) { _, now in
+            guard now != rev else { return }
+            rev = now
+            words = page.search.words.text
+            if !words.isEmpty { searching = true }
+        }
+        .onChange(of: words) { _, now in
+            guard let rev, now != page.search.words.text else { return }
+            phone.act(fieldTyped(field: .reviewSearch(id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        }
         .onChange(of: focused) { if focused { searching = true } }
         .presentationDragIndicator(.hidden)
         .accessibilityElement(children: .contain)
-        .reported("review.map", value: words.isEmpty ? "map" : "search")
+        .reported("review.map", value: hasQuery ? "search" : "map")
     }
 
     private var title: some View {
@@ -81,7 +92,7 @@ public struct ReviewMapSheet: View {
             Text("Changes")
                 .designFont(.bodyEmphasis, design)
                 .foregroundStyle(design.ink.color)
-            if let header = session.page.header {
+            if let header = page.header {
                 Text(verbatim: ChatWords.reviewCounts(header))
                     .designFont(.caption, design)
                     .monospacedDigit()
@@ -93,19 +104,42 @@ public struct ReviewMapSheet: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func leave(to key: String) {
+    private func leave(path: String, row: String?) {
         dismiss()
-        go(key)
+        phone.act(.review(id, .goTo(path: path, row: row)))
     }
 
     // MARK: - The map
 
-    private func opens(_ file: ReviewFileHead) -> Bool { (file.path == reading) != turned.contains(file.path) }
+    private enum MapItem {
+        case folder(String)
+        case file(ReviewMapFile, open: Bool?)
+        case definition(path: String, ReviewOutlineEntry)
+    }
+
+    private func opens(_ file: ReviewMapFile) -> Bool { (file.path == reading) != turned.contains(file.path) }
+
+    private var mapItems: [MapItem] {
+        var items: [MapItem] = []
+        var folder = ""
+        for file in chat.parts.reviewMap {
+            let cut = file.path.lastIndex(of: "/")
+            let here = cut.map { String(file.path[..<$0]) } ?? ""
+            if here != folder {
+                folder = here
+                if !here.isEmpty { items.append(.folder(here)) }
+            }
+            let open = file.outline.isEmpty ? nil : opens(file)
+            items.append(.file(file, open: open))
+            if open == true {
+                items += file.outline.map { .definition(path: file.path, $0) }
+            }
+        }
+        return items
+    }
 
     @ViewBuilder private var map: some View {
-        ForEach(
-            Array(ReviewMap.items(session.fileSections.map(\.head), opens: opens).enumerated()), id: \.offset
-        ) { _, item in
+        ForEach(Array(mapItems.enumerated()), id: \.offset) { _, item in
             switch item {
             case .folder(let path):
                 Text(verbatim: path)
@@ -123,12 +157,17 @@ public struct ReviewMapSheet: View {
         }
     }
 
-    private func file(_ file: ReviewFileHead, open: Bool?) -> some View {
+    private func file(_ file: ReviewMapFile, open: Bool?) -> some View {
         let name = (file.path as NSString).lastPathComponent
         let here = file.path == reading
         // At the largest text sizes what changed goes under the name.
         let layout = type.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 10))
+        let summary = [
+            ReviewWords.delta(file.added, file.removed),
+            file.comments > 0 ? ChatWords.comments(Int(file.comments)) : nil,
+            file.read ? String(localized: "Read") : nil,
+        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         return HStack(spacing: 0) {
             Button {
                 withAnimation(.snappy(duration: 0.2)) { _ = turned.formSymmetricDifference([file.path]) }
@@ -145,7 +184,7 @@ public struct ReviewMapSheet: View {
             .accessibilityHidden(open == nil)
             .accessibilityLabel(open == true ? "Hide what changed in it" : "Show what changed in it")
             .identified("review.map.open", label: file.path, value: open == true ? "open" : "closed")
-            Button { leave(to: "f/\(file.path)") } label: {
+            Button { leave(path: file.path, row: nil) } label: {
                 layout {
                     Text(verbatim: name)
                         .designFont(.body, design)
@@ -175,9 +214,7 @@ public struct ReviewMapSheet: View {
             }
             .buttonStyle(.amuxPush)
             .accessibilityLabel(file.path)
-            .accessibilityValue(
-                ([ReviewWords.fileSummary(file), file.read ? String(localized: "Read") : nil].compactMap { $0 })
-                    .joined(separator: ", "))
+            .accessibilityValue(summary)
             .identified("review.map.file", label: file.path, value: here ? "reading" : nil)
         }
         .background {
@@ -187,7 +224,7 @@ public struct ReviewMapSheet: View {
     }
 
     private func definition(_ entry: ReviewOutlineEntry, of path: String) -> some View {
-        Button { leave(to: entry.target) } label: {
+        Button { leave(path: path, row: entry.target) } label: {
             HStack(spacing: 10) {
                 (Text(verbatim: entry.word.isEmpty ? "" : entry.word + " ").foregroundStyle(design.inkFaint.color)
                     + Text(verbatim: entry.name).strikethrough(entry.gone).foregroundStyle(design.inkMuted.color))
@@ -223,7 +260,7 @@ public struct ReviewMapSheet: View {
         if !found.files.isEmpty {
             ListHeading(title: ChatWords.reviewFoundFiles)
             ForEach(found.files, id: \.path) { file in
-                row(to: "f/\(file.path)", label: file.path) {
+                row(path: file.path, target: nil, key: "f/\(file.path)", label: file.path) {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 1) {
                             LitText(file.name, .body)
@@ -240,7 +277,7 @@ public struct ReviewMapSheet: View {
         if !found.definitions.isEmpty {
             ListHeading(title: ChatWords.reviewFoundDefinitions)
             ForEach(Array(found.definitions.enumerated()), id: \.offset) { _, entry in
-                row(to: entry.target, label: entry.path) {
+                row(path: entry.path, target: entry.target, key: entry.target, label: entry.path) {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 5) {
@@ -276,7 +313,7 @@ public struct ReviewMapSheet: View {
                         .padding(.horizontal, design.metrics.gutter)
                         .padding(.top, 8)
                 }
-                row(to: line.target, label: line.path) {
+                row(path: line.path, target: line.target, key: line.target, label: line.path) {
                     HStack(spacing: 8) {
                         Text(verbatim: line.added ? "+" : "\u{2212}")
                             .designFont(.monoSmall, design)
@@ -290,8 +327,10 @@ public struct ReviewMapSheet: View {
         }
     }
 
-    private func row(to key: String, label: String, @ViewBuilder _ content: () -> some View) -> some View {
-        Button { leave(to: key) } label: {
+    private func row(
+        path: String, target: String?, key: String, label: String, @ViewBuilder _ content: () -> some View
+    ) -> some View {
+        Button { leave(path: path, row: target) } label: {
             content()
                 .monospacedDigit()
                 .padding(.horizontal, design.metrics.gutter)

@@ -21,6 +21,7 @@
 //! files and the dump under `dump/`, so what was sent stays readable here. A
 //! crash is a report of two files ([`crate::crashes`]).
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,6 +32,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use wire::{DumpFile, DumpRequest, SubmitReportRequest, SubmitReportResponse};
 
+use crate::handle::Host;
 use crate::runtime::ProfileRuntime;
 
 /// The report header's schema this build writes. A header amux.sh's reader
@@ -86,6 +88,29 @@ impl Reporting {
     pub(crate) fn automatic(&self) -> bool {
         self.automatic.as_ref().is_some_and(|on| on())
     }
+}
+
+/// A host that keeps reports, and what sends them on.
+pub trait Reports: Host {
+    /// Where they are kept, one directory each.
+    fn reports(&self) -> &Path;
+
+    /// Whether the reports amux makes by itself are sent.
+    fn sends_by_itself(&self) -> bool;
+
+    /// Whether a report has anywhere to go: not from a development build
+    /// with no account.
+    fn can_send(&self) -> bool;
+
+    /// Sends one report: its header, its frame files and its dump packed
+    /// and compressed, as whoever the profile is signed in as. Without
+    /// anybody the account service files it under nobody.
+    fn upload(
+        &self,
+        header: Vec<u8>,
+        carried: Vec<DumpFile>,
+        dump: Option<&Path>,
+    ) -> impl Future<Output = Result<Receipt, NotSent>>;
 }
 
 /// Why a report was not sent.
@@ -173,146 +198,30 @@ impl ProfileRuntime {
         });
     }
 
-    /// Writes a person's report around the dump taken when their screen
-    /// froze, and sends it. Called again with the report's own directory, it
-    /// rewrites the client's files and sends it again: a retry.
-    pub async fn submit_report(
-        &self,
-        request: SubmitReportRequest,
-    ) -> Result<SubmitReportResponse, ReportError> {
-        let SubmitReportRequest { dump_path, files } = request;
-        let mut header = None;
-        let mut carried = Vec::new();
-        for file in files {
-            if file.name == REPORT_JSON {
-                header = Some(file.contents);
-            } else if CLIENT_FILES.contains(&file.name.as_str()) {
-                carried.push(file);
-            } else {
-                return Err(ReportError::Invalid(format!(
-                    "a report carries no file named {:?}",
-                    file.name
-                )));
-            }
-        }
-        let header = header.ok_or_else(|| ReportError::Invalid("no report.json".to_owned()))?;
-        let mut header: Value = serde_json::from_slice(&header)
-            .map_err(|error| ReportError::Invalid(format!("report.json: {error}")))?;
-        if !header.is_object() {
-            return Err(ReportError::Invalid(
-                "report.json is not an object".to_owned(),
-            ));
-        }
-        // Placed only once the request reads: from here the dump has moved,
-        // and every answer names where to send it again from.
-        let (dir, dump) = self.place_report(&dump_path)?;
-        let report_path = dir.to_string_lossy().into_owned();
-        // The dump is this host's to declare: the client only asked for it.
-        header["schema_version"] = json!(REPORT_SCHEMA);
-        header["kind"] = json!("report");
-        // The client may know why there is none (its dump call failed).
-        let declared = header["parts"]["dump"].get("absent").is_some();
-        match &dump {
-            Some(_) => header["parts"]["dump"] = json!("present"),
-            None if declared => {}
-            None => header["parts"]["dump"] = absent("the dump could not be taken"),
-        }
-        let header = serde_json::to_vec_pretty(&header).expect("JSON writes");
-        let written = std::iter::once((REPORT_JSON, header.as_slice()))
-            .chain(
-                carried
-                    .iter()
-                    .map(|file| (file.name.as_str(), file.contents.as_slice())),
-            )
-            .try_for_each(|(name, contents)| private_file(&dir.join(name), contents));
-        if let Err(error) = written {
-            return Ok(SubmitReportResponse {
-                report_path,
-                not_sent: ReportError::from(error).to_string(),
-                ..SubmitReportResponse::default()
-            });
-        }
-        Ok(match self.upload(header, carried, dump.as_deref()).await {
-            Ok(receipt) => SubmitReportResponse {
-                report_path,
-                id: receipt.id,
-                received_at_ms: receipt.received_at_ms,
-                not_sent: String::new(),
-            },
-            Err(why) => SubmitReportResponse {
-                report_path,
-                not_sent: why.to_string(),
-                ..SubmitReportResponse::default()
-            },
-        })
-    }
-
     /// The account service a report of this profile's goes to.
     fn takes_reports(&self) -> Option<String> {
         self.edge()
             .and_then(|edge| edge.account_service())
             .or_else(|| self.reporting.unbound.clone())
     }
+}
 
-    /// Whether a report has anywhere to go: not from a development build
-    /// with no account.
-    pub(crate) fn can_send(&self) -> bool {
+impl Reports for ProfileRuntime {
+    fn reports(&self) -> &Path {
+        &self.reports
+    }
+
+    fn sends_by_itself(&self) -> bool {
+        self.reporting.automatic()
+    }
+
+    fn can_send(&self) -> bool {
         self.takes_reports().is_some()
     }
 
-    /// The report's directory and its dump: a new `report-…` directory
-    /// with the dump moved under it, or the report directory named again
-    /// for a retry. Either must be under this installation's reports.
-    fn place_report(&self, named: &str) -> Result<(PathBuf, Option<PathBuf>), ReportError> {
-        if !named.is_empty() {
-            let Some(path) = self.kept_report(named) else {
-                return Err(ReportError::Invalid(format!(
-                    "{named} is not a bundle in this installation's reports"
-                )));
-            };
-            // A report directory, even one whose files a full disk kept
-            // from being written.
-            let is_report = path
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with(REPORT_DIR));
-            if is_report {
-                let dump = path.join(REPORT_DUMP);
-                return Ok((path, dump.is_dir().then_some(dump)));
-            }
-            let dir = self.new_report_dir(REPORT_DIR)?;
-            let dump = dir.join(REPORT_DUMP);
-            os::fs::rename_patiently(&path, &dump)?;
-            return Ok((dir, Some(dump)));
-        }
-        Ok((self.new_report_dir(REPORT_DIR)?, None))
-    }
-
-    /// The directory a caller names under this installation's reports, as
-    /// the installation names it, whatever links the caller's spelling went
-    /// through.
-    pub(crate) fn kept_report(&self, named: &str) -> Option<PathBuf> {
-        let reports = self.reports.canonicalize().ok()?;
-        let path = Path::new(named).canonicalize().ok()?;
-        let name = path.file_name()?;
-        (path.parent() == Some(reports.as_path())).then(|| self.reports.join(name))
-    }
-
-    /// A new report's directory. Reports hold prompts, code and paths:
-    /// only this user reads them.
-    pub(crate) fn new_report_dir(&self, named: &str) -> std::io::Result<PathBuf> {
-        let id = Uuid::new_v4().simple().to_string();
-        let dir = self
-            .reports
-            .join(format!("{named}{}-{}", self.clock_now(), &id[..8]));
-        os::fs::create_private_dir(&self.reports)?;
-        os::fs::create_private_dir(&dir)?;
-        Ok(dir)
-    }
-
-    /// Sends one report: its header, its frame files and its dump packed
-    /// and compressed, with the profile's account bearer while it is signed
-    /// in. Without one the account service files it under nobody.
-    pub(crate) async fn upload(
+    /// Asked of the account service over the network, with the profile's
+    /// account bearer while it is signed in.
+    async fn upload(
         &self,
         header: Vec<u8>,
         carried: Vec<DumpFile>,
@@ -384,6 +293,128 @@ impl ProfileRuntime {
             wait *= 2;
         }
     }
+}
+
+/// Writes a person's report around the dump taken when their screen
+/// froze, and sends it. Called again with the report's own directory, it
+/// rewrites the client's files and sends it again: a retry.
+pub async fn submit(
+    host: &impl Reports,
+    request: SubmitReportRequest,
+) -> Result<SubmitReportResponse, ReportError> {
+    let SubmitReportRequest { dump_path, files } = request;
+    let mut header = None;
+    let mut carried = Vec::new();
+    for file in files {
+        if file.name == REPORT_JSON {
+            header = Some(file.contents);
+        } else if CLIENT_FILES.contains(&file.name.as_str()) {
+            carried.push(file);
+        } else {
+            return Err(ReportError::Invalid(format!(
+                "a report carries no file named {:?}",
+                file.name
+            )));
+        }
+    }
+    let header = header.ok_or_else(|| ReportError::Invalid("no report.json".to_owned()))?;
+    let mut header: Value = serde_json::from_slice(&header)
+        .map_err(|error| ReportError::Invalid(format!("report.json: {error}")))?;
+    if !header.is_object() {
+        return Err(ReportError::Invalid(
+            "report.json is not an object".to_owned(),
+        ));
+    }
+    // Placed only once the request reads: from here the dump has moved,
+    // and every answer names where to send it again from.
+    let (dir, dump) = place(host, &dump_path)?;
+    let report_path = dir.to_string_lossy().into_owned();
+    // The dump is this host's to declare: the client only asked for it.
+    header["schema_version"] = json!(REPORT_SCHEMA);
+    header["kind"] = json!("report");
+    // The client may know why there is none (its dump call failed).
+    let declared = header["parts"]["dump"].get("absent").is_some();
+    match &dump {
+        Some(_) => header["parts"]["dump"] = json!("present"),
+        None if declared => {}
+        None => header["parts"]["dump"] = absent("the dump could not be taken"),
+    }
+    let header = serde_json::to_vec_pretty(&header).expect("JSON writes");
+    let written = std::iter::once((REPORT_JSON, header.as_slice()))
+        .chain(
+            carried
+                .iter()
+                .map(|file| (file.name.as_str(), file.contents.as_slice())),
+        )
+        .try_for_each(|(name, contents)| private_file(&dir.join(name), contents));
+    if let Err(error) = written {
+        return Ok(SubmitReportResponse {
+            report_path,
+            not_sent: ReportError::from(error).to_string(),
+            ..SubmitReportResponse::default()
+        });
+    }
+    Ok(match host.upload(header, carried, dump.as_deref()).await {
+        Ok(receipt) => SubmitReportResponse {
+            report_path,
+            id: receipt.id,
+            received_at_ms: receipt.received_at_ms,
+            not_sent: String::new(),
+        },
+        Err(why) => SubmitReportResponse {
+            report_path,
+            not_sent: why.to_string(),
+            ..SubmitReportResponse::default()
+        },
+    })
+}
+
+/// The report's directory and its dump: a new `report-…` directory
+/// with the dump moved under it, or the report directory named again
+/// for a retry. Either must be under this installation's reports.
+fn place(host: &impl Reports, named: &str) -> Result<(PathBuf, Option<PathBuf>), ReportError> {
+    if !named.is_empty() {
+        let Some(path) = kept(host, named) else {
+            return Err(ReportError::Invalid(format!(
+                "{named} is not a bundle in this installation's reports"
+            )));
+        };
+        // A report directory, even one whose files a full disk kept
+        // from being written.
+        let is_report = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with(REPORT_DIR));
+        if is_report {
+            let dump = path.join(REPORT_DUMP);
+            return Ok((path, dump.is_dir().then_some(dump)));
+        }
+        let dir = new_dir(host, REPORT_DIR)?;
+        let dump = dir.join(REPORT_DUMP);
+        os::fs::rename_patiently(&path, &dump)?;
+        return Ok((dir, Some(dump)));
+    }
+    Ok((new_dir(host, REPORT_DIR)?, None))
+}
+
+/// The directory a caller names under this installation's reports, as
+/// the installation names it, whatever links the caller's spelling went
+/// through.
+pub(crate) fn kept(host: &impl Reports, named: &str) -> Option<PathBuf> {
+    let reports = host.reports().canonicalize().ok()?;
+    let path = Path::new(named).canonicalize().ok()?;
+    let name = path.file_name()?;
+    (path.parent() == Some(reports.as_path())).then(|| host.reports().join(name))
+}
+
+/// A new report's directory. Reports hold prompts, code and paths:
+/// only this user reads them.
+pub(crate) fn new_dir(host: &impl Reports, named: &str) -> std::io::Result<PathBuf> {
+    let id = host.new_id().simple().to_string();
+    let reports = host.reports();
+    let dir = reports.join(format!("{named}{}-{}", host.now_ms(), &id[..8]));
+    os::fs::create_private_dir(reports)?;
+    os::fs::create_private_dir(&dir)?;
+    Ok(dir)
 }
 
 /// Which core a check belongs to, by the core its id names first.

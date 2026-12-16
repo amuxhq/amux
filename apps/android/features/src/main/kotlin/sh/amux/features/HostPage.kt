@@ -52,8 +52,8 @@ import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.appvalues.HostView
-import sh.amux.uiview.DeviceLine
-import sh.amux.uiview.DevicePlace
+import sh.amux.appcore.DeviceLine
+import sh.amux.appcore.DevicePlace
 import sh.amux.words.DeviceWords
 import sh.amux.words.OthersWords
 import sh.amux.words.PlaceNames
@@ -75,6 +75,8 @@ object HostPageTags {
     const val FACT_PLATFORM: String = "host.fact.platform"
     const val FACT_VERSION: String = "host.fact.version"
     const val FACT_LAST_TRY: String = "host.fact.last-error"
+    const val FACT_ACCOUNT: String = "host.fact.account"
+    const val NEW_AGENT: String = "host.new-agent"
     const val PROVIDERS_SECTION: String = "host.providers"
     const val ADDRESSES_SECTION: String = "host.addresses"
     const val FINGERPRINT_SECTION: String = "host.fingerprint"
@@ -646,7 +648,7 @@ private fun OfferedDevice(
 }
 
 @Composable
-private fun HostFactRow(
+internal fun HostFactRow(
     label: String,
     value: String,
     monoValue: Boolean,
@@ -700,7 +702,7 @@ private fun HostFactRow(
 
 /** A label over values stacked under it, as the addresses and the fingerprint are. */
 @Composable
-private fun StackedLabel(text: String, modifier: Modifier = Modifier) {
+internal fun StackedLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = AmuxTheme.typography.body,
@@ -712,7 +714,7 @@ private fun StackedLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CopyableMonoRow(
+internal fun CopyableMonoRow(
     value: String,
     copied: Boolean,
     spokenDescription: String,

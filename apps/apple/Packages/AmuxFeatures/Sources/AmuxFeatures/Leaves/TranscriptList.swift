@@ -1,6 +1,8 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
 import AmuxFeed
+import AmuxMirror
+import AmuxValues
 import AmuxWords
 import SwiftUI
 import UIKit
@@ -8,15 +10,9 @@ import UIKit
 /// The chat's rows: a collection view that lays out only the rows in view,
 /// keeps the reader's place when rows land above them, and keeps the bottom
 /// while they follow the newest row.
-///
-/// The rows themselves stay SwiftUI: each cell hosts the same row view the
-/// screen drew before, under the app's own environment carried in here. What
-/// the leaf adds is the list's mechanics, which SwiftUI's stacks could not
-/// give at the streaming budget: a plain stack placed every drawn row again
-/// on every arrival, and a lazy one forgot the heights above the reader, so
-/// no correction could hold their place.
 struct TranscriptList: View {
     @Environment(\.design) private var design
+    @Environment(\.phone) private var phone
     @Environment(\.photographed) private var photographed
     @Environment(\.photographedAt) private var photographedAt
     @Environment(\.reducesMotion) private var reducesMotion
@@ -28,11 +24,13 @@ struct TranscriptList: View {
     @Environment(\.codeHighlighting) private var codeHighlighting
     @Environment(\.chatHost) private var chatHost
     @State private var reported = ReportedElements()
-    let model: ChatModel
+    let chat: ChatMirror
     /// What stands above the oldest row.
     let notices: [FeedNotice]
     /// This client's prompts on their way, after the newest row.
     var landings: [FeedLanding] = []
+    /// Why the agent failed, once it has.
+    var ended: String?
     /// Opens the chat of an agent a row's call started.
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
     /// Opens a file a row names.
@@ -41,12 +39,20 @@ struct TranscriptList: View {
     var links = WebLinks()
 
     var body: some View {
-        // The list fills the space under the header and the standing card
-        // and is told their insets, so its content scrolls under both and
-        // its bottom is the bottom the reader sees.
+        let feed = chat.parts.feed
+        let activity = feed.activity.map(Activity.init)
+        let live = feed.live
+        let agents = feed.agents
+        let openedAgents: [[UInt8]: OpenedAgent] = agents.agents.isEmpty
+            ? [:] : Dictionary(uniqueKeysWithValues: agents.agents.map { ($0.agent.agent, $0) })
+        let groupStates: [String: GroupState] = agents.groups.isEmpty
+            ? [:] : Dictionary(uniqueKeysWithValues: agents.groups.map { ($0.first, $0.state) })
+        let attachmentRevision = chat.parts.bytes.count { $0.status == .ready }
+        let standing = (activity != nil && live == nil) || ended != nil
         GeometryReader { proxy in
             ListView(
-                model: model, items: items, notices: notices, landings: landings,
+                chat: chat, phone: phone,
+                notices: notices, landings: landings, standing: standing,
                 environment: CellEnvironment(
                     design: design, photographed: photographed, reducesMotion: reducesMotion,
                     reducesTransparency: reducesTransparency,
@@ -54,29 +60,17 @@ struct TranscriptList: View {
                     reportsGeometry: reportsGeometry, dynamicTypeSize: dynamicTypeSize,
                     codeHighlighting: codeHighlighting, chatHost: chatHost,
                     photographedAt: photographedAt),
-                revision: model.revision, toNewest: model.toNewest,
-                openedAgents: model.openedAgents, groupStates: model.groupStates,
-                activity: model.activity, live: model.live, ended: ended,
-                subagents: model.liveSubagents, insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent, openFile: openFile,
+                revision: chat.revision, orderRevision: chat.orderRevision,
+                attachmentRevision: attachmentRevision,
+                toNewest: Int(feed.toNewest),
+                openedAgents: openedAgents, groupStates: groupStates,
+                activity: activity, live: live, ended: ended,
+                subagents: agents.live, insets: proxy.safeAreaInsets,
+                reported: reported, openAgent: openAgent, openFile: openFile,
                 links: links)
             .ignoresSafeArea()
         }
         .preference(key: IdentifiedElements.self, value: reported.elements)
-    }
-
-    /// Why the agent failed, once it has: nobody asked for it to end, and
-    /// the composer under it says nothing of it.
-    private var ended: String? {
-        guard model.activity == nil, case .exited(.failed(let why))? = model.frame?.phase else { return nil }
-        return ChatWords.exited(.failed(why))
-    }
-
-    private var items: [ListItem] {
-        // `sequence` is what the list watches; `ids` is read, not watched.
-        _ = model.sequence
-        let standing = (model.activity != nil && model.live == nil) || ended != nil
-        return notices.map { .notice($0.id) } + model.ids.map { .row($0) }
-            + landings.map { .landing($0.id) } + (standing ? [.activity] : [])
     }
 }
 
@@ -91,10 +85,7 @@ enum ListItem: Hashable {
     case landing(String)
 }
 
-/// The environment the screen's rows read, carried into each hosted cell:
-/// a hosted cell sits under the window's traits, not under the screen's
-/// environment. A row that starts reading a new key of the app's own has
-/// it added here.
+/// The environment the screen's rows read, carried into each hosted cell.
 struct CellEnvironment: Equatable {
     var design: Design
     var photographed: Bool
@@ -103,15 +94,9 @@ struct CellEnvironment: Equatable {
     var reportsElements: Bool
     var reportedPrefix: String?
     var reportsGeometry: Bool
-    /// Carried in like the rest so that a change of it, in Settings or by
-    /// the driving door, compares unequal and has every height measured
-    /// again: the rows would redraw at the new size regardless, inside
-    /// frames cached for the old one.
     var dynamicTypeSize: DynamicTypeSize
     var codeHighlighting: CodeHighlighting
     var chatHost: String
-    /// The moment a photographed screen stands at, which times counting
-    /// up are read against in place of this device's clock.
     var photographedAt: Date? = nil
 }
 
@@ -122,13 +107,162 @@ final class ReportedElements {
     var elements: [IdentifiedElement] = []
 }
 
+/// Adapts a `ChatMirror` and `PhoneDoing` for native UIKit transcript cells
+/// and `FeedCoordinator`.
+@MainActor
+final class CorePhoneChat: IOSFeedContext {
+    private(set) var chat: ChatMirror
+    private(set) var phone: PhoneDoing
+    /// The turn line last opened or closed, held where it is on screen until
+    /// the reader moves the list.
+    private(set) var heldRow: String?
+    private var placed: (revision: Int, ids: [String], at: [String: Int])?
+    private var fetched: Set<[UInt8]> = []
+
+    init(chat: ChatMirror, phone: PhoneDoing) {
+        self.chat = chat
+        self.phone = phone
+    }
+
+    func bind(_ next: ChatMirror, phone: PhoneDoing) {
+        self.phone = phone
+        if chat !== next {
+            if chat.id != next.id {
+                heldRow = nil
+                fetched.removeAll()
+            }
+            chat = next
+            placed = nil
+        }
+    }
+
+    private var feed: AmuxAppCore.FeedView { chat.parts.feed }
+    private func send(_ act: FeedAct) { phone.act(.feed(chat.id, act)) }
+
+    private var places: (ids: [String], at: [String: Int]) {
+        let now = chat.orderRevision
+        if let placed, placed.revision == now { return (placed.ids, placed.at) }
+        let ids = chat.rows.map(\.id)
+        var at: [String: Int] = [:]
+        at.reserveCapacity(ids.count)
+        for (index, id) in ids.enumerated() { at[id] = index }
+        placed = (now, ids, at)
+        return (ids, at)
+    }
+
+    func row(_ id: String) -> Row? {
+        places.at[id].map { chat.rows[$0] }
+    }
+
+    func row(below id: String) -> Row? {
+        guard let at = places.at[id], at + 1 < chat.rows.count else { return nil }
+        return chat.rows[at + 1]
+    }
+
+    func revision(of id: String) -> Int { chat.revisions[id] ?? 0 }
+
+    func isExpanded(_ id: String) -> Bool { feed.expanded.contains(id) }
+
+    func toggle(_ id: String) {
+        send(.detail(id))
+        chat.restamp(id)
+    }
+
+    func toggleRun(_ run: Run) { send(.run(run.last)) }
+
+    func toggleGroup(_ group: SubagentGroup) { send(.group(group.first)) }
+
+    func toggleTurn(_ turn: UInt64, at id: String) {
+        heldRow = id
+        send(.turn(turn))
+    }
+
+    func readerMoved() { heldRow = nil }
+
+    func opened(by row: Row) -> OpenedAgent? {
+        guard let opens = row.opens else { return nil }
+        return feed.agents.agents.first { $0.agent.agent == opens }
+    }
+
+    func state(of group: SubagentGroup) -> GroupState? {
+        feed.agents.groups.first { $0.first == group.first }?.state
+    }
+
+    func bytes(of blob: BlobRef) -> Data? {
+        if let data = phone.blob(blob.hash) { return data }
+        if fetched.insert(blob.hash).inserted,
+           !chat.parts.bytes.contains(where: { $0.key == blob.hash })
+        {
+            send(.fetch(blob.hash))
+        }
+        return nil
+    }
+
+    func fetchFailed(of blob: BlobRef) -> Bool {
+        guard let entry = chat.parts.bytes.first(where: { $0.key == blob.hash }) else { return false }
+        if case .failed = entry.status { return true }
+        return false
+    }
+
+    func open(attachment: BlobRef) { send(.open(attachment)) }
+
+    func open(round sent: SentReviewRef, text: String) {
+        phone.act(.review(chat.id, .openRound(sent: sent, text: text)))
+    }
+
+    var takesReplies: Bool { chat.composerStatic.field != nil }
+
+    func reply(quoting words: String) {
+        phone.act(.composer(chat.id, .write(.quote(words: words, at: nil))))
+    }
+
+    var following: Bool { feed.following }
+
+    func reading(atNewest: Bool) {
+        send(.reading(newest: atNewest, at: nil))
+    }
+
+    func reachedTop() { send(.older) }
+}
+
+extension Activity {
+    /// The core's activity line, as the feed's cells draw it.
+    init(_ notice: ActivityNotice) {
+        switch notice {
+        case .working(let since):
+            self.init(kind: .working, sinceMs: since, turnSinceMs: since)
+        case .thinking(let since):
+            self.init(kind: .thinking, sinceMs: since, turnSinceMs: since)
+        case .running(let key, let since, let turn):
+            self.init(kind: .running(key: key), sinceMs: since, turnSinceMs: turn)
+        case .subagentsWorking(let count, let since):
+            self.init(kind: .subagents(count: count), sinceMs: since, turnSinceMs: since)
+        case .subagentsWaiting(let summary, let since):
+            self.init(kind: .subagents(count: summary.total), sinceMs: since, turnSinceMs: since)
+        case .backgroundJobs(let count, let since):
+            self.init(kind: .background(jobs: count), sinceMs: since, turnSinceMs: since)
+        case .compacting(let since):
+            self.init(kind: .compacting, sinceMs: since, turnSinceMs: since)
+        case .safetyCheck(let since):
+            self.init(kind: .safetyCheck, sinceMs: since, turnSinceMs: since)
+        case .retrying(let attempt, let most, let at, let since):
+            self.init(
+                kind: .retrying(attempt: attempt, maxAttempts: most ?? 0, retryAtMs: at), sinceMs: since,
+                turnSinceMs: since)
+        }
+    }
+}
+
 private struct ListView: UIViewRepresentable {
-    let model: ChatModel
-    let items: [ListItem]
+    let chat: ChatMirror
+    let phone: PhoneDoing
     let notices: [FeedNotice]
     let landings: [FeedLanding]
+    let standing: Bool
     let environment: CellEnvironment
     let revision: Int
+    let orderRevision: Int
+    let attachmentRevision: Int
     let toNewest: Int
     let openedAgents: [[UInt8]: OpenedAgent]
     let groupStates: [String: GroupState]
@@ -143,7 +277,7 @@ private struct ListView: UIViewRepresentable {
     let links: WebLinks
 
     func makeCoordinator() -> FeedCoordinator {
-        FeedCoordinator(model: model, environment: environment, reported: reported)
+        FeedCoordinator(chat: chat, phone: phone, environment: environment, reported: reported)
     }
 
     func makeUIView(context: Context) -> FeedView {
@@ -155,30 +289,16 @@ private struct ListView: UIViewRepresentable {
         view.openFile = openFile
         view.links = links
         context.coordinator.update(
-            items: items, notices: notices, landings: landings, environment: environment,
-            revision: revision, toNewest: toNewest,
+            chat: chat, phone: phone,
+            notices: notices, landings: landings, standing: standing, environment: environment,
+            revision: revision, orderRevision: orderRevision,
+            attachmentRevision: attachmentRevision, toNewest: toNewest,
             openedAgents: openedAgents, groupStates: groupStates,
             activity: activity, live: live, ended: ended, subagents: subagents, insets: insets)
     }
 }
 
 /// The scroll view, keeping the reader's place in every layout pass.
-///
-/// A chat is read from its bottom. While the reader follows, the bottom is
-/// kept: rows arriving, cells taking their measured height, the keyboard
-/// or a card changing the space, all land with the newest row in view and
-/// nothing to catch up on a frame later. In history, the row at the top of
-/// the reader's view is kept where it is on screen: cells above it taking
-/// their measured height move it within the rows, and the list scrolls by
-/// as much in the same pass.
-///
-/// The rows' heights are the leaf's own (`FeedLayout`), not UIKit's
-/// self-sizing: that measured on demand from estimates, kept what it
-/// measured by index path, animated each result, and measured every cell on
-/// screen again whenever one moved. Under the stream at the window's cap
-/// that cost most of a frame per arrival, and three times a row was drawn
-/// in another row's frame. Measured here, a height is known before a row
-/// is placed and changes only when its row does.
 final class FeedView: UICollectionView, IOSFileOpening {
     /// Opens a file a row names.
     var openFile: (FileLink) -> Void = { _ in }
@@ -188,9 +308,7 @@ final class FeedView: UICollectionView, IOSFileOpening {
     var previewDevice: String? { links.previewDevice }
     func openAsPreview(_ url: URL) { links.openAsPreview(url) }
 
-    /// Whether the reader follows the newest row, read from the model at
-    /// each layout rather than handed down through SwiftUI, which would
-    /// arrive a turn after a drag left the bottom and pin it again meanwhile.
+    /// Whether the reader follows the newest row.
     var following: () -> Bool = { false }
     /// The list is moving itself to the bottom: not the reader.
     private(set) var pinning = false
@@ -199,29 +317,12 @@ final class FeedView: UICollectionView, IOSFileOpening {
     var restore: ((FeedCoordinator.Held) -> Void)?
     var laidOut: (() -> Void)?
 
-    /// None, for the rows. The list runs under the status bar, the header
-    /// and the home indicator, and a hosted cell passing under them took
-    /// their safe area as padding: drawn taller than the height it was
-    /// measured and placed at, over the row below. Its insets are the
-    /// content insets the screen hands down, never the window's.
     override var safeAreaInsets: UIEdgeInsets { .zero }
 
-    /// Whether the list keeps the bottom itself: the reader follows and is
-    /// not moving it. A reader moving the list is not pulled down, and the
-    /// pass after they let go is.
     var keepsBottom: Bool {
         FeedFollowing.keepsBottom(following: following(), readerMoving: readerMoving)
     }
 
-    /// Heights change here and nowhere else, each change with the move that
-    /// answers it, before the cells are placed. Anything reading the list
-    /// between two layout passes (a scroll callback above all, deciding
-    /// where the reader is) finds the rows and the offset agreeing: a row
-    /// above the reader measured shorter than its estimate shrinks the list
-    /// and moves the offset by as much, and read apart they say the reader
-    /// has passed the bottom. The bottom is likewise set before the cells
-    /// are placed, so the rows at the top are never displayed on the way
-    /// to it.
     override func layoutSubviews() {
         let keepsBottom = self.keepsBottom
         let held = keepsBottom ? nil : hold?()
@@ -230,8 +331,6 @@ final class FeedView: UICollectionView, IOSFileOpening {
         laidOut?()
     }
 
-    /// Stacks the rows and keeps the place after each row measured, until
-    /// none near is unmeasured; each round measures one row, so it ends.
     private func settle(keepingBottom: Bool, holding held: FeedCoordinator.Held?) {
         guard let layout = collectionViewLayout as? FeedLayout else { return }
         var changed = false
@@ -253,24 +352,16 @@ final class FeedView: UICollectionView, IOSFileOpening {
         pinning = false
     }
 
-    /// Where the newest row sits at the bottom; the top when the rows fit.
-    /// The layout's own size is asked, which needs no cell placed yet.
     var bottomOffset: CGFloat {
         let inset = adjustedContentInset
         let height = collectionViewLayout.collectionViewContentSize.height
         return max(-inset.top, height + inset.bottom - bounds.height)
     }
 
-    /// How far above the bottom the reader is, in points.
     var aboveBottom: CGFloat {
         bottomOffset - contentOffset.y
     }
 
-    /// A headline drawn under 44 points tall answers in the gaps around it: a
-    /// touch that nothing drawn there takes for itself goes to the nearest
-    /// headline whose target holds it. The list decides, since the gap above a
-    /// row is in the cell above, and steps in a run stand too close for each
-    /// to have 44 points of its own.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let hit = super.hitTest(point, with: event) else { return nil }
         guard !takesItsOwnTouches(hit) else { return hit }
@@ -282,43 +373,22 @@ final class FeedView: UICollectionView, IOSFileOpening {
             .min { distance($0) < distance($1) } ?? hit
     }
 
-    /// Whether a view under a touch, or one holding it within this list, is
-    /// a control, words that can be selected, or a strip that scrolls.
     private func takesItsOwnTouches(_ hit: UIView) -> Bool {
         sequence(first: hit, next: \.superview).prefix { $0 !== self }
             .contains { $0 is UIControl || $0 is UIScrollView }
     }
 
-    /// A finger on the list, or the list still moving from one. Read from
-    /// the scroll view itself each time, never kept from its callbacks:
-    /// UIKit skips the one that ends a movement whenever something else
-    /// stops it, and a flag waiting for it stays set.
     var readerMoving: Bool {
         isTracking || isDragging || isDecelerating
     }
 }
 
 /// The rows stacked by their measured heights, one section, full width.
-///
-/// A row is measured when it first comes within a screen of the visible
-/// rect, by the coordinator's measurer, at the start of a layout pass, and
-/// stands at an estimate until then; a page that lands above the reader is
-/// placed from estimates and measured as the reader scrolls up to it, the
-/// list holding their place through each correction. A height is forgotten when its row's content
-/// changes, when its rail's join to the row below does, when the width
-/// changes, or when the environment does.
 final class FeedLayout: UICollectionViewLayout {
-    /// How tall an unmeasured row stands.
     static let estimate: CGFloat = 60
-    /// How far beyond the visible rect rows are measured ahead of the
-    /// reader, so a scroll meets measured rows.
     static let margin: CGFloat = 800
 
-    /// Measures a row at the current width, or nil for one that cannot be
-    /// measured yet.
     var measure: (ListItem) -> CGFloat? = { _ in nil }
-    /// Stacked again as soon as they are set: a batch update asks for the
-    /// new frames before any layout pass prepares them.
     var items: [ListItem] {
         get { stack.items }
         set { stack.set(newValue, width: width) }
@@ -330,15 +400,8 @@ final class FeedLayout: UICollectionViewLayout {
     func forgetAll() { stack.forgetAll() }
     func measured(_ item: ListItem) -> Bool { stack.measured(item) }
 
-    /// Where a row stands now, whatever has been drawn so far.
     func frame(of item: ListItem) -> CGRect? { stack.frame(of: item) }
 
-    /// Measures the unmeasured row nearest a rect, and says whether there
-    /// was one; `upward` from its bottom while the list keeps its bottom.
-    /// The list's layout pass alone calls this: UIKit asks for rows at
-    /// other moments, among them while a finger moves the list, and heights
-    /// changing there would change under the reader with nothing to answer
-    /// them.
     func measureRow(around rect: CGRect, upward: Bool) -> Bool {
         stack.measure(around: rect, upward: upward, by: measure)
     }
@@ -352,8 +415,6 @@ final class FeedLayout: UICollectionViewLayout {
         stackIfStale()
     }
 
-    /// Stacks the rows if a height or the width changed; otherwise they
-    /// stand where they stood.
     func stackIfStale() {
         stack.stackIfStale(width: width)
     }
@@ -387,45 +448,58 @@ final class FeedLayout: UICollectionViewLayout {
     }
 }
 
-/// The heights a chat's list measured its rows at, kept with the chat's
-/// model (`ChatModel.listMemory`): the list is made again each time the
-/// chat is opened, and measuring the rows on screen again was most of what
-/// a reopen cost. A height holds for the width and environment it was
-/// measured under, and for its row as read at that revision with that join
-/// to the row below and those closing words under it: what forgets a
-/// height in the list forgets it here. It holds heights only for rows the
-/// chat holds, so it never outgrows the chat.
+/// The heights a chat's list measured its rows at, kept across reopens.
 @MainActor
 final class MeasuredRows {
     struct Height {
         let height: CGFloat
         let revision: Int
+        let attachmentRevision: Int
         let join: RailJoin?
+    }
+
+    private static var kept: [(id: ChatId, rows: MeasuredRows)] = []
+    private static let cap = 12
+
+    static func forChat(_ id: ChatId) -> MeasuredRows {
+        if let at = kept.firstIndex(where: { $0.id == id }) {
+            let entry = kept.remove(at: at)
+            kept.append(entry)
+            return entry.rows
+        }
+        let rows = MeasuredRows()
+        kept.append((id, rows))
+        if kept.count > cap { kept.removeFirst() }
+        return rows
     }
 
     private var width: CGFloat = 0
     private var environment: CellEnvironment?
     private var heights: [String: Height] = [:]
 
-    func height(of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RailJoin?) -> CGFloat? {
+    func height(
+        of id: String, width: CGFloat, environment: CellEnvironment,
+        revision: Int, attachmentRevision: Int, join: RailJoin?
+    ) -> CGFloat? {
         guard width == self.width, environment == self.environment, let kept = heights[id],
-            kept.revision == revision, kept.join == join
+            kept.revision == revision, kept.attachmentRevision == attachmentRevision, kept.join == join
         else { return nil }
         return kept.height
     }
 
-    func keep(_ height: CGFloat, of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RailJoin?) {
+    func keep(
+        _ height: CGFloat, of id: String, width: CGFloat, environment: CellEnvironment,
+        revision: Int, attachmentRevision: Int, join: RailJoin?
+    ) {
         if width != self.width || environment != self.environment {
             self.width = width
             self.environment = environment
             heights = [:]
         }
-        heights[id] = Height(height: height, revision: revision, join: join)
+        heights[id] = Height(
+            height: height, revision: revision, attachmentRevision: attachmentRevision, join: join)
     }
 
-    /// Forgets the heights of rows the chat no longer holds: a long chat
-    /// drops its oldest rows, and the chat is kept far longer than any one
-    /// list that draws it.
     func keep(only items: [ListItem]) {
         guard !heights.isEmpty else { return }
         var held = Set<String>(minimumCapacity: items.count)
@@ -437,68 +511,46 @@ final class MeasuredRows {
 
 @MainActor
 final class FeedCoordinator: NSObject, UICollectionViewDelegate {
-    /// The row at the top of the reader's view and how far below the top
-    /// of the list's bounds it starts.
     typealias Held = FeedStack<ListItem>.Place
-    let model: ChatModel
+    let feed: CorePhoneChat
     let view: FeedView
-    /// Opens an agent a row's call started. The cells call it through the
-    /// coordinator, so a cell configured before the screen handed down a
-    /// newer one still reaches it.
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
     private let reported: ReportedElements
     private var dataSource: UICollectionViewDiffableDataSource<Int, ListItem>!
     private var items: [ListItem] = []
     private var notices: [String: FeedNotice] = [:]
     private var landings: [String: FeedLanding] = [:]
-    /// Moves when a picture in a message on its way has its bytes at last.
-    /// A message on its way is no row, so the runtime hands nothing over
-    /// when they land: the list looks for them itself.
     private var landingBytes = 0
-    private var awaitingLandingBytes: Task<Void, Never>?
     private var environment: CellEnvironment
-    /// Whether the model asked for the newest row since the last update.
     private var jumps = FeedFollowing()
     private var revision: Int?
-    /// The rail join each row was measured with.
+    private var orderRevision: Int?
+    private var standing = false
+    private var lastNoticeIds: [String] = []
+    private var lastLandingIds: [String] = []
+    private var attachmentRevision = 0
     private var joins: [String: RailJoin] = [:]
-    /// The rail join each row's cell was last drawn with. A cell can be
-    /// drawn before its row is measured, and the two may read different
-    /// moments: a row landing under it in between leaves the cell drawing
-    /// another gap below than its measured height has room for.
     private var drawnJoins: [String: RailJoin] = [:]
     private var insets: EdgeInsets?
     private let layout = FeedLayout()
     private var theme: IOSFeedTheme
-    /// One reusable scratch cell per kind for off-screen height measurement
-    /// (zero UIHostingController / SwiftUI overhead).
     private var scratchCells: [IOSFeedCellKind: IOSFeedCell] = [:]
-    private let measured: MeasuredRows
-    /// The list is being moved by this code, not by the reader.
+    private var measured: MeasuredRows
     private var moving = false
-    /// Last observed fleet subagent maps so grid rows redraw when subagent status moves.
     private var lastOpenedAgents: [[UInt8]: OpenedAgent] = [:]
     private var lastGroupStates: [String: GroupState] = [:]
-    /// What the agent is doing, and how its subagents stand, as last drawn.
     private var activity: Activity?
     private var ended: String?
     private var subagents: GroupState = .empty
-    /// The row carrying the live mark: it pulses, and counts up when timed.
     private var live: LiveRow?
-    /// Something on screen changed since the last reported-element publish.
     private var stale = false
 
-    init(model: ChatModel, environment: CellEnvironment, reported: ReportedElements) {
-        self.model = model
+    init(chat: ChatMirror, phone: PhoneDoing, environment: CellEnvironment, reported: ReportedElements) {
+        self.feed = CorePhoneChat(chat: chat, phone: phone)
         self.environment = environment
         self.reported = reported
         self.theme = IOSFeedTheme.of(design: environment.design, dynamicTypeSize: environment.dynamicTypeSize)
-        if let kept = model.listMemory as? MeasuredRows {
-            measured = kept
-        } else {
-            measured = MeasuredRows()
-            model.listMemory = measured
-        }
+        self.measured = MeasuredRows.forChat(chat.id)
         view = FeedView(frame: .zero, collectionViewLayout: layout)
         super.init()
         layout.measure = { [weak self] in self?.measure($0) }
@@ -512,7 +564,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view.selfSizingInvalidation = .disabled
         view.allowsSelection = false
         view.delegate = self
-        view.following = { [model] in model.following }
+        view.following = { [feed] in feed.following }
         view.hold = { [weak self] in self?.hold() }
         view.restore = { [weak self] in self?.restore($0) }
         view.laidOut = { [weak self] in self?.publishIfStale() }
@@ -540,7 +592,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         }
 
         dataSource = UICollectionViewDiffableDataSource(collectionView: view) { [weak self] view, path, item in
-            let kind = self.map { IOSFeedCellKind.of(item, model: $0.model) } ?? .notice
+            let kind = self.map { IOSFeedCellKind.of(item, feed: $0.feed) } ?? .notice
             switch kind {
             case .prose: return view.dequeueConfiguredReusableCell(using: proseReg, for: path, item: item)
             case .foldLine: return view.dequeueConfiguredReusableCell(using: foldReg, for: path, item: item)
@@ -589,28 +641,27 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             if let landing = landing(for: item) {
                 (cell as? IOSPromptCell)?.configure(
                     segments: landing.text, steered: false, landing: landing, closing: nil,
-                    attachmentRevision: landingBytes, model: model, environment: environment, theme: theme)
+                    attachmentRevision: landingBytes, feed: feed, environment: environment, theme: theme)
             }
         case .row(let id):
-            let rowCell = model.cell(for: id)
-            guard let row = rowCell.row else {
+            guard let row = feed.row(id) else {
                 (cell as? IOSNoticeCell)?.configure(notice: nil, theme: theme)
                 return
             }
-            let attRev = rowCell.attachmentRevision
+            let attRev = attachmentRevision
             switch cell {
             case let prose as IOSProseCell:
-                prose.configure(row: row, model: model, attachmentRevision: attRev, environment: environment, theme: theme)
+                prose.configure(row: row, feed: feed, attachmentRevision: attRev, environment: environment, theme: theme)
             case let fold as IOSFoldLineCell:
                 fold.configure(row: row, host: environment.chatHost, theme: theme) { [weak self] in
-                    if let turn = row.foldedTurn { self?.model.toggleTurn(turn, at: row.id) }
+                    if let turn = row.foldedTurn { self?.feed.toggleTurn(turn, at: row.id) }
                 }
             case let prompt as IOSPromptCell:
                 if case .prompt(let text, let steered) = row.kind {
                     prompt.configure(
                         segments: text, steered: steered, landing: nil, closing: row.closing,
-                        expanded: model.isExpanded(id), toggle: { [weak model] in model?.toggle(id) },
-                        attachmentRevision: attRev, model: model, environment: environment, theme: theme)
+                        expanded: feed.isExpanded(id), toggle: { [weak feed] in feed?.toggle(id) },
+                        attachmentRevision: attRev, feed: feed, environment: environment, theme: theme)
                 }
             case let rule as IOSRuleCell:
                 switch row.kind {
@@ -626,7 +677,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 }
             case let grid as IOSGridCell:
                 grid.configure(
-                    row: row, model: model, attachmentRevision: attRev,
+                    row: row, feed: feed, attachmentRevision: attRev,
                     environment: environment, theme: theme,
                     live: live?.row == id && live?.timed == true ? activity : nil,
                     pulsing: live?.row == id && live?.timed == false,
@@ -639,8 +690,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
-    /// Returns the live on-screen native cell for `item` if it is already visible
-    /// and matches `kind`, avoiding duplicate `NSTextStorage` builds while streaming.
     private func liveCell(for item: ListItem, kind: IOSFeedCellKind) -> IOSFeedCell? {
         guard let indexPath = dataSource.indexPath(for: item),
               let cell = view.cellForItem(at: indexPath) as? IOSFeedCell,
@@ -656,14 +705,16 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         if case .row(let id) = item {
             let join = join(of: id)
             joins[id] = join
-            row = (id, model.cell(for: id).revision, join)
-            if let row, let height = measured.height(
-                of: id, width: width, environment: environment, revision: row.revision, join: join)
+            let rev = feed.revision(of: id)
+            row = (id, rev, join)
+            if let height = measured.height(
+                of: id, width: width, environment: environment,
+                revision: rev, attachmentRevision: attachmentRevision, join: join)
             {
                 return height
             }
         }
-        let kind = IOSFeedCellKind.of(item, model: model)
+        let kind = IOSFeedCellKind.of(item, feed: feed)
         let height: CGFloat
         if let live = liveCell(for: item, kind: kind) {
             applyContent(to: live, for: item)
@@ -674,7 +725,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             height = scratch.preferredHeight(forWidth: width)
         }
         if let row {
-            measured.keep(height, of: row.id, width: width, environment: environment, revision: row.revision, join: row.join)
+            measured.keep(
+                height, of: row.id, width: width, environment: environment,
+                revision: row.revision, attachmentRevision: attachmentRevision, join: row.join)
         }
         return height
     }
@@ -692,32 +745,61 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     // MARK: - What the screen hands down
 
     func update(
-        items: [ListItem], notices: [FeedNotice], landings: [FeedLanding] = [],
-        environment: CellEnvironment, revision: Int, toNewest: Int,
+        chat: ChatMirror, phone: PhoneDoing,
+        notices: [FeedNotice], landings: [FeedLanding] = [], standing: Bool = false,
+        environment: CellEnvironment, revision: Int, orderRevision: Int,
+        attachmentRevision: Int, toNewest: Int,
         openedAgents: [[UInt8]: OpenedAgent] = [:], groupStates: [String: GroupState] = [:],
         activity: Activity? = nil, live: LiveRow? = nil, ended: String? = nil,
         subagents: GroupState = .empty, insets: EdgeInsets
     ) {
+        let switched = feed.chat.id != chat.id
+        feed.bind(chat, phone: phone)
+        if switched {
+            measured = MeasuredRows.forChat(chat.id)
+            self.revision = nil
+            self.orderRevision = nil
+            layout.forgetAll()
+        }
+
+        let noticeIds = notices.isEmpty ? [] : notices.map(\.id)
+        let landingIds = landings.isEmpty ? [] : landings.map(\.id)
+        let orderChanged = switched
+            || self.orderRevision != orderRevision
+            || self.standing != standing
+            || noticeIds != lastNoticeIds
+            || landingIds != lastLandingIds
+        let items: [ListItem]
+        if orderChanged {
+            var built: [ListItem] = []
+            built.reserveCapacity(noticeIds.count + chat.rows.count + landingIds.count + (standing ? 1 : 0))
+            for id in noticeIds { built.append(.notice(id)) }
+            for row in chat.rows { built.append(.row(row.id)) }
+            for id in landingIds { built.append(.landing(id)) }
+            if standing { built.append(.activity) }
+            items = built
+            self.orderRevision = orderRevision
+            self.standing = standing
+            self.lastNoticeIds = noticeIds
+            self.lastLandingIds = landingIds
+        } else {
+            items = self.items
+        }
+
         if self.insets != insets {
             let grown = insets.bottom - (self.insets?.bottom ?? insets.bottom)
             self.insets = insets
             moving = true
             view.contentInset = UIEdgeInsets(
                 top: insets.top + 8, left: 0, bottom: insets.bottom, right: 0)
-            // The keyboard, a notice or a taller card changing the space under
-            // the rows. A reader following the newest row keeps it above
-            // them, which the next layout pass does. A reader in history keeps
-            // their distance from the bottom, as the rows they were reading
-            // are lifted with the composer rather than covered by it; not
-            // under a finger, which the rows stay with.
             if let y = FeedFollowing.offset(
                 afterInsetGrew: grown, at: view.contentOffset.y, top: -view.adjustedContentInset.top,
-                bottom: view.bottomOffset, following: model.following, touched: view.isTracking)
+                bottom: view.bottomOffset, following: feed.following, touched: view.isTracking)
             {
                 view.contentOffset.y = y
             }
             moving = false
-            if model.following { view.setNeedsLayout() }
+            if feed.following { view.setNeedsLayout() }
         }
         var reconfigure: [ListItem] = []
         var remeasure = false
@@ -729,35 +811,62 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
             if environment.reportsElements { stale = true }
         }
-        let byId = Dictionary(uniqueKeysWithValues: notices.map { ($0.id, $0) })
-        for (id, notice) in byId where self.notices[id] != nil && self.notices[id] != notice {
-            reconfigure.append(.notice(id))
-            layout.forget(.notice(id))
-            remeasure = true
+        if !notices.isEmpty || !self.notices.isEmpty {
+            let byId = Dictionary(uniqueKeysWithValues: notices.map { ($0.id, $0) })
+            for (id, notice) in byId where self.notices[id] != nil && self.notices[id] != notice {
+                reconfigure.append(.notice(id))
+                layout.forget(.notice(id))
+                remeasure = true
+            }
+            self.notices = byId
         }
-        self.notices = byId
-        let landingById = Dictionary(uniqueKeysWithValues: landings.map { ($0.id, $0) })
-        for (id, landing) in landingById where self.landings[id] != nil && self.landings[id] != landing {
-            reconfigure.append(.landing(id))
-            layout.forget(.landing(id))
-            remeasure = true
+        if !landings.isEmpty || !self.landings.isEmpty {
+            let landingById = Dictionary(uniqueKeysWithValues: landings.map { ($0.id, $0) })
+            for (id, landing) in landingById where self.landings[id] != nil && self.landings[id] != landing {
+                reconfigure.append(.landing(id))
+                layout.forget(.landing(id))
+                remeasure = true
+            }
+            self.landings = landingById
         }
-        self.landings = landingById
-        if !landingPicturesWaiting.isEmpty { awaitLandingBytes() }
+        if self.attachmentRevision != attachmentRevision {
+            self.attachmentRevision = attachmentRevision
+            landingBytes += 1
+            for item in items {
+                switch item {
+                case .row(let id):
+                    if let row = feed.row(id), rowHasAttachments(row) {
+                        layout.forget(item)
+                        reconfigure.append(item)
+                        remeasure = true
+                    }
+                case .landing:
+                    layout.forget(item)
+                    reconfigure.append(item)
+                    remeasure = true
+                default:
+                    break
+                }
+            }
+        }
         var changedRows: Set<String> = []
         if let last = self.revision, last != revision {
-            // Every row read since the last layout, however many wakes
-            // that took: the model stamps each cell as it reads it.
-            for case .row(let id) in items where model.revision(of: id) > last {
-                layout.forget(.row(id))
-                changedRows.insert(id)
-                reconfigure.append(.row(id))
+            if !orderChanged, revision == last + 1 {
+                for id in chat.lastChangedIds {
+                    layout.forget(.row(id))
+                    changedRows.insert(id)
+                    reconfigure.append(.row(id))
+                }
+            } else {
+                for case .row(let id) in items where feed.revision(of: id) > last {
+                    layout.forget(.row(id))
+                    changedRows.insert(id)
+                    reconfigure.append(.row(id))
+                }
             }
             remeasure = true
         }
         self.revision = revision
-        // The live mark moved, or the activity its time counts from did: the
-        // row it left and the row it reached draw again.
         if live != self.live || (live?.timed == true && activity != self.activity) {
             for id in [self.live?.row, live?.row].compactMap({ $0 }) {
                 layout.forget(.row(id))
@@ -771,7 +880,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             self.activity = activity
             self.ended = ended
             self.subagents = subagents
-            if items.contains(.activity) {
+            if standing {
                 layout.forget(.activity)
                 reconfigure.append(.activity)
                 remeasure = true
@@ -782,7 +891,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             lastGroupStates = groupStates
             for path in view.indexPathsForVisibleItems {
                 if let item = dataSource.itemIdentifier(for: path), case .row(let id) = item,
-                   let row = model.cell(for: id).row, row.opens != nil || row.group != nil
+                   let row = feed.row(id), row.opens != nil || row.group != nil
                 {
                     layout.forget(item)
                     reconfigure.append(item)
@@ -790,18 +899,13 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 }
             }
         }
-        let itemsChanged = items != self.items
-        // Detect pure tail append (common during streaming): every previous
-        // item kept its exact index, so nothing was removed and only changed
-        // rows, their predecessors, and the previous tail can change joins.
+        let itemsChanged = orderChanged && items != self.items
         let tailAppend: Bool = {
             guard itemsChanged, items.count >= self.items.count else { return false }
             for i in self.items.indices where items[i] != self.items[i] { return false }
             return true
         }()
         if remeasure || itemsChanged {
-            // A row whose neighbours moved draws again: its rail, or a
-            // turn's closing words, came or went without the row changing.
             let moved: [String]
             if !itemsChanged || tailAppend {
                 moved = forgetMovedJoinsIncremental(
@@ -824,7 +928,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                     guard let indexPath = dataSource.indexPath(for: item),
                           let cell = view.cellForItem(at: indexPath) as? IOSFeedCell
                     else { continue }
-                    let needed = IOSFeedCellKind.of(item, model: model)
+                    let needed = IOSFeedCellKind.of(item, feed: feed)
                     if cell.cellKind == needed {
                         configureCell(cell, for: item)
                     } else {
@@ -842,9 +946,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         if jumps.jumpRequested(toNewest) { scrollToNewest() }
     }
 
-    /// Incremental join check when no existing row was removed or reordered:
-    /// only rows whose own content changed, the row immediately above a changed
-    /// row, or the old tail row before newly appended items can have a new join.
+    private func rowHasAttachments(_ row: Row) -> Bool {
+        switch row.kind {
+        case .prose(let parts, _, _), .prompt(let parts, _):
+            return parts.contains { if case .attachment = $0 { true } else { false } }
+        default:
+            return false
+        }
+    }
+
     private func forgetMovedJoinsIncremental(
         _ items: [ListItem], changedRows: Set<String>, previousCount: Int
     ) -> [String] {
@@ -885,12 +995,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         return moved
     }
 
-    /// Forgets the height of every measured row whose rail now joins the
-    /// row below differently, or under which a turn's closing words now
-    /// draw or no longer do, and names them. A rail that runs on draws a
-    /// shorter gap under its row, and what decides it is the row below: one
-    /// landing under the newest row, or going, changes the height of a row
-    /// that did not itself change.
     private func forgetMovedJoins(_ items: [ListItem]) -> [String] {
         var moved: [String] = []
         var kept: [String: RailJoin] = [:]
@@ -904,8 +1008,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             }
         }
         joins = kept
-        // A cell drawn with another join than its row has now draws again,
-        // whether or not its height moved.
         var drawn: [String: RailJoin] = [:]
         for case .row(let id) in items {
             guard let was = drawnJoins[id] else { continue }
@@ -917,55 +1019,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     private func join(of id: String) -> RailJoin? {
-        model.cell(for: id).row.map {
-            RailJoin.of($0, next: model.row(below: id))
+        feed.row(id).map {
+            RailJoin.of($0, next: feed.row(below: id))
         }
-    }
-
-    /// Rows whose heights were forgotten are measured and placed again,
-    /// the reader's place held through it.
-    /// The pictures in messages on their way whose bytes are not here.
-    private var landingPicturesWaiting: Set<[UInt8]> {
-        var waiting: Set<[UInt8]> = []
-        for landing in landings.values {
-            for case .attachment(let view) in landing.text {
-                guard let blob = view.pictured, blob.size <= Thumbnail.sizeLimit else { continue }
-                if model.bytes(of: blob) == nil { waiting.insert(blob.hash) }
-            }
-        }
-        return waiting
-    }
-
-    /// Looks again every little while, as long as a message on its way
-    /// waits for a picture's bytes, and draws the messages on their way
-    /// again each time some arrive.
-    private func awaitLandingBytes() {
-        guard awaitingLandingBytes == nil else { return }
-        awaitingLandingBytes = Task { @MainActor [weak self] in
-            var waiting = self?.landingPicturesWaiting ?? []
-            while !waiting.isEmpty {
-                try? await Task.sleep(for: .milliseconds(400))
-                guard let self, !Task.isCancelled else { return }
-                let now = self.landingPicturesWaiting
-                if !waiting.isSubset(of: now) { self.landingPicturesArrived() }
-                waiting = now
-            }
-            self?.awaitingLandingBytes = nil
-        }
-    }
-
-    private func landingPicturesArrived() {
-        landingBytes += 1
-        for id in landings.keys {
-            let item = ListItem.landing(id)
-            layout.forget(item)
-            if let indexPath = dataSource.indexPath(for: item),
-               let cell = view.cellForItem(at: indexPath) as? IOSFeedCell
-            {
-                configureCell(cell, for: item)
-            }
-        }
-        replace()
     }
 
     private func replace() {
@@ -978,11 +1034,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
-    /// The new sequence, with the row at the top of a reader's view left
-    /// where it was on screen: a page landing, a notice coming or going,
-    /// the window dropping rows move nothing the reader is looking at. The
-    /// rows that landed are measured as they are placed, which each layout
-    /// pass holds the row through.
     private func apply(_ items: [ListItem], reconfiguring reconfigure: [ListItem] = [], pruned: Bool = true) {
         let held = view.keepsBottom ? nil : hold()
         self.items = items
@@ -999,7 +1050,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
                 if let indexPath = dataSource.indexPath(for: item),
                    let cell = view.cellForItem(at: indexPath) as? IOSFeedCell
                 {
-                    if cell.cellKind == IOSFeedCellKind.of(item, model: model) {
+                    if cell.cellKind == IOSFeedCellKind.of(item, feed: feed) {
                         configureCell(cell, for: item)
                     } else {
                         toReload.append(item)
@@ -1016,17 +1067,9 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
-    /// The first row on screen (the one crossing the top of the view, or
-    /// the first below it), and how far below the top of the list's bounds
-    /// it starts. Read from the layout, whose heights change only with the
-    /// move that answers them; a cell can still stand where the last pass
-    /// left it. Never a notice: a notice stands above the oldest row, and a
-    /// page lands between the two.
     private func hold() -> Held? {
         let top = view.contentOffset.y + view.adjustedContentInset.top
-        // A turn line the reader opened or closed stays where they tapped
-        // it, whatever its work does to the rows around it.
-        if let id = model.heldRow,
+        if let id = feed.heldRow,
             let held = layout.stack.hold(.row(id), offset: view.contentOffset.y, top: top, bottom: view.bounds.maxY)
         {
             return held
@@ -1037,7 +1080,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
-    /// Puts the held row back where it was on screen, if the rows moved it.
     private func restore(_ held: Held) {
         guard let target = layout.stack.restoring(held, at: view.contentOffset.y) else { return }
         move(to: target)
@@ -1049,21 +1091,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         moving = false
     }
 
-    /// A send, a reset or the reader asking: the model follows again, and
-    /// the list is at the bottom now. Going there is the same move that
-    /// keeps the bottom, so asking while already there is nothing.
-    ///
-    /// A flick still decelerating is stopped first. Setting the offset
-    /// alone leaves UIKit's deceleration running: it carried the list on
-    /// from the bottom by the flick's remaining speed, the reader left the
-    /// bottom again by that motion, and following turned off a frame after
-    /// the jump turned it on.
-    ///
-    /// The flick also goes on between the tap and this pass, and each of its
-    /// moves says the reader left the bottom, undoing the follow the jump
-    /// began. They asked for the newest row and the list is there, so the
-    /// model is told so last: the list's own moves say nothing, and the way
-    /// back would stay offered at the bottom.
     private func scrollToNewest() {
         if view.isDecelerating {
             moving = true
@@ -1072,43 +1099,30 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         }
         view.layoutIfNeeded()
         move(to: view.bottomOffset)
-        model.reading(atNewest: true)
+        feed.reading(atNewest: true)
     }
 
     // MARK: - Where the reader is
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        // A scroll is followed by a layout pass, which publishes the moved
-        // frames. A move the list made itself (the bottom kept, a place
-        // held, an inset changing) says nothing about where the reader
-        // wants to be.
         stale = true
-        // The rules are the shared ones (`FeedFollowing`): the reader near
-        // the bottom follows again mid-flick, anything else only by landing
-        // on it, and only the reader leaves it. An animation leaving it, the
-        // status bar's to the top, passes through the slack first.
         if let atNewest = FeedFollowing.moved(
             aboveBottom: view.aboveBottom, readerMoving: view.readerMoving, listMoving: moving || view.pinning)
         {
-            model.reading(atNewest: atNewest)
+            feed.reading(atNewest: atNewest)
         }
     }
 
-    /// A tap on the status bar is the reader leaving the bottom too, by an
-    /// animation rather than a finger, which the bottom would otherwise be
-    /// kept against.
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        model.readerMoved()
+        feed.readerMoved()
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-        model.readerMoved()
-        model.reading(atNewest: false)
+        feed.readerMoved()
+        feed.reading(atNewest: false)
         return true
     }
 
-    /// The list at rest again: rows that arrived while the reader moved
-    /// it are placed, the bottom kept if they follow.
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
         if !willDecelerate { view.setNeedsLayout() }
     }
@@ -1117,17 +1131,13 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view.setNeedsLayout()
     }
 
-    /// The oldest rows coming on screen: a reader in history has scrolled
-    /// up to them, or the whole chat fits and older rows would show above
-    /// it. A follower of a longer chat sees them only on the way to the
-    /// bottom, which is not reaching the top.
     func collectionView(
         _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt path: IndexPath
     ) {
         guard path.item < FeedFollowing.nearOldest else { return }
         let inset = view.adjustedContentInset
         let fits = view.contentSize.height + inset.top + inset.bottom <= view.bounds.height
-        if FeedFollowing.asksOlder(nearOldest: true, following: model.following, fits: fits) { model.reachedTop() }
+        if FeedFollowing.asksOlder(nearOldest: true, following: feed.following, fits: fits) { feed.reachedTop() }
     }
 
     func collectionView(
@@ -1145,8 +1155,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         publish()
     }
 
-    /// Collects reported elements directly from visible native cells in row order,
-    /// with zero SwiftUI GeometryReader or preference overhead.
     private func publish() {
         guard environment.reportsElements else {
             if !reported.elements.isEmpty { reported.elements = [] }
@@ -1164,8 +1172,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         var all: [IdentifiedElement] = []
         for item in items {
             guard let cell = visibleByItem[item] else { continue }
-            // Ensure newly dequeued or reconfigured cells have laid out their
-            // subviews before reading reported frames in window coordinates.
             cell.layoutIfNeeded()
             cell.collectReportedElements(
                 prefix: environment.reportedPrefix,

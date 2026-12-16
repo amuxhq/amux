@@ -49,10 +49,10 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.FilesProblem
-import sh.amux.uiview.FolderPage
-import sh.amux.uiview.FolderRow
-import sh.amux.uiview.FolderRowOf
+import sh.amux.appcore.FilesProblem
+import sh.amux.appcore.FolderPage
+import sh.amux.appcore.FolderRow
+import sh.amux.appcore.FolderRowOf
 import sh.amux.words.ChatWords
 import sh.amux.words.FilesWords
 

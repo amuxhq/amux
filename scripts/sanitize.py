@@ -45,21 +45,17 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = ["address", "thread"]
 # Every test target of these crates.
-WHOLE = ["app-bridge", "app-values", "app-runtime", "app-embedded", "store", "journal", "agent-dir"]
+WHOLE = ["app-bridge", "app-values", "app-driver", "app-embedded", "store", "journal", "agent-dir"]
 # Only the library tests: the node's and the terminal client's integration
 # suites start full testnets and would blow past the sanitizer job's runtime
 # budget; the daemon and provider processes are already exercised under the
 # sanitizer by WHOLE's integration suites via TESTNET_BINARIES.
 LIBRARY = ["node", "tui"]
-# The features a crate's own tests are built with under Buck2 (its BUCK file's
-# testing features), which a run of the crate alone would otherwise leave off:
-# the terminal client's tests draw the named screens behind `fixtures`, which
-# only other crates turn on in a whole-workspace build.
-FEATURES = {"tui": ["fixtures"]}
+# Extra Cargo features a crate's own tests need when built outside Buck2.
+FEATURES: dict[str, list[str]] = {}
 # Tests that bound the time their acts take and the memory this process
-# holds, which a sanitizer multiplies. app-runtime's `previews` suite reaches
-# the same proxy under it.
-MEASURING = ["a_large_page_through_a_preview_leaves_the_phones_chats_responsive"]
+# holds, which a sanitizer multiplies.
+MEASURING: list[str] = []
 
 
 def host(cargo: list[str]) -> str:
@@ -114,8 +110,11 @@ def main() -> int:
     ]
     whole = [crate for crate in chosen if crate in WHOLE]
     if whole:
-        left_out = " | ".join(f"test(={test})" for test in MEASURING)
-        runs.append(["nextest", "run", *build, *packages(whole), "--lib", "--tests", "-E", f"not ({left_out})"])
+        run = ["nextest", "run", *build, *packages(whole), "--lib", "--tests"]
+        if MEASURING:
+            left_out = " | ".join(f"test(={test})" for test in MEASURING)
+            run.extend(["-E", f"not ({left_out})"])
+        runs.append(run)
     library = [crate for crate in chosen if crate in LIBRARY]
     if library:
         features = [f"{crate}/{feature}" for crate in library for feature in FEATURES.get(crate, [])]

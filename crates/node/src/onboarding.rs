@@ -23,9 +23,13 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
+use wire::answer_onboarding_request::Answer;
 use wire::{OnboardingStepId as Id, StepState};
 
+use crate::HostId;
+use crate::api::{At, Caller};
 use crate::daemon::Installation;
+use crate::handle::Host as _;
 use crate::profiles::ProfileId;
 use crate::registry::{ProfileRefusal, Registry};
 use crate::runtime::ProfileRuntime;
@@ -46,7 +50,7 @@ pub(crate) const STEPS: [Id; 6] = [
 /// Whether a person may say a step is done, rather than only the daemon
 /// seeing it happen. The first agent is both: a paired device starting one
 /// does it, and so does dismissing home's card.
-pub(crate) fn confirmed_by_person(step: Id) -> bool {
+fn confirmed_by_person(step: Id) -> bool {
     matches!(step, Id::Welcome | Id::KeepReachable | Id::FirstAgent)
 }
 
@@ -116,18 +120,39 @@ struct FirstAgent {
     device: String,
 }
 
-/// What the daemon knows that a step's state is derived from.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Facts {
+/// What the daemon knows that a profile's onboarding is derived from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Facts {
     /// The install runs a supervisor, which a login item could start.
-    pub(crate) supervised: bool,
-    pub(crate) signed_in: bool,
+    pub supervised: bool,
+    pub signed_in: bool,
+    /// The relay said the account is on the free plan.
+    pub free_plan: bool,
+    /// The free trial the account can start, as its service said.
+    pub trial_days: Option<u32>,
     /// The name of a phone the profile trusts.
-    pub(crate) paired_phone: Option<String>,
+    pub paired_phone: Option<String>,
+    /// Where a phone could reach this machine.
+    pub reach: wire::Reach,
+}
+
+/// What an answer leaves the daemon to do once it is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Follow {
+    /// Count the step, for usage.
+    Step(Id, analytics::StepOutcome),
+    /// Count the repositories kept and suggested, for usage.
+    Repositories,
+    /// Count an offer to sign in shown, for usage.
+    OfferShown(analytics::OfferRole),
+    /// Bring in the recent chats from outside amux.
+    BringInChats,
+    /// Look for those chats, unless that was done within this long.
+    LookForChats(Duration),
 }
 
 /// The installation's onboarding state.
-pub(crate) struct Onboarding {
+pub struct Onboarding {
     path: PathBuf,
     stored: Mutex<Stored>,
     /// Per profile, how many recent chats started outside amux each
@@ -140,7 +165,7 @@ pub(crate) struct Onboarding {
 impl Onboarding {
     /// What `<root>/onboarding.json` holds; a file that does not read is
     /// logged and taken as nothing kept.
-    pub(crate) fn open(root: &Path) -> Onboarding {
+    pub fn open(root: &Path) -> Onboarding {
         let path = root.join(ONBOARDING);
         Onboarding {
             stored: Mutex::new(read(&path)),
@@ -150,7 +175,8 @@ impl Onboarding {
         }
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+    /// Moves whenever what is kept or found for any profile does.
+    pub fn subscribe(&self) -> watch::Receiver<()> {
         self.changed.subscribe()
     }
 
@@ -207,13 +233,18 @@ impl Onboarding {
                 .all(|step| of_profile.dismissed.contains(&step))
     }
 
-    /// The person dismissed "Finish setting up" for `profile` with
-    /// `skipped` skipped.
-    pub(crate) fn dismiss(&self, profile: ProfileId, skipped: &[Id]) -> io::Result<()> {
+    /// The person dismissed "Finish setting up" for `profile`, putting off
+    /// the steps in `needed` and leaving `skipped` skipped. One write, so
+    /// the steps are never put off without the dismissal that put them off.
+    fn dismiss(&self, profile: ProfileId, needed: &[Id], skipped: &[Id]) -> io::Result<()> {
         let skipped: BTreeSet<Step> = skipped.iter().filter_map(|id| Step::of(*id)).collect();
         self.change(|stored| {
+            let mut moved = false;
+            for &step in needed {
+                moved |= put_off(stored, profile, step);
+            }
             let of = stored.profiles.entry(profile).or_default();
-            !std::mem::replace(&mut of.dismissed, skipped.clone()).eq(&skipped)
+            !std::mem::replace(&mut of.dismissed, skipped.clone()).eq(&skipped) || moved
         })
     }
 
@@ -235,28 +266,34 @@ impl Onboarding {
 
     /// The person chose "Later" on a step.
     pub(crate) fn skip(&self, profile: ProfileId, step: Id) -> io::Result<()> {
-        let Some(named) = Step::of(step) else {
-            return Ok(());
-        };
-        self.change(|stored| match installation_wide(step) {
-            true => stored.skipped.insert(named),
-            false => stored
-                .profiles
-                .entry(profile)
-                .or_default()
-                .skipped
-                .insert(named),
-        })
+        self.change(|stored| put_off(stored, profile, step))
     }
 
-    /// An agent on this host was created on a paired device's request:
-    /// the first is kept, for home to say where it came from.
-    pub(crate) fn agent_from_device(
+    /// `caller` had `made` started on this host. A person's agent started
+    /// from a paired device, the phone or another computer, is what finishes
+    /// the first-agent step: the first such is kept, for home to say where
+    /// it came from. `name` is what this host calls a device.
+    pub fn agent_made(
         &self,
         profile: ProfileId,
-        agent: Uuid,
-        device: &str,
+        caller: &Caller,
+        made: &wire::Agent,
+        name: impl FnOnce(HostId) -> String,
     ) -> io::Result<()> {
+        let (
+            Caller::Person {
+                at: At::Paired(device),
+                ..
+            },
+            Ok(agent),
+        ) = (caller, Uuid::from_slice(&made.agent_id))
+        else {
+            return Ok(());
+        };
+        self.agent_from_device(profile, agent, &name(*device))
+    }
+
+    fn agent_from_device(&self, profile: ProfileId, agent: Uuid, device: &str) -> io::Result<()> {
         self.change(|stored| {
             let of = stored.profiles.entry(profile).or_default();
             if of.first_agent.is_some() {
@@ -271,7 +308,7 @@ impl Onboarding {
     }
 
     /// An agent of `profile` finished a turn.
-    pub(crate) fn turn_finished(&self, profile: ProfileId) -> io::Result<()> {
+    pub fn turn_finished(&self, profile: ProfileId) -> io::Result<()> {
         if self
             .stored
             .lock()
@@ -343,11 +380,120 @@ impl Onboarding {
 
     /// The recent chats there are to bring in for `profile`, as just looked
     /// for.
-    pub(crate) fn found(&self, profile: ProfileId, chats: Vec<wire::RecentChats>) {
+    pub fn found(&self, profile: ProfileId, chats: Vec<wire::RecentChats>) {
         let moved = self.found.lock().unwrap().insert(profile, chats.clone()) != Some(chats);
         if moved {
             self.changed.send_replace(());
         }
+    }
+
+    /// `profile`'s onboarding as it stands.
+    pub fn view(&self, profile: ProfileId, facts: &Facts) -> wire::Onboarding {
+        let steps = self.steps(profile, facts.clone());
+        let (first_agent, turn_finished, found) = self.home_facts(profile);
+        wire::Onboarding {
+            profile_id: profile.as_bytes().to_vec(),
+            dismissed: self.dismissed(profile, &steps),
+            steps,
+            reach: Some(facts.reach.clone()),
+            paired_phone: facts.paired_phone.clone().unwrap_or_default(),
+            first_agent,
+            trial_days: facts
+                .trial_days
+                .filter(|_| facts.signed_in && facts.free_plan && turn_finished)
+                .unwrap_or(0),
+            recent_chats: found,
+        }
+    }
+
+    /// Takes a client's answer to a step and says what it leaves to do. A
+    /// step the daemon sees happen (pairing a phone, signing in, the first
+    /// agent) is done only when it happens; a client may skip it.
+    pub fn answer(
+        &self,
+        profile: ProfileId,
+        answer: Option<&Answer>,
+        facts: &Facts,
+    ) -> Result<Vec<Follow>, ProfileRefusal> {
+        use analytics::StepOutcome;
+        let step = |raw: i32| match Id::try_from(raw) {
+            Ok(Id::Unspecified) | Err(_) => Err(bad_answer("the answer names no step")),
+            Ok(step) => Ok(step),
+        };
+        fn kept<T>(result: io::Result<T>) -> Result<T, ProfileRefusal> {
+            result.map_err(ProfileRefusal::failed)
+        }
+        Ok(match answer {
+            Some(Answer::Done(raw)) => {
+                let done = step(*raw)?;
+                if !confirmed_by_person(done) {
+                    return Err(bad_answer(
+                        "that step is done when it happens, not when a client says so",
+                    ));
+                }
+                kept(self.confirm(profile, done))?;
+                vec![Follow::Step(done, StepOutcome::Done)]
+            }
+            Some(Answer::RepositoriesKept(answer)) => {
+                kept(self.confirm(profile, Id::Repositories))?;
+                let mut follow = vec![Follow::Step(Id::Repositories, StepOutcome::Done)];
+                if answer.bring_in_recent_chats && kept(self.bring_in(profile))? {
+                    follow.push(Follow::BringInChats);
+                }
+                follow.push(Follow::Repositories);
+                follow
+            }
+            Some(Answer::Skip(raw)) => {
+                let skipped = step(*raw)?;
+                kept(self.skip(profile, skipped))?;
+                vec![Follow::Step(skipped, StepOutcome::Skipped)]
+            }
+            Some(Answer::Shown(raw)) => {
+                let shown = step(*raw)?;
+                let mut follow = vec![Follow::Step(shown, StepOutcome::Shown)];
+                // Listed from the first screen on, so Repositories has the
+                // chats to bring in and the places they ran in when it
+                // opens, and again there, since the person may have signed in
+                // to an agent on the way. The entry tells the client when
+                // either moves.
+                if !self.brought_in(profile) {
+                    follow.push(Follow::LookForChats(match shown {
+                        Id::Repositories => Duration::ZERO,
+                        _ => crate::outside::FRESH,
+                    }));
+                }
+                follow
+            }
+            Some(Answer::SignInOfferShown(raw)) => {
+                vec![Follow::OfferShown(match wire::OfferRole::try_from(*raw) {
+                    Ok(wire::OfferRole::Offerer) => analytics::OfferRole::Offerer,
+                    Ok(wire::OfferRole::Receiver) => analytics::OfferRole::Receiver,
+                    _ => return Err(bad_answer("the answer names no side of an offer")),
+                })]
+            }
+            Some(Answer::DismissTrialOffer(_)) => {
+                kept(self.dismiss_trial(profile))?;
+                Vec::new()
+            }
+            Some(Answer::Dismiss(_)) => {
+                let mut follow = Vec::new();
+                let (mut needed, mut skipped) = (Vec::new(), Vec::new());
+                for step in self.steps(profile, facts.clone()) {
+                    match step.state() {
+                        StepState::Needed => {
+                            needed.push(step.id());
+                            follow.push(Follow::Step(step.id(), StepOutcome::Skipped));
+                        }
+                        StepState::Skipped => {}
+                        _ => continue,
+                    }
+                    skipped.push(step.id());
+                }
+                kept(self.dismiss(profile, &needed, &skipped))?;
+                follow
+            }
+            None => return Err(bad_answer("the request carries no answer")),
+        })
     }
 
     /// Changes what is kept, writing it and ringing only when `change` says
@@ -363,6 +509,23 @@ impl Onboarding {
         drop(stored);
         self.changed.send_replace(());
         Ok(())
+    }
+}
+
+/// Puts off `step`, for the installation or for `profile` as the step is
+/// kept: whether it was not put off already.
+fn put_off(stored: &mut Stored, profile: ProfileId, step: Id) -> bool {
+    let Some(named) = Step::of(step) else {
+        return false;
+    };
+    match installation_wide(step) {
+        true => stored.skipped.insert(named),
+        false => stored
+            .profiles
+            .entry(profile)
+            .or_default()
+            .skipped
+            .insert(named),
     }
 }
 
@@ -451,40 +614,29 @@ impl Registry {
         .map(|hosted| hosted.runtime.clone())
     }
 
-    fn onboarding_of(installation: &Installation, runtime: &ProfileRuntime) -> wire::Onboarding {
+    fn onboarding_facts(installation: &Installation, runtime: &ProfileRuntime) -> Facts {
         let edge = runtime.edge();
         let cloud = edge.as_ref().map(|edge| edge.cloud());
-        let trial_days = edge
-            .and_then(|edge| edge.account().record())
-            .and_then(|record| record.trial_days);
-        let paired_phone = runtime.trusted_phone_name();
-        let facts = Facts {
+        Facts {
             supervised: installation.settings.supervised(),
             signed_in: cloud
                 .as_ref()
                 .is_some_and(|cloud| cloud.signed_in() == Some(true)),
-            paired_phone: paired_phone.clone(),
-        };
-        let free_plan = cloud
-            .as_ref()
-            .and_then(|cloud| cloud.connected())
-            .is_some_and(|(tier, _)| tier == crate::Tier::Free);
-        let onboarding = &installation.onboarding;
-        let profile = runtime.profile();
-        let steps = onboarding.steps(profile, facts.clone());
-        let (first_agent, turn_finished, found) = onboarding.home_facts(profile);
-        wire::Onboarding {
-            profile_id: profile.as_bytes().to_vec(),
-            dismissed: onboarding.dismissed(profile, &steps),
-            steps,
-            reach: Some(reach(runtime)),
-            paired_phone: paired_phone.unwrap_or_default(),
-            first_agent,
-            trial_days: trial_days
-                .filter(|_| facts.signed_in && free_plan && turn_finished)
-                .unwrap_or(0),
-            recent_chats: found,
+            free_plan: cloud
+                .as_ref()
+                .and_then(|cloud| cloud.connected())
+                .is_some_and(|(tier, _)| tier == crate::Tier::Free),
+            trial_days: edge
+                .and_then(|edge| edge.account().record())
+                .and_then(|record| record.trial_days),
+            paired_phone: runtime.trusted_phone_name(),
+            reach: reach(runtime),
         }
+    }
+
+    fn onboarding_of(installation: &Installation, runtime: &ProfileRuntime) -> wire::Onboarding {
+        let facts = Self::onboarding_facts(installation, runtime);
+        installation.onboarding.view(runtime.profile(), &facts)
     }
 
     /// A profile's onboarding steps as they stand: the oldest profile's when
@@ -552,21 +704,32 @@ impl Registry {
         Ok(received)
     }
 
-    /// Takes a client's answer to a step and says where the steps stand
-    /// after it. A step the daemon sees happen (pairing a phone, signing in,
-    /// the first agent) is done only when it happens; a client may skip it.
-    /// `surface` is the client answering, for the usage count.
+    /// Takes a client's answer to a step ([`Onboarding::answer`]) and says
+    /// where the steps stand after it. `surface` is the client answering,
+    /// for the usage count.
     pub fn answer_onboarding(
         &self,
         request: &wire::AnswerOnboardingRequest,
         surface: analytics::Client,
     ) -> Result<wire::Onboarding, ProfileRefusal> {
-        use wire::answer_onboarding_request::Answer;
         let installation = self.installation()?;
         let runtime = Self::onboarding_runtime(&installation, named(&request.profile_id)?)?;
-        let profile = runtime.profile();
-        let onboarding = &installation.onboarding;
-        let record = |step: Id, outcome: analytics::StepOutcome| {
+        let facts = Self::onboarding_facts(&installation, &runtime);
+        let follow =
+            installation
+                .onboarding
+                .answer(runtime.profile(), request.answer.as_ref(), &facts)?;
+        for follow in follow {
+            follow_up(&runtime, follow, surface);
+        }
+        Ok(Self::onboarding_of(&installation, &runtime))
+    }
+}
+
+/// Does what an answer left to do.
+fn follow_up(runtime: &Arc<ProfileRuntime>, follow: Follow, surface: analytics::Client) {
+    match follow {
+        Follow::Step(step, outcome) => {
             if let Some(step) = usage_step(step) {
                 runtime
                     .analytics()
@@ -576,98 +739,32 @@ impl Registry {
                         surface,
                     });
             }
-        };
-        let step = |raw: i32| match Id::try_from(raw) {
-            Ok(Id::Unspecified) | Err(_) => Err(bad_answer("the answer names no step")),
-            Ok(step) => Ok(step),
-        };
-        fn kept<T>(result: io::Result<T>) -> Result<T, ProfileRefusal> {
-            result.map_err(ProfileRefusal::failed)
         }
-        match request.answer {
-            Some(Answer::Done(raw)) => {
-                let done = step(raw)?;
-                if !confirmed_by_person(done) {
-                    return Err(bad_answer(
-                        "that step is done when it happens, not when a client says so",
-                    ));
-                }
-                kept(onboarding.confirm(profile, done))?;
-                record(done, analytics::StepOutcome::Done);
-            }
-            Some(Answer::RepositoriesKept(answer)) => {
-                kept(onboarding.confirm(profile, Id::Repositories))?;
-                record(Id::Repositories, analytics::StepOutcome::Done);
-                if answer.bring_in_recent_chats && kept(onboarding.bring_in(profile))? {
-                    tokio::spawn(runtime.clone().bring_in_recent_chats());
-                }
-                let pinned = u32::try_from(runtime.launch().repositories.len()).unwrap_or(u32::MAX);
-                // What the step offered to keep. The host's entry no longer
-                // lists as history those the step just pinned, so it cannot
-                // say how many there were.
-                let home = runtime.home().map(Path::to_owned);
-                let runtime = runtime.clone();
-                tokio::task::spawn_blocking(move || {
-                    let suggested = runtime.outside.repositories(home.as_deref()).len();
-                    runtime
-                        .analytics()
-                        .record(analytics::Event::RepositoriesChosen {
-                            kept: pinned,
-                            suggested: u32::try_from(suggested).unwrap_or(u32::MAX),
-                        });
-                });
-            }
-            Some(Answer::Skip(raw)) => {
-                let skipped = step(raw)?;
-                kept(onboarding.skip(profile, skipped))?;
-                record(skipped, analytics::StepOutcome::Skipped);
-            }
-            Some(Answer::Shown(raw)) => {
-                let shown = step(raw)?;
-                record(shown, analytics::StepOutcome::Shown);
-                // Listed from the first screen on, so Repositories has the
-                // chats to bring in and the places they ran in when it
-                // opens, and again there, since the person may have signed in
-                // to an agent on the way. The entry tells the client when
-                // either moves.
-                if !onboarding.brought_in(profile) {
-                    runtime.look_for_outside_chats(match shown {
-                        Id::Repositories => Duration::ZERO,
-                        _ => crate::outside::FRESH,
+        Follow::Repositories => {
+            let pinned = u32::try_from(runtime.launch().repositories.len()).unwrap_or(u32::MAX);
+            // What the step offered to keep. The host's entry no longer
+            // lists as history those the step just pinned, so it cannot
+            // say how many there were.
+            let home = runtime.roots().home.clone();
+            let runtime = runtime.clone();
+            tokio::task::spawn_blocking(move || {
+                let suggested = runtime.outside.repositories(home.as_deref()).len();
+                runtime
+                    .analytics()
+                    .record(analytics::Event::RepositoriesChosen {
+                        kept: pinned,
+                        suggested: u32::try_from(suggested).unwrap_or(u32::MAX),
                     });
-                }
-            }
-            Some(Answer::SignInOfferShown(raw)) => {
-                let role = match wire::OfferRole::try_from(raw) {
-                    Ok(wire::OfferRole::Offerer) => analytics::OfferRole::Offerer,
-                    Ok(wire::OfferRole::Receiver) => analytics::OfferRole::Receiver,
-                    _ => return Err(bad_answer("the answer names no side of an offer")),
-                };
-                runtime.analytics().record(analytics::Event::SignInOffer {
-                    role,
-                    outcome: analytics::OfferOutcome::Shown,
-                });
-            }
-            Some(Answer::DismissTrialOffer(_)) => kept(onboarding.dismiss_trial(profile))?,
-            Some(Answer::Dismiss(_)) => {
-                let now = Self::onboarding_of(&installation, &runtime);
-                let mut skipped = Vec::new();
-                for step in &now.steps {
-                    match step.state() {
-                        StepState::Needed => {
-                            kept(onboarding.skip(profile, step.id()))?;
-                            record(step.id(), analytics::StepOutcome::Skipped);
-                        }
-                        StepState::Skipped => {}
-                        _ => continue,
-                    }
-                    skipped.push(step.id());
-                }
-                kept(onboarding.dismiss(profile, &skipped))?;
-            }
-            None => return Err(bad_answer("the request carries no answer")),
+            });
         }
-        Ok(Self::onboarding_of(&installation, &runtime))
+        Follow::OfferShown(role) => runtime.analytics().record(analytics::Event::SignInOffer {
+            role,
+            outcome: analytics::OfferOutcome::Shown,
+        }),
+        Follow::BringInChats => {
+            tokio::spawn(runtime.clone().bring_in_recent_chats());
+        }
+        Follow::LookForChats(fresh) => runtime.look_for_outside_chats(fresh),
     }
 }
 
@@ -744,11 +841,63 @@ mod tests {
         // brings finishing back.
         let steps = again.steps(desk, facts.clone());
         assert!(!again.dismissed(desk, &steps));
-        again.dismiss(desk, &[Id::PairPhone]).unwrap();
+        again.dismiss(desk, &[], &[Id::PairPhone]).unwrap();
         assert!(again.dismissed(desk, &steps));
         again.skip(desk, Id::KeepReachable).unwrap();
         assert!(!again.dismissed(desk, &again.steps(desk, facts)));
         assert!(!again.dismissed(work, &again.steps(work, supervised)));
+    }
+
+    /// An answer moves what is kept and says what is left to do: the count
+    /// of the step, and the chats setup brings in once.
+    #[test]
+    fn an_answer_says_what_it_leaves_to_do() {
+        use analytics::StepOutcome::{Done, Shown, Skipped};
+        let dir = tempfile::tempdir().unwrap();
+        let onboarding = Onboarding::open(dir.path());
+        let desk = Uuid::from_u128(1);
+        let facts = Facts::default();
+        let answer = |answer: Answer| onboarding.answer(desk, Some(&answer), &facts);
+        let kept = || {
+            Answer::RepositoriesKept(wire::RepositoriesKept {
+                bring_in_recent_chats: true,
+            })
+        };
+
+        assert_eq!(
+            answer(Answer::Shown(Id::Repositories as i32)).unwrap(),
+            [
+                Follow::Step(Id::Repositories, Shown),
+                Follow::LookForChats(Duration::ZERO)
+            ]
+        );
+        assert_eq!(
+            answer(kept()).unwrap(),
+            [
+                Follow::Step(Id::Repositories, Done),
+                Follow::BringInChats,
+                Follow::Repositories
+            ]
+        );
+        assert_eq!(
+            answer(kept()).unwrap(),
+            [Follow::Step(Id::Repositories, Done), Follow::Repositories],
+            "brought in once"
+        );
+        assert!(matches!(
+            answer(Answer::Done(Id::SignIn as i32)),
+            Err(ProfileRefusal::BadAnswer(_))
+        ));
+        assert_eq!(
+            answer(Answer::Dismiss(wire::Empty {})).unwrap(),
+            [
+                Follow::Step(Id::Welcome, Skipped),
+                Follow::Step(Id::PairPhone, Skipped),
+                Follow::Step(Id::SignIn, Skipped),
+                Follow::Step(Id::FirstAgent, Skipped)
+            ]
+        );
+        assert!(onboarding.view(desk, &facts).dismissed);
     }
 
     /// The first agent a device started is kept, not a later one; the

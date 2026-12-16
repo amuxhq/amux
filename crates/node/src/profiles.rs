@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::install::{AGENTS, PROFILES, REMOVAL_PATIENCE, remove_or_leave, write_durably};
+use crate::registry::ProfileRefusal;
 
 pub type ProfileId = Uuid;
 
@@ -85,13 +86,132 @@ fn read_entry(dir: &Path) -> io::Result<ProfileEntry> {
 }
 
 /// Writes what the profile is called, durably, over what it said before.
-pub(crate) fn write_entry(data_dir: &Path, entry: &ProfileEntry) -> io::Result<()> {
+pub fn write_entry(data_dir: &Path, entry: &ProfileEntry) -> io::Result<()> {
     write_entry_in(&profile_dir(data_dir, entry.id), entry)
 }
 
 fn write_entry_in(dir: &Path, entry: &ProfileEntry) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(entry).map_err(io::Error::other)?;
     write_durably(&dir.join(PROFILE_FILE), &bytes)
+}
+
+/// What a new profile is called before [`create_labelled`] makes it unique:
+/// what was asked, or "profile".
+pub fn label(asked: Option<&str>) -> &str {
+    asked
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .unwrap_or("profile")
+}
+
+/// The profile `id` called `label` from now on: no two profiles share a
+/// name.
+pub fn renamed(
+    profiles: &[ProfileEntry],
+    id: ProfileId,
+    label: &str,
+) -> Result<ProfileEntry, ProfileRefusal> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err(ProfileRefusal::NoName);
+    }
+    if profiles
+        .iter()
+        .any(|entry| entry.id != id && entry.label == label)
+    {
+        return Err(ProfileRefusal::NameTaken(label.to_owned()));
+    }
+    let entry = profiles
+        .iter()
+        .find(|entry| entry.id == id)
+        .ok_or(ProfileRefusal::NoProfile(id))?;
+    Ok(ProfileEntry {
+        label: label.to_owned(),
+        ..entry.clone()
+    })
+}
+
+/// Whether the profile `id` may be deleted: an installation keeps at least
+/// one, and a profile with running agents stays.
+pub fn may_delete(
+    profiles: &[ProfileEntry],
+    id: ProfileId,
+    agents_run: bool,
+) -> Result<(), ProfileRefusal> {
+    if !profiles.iter().any(|entry| entry.id == id) {
+        return Err(ProfileRefusal::NoProfile(id));
+    }
+    if profiles.len() == 1 {
+        return Err(ProfileRefusal::LastProfile);
+    }
+    if agents_run {
+        return Err(ProfileRefusal::AgentsRunning);
+    }
+    Ok(())
+}
+
+/// A profile in service, as a sign-in finds it.
+#[derive(Clone, Debug)]
+pub struct Standing {
+    pub id: ProfileId,
+    pub created_ms: i64,
+    /// The account it is bound to, signed in or out; none before its first
+    /// sign-in.
+    pub account: Option<AccountKey>,
+    /// It holds nothing an account would adopt: no agents and no paired
+    /// hosts.
+    pub empty: bool,
+}
+
+/// An account: its service's address and its subject there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountKey {
+    pub service: String,
+    pub subject: String,
+}
+
+/// Where a sign-in to `account` goes: the profile it names, or with none
+/// named the one already bound to that account, else the installation's
+/// only profile where nobody has signed in on it, else the oldest that holds
+/// nothing. None is a new profile. `adopt` says the person agreed to give
+/// the account what the profile already holds.
+pub fn signed_in_on(
+    profiles: &[Standing],
+    named: Option<ProfileId>,
+    account: &AccountKey,
+    adopt: bool,
+) -> Result<Option<ProfileId>, ProfileRefusal> {
+    let bound = profiles
+        .iter()
+        .find(|profile| profile.account.as_ref() == Some(account))
+        .map(|profile| profile.id);
+    let Some(id) = named else {
+        // The installation's only profile, unbound, is the one a person
+        // signing in means: what it holds already is theirs, so nothing is
+        // asked.
+        let only_unbound = match profiles {
+            [only] if only.account.is_none() => Some(only.id),
+            _ => None,
+        };
+        let empty = profiles
+            .iter()
+            .filter(|profile| profile.account.is_none() && profile.empty)
+            .min_by_key(|profile| (profile.created_ms, profile.id))
+            .map(|profile| profile.id);
+        return Ok(bound.or(only_unbound).or(empty));
+    };
+    if bound.is_some_and(|bound| bound != id) {
+        return Err(ProfileRefusal::AccountElsewhere);
+    }
+    match profiles.iter().find(|profile| profile.id == id) {
+        Some(profile) if profile.account.as_ref().is_some_and(|held| held != account) => {
+            Err(ProfileRefusal::OtherAccount)
+        }
+        Some(profile) if profile.account.is_none() && !adopt && !profile.empty => {
+            Err(ProfileRefusal::HoldsData)
+        }
+        _ => Ok(Some(id)),
+    }
 }
 
 /// A label no profile has yet: `wanted`, or `wanted-2`, `wanted-3`…
@@ -106,6 +226,23 @@ fn free_label(profiles: &[ProfileEntry], wanted: &str) -> String {
         .expect("some suffix is free")
 }
 
+/// A profile made at `now_ms` beside `profiles`, called `label` or the first
+/// of `label-2`, `label-3`… none of them is called.
+pub fn made(profiles: &[ProfileEntry], id: ProfileId, label: &str, now_ms: i64) -> ProfileEntry {
+    ProfileEntry {
+        id,
+        label: free_label(profiles, label),
+        // After every profile already made, even one made in the same
+        // millisecond: listed oldest first, profiles are in the order they
+        // were made, and the first, which commands use by default, never
+        // falls to which random id sorts lower.
+        created_ms: profiles
+            .iter()
+            .map(|entry| entry.created_ms.saturating_add(1))
+            .fold(now_ms, i64::max),
+    }
+}
+
 /// Creates a profile under a fresh id, built under a dotted name no
 /// listing reads and renamed into place with its profile file, so neither
 /// a crash nor a listing meanwhile sees half a profile. The label is made
@@ -114,7 +251,9 @@ pub fn create_profile(data_dir: &Path) -> io::Result<ProfileId> {
     create_labelled(data_dir, "default").map(|entry| entry.id)
 }
 
-pub(crate) fn create_labelled(data_dir: &Path, label: &str) -> io::Result<ProfileEntry> {
+/// [`create_profile`], called `label`, or the first of `label-2`, `label-3`…
+/// no profile is called.
+pub fn create_labelled(data_dir: &Path, label: &str) -> io::Result<ProfileEntry> {
     create_as(data_dir, Uuid::new_v4(), label)
 }
 
@@ -146,18 +285,7 @@ fn create_as(data_dir: &Path, id: ProfileId, label: &str) -> io::Result<ProfileE
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as i64);
-    let entry = ProfileEntry {
-        id,
-        label: free_label(&profiles, label),
-        // After every profile already made, even one made in the same
-        // millisecond: listed oldest first, profiles are in the order they
-        // were made, and the first, which commands use by default, never
-        // falls to which random id sorts lower.
-        created_ms: profiles
-            .iter()
-            .map(|entry| entry.created_ms.saturating_add(1))
-            .fold(now_ms, i64::max),
-    };
+    let entry = made(&profiles, id, label, now_ms);
     write_entry_in(&staging, &entry)?;
     os::fs::rename_patiently(&staging, &dir)?;
     crate::install::sync_dir(&data_dir.join(PROFILES))?;
@@ -169,7 +297,7 @@ fn create_as(data_dir: &Path, id: ProfileId, label: &str) -> io::Result<ProfileE
 /// What something else still holds once the profile file is gone (a shell
 /// working inside, a log a person has open) is left, with a warning, for
 /// the next listing to remove: the profile is gone either way.
-pub(crate) fn discard(data_dir: &Path, profile: ProfileId) -> io::Result<()> {
+pub fn discard(data_dir: &Path, profile: ProfileId) -> io::Result<()> {
     let dir = profile_dir(data_dir, profile);
     if os::fs::remove_patiently(&dir.join(PROFILE_FILE), REMOVAL_PATIENCE)?
         == os::fs::Removed::Later
@@ -191,6 +319,92 @@ pub(crate) fn discard(data_dir: &Path, profile: ProfileId) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_is_renamed_to_a_free_name_and_the_last_one_stays() {
+        let entry = |n: u128, label: &str| ProfileEntry {
+            id: Uuid::from_u128(n),
+            label: label.into(),
+            created_ms: n as i64,
+        };
+        let both = [entry(1, "desk"), entry(2, "work")];
+        let (desk, nobody) = (both[0].id, Uuid::from_u128(9));
+        assert_eq!(renamed(&both, desk, " home ").unwrap(), entry(1, "home"));
+        assert_eq!(renamed(&both, desk, "desk").unwrap(), both[0]);
+        assert!(matches!(
+            renamed(&both, desk, "  "),
+            Err(ProfileRefusal::NoName)
+        ));
+        assert!(matches!(
+            renamed(&both, desk, "work"),
+            Err(ProfileRefusal::NameTaken(_))
+        ));
+        assert!(matches!(
+            renamed(&both, nobody, "new"),
+            Err(ProfileRefusal::NoProfile(_))
+        ));
+
+        may_delete(&both, desk, false).unwrap();
+        assert!(matches!(
+            may_delete(&both, desk, true),
+            Err(ProfileRefusal::AgentsRunning)
+        ));
+        assert!(matches!(
+            may_delete(&both[..1], desk, false),
+            Err(ProfileRefusal::LastProfile)
+        ));
+    }
+
+    /// A sign-in that names no profile goes where the account already is,
+    /// then to the only profile whatever it holds, then to the oldest
+    /// holding nothing, then to a new one. One that names a profile is
+    /// refused where the account is elsewhere, the profile another
+    /// account's, or what it holds was not offered.
+    #[test]
+    fn a_sign_in_finds_its_profile() {
+        let account = |subject: &str| AccountKey {
+            service: "https://account.example".into(),
+            subject: subject.into(),
+        };
+        let standing = |n: u128, held: Option<&str>, empty| Standing {
+            id: Uuid::from_u128(n),
+            created_ms: n as i64,
+            account: held.map(account),
+            empty,
+        };
+        let id = |n| Some(Uuid::from_u128(n));
+        let ada = account("ada");
+        let on = |profiles: &[Standing], named, adopt| signed_in_on(profiles, named, &ada, adopt);
+
+        let only = [standing(1, None, false)];
+        assert_eq!(on(&only, None, false).unwrap(), id(1));
+        assert!(matches!(
+            on(&only, id(1), false),
+            Err(ProfileRefusal::HoldsData)
+        ));
+        assert_eq!(on(&only, id(1), true).unwrap(), id(1));
+
+        let several = [
+            standing(3, None, true),
+            standing(2, None, true),
+            standing(1, None, false),
+            standing(4, Some("bob"), false),
+        ];
+        assert_eq!(on(&several, None, false).unwrap(), id(2));
+        assert!(matches!(
+            on(&several, id(4), true),
+            Err(ProfileRefusal::OtherAccount)
+        ));
+        assert_eq!(on(&several[2..], None, true).unwrap(), None);
+
+        let bound = [standing(1, None, true), standing(2, Some("ada"), false)];
+        assert_eq!(on(&bound, None, false).unwrap(), id(2));
+        assert_eq!(on(&bound, id(2), false).unwrap(), id(2));
+        assert!(matches!(
+            on(&bound, id(1), true),
+            Err(ProfileRefusal::AccountElsewhere)
+        ));
+    }
 
     /// A file a later build wrote still opens, as 0.8.4 did not with an
     /// account file holding a key it had dropped.

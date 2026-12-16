@@ -42,30 +42,7 @@ pub fn main(
     crate::block_on(async move {
         let config = crate::connect::load_config(config_path.as_deref())?;
         let profile = crate::connect::profile(&config, profile.as_deref()).await?;
-        let desk = desk(&config, &profile, &cloud_url, true).await;
-        open(&config, &profile, None, desk).await
-    })
-}
-
-/// Onboarding and the settings screen, through the front door; none when
-/// it does not answer, and the client runs without them.
-async fn desk(
-    config: &InstallationConfig,
-    profile: &wire::Profile,
-    cloud_url: &str,
-    opens: bool,
-) -> Option<tui::DeskConfig> {
-    Some(tui::DeskConfig {
-        installation: crate::connect::front_door_now(config).await?,
-        profile: profile.clone(),
-        machine: if cfg!(target_os = "macos") {
-            "Mac"
-        } else {
-            "device"
-        }
-        .to_owned(),
-        cloud_url: cloud_url.to_owned(),
-        opens,
+        open(&config, &profile, None, cloud_url).await
     })
 }
 
@@ -80,24 +57,23 @@ pub async fn attach(config: &InstallationConfig, profile: Option<&str>, agent: &
         let client = crate::connect::client_of(&profile).await?;
         Some(crate::verbs::resolve(&client, agent).await?.agent_id)
     };
-    let desk = desk(config, &profile, "", false).await;
-    open(config, &profile, initial_chat, desk).await
+    open(config, &profile, initial_chat, String::new()).await
 }
 
 async fn open(
     config: &InstallationConfig,
     profile: &wire::Profile,
     initial_chat: Option<Vec<u8>>,
-    desk: Option<tui::DeskConfig>,
+    service: String,
 ) -> Result<()> {
     // Read before anything could replace it, to tell when an update has.
     let binary = std::env::current_exe().context("finding the amux binary")?;
-    let self_update = SelfUpdate::new(binary.clone(), idle_before_restart());
+    let self_update = SelfUpdate::new(binary.clone());
     let initial_chat = match std::env::var(RESUME_CHAT_ENV) {
         Ok(resume) => unhex(&resume),
         Err(_) => initial_chat,
     };
-    let node = crate::connect::client_of(profile).await?;
+    let installation = crate::connect::front_door(config).await?;
     // Asked before the alternate screen is entered, because the answers
     // arrive on stdin and nothing else may be reading it yet.
     let terminal = match config.ui.theme {
@@ -105,19 +81,25 @@ async fn open(
         _ => None,
     };
     let theme = resolve_theme(&config.ui, &ColorEnv::capture(), terminal);
+    let folder = std::env::current_dir()?.to_string_lossy().into_owned();
     let tui_config = TuiConfig {
-        working_dir: std::env::current_dir()?,
-        leader: char::from(config.keybinds.leader.char),
         theme,
-        initial_chat,
+        term: app_term::TermConfig {
+            manner: app_term::manner(Some(folder)),
+            leader: char::from(config.keybinds.leader.char),
+            profile: Some(profile.id.clone()),
+            service,
+            open: initial_chat,
+            idle_before_restart: i64::try_from(idle_before_restart().as_millis())
+                .unwrap_or(i64::MAX),
+        },
         version: node::version().to_owned(),
-        local_host: profile.id.clone(),
-        layout: Some(config.root.join("tui").join("layout.json")),
+        kept: config.root.join("tui"),
         system_clipboard: std::env::var_os("SSH_TTY").is_none()
             && std::env::var_os("SSH_CONNECTION").is_none(),
         self_update: Some(self_update),
     };
-    match tui::run(node, tui_config, desk).await? {
+    match tui::run(installation, tui_config).await? {
         Ended::Quit => Ok(()),
         Ended::Restart { chat } => {
             Err(restart(&binary, chat.as_deref())).context("starting the updated amux")

@@ -1,3 +1,4 @@
+import AmuxAppCore
 import AmuxWords
 import AppKit
 import SwiftUI
@@ -27,23 +28,10 @@ public struct FolderApps: Equatable {
     public var editors: [FolderApp]
     /// The bundle identifier last picked; nil before the person picks one.
     public var picked: String?
-    let open: @MainActor (_ folder: String, FolderApp) -> Void
-    /// Remembers the app the person picked.
-    let pick: @MainActor (FolderApp) -> Void
 
-    public init(
-        editors: [FolderApp] = [], picked: String? = nil,
-        open: @escaping @MainActor (_ folder: String, FolderApp) -> Void = { _, _ in },
-        pick: @escaping @MainActor (FolderApp) -> Void = { _ in }
-    ) {
+    public init(editors: [FolderApp] = [], picked: String? = nil) {
         self.editors = editors
         self.picked = picked
-        self.open = open
-        self.pick = pick
-    }
-
-    public static func == (a: FolderApps, b: FolderApps) -> Bool {
-        a.editors == b.editors && a.picked == b.picked
     }
 
     /// What the menu lists.
@@ -101,18 +89,45 @@ public struct FolderApps: Equatable {
     }
 }
 
+/// The app this Mac's person opens folders in: which apps are here is the
+/// Mac's to know, and the pick is kept with the app's own defaults.
+@MainActor @Observable public final class FolderAppChoice {
+    public static let shared = FolderAppChoice()
+    private static let pickedKey = "folderApp"
+
+    public private(set) var apps = FolderApps(
+        editors: FolderApps.installed(), picked: UserDefaults.standard.string(forKey: pickedKey))
+
+    /// Looks for the editors again, since one may have been installed or
+    /// removed while the app was in the background.
+    public func lookAgain() { apps.editors = FolderApps.installed() }
+
+    public func pick(_ app: FolderApp) {
+        apps.picked = app.id
+        UserDefaults.standard.set(app.id, forKey: Self.pickedKey)
+    }
+
+    /// Opens a folder in an app.
+    public static func open(_ path: URL, in app: FolderApp) {
+        NSWorkspace.shared.open([path], withApplicationAt: app.url, configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
 /// The end of the card's first row: the chosen editor's own icon, which
 /// opens the agent's folder in it, and an arrow that picks another.
 struct EditorButton: View {
-    let apps: FolderApps
     let folder: String
     let branch: String?
+    /// The agent's own offer to open its folder in the chosen app.
+    let open: Offer
+    @Environment(\.desk) private var desk
     @State private var hovering = false
 
     var body: some View {
-        let app = apps.chosen
+        let choice = FolderAppChoice.shared
+        let app = choice.apps.chosen
         HStack(spacing: 0) {
-            Button { apps.open(folder, app) } label: {
+            Button { desk.press(open) } label: {
                 AppIcon(app: app)
                     .padding(.leading, 4).padding(.trailing, 2)
                     .frame(height: 22)
@@ -122,10 +137,10 @@ struct EditorButton: View {
             .help("Open in \(app.name) (⌘O)")
             .accessibilityLabel("Open in \(app.name)")
             Menu {
-                ForEach(apps.all) { app in
+                ForEach(choice.apps.all) { app in
                     Button {
-                        apps.pick(app)
-                        apps.open(folder, app)
+                        choice.pick(app)
+                        desk.press(open)
                     } label: {
                         Label { Text(app.name) } icon: { Image(nsImage: AppIcon.image(app)) }
                     }

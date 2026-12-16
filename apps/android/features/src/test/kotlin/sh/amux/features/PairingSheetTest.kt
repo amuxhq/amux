@@ -23,8 +23,8 @@ import sh.amux.appvalues.PairOthers
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.fixtures.deviceFixture
-import sh.amux.uiview.DevicePlace
-import sh.amux.uiview.PairEnd
+import sh.amux.appcore.DevicePlace
+import sh.amux.appcore.PairEnd
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

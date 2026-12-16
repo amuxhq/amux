@@ -20,6 +20,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -31,8 +34,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import sh.amux.shell.Route
-import sh.amux.words.name
+
+/** What the benchmarks do to the app itself: go to the fleet, and open an agent's chat by its name. */
+internal interface BenchApp {
+    fun home()
+    fun has(agent: String): Boolean
+    fun open(agent: String)
+}
 
 /**
  * Debug-only chat benchmark verbs (`{"kind": "bench", "op": ...}`), which
@@ -45,16 +53,20 @@ import sh.amux.words.name
  * its looper (each message it dispatches, timed: the longest is the longest
  * the thread was busy at a stretch, their sum how busy it was), the window's
  * frame metrics (frames whose own work, on the main and render threads,
- * took over the 16.7 ms a 60 Hz frame has; and frames over it in total,
+ * took over the 8.3 ms a 120 Hz frame has; and frames over it in total,
  * which on an emulator counts its host's GPU too), the main
  * thread's CPU time, the process's proportional set size and the bytes the
  * app's uid received. Whether the screen shows a turn's words is read from
  * the Compose semantics tree once a frame, so a benchmark needs no
  * knowledge of how the conversation is built; that reading runs on the
- * main thread and is counted with the rest.
+ * main thread and is counted with the rest. Marks at work can be held
+ * still, to tell what their breath costs from what the rest does.
  */
 internal object BenchDoor {
     private var probe: Probe? = null
+
+    private val _breathing = MutableStateFlow(true)
+    val breathing: StateFlow<Boolean> = _breathing.asStateFlow()
 
     suspend fun handle(obj: JsonObject): String {
         val op = obj.string("op") ?: return error("bench requires 'op'")
@@ -72,8 +84,8 @@ internal object BenchDoor {
             }
             "open" -> open(obj)
             "home" -> {
-                val composition = DoorHost.benchComposition() ?: return error("app has not started")
-                composition.router.openFleet()
+                val app = DoorHost.benchApp() ?: return error("app has not started")
+                app.home()
                 awaitFrame()
                 awaitFrame()
                 reply { put("home", true) }
@@ -85,6 +97,11 @@ internal object BenchDoor {
             "newest" -> newest(obj)
             "scroll" -> scroll(obj.int("pages") ?: 30)
             "fold" -> fold(obj)
+            "breathe" -> {
+                _breathing.value = obj.boolean("on") ?: true
+                awaitFrame()
+                reply { put("breathing", _breathing.value) }
+            }
             else -> error("no bench op $op")
         }
     }
@@ -101,10 +118,9 @@ internal object BenchDoor {
         val agentName = obj.string("agent") ?: return error("open requires 'agent'")
         val mark = obj.string("mark") ?: return error("open requires 'mark'")
         val seconds = obj.double("seconds") ?: 60.0
-        val composition = DoorHost.benchComposition() ?: return error("app has not started")
+        val app = DoorHost.benchApp() ?: return error("app has not started")
         val window = DoorHost.benchActivity()?.window ?: return error("no activity on screen")
-        val row = composition.runtime.stores.fleet.snapshot.rows.firstOrNull { row -> row.name == agentName }
-            ?: return error("no agent named $agentName")
+        if (!app.has(agentName)) return error("no agent named $agentName")
         probe?.stop()
         val opening = Probe(window).also { it.start() }
         probe = opening
@@ -112,8 +128,8 @@ internal object BenchDoor {
         val began = SystemClock.elapsedRealtimeNanos()
         // A switch goes from the chat on screen back through the fleet to
         // the other, as a phone does.
-        if (obj.boolean("switch") == true) composition.router.openFleet()
-        composition.router.push(Route.Conversation(row.card.agent))
+        if (obj.boolean("switch") == true) app.home()
+        app.open(agentName)
         val deadline = began + (seconds * 1e9).toLong()
         // Rows drawn are this chat's: a frame has passed since the push and
         // the feed draws something other than the chat it left.
@@ -381,8 +397,24 @@ internal object BenchDoor {
     /** Texts the feed draws once a chat's rows are on screen, not a notice. */
     private const val ROWS_DRAWN = 3
 
-    /** A 60 Hz frame's budget. */
-    private const val FRAME_BUDGET_NS = 16_700_000L
+    private val MEMORY_PARTS = listOf(
+        "java_heap_kb" to "summary.java-heap",
+        "native_heap_kb" to "summary.native-heap",
+        "code_kb" to "summary.code",
+        "graphics_kb" to "summary.graphics",
+        "stack_kb" to "summary.stack",
+        "other_kb" to "summary.private-other",
+        "system_kb" to "summary.system",
+    )
+
+    /** An object's address in a looper's line, which would part one handler's messages from another's. */
+    private val ADDRESS = Regex("@[0-9a-f]+|\\{[0-9a-f]+\\}")
+
+    /** The handler a frame's message goes to, in a looper's line. */
+    private const val FRAME_HANDLER = "Choreographer\$FrameHandler"
+
+    /** The frame of a 120 Hz screen. */
+    private const val FRAME_BUDGET_NS = 8_300_000L
 
     /** What the app does over a stretch, as the app itself measures it. */
     private class Probe(private val window: Window) {
@@ -390,21 +422,33 @@ internal object BenchDoor {
         private var dispatching = 0L
         private var busyNs = 0L
         private var longestNs = 0L
+        /** Busy time by what the message went to, its handler and callback without their addresses. */
+        private val byTarget = mutableMapOf<String, Long>()
+
+        /** Busy time outside the frames. */
+        private var otherNs = 0L
+        private var target = ""
         private val printer = Printer { line ->
-            // The looper writes ">>>>> Dispatching ..." before a message and
-            // "<<<<< Finished ..." after it.
+            // The looper writes ">>>>> Dispatching to <handler> <callback>: <what>"
+            // before a message and "<<<<< Finished ..." after it.
             val now = SystemClock.elapsedRealtimeNanos()
             if (line.startsWith(">")) {
                 dispatching = now
+                target = line.removePrefix(">>>>> Dispatching to ").replace(ADDRESS, "")
             } else if (line.startsWith("<") && dispatching != 0L) {
                 val took = now - dispatching
                 busyNs += took
                 if (took > longestNs) longestNs = took
+                byTarget[target] = (byTarget[target] ?: 0L) + took
+                if (!target.contains(FRAME_HANDLER)) otherNs += took
                 dispatching = 0L
             }
         }
         /** Each frame's total duration and the app's own CPU share of it. */
         private val frames = mutableListOf<Pair<Long, Long>>()
+
+        /** The frames' time in compose and layout, recording the draw, the sync with the render thread, and its GPU work. */
+        private val stages = LongArray(4)
         private val thread = HandlerThread("bench-frames").also { it.start() }
         private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
@@ -418,7 +462,16 @@ internal object BenchDoor {
                 FrameMetrics.SYNC_DURATION,
                 FrameMetrics.COMMAND_ISSUE_DURATION,
             ).sumOf { metrics.getMetric(it) }
-            synchronized(frames) { frames.add(total to work) }
+            synchronized(frames) {
+                frames.add(total to work)
+                stages[0] += metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) +
+                    metrics.getMetric(FrameMetrics.ANIMATION_DURATION) +
+                    metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)
+                stages[1] += metrics.getMetric(FrameMetrics.DRAW_DURATION)
+                stages[2] += metrics.getMetric(FrameMetrics.SYNC_DURATION)
+                stages[3] += metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
+                    metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
+            }
         }
         private val cpuStart = mainThreadCpuMs()
         private val pssStart = Debug.getPss()
@@ -445,8 +498,29 @@ internal object BenchDoor {
             into?.apply {
                 put("elapsed_ms", elapsed)
                 put("main_busy_ms", busyNs / 1e6)
+                // The main thread's own work: every message but the frames,
+                // and of each frame what it did before handing it to the
+                // render thread. A frame's message also waits for the render
+                // thread to take it, which on an emulator is its host's GPU.
+                put("main_work_ms", (otherNs + synchronized(frames) { stages[0] + stages[1] + stages[2] }) / 1e6)
+                put(
+                    "busiest",
+                    JsonArray(
+                        byTarget.entries.sortedByDescending { it.value }.take(4).map { (target, ns) ->
+                            JsonPrimitive("%.0f ms %s".format(ns / 1e6, target))
+                        },
+                    ),
+                )
                 put("longest_stretch_ms", longestNs / 1e6)
                 put("frames", counted.size)
+                synchronized(frames) {
+                    put(
+                        "frame_stages",
+                        "%.0f ms composing, %.0f drawing, %.0f syncing, %.0f issuing".format(
+                            stages[0] / 1e6, stages[1] / 1e6, stages[2] / 1e6, stages[3] / 1e6,
+                        ),
+                    )
+                }
                 put("frames_over_budget", counted.count { it.second > FRAME_BUDGET_NS })
                 put("frames_over_budget_total", counted.count { it.first > FRAME_BUDGET_NS })
                 put("longest_frame_ms", (counted.maxOfOrNull { it.second } ?: 0L) / 1e6)
@@ -454,6 +528,9 @@ internal object BenchDoor {
                 put("main_cpu_ms", mainThreadCpuMs() - cpuStart)
                 put("pss_kb", pssNow)
                 put("pss_growth_kb", pssNow - pssStart)
+                // The parts of the footprint as `dumpsys meminfo` sums them.
+                val memory = Debug.MemoryInfo().also(Debug::getMemoryInfo)
+                for ((key, stat) in MEMORY_PARTS) put(key, memory.getMemoryStat(stat)?.toLongOrNull() ?: -1L)
                 put("rx_bytes", received())
             }
         }

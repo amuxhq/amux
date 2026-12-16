@@ -1,12 +1,14 @@
-import AmuxCore
+import AmuxAppCore
+import AmuxBridge
 import AmuxMacScreens
+import AmuxMirror
 import AmuxValues
 import AppKit
 import SwiftUI
 import XCTest
 
 /// One run of the Mac's chat benchmarks (docs/PERFORMANCE.md, "The chat
-/// benchmarks"): the app's own model attached to a served host that already
+/// benchmarks"): the app's own core attached to a served host that already
 /// holds the benchmark chats (a long one, a short one, and a copy of the long
 /// one the driver streams a turn into), its window drawn past the edge of
 /// every display. `testnet journey bench-mac` builds the
@@ -31,7 +33,8 @@ final class ChatBench: XCTestCase {
     private var samples: [BenchSample] = []
 
     override func setUp() async throws {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        let visible = ProcessInfo.processInfo.environment["AMUX_BENCH_VISIBLE"] == "1"
+        NSApplication.shared.setActivationPolicy(visible ? .regular : .accessory)
     }
 
     func testTheChatBenchmarks() async throws {
@@ -42,27 +45,51 @@ final class ChatBench: XCTestCase {
         let repeats = Int(environment["AMUX_BENCH_SAMPLES"] ?? "") ?? 5
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        let model = AppModel()
-        await model.start()
-        try await until("the served chats in the fleet", within: 120) {
+        let app = MacApp()
+        await app.start()
+        let mirror = try XCTUnwrap(app.mirror, "amux was not reached")
+        try await until("the served chats in the list", within: 120) {
             ["long", "short", "stream"].allSatisfy { name in
-                model.stores?.fleet.rows.contains { $0.name == name } ?? false
+                mirror.shared.agents.contains { $0.row.card.name == name }
             }
         }
-        let agent = { (name: String) throws -> AgentKey in
-            try XCTUnwrap(model.stores?.fleet.rows.first { $0.name == name }?.id)
+        let agent = { (name: String) throws -> AgentRow in
+            try XCTUnwrap(mirror.shared.agents.first { $0.row.card.name == name })
         }
         let (long, short, stream) = (try agent("long"), try agent("short"), try agent("stream"))
-        model.setup?.close()
-        let stage = Stage(AppWindow(model: model), size: CGSize(width: 1280, height: 860))
+        app.doing.send(.openPage(.fleet))
+        let model = Opened(app: app)
+        let visible = environment["AMUX_BENCH_VISIBLE"] == "1"
+        let stage = Stage(
+            DeskWindow(app: app).environment(\.desk, app.doing), size: CGSize(width: 1280, height: 860))
         defer { stage.close() }
-        stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
         stage.window.appearance = NSAppearance(named: .aqua)
-        stage.window.orderBack(nil)
+        if visible {
+            stage.window.center()
+            stage.window.makeKeyAndOrderFront(nil)
+            NSApplication.shared.activate()
+        } else {
+            stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            stage.window.orderBack(nil)
+        }
         defer { stage.window.orderOut(nil) }
         let meter = MainThreadMeter()
         try await Task.sleep(for: .milliseconds(800))
         try await quiet(meter)
+
+        // 0. Cold non-chat pages: Usage, Devices, New Agent.
+        try await openPage(
+            "open cold usage", meter: meter,
+            trigger: { app.doing.send(.openPage(.usage)) },
+            ready: { mirror.frame.rail == .usage && mirror.shared.pages.usage?.loading == false })
+        try await openPage(
+            "open cold devices", meter: meter,
+            trigger: { app.doing.send(.openPage(.devices)) },
+            ready: { mirror.frame.rail == .devices && mirror.shared.pages.devices != nil })
+        try await openPage(
+            "open cold new agent", meter: meter,
+            trigger: { app.doing.send(.openPage(.newAgent)) },
+            ready: { mirror.frame.rail == .agents && mirror.frame.chat == nil && mirror.shared.pages.newAgent != nil })
 
         // 1. Opening: each chat cold, then warm from the third chat.
         try await open(long, "open cold long", model, meter, recordFootprint: true)
@@ -78,6 +105,24 @@ final class ChatBench: XCTestCase {
         for _ in 0..<repeats {
             try await open(long, "switch short to long", model, meter, bytes: false)
             try await open(short, "switch long to short", model, meter, bytes: false)
+        }
+
+        // 2b. Clicking around across all top-level pages (warm).
+        try await visit(long, model, meter)
+        for _ in 0..<repeats {
+            try await openPage(
+                "page chat to usage", meter: meter,
+                trigger: { app.doing.send(.openPage(.usage)) },
+                ready: { mirror.frame.rail == .usage && mirror.shared.pages.usage?.loading == false })
+            try await openPage(
+                "page usage to devices", meter: meter,
+                trigger: { app.doing.send(.openPage(.devices)) },
+                ready: { mirror.frame.rail == .devices && mirror.shared.pages.devices != nil })
+            try await openPage(
+                "page devices to new agent", meter: meter,
+                trigger: { app.doing.send(.openPage(.newAgent)) },
+                ready: { mirror.frame.rail == .agents && mirror.frame.chat == nil && mirror.shared.pages.newAgent != nil })
+            try await open(long, "page new agent to chat", model, meter, bytes: false)
         }
 
         // 5. The long chat's newest folded turns, opened one at a time.
@@ -107,18 +152,17 @@ final class ChatBench: XCTestCase {
     /// rows, the longest stretch until the main thread went quiet, and (with
     /// `bytes`) the bytes read from the host over the same time.
     private func open(
-        _ agent: AgentKey, _ name: String, _ model: AppModel, _ meter: MainThreadMeter,
+        _ agent: AgentRow, _ name: String, _ model: Opened, _ meter: MainThreadMeter,
         bytes counted: Bool = true, recordFootprint: Bool = false
     ) async throws {
         try await quiet(meter)
-        let bytes = Bridge.bytesReceived
+        let bytes = bytesReceived()
         let drawn = FirstFrame {
-            model.chat?.frame?.agent == agent && model.chat?.ids.isEmpty == false
-                && (model.feed?.documentView?.subviews.isEmpty == false)
+            model.shows(agent) && (model.feed?.documentView?.subviews.isEmpty == false)
         }
         meter.start()
         let began = MainThreadMeter.now
-        model.openChat(agent)
+        model.open(agent)
         try await until("\(name) drawn", within: 120) { drawn.at != nil }
         try await quiet(meter)
         let span = meter.stop()
@@ -128,26 +172,48 @@ final class ChatBench: XCTestCase {
         add(name, "longest main-thread stretch", "ms", span.longest * 1000)
         add(name, "settled", "ms", span.settled * 1000)
         if counted {
-            add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytes))
+            add(name, "bytes received", "bytes", Double(bytesReceived() - bytes))
         }
         if recordFootprint {
             add(name, "memory footprint", "MiB", Footprint.megabytes())
         }
     }
 
+    /// Switches to a non-chat page (Usage, Devices, New Agent) and measures
+    /// time to first drawn frame with its content, longest main-thread stretch,
+    /// and settled time.
+    private func openPage(
+        _ name: String, meter: MainThreadMeter,
+        trigger: @MainActor () -> Void, ready: @escaping @MainActor () -> Bool
+    ) async throws {
+        try await quiet(meter)
+        let bytes = bytesReceived()
+        let drawn = FirstFrame(ready)
+        meter.start()
+        let began = MainThreadMeter.now
+        trigger()
+        try await until("\(name) drawn", within: 120) { drawn.at != nil }
+        try await quiet(meter)
+        let span = meter.stop()
+        drawn.stop()
+        let first = (drawn.at ?? began) - began
+        add(name, "time to drawn frame", "ms", first * 1000)
+        add(name, "longest main-thread stretch", "ms", span.longest * 1000)
+        add(name, "settled", "ms", span.settled * 1000)
+        add(name, "bytes received", "bytes", Double(bytesReceived() - bytes))
+    }
+
     /// Goes to a chat without measuring, as the step before a measured one.
-    private func visit(_ agent: AgentKey, _ model: AppModel, _ meter: MainThreadMeter) async throws {
-        model.openChat(agent)
-        try await until("the chat shown", within: 120) {
-            model.chat?.frame?.agent == agent && model.chat?.ids.isEmpty == false
-        }
+    private func visit(_ agent: AgentRow, _ model: Opened, _ meter: MainThreadMeter) async throws {
+        model.open(agent)
+        try await until("the chat shown", within: 120) { model.shows(agent) }
         try await quiet(meter)
     }
 
     /// Opens the newest finished turns that are folded, one at a time, and
     /// measures each to the first frame drawn with all its work; each is
     /// folded again before the next.
-    private func openFoldedTurns(_ model: AppModel, _ meter: MainThreadMeter, count: Int) async throws {
+    private func openFoldedTurns(_ model: Opened, _ meter: MainThreadMeter, count: Int) async throws {
         let chat = try XCTUnwrap(model.chat)
         var opened: [UInt64] = []
         func line(_ id: String) -> TurnLine? {
@@ -182,15 +248,15 @@ final class ChatBench: XCTestCase {
     /// the feed to the top, and each page is timed from there to the first
     /// frame drawn with its rows, until `pages` have landed or the chat's
     /// start is reached.
-    private func scrollBack(_ stage: Stage, _ model: AppModel, _ meter: MainThreadMeter, pages: Int) async throws {
+    private func scrollBack(_ stage: Stage, _ model: Opened, _ meter: MainThreadMeter, pages: Int) async throws {
         let chat = try XCTUnwrap(model.chat)
         let scroll = try XCTUnwrap(model.feed, "no feed on screen")
-        let bytesBefore = Bridge.bytesReceived
+        let bytesBefore = bytesReceived()
         var perPage: [Double] = []
         var longest: Double = 0
         var overBudget = 0
         var landed = 0
-        while landed < pages, chat.frame?.hasOlder == true {
+        while landed < pages {
             try await quiet(meter)
             let held = chat.ids.count
             let drawn = FirstFrame { chat.ids.count > held }
@@ -221,8 +287,8 @@ final class ChatBench: XCTestCase {
         add(name, "slowest page", "ms", perPage.max() ?? 0)
         add(name, "longest main-thread stretch", "ms", longest * 1000)
         add(name, "frames over budget", "count", Double(overBudget))
-        add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytesBefore))
-        add(name, "reached the start", "count", chat.frame?.hasOlder == true ? 0 : 1)
+        add(name, "bytes received", "bytes", Double(bytesReceived() - bytesBefore))
+        add(name, "reached the start", "count", landed < pages ? 1 : 0)
     }
 
     /// Five seconds with the long chat open at rest: measures idle main-thread
@@ -243,12 +309,12 @@ final class ChatBench: XCTestCase {
     /// Thirty seconds of arrivals into the streaming chat, the reader at the
     /// bottom. The driver sends the streaming turn when the cue file
     /// appears, so the meter is already running when the first item lands.
-    private func streaming(_ model: AppModel, _ meter: MainThreadMeter, cue out: URL) async throws {
+    private func streaming(_ model: Opened, _ meter: MainThreadMeter, cue out: URL) async throws {
         let chat = try XCTUnwrap(model.chat)
         chat.jumpToNewest()
         try await quiet(meter)
         let memory = Footprint.megabytes()
-        let bytes = Bridge.bytesReceived
+        let bytes = bytesReceived()
         let revision = chat.revision
         meter.start()
         let began = MainThreadMeter.now
@@ -264,7 +330,7 @@ final class ChatBench: XCTestCase {
         add(name, "longest main-thread stretch", "ms", span.longest * 1000)
         add(name, "memory growth", "MiB", afterMemory - memory)
         add(name, "memory footprint", "MiB", afterMemory)
-        add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytes))
+        add(name, "bytes received", "bytes", Double(bytesReceived() - bytes))
         add(name, "revisions", "count", Double(chat.revision - revision))
         XCTAssertTrue(chat.following, "the reader stayed at the bottom")
     }
@@ -305,6 +371,24 @@ final class ChatBench: XCTestCase {
         else { return }
         try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file)
     }
+}
+
+/// The chat the window shows, as the benchmark reaches it: opened as the
+/// person opens one from its row, read through the chat the feed draws.
+@MainActor
+private struct Opened {
+    let app: MacApp
+
+    func open(_ agent: AgentRow) { app.doing.press(agent.menu.open) }
+
+    /// Its chat is in the middle with rows.
+    func shows(_ agent: AgentRow) -> Bool {
+        guard let chat = app.mirror?.chat else { return false }
+        return chat.id.agent == agent.row.card.agent && !chat.rows.isEmpty
+    }
+
+    var chat: CoreChat? { app.mirror?.chat.map { app.feeds.kept($0, desk: app.doing).chat } }
+    var feed: ChatFeedView? { app.mirror?.chat.map { app.feeds.kept($0, desk: app.doing).feed } }
 }
 
 /// One number, as the driver gathers them across runs; the driver takes

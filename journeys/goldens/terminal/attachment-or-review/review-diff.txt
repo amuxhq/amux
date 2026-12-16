@@ -1,34 +1,34 @@
 
-  reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   [Diff] │ [Home]
+  reviewer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                            [Home]
 
-  Review  Since main                                0 of 1 read  │  Changes                              [x]
-                                                                 │
-  ▾ deploy.sh                                         +2 −1  ·   │  .
-     1   #!/bin/sh                                               │    deploy.sh                        +2 −1
-     2   echo deploying                                          │
-     3 - rsync build/ prod:/srv                                  │
- ▌   3 + rsync --delete build/ prod:/srv                         │
-     4 + echo done                                               │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-                                                                 │
-  J K change  [ ] file  x read  v select  c comment  h list  / find  o whole file  S start over  esc back
+  Review  Since main  0 of 1 read
+  [refresh] [start over]
+
+  ▾ deploy.sh                                                                                      +2 −1  ·
+     1   #!/bin/sh
+     2   echo deploying
+     3 - rsync build/ prod:/srv
+ ▌   3 + rsync --delete build/ prod:/srv
+         [comment]
+     4 + echo done
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Please check [pasted-1 · 12 lines] against                                                           │
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (Medium) ─╯
+
+  ctrl+a more

@@ -16,15 +16,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
-import sh.amux.uiview.Changeability
-import sh.amux.uiview.CommandView
-import sh.amux.uiview.EffortChoice
+import sh.amux.appcore.Changeability
+import sh.amux.appcore.CommandView
+import sh.amux.appcore.EffortChoice
 import sh.amux.wire.Kind
-import sh.amux.uiview.ModeChoice
-import sh.amux.uiview.ModelChoice
-import sh.amux.uiview.PermissionChoice
-import sh.amux.uiview.SettingChange
-import sh.amux.uiview.SettingsView
+import sh.amux.appcore.ModeChoice
+import sh.amux.appcore.ModelChoice
+import sh.amux.appcore.PermissionChoice
+import sh.amux.appcore.SettingChange
+import sh.amux.appcore.SettingsView
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

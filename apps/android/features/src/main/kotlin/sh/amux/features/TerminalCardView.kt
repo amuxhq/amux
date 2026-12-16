@@ -30,8 +30,8 @@ import sh.amux.design.AmuxFonts
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uiview.TerminalCard
-import sh.amux.uiview.TerminalSpan
+import sh.amux.uiformat.TerminalCard
+import sh.amux.uiformat.TerminalSpan
 
 /**
  * A terminal's output sent into the chat: the command and how it went, over

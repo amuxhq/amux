@@ -43,12 +43,12 @@ ffi_module_filename = "AmuxUiStateFFI"
 [crates.ui_state.bindings.kotlin]
 package_name = "sh.amux.uistate"
 
-[crates.ui_view.bindings.swift]
-module_name = "AmuxUiView"
-ffi_module_filename = "AmuxUiViewFFI"
+[crates.ui_format.bindings.swift]
+module_name = "AmuxUiFormat"
+ffi_module_filename = "AmuxUiFormatFFI"
 
-[crates.ui_view.bindings.kotlin]
-package_name = "sh.amux.uiview"
+[crates.ui_format.bindings.kotlin]
+package_name = "sh.amux.uiformat"
 
 [crates.app_values.bindings.swift]
 module_name = "AmuxAppValues"
@@ -56,6 +56,27 @@ ffi_module_filename = "AmuxAppValuesFFI"
 
 [crates.app_values.bindings.kotlin]
 package_name = "sh.amux.appvalues"
+
+[crates.app_core.bindings.swift]
+module_name = "AmuxAppCore"
+ffi_module_filename = "AmuxAppCoreFFI"
+
+[crates.app_core.bindings.kotlin]
+package_name = "sh.amux.appcore"
+
+[crates.app_desk.bindings.swift]
+module_name = "AmuxAppDesk"
+ffi_module_filename = "AmuxAppDeskFFI"
+
+[crates.app_desk.bindings.kotlin]
+package_name = "sh.amux.appdesk"
+
+[crates.app_phone.bindings.swift]
+module_name = "AmuxAppPhone"
+ffi_module_filename = "AmuxAppPhoneFFI"
+
+[crates.app_phone.bindings.kotlin]
+package_name = "sh.amux.appphone"
 
 [crates.app_bridge.bindings.swift]
 module_name = "AmuxBridge"

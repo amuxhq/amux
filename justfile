@@ -181,7 +181,7 @@ test-crate CRATE:
 
 # `just goldens` re-records the goldens of the interpreters, the terminal
 # client and the views; target names narrow it (`just goldens
-# //crates/ui-view:integration`). The tests run here, in the checkout, so what
+# //crates/app-core:integration`). The tests run here, in the checkout, so what
 # they write lands in it; review the diff before committing it.
 # Re-record the goldens.
 goldens *ARGS:
@@ -320,7 +320,8 @@ hooks:
     scripts/hooks/install
 
 # The bridge's Rust (app-bridge and every crate it is built from: node,
-# client, ui-state, ui-runtime, app-runtime, app-embedded), type-checked
+# client, ui-state, ui-format, app-core, app-desk, app-phone, app-driver,
+# app-values, app-embedded), type-checked
 # for an iPhone and for the simulator through Buck2: a `[check]` of a crate
 # checks each crate beneath it as it goes. Nothing is fetched back. `just
 # ios verify` runs it.
@@ -649,6 +650,18 @@ bench-wire *ARGS:
     bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
     export TESTNET_BINARIES CHAT_BENCH_TESTNET
     exec {{bounded}} 3600 "$bench" wire "$@"
+
+# Benchmark the apps' core: what the main thread waits for it, typing while a long chat streams.
+bench-core *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    CHAT_BENCH_TESTNET=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    export TESTNET_BINARIES CHAT_BENCH_TESTNET
+    exec {{bounded}} 3600 "$bench" core "$@"
 
 # Benchmark the stateless FFI bridge (JSON round-trip vs direct Rust).
 bench-bridge *ARGS:

@@ -1,6 +1,5 @@
 
   Check the journal's retention │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                       [Home]
-  ↑ lead
 
 
 
@@ -28,7 +27,8 @@
   │                                                                                                        │
   │ › 1. Yes                                                                                               │
   │   2. Yes, and always allow Bash in this project                                                        │
-  │   3. No  esc · tab to add a note                                                                       │
+  │   3. No, and stop                                                                                      │
+  │   4. No  esc                                                                                           │
   ╰─────────────────────────────────────────────────────────────────────────────────────────────── Fake 1 ─╯
 
-  enter choose   ctrl+x stop   ctrl+a more
+  enter choose   esc back   ctrl+x stop   ctrl+a more

@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -184,7 +186,11 @@ class StorybookCaptureTest {
                 }
                 val fileName = "${story.id}.${appearance.wireName}.png"
                 val targetFile = File(pngDir, fileName)
-                val pictured = if (story.height == null) composeRule.onRoot() else composeRule.onNodeWithTag(TALL_STORY)
+                val pictured = if (story.height == null) {
+                    composeRule.onAllNodes(isRoot()).onLast()
+                } else {
+                    composeRule.onNodeWithTag(TALL_STORY)
+                }
                 pictured.captureRoboImage(
                     filePath = targetFile.absolutePath,
                     roborazziOptions = options,
@@ -227,7 +233,7 @@ class StorybookCaptureTest {
      * read: the report is an aid to reading the pictures, never a gate.
      */
     private fun writeGeometry(story: Story, appearance: Appearance, file: File, json: Json): File? = runCatching {
-        val root = composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
+        val root = composeRule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().last()
         val density = composeRule.density.density
         val elements = StoryGeometry.read(root, density, root.size.width.toFloat(), root.size.height.toFloat())
         val report = StoryGeometry.report(

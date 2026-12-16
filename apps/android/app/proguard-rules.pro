@@ -22,12 +22,14 @@
 -keep class sh.amux.wire.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.uistate.UniffiLib { *; }
 -keep class sh.amux.uistate.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.uiview.UniffiLib { *; }
--keep class sh.amux.uiview.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.uiformat.UniffiLib { *; }
+-keep class sh.amux.uiformat.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.appcore.UniffiLib { *; }
+-keep class sh.amux.appcore.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.appvalues.UniffiLib { *; }
 -keep class sh.amux.appvalues.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.bridge.UniffiLib { *; }
 -keep class sh.amux.bridge.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.bridge.AmuxRuntime { *; }
+-keep class sh.amux.bridge.PhoneApp { *; }
 -keep class sh.amux.**$ByValue { *; }
 -keep class sh.amux.**$ByReference { *; }

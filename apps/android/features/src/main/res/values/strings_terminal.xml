@@ -6,6 +6,7 @@
     <string name="terminal_grid_spoken">Terminal screen</string>
     <string name="terminal_opening">Opening a terminal</string>
     <string name="terminal_reconnecting">Reconnecting…</string>
+    <string name="terminal_unsent">What you typed wasn’t sent</string>
     <string name="terminal_gone">This terminal has ended.</string>
     <string name="terminal_not_offered">Terminals are off on this agent’s device. They are an experiment in its amux settings.</string>
     <string name="terminal_try_again">Try Again</string>
@@ -46,7 +47,10 @@
 
     <!-- Questions -->
     <string name="terminal_paste_title">Paste several lines?</string>
-    <string name="terminal_paste_detail">The program in this terminal may run each line as it arrives.</string>
+    <plurals name="terminal_paste_detail">
+        <item quantity="one">The program in this terminal may run the %1$d line as it arrives.</item>
+        <item quantity="other">The program in this terminal may run each of the %1$d lines as it arrives.</item>
+    </plurals>
     <string name="terminal_end_title">End this terminal?</string>
     <string name="terminal_end_detail">%1$s is still running and will be stopped.</string>
 

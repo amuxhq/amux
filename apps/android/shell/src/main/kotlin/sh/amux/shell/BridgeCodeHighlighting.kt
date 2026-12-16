@@ -1,6 +1,8 @@
 package sh.amux.shell
 
-import sh.amux.core.runtime.Bridge
+import sh.amux.appvalues.highlightBlock
+import sh.amux.appvalues.highlightFile
+import sh.amux.appvalues.highlightPatch
 import sh.amux.features.CodeHighlighting
 
 /**
@@ -12,15 +14,15 @@ import sh.amux.features.CodeHighlighting
 val BridgeCodeHighlighting: CodeHighlighting = CodeHighlighting { request ->
     runCatching {
         when (request) {
-            is CodeHighlighting.Request.Block -> Bridge.highlightBlock(
+            is CodeHighlighting.Request.Block -> highlightBlock(
                 code = request.code,
                 info = request.info,
             )
-            is CodeHighlighting.Request.Patch -> Bridge.highlightPatch(
+            is CodeHighlighting.Request.Patch -> highlightPatch(
                 path = request.path,
                 hunks = request.hunks,
             )
-            is CodeHighlighting.Request.File -> Bridge.highlightFile(
+            is CodeHighlighting.Request.File -> highlightFile(
                 path = request.path,
                 text = request.text,
             )

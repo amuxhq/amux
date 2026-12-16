@@ -2,44 +2,48 @@ package sh.amux.android
 
 import android.app.Application
 import android.os.Build
-import sh.amux.core.runtime.NoOpNetworkWatcher
 
 /**
- * Process-wide application owning the single [Composition] instance.
+ * Process-wide application owning the single [PhoneHost] instance.
  */
 class AmuxApplication : Application() {
-    lateinit var composition: Composition
-        private set
+    private var _phone: PhoneHost? = null
 
-    internal val compositionOrNull: Composition?
-        get() = if (::composition.isInitialized) composition else null
+    /** The process's phone core host, started on first real launch or replaced by tests. */
+    val phone: PhoneHost
+        get() = _phone ?: createDefaultPhone().also { _phone = it }
+
+    internal val phoneOrNull: PhoneHost?
+        get() = _phone
+
+    internal fun replacePhone(host: PhoneHost) {
+        _phone?.close()
+        _phone = host
+    }
 
     override fun onCreate() {
         super.onCreate()
-        val overrides = DebugHooks.compositionOverrides ?: defaultOverrides()
-        composition = Composition(context = this, overrides = overrides)
-        DebugHooks.onApplicationCreated(this, composition)
-    }
-
-    internal fun replaceCompositionForTest(newComposition: Composition) {
-        composition = newComposition
-    }
-
-    private fun defaultOverrides(): CompositionOverrides {
-        // Avoid spawning live NsdManager / ConnectivityManager / JNI runtime /
-        // Firebase threads during pure Robolectric JVM UI and storybook tests.
-        val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
-        return if (isRobolectric) {
-            CompositionOverrides(
-                useSystemDiscovery = false,
-                useSystemPush = false,
-                useSystemBilling = false,
-                networkWatch = NoOpNetworkWatcher,
-                autoStart = false,
-                attachProcessLifecycle = false,
-            )
-        } else {
-            CompositionOverrides()
+        // Avoid spawning live NsdManager / ConnectivityManager / JNI runtime
+        // threads during pure Robolectric JVM UI and storybook tests.
+        if (!isRobolectric()) {
+            phone
         }
     }
+
+    private fun createDefaultPhone(): PhoneHost {
+        val host = PhoneHost(
+            context = this,
+            version = BuildConfig.VERSION_NAME,
+            deviceName = PhoneHost.defaultDeviceName(),
+            cloud = PhoneHost.CLOUD_PRODUCTION,
+            discovers = !isRobolectric(),
+        )
+        if (!isRobolectric()) {
+            host.start()
+        }
+        return host
+    }
+
+    private fun isRobolectric(): Boolean =
+        Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
 }

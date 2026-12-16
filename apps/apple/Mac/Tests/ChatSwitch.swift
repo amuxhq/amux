@@ -1,6 +1,4 @@
-import AmuxCore
-import AmuxValues
-import AmuxWords
+import AmuxAppCore
 import AppKit
 import SwiftUI
 import XCTest
@@ -10,69 +8,46 @@ import XCTest
 /// Another chat comes at once, with its own tool window open or shut: only
 /// opening or shutting the tools slides. A chat's messages once slid over
 /// to make way for the card as the chat was opened.
+///
+/// The app's window on a daemon of the test's own, past the edge of every
+/// display.
 @MainActor
 final class ChatSwitch: XCTestCase {
-    @MainActor @Observable fileprivate final class Holder {
-        var place = Place()
-        var chats: [AgentKey: (chat: MacChat, feed: ChatFeedView)] = [:]
+    private var desk: LiveDesk?
+
+    override func setUp() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
     }
 
-    private struct Window: View {
-        @Bindable var holder: Holder
-        let card: ChatCard?
-
-        var body: some View {
-            MainScreen(content: MainContent(profiles: []), place: $holder.place) {
-                if let agent = holder.place.agent, let open = holder.chats[agent] {
-                    ChatPane(chat: open.chat, row: nil, feed: open.feed, card: card)
-                }
-            } inspector: {
-                Color.clear
-            }
-        }
+    override func tearDown() async throws {
+        desk?.stop()
+        desk = nil
     }
 
     func testAChatComesAtOnce() async throws {
-        let card = try XCTUnwrap(ChatCard(
-            git: BranchView(name: "branch", base: nil), folder: "/src/amux", here: false, native: false, changes: nil,
-            overview: nil, family: nil, terminals: [], previews: []))
-        let holder = Holder()
-        let a = AgentKey(host: [1], agent: [1]), b = AgentKey(host: [1], agent: [2])
-        for agent in [a, b] {
-            let model = ChatModel(source: Held(rows: (1...40).map(FeedJump.row)), loadingHintAfter: .zero)
-            holder.chats[agent] = (MacChat(model: model, host: "this Mac"), ChatFeedView())
-        }
-        holder.place.agent = a
-        holder.place.show(.review)
-        holder.place.agent = b
-
-        let size = CGSize(width: 1512, height: 900)
-        let window = OffDisplayWindow(
-            contentRect: CGRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        window.contentView = NSHostingView(
-            rootView: Window(holder: holder, card: card).frame(width: size.width, height: size.height))
-        window.orderBack(nil)
-        defer {
-            window.contentView = nil
-            window.close()
-        }
-        try await Task.sleep(for: .milliseconds(600))
+        let answer = (1...12).map { "Line \($0) of what the agent found, long enough to wrap where the column ends. " }
+        let desk = try await LiveDesk(steps: #"{"text": {"chunks": \#(json(answer))}}, "turn_end""#)
+        self.desk = desk
+        let shut = try await desk.startAgent(saying: "Look around")
+        try await desk.idle(shut)
+        let open = try await desk.startAgent(saying: "Look around too")
+        try await desk.idle(open)
+        let window = try await desk.window(size: CGSize(width: 1512, height: 900))
+        desk.doing.press(desk.mirror.frame.menu.tools)
+        try await until("the tools open beside the second chat") { desk.mirror.frame.tools?.open == true }
         // Each chat has been drawn once, as any the person goes back to has.
-        holder.place.agent = a
+        desk.send(.openChat(shut.id))
+        try await until("the first chat drawn") { self.sample(window, shut.id) != nil }
         try await Task.sleep(for: .milliseconds(600))
 
-        var shut: [Sample] = [], open: [Sample] = []
+        var shutSeen: [Sample] = [], openSeen: [Sample] = []
         for _ in 1...2 {
-            shut += try await positions(after: { holder.place.agent = b }, holder, window)
-            open += try await positions(after: { holder.place.agent = a }, holder, window)
+            openSeen += try await positions(of: open.id, window, desk)
+            shutSeen += try await positions(of: shut.id, window, desk)
         }
-        XCTAssertEqual(Set(shut).count, 1, "the chat with its tools shut moves as it comes: \(shut)")
-        XCTAssertEqual(Set(open).count, 1, "the chat with its tools open moves as it comes: \(open)")
-        XCTAssertNotEqual(shut.first, open.first, "the tools beside one chat make no difference")
+        XCTAssertEqual(Set(shutSeen).count, 1, "the chat with its tools shut moves as it comes: \(shutSeen)")
+        XCTAssertEqual(Set(openSeen).count, 1, "the chat with its tools open moves as it comes: \(openSeen)")
+        XCTAssertNotEqual(shutSeen.first, openSeen.first, "the tools beside one chat make no difference")
     }
 
     private struct Sample: Hashable {
@@ -80,30 +55,28 @@ final class ChatSwitch: XCTestCase {
         let reply: CGRect
     }
 
-    /// Where the chat stands in each frame after `act`.
-    private func positions(after act: () -> Void, _ holder: Holder, _ window: NSWindow) async throws -> [Sample] {
-        act()
+    /// Where the chat stands in each frame after it is opened.
+    private func positions(of chat: ChatId, _ window: NSWindow, _ desk: LiveDesk) async throws -> [Sample] {
+        desk.send(.openChat(chat))
         let start = ProcessInfo.processInfo.systemUptime
         var seen: [Sample] = []
         while ProcessInfo.processInfo.systemUptime - start < 0.6 {
             try await Task.sleep(for: .milliseconds(2))
-            guard let now = sample(holder, window), now != seen.last else { continue }
+            guard let now = sample(window, chat), now != seen.last else { continue }
             seen.append(now)
         }
         return seen
     }
 
-    private func sample(_ holder: Holder, _ window: NSWindow) -> Sample? {
-        guard let agent = holder.place.agent, let feed = holder.chats[agent]?.feed, feed.window != nil,
-            let row = feed.documentView?.subviews.first(where: { !$0.isHidden }),
-            let reply = Self.all(window.contentView).compactMap({ $0 as? NSTextView }).first(where: { $0.isEditable })
+    /// Where `chat`'s rows and its reply box stand, once it is the chat on
+    /// screen.
+    private func sample(_ window: NSWindow, _ chat: ChatId) -> Sample? {
+        guard let desk, desk.mirror.frame.chat == chat, let mirror = desk.mirror.chat else { return nil }
+        let feed = desk.app.feeds.kept(mirror, desk: desk.doing).feed
+        guard feed.window === window, let row = feed.documentView?.subviews.first(where: { !$0.isHidden }),
+            let reply = views(under: window.contentView).compactMap({ $0 as? NSTextView }).first(where: \.isEditable)
         else { return nil }
         return Sample(
             rows: row.convert(row.bounds, to: nil).integral, reply: reply.convert(reply.bounds, to: nil).integral)
-    }
-
-    private static func all(_ view: NSView?) -> [NSView] {
-        guard let view else { return [] }
-        return [view] + view.subviews.flatMap(all)
     }
 }

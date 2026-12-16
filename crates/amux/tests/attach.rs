@@ -56,10 +56,10 @@ async fn attach_opens_the_agents_chat() {
 }
 
 /// A newer amux installed under a terminal client: once the daemon runs it
-/// and the client has gone untouched, the client starts the new binary in
-/// its place, open on the chat it had, the unsent draft still in the
-/// composer. Home then says nothing about restarting to update, which the
-/// old client went on saying until it was restarted.
+/// and the client has gone untouched with nothing half written in the
+/// composer, the client starts the new binary in its place, open on the
+/// chat it had. Home then says nothing about restarting to update, which
+/// the old client went on saying until it was restarted.
 #[tokio::test]
 async fn an_idle_terminal_restarts_into_a_newer_amux_on_the_same_chat() {
     let desk = Desk::new(
@@ -75,6 +75,8 @@ async fn an_idle_terminal_restarts_into_a_newer_amux_on_the_same_chat() {
         ],
     );
     desk.run(&["server", "start"]).await;
+    // Set up long ago, so home comes up as itself at the end.
+    desk.set_up().await;
     let work = desk.work.to_string_lossy().into_owned();
     desk.run(&[
         "new", "claude", "--name", "scout", "--cwd", &work, "--prompt", "start",
@@ -97,8 +99,8 @@ async fn an_idle_terminal_restarts_into_a_newer_amux_on_the_same_chat() {
         screen.contains("hello from the agent") && screen.contains("Message scout")
     })
     .await;
-    chat.type_keys(b"half a thought").await;
-    chat.shows("half a thought").await;
+    // Nothing half written: a message being written would hold the
+    // restart back until it is sent or cleared.
 
     // An update: the new binary renamed over the old, then the daemon
     // started from it.
@@ -116,9 +118,9 @@ async fn an_idle_terminal_restarts_into_a_newer_amux_on_the_same_chat() {
         term.said().matches("\x1b[?1049h").count() >= 2
     })
     .await;
-    chat.until("scout's chat again, the draft in its composer", |term| {
+    chat.until("scout's chat again", |term| {
         let screen = term.contents();
-        screen.contains("hello from the agent") && screen.contains("half a thought")
+        screen.contains("hello from the agent") && screen.contains("Message scout")
     })
     .await;
 

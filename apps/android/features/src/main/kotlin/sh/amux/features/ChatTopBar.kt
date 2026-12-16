@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -58,73 +59,90 @@ import sh.amux.design.thumbTarget
 import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.wire.ChangeTotals
-import sh.amux.uiview.FamilyHeader
+import sh.amux.appcore.AwayReason
+import sh.amux.appcore.ChatProblem
+import sh.amux.appcore.FamilyHeader
 import sh.amux.wire.Filing
-import sh.amux.uiview.Offline
-import sh.amux.uiview.Reach
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowState
+import sh.amux.appcore.Offline
+import sh.amux.appcore.Reach
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowState
 import sh.amux.words.ChatWords
 
 @Composable
 internal fun chatPlaceLine(
     subject: ChatSubject,
     detached: Boolean,
+): String = chatPlaceLine(subject.located, subject.host, subject.reach, detached, subject.connecting)
+
+/** Where the chat's agent works, or why its device cannot be reached. */
+@Composable
+internal fun chatPlaceLine(
+    located: String,
+    host: String,
+    reach: Reach,
+    detached: Boolean,
+    connecting: Boolean = false,
 ): String {
-    if (detached && subject.reachable) {
-        return stringResource(R.string.chat_place_out_of_reach, subject.host)
+    if (detached && reach is Reach.Online) {
+        return stringResource(R.string.chat_place_out_of_reach, host)
     }
     // A stopped agent's title keeps saying where it works: how it stopped
     // is the feed's last line, and its composer is the ordinary one.
-    if (subject.connecting) return subject.located
-    return when (val reach = subject.reach) {
-        is Reach.Online -> subject.located
-        Reach.Away -> stringResource(R.string.chat_place_away_free, subject.host)
+    if (connecting) return located
+    return when (reach) {
+        is Reach.Online -> located
+        Reach.Away -> stringResource(R.string.chat_place_away_free, host)
         is Reach.Offline -> when (reach.v1) {
-            Offline.REVOKED -> stringResource(R.string.chat_place_unpaired, subject.host)
-            Offline.SIGNED_OUT -> stringResource(R.string.chat_place_signed_out, subject.host)
-            Offline.PLAIN -> stringResource(R.string.chat_place_away, subject.host)
+            Offline.REVOKED -> stringResource(R.string.chat_place_unpaired, host)
+            Offline.SIGNED_OUT -> stringResource(R.string.chat_place_signed_out, host)
+            Offline.PLAIN -> stringResource(R.string.chat_place_away, host)
         }
+    }
+}
+
+/** Where the chat's agent works, or why its device cannot be reached, as the core says. */
+@Composable
+internal fun chatPlaceLine(located: String, host: String, problem: ChatProblem?): String {
+    val away = when (problem) {
+        is ChatProblem.HostAway -> problem.away
+        is ChatProblem.ExitedAway -> problem.away
+        is ChatProblem.Detached -> return stringResource(R.string.chat_place_out_of_reach, problem.host ?: host)
+        // A stopped agent's title keeps saying where it works: how it
+        // stopped is the feed's last line.
+        else -> return located
+    }
+    val name = (problem as? ChatProblem.HostAway)?.host ?: (problem as? ChatProblem.ExitedAway)?.host ?: host
+    return when (away) {
+        AwayReason.RELAY_NEEDS_PRO -> stringResource(R.string.chat_place_away_free, name)
+        AwayReason.DEVICE_REVOKED -> stringResource(R.string.chat_place_unpaired, name)
+        AwayReason.DEVICE_SIGNED_OUT -> stringResource(R.string.chat_place_signed_out, name)
+        AwayReason.OFFLINE -> stringResource(R.string.chat_place_away, name)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatTopBar(
+internal fun ChatBar(
     scrolled: Boolean,
-    subject: ChatSubject,
+    name: String,
     placeLine: String,
-    detached: Boolean,
+    /** Whether the chat is current, as every client reports it: live, away or detached. */
+    reading: String,
     unconfirmed: Boolean,
     changes: ChangeTotals?,
-    settingsAvailable: Boolean,
-    terminalsOffered: Boolean,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenOverview: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenReview: () -> Unit,
-    onOpenTerminal: () -> Unit,
-    onPin: () -> Unit,
-    onUnpin: () -> Unit,
-    onOpenRename: () -> Unit,
-    onSettle: () -> Unit,
-    onUnsettle: () -> Unit,
-    onCancelSettle: () -> Unit,
-    onOpenDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The menu's items, each told how to close the menu. */
+    menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val backLabel = stringResource(R.string.action_back)
     val moreLabel = stringResource(R.string.action_more)
     val openOverviewDesc = stringResource(R.string.chat_header_open_overview)
-    val titleSpoken = stringResource(R.string.chat_title_spoken, subject.name, placeLine, openOverviewDesc)
-    // Whether the chat is current, as every client reports it: dialling its
-    // machine reads detached whatever the machine's reach.
-    val headerReading = when {
-        detached -> "detached"
-        subject.reachable -> "live"
-        else -> "away"
-    }
+    val titleSpoken = stringResource(R.string.chat_title_spoken, name, placeLine, openOverviewDesc)
     var menuExpanded by remember { mutableStateOf(false) }
     val fill by animateColorAsState(
         targetValue = if (scrolled) colors.barScrolled else colors.ground,
@@ -141,7 +159,7 @@ internal fun ChatTopBar(
                 actionIconContentColor = colors.ink,
             ),
             navigationIcon = {
-                IconButton(
+                if (onBack != null) IconButton(
                     onClick = onBack,
                     modifier = Modifier.testTag(TestTags.NAV_BACK),
                 ) {
@@ -165,8 +183,8 @@ internal fun ChatTopBar(
                             .semantics {
                                 heading()
                                 contentDescription = titleSpoken
-                                reportedLabel = subject.name
-                                reportedValue = subject.name
+                                reportedLabel = name
+                                reportedValue = name
                             }
                             .padding(vertical = Space.xs)
                             .testTag(ChatScreenTags.TITLE),
@@ -177,7 +195,7 @@ internal fun ChatTopBar(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(
-                                text = subject.name,
+                                text = name,
                                 style = AmuxTheme.typography.identifier,
                                 color = colors.ink,
                                 maxLines = 1,
@@ -203,7 +221,7 @@ internal fun ChatTopBar(
                                     .semantics(mergeDescendants = true) {
                                         hideFromAccessibility()
                                         reportedLabel = placeLine
-                                        reportedValue = headerReading
+                                        reportedValue = reading
                                     }
                                     .testTag(ChatScreenTags.HEADER),
                             ) {
@@ -269,203 +287,262 @@ internal fun ChatTopBar(
                         )
                     }
 
-                    val closed = subject.filing == Filing.CLOSED
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                         containerColor = colors.raised,
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(text = stringResource(R.string.chat_menu_overview), color = colors.ink) },
-                            leadingIcon = {
-                                Icon(
-                                    icon = AmuxIcon.Info,
-                                    contentDescription = null,
-                                    tint = colors.inkMuted,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenOverview()
-                            },
-                            modifier = Modifier.testTag(ChatScreenTags.MENU_OVERVIEW),
-                        )
-                        if (settingsAvailable) {
-                            DropdownMenuItem(
-                                text = { Text(text = stringResource(R.string.chat_menu_settings), color = colors.ink) },
-                                leadingIcon = {
-                                    Icon(
-                                        icon = AmuxIcon.Settings,
-                                        contentDescription = null,
-                                        tint = colors.inkMuted,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenSettings()
-                                },
-                                modifier = Modifier.testTag(ChatScreenTags.MENU_SETTINGS),
-                            )
-                        }
-                        if (changes != null) {
-                            DropdownMenuItem(
-                                text = { Text(text = stringResource(R.string.chat_menu_review), color = colors.ink) },
-                                leadingIcon = {
-                                    Icon(
-                                        icon = AmuxIcon.Review,
-                                        contentDescription = null,
-                                        tint = colors.inkMuted,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenReview()
-                                },
-                                modifier = Modifier.testTag(ChatScreenTags.MENU_REVIEW),
-                            )
-                        }
-                        if (terminalsOffered) {
-                            DropdownMenuItem(
-                                text = { Text(text = stringResource(R.string.chat_menu_terminal), color = colors.ink) },
-                                leadingIcon = {
-                                    Icon(
-                                        icon = AmuxIcon.Terminal,
-                                        contentDescription = null,
-                                        tint = colors.inkMuted,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenTerminal()
-                                },
-                                modifier = Modifier.testTag(ChatScreenTags.MENU_TERMINAL),
-                            )
-                        }
-                        if (subject.topLevel && !closed) {
-                            if (subject.filing == Filing.PINNED) {
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.chat_menu_unpin), color = colors.ink) },
-                                    leadingIcon = {
-                                        Icon(
-                                            icon = AmuxIcon.Pin,
-                                            contentDescription = null,
-                                            tint = colors.inkMuted,
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onUnpin()
-                                    },
-                                    modifier = Modifier.testTag(ChatScreenTags.MENU_UNPIN),
-                                )
-                            } else {
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.chat_menu_pin), color = colors.ink) },
-                                    leadingIcon = {
-                                        Icon(
-                                            icon = AmuxIcon.Pin,
-                                            contentDescription = null,
-                                            tint = colors.inkMuted,
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onPin()
-                                    },
-                                    modifier = Modifier.testTag(ChatScreenTags.MENU_PIN),
-                                )
-                            }
-                        }
-                        DropdownMenuItem(
-                            text = { Text(text = stringResource(R.string.chat_menu_rename), color = colors.ink) },
-                            leadingIcon = {
-                                Icon(
-                                    icon = AmuxIcon.Pencil,
-                                    contentDescription = null,
-                                    tint = colors.inkMuted,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenRename()
-                            },
-                            modifier = Modifier.testTag(ChatScreenTags.MENU_RENAME),
-                        )
-                        when {
-                            subject.closeHeld -> {
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.chat_menu_cancel_stop), color = colors.ink) },
-                                    leadingIcon = {
-                                        Icon(
-                                            icon = AmuxIcon.Undo2,
-                                            contentDescription = null,
-                                            tint = colors.inkMuted,
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onCancelSettle()
-                                    },
-                                    modifier = Modifier.testTag(ChatScreenTags.MENU_CANCEL_STOP),
-                                )
-                            }
-                            closed -> {
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.chat_menu_unsettle), color = colors.ink) },
-                                    leadingIcon = {
-                                        Icon(
-                                            icon = AmuxIcon.ArchiveRestore,
-                                            contentDescription = null,
-                                            tint = colors.inkMuted,
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onUnsettle()
-                                    },
-                                    modifier = Modifier.testTag(ChatScreenTags.MENU_UNSETTLE),
-                                )
-                                if (!subject.native) {
-                                    DropdownMenuItem(
-                                        text = { Text(text = stringResource(R.string.chat_menu_delete), color = colors.removed) },
-                                        leadingIcon = {
-                                            Icon(
-                                                icon = AmuxIcon.Trash2,
-                                                contentDescription = null,
-                                                tint = colors.removed,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onOpenDelete()
-                                        },
-                                        modifier = Modifier.testTag(ChatScreenTags.MENU_DELETE),
-                                    )
-                                }
-                            }
-                            else -> {
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.chat_menu_settle), color = colors.ink) },
-                                    leadingIcon = {
-                                        Icon(
-                                            icon = AmuxIcon.Settled,
-                                            contentDescription = null,
-                                            tint = colors.inkMuted,
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSettle()
-                                    },
-                                    modifier = Modifier.testTag(ChatScreenTags.MENU_SETTLE),
-                                )
-                            }
-                        }
+                        menu { menuExpanded = false }
                     }
                 }
             },
         )
     }
+}
+
+@Composable
+internal fun ChatTopBar(
+    scrolled: Boolean,
+    subject: ChatSubject,
+    placeLine: String,
+    detached: Boolean,
+    unconfirmed: Boolean,
+    changes: ChangeTotals?,
+    settingsAvailable: Boolean,
+    terminalsOffered: Boolean,
+    onBack: () -> Unit,
+    onOpenOverview: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenReview: () -> Unit,
+    onOpenTerminal: () -> Unit,
+    onPin: () -> Unit,
+    onUnpin: () -> Unit,
+    onOpenRename: () -> Unit,
+    onSettle: () -> Unit,
+    onUnsettle: () -> Unit,
+    onCancelSettle: () -> Unit,
+    onOpenDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AmuxTheme.colors
+    val closed = subject.filing == Filing.CLOSED
+    ChatBar(
+        scrolled = scrolled,
+        name = subject.name,
+        placeLine = placeLine,
+        // Dialling its machine reads detached whatever the machine's reach.
+        reading = when {
+            detached -> "detached"
+            subject.reachable -> "live"
+            else -> "away"
+        },
+        unconfirmed = unconfirmed,
+        changes = changes,
+        onBack = onBack,
+        onOpenOverview = onOpenOverview,
+        onOpenReview = onOpenReview,
+        modifier = modifier,
+    ) { close ->
+        DropdownMenuItem(
+            text = { Text(text = stringResource(R.string.chat_menu_overview), color = colors.ink) },
+            leadingIcon = {
+                Icon(
+                    icon = AmuxIcon.Info,
+                    contentDescription = null,
+                    tint = colors.inkMuted,
+                )
+            },
+            onClick = {
+                close()
+                onOpenOverview()
+            },
+            modifier = Modifier.testTag(ChatScreenTags.MENU_OVERVIEW),
+        )
+        if (settingsAvailable) {
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.chat_menu_settings), color = colors.ink) },
+                leadingIcon = {
+                    Icon(
+                        icon = AmuxIcon.Settings,
+                        contentDescription = null,
+                        tint = colors.inkMuted,
+                    )
+                },
+                onClick = {
+                    close()
+                    onOpenSettings()
+                },
+                modifier = Modifier.testTag(ChatScreenTags.MENU_SETTINGS),
+            )
+        }
+        if (changes != null) {
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.chat_menu_review), color = colors.ink) },
+                leadingIcon = {
+                    Icon(
+                        icon = AmuxIcon.Review,
+                        contentDescription = null,
+                        tint = colors.inkMuted,
+                    )
+                },
+                onClick = {
+                    close()
+                    onOpenReview()
+                },
+                modifier = Modifier.testTag(ChatScreenTags.MENU_REVIEW),
+            )
+        }
+        if (terminalsOffered) {
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.chat_menu_terminal), color = colors.ink) },
+                leadingIcon = {
+                    Icon(
+                        icon = AmuxIcon.Terminal,
+                        contentDescription = null,
+                        tint = colors.inkMuted,
+                    )
+                },
+                onClick = {
+                    close()
+                    onOpenTerminal()
+                },
+                modifier = Modifier.testTag(ChatScreenTags.MENU_TERMINAL),
+            )
+        }
+        if (subject.topLevel && !closed) {
+            if (subject.filing == Filing.PINNED) {
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(R.string.chat_menu_unpin), color = colors.ink) },
+                    leadingIcon = {
+                        Icon(
+                            icon = AmuxIcon.Pin,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                        )
+                    },
+                    onClick = {
+                        close()
+                        onUnpin()
+                    },
+                    modifier = Modifier.testTag(ChatScreenTags.MENU_UNPIN),
+                )
+            } else {
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(R.string.chat_menu_pin), color = colors.ink) },
+                    leadingIcon = {
+                        Icon(
+                            icon = AmuxIcon.Pin,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                        )
+                    },
+                    onClick = {
+                        close()
+                        onPin()
+                    },
+                    modifier = Modifier.testTag(ChatScreenTags.MENU_PIN),
+                )
+            }
+        }
+        DropdownMenuItem(
+            text = { Text(text = stringResource(R.string.chat_menu_rename), color = colors.ink) },
+            leadingIcon = {
+                Icon(
+                    icon = AmuxIcon.Pencil,
+                    contentDescription = null,
+                    tint = colors.inkMuted,
+                )
+            },
+            onClick = {
+                close()
+                onOpenRename()
+            },
+            modifier = Modifier.testTag(ChatScreenTags.MENU_RENAME),
+        )
+        when {
+            subject.closeHeld -> {
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(R.string.chat_menu_cancel_stop), color = colors.ink) },
+                    leadingIcon = {
+                        Icon(
+                            icon = AmuxIcon.Undo2,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                        )
+                    },
+                    onClick = {
+                        close()
+                        onCancelSettle()
+                    },
+                    modifier = Modifier.testTag(ChatScreenTags.MENU_CANCEL_STOP),
+                )
+            }
+            closed -> {
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(R.string.chat_menu_unsettle), color = colors.ink) },
+                    leadingIcon = {
+                        Icon(
+                            icon = AmuxIcon.ArchiveRestore,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                        )
+                    },
+                    onClick = {
+                        close()
+                        onUnsettle()
+                    },
+                    modifier = Modifier.testTag(ChatScreenTags.MENU_UNSETTLE),
+                )
+                if (!subject.native) {
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(R.string.chat_menu_delete), color = colors.removed) },
+                        leadingIcon = {
+                            Icon(
+                                icon = AmuxIcon.Trash2,
+                                contentDescription = null,
+                                tint = colors.removed,
+                            )
+                        },
+                        onClick = {
+                            close()
+                            onOpenDelete()
+                        },
+                        modifier = Modifier.testTag(ChatScreenTags.MENU_DELETE),
+                    )
+                }
+            }
+            else -> {
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(R.string.chat_menu_settle), color = colors.ink) },
+                    leadingIcon = {
+                        Icon(
+                            icon = AmuxIcon.Settled,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                        )
+                    },
+                    onClick = {
+                        close()
+                        onSettle()
+                    },
+                    modifier = Modifier.testTag(ChatScreenTags.MENU_SETTLE),
+                )
+            }
+        }
+    }
+}
+
+/** One item of a chat's menu. */
+@Composable
+internal fun ChatMenuItem(label: String, icon: AmuxIcon, tag: String, destructive: Boolean = false, onClick: () -> Unit) {
+    val colors = AmuxTheme.colors
+    val ink = if (destructive) colors.removed else colors.ink
+    DropdownMenuItem(
+        text = { Text(text = label, color = ink) },
+        leadingIcon = { Icon(icon = icon, contentDescription = null, tint = if (destructive) colors.removed else colors.inkMuted) },
+        onClick = onClick,
+        modifier = Modifier.testTag(tag),
+    )
 }
 
 /**
@@ -478,9 +555,18 @@ internal fun ChatFamilyBar(
     onOpenAgent: (AgentKey) -> Unit,
 ) {
     val parent = family.parent ?: return
+    ChatParentBar(
+        name = parent.name,
+        needsYou = parent.familyAttention == Attention.NEEDS_YOU || parent.attention == Attention.NEEDS_YOU,
+        onOpen = { onOpenAgent(parent.agent) },
+    )
+}
+
+/** The agent that started this one, one tap away, marked when it needs the person. */
+@Composable
+internal fun ChatParentBar(name: String, needsYou: Boolean, onOpen: () -> Unit) {
     val colors = AmuxTheme.colors
-    val parentNeedsYou = parent.familyAttention == Attention.NEEDS_YOU ||
-        parent.attention == Attention.NEEDS_YOU
+    val parentNeedsYou = needsYou
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
@@ -496,7 +582,7 @@ internal fun ChatFamilyBar(
                     interactionSource = interaction,
                     indication = null,
                     role = Role.Button,
-                ) { onOpenAgent(parent.agent) }
+                ) { onOpen() }
                 .testTag(ChatScreenTags.FAMILY_PARENT),
             contentAlignment = Alignment.Center,
         ) {
@@ -520,7 +606,7 @@ internal fun ChatFamilyBar(
                     )
                 }
                 Text(
-                    text = stringResource(R.string.chat_family_from, parent.name),
+                    text = stringResource(R.string.chat_family_from, name),
                     style = AmuxTheme.typography.caption,
                     color = colors.ink,
                     maxLines = 1,

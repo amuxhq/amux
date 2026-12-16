@@ -1,10 +1,31 @@
-import AmuxCore
+import AmuxAppCore
 import AmuxDesign
 import AmuxFeed
 import AmuxTerminal
+import AmuxValues
 import AmuxWords
 import SwiftUI
 import UIKit
+
+/// What a native transcript cell reads from and tells the open chat.
+@MainActor
+protocol IOSFeedContext: AnyObject {
+    func row(_ id: String) -> Row?
+    func row(below id: String) -> Row?
+    func isExpanded(_ id: String) -> Bool
+    func toggle(_ id: String)
+    func toggleRun(_ run: Run)
+    func toggleGroup(_ group: SubagentGroup)
+    func toggleTurn(_ turn: UInt64, at id: String)
+    func opened(by row: Row) -> OpenedAgent?
+    func state(of group: SubagentGroup) -> GroupState?
+    func bytes(of blob: BlobRef) -> Data?
+    func fetchFailed(of blob: BlobRef) -> Bool
+    func open(attachment: BlobRef)
+    func open(round sent: SentReviewRef, text: String)
+    var takesReplies: Bool { get }
+    func reply(quoting words: String)
+}
 
 /// Reuse pool & cell-registration kind for native UIKit transcript cells.
 enum IOSFeedCellKind: Hashable, CaseIterable {
@@ -17,7 +38,7 @@ enum IOSFeedCellKind: Hashable, CaseIterable {
     case activity
 
     @MainActor
-    static func of(_ item: ListItem, model: ChatModel) -> IOSFeedCellKind {
+    static func of(_ item: ListItem, feed: any IOSFeedContext) -> IOSFeedCellKind {
         switch item {
         case .notice:
             return .notice
@@ -26,7 +47,7 @@ enum IOSFeedCellKind: Hashable, CaseIterable {
         case .landing:
             return .prompt
         case .row(let id):
-            guard let row = model.cell(for: id).row else { return .notice }
+            guard let row = feed.row(id) else { return .notice }
             if row.group != nil && row.id == row.group?.first { return .grid }
             if case .under = row.placement { return .grid }
             if case .folded = row.placement { return .grid }
@@ -330,17 +351,17 @@ struct IOSMessageActions {
 }
 
 extension IOSMessageActions {
-    /// What a selection in a message of these parts offers in `model`'s
+    /// What a selection in a message of these parts offers in `feed`'s
     /// chat. A weak hold: a menu kept past the chat does nothing.
-    static func message(_ parts: [ProsePart], model: ChatModel) -> IOSMessageActions {
+    static func message(_ parts: [ProsePart], feed: any IOSFeedContext) -> IOSMessageActions {
         let source = parts.compactMap { part -> String? in
             if case .text(let markdown) = part { return markdown.source }
             return nil
         }.joined(separator: "\n\n")
         return IOSMessageActions(
-            reply: { [weak model] in
-                guard let model, model.takesReplies else { return nil }
-                return { [weak model] words in model?.reply(quoting: words) }
+            reply: { [weak feed] in
+                guard let feed, feed.takesReplies else { return nil }
+                return { [weak feed] words in feed?.reply(quoting: words) }
             },
             copyMessage: { UIPasteboard.general.string = source })
     }
@@ -1228,15 +1249,15 @@ struct IOSMessageLinks {
     let open: @MainActor (AttachmentView) -> Void
 
     /// A weak hold on the chat: a cell kept past it opens nothing.
-    static func of(_ model: ChatModel) -> IOSMessageLinks {
+    static func of(_ feed: any IOSFeedContext) -> IOSMessageLinks {
         IOSMessageLinks(
-            bytes: { [weak model] in model?.bytes(of: $0) },
-            failed: { [weak model] in model?.fetchFailed(of: $0) ?? false },
-            open: { [weak model] view in
+            bytes: { [weak feed] in feed?.bytes(of: $0) },
+            failed: { [weak feed] in feed?.fetchFailed(of: $0) ?? false },
+            open: { [weak feed] view in
                 switch view {
-                case .image(let blob), .video(let blob), .file(let blob): model?.open(attachment: blob)
-                case .sentReview(_, let review, let text): model?.open(round: SentRound(sent: review, text: text))
-                case .terminal(let card): if let file = card.file { model?.open(attachment: file) }
+                case .image(let blob), .video(let blob), .file(let blob): feed?.open(attachment: blob)
+                case .sentReview(_, let review, let text): feed?.open(round: review, text: text)
+                case .terminal(let card): if let file = card.file { feed?.open(attachment: file) }
                 case .text, .page, .empty: break
                 }
             })
@@ -1704,9 +1725,8 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
         lastThemeKey = nil
     }
 
-    func configure(row: Row, model: ChatModel, attachmentRevision: Int, environment: CellEnvironment, theme: IOSFeedTheme) {
+    func configure(row: Row, feed: any IOSFeedContext, attachmentRevision: Int, environment: CellEnvironment, theme: IOSFeedTheme) {
         guard case .prose(let parts, let streaming, let workingNote) = row.kind else { return }
-        messageActions = .message(parts, model: model)
         let themeKey = ObjectIdentifier(theme)
         if lastRowId == row.id && lastParts == parts && lastStreaming == streaming
             && lastWorkingNote == workingNote && lastClosing == row.closing
@@ -1715,6 +1735,7 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
         {
             return
         }
+        messageActions = .message(parts, feed: feed)
         currentTheme = theme
         let sameRow = (lastRowId == row.id)
         lastRowId = row.id
@@ -1755,7 +1776,7 @@ final class IOSProseCell: IOSFeedCell, IOSMessageActionsProviding {
                 }
                 // A picture or a video as itself, anything else as a chip; a
                 // tap opens any of them.
-                let links = IOSMessageLinks.of(model)
+                let links = IOSMessageLinks.of(feed)
                 if let blob = attachment.pictured, Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
                     let pictures = IOSPicturesView(
                         [blob], links: links, theme: theme, most: CGSize(width: 340, height: 300))
@@ -2180,14 +2201,14 @@ final class IOSPromptCell: IOSFeedCell, IOSMessageActionsProviding {
     func configure(
         segments: [ProsePart], steered: Bool, landing: FeedLanding? = nil, closing: TurnClosing? = nil,
         expanded: Bool = false, toggle: (() -> Void)? = nil, attachmentRevision: Int = 0,
-        model: ChatModel, environment: CellEnvironment, theme: IOSFeedTheme
+        feed: any IOSFeedContext, environment: CellEnvironment, theme: IOSFeedTheme
     ) {
         currentTheme = theme
-        messageActions = .message(segments, model: model)
+        messageActions = .message(segments, feed: feed)
 
         bubble.backgroundColor = theme.sunkenColor
         bubble.layer.cornerRadius = theme.controlRadius + 3
-        let links = IOSMessageLinks.of(model)
+        let links = IOSMessageLinks.of(feed)
         message.configure(
             parts: segments, expanded: expanded, toggle: landing == nil ? toggle : nil,
             highlighting: environment.codeHighlighting, revision: attachmentRevision, links: links, theme: theme)
@@ -3459,14 +3480,14 @@ final class IOSGridCell: IOSFeedCell {
     }
 
     func configure(
-        row: Row, model: ChatModel, attachmentRevision: Int,
+        row: Row, feed: any IOSFeedContext, attachmentRevision: Int,
         environment: CellEnvironment, theme: IOSFeedTheme, live: Activity? = nil, pulsing: Bool = false,
         openAgent: @escaping @MainActor (AgentKey) -> Void
     ) {
-        let rail = RailJoin.of(row, next: model.row(below: row.id))
-        let expanded = model.isExpanded(row.id)
-        let opened = model.opened(by: row)
-        let groupState = row.group.flatMap(model.state(of:))
+        let rail = RailJoin.of(row, next: feed.row(below: row.id))
+        let expanded = feed.isExpanded(row.id)
+        let opened = feed.opened(by: row)
+        let groupState = row.group.flatMap(feed.state(of:))
         let themeKey = ObjectIdentifier(theme)
 
         if lastRow == row && lastRail == rail && lastExpanded == expanded
@@ -3505,40 +3526,40 @@ final class IOSGridCell: IOSFeedCell {
                 meta: groupState.map(RowMeta.group) ?? RowMeta(),
                 opens: true,
                 open: group.open,
-                toggle: { [weak model] in model?.toggleGroup(group) }), nil))
+                toggle: { [weak feed] in feed?.toggleGroup(group) }), nil))
             if group.open {
                 appendKind(
-                    row: row, model: model, rail: rail, expanded: expanded, unresolvedFailure: false,
+                    row: row, feed: feed, rail: rail, expanded: expanded, unresolvedFailure: false,
                     opened: opened, environment: environment, theme: theme, openAgent: openAgent, into: &entries)
             }
         } else {
             switch row.placement {
             case .own:
                 appendKind(
-                    row: row, model: model, rail: rail, expanded: expanded, unresolvedFailure: false,
+                    row: row, feed: feed, rail: rail, expanded: expanded, unresolvedFailure: false,
                     opened: opened, environment: environment, theme: theme, openAgent: openAgent, into: &entries)
             case .kept:
                 appendKind(
-                    row: row, model: model, rail: rail, expanded: expanded, unresolvedFailure: true,
+                    row: row, feed: feed, rail: rail, expanded: expanded, unresolvedFailure: true,
                     opened: opened, environment: environment, theme: theme, openAgent: openAgent, into: &entries)
             case .under(let counts, let clauses, let open):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 entries.append((IOSGridLineSpec(
                     kind: "run", glyph: .layers, rail: RailJoin(continues: true),
                     verb: words, quiet: true, opens: true, open: open,
-                    toggle: { [weak model] in if let run = row.run { model?.toggleRun(run) } }), nil))
+                    toggle: { [weak feed] in if let run = row.run { feed?.toggleRun(run) } }), nil))
                 appendKind(
-                    row: row, model: model, rail: rail, expanded: expanded, unresolvedFailure: false,
+                    row: row, feed: feed, rail: rail, expanded: expanded, unresolvedFailure: false,
                     opened: opened, environment: environment, theme: theme, openAgent: openAgent, into: &entries)
             case .folded(let counts, let clauses, let kept):
                 let words = Self.runWords(row: row, counts: counts, clauses: clauses)
                 entries.append((IOSGridLineSpec(
                     kind: "run", glyph: .layers, rail: kept ? RailJoin(continues: true) : rail,
                     verb: words, quiet: true, opens: true, open: false,
-                    toggle: { [weak model] in if let run = row.run { model?.toggleRun(run) } }), nil))
+                    toggle: { [weak feed] in if let run = row.run { feed?.toggleRun(run) } }), nil))
                 if kept {
                     appendKind(
-                        row: row, model: model, rail: rail, expanded: expanded, unresolvedFailure: true,
+                        row: row, feed: feed, rail: rail, expanded: expanded, unresolvedFailure: true,
                         opened: opened, environment: environment, theme: theme, openAgent: openAgent, into: &entries)
                 }
             }
@@ -3604,12 +3625,12 @@ final class IOSGridCell: IOSFeedCell {
     }
 
     private func appendKind(
-        row: Row, model: ChatModel, rail: RailJoin, expanded: Bool, unresolvedFailure: Bool,
+        row: Row, feed: any IOSFeedContext, rail: RailJoin, expanded: Bool, unresolvedFailure: Bool,
         opened: OpenedAgent?, environment: CellEnvironment, theme: IOSFeedTheme,
         openAgent: @escaping @MainActor (AgentKey) -> Void,
         into out: inout [(spec: IOSGridLineSpec, below: (view: UIView, height: (CGFloat) -> CGFloat)?)]
     ) {
-        let toggle: () -> Void = { [weak model] in model?.toggle(row.id) }
+        let toggle: () -> Void = { [weak feed] in feed?.toggle(row.id) }
         let denial: String? = {
             guard let d = row.decision, d.outcome == .denied, let note = d.note, !note.isEmpty else { return nil }
             return ChatWords.firstLine(note)
@@ -3779,7 +3800,7 @@ final class IOSGridCell: IOSFeedCell {
                 spokenNote: said == nil ? nil : ChatWords.firstLine(command)), nil))
 
         case .image(let image, let path, let generated):
-            let links = IOSMessageLinks.of(model)
+            let links = IOSMessageLinks.of(feed)
             let below: (view: UIView, height: (CGFloat) -> CGFloat)? = image.map { blob in
                 if Thumbnail.shape(blob, bytes: links.bytes) != .unreadable {
                     let pictures = IOSPicturesView([blob], links: links, theme: theme)
@@ -4033,64 +4054,45 @@ final class IOSGridCell: IOSFeedCell {
 
 // MARK: - Native Row Preview (for ComponentCatalog & Tests)
 
-private final class PreviewChatSource: ChatSource, @unchecked Sendable {
+@MainActor
+private final class PreviewFeedContext: IOSFeedContext {
     let rows: [Row]
-    let agents: ChatAgents
+    var expandedIds: Set<String>
+    let openedAgent: OpenedAgent?
+    let groupState: GroupState?
     let blobBytes: @MainActor (BlobRef) -> Data?
 
-    init(rows: [Row], opened: OpenedAgent?, group: GroupState?, blobBytes: @escaping @MainActor (BlobRef) -> Data?) {
+    init(
+        rows: [Row], expanded: Bool, opened: OpenedAgent?, group: GroupState?,
+        blobBytes: @escaping @MainActor (BlobRef) -> Data?
+    ) {
         self.rows = rows
-        let groups: [GroupView] = {
-            guard let group, let first = rows.first?.group?.first else { return [] }
-            return [GroupView(first: first, state: group)]
-        }()
-        self.agents = ChatAgents(agents: opened.map { [$0] } ?? [], groups: groups, live: .empty)
+        self.expandedIds = expanded ? Set(rows.prefix(1).map(\.id)) : []
+        self.openedAgent = opened
+        self.groupState = group
         self.blobBytes = blobBytes
     }
 
-    func opening() -> ChatDelta {
-        ChatDelta(
-            chat: 0,
-            keys: .reload(rows.map(\.id)),
-            rows: rows,
-            frame: nil,
-            ask: nil,
-            overview: nil,
-            settings: nil,
-            agents: agents,
-            review: nil,
-            keptDraft: nil)
+    func row(_ id: String) -> Row? { rows.first { $0.id == id } }
+    func row(below id: String) -> Row? {
+        guard let at = rows.firstIndex(where: { $0.id == id }), at + 1 < rows.count else { return nil }
+        return rows[at + 1]
     }
-
-    func follow(_ following: Bool) {}
-    func rows(for keys: [String]) -> [Row] { rows.filter { keys.contains($0.id) } }
-    func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(RuntimeFailure("preview")) }
-    func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome? { nil }
-    func answer(_ ask: String, responses: [QuestionResponse]) async -> ActOutcome? { nil }
-    func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
-    func toggleRun(_ member: String) {}
-    func toggleGroup(_ member: String) {}
-    func toggleTurn(_ turn: UInt64) {}
-    func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
-    func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
-    func draft(of input: [UInt8]) -> Draft? { nil }
-    func sendNow(_ input: [UInt8]) async -> ActOutcome? { nil }
-    func resend(_ input: [UInt8]) async -> SendOutcome? { nil }
-    func discard(_ input: [UInt8]) {}
-    func interrupt() async -> ActOutcome? { nil }
-    func stopJob(_ key: String) async -> ActOutcome? { nil }
-    func change(_ setting: SettingChange) async -> ActOutcome? { nil }
-    func resume(with draft: Draft) async -> ActOutcome? { nil }
-    func pageOlder() async -> PageOutcome? { nil }
-    func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
-    func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
-        .failure(RuntimeFailure("preview"))
+    func isExpanded(_ id: String) -> Bool { expandedIds.contains(id) }
+    func toggle(_ id: String) {
+        if expandedIds.remove(id) == nil { expandedIds.insert(id) }
     }
-    func blob(_ hash: [UInt8]) -> Data? {
-        MainActor.assumeIsolated {
-            blobBytes(BlobRef(hash: hash, name: "", mime: "", size: 0))
-        }
-    }
+    func toggleRun(_ run: Run) {}
+    func toggleGroup(_ group: SubagentGroup) {}
+    func toggleTurn(_ turn: UInt64, at id: String) {}
+    func opened(by row: Row) -> OpenedAgent? { openedAgent }
+    func state(of group: SubagentGroup) -> GroupState? { groupState }
+    func bytes(of blob: BlobRef) -> Data? { blobBytes(blob) }
+    func fetchFailed(of blob: BlobRef) -> Bool { false }
+    func open(attachment: BlobRef) {}
+    func open(round sent: SentReviewRef, text: String) {}
+    var takesReplies: Bool { false }
+    func reply(quoting words: String) {}
 }
 
 /// Renders one `Row` through the exact native UIKit feed cell used in
@@ -4156,28 +4158,26 @@ public struct NativeRowPreview: UIViewRepresentable {
 
     public func updateUIView(_ uiView: Container, context: Context) {
         let rows = nextRow.map { [row, $0] } ?? [row]
-        let source = PreviewChatSource(
-            rows: rows, opened: opened, group: groupState, blobBytes: attachmentAccess.bytes)
-        let model = ChatModel(source: source)
-        if expanded { model.toggle(row.id) }
+        let feed = PreviewFeedContext(
+            rows: rows, expanded: expanded, opened: opened, group: groupState, blobBytes: attachmentAccess.bytes)
         let theme = IOSFeedTheme.of(design: design, dynamicTypeSize: typeSize)
         let env = CellEnvironment(
             design: design, photographed: false, reducesMotion: false, reducesTransparency: false,
             reportsElements: false, reportedPrefix: nil,
             reportsGeometry: false, dynamicTypeSize: typeSize,
             codeHighlighting: codeHighlighting, chatHost: chatHost)
-        let kind = IOSFeedCellKind.of(.row(row.id), model: model)
+        let kind = IOSFeedCellKind.of(.row(row.id), feed: feed)
         let cell = uiView.show(kind)
         switch cell {
         case let prose as IOSProseCell:
-            prose.configure(row: row, model: model, attachmentRevision: 0, environment: env, theme: theme)
+            prose.configure(row: row, feed: feed, attachmentRevision: 0, environment: env, theme: theme)
         case let fold as IOSFoldLineCell:
             fold.configure(row: row, host: chatHost, theme: theme, toggle: {})
         case let prompt as IOSPromptCell:
             if case .prompt(let text, let steered) = row.kind {
                 prompt.configure(
                     segments: text, steered: steered, closing: row.closing,
-                    model: model, environment: env, theme: theme)
+                    feed: feed, environment: env, theme: theme)
             }
         case let rule as IOSRuleCell:
             switch row.kind {
@@ -4193,7 +4193,7 @@ public struct NativeRowPreview: UIViewRepresentable {
             }
         case let grid as IOSGridCell:
             grid.configure(
-                row: row, model: model, attachmentRevision: 0,
+                row: row, feed: feed, attachmentRevision: 0,
                 environment: env, theme: theme, openAgent: { _ in })
         default:
             break

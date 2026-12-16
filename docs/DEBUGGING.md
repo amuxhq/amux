@@ -278,8 +278,8 @@ kind of each error it met (its code and amux reason), never an error's words, wh
 A record replays through the same session model to the same windows, runs, inputs, activity and failed checks as the
 whole history: `replay_support::record::replays_alike` replays both and names the first message after which they
 differ, which would be a body field the model reads and the record leaves out. The replay-support suite holds every
-interpreter fixture's session to that, healthy and with a row skipped, and a real node's chat in the ui-runtime
-suite too. What a record cannot show is how the rows were drawn: wrapping, glyph widths and markdown depend on the
+interpreter fixture's session to that, healthy and with a row skipped, and a real node's chat in the app-driver / app-core
+suites too. What a record cannot show is how the rows were drawn: wrapping, glyph widths and markdown depend on the
 text, and a person's screenshot shows them.
 
 ### The agent's record

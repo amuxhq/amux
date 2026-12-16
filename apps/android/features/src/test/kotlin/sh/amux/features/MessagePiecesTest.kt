@@ -3,11 +3,11 @@ package sh.amux.features
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import sh.amux.testsupport.words
-import sh.amux.uiview.AttachmentView
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProsePart
-import sh.amux.uiview.TerminalCard
+import sh.amux.uiformat.AttachmentView
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProsePart
+import sh.amux.uiformat.TerminalCard
 import sh.amux.wire.BlobRef
 import sh.amux.wire.ByteKey
 

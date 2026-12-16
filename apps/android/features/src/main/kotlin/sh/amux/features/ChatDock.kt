@@ -12,9 +12,8 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.uiview.CardState
 import sh.amux.uistate.Composer
-import sh.amux.uiview.ComposerView
+import sh.amux.appcore.SessionComposer
 import sh.amux.wire.Filing
 import sh.amux.uistate.PhaseView
 import sh.amux.words.ChatWords
@@ -37,7 +36,6 @@ internal fun ChatBottomDock(
     onOpenSettings: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val activeAsk = state.ask
     val frame = state.frame
 
     Column(
@@ -68,38 +66,13 @@ internal fun ChatBottomDock(
             )
         }
 
-        if (activeAsk != null && activeAsk.state !is CardState.Dismissed) {
-            AskCardView(
-                card = activeAsk,
-                onAction = callbacks.onAskAction,
-                keptDraft = state.keptAskDraft,
-                onDraftChange = { draft -> callbacks.onAskDraftChange(activeAsk.key, draft) },
-                reducer = callbacks.askReducer ?: LocalAskReducer.current,
-                onInterrupt = callbacks.onInterrupt,
-                onCopyCode = callbacks.onCopyCode,
-            )
-            return@Column
-        }
-
-        if (activeAsk != null) {
-            AskCardView(
-                card = activeAsk,
-                onAction = callbacks.onAskAction,
-                keptDraft = state.keptAskDraft,
-                onDraftChange = { draft -> callbacks.onAskDraftChange(activeAsk.key, draft) },
-                reducer = callbacks.askReducer ?: LocalAskReducer.current,
-                onInterrupt = callbacks.onInterrupt,
-                onCopyCode = callbacks.onCopyCode,
-            )
-        }
-
         // The clock is read only while a limit is reached, the one time the
         // placeholder counts down; otherwise a tick leaves the dock alone.
         val usageLimitMessage = state.overview?.limitReached?.let { limit ->
             ChatWords.limitReached(limit, now = Instant.ofEpochMilli(clock.nowMs()))
         }
 
-        val composerView = frame?.composer ?: ComposerView(
+        val composerView = frame?.composer ?: SessionComposer(
             mode = Composer.Send,
             activity = null,
         )
@@ -124,6 +97,7 @@ internal fun ChatBottomDock(
                 activitySubject = state.activitySubject,
                 liveSubagents = state.liveSubagents,
                 signIn = frame?.signIn,
+                startUnknown = frame?.startUnknown == true,
                 queued = frame?.queue.orEmpty(),
                 underway = state.landingInQueue,
                 refused = frame?.refused.orEmpty(),

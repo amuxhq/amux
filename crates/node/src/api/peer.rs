@@ -23,6 +23,7 @@ use wire::{
 
 use crate::api::caller::PairedDaemon;
 use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
+use crate::pairing;
 use crate::runtime::ProfileRuntime;
 use crate::serve::ServeError;
 
@@ -262,8 +263,9 @@ impl PeerService for Peer {
             .edge()
             .ok_or_else(|| status(ServeError::Stopped.to_wire()))?;
         let request = request.into_inner();
-        edge.forget(from, &request.host_id, request.unpaired_at_ms)
-            .await?;
+        pairing::forget(&*edge, from, &request.host_id, request.unpaired_at_ms)
+            .await
+            .map_err(status)?;
         Ok(Response::new(UnpairPeerResponse {}))
     }
 }

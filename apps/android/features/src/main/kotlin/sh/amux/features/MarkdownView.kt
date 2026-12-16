@@ -74,12 +74,12 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.design.edgeTarget
-import sh.amux.uiview.FileLink
-import sh.amux.uiview.InlineRun
-import sh.amux.uiview.Markdown
-import sh.amux.uiview.ProseBlock
-import sh.amux.uiview.ProseItem
-import sh.amux.uiview.TableAlign
+import sh.amux.uiformat.FileLink
+import sh.amux.uiformat.InlineRun
+import sh.amux.uiformat.Markdown
+import sh.amux.uiformat.ProseBlock
+import sh.amux.uiformat.ProseItem
+import sh.amux.uiformat.TableAlign
 import sh.amux.words.OpenableLink
 
 /**

@@ -11,13 +11,13 @@ import sh.amux.uistate.AgentKey
 import sh.amux.uistate.Attention
 import sh.amux.uistate.ExitCause
 import sh.amux.wire.Filing
-import sh.amux.uiview.FleetCard
-import sh.amux.uiview.FleetRow
+import sh.amux.appcore.FleetCard
+import sh.amux.appcore.FleetRow
 import sh.amux.wire.Kind
-import sh.amux.uiview.Reach
+import sh.amux.appcore.Reach
 import sh.amux.wire.RouteKind
-import sh.amux.uiview.RowState
-import sh.amux.uiview.SecondLine
+import sh.amux.appcore.RowState
+import sh.amux.appcore.SecondLine
 import java.time.Instant
 
 class RowStateTest {

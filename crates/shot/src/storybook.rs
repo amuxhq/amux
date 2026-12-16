@@ -80,23 +80,23 @@ fn capture(out: &Path, only: Option<&str>) -> anyhow_free::Result {
             continue;
         }
         index.push_str(&format!("## {}\n\n{}\n\n", story.id, story.shows));
-        let mut sizes = SIZES.to_vec();
-        if story.whole {
-            for (width, _) in &SIZES[..2] {
-                sizes.push((*width, whole_height(&story, *width)?));
+        // A scene's world is built once a palette and drawn at each size,
+        // as the storybook resizes it.
+        for (palette, theme) in [
+            ("dark", Theme::dark(ColorMode::TrueColor)),
+            ("light", Theme::light(ColorMode::TrueColor)),
+        ] {
+            let mut scene = story.scene();
+            let mut sizes = SIZES.to_vec();
+            if story.whole {
+                for (width, _) in &SIZES[..2] {
+                    sizes.push((*width, whole_height(&mut scene, *width, theme)?));
+                }
             }
-        }
-        for (width, height) in sizes {
-            for (palette, theme) in [
-                ("dark", Theme::dark(ColorMode::TrueColor)),
-                ("light", Theme::light(ColorMode::TrueColor)),
-            ] {
-                let buffer = drawn(&story, width, height, theme)?;
+            for (width, height) in sizes {
+                let buffer = drawn(&mut scene, width, height, theme)?;
                 let stem = format!("{}.{width}x{height}.{palette}", story.id);
-                std::fs::write(
-                    out.join(format!("{stem}.txt")),
-                    tui::sessions::text(&buffer),
-                )?;
+                std::fs::write(out.join(format!("{stem}.txt")), shot::seen::text(&buffer))?;
                 let raster = shot::rasterize(&buffer, theme)?;
                 shot::write_png(&raster, &out.join(format!("{stem}.png")))?;
                 index.push_str(&format!("- [{stem}]({stem}.png) ([text]({stem}.txt))\n"));
@@ -110,14 +110,13 @@ fn capture(out: &Path, only: Option<&str>) -> anyhow_free::Result {
     Ok(())
 }
 
-/// The story drawn at one size.
+/// The scene drawn at one size.
 fn drawn(
-    story: &Story,
+    scene: &mut Scene,
     width: u16,
     height: u16,
     theme: Theme,
 ) -> Result<ratatui::buffer::Buffer, Box<dyn std::error::Error>> {
-    let mut scene = story.scene();
     let mut terminal = Terminal::new(TestBackend::new(width, height))?;
     terminal.draw(|frame| scene.draw(frame, frame.area(), theme))?;
     Ok(terminal.backend().buffer().clone())
@@ -126,9 +125,13 @@ fn drawn(
 /// How tall a screen `width` wide must be to hold the whole story: drawn
 /// far taller than it runs, less the blank lead the screen is left with,
 /// but for one blank line.
-fn whole_height(story: &Story, width: u16) -> Result<u16, Box<dyn std::error::Error>> {
+fn whole_height(
+    scene: &mut Scene,
+    width: u16,
+    theme: Theme,
+) -> Result<u16, Box<dyn std::error::Error>> {
     const TALL: u16 = 2000;
-    let buffer = drawn(story, width, TALL, Theme::dark(ColorMode::TrueColor))?;
+    let buffer = drawn(scene, width, TALL, theme)?;
     let blank = |y: u16| (0..width).all(|x| buffer[(x, y)].symbol().trim().is_empty());
     let (mut longest, mut run) = (0u16, 0u16);
     for y in 0..TALL {
@@ -592,7 +595,14 @@ fn newest_source() -> SystemTime {
     let mut newest = std::fs::metadata(root().join("tests/stories.json"))
         .and_then(|meta| meta.modified())
         .unwrap_or(SystemTime::UNIX_EPOCH);
-    for crate_dir in ["tui", "ui-view", "ui-state", "shot"] {
+    for crate_dir in [
+        "tui",
+        "app-term",
+        "app-core",
+        "ui-format",
+        "ui-state",
+        "shot",
+    ] {
         walk(
             &root().join("crates").join(crate_dir).join("src"),
             &mut newest,

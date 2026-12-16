@@ -1,0 +1,19 @@
+[package]
+name = "phone-stories"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Writes the phone app's screens, as its core hands them over, for the native mirrors to test with"
+publish = false
+
+[dependencies]
+app-core = { workspace = true }
+app-phone = { workspace = true }
+app-test = { workspace = true }
+app-world = { workspace = true }
+ui-format = { workspace = true }
+uniffi = { workspace = true }
+wire = { workspace = true }
+
+[lints]
+workspace = true

@@ -37,10 +37,10 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
-import sh.amux.uiview.AttachmentView
+import sh.amux.uiformat.AttachmentView
 import sh.amux.wire.BlobRef
 import sh.amux.wire.ByteKey
-import sh.amux.uiview.Row
+import sh.amux.appcore.Row
 import sh.amux.words.ChatWords
 
 /**

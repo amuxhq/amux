@@ -418,18 +418,32 @@ public enum ChatWords {
     /// name wraps and the size goes under it, and neither cuts the other.
     public static func chipParts(_ view: AttachmentView) -> (name: String, detail: String) {
         switch view {
-        case .image(let blob), .video(let blob), .file(let blob): (blob.name, bytes(blob.size))
+        case .image(let blob), .video(let blob), .file(let blob):
+            return (blob.name, bytes(blob.size))
         case .text(let name, let lines, _):
-            (name, lines == 1 ? String(localized: "1 line") : String(localized: "\(lines) lines"))
+            let title = name.isEmpty || isPastedName(name) ? String(localized: "Pasted text") : name
+            return (title, lines == 1 ? String(localized: "1 line") : String(localized: "\(lines) lines"))
         case .sentReview(let comments, _, _):
-            (String(localized: "Review"),
-             comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments"))
+            return (
+                String(localized: "Review"),
+                comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments")
+            )
         case .page(let title, let comments, _):
-            (title, comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments"))
+            return (
+                title,
+                comments == 1 ? String(localized: "1 comment") : String(localized: "\(comments) comments")
+            )
         case .terminal(let card):
-            (card.command.isEmpty ? card.name : "$ " + card.command, TerminalWords.outcome(card))
-        case .empty: (String(localized: "Attachment"), "")
+            return (card.command.isEmpty ? card.name : "$ " + card.command, TerminalWords.outcome(card))
+        case .empty:
+            return (String(localized: "Attachment"), "")
         }
+    }
+
+    private static func isPastedName(_ name: String) -> Bool {
+        guard name.hasPrefix("pasted-") else { return false }
+        let suffix = name.dropFirst("pasted-".count)
+        return !suffix.isEmpty && suffix.allSatisfy(\.isASCII) && suffix.allSatisfy(\.isNumber)
     }
 
     public static func chipGlyph(_ view: AttachmentView) -> AmuxIcon {
@@ -671,6 +685,37 @@ public enum ChatWords {
         // draw no field to say anything in.
         case .native?, .ended?:
             return ""
+        }
+    }
+
+    /// The same from the core's own word on what the composer waits for,
+    /// where it gives one.
+    public static func placeholder(
+        _ composer: Composer?, wait: ComposerWait?, host: String, working: Bool, limit: String? = nil,
+        device: Device = .phone
+    ) -> String {
+        let kept = String(localized: "your draft is kept")
+        switch wait {
+        case nil:
+            return placeholder(composer, host: host, reach: .away, working: working, limit: limit, device: device)
+        case .catchingUp?:
+            return String(localized: "Catching up · \(kept)")
+        case .reconnecting?:
+            return String(localized: "Reconnecting · \(kept)")
+        case .hostAway(let named, let away)?:
+            let host = named ?? host
+            switch away {
+            case .deviceRevoked:
+                return device == .mac
+                    ? String(localized: "\(host) unpaired this Mac · \(kept)")
+                    : String(localized: "\(host) unpaired this phone · \(kept)")
+            case .deviceSignedOut:
+                return device == .mac
+                    ? String(localized: "This Mac is signed out · \(kept)")
+                    : String(localized: "This phone is signed out · \(kept)")
+            case .offline, .relayNeedsPro:
+                return String(localized: "\(host) is out of reach · \(kept)")
+            }
         }
     }
 
@@ -1277,6 +1322,14 @@ public enum ChatWords {
             return String(localized: "Permissions")
         }
         return String(localized: "Permissions · \(permission(current))")
+    }
+
+    /// The answer to a new agent's start was lost: what its chat says above
+    /// the composer, and that it goes on by itself if the agent did start.
+    public static var startUnknown: String { String(localized: "It isn’t known whether the agent started") }
+
+    public static func startUnknownDetail(host: String) -> String {
+        String(localized: "The connection dropped before \(host) answered. If it did start, this chat carries on.")
     }
 
     /// Who must be signed in again, for the card that stands in the

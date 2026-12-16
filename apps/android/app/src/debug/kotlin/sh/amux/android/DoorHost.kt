@@ -1,12 +1,9 @@
 package sh.amux.android
 
-import sh.amux.words.CalloutKey
-
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -18,18 +15,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.webkit.WebView
 import android.view.inspector.WindowInspector
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.node.RootForTest
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.lang.ref.WeakReference
@@ -42,7 +39,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -54,28 +50,27 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import sh.amux.core.runtime.AccountId
-import sh.amux.core.runtime.AmuxCloudService
-import sh.amux.core.runtime.CloudEndpoint
-import sh.amux.core.runtime.Entitlement
-import sh.amux.core.runtime.EntitlementSource
-import sh.amux.core.runtime.Grant
+import sh.amux.appcore.AccountNews
+import sh.amux.appcore.Act
+import sh.amux.appcore.Appearance
+import sh.amux.appcore.DevicesAct
+import sh.amux.appcore.HostNews
+import sh.amux.appcore.PairingStage
+import sh.amux.appcore.SignInEnd
+import sh.amux.appcore.SignInWent
+import sh.amux.appcore.SignedIn
+import sh.amux.appphone.PhoneIntent
+import sh.amux.appphone.PhonePage
+import sh.amux.appphone.SheetKind
+import sh.amux.appphone.Tab as PhoneTab
+import sh.amux.appvalues.Found
+import sh.amux.core.mirror.PhoneCore
 import sh.amux.core.runtime.HostId
-import sh.amux.core.runtime.PairingStore
-import sh.amux.core.runtime.RuntimeCoordinator
-import sh.amux.core.runtime.SignInIntent
-import sh.amux.core.runtime.StoreBundle
-import sh.amux.core.runtime.id
-import sh.amux.design.AppearanceMode
+import sh.amux.features.act
 import sh.amux.push.PushPrivateKey
 import sh.amux.push.Said
 import sh.amux.push.SealedPush
 import sh.amux.push.Wants
-import sh.amux.shell.PairingModal
-import sh.amux.shell.Route
-import sh.amux.shell.ShellAction
-import sh.amux.shell.Tab
-import sh.amux.testsupport.CloudCall
 import sh.amux.testsupport.CloudScript
 import sh.amux.testsupport.DoorArgs
 import sh.amux.testsupport.DoorCodec
@@ -83,18 +78,15 @@ import sh.amux.testsupport.DoorFound
 import sh.amux.testsupport.DoorReading
 import sh.amux.testsupport.DoorReply
 import sh.amux.testsupport.DoorRequest
-import sh.amux.testsupport.ScriptedCloudService
-import sh.amux.testsupport.ScriptedCloudState
-import sh.amux.testsupport.ScriptedWebAuth
+import sh.amux.testsupport.ScriptedSignIn
 import sh.amux.testsupport.VisibleElement
 import sh.amux.testsupport.VisibleFrame
 import sh.amux.testsupport.VisibleState
-import sh.amux.appvalues.Found
-import sh.amux.words.name
+import sh.amux.appcore.Tool
 
 /**
  * Debug-only bridge connecting incoming NDJSON door requests to the live
- * [MainActivity], Compose semantics tree, and embedded [Composition].
+ * [MainActivity], Compose semantics tree, and [PhoneHost].
  */
 internal object DoorHost {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -104,10 +96,13 @@ internal object DoorHost {
     private var activityRef: WeakReference<Activity>? = null
 
     @Volatile
-    private var composition: Composition? = null
+    private var scriptedSignIn: ScriptedSignIn? = null
 
     @Volatile
-    private var scriptedCloud: ScriptedCloudService? = null
+    private var pendingMismatchSubject: String? = null
+
+    @Volatile
+    private var phone: PhoneHost? = null
 
     @Volatile
     private var activeStartConfigJson: String? = null
@@ -121,21 +116,15 @@ internal object DoorHost {
     private val _fontScaleOverride = MutableStateFlow<Float?>(null)
     val fontScaleOverride: StateFlow<Float?> = _fontScaleOverride.asStateFlow()
 
-    fun attach(activity: Activity, currentComposition: Composition) {
+    fun attach(activity: Activity) {
         activityRef = WeakReference(activity)
         val intent = activity.intent
         val doorToken = doorTokenFromIntent(intent)
         if (doorToken == null) {
-            composition = currentComposition
+            phone = (activity.application as? AmuxApplication)?.phoneOrNull
             return
         }
-        val configured = configureFromIntent(activity, currentComposition, intent)
-        if (configured == null) {
-            composition = currentComposition
-            return
-        }
-        composition = configured
-
+        configureFromIntent(activity, intent)
         val doorPort = doorPortFromIntent(intent)
         if (doorPort != null) {
             DoorServer.start(doorPort, doorToken)
@@ -176,96 +165,81 @@ internal object DoorHost {
         return null
     }
 
-    private fun configureFromIntent(
-        activity: Activity,
-        currentComposition: Composition,
-        intent: Intent?,
-    ): Composition? {
+    private fun configureFromIntent(activity: Activity, intent: Intent?) {
         val rawConfig = intent?.getStringExtra(DoorArgs.EXTRA_START_CONFIG)
         if (rawConfig.isNullOrBlank()) {
-            return currentComposition
+            phone = (activity.application as? AmuxApplication)?.phone
+            return
         }
-        if (rawConfig == activeStartConfigJson && composition === currentComposition) {
-            return currentComposition
+        if (rawConfig == activeStartConfigJson && phone != null) {
+            return
         }
         val config = try {
             DoorCodec.decodeStartConfig(rawConfig)
         } catch (_: Throwable) {
-            return null
+            return
         }
         val rawObj = runCatching { json.parseToJsonElement(rawConfig) as? JsonObject }.getOrNull()
         val cloudUrl = rawObj?.optionalString("cloud_url")?.trim()?.takeIf { it.isNotEmpty() }
-        val notificationsDismissed = rawObj?.optionalBoolean("notifications_dismissed") ?: true
 
-        val app = activity.application as? AmuxApplication ?: return null
+        val app = activity.application as? AmuxApplication ?: return
         val appContext = app.applicationContext
 
         val installDir = try {
             resolveDoorDataDir(appContext.filesDir, config.dataDir)
         } catch (_: IllegalArgumentException) {
-            return null
+            return
         }
-        val accountsFile = File(installDir.parentFile, "${installDir.name}-accounts.json")
 
-        // Tear down the default composition completely before replacing it.
-        currentComposition.shutdown()
         _fontScaleOverride.value = null
-
         if (config.freshStart) {
             installDir.deleteRecursively()
-            accountsFile.delete()
         }
 
         activeCloudUrl = cloudUrl
         activeInstallDir = installDir
 
         val parsedCloud = cloudUrl?.let(::parseHostPort)
-        val cloudService = when {
-            config.scriptedCloud -> {
-                val initialState = if (parsedCloud != null) {
-                    ScriptedCloudState(
-                        relayHost = parsedCloud.first,
-                        relayPort = parsedCloud.second,
-                    )
-                } else {
-                    ScriptedCloudState()
-                }
-                ScriptedCloudService(initialState).also { scriptedCloud = it }
+        val scripted = if (config.scriptedCloud) {
+            val initial = if (parsedCloud != null) {
+                CloudScript(relayHost = parsedCloud.first, relayPort = parsedCloud.second)
+            } else {
+                CloudScript()
             }
-            cloudUrl != null -> {
-                scriptedCloud = null
-                AmuxCloudService(endpoint = CloudEndpoint.Production.copy(baseUrl = cloudUrl))
-            }
-            else -> {
-                scriptedCloud = null
-                null
+            ScriptedSignIn(initial).also { scriptedSignIn = it }
+        } else {
+            scriptedSignIn = null
+            null
+        }
+        pendingMismatchSubject = null
+
+        val host = PhoneHost(
+            context = appContext,
+            version = BuildConfig.VERSION_NAME,
+            deviceName = config.deviceName ?: PhoneHost.defaultDeviceName(),
+            cloud = cloudUrl ?: PhoneHost.CLOUD_PRODUCTION,
+            discovers = config.useSystemDiscovery,
+        )
+        if (scripted != null) {
+            host.platform.signInOverride = { hint ->
+                scripted.signIn(hint) { mismatch -> pendingMismatchSubject = mismatch }
             }
         }
-
-        val overrides = CompositionOverrides(
-            cloud = cloudService,
-            authPresenter = if (config.scriptedCloud) ScriptedWebAuth() else null,
-            options = RuntimeCoordinator.Options(
+        host.start { start ->
+            start.copy(
+                dataDir = installDir.absolutePath,
+                logPath = File(installDir, "runtime.log").absolutePath,
                 discoveryScope = config.discoveryScope,
                 lan = config.lan,
                 lanBind = config.lanBind,
                 relayTcp = config.relayTcp,
                 relayQuic = config.relayQuic,
                 relayRoot = config.relayRoot,
-            ),
-            useSystemDiscovery = config.useSystemDiscovery,
-            deviceName = config.deviceName,
-            installationDir = installDir,
-            accountsFile = accountsFile,
-        )
-
-        val driven = Composition(context = appContext, overrides = overrides)
-        if (notificationsDismissed) {
-            driven.handleShellAction(ShellAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER), appContext)
+            )
         }
-        app.replaceCompositionForTest(driven)
+        app.replacePhone(host)
+        phone = host
         activeStartConfigJson = rawConfig
-        return driven
     }
 
     internal fun resolveDoorDataDir(filesDir: File, requested: String?): File {
@@ -366,66 +340,42 @@ internal object DoorHost {
                         ?: return@withContext encodeError("open requires 'url' or 'screen'")
                     DoorCodec.encodeReply(openUrl(url))
                 }
-                "screenshot", "triggerReport" -> {
-                    DoorCodec.encodeReply(triggerReport())
-                }
-                "background" -> {
-                    DoorCodec.encodeReply(setBackground(true))
-                }
-                "foreground" -> {
-                    DoorCodec.encodeReply(setBackground(false))
-                }
-                "connect" -> {
+                "screenshot", "triggerReport" -> DoorCodec.encodeReply(triggerReport())
+                "background" -> DoorCodec.encodeReply(setBackground(true))
+                "foreground" -> DoorCodec.encodeReply(setBackground(false))
+                "connect", "addAccount" -> {
                     val relay = obj.optionalString("relay")?.takeIf { it.isNotBlank() }
                         ?: activeCloudUrl
-                        ?: return@withContext encodeError("connect requires 'relay' or configured cloud_url")
+                        ?: return@withContext encodeError("$kind requires 'relay' or configured cloud_url")
                     val token = obj.optionalString("token")
-                        ?: return@withContext encodeError("connect requires 'token'")
+                        ?: return@withContext encodeError("$kind requires 'token'")
                     val user = obj.optionalString("user")
-                        ?: return@withContext encodeError("connect requires 'user'")
-                    val tier = obj.optionalString("tier") ?: "pro"
-                    DoorCodec.encodeReply(connect(relay, token, user, tier))
-                }
-                "addAccount" -> {
-                    val relay = obj.optionalString("relay")?.takeIf { it.isNotBlank() }
-                        ?: activeCloudUrl
-                        ?: return@withContext encodeError("addAccount requires 'relay' or configured cloud_url")
-                    val token = obj.optionalString("token")
-                        ?: return@withContext encodeError("addAccount requires 'token'")
-                    val user = obj.optionalString("user")
-                        ?: return@withContext encodeError("addAccount requires 'user'")
+                        ?: return@withContext encodeError("$kind requires 'user'")
                     val tier = obj.optionalString("tier") ?: "pro"
                     DoorCodec.encodeReply(connect(relay, token, user, tier))
                 }
                 "cloud" -> {
-                    val cloud = scriptedCloud
+                    val scripted = scriptedSignIn
                         ?: return@withContext encodeError("launch did not enable scripted cloud")
                     val scriptObj = obj["cloud"] as? JsonObject
                         ?: return@withContext encodeError("cloud requires 'cloud' object")
                     var script = CloudScript.fromJsonObject(scriptObj)
                     val parsed = activeCloudUrl?.let(::parseHostPort)
                     if (parsed != null) {
-                        if ("relayHost" !in scriptObj) {
-                            script = script.copy(relayHost = parsed.first)
-                        }
-                        if ("relayPort" !in scriptObj) {
-                            script = script.copy(relayPort = parsed.second)
-                        }
+                        if ("relayHost" !in scriptObj) script = script.copy(relayHost = parsed.first)
+                        if ("relayPort" !in scriptObj) script = script.copy(relayPort = parsed.second)
                     }
-                    cloud.scripted = script.toState()
+                    scripted.script = script
                     DoorCodec.encodeReply(DoorReply.Ack)
                 }
                 "calls" -> {
-                    val cloud = scriptedCloud
-                    val formatted = cloud?.calls.orEmpty().map(::formatCloudCall)
+                    val formatted = scriptedSignIn?.calls.orEmpty()
                     val payload = buildJsonObject {
                         put("kind", "calls")
                         put(
                             "cloud",
                             buildJsonArray {
-                                for (call in formatted) {
-                                    add(JsonPrimitive(call))
-                                }
+                                for (call in formatted) add(JsonPrimitive(call))
                             },
                         )
                     }
@@ -447,9 +397,6 @@ internal object DoorHost {
                     json.encodeToString(JsonObject.serializer(), payload)
                 }
                 "dismissNotifications" -> {
-                    val comp = composition ?: return@withContext encodeError("app has not started")
-                    val activity = activityRef?.get() ?: return@withContext encodeError("no activity on screen")
-                    comp.handleShellAction(ShellAction.Dismiss(CalloutKey.NOTIFICATIONS_OFFER), activity)
                     awaitFrame()
                     DoorCodec.encodeReply(DoorReply.Ack)
                 }
@@ -461,7 +408,7 @@ internal object DoorHost {
         when (request) {
             DoorRequest.Ping -> DoorReply.Ack
             DoorRequest.Ready -> {
-                val reconciled = (composition?.runtime?.stores?.applied?.value ?: 0) > 0
+                val reconciled = phone?.let(::phoneReady) == true
                 DoorReply.Ready(pid = Process.myPid(), reconciled = reconciled)
             }
             DoorRequest.Query -> query()
@@ -478,9 +425,9 @@ internal object DoorHost {
             is DoorRequest.Capture -> capture(request.path)
             is DoorRequest.Connect -> connect(request.relay, request.token, request.user, request.tier)
             is DoorRequest.Cloud -> {
-                val cloud = scriptedCloud
+                val scripted = scriptedSignIn
                     ?: return@withContext DoorReply.Error("launch did not enable scripted cloud")
-                cloud.scripted = request.cloud.toState()
+                scripted.script = request.cloud
                 DoorReply.Ack
             }
             is DoorRequest.Appearance -> setAppearance(request.appearance)
@@ -502,10 +449,26 @@ internal object DoorHost {
         val node: SemanticsNode,
     )
 
-    // What the chat benchmark's verbs (BenchDoor) read the app through.
     internal fun benchActivity(): Activity? = activityRef?.get()
 
-    internal fun benchComposition(): Composition? = composition
+    internal fun benchApp(): BenchApp? {
+        val core = (phone?.state as? PhoneHost.State.Running)?.core ?: return null
+        val row = { agent: String -> core.mirror.shared.agents.firstOrNull { it.row.card.name == agent } }
+        return object : BenchApp {
+            override fun home() {
+                if (core.mirror.frame.tab.value != PhoneTab.AGENTS) core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
+                core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
+            }
+
+            override fun has(agent: String) = row(agent) != null
+            override fun open(agent: String) {
+                row(agent)?.menu?.open?.act?.let { core.send(PhoneIntent.Act(it)) }
+            }
+        }
+    }
+
+    private fun phoneReady(host: PhoneHost): Boolean =
+        (host.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.fleet?.value != null
 
     internal fun benchRoots(): List<Pair<View, RootForTest>> = composeRoots()
 
@@ -533,11 +496,19 @@ internal object DoorHost {
         }
     }
 
-    private fun query(): DoorReply {
-        val activity = activityRef?.get()
-            ?: return DoorReply.Error("no activity on screen")
+    private suspend fun query(): DoorReply {
+        val deadline = SystemClock.uptimeMillis() + 3_000L
+        var activity = activityRef?.get()
+        var roots = composeRoots()
+        while ((activity == null || roots.isEmpty()) && SystemClock.uptimeMillis() < deadline) {
+            delay(50)
+            activity = activityRef?.get()
+            roots = composeRoots()
+        }
+        if (activity == null) {
+            return DoorReply.Error("no activity on screen")
+        }
         val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
-        val roots = composeRoots()
         if (roots.isEmpty()) {
             return DoorReply.Error("no Compose root attached")
         }
@@ -558,25 +529,22 @@ internal object DoorHost {
             )
         }
 
-        val comp = composition
-        val activeStores = comp?.runtime?.stores
-        val applied = activeStores?.applied?.value ?: 0
-        val screenName = currentScreenName(comp)
+        val core = (phone?.state as? PhoneHost.State.Running)?.core
         val effectiveFontScale = _fontScaleOverride.value
             ?: activity.resources.configuration.fontScale
-        val appearanceName = when (comp?.appearanceMode?.value) {
-            AppearanceMode.Dark -> "dark"
-            AppearanceMode.Light -> "light"
-            AppearanceMode.System, null -> "system"
+        val appearanceName = when (core?.mirror?.shared?.pages?.appearance?.value?.wearing) {
+            Appearance.DARK -> "dark"
+            Appearance.LIGHT -> "light"
+            Appearance.SYSTEM, null -> "system"
         }
 
         return DoorReply.State(
             VisibleState(
-                screen = screenName,
+                screen = currentScreenName(core),
                 fontScale = effectiveFontScale,
                 appearance = appearanceName,
                 elements = elements,
-                reconciled = applied > 0,
+                reconciled = phone?.let(::phoneReady) == true,
                 unconfirmed = 0,
             ),
         )
@@ -618,11 +586,6 @@ internal object DoorHost {
         }
     }
 
-    /**
-     * Runs [script] in the page a preview's web view shows and answers
-     * with what it evaluated to (as JSON), with the page's address and
-     * title: the only way to read a page, which draws outside Compose.
-     */
     private suspend fun web(script: String): String {
         val activity = activityRef?.get() ?: return encodeError("no activity on screen")
         val view = findWebView(activity.window.decorView)
@@ -652,7 +615,6 @@ internal object DoorHost {
     }
 
     private fun findByTag(identifier: String): LocatedNode? {
-        // Search topmost window first so sheets and dialogs outrank underlying tabs.
         val roots = composeRoots().asReversed()
         for ((rootView, rootForTest) in roots) {
             val found = findNodeInSubtree(rootForTest.semanticsOwner.rootSemanticsNode) {
@@ -688,18 +650,13 @@ internal object DoorHost {
             delay((after * 1000.0).toLong())
         }
 
-        // Prefer real Compose Semantics OnClick on the node, a clickable descendant, or ancestor.
         val clickNode = findClickableNode(located.node)
         val clickAction = clickNode?.config?.getOrNull(SemanticsActions.OnClick)?.action
-        if (clickAction != null) {
-            val invoked = clickAction.invoke()
-            if (invoked) {
-                awaitFrame()
-                return DoorReply.Ack
-            }
+        if (clickAction != null && clickAction.invoke()) {
+            awaitFrame()
+            return DoorReply.Ack
         }
 
-        // Fall back to dispatching a real MotionEvent tap at the node's center.
         val bounds = located.node.boundsInRoot
         if (bounds.width <= 0f || bounds.height <= 0f) {
             return DoorReply.Error("$identifier has zero bounds and no OnClick action")
@@ -720,14 +677,6 @@ internal object DoorHost {
         return DoorReply.Ack
     }
 
-    /**
-     * Presses the item a person reads as [label] in whatever menu, sheet,
-     * dialog or picker is up, as the iPhone door presses a menu item, an
-     * alert's button or a tab by its title. The topmost window is searched
-     * first so a menu outranks the screen under it; within a window an
-     * element reported under that label wins over a node merely holding the
-     * words, so a row named "ada" is pressed rather than a caption reading it.
-     */
     private suspend fun choose(label: String): DoorReply {
         settle()
         for ((_, rootForTest) in composeRoots().asReversed()) {
@@ -743,9 +692,17 @@ internal object DoorHost {
             if (SemanticsProperties.Disabled in press.config) {
                 return DoorReply.Error("$label is disabled")
             }
+            val wasMismatch = label == "Cancel" &&
+                (phone?.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.account?.value?.end is SignInEnd.SomebodyElse
             val action = press.config.getOrNull(SemanticsActions.OnClick)?.action
             if (action == null || !action.invoke()) {
                 return DoorReply.Error("$label did not take the press")
+            }
+            if (wasMismatch) {
+                pendingMismatchSubject?.let { subject ->
+                    pendingMismatchSubject = null
+                    scriptedSignIn?.forgetSession(subject)
+                }
             }
             awaitFrame()
             settle()
@@ -754,12 +711,6 @@ internal object DoorHost {
         return DoorReply.Error("nothing on screen reads $label")
     }
 
-    /**
-     * Opens the link a person reads as [text] in a message, as tapping it
-     * would. A link is a range of a text's words, not an element of its
-     * own, so no tag or label reaches it: the topmost text whose words
-     * hold [text] under a link is found and the link's own listener runs.
-     */
     private suspend fun tapLink(text: String): DoorReply {
         settle()
         for ((_, rootForTest) in composeRoots().asReversed()) {
@@ -788,7 +739,6 @@ internal object DoorHost {
         return DoorReply.Error("no link on screen reads $text")
     }
 
-    /** The node itself or its nearest ancestor that takes a press. */
     private fun pressable(node: SemanticsNode): SemanticsNode? {
         var current: SemanticsNode? = node
         while (current != null) {
@@ -798,7 +748,6 @@ internal object DoorHost {
         return null
     }
 
-    /** Runs the element's accessibility action named [action], as TalkBack offers it. */
     private suspend fun perform(identifier: String, action: String): DoorReply {
         settle()
         val located = findByTag(identifier)
@@ -840,16 +789,12 @@ internal object DoorHost {
         queue.addAll(node.children)
         while (queue.isNotEmpty()) {
             val current = queue.removeFirst()
-            if (current.config.getOrNull(SemanticsActions.OnClick) != null) {
-                return current
-            }
+            if (current.config.getOrNull(SemanticsActions.OnClick) != null) return current
             queue.addAll(current.children)
         }
         var parent = node.parent
         while (parent != null) {
-            if (parent.config.getOrNull(SemanticsActions.OnClick) != null) {
-                return parent
-            }
+            if (parent.config.getOrNull(SemanticsActions.OnClick) != null) return parent
             parent = parent.parent
         }
         return null
@@ -859,9 +804,7 @@ internal object DoorHost {
         if (node.config.getOrNull(SemanticsActions.OnLongClick) != null) return node
         var parent = node.parent
         while (parent != null) {
-            if (parent.config.getOrNull(SemanticsActions.OnLongClick) != null) {
-                return parent
-            }
+            if (parent.config.getOrNull(SemanticsActions.OnLongClick) != null) return parent
             parent = parent.parent
         }
         return null
@@ -889,8 +832,7 @@ internal object DoorHost {
         val setTextAction = target.config.getOrNull(SemanticsActions.SetText)?.action
         if (setTextAction != null) {
             val existing = target.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
-            val updated = existing + text
-            if (setTextAction.invoke(AnnotatedString(updated))) {
+            if (setTextAction.invoke(AnnotatedString(existing + text))) {
                 awaitFrame()
                 return DoorReply.Ack
             }
@@ -898,10 +840,6 @@ internal object DoorHost {
         return DoorReply.Error("failed to type into $identifier")
     }
 
-    /**
-     * Types into what takes keys and holds no text, as a terminal does: each word and each
-     * Return goes to the focused view as the on-screen keyboard sends it.
-     */
     private suspend fun typeOnKeyboard(identifier: String, text: String): DoorReply {
         val typing = activityRef?.get()?.window?.currentFocus
             ?.takeIf { it.onCheckIsTextEditor() }
@@ -1042,9 +980,6 @@ internal object DoorHost {
     // --- Runtime, pairing, lifecycle & navigation --------------------------
 
     private suspend fun injectDiscovered(entries: List<DoorFound>): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
-        val runtime = comp.runtime.awaitStarted()
-            ?: return DoorReply.Error("runtime did not start")
         val converted = mutableListOf<Found>()
         for (entry in entries) {
             val id = HostId.parse(entry.hostId)
@@ -1059,43 +994,75 @@ internal object DoorHost {
                 ),
             )
         }
-        runtime.discovered(converted)
-        comp.runtime.discovered(converted)
+        val host = phone ?: return DoorReply.Error("app has not started")
+        host.discovered(converted)
         awaitFrame()
         return DoorReply.Ack
     }
 
-    /** Pairs with the device the link is for, as scanning its code and pressing Pair does. */
+    private suspend fun awaitPhoneCore(timeoutMs: Long = 30_000L): PhoneCore? {
+        val host = phone ?: return null
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            (host.state as? PhoneHost.State.Running)?.core?.let { return it }
+            if (host.state is PhoneHost.State.Failed) return null
+            delay(50L)
+        }
+        return (host.state as? PhoneHost.State.Running)?.core
+    }
+
     private suspend fun pairByLink(link: String): DoorReply {
-        val stores = awaitActiveStores()
-            ?: return DoorReply.Error("nothing is running")
-        if (!stores.pairLink(link)) {
-            return DoorReply.Error("nothing is running")
+        val core = awaitPhoneCore()
+            ?: return DoorReply.Error("this phone’s runtime did not start")
+        val deadline = SystemClock.elapsedRealtime() + 30_000L
+        var profile = core.mirror.shared.pages.fleet.value?.profile
+            ?: core.mirror.shared.pages.devices.value?.profile
+            ?: core.mirror.shared.pages.accounts.value?.accounts?.firstOrNull { it.inFront }?.profile
+        while (profile == null && SystemClock.elapsedRealtime() < deadline) {
+            delay(50L)
+            profile = core.mirror.shared.pages.fleet.value?.profile
+                ?: core.mirror.shared.pages.devices.value?.profile
+                ?: core.mirror.shared.pages.accounts.value?.accounts?.firstOrNull { it.inFront }?.profile
         }
-        val pairing = stores.pairing
-        pairing.settles { it is PairingStore.Phase.Comparing || it is PairingStore.Phase.Ended }
-        if (pairing.snapshot.phase !is PairingStore.Phase.Comparing) {
-            return DoorReply.Error("the pairing was refused: ${pairing.snapshot.phase}")
+        val p = profile ?: return DoorReply.Error("nothing is running")
+        core.send(PhoneIntent.Act(Act.Devices(p, DevicesAct.PairByLink(link))))
+        var pairing = core.mirror.shared.pages.devices.value?.pairing
+        while (SystemClock.elapsedRealtime() < deadline) {
+            pairing = core.mirror.shared.pages.devices.value?.pairing
+            val stage = pairing?.stage
+            if (stage is PairingStage.Compare || stage == PairingStage.Paired || stage is PairingStage.Ended) break
+            delay(50L)
         }
-        stores.agreeToPair(introduce = false)
-        pairing.settles { it == PairingStore.Phase.Paired || it is PairingStore.Phase.Ended }
-        if (pairing.snapshot.phase != PairingStore.Phase.Paired) {
-            return DoorReply.Error("the machine was not trusted: ${pairing.snapshot.phase}")
+        when (val stage = pairing?.stage) {
+            is PairingStage.Compare -> {
+                stage.yes.act?.let { core.send(PhoneIntent.Act(it)) }
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    pairing = core.mirror.shared.pages.devices.value?.pairing
+                    val next = pairing?.stage
+                    if (next == PairingStage.Paired || next is PairingStage.Ended) break
+                    delay(50L)
+                }
+                if (pairing?.stage != PairingStage.Paired) {
+                    return DoorReply.Error("the machine was not trusted: ${pairing?.stage}")
+                }
+            }
+            PairingStage.Paired -> Unit
+            else -> return DoorReply.Error("the pairing was refused: $stage")
         }
-        val name = pairing.snapshot.name.orEmpty()
-        stores.leavePairing()
+        val name = pairing!!.name
+        pairing.putAway.act?.let { core.send(PhoneIntent.Act(it)) }
+        awaitFrame()
         return DoorReply.Paired(host = name)
     }
 
-    private suspend fun PairingStore.settles(done: (PairingStore.Phase?) -> Boolean) {
-        withTimeoutOrNull(30_000L) { state.first { done(it.phase) } }
-    }
-
     private suspend fun openUrl(url: String): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
-        if (comp.handleIncomingUri(Uri.parse(url)) == null) {
-            return DoorReply.Error("unrecognized link")
-        }
+        val core = awaitPhoneCore()
+            ?: return DoorReply.Error("this phone’s runtime did not start")
+        val profile = core.mirror.shared.pages.fleet.value?.profile
+            ?: core.mirror.shared.pages.devices.value?.profile
+            ?: core.mirror.shared.pages.accounts.value?.accounts?.firstOrNull { it.inFront }?.profile
+            ?: return DoorReply.Error("nothing is running")
+        core.send(PhoneIntent.Act(Act.Devices(profile, DevicesAct.PairByLink(url))))
         awaitFrame()
         return DoorReply.Ack
     }
@@ -1103,98 +1070,74 @@ internal object DoorHost {
     private suspend fun triggerReport(): DoorReply {
         val activity = activityRef?.get() as? MainActivity
             ?: return DoorReply.Error("no MainActivity on screen")
-        activity.screenCaptureCallback.onScreenCaptured()
+        activity.triggerReportOffer()
         awaitFrame()
         awaitFrame()
         return DoorReply.Ack
     }
 
     private suspend fun setBackground(backgrounded: Boolean): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
-        if (backgrounded) {
-            comp.runtime.setActive(false)
-            comp.runtime.suspending()
-        } else {
-            comp.runtime.setActive(true)
-        }
+        val host = phone ?: return DoorReply.Error("app has not started")
+        host.setBackgroundForTest(backgrounded)
         awaitFrame()
         return DoorReply.Ack
-    }
-
-    private suspend fun awaitActiveStores(timeoutMs: Long = 30_000L): StoreBundle? {
-        val comp = composition ?: return null
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val current = comp.runtime.stores
-            if (current.profile != null) return current
-            delay(50L)
-        }
-        return comp.runtime.stores.takeIf { it.profile != null }
     }
 
     private suspend fun connect(
         relay: String,
         token: String,
         user: String,
-        tier: String,
+        @Suppress("UNUSED_PARAMETER") tier: String,
     ): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
-        val account = AccountId(user)
-        val result = comp.runtime.bind(
-            account = account,
-            cloudUrl = relay,
-            sessionToken = token,
+        val core = awaitPhoneCore()
+            ?: return DoorReply.Error("this phone’s runtime did not start")
+        val email = if ('@' in user) user else "$user@example.com"
+        core.host(
+            HostNews.Account(
+                AccountNews.SignIn(
+                    SignInWent.SignedIn(
+                        SignedIn(
+                            service = relay,
+                            subject = user,
+                            email = email,
+                            sessionToken = token,
+                        ),
+                    ),
+                ),
+            ),
         )
-        if (result.isFailure) {
-            return DoorReply.Error(result.exceptionOrNull()?.message ?: "bind failed")
+        val deadline = SystemClock.elapsedRealtime() + 15_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val acct = core.mirror.shared.pages.account.value?.account
+            val ready = acct != null && (acct.email.equals(email, ignoreCase = true) || acct.label == user)
+            if (ready) break
+            delay(50L)
         }
-        val entitlement = if (tier.equals("free", ignoreCase = true)) {
-            Entitlement.None
-        } else {
-            Entitlement.Active(grant = Grant.Purchased(EntitlementSource.Web), renewsAtMs = null)
-        }
-        comp.accounts.entitlement(entitlement, forAccount = account)
         awaitFrame()
         return DoorReply.Ack
     }
 
     private fun open(screen: String, fixture: String?): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
-        val router = comp.router
-        val stores = comp.runtime.stores
-        val agent = fixture?.let { named ->
-            stores.fleet.snapshot.rows.firstOrNull { row ->
-                row.name == named || row.card.agent.toString() == named
-            }
-        }
-        val host = fixture?.let { named ->
-            stores.hosts.snapshot.run { hosts + ready + ignored }.firstOrNull { h ->
-                h.name == named || h.id?.toString() == named
-            }
-        }
+        val core = (phone?.state as? PhoneHost.State.Running)?.core
+            ?: return DoorReply.Error("app has not started")
         when (screen) {
             "home", "agents" -> {
-                router.openFleet()
+                if (core.mirror.frame.tab.value != PhoneTab.AGENTS) core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
+                core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
             }
             "hosts", "computers" -> {
-                router.selectTab(Tab.Hosts)
-                router.popToRoot()
+                if (core.mirror.frame.tab.value != PhoneTab.DEVICES) core.send(PhoneIntent.Tab(PhoneTab.DEVICES))
+                core.send(PhoneIntent.Tab(PhoneTab.DEVICES))
             }
-            "settings", "you" -> router.push(Route.Settings)
-            "new-agent" -> router.push(Route.NewAgent())
-            "settled" -> router.push(Route.Settled)
-            "paywall" -> router.push(Route.Paywall(router.snapshot.tab))
-            "pair" -> {
-                val id = host?.id ?: return DoorReply.Error("no host named ${fixture.orEmpty()}")
-                router.presentPairing(PairingModal.Device(id))
-            }
-            "host" -> {
-                val id = host?.id ?: return DoorReply.Error("no host named ${fixture.orEmpty()}")
-                router.push(Route.Host(id))
-            }
+            "settings", "you" -> core.send(PhoneIntent.Open(PhonePage.Settings))
+            "new-agent" -> core.send(PhoneIntent.Open(PhonePage.NewAgent))
+            "settled" -> core.send(PhoneIntent.Open(PhonePage.Settled))
+            "paywall" -> core.send(PhoneIntent.Open(PhonePage.Pro))
             "conversation" -> {
-                val row = agent ?: return DoorReply.Error("no agent named ${fixture.orEmpty()}")
-                router.push(Route.Conversation(row.card.agent))
+                val row = fixture?.let { named ->
+                    core.mirror.shared.agents.firstOrNull { it.row.card.name == named || it.row.card.agent.toString() == named }
+                } ?: return DoorReply.Error("no agent named ${fixture.orEmpty()}")
+                row.menu.open.act?.let { core.send(PhoneIntent.Act(it)) }
             }
             else -> return DoorReply.Error("the running app has no page named $screen")
         }
@@ -1202,14 +1145,16 @@ internal object DoorHost {
     }
 
     private suspend fun setAppearance(name: String): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
-        val mode = when (name.lowercase()) {
-            "light" -> AppearanceMode.Light
-            "dark" -> AppearanceMode.Dark
-            "system" -> AppearanceMode.System
+        val core = awaitPhoneCore() ?: return DoorReply.Error("app has not started")
+        val target = when (name.lowercase()) {
+            "light" -> Appearance.LIGHT
+            "dark" -> Appearance.DARK
+            "system" -> Appearance.SYSTEM
             else -> return DoorReply.Error("no appearance named $name")
         }
-        comp.setAppearanceMode(mode)
+        core.mirror.shared.pages.appearance.value?.choices
+            ?.firstOrNull { it.appearance == target }
+            ?.choose?.act?.let { core.send(PhoneIntent.Act(it)) }
         awaitFrame()
         awaitFrame()
         return DoorReply.Ack
@@ -1226,50 +1171,60 @@ internal object DoorHost {
     }
 
     private suspend fun awaitReconciled(seconds: Double): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
         val deadline = SystemClock.elapsedRealtime() + (seconds * 1000.0).toLong()
+        val host = phone ?: return DoorReply.Error("app has not started")
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (comp.runtime.stores.applied.value > 0) return DoorReply.Ack
+            if (phoneReady(host)) return DoorReply.Ack
+            (host.state as? PhoneHost.State.Failed)?.let {
+                return DoorReply.Error("the phone core did not start: ${it.why}")
+            }
             delay(50L)
         }
-        return DoorReply.Error("never saw the fleet reconciled")
+        return DoorReply.Error("the phone core did not start")
     }
 
     private suspend fun awaitAgent(agent: String, seconds: Double): DoorReply {
-        val comp = composition ?: return DoorReply.Error("app has not started")
         val deadline = SystemClock.elapsedRealtime() + (seconds * 1000.0).toLong()
+        val host = phone ?: return DoorReply.Error("app has not started")
+        (host.state as? PhoneHost.State.Running)?.core?.let { core ->
+            if (core.mirror.frame.tab.value != PhoneTab.AGENTS) core.send(PhoneIntent.Tab(PhoneTab.AGENTS))
+        }
         while (SystemClock.elapsedRealtime() < deadline) {
-            val found = comp.runtime.stores.fleet.snapshot.rows.any { row ->
-                row.name == agent || row.card.agent.toString() == agent
-            }
-            if (found) return DoorReply.Ack
+            if (benchApp()?.has(agent) == true) return DoorReply.Ack
             delay(50L)
         }
         return DoorReply.Error("never saw agent $agent in the fleet")
     }
 
-    private fun currentScreenName(comp: Composition?): String {
-        val routerState = comp?.router?.snapshot ?: return "none"
-        if (routerState.showsPairing) return "pair"
-        if (routerState.accountSheetOpen) return "accounts"
-        return when (routerState.topRoute) {
-            null -> when (routerState.tab) {
-                Tab.Agents -> "agents"
-                Tab.Hosts -> "hosts"
+    private fun currentScreenName(core: PhoneCore?): String {
+        val frame = core?.mirror?.frame ?: return "none"
+        if (core.mirror.shared.pages.devices.value?.pairing != null) return "pair"
+        when (frame.sheet.value?.kind) {
+            SheetKind.ACCOUNTS -> return "accounts"
+            SheetKind.NEW_AGENT -> return "new-agent"
+            SheetKind.SETTINGS -> return "settings"
+            null -> Unit
+        }
+        return when (val top = frame.stack.value.lastOrNull()?.page) {
+            null -> when (frame.tab.value) {
+                PhoneTab.AGENTS -> "agents"
+                PhoneTab.DEVICES -> "hosts"
             }
-            is Route.Conversation -> "conversation"
-            is Route.Review -> "review"
-            is Route.File -> "file"
-            is Route.Browser -> "browser"
-            is Route.Terminal -> "terminal"
-            is Route.Host -> "host"
-            Route.Settled -> "settled"
-            Route.Settings -> "settings"
-            is Route.Usage -> "usage"
-            is Route.Folder -> "folder"
-            is Route.FilesSearch -> "files-search"
-            is Route.NewAgent -> "new-agent"
-            is Route.Paywall -> "paywall"
+            is PhonePage.Chat, is PhonePage.Message -> "conversation"
+            is PhonePage.Tool -> when (top.v2) {
+                Tool.Review -> "review"
+                is Tool.File -> "file"
+                is Tool.Folder -> "folder"
+                is Tool.Page -> "browser"
+                is Tool.Terminal -> "terminal"
+                else -> "tool"
+            }
+            is PhonePage.DeviceFiles -> "folder"
+            PhonePage.Settled -> "settled"
+            PhonePage.Settings -> "settings"
+            PhonePage.Usage -> "usage"
+            PhonePage.NewAgent -> "new-agent"
+            PhonePage.Pro -> "paywall"
         }
     }
 
@@ -1284,24 +1239,11 @@ internal object DoorHost {
         while (SystemClock.elapsedRealtime() < deadline && quietFrames < 2) {
             val roots = composeRoots()
             val layoutBusy = roots.any { (view, _) -> view.isLayoutRequested }
-            if (layoutBusy) {
-                quietFrames = 0
-            } else {
-                quietFrames += 1
-            }
+            if (layoutBusy) quietFrames = 0 else quietFrames += 1
             awaitFrame()
         }
     }
 
-    /**
-     * Waits for the keyboard a focused text field has asked for. It rises a
-     * beat after the field takes focus, from another process; until it is up
-     * the layout is quiet,
-     * so without this a screen is pictured with the keyboard up or down by
-     * chance. Bounded, since a field keeps its focus after Back lowers the
-     * keyboard and then nothing more comes; the layout loop after this waits
-     * out the keyboard's rise.
-     */
     private suspend fun awaitKeyboard() {
         val keyboard = activityRef?.get()?.getSystemService(InputMethodManager::class.java) ?: return
         val deadline = SystemClock.elapsedRealtime() + 1_500L
@@ -1318,9 +1260,7 @@ internal object DoorHost {
 
     private suspend fun awaitFrame() {
         val next = CompletableDeferred<Unit>()
-        Choreographer.getInstance().postFrameCallback {
-            next.complete(Unit)
-        }
+        Choreographer.getInstance().postFrameCallback { next.complete(Unit) }
         next.await()
     }
 
@@ -1340,21 +1280,14 @@ internal object DoorHost {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copyResult = CompletableDeferred<Int>()
         try {
-            PixelCopy.request(
-                window,
-                bitmap,
-                { code -> copyResult.complete(code) },
-                mainHandler,
-            )
+            PixelCopy.request(window, bitmap, { code -> copyResult.complete(code) }, mainHandler)
         } catch (_: Throwable) {
             copyResult.complete(PixelCopy.ERROR_UNKNOWN)
         }
         if (copyResult.await() != PixelCopy.SUCCESS) {
-            val canvas = Canvas(bitmap)
-            decor.draw(canvas)
+            decor.draw(Canvas(bitmap))
         }
 
-        // Composite any overlay windows (ModalBottomSheet, AlertDialog) on top.
         val overlayViews = runCatching { WindowInspector.getGlobalWindowViews() }
             .getOrDefault(emptyList())
             .filter { it !== decor && it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
@@ -1391,27 +1324,12 @@ internal object DoorHost {
             }
             target.parentFile?.mkdirs()
             target.writeBytes(pngBytes)
-            return DoorReply.Captured(
-                path = target.absolutePath,
-                width = width,
-                height = height,
-                scale = scale,
-            )
+            return DoorReply.Captured(path = target.absolutePath, width = width, height = height, scale = scale)
         }
         val encoded = Base64.getEncoder().encodeToString(pngBytes)
-        return DoorReply.Captured(
-            path = null,
-            width = width,
-            height = height,
-            scale = scale,
-            base64 = encoded,
-        )
+        return DoorReply.Captured(path = null, width = width, height = height, scale = scale, base64 = encoded)
     }
 
-    /**
-     * Proves real Android Conscrypt X25519 + HKDF-SHA256 + ChaCha20-Poly1305
-     * HPKE decryption on-device using a Rust-sealed vector from `sealed-pushes.json`.
-     */
     private fun hpkeSelfCheck(): DoorReply {
         val rawKey = Base64.getDecoder().decode(HPKE_VECTOR_PRIVATE_KEY_B64)
         val opened = SealedPush.open(HPKE_VECTOR_SEALED_B64, PushPrivateKey(rawKey))
@@ -1440,20 +1358,6 @@ internal object DoorHost {
         host to port
     } catch (_: Throwable) {
         null
-    }
-
-    private fun formatCloudCall(call: CloudCall): String = when (call) {
-        is CloudCall.SignIn -> when (val intent = call.intent) {
-            SignInIntent.Adding -> "signIn select"
-            is SignInIntent.Returning -> "signIn hint ${intent.account.email}"
-        }
-        is CloudCall.HandOver -> "handOver ${call.account.value}"
-        is CloudCall.ForgetSession -> "forgetSession ${call.account.value}"
-        is CloudCall.EntitlementRead -> "entitlement ${call.account.value}"
-        is CloudCall.RecordPurchase -> "recordPurchase ${call.account.value}"
-        is CloudCall.RequestDeletion -> "requestDeletion ${call.account.value}"
-        is CloudCall.RegisterDevice -> "registerDevice ${call.account.value}"
-        is CloudCall.RemoveDevice -> "removeDevice ${call.account.value}"
     }
 
     private fun encodeError(message: String): String =

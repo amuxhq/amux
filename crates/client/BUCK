@@ -1,8 +1,9 @@
-load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
+load("//build:rust.bzl", "amux_rust_binary", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
 DEPS = cargo_deps()
 
 TEST_DEPS = [
+    "//crates/installer:installer",
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
     "//crates/net-harness:net-harness",
@@ -16,8 +17,24 @@ amux_rust_library(
     binaries = True,
 )
 
+amux_rust_binary(
+    name = "fleet",
+    crate_root = "examples/fleet.rs",
+    deps = DEPS + TEST_DEPS,
+    tool = True,
+)
+
 amux_rust_test(
     name = "integration",
     deps = DEPS + TEST_DEPS,
     binaries = True,
+)
+
+# docs/ shows this example word for word, which the docs check
+# (//:docs-check) holds it to.
+export_file(
+    name = "examples/fleet.rs",
+    src = "examples/fleet.rs",
+    mode = "reference",
+    visibility = ["PUBLIC"],
 )

@@ -9,7 +9,9 @@ package_library(
     package = "AmuxTestSupport",
     srcs = glob(["Sources/AmuxTestSupport/**/*.swift"]),
     deps = [
+        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxCore",
+        "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxDesign:AmuxDesign",
         "//apps/apple/Packages/AmuxFeatures:AmuxFeatures",
     ],

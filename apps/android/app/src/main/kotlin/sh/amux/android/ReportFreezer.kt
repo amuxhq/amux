@@ -12,27 +12,15 @@ import android.view.inspector.WindowInspector
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
-import sh.amux.core.runtime.FrozenFrame
-import sh.amux.core.runtime.ReportCapture
-import sh.amux.core.runtime.ReportFreezing
 
 /**
- * Captures the active [Activity] window into a [FrozenFrame] (using API 34+
+ * Captures the active [Activity] window into a [Bitmap] (using API 34+
  * [PixelCopy] with race-free bitmap ownership, a fresh [View.draw] fallback,
- * and off-main-thread PNG compression) and begins an asynchronous diagnostic
- * dump bound to the active account for [sh.amux.core.runtime.ReportStore].
+ * and off-main-thread PNG compression) for problem reports.
  */
-internal class ReportFreezer(
-    private val activity: Activity,
-    private val compositionProvider: () -> Composition,
-    private val pixelCopyRequester: PixelCopyRequester = PlatformPixelCopyRequester,
-) : ReportFreezing {
-
+internal object ReportFreezer {
     internal fun interface PixelCopyRequester {
         fun request(
             window: Window,
@@ -42,57 +30,6 @@ internal class ReportFreezer(
         )
     }
 
-    override fun freeze(): ReportCapture {
-        val comp = compositionProvider()
-        val captured = captureWindowBitmap(activity, pixelCopyRequester)
-        val dump = comp.scope.async { comp.runtime.stores.dump("report") }
-        val routerSnap = comp.router.snapshot
-        val route = routerSnap.topRoute?.routeName ?: routerSnap.tab.wireName
-        val accountSnap = comp.accounts.snapshot
-        val framePngDeferred = captured.bitmap?.let { bmp ->
-            comp.scope.async(Dispatchers.Default) {
-                encodeAndRecycleBitmap(bmp)
-            }
-        }
-        val capture = ReportCapture(
-            frame = FrozenFrame(
-                png = ByteArray(0),
-                widthDp = captured.widthDp,
-                heightDp = captured.heightDp,
-                scale = captured.scale,
-            ),
-            dump = dump,
-            route = route,
-            runtimeFailure = comp.runtime.snapshot.failure,
-            account = accountSnap.selected,
-            profileId = accountSnap.profile,
-            framePng = framePngDeferred,
-        )
-        if (framePngDeferred != null) {
-            comp.scope.launch {
-                val png = try {
-                    framePngDeferred.await()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    ByteArray(0)
-                }
-                comp.report.updateFramePng(capture, png)
-            }
-        }
-        comp.scope.launch {
-            val dumpReady = try {
-                dump.await().isSuccess
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                false
-            }
-            comp.report.updateDumpState(capture, dumpReady)
-        }
-        return capture
-    }
-
     internal data class CapturedBitmap(
         val bitmap: Bitmap?,
         val widthDp: Double,
@@ -100,148 +37,161 @@ internal class ReportFreezer(
         val scale: Double,
     )
 
-    companion object {
-        private const val PIXEL_COPY_TIMEOUT_MS: Long = 250L
-        private const val COPY_PENDING = 0
-        private const val COPY_CALLER_ABANDONED = 1
-        private const val COPY_CALLBACK_SUCCEEDED = 2
-        private const val COPY_CALLBACK_FAILED = 3
+    private const val PIXEL_COPY_TIMEOUT_MS: Long = 500L
 
-        private val PlatformPixelCopyRequester = PixelCopyRequester { window, dest, listener, handler ->
-            PixelCopy.request(window, dest, listener, handler)
+    private val PlatformPixelCopyRequester = PixelCopyRequester { window, dest, listener, handler ->
+        PixelCopy.request(window, dest, listener, handler)
+    }
+
+    private val pixelCopyHandler: Handler by lazy {
+        val thread = HandlerThread("amux-pixel-copy").apply {
+            isDaemon = true
+            start()
         }
+        Handler(thread.looper)
+    }
 
-        private val copyHandler: Handler by lazy {
-            val thread = HandlerThread("amux-report-pixel-copy").apply {
-                isDaemon = true
-                start()
-            }
-            Handler(thread.looper)
-        }
+    internal fun captureWindowBitmap(
+        activity: Activity,
+        pixelCopyRequester: PixelCopyRequester = PlatformPixelCopyRequester,
+        timeoutMs: Long = PIXEL_COPY_TIMEOUT_MS,
+        drawFallback: (View, Canvas) -> Unit = { view, canvas -> view.draw(canvas) },
+    ): CapturedBitmap {
+        val metrics = activity.resources.displayMetrics
+        val density = metrics.density.takeIf { it > 0f } ?: 1f
+        val window = activity.window
+        val decor = window?.decorView
+        val widthPx = decor?.width?.takeIf { it > 0 } ?: metrics.widthPixels.coerceAtLeast(1)
+        val heightPx = decor?.height?.takeIf { it > 0 } ?: metrics.heightPixels.coerceAtLeast(1)
+        val widthDp = widthPx.toDouble() / density.toDouble()
+        val heightDp = heightPx.toDouble() / density.toDouble()
 
-        internal fun captureWindowBitmap(
-            activity: Activity,
-            pixelCopyRequester: PixelCopyRequester = PlatformPixelCopyRequester,
-            timeoutMs: Long = PIXEL_COPY_TIMEOUT_MS,
-            drawFallback: (View, Canvas) -> Unit = { view, canvas -> view.draw(canvas) },
-        ): CapturedBitmap {
-            val metrics = activity.resources.displayMetrics
-            val scale = metrics.density.coerceAtLeast(1f).toDouble()
-            val window = activity.window
-            val decor = window?.decorView
-            val width = decor?.width ?: 0
-            val height = decor?.height ?: 0
-            if (window == null || decor == null || width <= 0 || height <= 0) {
-                return CapturedBitmap(
-                    bitmap = null,
-                    widthDp = metrics.widthPixels / scale,
-                    heightDp = metrics.heightPixels / scale,
-                    scale = scale,
-                )
-            }
-
-            var ownedBitmap: Bitmap? = null
-            if (decor.isAttachedToWindow) {
-                val pixelCopyBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val latch = CountDownLatch(1)
-                val state = AtomicInteger(COPY_PENDING)
-                val requested = runCatching {
-                    pixelCopyRequester.request(
-                        window,
-                        pixelCopyBitmap,
-                        { code ->
-                            val next = if (code == PixelCopy.SUCCESS) {
-                                COPY_CALLBACK_SUCCEEDED
-                            } else {
-                                COPY_CALLBACK_FAILED
-                            }
-                            val prev = state.getAndSet(next)
-                            if (prev == COPY_CALLER_ABANDONED || next == COPY_CALLBACK_FAILED) {
-                                pixelCopyBitmap.recycle()
-                            }
-                            latch.countDown()
-                        },
-                        copyHandler,
-                    )
-                }.isSuccess
-
-                if (!requested) {
-                    if (state.compareAndSet(COPY_PENDING, COPY_CALLER_ABANDONED)) {
-                        pixelCopyBitmap.recycle()
-                    }
-                } else {
-                    latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-                    if (!state.compareAndSet(COPY_PENDING, COPY_CALLER_ABANDONED) &&
-                        state.get() == COPY_CALLBACK_SUCCEEDED
-                    ) {
-                        ownedBitmap = pixelCopyBitmap
-                    }
-                }
-            }
-
-            if (ownedBitmap == null) {
-                val fallbackBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val drew = runCatching {
-                    val canvas = Canvas(fallbackBitmap)
-                    drawFallback(decor, canvas)
-                }.isSuccess
-                if (drew) {
-                    ownedBitmap = fallbackBitmap
-                } else {
-                    fallbackBitmap.recycle()
-                }
-            }
-
-            if (ownedBitmap != null) {
-                compositeOverlayWindows(decor, ownedBitmap)
-            }
-
+        if (decor == null || decor.width <= 0 || decor.height <= 0) {
             return CapturedBitmap(
-                bitmap = ownedBitmap,
-                widthDp = width / scale,
-                heightDp = height / scale,
-                scale = scale,
+                bitmap = null,
+                widthDp = widthDp,
+                heightDp = heightDp,
+                scale = density.toDouble(),
             )
         }
 
-        internal fun encodeAndRecycleBitmap(bitmap: Bitmap): ByteArray = try {
-            ByteArrayOutputStream().use { out ->
-                if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                    out.toByteArray()
-                } else {
-                    ByteArray(0)
-                }
-            }
+        val captured = try {
+            captureWithPixelCopy(window, decor, widthPx, heightPx, pixelCopyRequester, timeoutMs)
         } catch (_: Throwable) {
-            ByteArray(0)
-        } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
+            null
+        } ?: try {
+            captureWithViewDraw(decor, widthPx, heightPx, drawFallback)
+        } catch (_: Throwable) {
+            null
         }
 
-        private fun compositeOverlayWindows(decor: View, bitmap: Bitmap) {
-            val overlayViews = runCatching { WindowInspector.getGlobalWindowViews() }
-                .getOrDefault(emptyList())
-                .filter { it !== decor && it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
-            if (overlayViews.isEmpty()) return
+        if (captured != null) {
+            compositeOverlays(decor, captured)
+        }
 
-            val mainLoc = IntArray(2)
-            decor.getLocationOnScreen(mainLoc)
-            val overlayLoc = IntArray(2)
-            val canvas = Canvas(bitmap)
-            for (overlay in overlayViews) {
-                runCatching {
-                    overlay.getLocationOnScreen(overlayLoc)
-                    canvas.save()
-                    canvas.translate(
-                        (overlayLoc[0] - mainLoc[0]).toFloat(),
-                        (overlayLoc[1] - mainLoc[1]).toFloat(),
-                    )
-                    overlay.draw(canvas)
-                    canvas.restore()
-                }
+        return CapturedBitmap(
+            bitmap = captured,
+            widthDp = widthDp,
+            heightDp = heightDp,
+            scale = density.toDouble(),
+        )
+    }
+
+    private fun captureWithPixelCopy(
+        window: Window,
+        decor: View,
+        widthPx: Int,
+        heightPx: Int,
+        pixelCopyRequester: PixelCopyRequester,
+        timeoutMs: Long,
+    ): Bitmap? {
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val latch = CountDownLatch(1)
+        val copyStatus = AtomicInteger(PixelCopy.ERROR_UNKNOWN)
+        val abandoned = AtomicBoolean(false)
+        try {
+            pixelCopyRequester.request(
+                window,
+                bitmap,
+                { status ->
+                    if (abandoned.get()) {
+                        bitmap.recycle()
+                    } else {
+                        copyStatus.set(status)
+                        latch.countDown()
+                    }
+                },
+                pixelCopyHandler,
+            )
+        } catch (_: Throwable) {
+            bitmap.recycle()
+            return null
+        }
+
+        val completed = try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!completed) {
+            abandoned.set(true)
+            return null
+        }
+        return if (copyStatus.get() == PixelCopy.SUCCESS) {
+            bitmap
+        } else {
+            bitmap.recycle()
+            null
+        }
+    }
+
+    private fun captureWithViewDraw(
+        decor: View,
+        widthPx: Int,
+        heightPx: Int,
+        drawFallback: (View, Canvas) -> Unit,
+    ): Bitmap {
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        return try {
+            drawFallback(decor, Canvas(bitmap))
+            bitmap
+        } catch (err: Throwable) {
+            bitmap.recycle()
+            throw err
+        }
+    }
+
+    private fun compositeOverlays(decor: View, dest: Bitmap) {
+        val overlays = runCatching { WindowInspector.getGlobalWindowViews() }
+            .getOrDefault(emptyList())
+            .filter { it !== decor && it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
+        if (overlays.isEmpty()) return
+
+        val mainLoc = IntArray(2)
+        decor.getLocationOnScreen(mainLoc)
+        val overlayLoc = IntArray(2)
+        val canvas = Canvas(dest)
+        for (overlay in overlays) {
+            runCatching {
+                overlay.getLocationOnScreen(overlayLoc)
+                canvas.save()
+                canvas.translate(
+                    (overlayLoc[0] - mainLoc[0]).toFloat(),
+                    (overlayLoc[1] - mainLoc[1]).toFloat(),
+                )
+                overlay.draw(canvas)
+                canvas.restore()
             }
         }
+    }
+
+    internal fun encodeAndRecycleBitmap(bitmap: Bitmap): ByteArray = try {
+        ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+    } finally {
+        bitmap.recycle()
     }
 }

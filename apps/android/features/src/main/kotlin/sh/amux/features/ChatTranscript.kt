@@ -49,14 +49,14 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 import sh.amux.wire.BlobRef
-import sh.amux.uiview.GroupState
-import sh.amux.uiview.Lands
-import sh.amux.uiview.Offline
-import sh.amux.uiview.OpenedAgent
-import sh.amux.uiview.Placement
-import sh.amux.uiview.Reach
-import sh.amux.uiview.Row
-import sh.amux.uiview.RowKind
+import sh.amux.appcore.GroupState
+import sh.amux.appcore.Lands
+import sh.amux.appcore.Offline
+import sh.amux.appcore.OpenedAgent
+import sh.amux.appcore.Placement
+import sh.amux.appcore.Reach
+import sh.amux.appcore.Row
+import sh.amux.appcore.RowKind
 import sh.amux.words.ChatWords
 import androidx.compose.runtime.CompositionLocalProvider
 import sh.amux.uistate.ExitCause
@@ -268,7 +268,7 @@ internal fun ChatTranscriptList(
             contentType = { _, id -> chatRowContentType(rowSource.peekRow(id)) },
         ) { index, rowId ->
             val carries = live?.takeIf { it.row == rowId }
-            CompositionLocalProvider(LocalLiveStep provides activity?.takeIf { carries?.timed == true }) {
+            CompositionLocalProvider(LocalLiveStep provides activity?.takeIf { carries?.timed == true }?.sinceMs) {
                 ChatTranscriptRowItem(
                 rowId = rowId,
                 pulsing = carries?.timed == false,
@@ -388,7 +388,7 @@ private fun ChatTranscriptRowItem(
 }
 
 @Composable
-private fun TranscriptNoticeRow(
+internal fun TranscriptNoticeRow(
     text: String,
     tag: String,
     onRetry: (() -> Unit)? = null,

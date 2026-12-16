@@ -235,7 +235,7 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
     assert_eq!(two.drafts, 2);
     assert!(two.counter > one.counter);
 
-    let sending = ui_view::sent_review::attachment(&commented, &commented.comments);
+    let sending = ui_format::sent_review::attachment(&commented, &commented.comments);
     laptop
         .agent(&coder)
         .send_message(

@@ -505,8 +505,40 @@ impl SessionState {
         self.blobs.get(hash).cloned().unwrap_or_default()
     }
 
+    /// Whether any held row in the transcript (or its pending/arrival
+    /// buffers) references `hash`.
+    pub fn transcript_references_blob(&self, hash: &[u8]) -> bool {
+        self.transcript
+            .iter()
+            .chain(self.arrivals.rows.values())
+            .chain(self.pending.iter().flat_map(Transcript::iter))
+            .any(|held| references(&held.item, hash))
+    }
+
+    /// Whether any held row or unsettled client input references `hash`.
+    pub fn references_blob(&self, hash: &[u8]) -> bool {
+        self.transcript_references_blob(hash)
+            || self.inputs.iter().any(|sent| {
+                matches!(
+                    sent.state,
+                    InputState::Sent | InputState::Queued | InputState::Uncertain
+                ) && match &sent.what {
+                    InputWhat::Prompt { attachments, .. } => {
+                        attachments_reference(attachments, hash)
+                    }
+                    _ => false,
+                }
+            })
+    }
+
     pub fn input_state(&self, id: &[u8]) -> Option<InputState> {
         self.inputs.get(id).map(|sent| sent.state.clone())
+    }
+
+    /// Whether the item an input became is held, in the window or among
+    /// the rows arrived above it.
+    pub fn holds_input(&self, id: &[u8]) -> bool {
+        self.transcript.key_for_input(id).is_some() || self.arrivals.key_for_input(id)
     }
 
     fn exited(&self) -> bool {
@@ -692,12 +724,15 @@ impl SessionState {
         // The running turn's items are the newest held, each stamped with
         // it: the subagent calls among them still run. Its record, which a
         // stream carries before any of its items, says when it started.
+        // Counted only when the newest item does not settle the line: it
+        // walks the whole turn, and every screen of a streaming chat asks.
         let turn = newest_first().next().map(|held| held.item.turn);
-        let subagents = newest_first()
-            .take_while(|held| Some(held.item.turn) == turn)
-            .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if tool.subagent))
-            .count() as u32;
-        let subagents = subagents.max(running_tasks);
+        let subagents = || {
+            let calls = newest_first()
+                .take_while(|held| Some(held.item.turn) == turn)
+                .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if tool.subagent));
+            (calls.count() as u32).max(running_tasks)
+        };
         let turn_start = self
             .running_turn()
             .map_or(self.state.at_ms, |turn| turn.started_at_ms);
@@ -754,10 +789,15 @@ impl SessionState {
                     key: newest.item.key.clone(),
                 },
             ),
-            _ if subagents > 0 => at(turn_start, ActivityKind::Subagents { count: subagents }),
-            // Text being written is the agent at work, whatever runs beside.
-            ItemClass::Prose { complete: false } => at(turn_start, ActivityKind::Working),
-            _ => at(turn_start, idle_kind()),
+            class => match subagents() {
+                0 if matches!(class, ItemClass::Prose { complete: false }) => {
+                    // Text being written is the agent at work, whatever runs
+                    // beside.
+                    at(turn_start, ActivityKind::Working)
+                }
+                0 => at(turn_start, idle_kind()),
+                count => at(turn_start, ActivityKind::Subagents { count }),
+            },
         })
     }
 
@@ -827,7 +867,10 @@ impl SessionState {
                 }
             }
             Msg::TurnClosed { turn } => self.transcript.close(turn, &mut changed),
-            Msg::Left => self.transcript.close_all(&mut changed),
+            Msg::Left => {
+                self.transcript.close_all(&mut changed);
+                self.blobs.clear();
+            }
             Msg::Connection(connection) => {
                 self.connection = connection;
                 if connection == Connection::Reconnecting {
@@ -873,7 +916,11 @@ impl SessionState {
                             changed.key(&held.item.key);
                         }
                     }
-                    self.blobs.insert(hash, status);
+                    if status == BlobStatus::Missing {
+                        self.blobs.remove(&hash);
+                    } else {
+                        self.blobs.insert(hash, status);
+                    }
                 }
             }
             Msg::Following(following) => self.follow(following, &mut changed, &mut outcome),
@@ -1432,16 +1479,18 @@ impl SessionState {
 }
 
 fn references(item: &Item, hash: &[u8]) -> bool {
+    attachments_reference(&item.attachments, hash)
+}
+
+fn attachments_reference(attachments: &[wire::Attachment], hash: &[u8]) -> bool {
     use wire::attachment::Of;
-    item.attachments
-        .iter()
-        .any(|attachment| match &attachment.of {
-            Some(Of::Image(blob) | Of::File(blob)) => blob.hash == hash,
-            Some(Of::Page(page)) => page
-                .comments
-                .iter()
-                .filter_map(|comment| comment.image.as_ref())
-                .any(|image| image.hash == hash),
-            Some(Of::Text(_)) | None => false,
-        })
+    attachments.iter().any(|attachment| match &attachment.of {
+        Some(Of::Image(blob) | Of::File(blob)) => blob.hash == hash,
+        Some(Of::Page(page)) => page
+            .comments
+            .iter()
+            .filter_map(|comment| comment.image.as_ref())
+            .any(|image| image.hash == hash),
+        Some(Of::Text(_)) | None => false,
+    })
 }

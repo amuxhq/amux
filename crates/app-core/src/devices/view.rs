@@ -1,11 +1,10 @@
 //! What the device list, and pairing, show.
 
-use crate::{DeviceLine, DevicePlace, PairEnd, Reach};
 use wire::{ByteKey, Platform};
 
 use super::DevicesAct;
 use crate::kit::Given;
-use crate::{Act, NotTaken, Offer};
+use crate::{Act, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Reach};
 
 /// The device list of the profile in front, with what is being done to it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

@@ -29,7 +29,13 @@ fn first_run(screens: &Screens) {
     phone.sign_in(ADA);
     w.nearby(phone, mac);
     let p = Pocket::at(w, phone, PhoneConfig::android());
-    let list = p.app.screen().pages.fleet.as_ref().expect("fleet is on screen");
+    let list = p
+        .app
+        .screen()
+        .pages
+        .fleet
+        .as_ref()
+        .expect("fleet is on screen");
     assert_eq!(list.nothing, Some(NoAgents::None { paired: false }));
     p.write(screens, "fleet.first-run");
 
@@ -37,7 +43,13 @@ fn first_run(screens: &Screens) {
     let mut p = Pocket::alone(PhoneConfig::android());
     p.phone.sign_in(ADA);
     p.w.advance(4_500);
-    let net = p.app.screen().pages.network.as_ref().expect("network is shown");
+    let net = p
+        .app
+        .screen()
+        .pages
+        .network
+        .as_ref()
+        .expect("network is shown");
     assert_eq!(net.sight, Sight::Looking);
     assert!(net.found_nothing);
     p.write(screens, "fleet.first-run-looking");
@@ -46,14 +58,26 @@ fn first_run(screens: &Screens) {
     let mut p = Pocket::alone(PhoneConfig::android());
     p.phone.sign_in(ADA);
     p.host(HostNews::LocalNetwork(LocalNetwork::Denied));
-    let net = p.app.screen().pages.network.as_ref().expect("network is shown");
+    let net = p
+        .app
+        .screen()
+        .pages
+        .network
+        .as_ref()
+        .expect("network is shown");
     assert!(matches!(net.sight, Sight::Refused { .. }));
     p.write(screens, "fleet.first-run-refused");
 
     // 4. fleet.first-run-signed-out: unpaired, no account, nothing nearby.
     let mut p = Pocket::alone(PhoneConfig::android());
     p.w.advance(4_500);
-    let list = p.app.screen().pages.fleet.as_ref().expect("fleet is on screen");
+    let list = p
+        .app
+        .screen()
+        .pages
+        .fleet
+        .as_ref()
+        .expect("fleet is on screen");
     assert_eq!(list.nothing, Some(NoAgents::None { paired: false }));
     p.write(screens, "fleet.first-run-signed-out");
 
@@ -78,8 +102,19 @@ fn first_run(screens: &Screens) {
         ..Default::default()
     };
     let bare = BarePhone::new(Some((ADA, wire::Tier::Free)), vec![on_account]);
-    let devices = bare.app.screen().pages.devices.as_ref().expect("devices peek");
-    assert!(devices.rows.iter().any(|row| row.line == DeviceLine::NeedsPro));
+    let devices = bare
+        .app
+        .screen()
+        .pages
+        .devices
+        .as_ref()
+        .expect("devices peek");
+    assert!(
+        devices
+            .rows
+            .iter()
+            .any(|row| row.line == DeviceLine::NeedsPro)
+    );
     bare.write(screens, "fleet.first-run-on-the-account-free");
 }
 
@@ -90,7 +125,13 @@ fn no_agents(screens: &Screens) {
     phone.sign_in(ADA);
     w.pair(phone, mac);
     let p = Pocket::at(w, phone, PhoneConfig::android());
-    let list = p.app.screen().pages.fleet.as_ref().expect("fleet is on screen");
+    let list = p
+        .app
+        .screen()
+        .pages
+        .fleet
+        .as_ref()
+        .expect("fleet is on screen");
     assert_eq!(list.nothing, Some(NoAgents::None { paired: true }));
     p.write(screens, "fleet.no-agents");
 }
@@ -211,7 +252,11 @@ fn make_busy(signed_in: bool) -> Pocket {
     p.w.advance(MINUTE);
 
     let notes = titled(mac, "claude", "src/website", "Write the release notes");
-    works(mac, &notes, "Draft the release notes for 0.9.0 from the changelog.");
+    works(
+        mac,
+        &notes,
+        "Draft the release notes for 0.9.0 from the changelog.",
+    );
     p.w.advance(MINUTE);
 
     let flaky = titled(mac, "claude", "src/amux", "Fix the flaky relay test");
@@ -245,7 +290,13 @@ fn busy_and_friends(screens: &Screens) {
     // fleet.no-matches: narrowed to nothing
     p.app.write_over(&search, "zzzz-no-match");
     p.w.settle();
-    let list = p.app.screen().pages.fleet.as_ref().expect("fleet is on screen");
+    let list = p
+        .app
+        .screen()
+        .pages
+        .fleet
+        .as_ref()
+        .expect("fleet is on screen");
     assert_eq!(list.nothing, Some(NoAgents::NoneFound));
     p.write(screens, "fleet.no-matches");
 

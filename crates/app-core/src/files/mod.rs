@@ -9,13 +9,13 @@
 //! and the words in them, `page` the files open, `copy` those on their way
 //! off the device, `view` what is shown.
 
-pub mod file_page;
-pub mod tree;
 mod content;
 mod copy;
+pub mod file_page;
 mod look;
 mod page;
 mod search;
+pub mod tree;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +23,6 @@ use std::sync::Arc;
 
 pub use content::FileContent;
 pub use copy::CopyFailed;
-use crate::FilesProblem;
 use ui_format::FileLink;
 pub use view::{
     AroundFiles, FileAt, FileSearchView, FileShows, FileView, FilesPane, FilesPart, FilesParts,
@@ -32,7 +31,7 @@ pub use view::{
 use wire::ByteKey;
 
 use crate::kit::{ChatId, Cx, Failure, ProfileId, Told, Words};
-use crate::{Act, Tool};
+use crate::{Act, FilesProblem, Tool};
 
 /// Whose files: those an agent works among, with what it changed marked, or
 /// all of a device's, from its home.

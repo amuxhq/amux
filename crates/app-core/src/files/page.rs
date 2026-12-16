@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use attachments::native_image;
-use crate::{DrawnAs, FilesProblem, drawn_as, file_reference};
 use ui_format::{FileLink, file_path};
 use wire::read_file_response::Part;
 use wire::{ByteKey, FileHead};
@@ -12,6 +11,7 @@ use super::{
     FileAct, FileAt, FileContent, FileFind, Files, FilesNews, FilesOf, LineRange, copy, problem,
 };
 use crate::kit::{Cx, Effect, Field, Listening};
+use crate::{DrawnAs, FilesProblem, drawn_as, file_reference};
 
 /// The most of a text that is shown. A longer one is data more than
 /// reading: it is cut here, and says so.

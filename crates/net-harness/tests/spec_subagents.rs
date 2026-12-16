@@ -17,16 +17,20 @@ use std::sync::{Arc, Mutex};
 
 use app_core::feed::FeedAct;
 use app_core::kit::{ChatId, Effect, Handed as _};
-use app_core::{Act, ChatPane, ScreenMoved};
+use app_core::{
+    Act, AskCard, ChatAgents, ChatPane, ChoiceOutcome, FleetCard, Placement, Row, RowKind,
+    ScreenMoved, SectionKind,
+};
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
-use app_phone::{PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart, PhoneScreen};
+use app_phone::{
+    PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart, PhoneScreen,
+};
 use client::{Installation, Surface, SystemClock};
 use futures_util::StreamExt as _;
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Topology};
 use provider_fakes::script::{Ask, Step, Subagent, Tool, ToolClass};
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, Attention, Composer, Connection, FleetMsg, FleetState, JobStop};
-use app_core::{AskCard, ChatAgents, ChoiceOutcome, FleetCard, Placement, Row, RowKind, SectionKind};
 use wire::{ExitCause, Lifecycle};
 
 /// Matches `app_core::kit::session::WIDE_CAP`, the most outline entries an open

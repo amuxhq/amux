@@ -8,8 +8,12 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use anyhow::Result;
+use app_core::{
+    AskEvent, AskSpec, AskSpecBody, ChoiceOutcome, ChoiceSpec, CommandView, FormField,
+    FormFieldKind, FormValue, QuestionOptionSpec, QuestionSpec, StepAdvance, ask_draft_init,
+    ask_reduce, command_matches, form_problems,
+};
 use test_chats::bench::Recorder;
-use app_core::{AskEvent, AskSpec, AskSpecBody, ChoiceOutcome, ChoiceSpec, CommandView, FormField, FormFieldKind, FormValue, QuestionOptionSpec, QuestionSpec, StepAdvance, ask_draft_init, ask_reduce, command_matches, form_problems};
 use uniffi::{Lift, Lower, RustBuffer};
 
 type Tag = app_bridge::UniFfiTag;

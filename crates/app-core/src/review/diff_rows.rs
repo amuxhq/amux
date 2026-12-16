@@ -6,19 +6,19 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use ui_format::changed_words::changed_words;
+use ui_format::code::{LineKind, TokenKind};
+use ui_format::scopes::{CodeScope, code_scopes};
 use wire::{
     ReviewComment, ReviewDefinition, ReviewDefinitionKind, ReviewFileDiff, ReviewLine,
     ReviewLineKind, ReviewSide, ReviewTokenKind, review_placement,
 };
 
-use ui_format::changed_words::changed_words;
-use ui_format::code::{LineKind, TokenKind};
 use crate::review::page::{
     ReviewBreak, ReviewCodeLine, ReviewCommentAt, ReviewCommentRow, ReviewCommentState,
     ReviewContextAsk, ReviewFileHead, ReviewLines, ReviewNoLines, ReviewOutlineEntry, ReviewRow,
     ReviewRowOf, ReviewRun, ReviewWhole, ReviewWholeOf,
 };
-use ui_format::scopes::{CodeScope, code_scopes};
 
 /// How many lines a break's arrows read on by, and the most it hides and
 /// still only offers to show all of.

@@ -1,14 +1,13 @@
 //! What setting up shows: the screen of the step on show, or what home
 //! offers once there is none.
 
-use crate::{HomeCard, SetupOrder, SetupStep};
 use wire::{ByteKey, StepState};
 
 use super::{Run, Setup, SetupAct};
 use crate::accounts::{AccountsAct, SignInOfferView};
 use crate::devices::AskView;
 use crate::kit::{Given, ProfileId, Told};
-use crate::{Act, NotTaken, Offer, Why};
+use crate::{Act, HomeCard, NotTaken, Offer, SetupOrder, SetupStep, Why};
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SetupView {

@@ -8,9 +8,8 @@ use app_core::setup::{
     SetupAgentState, SetupPairing, SetupPairingWay, SetupReachable, SetupRepositories, SetupScreen,
     SetupSignIn, SetupStepView, SetupTick, SetupWelcome,
 };
-use app_core::{FieldId, Offer};
+use app_core::{FieldId, Offer, SetupOrder};
 use app_term::TermIntent;
-use app_core::SetupOrder;
 use wire::ByteKey;
 
 use super::Fields;

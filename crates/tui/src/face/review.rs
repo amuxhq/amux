@@ -8,14 +8,17 @@ use app_core::kit::ChatId;
 use app_core::review::{
     ReviewAct, ReviewQuestion, ReviewShown, ReviewSpot, TextInstead, WrittenOf,
 };
-use app_core::{Act, ChatPane, FieldId, Offer};
+use app_core::{
+    Act, ChatPane, FieldId, Offer, ReviewBanner, ReviewBreak, ReviewCodeLine, ReviewCommentAt,
+    ReviewCommentRow, ReviewCommentState, ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewLines,
+    ReviewNoLines, ReviewRow, ReviewRowOf, ReviewView,
+};
 use app_term::TermIntent;
 use ratatui::Frame as Paint;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use app_core::{ReviewBanner, ReviewBreak, ReviewCodeLine, ReviewCommentAt, ReviewCommentRow, ReviewCommentState, ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewLines, ReviewNoLines, ReviewRow, ReviewRowOf, ReviewView};
 use ui_format::{LineKind, TokenKind};
 
 use super::{Click, Face, Out, Spot};

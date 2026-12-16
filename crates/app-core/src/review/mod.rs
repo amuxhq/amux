@@ -36,9 +36,7 @@ use std::sync::Arc;
 use place::Stretch;
 pub use rows::{ReviewMoved, ReviewRows};
 use sheet::Sheet;
-use crate::{ReviewChip, ReviewFound, ReviewView};
 use ui_format::SentReviewRef;
-pub use crate::{ReviewRow, ReviewRowOf};
 use view::Seat;
 pub use view::{
     ReviewCode, ReviewCommentOffers, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView,
@@ -51,6 +49,8 @@ use writing::Writing;
 use crate::composer::Comments;
 use crate::fleet::NotDone;
 use crate::kit::{Field, Memo, Ms, Outcome, Words};
+use crate::{ReviewChip, ReviewFound, ReviewView};
+pub use crate::{ReviewRow, ReviewRowOf};
 
 /// What a person does to a review.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]

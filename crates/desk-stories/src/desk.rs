@@ -11,8 +11,8 @@ use app_core::{Act, FieldId};
 use app_desk::{DeskChanges, DeskCore, DeskIntent, DeskScreen, UniFfiTag};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
-use ui_state::{AgentKey, BlobStatus};
 use ui_format::AttachmentView;
+use ui_state::{AgentKey, BlobStatus};
 use uniffi::Lower;
 use wire::ByteKey;
 

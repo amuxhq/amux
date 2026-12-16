@@ -10,11 +10,13 @@
 
 use app_core::asks::{AnswerOffer, AskField, AsksView, FormEntry, PickOffer, QuestionsView};
 use app_core::kit::ChatId;
-use app_core::{Act, FieldId, Offer};
+use app_core::{
+    Act, AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldId, FieldProblem,
+    FileChangeView, FileRow, FormField, Offer, QuestionAnswerSummary, QuestionView,
+};
 use app_term::TermIntent;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use app_core::{AskBody, AskCard, AskMode, CardState, Choice, ChoiceOutcome, FieldProblem, FileChangeView, FileRow, FormField, QuestionAnswerSummary, QuestionView};
 use ui_format::LineKind;
 
 use super::doc::Doc;

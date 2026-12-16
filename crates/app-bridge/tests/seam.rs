@@ -73,8 +73,7 @@ impl Window {
         let whole = whole.map(|opened| ScreenMoved::Whole(opened.frame, opened.pages));
         let frame = changes.frame.into_iter().map(ScreenMoved::Frame);
         let shared = changes.shared.into_iter().map(ScreenMoved::Shared);
-        self.copy =
-            DeskScreen::apply(self.copy.take(), whole.chain(frame).chain(shared).collect());
+        self.copy = DeskScreen::apply(self.copy.take(), whole.chain(frame).chain(shared).collect());
         for effect in changes.effects {
             match effect {
                 Effect::Keep { name, bytes } => {
@@ -113,7 +112,11 @@ impl Window {
     fn until_screen(&mut self, what: &str, shows: impl Fn(&DeskScreen) -> bool) {
         while !self.copy.as_ref().is_some_and(&shows) {
             let said = self.moved.recv_timeout(PATIENCE);
-            assert!(said.is_ok(), "timed out waiting for {what}: {:?}", self.copy);
+            assert!(
+                said.is_ok(),
+                "timed out waiting for {what}: {:?}",
+                self.copy
+            );
             self.apply(self.app.take());
         }
     }
@@ -121,7 +124,11 @@ impl Window {
     fn until_pane(&mut self, what: &str, shows: impl Fn(&ChatPane) -> bool) {
         while !self.pane().is_some_and(&shows) {
             let said = self.moved.recv_timeout(PATIENCE);
-            assert!(said.is_ok(), "timed out waiting for {what}: {:?}", self.copy);
+            assert!(
+                said.is_ok(),
+                "timed out waiting for {what}: {:?}",
+                self.copy
+            );
             self.apply(self.app.take());
         }
     }
@@ -141,21 +148,17 @@ struct TerminalReaper(PathBuf);
 
 impl Drop for TerminalReaper {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            let Ok(entries) = std::fs::read_dir(self.0.join("terminals")) else {
-                return;
-            };
-            for entry in entries.flatten() {
-                let pid = std::fs::read_to_string(entry.path().join("lock"))
-                    .ok()
-                    .and_then(|text| text.trim().parse::<libc::pid_t>().ok());
-                if let Some(pid) = pid.filter(|pid| *pid > 0) {
-                    // Safety: sending SIGKILL to a test-spawned terminal host pid.
-                    unsafe {
-                        let _ = libc::kill(pid, libc::SIGKILL);
-                    }
-                }
+        let Ok(entries) = std::fs::read_dir(self.0.join("terminals")) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let pid = std::fs::read_to_string(entry.path().join("lock"))
+                .ok()
+                .and_then(|text| text.trim().parse::<os::Pid>().ok());
+            if let Some(pid) = pid.filter(|pid| *pid > 0)
+                && let Ok(process) = os::process::ProcessRef::open(pid)
+            {
+                let _ = process.kill();
             }
         }
     }
@@ -289,7 +292,10 @@ fn folder_removed_before_start() {
             .expect("new agent page")
             .start
             .clone();
-        assert!(start.ready().is_some(), "start should be ready before removal");
+        assert!(
+            start.ready().is_some(),
+            "start should be ready before removal"
+        );
 
         std::fs::remove_dir_all(&folder).unwrap();
         app.press(&start);
@@ -313,13 +319,16 @@ fn folder_removed_before_start() {
 
     let real = {
         let tokio = tokio::runtime::Runtime::new().unwrap();
-        let net = tokio.block_on(Net::start(Topology::new().host("desk"))).unwrap();
+        let net = tokio
+            .block_on(Net::start(Topology::new().host("desk")))
+            .unwrap();
         tokio.block_on(net.set_up("desk", None)).unwrap();
         let desk = net.host("desk").unwrap();
         let folder = desk.work.join("vanish");
         std::fs::create_dir_all(&folder).unwrap();
 
-        let mut window = Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window =
+            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
         let profile = ByteKey(desk.profile.as_bytes().to_vec());
         window.send(DeskIntent::OpenPage(Page::NewAgent));
         window.until_screen("new agent page loads device and agents", |screen| {
@@ -436,9 +445,7 @@ fn find_added_line_key(pane: &ChatPane, text: &str) -> Option<String> {
 
 fn find_comment(pane: &ChatPane, text: &str) -> Option<(ReviewCommentAt, ReviewCommentState)> {
     pane.review.iter().find_map(|row| match &row.of {
-        ReviewRowOf::Comment(comment) if comment.text == text => {
-            Some((comment.at, comment.state))
-        }
+        ReviewRowOf::Comment(comment) if comment.text == text => Some((comment.at, comment.state)),
         _ => None,
     })
 }
@@ -558,7 +565,8 @@ fn line_added_above_reviewed_line() {
         let file = desk.dir.join("repositories").join("code").join("b.txt");
         std::fs::write(&file, "one\nTWO\n").unwrap();
 
-        let mut window = Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window =
+            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
         let chat = chat_id(
             desk.profile.as_bytes(),
             worker.host_id.as_bytes(),
@@ -837,7 +845,8 @@ fn last_view_closed_at_prompt_and_during_job() {
         let worker = net.agent("worker").unwrap();
         let _reaper = TerminalReaper(node::profile_dir(&desk.data_dir, desk.profile));
 
-        let mut window = Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window =
+            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
         let chat = chat_id(
             desk.profile.as_bytes(),
             worker.host_id.as_bytes(),
@@ -1304,10 +1313,9 @@ fn blob_write_failing() {
 
         let composer = &app.screen().chats[&chat].composer;
         let (not_attached_name, not_attached_failed) = match &composer.notice {
-            Some(Notice::NotAttached(NotAttached { name, why })) => (
-                Some(name.clone()),
-                matches!(why, NotAttachedWhy::Failed(_)),
-            ),
+            Some(Notice::NotAttached(NotAttached { name, why })) => {
+                (Some(name.clone()), matches!(why, NotAttachedWhy::Failed(_)))
+            }
             _ => (None, false),
         };
         BlobWriteFailOutcome {
@@ -1336,7 +1344,8 @@ fn blob_write_failing() {
         let blobs_path = net.agent_dir("worker").unwrap().join("blobs");
         block_path_with_file(&blobs_path);
 
-        let mut window = Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window =
+            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
         let chat = chat_id(
             desk.profile.as_bytes(),
             worker.host_id.as_bytes(),
@@ -1371,10 +1380,9 @@ fn blob_write_failing() {
         assert_eq!(window.app.blob(hash.into()), None);
         let composer = &window.pane().expect("pane").composer;
         let (not_attached_name, not_attached_failed) = match &composer.notice {
-            Some(Notice::NotAttached(NotAttached { name, why })) => (
-                Some(name.clone()),
-                matches!(why, NotAttachedWhy::Failed(_)),
-            ),
+            Some(Notice::NotAttached(NotAttached { name, why })) => {
+                (Some(name.clone()), matches!(why, NotAttachedWhy::Failed(_)))
+            }
             _ => (None, false),
         };
         let outcome = BlobWriteFailOutcome {
@@ -1514,7 +1522,8 @@ fn sign_out_and_return() {
         tokio.block_on(net.set_up("desk", None)).unwrap();
         let desk = net.host("desk").unwrap();
 
-        let mut window = Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window =
+            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
         window.send(DeskIntent::OpenPage(Page::Accounts));
         window.until_screen("profile signed in with agent listed", |screen| {
             screen

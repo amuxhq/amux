@@ -828,19 +828,21 @@ impl Body {
         around.new = front
             .and_then(|id| Some((id, self.profiles.get(id)?)))
             .is_some_and(|(id, at)| at.devices.new_on_list(id, told));
-        around.all_current = front.and_then(|id| told.fleet(id).newest()).is_some_and(|fleet| {
-            let mut any = false;
-            for host in fleet.hosts() {
-                if host.here() || host.trusted().is_none() {
-                    continue;
+        around.all_current = front
+            .and_then(|id| told.fleet(id).newest())
+            .is_some_and(|fleet| {
+                let mut any = false;
+                for host in fleet.hosts() {
+                    if host.here() || host.trusted().is_none() {
+                        continue;
+                    }
+                    any = true;
+                    if !host.current() {
+                        return false;
+                    }
                 }
-                any = true;
-                if !host.current() {
-                    return false;
-                }
-            }
-            any
-        });
+                any
+            });
         around
     }
 

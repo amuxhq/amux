@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message as _;
 use ui_state::AgentKey;
-use crate::NewAgentChoices;
 
 use super::starts::{Stage, Start};
 use super::{Agent, Device, Folder, NewAgent, Page, WhyNot};
+use crate::NewAgentChoices;
 use crate::body::Chat;
 use crate::kit::{ChatId, Cx, Effect, FileBytes, Ms, ProfileId, Words};
 use crate::message::Message;

@@ -12,10 +12,9 @@ use app_core::previews::{
     NotLoaded, PageKind, PageProblem, PageTo, PageView, PreviewsAct, PreviewsView, page_may_go,
 };
 use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
-use app_core::{Act, Why};
+use app_core::{Act, FilesProblem, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Experiment, Machine, World, experiments};
-use app_core::FilesProblem;
 use ui_format::FileLink;
 use wire::{ErrorCode, ErrorReason};
 

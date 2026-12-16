@@ -4,11 +4,10 @@ use app_core::composer::{ComposerAct, Dictation, Notice, SendOrStop};
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::{Effect, FileBytes, FileId, Hearing, HostNews, Input, Kind, Offer, Words};
 use app_core::message::{MessageAct, NotAttached, NotAttachedWhy};
-use app_core::{Act, Gone, Why};
+use app_core::{Act, Gone, RowKind, Why};
 use app_world::{Step, World, experiments};
 use serde_json::json;
 use ui_state::{Composer as Mode, Waiting};
-use app_core::RowKind;
 use wire::{
     AgentCapabilities, ByteKey, Catalogue, OfferedCommand, OfferedModel, OfferedSkill, SignIn,
     SignInState, Snapshot,

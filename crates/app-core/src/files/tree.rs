@@ -6,9 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use wire::{ErrorCode, ErrorReason, FolderEntry, FolderEntryKind, ListFolderResponse};
-
 use ui_format::{FoundName, FoundRun, Names, file_path, found_line};
+use wire::{ErrorCode, ErrorReason, FolderEntry, FolderEntryKind, ListFolderResponse};
 
 use crate::Repository;
 
@@ -514,7 +513,11 @@ impl Folders {
     ) -> (Vec<FoundFile>, usize) {
         let ours = self.repository.as_deref() == Some(top);
         let changed = |path: &str| ours.then(|| self.changes.get(path)).flatten().copied();
-        let found = names.find(words, |path| changed(path).is_some(), ui_format::MOST_NAMES + 1);
+        let found = names.find(
+            words,
+            |path| changed(path).is_some(),
+            ui_format::MOST_NAMES + 1,
+        );
         let total = found.len();
         let files = (found.into_iter().take(most))
             .map(|FoundName { path, name, folder }| FoundFile {

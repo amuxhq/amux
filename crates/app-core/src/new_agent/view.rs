@@ -1,4 +1,3 @@
-use crate::{NewAgentPick, Reach, SettingChange};
 use wire::{AgentNameProblem, ByteKey};
 
 use super::folders::{FoldersView, in_repository};
@@ -7,7 +6,7 @@ use super::rules::{devices, plan_after, platform};
 use super::{Device, FoldersAct, Manner, NewAgent, NewAgentAct, WhyNot};
 use crate::kit::{Given, ProfileId, Shared, Told};
 use crate::message::{Chip, NotAttached};
-use crate::{Act, FieldId, Offer, Why};
+use crate::{Act, FieldId, NewAgentPick, Offer, Reach, SettingChange, Why};
 
 /// The page an agent is started from.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

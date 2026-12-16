@@ -1,10 +1,10 @@
 //! The pages over home: usage, settings and reporting a problem.
 
+use app_core::ActivityRange;
 use app_core::kit::{Kind, Ms};
 use app_test::START;
 use app_world::{Machine, SESSION, WEEK, World};
 use tui::Theme;
-use app_core::ActivityRange;
 
 use super::Shown;
 use super::world::{ADA, lonely, press, term};

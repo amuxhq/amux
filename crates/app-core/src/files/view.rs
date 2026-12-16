@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{FileCrumb, FilesFound, FilesProblem, FolderRow, LinesChanged, MarkedLines};
 use wire::ByteKey;
 
 use super::page::{Body, OpenFile};
@@ -9,7 +8,10 @@ use super::{
     CopyFailed, FileAct, FileFind, Files, FilesAct, FilesOf, FindAct, Finder, Listing, local,
 };
 use crate::kit::{Given, Keyed, RowsMoved, Shared, Told, memos_off};
-use crate::{Offer, Tool, Why, parts};
+use crate::{
+    FileCrumb, FilesFound, FilesProblem, FolderRow, LinesChanged, MarkedLines, Offer, Tool, Why,
+    parts,
+};
 
 /// The rows of a folder, in order.
 pub type FolderRows = Shared<Vec<Shared<FolderRow>>>;

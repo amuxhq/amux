@@ -4,11 +4,11 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
+use ui_format::find::{FoundRun, Names, found_line, held_in, name_found};
 use wire::{ReviewFileDiff, ReviewLineKind};
 
-use ui_format::find::{FoundRun, Names, found_line, held_in, name_found};
-use crate::review::page::{ReviewFileHead, ReviewPageComposer};
 use crate::review::diff_rows::key;
+use crate::review::page::{ReviewFileHead, ReviewPageComposer};
 
 const MOST_FILES: usize = 5;
 const MOST_DEFINITIONS: usize = 6;

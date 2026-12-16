@@ -13,9 +13,9 @@
 use std::collections::{HashMap, HashSet};
 
 use app_core::feed::FeedRows;
+use app_core::{Row, RowKind};
 use ratatui::text::Line;
 use ui_state::Key;
-use app_core::{Row, RowKind};
 
 use crate::chat::feed::{self, Header, LineHits, Placement};
 use crate::chat::rows::{GroupLine, RowFacts, row_lines};

@@ -8,8 +8,8 @@ use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId, Page, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct, ToolsView};
 use app_world::{World, experiments};
-use ui_state::AgentKey;
 use ui_format::FileLink;
+use ui_state::AgentKey;
 use wire::ByteKey;
 
 use crate::support::{Home, at_home, home_from_afar, row};

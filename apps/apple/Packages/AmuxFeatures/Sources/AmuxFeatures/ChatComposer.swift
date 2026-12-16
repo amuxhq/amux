@@ -660,7 +660,6 @@ struct PlusCard: View {
     let runsOn: RunsOn?
     let onPickPhotos: () -> Void
     let onPickFiles: () -> Void
-    let onTakePhoto: () -> Void
     let openPermissions: () -> Void
 
     var body: some View {
@@ -668,14 +667,6 @@ struct PlusCard: View {
             HStack(spacing: 10) {
                 tile(String(localized: "Photo"), id: "chat.attach.photo", action: onPickPhotos) {
                     Icon(.image, size: 29).foregroundStyle(design.ink.color)
-                }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    tile(String(localized: "Camera"), id: "chat.attach.camera", action: onTakePhoto) {
-                        Image(systemName: "camera")
-                            .font(.system(size: 23, weight: .regular))
-                            .foregroundStyle(design.ink.color)
-                            .frame(height: 29)
-                    }
                 }
                 tile(String(localized: "File"), id: "chat.attach.file", action: onPickFiles) {
                     Icon(.file, size: 29).foregroundStyle(design.ink.color)

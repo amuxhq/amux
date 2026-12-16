@@ -9,11 +9,10 @@ use app_core::setup::{
     SetupAct, SetupAgentState, SetupHome, SetupPairing, SetupPairingWay, SetupRepositories,
     SetupScreen, SetupSignIn, SetupStepView, SetupView,
 };
-use app_core::{Act, FieldId, Offer, Page, Why};
+use app_core::{Act, FieldId, HomeCard, Offer, Page, SetupOrder, SetupStep, Why};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use app_core::{HomeCard, SetupOrder, SetupStep};
 use wire::ByteKey;
 
 const ADA: &str = "ada@example.com";

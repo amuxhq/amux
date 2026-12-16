@@ -5,13 +5,12 @@ use app_core::composer::{ComposerAct, ComposerView, QueuedView, UnderwayView};
 use app_core::fleet::{AgentListView, AgentQuestion, AgentRow, AgentView, AgentsView, FleetAct};
 use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind, Words};
 use app_core::message::{MessageAct, Picked};
-use app_core::{Act, ChatPane, FieldId, Offer, Page};
+use app_core::{Act, ChatPane, FieldId, Offer, Page, RowKind};
 use app_desk::{DeskCore, DeskFrame, DeskIntent, DeskOffer, Rail};
 use app_test::TestApp;
 use app_world::{Ask, Held, Machine, Step, Tool, ToolClass, World};
-use ui_state::AgentKey;
-use app_core::RowKind;
 use ui_format::{AttachmentView, ProsePart, Segment};
+use ui_state::AgentKey;
 use wire::ByteKey;
 
 pub struct Desk {
@@ -46,7 +45,7 @@ pub fn far_away_after_a_long_chat() -> Desk {
     let mut w = World::new(1);
     let studio = w.machine("studio");
     let laptop = w.machine("laptop");
-    let agent = long_chat(studio);
+    let agent = long_chat(&mut w, studio);
     w.pair(studio, laptop);
     Desk::open_at(w, studio, laptop, agent)
 }
@@ -55,13 +54,13 @@ pub fn far_away_after_a_long_chat() -> Desk {
 pub fn at_a_long_chat() -> Desk {
     let mut w = World::new(1);
     let studio = w.machine("studio");
-    let agent = long_chat(studio);
+    let agent = long_chat(&mut w, studio);
     Desk::open_at(w, studio, studio, agent)
 }
 
 /// An agent with more turns than an app loads at once, or a device keeps of
 /// another's chat before anybody reads back in it.
-fn long_chat(studio: Machine) -> AgentKey {
+fn long_chat(w: &mut World, studio: Machine) -> AgentKey {
     let agent = studio.agent("fix-login");
     studio.say(&agent, "the first thing");
     let answer = [
@@ -71,9 +70,11 @@ fn long_chat(studio: Machine) -> AgentKey {
         Step::TurnEnd,
     ];
     studio.agent_does(&agent, &answer);
-    for n in 1..=70 {
+    w.settle();
+    for n in 1..=75 {
         studio.say(&agent, &format!("question {n}"));
         studio.agent_says(&agent, &format!("answer {n}"));
+        w.settle();
     }
     agent
 }

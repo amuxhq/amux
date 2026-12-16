@@ -7,11 +7,10 @@ use app_core::setup::{
     SetupAct, SetupAgentState, SetupHome, SetupPairing, SetupPairingWay, SetupScreen, SetupSignIn,
     SetupStepView, SetupView,
 };
-use app_core::{Act, FieldId, Offer, Page};
+use app_core::{Act, FieldId, HomeCard, Offer, Page, SetupStep};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use app_core::{HomeCard, SetupStep};
 use wire::ByteKey;
 
 use crate::desk::Screens;

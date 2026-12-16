@@ -25,7 +25,6 @@ public struct ChatScreen: View {
     let back: @MainActor () -> Void
     let onPickPhotos: @MainActor () -> Void
     let onPickFiles: @MainActor () -> Void
-    let onTakePhoto: @MainActor () -> Void
 
     /// Whether the plus card stands open over the composer.
     @State private var plusOpen = false
@@ -59,15 +58,13 @@ public struct ChatScreen: View {
     public init(
         chat: ChatMirror, id: ChatId, back: @escaping @MainActor () -> Void,
         onPickPhotos: @escaping @MainActor () -> Void = {},
-        onPickFiles: @escaping @MainActor () -> Void = {},
-        onTakePhoto: @escaping @MainActor () -> Void = {}
+        onPickFiles: @escaping @MainActor () -> Void = {}
     ) {
         self.chat = chat
         self.id = id
         self.back = back
         self.onPickPhotos = onPickPhotos
         self.onPickFiles = onPickFiles
-        self.onTakePhoto = onTakePhoto
     }
 
     /// How much of the chat a docked ask card always leaves showing above
@@ -108,7 +105,7 @@ public struct ChatScreen: View {
             ChatStanding(
                 chat: chat, id: id, host: host, plusOpen: $plusOpen, putDown: putDown,
                 askRoom: screenHeight.map { max(0, $0 - headerHeight - Self.feedGlimpse) },
-                onPickPhotos: onPickPhotos, onPickFiles: onPickFiles, onTakePhoto: onTakePhoto)
+                onPickPhotos: onPickPhotos, onPickFiles: onPickFiles)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { standingHeight = $0 }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
@@ -693,7 +690,6 @@ private struct ChatStanding: View {
     let askRoom: CGFloat?
     let onPickPhotos: @MainActor () -> Void
     let onPickFiles: @MainActor () -> Void
-    let onTakePhoto: @MainActor () -> Void
 
     @State private var handle = CoreComposerHandle()
     @State private var focused = false
@@ -750,11 +746,6 @@ private struct ChatStanding: View {
                         plusOpen = false
                         focused = false
                         onPickFiles()
-                    },
-                    onTakePhoto: {
-                        plusOpen = false
-                        focused = false
-                        onTakePhoto()
                     },
                     openPermissions: {
                         plusOpen = false

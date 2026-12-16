@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::{ReviewChip, ReviewNotice, ReviewRow, ReviewRowOf, ReviewView, file_head};
 use ui_format::LineKind;
 use wire::{
     EditReviewRequest, EditReviewResponse, ErrorCode, OpenReviewRequest, OpenReviewResponse,
@@ -22,6 +21,7 @@ use crate::composer::{Comments, ComposerNews};
 use crate::fleet::NotDone;
 use crate::kit::{ChatId, Cx, Failure, Ms, Outcome, Told, Words};
 use crate::pane::Tool;
+use crate::{ReviewChip, ReviewNotice, ReviewRow, ReviewRowOf, ReviewView, file_head};
 
 /// How long after a call that did not get through the device is asked again,
 /// when it seems in reach all along. One that went out of reach is asked

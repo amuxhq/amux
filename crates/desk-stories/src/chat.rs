@@ -11,12 +11,11 @@ use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::kit::Kind;
 use app_core::message::MessageAct;
-use app_core::{Act, ChatPane, Offer};
+use app_core::{Act, ActivityNotice, ChatPane, Offer, RowKind, SecondLine, TurnEnding};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Step, World};
 use prost::Message;
 use serde_json::{Value, json};
-use app_core::{ActivityNotice, RowKind, SecondLine, TurnEnding};
 use ui_format::{AttachmentView, ProsePart};
 use wire::ByteKey;
 

@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use ui_state::{Key, SessionState};
 use app_core::{FoldState, Row, feed};
+use ui_state::{Key, SessionState};
 use wire::{Kind, Phase};
 
 /// The window's cap: more rows than any case here delivers.

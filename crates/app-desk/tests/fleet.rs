@@ -3,11 +3,10 @@
 use app_core::accounts::AccountsAct;
 use app_core::fleet::{FleetAct, NoAgents, Walk};
 use app_core::kit::HostNews;
-use app_core::{Act, FieldId, Offer, Page, Why};
+use app_core::{Act, FieldId, FleetOnly, Offer, Page, RowState, SecondLine, SectionKind, Why};
 use app_desk::{DeskIntent, SidebarAct};
 use app_world::{Step, World};
 use ui_state::{AgentKey, ExitCause};
-use app_core::{FleetOnly, RowState, SecondLine, SectionKind};
 use wire::ByteKey;
 
 use crate::support::{

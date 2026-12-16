@@ -7,11 +7,13 @@ use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
     ReviewSpot, ReviewWritingView, SeatAt, TextInstead, WrittenOf,
 };
-use app_core::{Act, FieldId, Offer, Why};
+use app_core::{
+    Act, FieldId, Offer, ReviewBanner, ReviewCommentState, ReviewHeader, ReviewRow, ReviewRowOf,
+    ReviewView, Why,
+};
 use app_desk::{DeskCore, DeskIntent, Shows};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use app_core::{ReviewBanner, ReviewCommentState, ReviewHeader, ReviewRow, ReviewRowOf, ReviewView};
 use ui_format::{LineKind, SentReviewRef};
 use wire::ByteKey;
 

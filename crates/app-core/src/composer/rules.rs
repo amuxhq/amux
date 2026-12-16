@@ -2,16 +2,16 @@ use ui_state::{
     Composer as Mode, InputOutcome, InputState, InputWhat, ItemClass, JobStop, PhaseView, Refusal,
     RefusalReason, SessionState,
 };
-use crate::{feed::inputs::Act as KindAct, Slash, act_input};
 use wire::{Input, PromptInput, PromptSubmission, SendQueuedNow, StopJob, WithdrawQueued};
 
 use super::{
     Around, Carried, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated,
     Dictation, First, Notice, Parcel, Restarting, Withdrawing,
 };
-use crate::Why;
+use crate::feed::inputs::Act as KindAct;
 use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, Told, Words};
 use crate::message::{Message, MessageAct};
+use crate::{Slash, Why, act_input};
 
 /// How long after a change it is kept: soon enough that a crash costs a few
 /// letters, and not at every letter.

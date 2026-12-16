@@ -10,12 +10,11 @@ use app_core::files::{
     Listing,
 };
 use app_core::kit::ChatId;
-use app_core::{Act, FieldId, Tool};
+use app_core::{Act, FieldId, FilesProblem, FolderRowOf, Tool};
 use app_term::TermIntent;
 use ratatui::Frame as Paint;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use app_core::{FilesProblem, FolderRowOf};
 use ui_format::FileLink;
 use wire::ByteKey;
 

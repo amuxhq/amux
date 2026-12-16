@@ -28,8 +28,8 @@ use ui_state::{
 };
 use wire::{Agent, Kind};
 
-use crate::fleet::projection::ExitCause;
 use crate::feed::rows::CallPhase;
+use crate::fleet::projection::ExitCause;
 use crate::fleet::status::Tone;
 
 /// Where an agent a call opened stands, as the call's row says it.

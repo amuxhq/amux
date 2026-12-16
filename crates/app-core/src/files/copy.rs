@@ -3,14 +3,13 @@
 
 use std::sync::Arc;
 
-use crate::FilesProblem;
 use wire::ByteKey;
 use wire::read_file_response::Part;
 
 use super::page::Read;
 use super::{FileContent, FilesAct, FilesOf, problem};
-use crate::Offer;
 use crate::kit::{CopySaid, CopyStep, Cx, Effect, Listening};
+use crate::{FilesProblem, Offer};
 
 #[derive(Debug)]
 pub(super) struct Copying {

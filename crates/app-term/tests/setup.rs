@@ -1,10 +1,10 @@
 //! Setting up, the first time amux runs on a machine: it takes the window
 //! over home and has every key but Ctrl+C.
 
+use app_core::SetupStep;
 use app_core::setup::{SetupScreen, SetupStepView};
 use app_term::{Code, Keys, TermConfig};
 use app_world::World;
-use app_core::SetupStep;
 
 use crate::support::Term;
 

@@ -11,13 +11,12 @@ use app_bridge::{DeskApp, FileRead, attach_desk};
 use app_core::composer::ComposerAct;
 use app_core::kit::{ChatId, Effect, Handed as _, Words};
 use app_core::message::{MessageAct, Picked};
-use app_core::{Act, ChatPane, ScreenMoved};
+use app_core::{Act, ChatPane, RowKind, ScreenMoved};
 use app_desk::{DeskChanges, DeskConfig, DeskIntent, DeskScreen};
 use app_driver::Woken;
 use net_harness::{AgentDecl, FakeKind, Net, PATIENCE, Topology};
 use provider_fakes::script::Step;
 use ui_state::AgentKey;
-use app_core::RowKind;
 
 fn topology() -> Topology {
     let steps = vec![
@@ -34,9 +33,7 @@ fn topology() -> Topology {
         .kind(FakeKind::Claude)
         .steps(steps)
         .prompt("go");
-    Topology::new()
-        .host("desk")
-        .agent(worker)
+    Topology::new().host("desk").agent(worker)
 }
 
 struct Window {

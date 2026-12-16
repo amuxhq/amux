@@ -14,20 +14,20 @@
 //!
 //! `rules` is what happens, `view` is what is shown.
 
-pub mod session;
 mod rules;
+pub mod session;
 mod view;
 
 pub(crate) use rules::{accepted, show_prompt};
 use ui_state::InputId;
-use crate::ReviewChip;
-pub use crate::{ClientCommand, Lands, Underway};
 pub use view::{ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
 use wire::{Attachment, ByteKey, PromptInput};
 
+use crate::ReviewChip;
 use crate::act::Gone;
 use crate::kit::{Memo, Ms, Outcome, Words};
 use crate::message::{Message, MessageAct, NotAttached};
+pub use crate::{ClientCommand, Lands, Underway};
 
 /// What a person does in a chat's composer.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]

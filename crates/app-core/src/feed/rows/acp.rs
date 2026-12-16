@@ -3,6 +3,8 @@
 //! gave it (read, edit, execute…), the files it names and the changes it
 //! carries, and an agent's own words stand where it gives no more.
 
+use ui_format::code::LineKind;
+use ui_format::text::{terminal_text, within};
 use ui_state::{Held, SessionState};
 use wire::{AcpToolKind, acp_item};
 
@@ -12,8 +14,6 @@ use super::{
     call_phase, chat_text, command_output, compaction, continued, counts, decision_view, duration,
     error, explore_result, first_change, prose, thinking, unrecognized,
 };
-use ui_format::code::LineKind;
-use ui_format::text::{terminal_text, within};
 
 /// The row kind, the decision meta, and whether it failed.
 pub(super) fn kind_of(

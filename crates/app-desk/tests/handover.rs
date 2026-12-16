@@ -1,11 +1,10 @@
 //! What crosses to the native side: only what it does not hold yet.
 
-use app_core::Act;
 use app_core::feed::FeedAct;
 use app_core::kit::Tally;
+use app_core::{Act, RowKind};
 use app_desk::DeskCore;
 use serde_json::json;
-use app_core::RowKind;
 use ui_format::{AttachmentView, ProsePart};
 use wire::BlobRef;
 

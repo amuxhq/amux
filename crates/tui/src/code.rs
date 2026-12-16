@@ -148,9 +148,9 @@ pub(crate) fn widened(mut runs: Runs) -> Runs {
 
 #[cfg(test)]
 mod tests {
-    use ratatui::text::Line;
     use app_core::PatchHead;
-use ui_format::{LineKind, PatchHunk, PatchLine, TokenKind};
+    use ratatui::text::Line;
+    use ui_format::{LineKind, PatchHunk, PatchLine, TokenKind};
 
     use super::*;
 

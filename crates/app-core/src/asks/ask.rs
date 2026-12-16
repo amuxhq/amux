@@ -3,15 +3,15 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ui_format::markdown::{InlineRun, Markdown, inline_runs};
+use ui_format::text::within;
 use ui_state::{InputState, OpenAsk, Refusal, SessionState};
 use wire::{ClaudeAnswer, CodexAnswer, CodexDecision, claude_answer, claude_ask, codex_ask};
 
 use crate::asks::form::{FormField, form_fields};
-use ui_format::markdown::{InlineRun, Markdown, inline_runs};
 use crate::feed::rows::{
     FilePatch, change_hunks, codex_file, counts, first_change, plan_parts, replaced_hunks,
 };
-use ui_format::text::within;
 
 #[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
 pub struct AskCard {
@@ -1306,8 +1306,9 @@ fn elsewhere(home: &str, cwd: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use ui_format::code::LineKind;
+
+    use super::*;
 
     fn words(of: &[&str]) -> Vec<String> {
         of.iter().map(|word| (*word).to_owned()).collect()

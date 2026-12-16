@@ -182,6 +182,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     shared.message_consumed(envelope.as_bytes());
                     return;
                 }
+                shared.turn_started();
                 let input_id = shared.reflect_prompt().unwrap_or_default();
                 let entry = wire::QueuedInput {
                     input_id: input_id.clone(),

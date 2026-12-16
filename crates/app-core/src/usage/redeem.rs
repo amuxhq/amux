@@ -6,11 +6,11 @@
 //! more is redeemed of the account until a device has read what is left.
 
 use ui_state::{FleetState, HostId};
-use crate::ResetRedeemed;
 use wire::{RedeemOutcome, RedeemResetRequest, RedeemResetResponse};
 
 use super::view::RedeemStanding;
 use super::{ResetOf, Usage, here, in_reach};
+use crate::ResetRedeemed;
 use crate::kit::{Cx, Failure, HostFacts, Ms, Outcome, ProfileId};
 
 /// How long after one ask to read the limits the next may go: a device asked

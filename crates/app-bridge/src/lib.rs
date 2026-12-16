@@ -10,18 +10,18 @@ mod installed;
 #[cfg(unix)]
 mod unix;
 
+pub use core::{DeskApp, FileRead, ReadFile, attach_desk, desk_start};
+#[cfg(unix)]
+pub use core::{PhoneApp, phone_start};
 use std::sync::OnceLock;
 
-pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_embedded::Phone;
+pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_values::{
     AccountReply, AccountRequest, AppUpdate, AttachConfig, BridgeError, InstallOptions, Installed,
     Lifecycle, UpdateCheck,
 };
 pub use client::Surface;
-pub use core::{DeskApp, FileRead, ReadFile, attach_desk, desk_start};
-#[cfg(unix)]
-pub use core::{PhoneApp, phone_start};
 
 /// What a stopped runtime answers.
 const STOPPED: &str = "the runtime has stopped";
@@ -228,7 +228,7 @@ fn overrides(config: &StartConfig) -> Result<EdgeOverrides, String> {
     Ok(overrides)
 }
 
-#[cfg(unix)]
+#[allow(dead_code)]
 fn from_hex(hex: &str) -> Option<Vec<u8>> {
     (0..hex.len())
         .step_by(2)
@@ -245,10 +245,7 @@ mod tests {
         let v = version();
         assert!(v.starts_with(node::version()));
         assert_eq!(v.ends_with("+debug-tools"), cfg!(feature = "debug-tools"));
-        #[cfg(unix)]
-        {
-            assert_eq!(from_hex("0a1bff"), Some(vec![0x0a, 0x1b, 0xff]));
-            assert_eq!(from_hex("zz"), None);
-        }
+        assert_eq!(from_hex("0a1bff"), Some(vec![0x0a, 0x1b, 0xff]));
+        assert_eq!(from_hex("zz"), None);
     }
 }

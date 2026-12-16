@@ -225,6 +225,7 @@ CRATES = {
         "dev": [
             "//crates/app-world:app-world",
             "//crates/net-harness:net-harness",
+            "//crates/os:os",
             "//crates/provider-fakes:provider-fakes",
             "//crates/ui-state:ui-state"
         ]
@@ -560,6 +561,7 @@ CRATES = {
             "//crates/app-desk:app-desk",
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
+            "//crates/os:os",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",

@@ -272,11 +272,10 @@ fn no_limits(screens: &Screens) {
         account.plan = "API key".to_owned();
         account.windows.clear();
     });
-    u.p.w
-        .at_provider("codex", "ops@example.com", |account| {
-            account.plan = "Amazon Bedrock".to_owned();
-            account.windows.clear();
-        });
+    u.p.w.at_provider("codex", "ops@example.com", |account| {
+        account.plan = "Amazon Bedrock".to_owned();
+        account.windows.clear();
+    });
     u.mac.signs_in_to("claude", ADA);
     u.build_box.signs_in_to("codex", "ops@example.com");
     let work = [

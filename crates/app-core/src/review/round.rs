@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::{ReviewNotice, ReviewView};
 use ui_format::SentReviewRef;
 use wire::{ChangedFile, GetReviewFilesResponse, OpenReviewResponse, ReviewSummary};
 
@@ -12,6 +11,7 @@ use super::sheet::{self, Choices, Sheet};
 use super::summaries::round_of;
 use super::view::TextInstead;
 use crate::kit::{ChatId, Cx, Failure, Listening, Outcome};
+use crate::{ReviewNotice, ReviewView};
 
 #[derive(Debug)]
 pub(super) struct Round {

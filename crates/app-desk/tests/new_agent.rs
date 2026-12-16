@@ -8,13 +8,12 @@ use app_core::new_agent::{
     AgentChoice, DeviceChoice, FolderGroupOf, FoldersAct, FoldersView, Manner, NewAgentAct,
     NewAgentView, Offered, PlaceRow, UnsureStart, WhyNot,
 };
-use app_core::{Act, ChatPane, FieldId, Offer, Page, Why};
+use app_core::{Act, ChatPane, FieldId, NewAgentPick, Offer, Page, RowKind, Why};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
-use ui_state::AgentKey;
-use app_core::{NewAgentPick, RowKind};
 use ui_format::ProsePart;
+use ui_state::AgentKey;
 use wire::ByteKey;
 
 /// A person on their laptop, with a second device in reach.

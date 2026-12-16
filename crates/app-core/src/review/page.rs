@@ -14,12 +14,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use ui_format::code::{LineKind, TokenKind};
+use ui_format::scopes::CodeScope;
 use wire::{ReviewComment, ReviewFileDiff, ReviewLine, ReviewSummary};
 
-use ui_format::code::{LineKind, TokenKind};
 use crate::card::overview::FileStatus;
 use crate::review::diff_rows::{Body, CodeRows, FileMaking, Place, outline};
-use ui_format::scopes::CodeScope;
 
 /// Which comparison the page shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]

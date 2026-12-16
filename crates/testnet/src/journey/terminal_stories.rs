@@ -14,7 +14,9 @@ use net_harness::door::Control;
 use serde_json::{Value, json};
 
 use super::common::*;
-use super::terminal::{TerminalJourney, agent_row, at_home, at_rest, chat_of, offered, working};
+use super::terminal::{
+    TerminalJourney, agent_row, at_home, at_rest, chat_of, offered, timed, working,
+};
 use super::{
     Proved, holds, items, negative_control, never_sent, phase, poll, prompts, quoted,
     reflected_once, root,
@@ -1181,12 +1183,14 @@ fn decide_plan_codex(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["· plan ─╯"])?;
     journey.type_text(&pane, PLAN_PROMPT)?;
     journey.keys(&pane, &["Enter"])?;
-    // The plan is in the feed while the turn still runs.
+    // The plan is in the feed while the turn still runs. Wait for the elapsed
+    // clock to tick once so the frame does not depend on load.
     journey.wait(
         &pane,
         |frame| {
             frame.contains("3. Delete the old journal.")
                 && working(frame)
+                && timed(frame)
                 && !frame.contains("Plan ready")
         },
         "the plan streaming",
@@ -1711,17 +1715,24 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
     journey.open_chat(&pane, "expired")?;
     journey.type_text(&pane, "Check the links.")?;
     journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(
+    journey.wait(
         &pane,
-        &[
-            "Claude needs you to sign in",
-            "Run claude and sign in with /login on desk.",
-            "Signed in elsewhere? Send a message to try again.",
-            "Message expired",
-        ],
+        |frame| {
+            at_rest(
+                frame,
+                &[
+                    "Failed after",
+                    "Claude needs you to sign in",
+                    "Run claude and sign in with /login on desk.",
+                    "Signed in elsewhere? Send a message to try again.",
+                    "Message expired",
+                ],
+            )
+        },
+        "the sign-in notice after the failed turn settles",
     )?;
-    journey.frame(&pane, "sign-in")?;
     let refused = journey.wait_chat("desk", "expired", |chat| phase(chat) == "IDLE", "refused")?;
+    journey.frame(&pane, "sign-in")?;
     reflected_once(&refused, "Check the links.")?;
     journey.type_text(&pane, "Try them again.")?;
     journey.keys(&pane, &["Enter"])?;
@@ -2639,9 +2650,12 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     journey.wait(
         &pane,
         // The offer goes before the stop lands: until then the composer
-        // says it is stopping and the command still runs.
+        // says it is stopping and the command still runs. Wait until the
+        // subagent's stopped state has also reached the header and rule.
         |frame| {
             frame.contains("Claude runs this subagent")
+                && frame.contains("stopped │")
+                && frame.contains("stopped ─")
                 && !frame.contains("ctrl+x stop")
                 && !frame.contains("Stopping…")
         },

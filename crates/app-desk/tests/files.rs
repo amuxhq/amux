@@ -10,10 +10,9 @@ use app_core::files::{
     FindView, Finder, LineRange, Listing,
 };
 use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, KeysTarget, Kind, Offer};
-use app_core::{Act, FieldId, Why};
+use app_core::{Act, FieldId, FilesProblem, FolderRow, FolderRowOf, LinesChanged, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, World};
-use app_core::{FilesProblem, FolderRow, FolderRowOf, LinesChanged};
 use ui_format::{AttachmentView, FileLink, FoundRun};
 use wire::ByteKey;
 

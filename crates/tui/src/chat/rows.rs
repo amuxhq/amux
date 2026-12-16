@@ -2,9 +2,9 @@
 //! and ` · ` meta; rows that open show their detail below when the reader
 //! expands them. Wording lives here; the facts come from `app_core::Row`.
 
+use app_core::{CallPhase, ExploreVerb, NoticeReason, NoticeSeverity, PatchHead, Row, RowKind};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use app_core::{CallPhase, ExploreVerb, NoticeReason, NoticeSeverity, PatchHead, Row, RowKind};
 use ui_format::{AttachmentView, LineKind, ProsePart, Segment};
 use wire::{BoundaryKind, EnvelopeKind, SendState};
 
@@ -766,7 +766,7 @@ pub(crate) fn rule(words: &str, width: usize, theme: Theme) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use app_core::PatchHead;
-use ui_format::{LineKind, PatchHunk, PatchLine};
+    use ui_format::{LineKind, PatchHunk, PatchLine};
 
     use super::*;
 

@@ -58,7 +58,10 @@ pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
 /// A new agent's create request: its provider and what was chosen for it;
 /// its host picks the kind from the provider. The caller fills in where
 /// and what else.
-pub fn create_request(provider: &str, chosen: &crate::settings::choices::NewAgentChoices) -> CreateAgentRequest {
+pub fn create_request(
+    provider: &str,
+    chosen: &crate::settings::choices::NewAgentChoices,
+) -> CreateAgentRequest {
     CreateAgentRequest {
         provider: provider.to_owned(),
         settings: Some(wire::AgentSettings {

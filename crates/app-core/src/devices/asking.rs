@@ -1,7 +1,6 @@
 //! Asking another device to pair: it answers, both people compare a number,
 //! and each says whether it matches.
 
-use crate::{PairEnd, pairing_digits};
 use wire::ask_to_pair_request::Of;
 use wire::ask_to_pair_response::News as Said;
 use wire::{AnswerAskResponse, AskToPairResponse, PairCompare, answer_ask_request};
@@ -11,7 +10,7 @@ use super::{DevicesAct, end_of};
 use crate::accounts::AccountsAct;
 use crate::body::News;
 use crate::kit::{Cx, Listening, Outcome, ProfileId};
-use crate::{Act, Offer};
+use crate::{Act, Offer, PairEnd, pairing_digits};
 
 /// A pairing on screen.
 #[derive(Debug)]

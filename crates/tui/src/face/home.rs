@@ -5,7 +5,9 @@
 //! list is scrolled.
 
 use app_core::fleet::{AgentQuestion, AgentRow, FleetAct};
-use app_core::{Act, AgentKey, FieldId};
+use app_core::{
+    Act, AgentKey, ExitCause, FieldId, FleetRow, RowState, SecondLine, SectionKind, SettleWarning,
+};
 use app_term::{Answer, Code, Go, Key, Keys, TermIntent, TermScreen};
 use ratatui::Frame as Paint;
 use ratatui::layout::{Position, Rect};
@@ -13,7 +15,6 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::DeleteWarning;
-use app_core::{ExitCause, FleetRow, RowState, SecondLine, SectionKind, SettleWarning};
 use wire::{Said, Wants};
 
 use super::field::Editor;

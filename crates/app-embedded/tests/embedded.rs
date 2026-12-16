@@ -11,13 +11,17 @@ use std::sync::{Arc, Condvar, Mutex};
 use app_core::composer::ComposerAct;
 use app_core::kit::{ChatId, Effect, Handed as _, HostNews, Words};
 use app_core::message::MessageAct;
-use app_core::{Act, ChatPane, ScreenMoved};
+use app_core::{
+    Act, ChatPane, ChatProblem, ComposerWait, DevicePlace, FleetCard, PairEnd, RowKind, ScreenMoved,
+};
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
 use app_embedded::{Cores, EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
-use app_phone::{PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart, PhoneScreen};
+use app_phone::{
+    PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart, PhoneScreen,
+};
 use app_values::{
     AccountBinding, BillingInterval, Found, HostProvider, HostView, PaywallFrom, ProfileView,
-    RelayLink, SignInOfferView, UsageEvent,
+    RelayLink, UsageEvent,
 };
 use client::{Surface, SystemClock};
 use futures_util::StreamExt as _;
@@ -28,7 +32,6 @@ use patience::{PATIENCE, until};
 use provider_fakes::script::Step;
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, Composer, Connection, FleetMsg, FleetState};
-use app_core::{ChatProblem, ComposerWait, DevicePlace, FleetCard, PairEnd, RowKind};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -586,9 +589,8 @@ async fn a_phone_pairs_by_code_and_reads_the_desks_agents_from_its_own_rows() {
     assert_eq!(pane.composer.wait, Some(ComposerWait::Reconnecting));
     app.set_foreground(true);
     app.eventually("the chat back and current", |app| {
-        app.pane(&chat).is_some_and(|pane| {
-            pane.feed.problem.is_none() && pane.composer.mode == Composer::Send
-        })
+        app.pane(&chat)
+            .is_some_and(|pane| pane.feed.problem.is_none() && pane.composer.mode == Composer::Send)
     })
     .await;
     app.send_words(&chat, "still there?");
@@ -1315,7 +1317,7 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
         loop {
             let now = offers.next().await.unwrap().unwrap();
             if let Some(offer) = now.offers.first() {
-                return SignInOfferView::from(offer);
+                return offer.clone();
             }
         }
     })
@@ -1326,7 +1328,7 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
 
     let profile = admin
         .answer_sign_in_offer(wire::AnswerSignInOfferRequest {
-            host_id: offer.host_id.into_vec(),
+            host_id: offer.host_id,
             accept: true,
         })
         .await

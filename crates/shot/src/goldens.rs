@@ -7,6 +7,11 @@
 //! The component goldens and the PNG renderer both draw this set.
 
 use app_core::kit::Kind;
+use app_core::{
+    AnswerView, AskRow, CallPhase, Decision, DecisionView, ExploreVerb, FileChangeView, FileRow,
+    Granted, OptionView, PatchHead, PermissionGrant, PlanVerdict, QuestionView, QueuedRow,
+    Resolution, Row, RowKind, Scope, TurnEnding,
+};
 use crossterm::event::KeyCode;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -17,7 +22,6 @@ use tui::chat::composer::QueueEntry;
 use tui::chat::feed;
 use tui::chat::rows::{RowFacts, row_lines};
 use tui::theme::Theme;
-use app_core::{AnswerView, AskRow, CallPhase, Decision, DecisionView, ExploreVerb, FileChangeView, FileRow, Granted, OptionView, PatchHead, PermissionGrant, PlanVerdict, QuestionView, QueuedRow, Resolution, Row, RowKind, Scope, TurnEnding};
 use ui_format::{AttachmentView, HunkStart, LineKind, PatchHunk, PatchLine, ProsePart, Segment};
 use wire::claude_ask::Body as Ask;
 use wire::claude_tool_input::Of;

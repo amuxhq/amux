@@ -5,9 +5,9 @@
 
 use std::collections::HashSet;
 
+use app_core::{FoldState, Placement, Row, Run, RunCounts, run_is_open, settle_fold, toggle_run};
 use prost::Message;
 use ui_state::{Key, Msg, SessionState};
-use app_core::{FoldState, Placement, Row, Run, RunCounts, run_is_open, settle_fold, toggle_run};
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
 pub(crate) fn event(of: session_event::Of) -> Msg {

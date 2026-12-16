@@ -1,12 +1,11 @@
 //! The card beside a chat: where its agent works, and what it has under
 //! way, in each state that changes how it is drawn.
 
-use app_core::Act;
 use app_core::card::{CardAct, CardView, Section, SectionLine, Urgent};
+use app_core::{Act, ChildStanding};
 use app_desk::DeskIntent;
 use app_world::{Machine, Step, World};
 use ui_state::AgentKey;
-use app_core::ChildStanding;
 use wire::{
     AgentCapabilities, AgentSettings, BackgroundJob, BackgroundJobs, BackgroundKind, Catalogue,
     ClaudeSnapshot, OfferedMode, OfferedModel, OfferedPermission, Snapshot, TaskList,

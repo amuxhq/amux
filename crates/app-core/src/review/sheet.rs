@@ -6,7 +6,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::{ReviewContextAsk, ReviewHeader, ReviewNotice, ReviewPageComposer, ReviewPageMeta, ReviewPageState, ReviewView, file_head};
 use wire::{
     ErrorCode, GetReviewFilesRequest, GetReviewFilesResponse, ReviewFileDiff, ReviewFileRequest,
     ReviewLine, ReviewLineRange, ReviewSummary,
@@ -16,6 +15,10 @@ use super::rows::ReviewRows;
 use super::summaries;
 use super::view::{ReviewMap, ReviewMapFile};
 use crate::kit::{ChatId, Cx, Failure, Listening, Shared};
+use crate::{
+    ReviewContextAsk, ReviewHeader, ReviewNotice, ReviewPageComposer, ReviewPageMeta,
+    ReviewPageState, ReviewView, file_head,
+};
 
 /// How many files are asked for first. A device compares and reads all the
 /// files of a call before it answers any, so the first call is small for the

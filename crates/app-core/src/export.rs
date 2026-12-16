@@ -3,7 +3,6 @@
 //! a generic one under the name of what it holds.
 
 use ui_state::AgentKey;
-use crate::{AskCard, ChatAgents, FilesFound, FolderRow, MarkedLines, ReviewCodeLine, ReviewFound, ReviewRow, Row, UsageView};
 use wire::ByteKey;
 
 use crate::act::{Act, Offer, Why};
@@ -16,6 +15,10 @@ use crate::kit::{ChatId, FileId, Given, RowsMoved, Shared, Words, Zone};
 use crate::review::{ReviewCode, ReviewMap, ReviewMapFile, ReviewMoved, SharedFound};
 use crate::terminals::{TerminalLine, TerminalLinesMoved};
 use crate::usage::ActivityPage;
+use crate::{
+    AskCard, ChatAgents, FilesFound, FolderRow, MarkedLines, ReviewCodeLine, ReviewFound,
+    ReviewRow, Row, UsageView,
+};
 
 uniffi::custom_newtype!(FileId, u32);
 

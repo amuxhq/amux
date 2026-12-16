@@ -9,9 +9,7 @@ use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::{Input, Kind, ProxySaid};
 use app_core::terminals::TerminalsAct;
-use app_core::{
-    Act, ActivityNotice, ChatPane, ChatProblem, FieldId, Offer, RowKind, Tool,
-};
+use app_core::{Act, ActivityNotice, ChatPane, ChatProblem, FieldId, Offer, RowKind, Tool};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::{Step, World, experiments};
 use ui_format::FileLink;
@@ -193,7 +191,11 @@ fn overview_snapshot() -> Snapshot {
         ("1", "Reproduce the flake", TaskListStatus::Completed),
         ("2", "Wait on the settled event", TaskListStatus::Completed),
         ("3", "Stress the test on CI", TaskListStatus::InProgress),
-        ("4", "Note the race in docs/RELAY.md", TaskListStatus::Pending),
+        (
+            "4",
+            "Note the race in docs/RELAY.md",
+            TaskListStatus::Pending,
+        ),
     ]);
     let job = BackgroundJob {
         key: "stress".to_owned(),
@@ -329,7 +331,9 @@ fn asks_and_plan(screens: &Screens) {
     // ask.question-large-text: question ask with long body & described options
     let mut cp = relay_pocket();
     cp.say(RELAY_ASKED);
-    cp.agent_does(&[said("Hit a Watchman file-handle limit before I could run the build.")]);
+    cp.agent_does(&[said(
+        "Hit a Watchman file-handle limit before I could run the build.",
+    )]);
     let option = |label: &str, description: &str, recommended: bool| wire::QuestionOption {
         label: label.to_owned(),
         description: description.to_owned(),
@@ -411,9 +415,7 @@ fn subagents(screens: &Screens) {
     assert!(
         matches!(
             pane(&cp).feed.activity,
-            Some(
-                ActivityNotice::SubagentsWaiting { .. } | ActivityNotice::SubagentsWorking { .. }
-            )
+            Some(ActivityNotice::SubagentsWaiting { .. } | ActivityNotice::SubagentsWorking { .. })
         ),
         "{:?}",
         pane(&cp).feed.activity
@@ -454,10 +456,7 @@ fn subagents(screens: &Screens) {
 fn queued(screens: &Screens) {
     let mut cp = ChatPocket::open("release-notes");
     cp.say("Draft the release notes for 0.9.0 from the changelog.");
-    cp.agent_does(&[
-        said("Reading the commits since 0.8.7."),
-        running(),
-    ]);
+    cp.agent_does(&[said("Reading the commits since 0.8.7."), running()]);
     cp.say("Mention the store reset too.");
     cp.say("Keep the list to six bullets.");
     assert_eq!(pane(&cp).composer.queue.len(), 2);
@@ -670,7 +669,8 @@ fn tools_extras(screens: &Screens) {
             rows: 12,
         },
     ));
-    cp.studio.terminals()[0].prints("cargo test -p relay\r\nrunning 4 tests\r\ntest result: ok. 4 passed\r\n");
+    cp.studio.terminals()[0]
+        .prints("cargo test -p relay\r\nrunning 4 tests\r\ntest result: ok. 4 passed\r\n");
     cp.p.w.settle();
     cp.p.w.advance(20);
     cp.write(screens, "terminal.live");

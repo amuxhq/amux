@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{FilesProblem, Folders, LinesChanged, Listed, MarkedLines, below};
 use wire::ChangeTotals;
 
 use super::{FilesOf, problem};
 use crate::kit::{Asked, Cx, Failure, Shared, Told};
+use crate::{FilesProblem, Folders, LinesChanged, Listed, MarkedLines, below};
 
 /// What the agent's list entry says it has changed.
 type Totals = (Option<ChangeTotals>, Option<ChangeTotals>);

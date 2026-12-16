@@ -10,11 +10,11 @@
 pub mod fold;
 pub mod inputs;
 pub mod live;
+mod messages;
 pub mod rows;
+mod rules;
 pub mod run;
 pub mod subagents;
-mod messages;
-mod rules;
 mod view;
 
 use std::cell::RefCell;
@@ -22,13 +22,12 @@ use std::cell::RefCell;
 pub use messages::{Jump, MessageCard, MessageMark, RulerView};
 pub(crate) use rules::opens;
 use ui_state::{AgentKey, Key};
-use crate::{ChatAgents, FoldState};
 pub(crate) use view::reach;
 pub use view::{AgentGo, BytesView, FeedMoved, FeedRows, FeedView, bytes};
 use wire::{BlobRef, ByteKey};
 
-use crate::Offer;
 use crate::kit::{Memo, Ms};
+use crate::{ChatAgents, FoldState, Offer};
 
 /// Where a reader is in a chat's history.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

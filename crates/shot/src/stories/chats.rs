@@ -3,14 +3,13 @@
 use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::kit::{ChatId, Kind};
 use app_core::review::ReviewAct;
-use app_core::{Act, FieldId};
+use app_core::{Act, FieldId, ReviewRowOf};
 use app_world::{Machine, Step, Tool, ToolClass, World};
 use crossterm::event::KeyCode;
 use serde_json::json;
 use tui::Theme;
-use ui_state::AgentKey;
-use app_core::ReviewRowOf;
 use ui_format::LineKind;
+use ui_state::AgentKey;
 use wire::claude_ask::Body as Ask;
 use wire::{
     AgentCapabilities, AgentSettings, BackgroundJob, BackgroundJobs, BackgroundKind, Catalogue,

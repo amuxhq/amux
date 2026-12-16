@@ -1,12 +1,11 @@
 use std::collections::BTreeSet;
 
 use ui_state::{AgentKey, Attention, DeleteWarning, FleetState, shown_name};
-use crate::{FleetCard, FleetOnly, SectionKind, SettleWarning};
 use wire::{Agent, ByteKey, Filing, HostEntry};
 
 use super::{AgentMenu, AgentRows, Asking, Change, Fleet, FleetAct};
 use crate::kit::{ChatId, Failure, Given, Have, NotSent, ProfileId, Shared, Told};
-use crate::{Act, Offer, Why};
+use crate::{Act, FleetCard, FleetOnly, Offer, SectionKind, SettleWarning, Why};
 
 /// What stands around the rows of the list.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

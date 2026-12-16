@@ -1,12 +1,14 @@
-use ui_state::{Composer as Mode, InputId};
-use crate::{CommandMatch, ComposerWait, LimitReached, QueuedRow, ReviewChip, SentPrompt, SignInView, Underway};
 use ui_format::ProsePart;
+use ui_state::{Composer as Mode, InputId};
 
 use super::{Around, Composer, ComposerAct, Dictation, Notice, rules};
 use crate::act::Gone;
 use crate::kit::{ChatId, Given, Shared, Told};
 use crate::message::{Chip, MessageAct};
-use crate::{Act, Offer, Why};
+use crate::{
+    Act, CommandMatch, ComposerWait, LimitReached, Offer, QueuedRow, ReviewChip, SentPrompt,
+    SignInView, Underway, Why,
+};
 
 /// How many commands are offered at once.
 const COMMANDS: usize = 5;

@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use crate::asks::ask::{
     AskBody, AskCard, ChoiceOutcome, QuestionResponse, answer_input, question_answer, reply_answer,
 };
-use crate::asks::form::{FieldProblem, FormField, FormProblem, FormValue, form_answer, form_problems};
+use crate::asks::form::{
+    FieldProblem, FormField, FormProblem, FormValue, form_answer, form_problems,
+};
 
 /// Minimal, round-trippable facts from an [`AskCard`] that the reducer needs.
 ///

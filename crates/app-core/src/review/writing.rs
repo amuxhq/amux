@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use crate::{ReviewCodeLine, ReviewHeader, ReviewRow, ReviewRowOf, file_head};
 use wire::{
     EditReviewResponse, ReviewAnchor, ReviewComment, ReviewPutComment, ReviewSummary, review_edit,
     review_placement,
@@ -15,6 +14,7 @@ use super::sheet::{Drawn, Sheet};
 use super::view::{ReviewCode, Seat, SeatAt, WrittenOf};
 use crate::fleet::NotDone;
 use crate::kit::{ChatId, Cx, Outcome, Shared};
+use crate::{ReviewCodeLine, ReviewHeader, ReviewRow, ReviewRowOf, file_head};
 
 #[derive(Debug)]
 pub(super) struct Writing {

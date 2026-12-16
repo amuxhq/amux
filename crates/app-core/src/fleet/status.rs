@@ -11,10 +11,10 @@ use ui_state::{
 };
 use wire::Filing;
 
-use crate::fleet::projection::{Offline, Reach, SettleTurn, SettleWarning};
 use crate::feed::rows::NoticeReason;
-use crate::settings::choices::PermissionChoice;
 use crate::feed::subagents::{GroupState, SubagentGroupSummary};
+use crate::fleet::projection::{Offline, Reach, SettleTurn, SettleWarning};
+use crate::settings::choices::PermissionChoice;
 
 /// Semantic emphasis / severity shared across TUI, Apple, and Android.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]

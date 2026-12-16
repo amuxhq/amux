@@ -4,12 +4,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::{FileCrumb, FilesProblem, FolderChoice, FolderChoices, Folders, Listed};
 use wire::{ByteKey, HostEntry};
 
 use super::{Folder, NewAgent, NewAgentAct, WhyNot};
 use crate::kit::{Asked, Cx, Failure, Field, Given, Outcome, ProfileId, Told, Words};
-use crate::{Act, Offer, Why};
+use crate::{
+    Act, FileCrumb, FilesProblem, FolderChoice, FolderChoices, Folders, Listed, Offer, Why,
+};
 
 /// What a person does in the chooser.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]

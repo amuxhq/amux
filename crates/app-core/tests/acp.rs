@@ -3,9 +3,9 @@
 //! resume, attachments), its provider is named as its host names it, and
 //! its asks offer exactly what the agent offered, a reply instead of any.
 
+use app_core::*;
 use prost::Message;
 use ui_state::{Composer, FleetMsg, FleetState, Msg, SessionState};
-use app_core::*;
 use wire::{Kind, Phase, SessionEvent, session_event};
 
 use crate::support::CAP;

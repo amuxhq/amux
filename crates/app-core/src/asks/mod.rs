@@ -22,13 +22,13 @@ mod view;
 use std::collections::BTreeMap;
 
 use ui_state::InputId;
-use crate::{AskCard, AskDraft, AskEvent};
 pub use view::{
     AnswerOffer, AsksView, FormEntry, FormFieldView, LinkView, NoteView, PickOffer, QuestionOffers,
     QuestionsView, ReplyView, SwitchView,
 };
 
 use crate::kit::{Field, Memo, Ms, Shared, Words};
+use crate::{AskCard, AskDraft, AskEvent};
 
 /// How an app puts the questions of one ask.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

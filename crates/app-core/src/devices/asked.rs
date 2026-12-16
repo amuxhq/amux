@@ -2,15 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::{PairEnd, pairing_digits};
 use wire::{AnswerAskResponse, ByteKey, WaitingAsk, answer_ask_request};
 
 use super::asking::others;
 use super::view::{AskFailed, AskView, offer};
 use super::{DevicesAct, end_of};
-use crate::Offer;
 use crate::body::News;
 use crate::kit::{Cx, Outcome, ProfileId, Told};
+use crate::{Offer, PairEnd, pairing_digits};
 
 #[derive(Debug, Default)]
 pub(super) struct Asked {

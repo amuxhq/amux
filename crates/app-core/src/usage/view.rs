@@ -1,10 +1,12 @@
-use crate::{ActivityBar, ActivityRange, ActivitySummary, AgentUse, ModelUse, ProviderPart, RepositoryUse, ResetRedeemed, ResetView, UsageAccount, UsedView};
 use wire::ByteKey;
 
 use super::activity::Activity;
 use super::{ResetOf, Usage, UsageAct, here};
 use crate::kit::{Memo, ProfileId, Shared, Told};
-use crate::{Act, Offer};
+use crate::{
+    Act, ActivityBar, ActivityRange, ActivitySummary, AgentUse, ModelUse, Offer, ProviderPart,
+    RepositoryUse, ResetRedeemed, ResetView, UsageAccount, UsedView,
+};
 
 /// The Usage page.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

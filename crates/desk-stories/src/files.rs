@@ -2,16 +2,14 @@
 //! the Devices part.
 
 use std::fs;
-use std::path::Path;
 
 use app_core::files::{FileShows, FilesAct, FilesOf, FilesPane, Finder, Listing};
 use app_core::kit::Kind;
-use app_core::{Act, FieldId, Offer, Page};
+use app_core::{Act, FieldId, FilesProblem, FolderRowOf, Offer, Page};
 use app_desk::{CodeStep, DeskIntent, Rail, Shows, ToolsAct};
 use app_world::{Machine, World};
-use ui_state::AgentKey;
-use app_core::{FilesProblem, FolderRowOf};
 use ui_format::FileLink;
+use ui_state::AgentKey;
 use wire::ByteKey;
 
 use crate::desk::{Desk, Screens};
@@ -174,7 +172,8 @@ pub fn write(screens: &Screens) {
     turn_to(&mut desk, tidy);
     go(&mut desk, ToolsAct::Open(Shows::Files));
     let documents = desk.studio.home().join("Documents");
-    shut(&documents, true);
+    let shut_guard = os::testing::faults::deny(&documents, os::testing::faults::Deny::All)
+        .expect("Documents is denied");
     for folder in ["Documents", "Downloads"] {
         let path = at(&desk, folder);
         files(&mut desk, FilesAct::Toggle(path));
@@ -188,7 +187,7 @@ pub fn write(screens: &Screens) {
         assert!(home.contains(&said.to_owned()), "{home:?}");
     }
     write("files.refused", &desk);
-    shut(&documents, false);
+    shut_guard.undo().expect("Documents is reopened");
     desk.w.release(held);
     desk.w.settle();
 
@@ -263,18 +262,6 @@ fn home(studio: Machine) {
         fs::create_dir_all(studio.home().join(empty)).expect("the folder is made");
     }
 }
-
-/// A folder its own account may not read, or may again. Only the Mac's
-/// storybook draws these screens, so it is shut as Unix does.
-#[cfg(unix)]
-fn shut(folder: &Path, shut: bool) {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = if shut { 0o000 } else { 0o755 };
-    fs::set_permissions(folder, fs::Permissions::from_mode(mode)).expect("its mode is set");
-}
-
-#[cfg(not(unix))]
-fn shut(_: &Path, _: bool) {}
 
 /// The chat of another agent of the studio's, open in place of the first.
 fn turn_to(desk: &mut Desk, agent: AgentKey) {

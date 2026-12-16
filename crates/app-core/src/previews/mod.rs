@@ -16,16 +16,16 @@
 //! (`crate::preview_link`), and the address field reads it as `localhost`.
 
 pub mod page_file;
-pub mod target;
 mod proxies;
 mod rules;
+pub mod target;
 mod view;
 
 pub use proxies::Proxies;
 pub use rules::target;
-pub use crate::PreviewTarget;
 pub use view::{PageKind, PageView, PreviewsView};
 
+pub use crate::PreviewTarget;
 use crate::kit::{Listening, Ms};
 
 /// What a person does to a chat's pages, and what their web views report.

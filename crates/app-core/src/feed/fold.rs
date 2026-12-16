@@ -340,7 +340,9 @@ impl Out<'_> {
     /// a folded turn draws its steers as plain bubbles.
     fn item(&mut self, held: &Held, steered: Option<bool>) {
         let order = held.item.order;
-        if self.seen.contains(&order) || crate::feed::run::folded_unbuilt(self.state, held, self.open) {
+        if self.seen.contains(&order)
+            || crate::feed::run::folded_unbuilt(self.state, held, self.open)
+        {
             return;
         }
         let transcript = self.state.transcript();

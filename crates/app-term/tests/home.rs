@@ -1,8 +1,8 @@
 //! The list of agents.
 
+use app_core::SectionKind;
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_term::Code;
-use app_core::SectionKind;
 
 use crate::support::at_home;
 

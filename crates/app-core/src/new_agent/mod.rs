@@ -36,13 +36,13 @@ use offers::Offers;
 use starts::Start;
 pub use starts::UnsureStart;
 use ui_state::AgentKey;
-use crate::NewAgentChoices;
-pub use crate::{FolderChoice, NewAgentPick};
 pub use view::{AgentChoice, ChosenFolder, DeviceChoice, NewAgentView};
 use wire::ByteKey;
 
+use crate::NewAgentChoices;
 use crate::kit::{ChatId, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
+pub use crate::{FolderChoice, NewAgentPick};
 
 /// What differs between apps in how an agent is started.
 #[derive(Clone, Debug, PartialEq, Eq)]

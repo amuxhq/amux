@@ -6,11 +6,12 @@ use app_core::devices::{
     DevicesView, ListChange, PairingStage,
 };
 use app_core::kit::{Effect, HostNews, KeysTarget, Kind};
-use app_core::{Act, FieldId, NotTaken, Offer, Page};
+use app_core::{
+    Act, AddStepState, DeviceLine, DevicePlace, FieldId, NotTaken, Offer, Page, PairEnd,
+};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail, WindowAct};
 use app_test::TestApp;
 use app_world::{Machine, World};
-use app_core::{AddStepState, DeviceLine, DevicePlace, PairEnd};
 use wire::ByteKey;
 
 const ADA: &str = "ada@example.com";

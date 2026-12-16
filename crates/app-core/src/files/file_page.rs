@@ -1,7 +1,6 @@
 //! A file off an agent's host, as the page every client shows it on.
 
 use serde::Serialize;
-
 use ui_format::{CodeScope, FileLink, Markdown};
 
 use crate::{FileCrumb, Folders};

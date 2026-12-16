@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use prost::Message as _;
-use crate::{NewAgentChoices, SettingsView};
 
 use crate::kit::{Asked, Cx, Memo, ProfileId, Shared};
+use crate::{NewAgentChoices, SettingsView};
 
 /// Whether a device has said what an agent offers there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]

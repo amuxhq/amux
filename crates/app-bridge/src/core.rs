@@ -216,14 +216,13 @@ impl DeskApp {
 mod phone {
     use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
+    use std::time::Duration;
 
     use app_core::ScreenMoved;
     use app_core::kit::HostNews;
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, StartConfig};
     use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
-    use std::time::Duration;
-
     use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
     use futures_util::StreamExt as _;

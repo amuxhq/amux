@@ -2,9 +2,12 @@
 //! agents used over a range, as the core holds them.
 
 use app_core::usage::{ActivityPage, RedeemStanding, Summed, UsagePage};
+use app_core::{
+    AccountOn, ActivityBar, ActivityRange, AgentUse, LimitStanding, LimitView, ProviderPart,
+    ResetRedeemed, ResetView, UsageAccount, UsedView,
+};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use app_core::{AccountOn, ActivityBar, ActivityRange, AgentUse, LimitStanding, LimitView, ProviderPart, ResetRedeemed, ResetView, UsageAccount, UsedView};
 
 use super::doc::{Doc, MARGIN};
 use crate::chat::feed::local_time;

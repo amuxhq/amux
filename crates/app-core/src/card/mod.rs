@@ -8,21 +8,24 @@
 //! - The parts of the card under headings stay folded as the person left
 //!   them, also in the next run: see [`Overview`] for how far that goes.
 
-pub mod overview;
 mod kept;
+pub mod overview;
 mod rules;
 mod view;
 
 pub use kept::Cards;
 use ui_state::{AgentKey, InputId, Refusal};
-use crate::ClientCommand;
-pub use crate::{EffortChoice, ModeChoice, ModelChoice, PermissionChoice, SettingChange, SettingsView, next_setting};
 pub use view::{
     CardView, EffortLine, JobLine, LiveWork, ModeLine, ModelLine, NotDoneView, PermissionLine,
     RelatedAgent, RunsOn, SectionLine, StopQuestion, Urgent, WorksIn,
 };
 
+use crate::ClientCommand;
 use crate::kit::Ms;
+pub use crate::{
+    EffortChoice, ModeChoice, ModelChoice, PermissionChoice, SettingChange, SettingsView,
+    next_setting,
+};
 
 /// Where an app has its card.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

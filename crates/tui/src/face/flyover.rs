@@ -2,10 +2,10 @@
 //! hairline border over the box being written in, its setting's name on
 //! the top edge, each choice numbered for the key that picks it.
 
+use app_core::Reach;
 use app_term::{Choice, Flyover, Setting, TermIntent, What};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use app_core::Reach;
 
 use super::{Click, Face};
 use crate::text::{self, push};

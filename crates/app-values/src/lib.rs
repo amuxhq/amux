@@ -14,13 +14,16 @@ mod terminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use app_core::{
+    ControlsSummary, DeviceLine, DevicePlace, QueuedRow, Reach, RefusedPrompt, Repository,
+    ReviewChip, SentPrompt, SessionComposer, SignInView,
+};
 pub use bridge::*;
 pub use code::*;
 use serde::{Deserialize, Serialize};
 pub use terminal::*;
-use ui_state::{AgentKey, Connection, Key, PhaseView};
-use app_core::{SessionComposer, ControlsSummary, DeviceLine, DevicePlace, QueuedRow, Reach, RefusedPrompt, Repository, ReviewChip, SentPrompt, SignInView};
 use ui_format::PLACEHOLDER;
+use ui_state::{AgentKey, Connection, Key, PhaseView};
 use wire::{BlobRef, Platform};
 
 /// What an embedded runtime starts from.

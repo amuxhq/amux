@@ -2,10 +2,10 @@
 //! the queued prompts and this client's unconfirmed inputs.
 
 use serde::Serialize;
+use ui_format::segments::{ProsePart, Segment, prose_parts, segments};
 use ui_state::{Activity, Composer, InputState, InputWhat, Refusal, SessionState, Waiting};
 use wire::SignInState;
 
-use ui_format::segments::{ProsePart, Segment, prose_parts, segments};
 use crate::settings::choices::CommandView;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -341,4 +341,3 @@ fn name_matches(name: &str, word: &str) -> bool {
             .split_once(':')
             .is_some_and(|(_, after)| after.starts_with(word))
 }
-

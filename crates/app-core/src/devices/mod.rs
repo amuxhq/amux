@@ -4,11 +4,11 @@
 //! one.
 
 pub mod adding;
-pub mod list;
-pub mod pairing;
 mod asked;
 mod asking;
 pub(crate) mod code;
+pub mod list;
+pub mod pairing;
 mod ssh;
 mod view;
 
@@ -18,8 +18,6 @@ use asked::Asked;
 use asking::{Asking, Pairing};
 use code::Code;
 use ssh::Ssh;
-pub use crate::Reach;
-use crate::{Device, DeviceLine, DevicePlace, PairEnd};
 pub use view::{
     AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
     CodeView, DeviceRow, DeviceTool, DeviceToolState, DevicesAround, DevicesProblem, DevicesView,
@@ -29,10 +27,11 @@ pub use view::{
 use wire::ask_to_pair_request::Of;
 use wire::{ByteKey, HostEntry, answer_ask_request};
 
+pub use crate::Reach;
 use crate::accounts::AccountsAct;
 use crate::body::News;
 use crate::kit::{Cx, Failure, Follow, Outcome, ProfileId, Told, Words};
-use crate::{Act, NotTaken, Offer, Why};
+use crate::{Act, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
 
 /// What a person does to the device list, or with a device on it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]

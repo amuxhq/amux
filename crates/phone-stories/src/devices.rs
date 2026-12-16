@@ -118,7 +118,9 @@ fn unpaired(screens: &Screens) {
 
     let mut there = Pocket::at(w, build_box, PhoneConfig::android());
     there.go(PhoneIntent::Tab(Tab::Devices));
-    let mut app = there.w.attach_with::<PhoneCore>(phone, PhoneConfig::android());
+    let mut app = there
+        .w
+        .attach_with::<PhoneCore>(phone, PhoneConfig::android());
     let profile = ByteKey(phone.profile());
     app.press_stale(Act::Accounts(app_core::accounts::AccountsAct::Switch(
         profile,
@@ -148,7 +150,12 @@ fn unpaired(screens: &Screens) {
     there.w.settle();
 
     // Put away the paired sheet so the devices list itself is on screen.
-    let put_away = page(&app).pairing.as_ref().expect("paired").put_away.clone();
+    let put_away = page(&app)
+        .pairing
+        .as_ref()
+        .expect("paired")
+        .put_away
+        .clone();
     app.press(&put_away);
     there.w.settle();
 
@@ -419,9 +426,6 @@ fn needs_account(screens: &Screens) {
         wire::pairing_error::Reason::NeedsPro,
         "Sign in to pair through the relay.",
     );
-    assert_eq!(
-        page(&bare.app).pairing.as_ref().expect("pairing").name,
-        MAC
-    );
+    assert_eq!(page(&bare.app).pairing.as_ref().expect("pairing").name, MAC);
     bare.write(screens, "pair.needs-account");
 }

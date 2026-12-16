@@ -1,6 +1,5 @@
 //! What is done to pages, and what becomes of them.
 
-use crate::{TypedAddress, preview_link, typed_address};
 use wire::read_file_response::Part;
 
 use super::proxies::host_and_port;
@@ -9,6 +8,7 @@ use super::{
     PreviewsAct, PreviewsNews, Proxies, literal_loopback,
 };
 use crate::kit::{ChatId, Cx, Effect, Ms, PageFile, Told};
+use crate::{TypedAddress, preview_link, typed_address};
 
 /// How long the first quiet try of a device out of reach waits.
 const FIRST_TRY: Ms = 500;

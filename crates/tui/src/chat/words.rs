@@ -1,9 +1,9 @@
 //! The words a chat says around its rows: how an agent ended, what stands
 //! in the way of sending, and the notices over its composer.
 
+use app_core::{ExitCause, FREE_PLAN_AWAY, Reach, RowKind};
 use ratatui::text::{Line, Span};
 use ui_state::{Composer, JobStop};
-use app_core::{ExitCause, FREE_PLAN_AWAY, Reach, RowKind};
 
 use super::draw::{ROUNDED, framed};
 use super::feed;
@@ -190,23 +190,27 @@ fn sign_in_steps(who: &str, hint: &str) -> Vec<(String, bool)> {
 /// Why the composer cannot send while the link to the agent's host is
 /// down, for the box's edge; None when it can.
 pub(crate) fn waiting_words(composer: &Composer, host: &str, reach: Reach) -> Option<String> {
-    Some(match app_core::composer_wait(composer, reach, Some(host))? {
-        app_core::ComposerWait::HostAway { host, away } => {
-            let host = host.as_deref().unwrap_or("");
-            match away {
-                app_core::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
-                app_core::AwayReason::DeviceSignedOut => {
-                    format!("{host} is away · this device is signed out")
+    Some(
+        match app_core::composer_wait(composer, reach, Some(host))? {
+            app_core::ComposerWait::HostAway { host, away } => {
+                let host = host.as_deref().unwrap_or("");
+                match away {
+                    app_core::AwayReason::DeviceRevoked => format!("{host} unpaired this device"),
+                    app_core::AwayReason::DeviceSignedOut => {
+                        format!("{host} is away · this device is signed out")
+                    }
+                    app_core::AwayReason::RelayNeedsPro => {
+                        format!("{host} is away · {FREE_PLAN_AWAY}")
+                    }
+                    app_core::AwayReason::Offline => format!("{host} is away"),
                 }
-                app_core::AwayReason::RelayNeedsPro => format!("{host} is away · {FREE_PLAN_AWAY}"),
-                app_core::AwayReason::Offline => format!("{host} is away"),
             }
-        }
-        // The client talks only to this machine's daemon: reconnecting is
-        // that daemon gone, never the agent's host, as home says it.
-        app_core::ComposerWait::Reconnecting => "reconnecting to amux".to_owned(),
-        app_core::ComposerWait::CatchingUp => "catching up".to_owned(),
-    })
+            // The client talks only to this machine's daemon: reconnecting is
+            // that daemon gone, never the agent's host, as home says it.
+            app_core::ComposerWait::Reconnecting => "reconnecting to amux".to_owned(),
+            app_core::ComposerWait::CatchingUp => "catching up".to_owned(),
+        },
+    )
 }
 
 /// In place of the composer once an agent that cannot be resumed has

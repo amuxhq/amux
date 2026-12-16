@@ -13,7 +13,9 @@ use app_core::asks::AsksView;
 use app_core::composer::ComposerView;
 use app_core::feed::{FeedAct, Spot as Reading};
 use app_core::kit::ChatId;
-use app_core::{Act, ChatPane, FieldId, Tool};
+use app_core::{
+    Act, ChatPane, ChatProblem, ControlsSummary, FieldId, Lands, RowState, Tool, Underway,
+};
 use app_term::{ChatAt, Code, Go, Key, Keys, TermIntent, TermScreen};
 use ratatui::Frame as Paint;
 use ratatui::layout::Rect;
@@ -21,7 +23,6 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use ui_state::Composer;
-use app_core::{ChatProblem, ControlsSummary, Lands, RowState, Underway};
 
 use super::layout::{Anchor, Block, Frame, Laid, Rows};
 use super::select::{self, FeedDrawn, On, Selection};
@@ -1257,9 +1258,9 @@ fn edge_title(
 /// Why something was not sent, attached or done, in the words a person
 /// reads on the composer's edge.
 fn notice_words(notice: &app_core::composer::Notice) -> String {
+    use app_core::ClientCommand;
     use app_core::composer::Notice;
     use app_core::message::NotAttachedWhy;
-    use app_core::ClientCommand;
     let list = |offered: &[String]| offered.join(", ");
     match notice {
         Notice::NotSent(refused) => format!("Not sent: {}", super::asks::refusal_words(refused)),
@@ -1543,9 +1544,12 @@ fn draw_ask(
         });
     }
     // Each step of a question starts again where an ask starts, not on the
-    // place the last step was left at.
+    // place the last step was left at. Reset the ask face for a new ask before
+    // recording its step, or the first draw's `face.ask(...)` wipes `step` and
+    // makes the next frame think the question stepped back to the first stop.
     let step = (asks.questions.as_ref()).map(|questions| (questions.step, questions.reviewing));
     let chat_face = face.chats.entry(chat.clone()).or_default();
+    chat_face.ask.ask(&asks.card.key);
     let stepped = !fresh && chat_face.ask.step != step;
     chat_face.ask.step = step;
     if stepped && let Some(page) = face.page.as_mut() {

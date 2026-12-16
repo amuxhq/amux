@@ -3,9 +3,11 @@
 
 use std::collections::HashMap;
 
+use app_core::{
+    AccountOn, ActivityRange, LimitStanding, UsageView, activity_edges, activity_view, usage_view,
+};
 use jiff::tz::TimeZone;
 use ui_state::{FleetMsg, FleetState};
-use app_core::{AccountOn, ActivityRange, LimitStanding, UsageView, activity_edges, activity_view, usage_view};
 use wire::{
     AccountOnHost, ActivityAgent, ActivityRow, GetActivityResponse, HostEntry, LimitWindow, Limits,
     ProviderAccount, ProviderOnHost, ResetCredit, ResetCredits, inventory_event, trusted,

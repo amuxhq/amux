@@ -12,11 +12,11 @@
 //! `rules` is what happens, `list` the rows in their order, `view` what is
 //! shown.
 
+mod list;
 pub mod projection;
 pub mod repository;
-pub mod status;
-mod list;
 mod rules;
+pub mod status;
 mod view;
 
 use std::cell::RefCell;
@@ -24,13 +24,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 pub use list::{AgentMenu, AgentRow, AgentRows, AgentsMoved};
 use ui_state::{AgentKey, DeleteWarning};
-use crate::{FleetOnly, SectionKind};
 pub use view::{
     AgentListView, AgentParent, AgentQuestion, AgentScope, AgentSection, AgentView, AgentsView,
     NoAgents, NotDone, NoticesView, TroubleView,
 };
 
 use crate::kit::{Asked, Field, Memo, Outcome, Words};
+use crate::{FleetOnly, SectionKind};
 
 /// What a person does to an agent from a list or from its chat, and to the
 /// list itself.

@@ -1,11 +1,10 @@
 use ui_state::{Composer as Mode, InputState, SessionState};
-use crate::{SettingChange, SettingsView, act_input, setting_input};
 use wire::{Input, StopJob};
 
 use super::view::LiveWork;
 use super::{AgentSetting, AskedOfAgent, Card, CardAct, Cards, NotDone, Overview, Speaking};
-use crate::News;
 use crate::kit::{ChatId, Cx, Ms};
+use crate::{News, SettingChange, SettingsView, act_input, setting_input};
 
 /// How long the card's edge says in words what went live.
 const SPEAKS_MS: Ms = 4_000;

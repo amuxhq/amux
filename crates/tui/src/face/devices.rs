@@ -2,12 +2,11 @@
 //! pair, the machines SSH reaches, and what is being done to any of them,
 //! each a click (or the arrows and Enter) away.
 
-use app_core::FieldId;
 use app_core::devices::{
     AddEnd, AddFailed, AddStep, AskView, CodeView, DeviceRow, DevicesView, Others, PairingStage,
 };
+use app_core::{AddStepState, DeviceLine, DevicePlace, FieldId};
 use app_term::TermIntent;
-use app_core::{AddStepState, DeviceLine, DevicePlace};
 
 use super::doc::{Doc, MARGIN};
 

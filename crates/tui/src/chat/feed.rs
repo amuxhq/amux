@@ -14,11 +14,15 @@
 
 use std::collections::BTreeMap;
 
+use app_core::{
+    AnswerView, AskRow, CallPhase, ChildAction, DecisionView, ExitCause, FileChangeView, FileRow,
+    GroupState, OpenedAgent, PlanVerdict, QuestionView, Resolution, Row, RowKind, Run, RunCounts,
+    TurnClosing, TurnEnding, TurnLine,
+};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ui_state::{AgentKey, Key, PhaseView};
-use app_core::{AnswerView, AskRow, CallPhase, ChildAction, DecisionView, ExitCause, FileChangeView, FileRow, GroupState, OpenedAgent, PlanVerdict, QuestionView, Resolution, Row, RowKind, Run, RunCounts, TurnClosing, TurnEnding, TurnLine};
 use ui_format::{AttachmentView, FileLink, Markdown, ProsePart, Segment};
+use ui_state::{AgentKey, Key, PhaseView};
 use wire::BlobRef;
 
 use super::rows::{

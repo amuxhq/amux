@@ -8,10 +8,8 @@
 
 use std::collections::HashSet;
 
-use crate::DevicePlace;
-
 use crate::kit::{Cx, Effect, LocalNetwork, Ms, ProfileId, SystemPage, Told};
-use crate::{Act, Offer};
+use crate::{Act, DevicePlace, Offer};
 
 /// Kept on the device once the person has read why amux looks.
 const EXPLAINED: &str = "local-network-explained";

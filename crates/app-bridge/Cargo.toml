@@ -50,6 +50,7 @@ installer = { workspace = true }
 [dev-dependencies]
 app-world = { workspace = true }
 net-harness = { workspace = true }
+os = { workspace = true }
 provider-fakes = { workspace = true }
 ui-state = { workspace = true }
 

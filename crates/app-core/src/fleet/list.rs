@@ -1,12 +1,11 @@
 use std::collections::{BTreeSet, HashMap};
 
 use ui_state::{AgentKey, FleetState};
-use crate::{FleetFilter, FleetOnly, FleetRow, SectionKind, SessionLine};
 use wire::{Agent, ByteKey, Kind};
 
 use super::{Change, Fleet, FleetAct};
 use crate::kit::{Keyed, ProfileId, RowsMoved, Shared, Told, memos_off};
-use crate::{Act, Offer, Why};
+use crate::{Act, FleetFilter, FleetOnly, FleetRow, Offer, SectionKind, SessionLine, Why};
 
 /// The agents listed, in order, those of every section that is unfolded one
 /// after the other.

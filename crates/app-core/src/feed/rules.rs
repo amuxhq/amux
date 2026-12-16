@@ -1,8 +1,6 @@
-use crate::TurnToggle;
-
 use super::{Feed, FeedAct, Opening};
 use crate::kit::{Blob, ChatId, Cx, Effect, Ms};
-use crate::{Act, Offer};
+use crate::{Act, Offer, TurnToggle};
 
 /// How long a chat may take to show its rows before it says it is loading.
 const SLOW_MS: Ms = 400;

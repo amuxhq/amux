@@ -5,6 +5,7 @@ DEPS = cargo_deps()
 TEST_DEPS = [
     "//crates/app-world:app-world",
     "//crates/net-harness:net-harness",
+    "//crates/os:os",
     "//crates/provider-fakes:provider-fakes",
     "//crates/ui-state:ui-state",
 ]

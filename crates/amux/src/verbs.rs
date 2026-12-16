@@ -284,9 +284,9 @@ pub fn prompt(kind: i32, text: &str) -> Result<Input> {
         attachments: Vec::new(),
     };
     let kind = Kind::try_from(kind).unwrap_or(Kind::Unspecified);
-    let of = app_core::act_input(kind, app_core::feed::inputs::Act::Prompt(prompt)).ok_or_else(|| {
-        anyhow!("this amux is older than that agent's host and cannot send to it; update amux")
-    })?;
+    let of = app_core::act_input(kind, app_core::feed::inputs::Act::Prompt(prompt)).ok_or_else(
+        || anyhow!("this amux is older than that agent's host and cannot send to it; update amux"),
+    )?;
     Ok(Input::new(Uuid::new_v4().as_bytes().to_vec(), of))
 }
 

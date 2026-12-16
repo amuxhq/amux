@@ -1,5 +1,3 @@
-use crate::{FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound, ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState};
-
 use super::round::{At, Round};
 use super::rows::ReviewRows;
 use super::sheet::Drawn;
@@ -7,6 +5,10 @@ use super::{Doing, Question, Review, ReviewAct};
 use crate::act::{Act, Gone, Offer, Why};
 use crate::fleet::NotDone;
 use crate::kit::{ChatId, Given, Shared, memos_off};
+use crate::{
+    FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound,
+    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState,
+};
 
 pub type ReviewMap = Shared<Vec<ReviewMapFile>>;
 pub type ReviewCode = Shared<Vec<ReviewCodeLine>>;

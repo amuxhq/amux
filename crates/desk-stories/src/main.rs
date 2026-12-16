@@ -36,7 +36,8 @@ fn main() {
     let only = arguments
         .next()
         .map(|part| part.to_string_lossy().into_owned());
-    let parts: [(&str, fn(&Screens)); 12] = [
+    type Part = (&'static str, fn(&Screens));
+    let parts: [Part; 12] = [
         ("onboarding", onboarding::write),
         ("fleet", fleet::write),
         ("devices", devices::write),

@@ -12,14 +12,15 @@ use wire::{
 
 pub(crate) mod acp;
 
-use crate::asks::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use ui_format::code::{HunkStart, LineKind, PatchHunk, PatchLine};
 use ui_format::file_link::FileLink;
 use ui_format::markdown::{InlineRun, Markdown};
-use crate::feed::run::{InRun, Run, RunClause, RunCounts};
 use ui_format::segments::{ProsePart, prose_parts, segments};
-use crate::feed::subagents::{Groups, SubagentGroup};
 use ui_format::text::{terminal_text, within, without_direction_controls};
+
+use crate::asks::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
+use crate::feed::run::{InRun, Run, RunClause, RunCounts};
+use crate::feed::subagents::{Groups, SubagentGroup};
 
 /// The output's last lines a command row carries.
 pub const OUTPUT_TAIL_LINES: usize = 12;
@@ -2027,7 +2028,6 @@ pub(crate) fn counts<'a>(hunks: impl IntoIterator<Item = &'a PatchHunk>) -> (u32
             LineKind::Context => (added, removed),
         })
 }
-
 
 /// One file's part of an edit ask's patch, as hunks. A file's own header
 /// lines are not carried. Each client decides whether to draw a hunk's

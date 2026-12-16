@@ -1,9 +1,8 @@
 use ui_state::{AgentKey, Key};
-use crate::{ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Row};
 
 use super::{Feed, FeedAct, Jump, NotRead, Opening, Spot};
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
-use crate::{Act, Offer};
+use crate::{Act, ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Offer, Row};
 
 /// A chat's rows in order, oldest first.
 pub type FeedRows = Shared<Vec<Shared<Row>>>;

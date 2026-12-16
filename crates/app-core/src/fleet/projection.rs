@@ -5,16 +5,16 @@
 use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
+use ui_format::text::{within, without_direction_controls};
 pub use ui_state::ExitCause;
 use ui_state::{
     Activity, ActivityKind, AgentKey, Attention, FleetState, ItemBody, ItemClass, SessionState,
 };
 use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, trusted};
 
-use crate::fleet::repository::Repository;
 use crate::feed::rows::RowKind;
+use crate::fleet::repository::Repository;
 use crate::fleet::status::{SettleCuts, settle_cuts};
-use ui_format::text::{within, without_direction_controls};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct FleetCard {

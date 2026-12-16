@@ -5,14 +5,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{FilesFound, FilesProblem, child};
 use ui_format::{MOST_NAMES, Names};
 use wire::TextMatch;
 
 use super::look::Look;
 use super::{FilesOf, FindAct, Finder, Listing, problem};
-use crate::Tool;
 use crate::kit::{Asked, Cx, Field, Given, Listening, Memo, Ms, Shared};
+use crate::{FilesFound, FilesProblem, Tool, child};
 
 /// How long the words stand still before a device looks for them.
 const TYPING_MS: Ms = 250;

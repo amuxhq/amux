@@ -4,7 +4,7 @@
 use app_core::accounts::Holder;
 use app_core::devices::{DevicesAct, PairingStage};
 use app_core::setup::{SetupPairing, SetupScreen, SetupStepView};
-use app_core::{Act, ByteKey, Page};
+use app_core::{Act, ByteKey, Page, SetupStep};
 use app_desk::{DeskConfig, DeskCore, DeskIntent};
 use app_term::TermConfig;
 use app_test::TestApp;
@@ -12,7 +12,6 @@ use app_world::{Machine, Step, Tool, ToolClass, World};
 use crossterm::event::KeyCode;
 use serde_json::json;
 use tui::Theme;
-use app_core::SetupStep;
 
 use crate::seen::Seen;
 

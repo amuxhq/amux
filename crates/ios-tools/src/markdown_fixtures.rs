@@ -51,8 +51,7 @@ fn write_or_check(
 /// Where the fixtures live, from the repository root. The Swift package
 /// bundles the file as a resource and the Android storybook reads it from
 /// the same place, so every client draws the same parse.
-pub const OUTPUT: &str =
-    "apps/apple/Packages/AmuxCore/Tests/Fixtures/markdown-fixtures.json";
+pub const OUTPUT: &str = "apps/apple/Packages/AmuxCore/Tests/Fixtures/markdown-fixtures.json";
 
 /// Every text the stories, the catalogue and the client tests draw as prose.
 const SOURCES: &[&str] = &[

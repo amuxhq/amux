@@ -47,6 +47,11 @@ pub(crate) struct Provider {
     /// Prompts handed while a turn ran, reflected once it ends.
     prompts: VecDeque<String>,
     turn: bool,
+    /// Whether a turn is running as the agent has heard it so far: set when a
+    /// prompt is handed to the provider or when `say()` delivers a turn-opening
+    /// fact (`turn_start`, `wakeup_fired`, or a prompt reflection), cleared
+    /// when `say()` delivers `turn_end` or provider exit.
+    heard_turn: bool,
     alive: bool,
     /// Ids for what it says, so each item has its own key.
     next: u64,
@@ -75,6 +80,7 @@ impl Provider {
             asked: Vec::new(),
             prompts: VecDeque::new(),
             turn: false,
+            heard_turn: false,
             alive: true,
             next: named,
         }
@@ -90,14 +96,11 @@ impl Provider {
         self.next
     }
 
-    /// Whether a turn runs as the agent hears it: one is playing, or the
-    /// end of one is said and not yet heard.
+    /// Whether a turn runs as the agent hears it: a prompt was handed to the
+    /// provider or a turn-opening fact was delivered, and its `turn_end` has
+    /// not yet been delivered.
     pub(crate) fn turn_running(&self) -> bool {
-        self.turn
-            || self
-                .said
-                .iter()
-                .any(|said| matches!(said, Said::Fact(payload) if is_turn_end(payload)))
+        self.heard_turn
     }
 
     /// Whether it has something to say now, with `gates` open.
@@ -127,12 +130,23 @@ impl Provider {
             self.play(script);
         }
         match self.said.pop_front()? {
-            Said::Fact(payload) => Some(agent_core::Input::Provider(Fact {
-                channel: Channel::Stream,
-                payload,
-            })),
+            Said::Fact(payload) => {
+                if let Ok(value) = serde_json::from_slice::<Value>(&payload) {
+                    match value["type"].as_str() {
+                        Some("turn_start" | "wakeup_fired") => self.heard_turn = true,
+                        Some("user") if value.get("envelope").is_none() => self.heard_turn = true,
+                        Some("turn_end") => self.heard_turn = false,
+                        _ => {}
+                    }
+                }
+                Some(agent_core::Input::Provider(Fact {
+                    channel: Channel::Stream,
+                    payload,
+                }))
+            }
             Said::Exit(code) => {
                 self.alive = false;
+                self.heard_turn = false;
                 self.said.clear();
                 Some(agent_core::Input::ProviderExited { code, signal: None })
             }
@@ -151,6 +165,7 @@ impl Provider {
                 };
                 match written["type"].as_str() {
                     Some("user") => {
+                        self.heard_turn = true;
                         let text = written["text"].as_str().unwrap_or_default().to_owned();
                         if self.turn {
                             self.prompts.push_back(text);
@@ -235,6 +250,7 @@ impl Provider {
     /// Its process group is killed: it says nothing more.
     pub(crate) fn kill(&mut self) {
         self.alive = false;
+        self.heard_turn = false;
         self.said.clear();
     }
 

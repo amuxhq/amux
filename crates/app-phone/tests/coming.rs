@@ -1,9 +1,8 @@
 //! Put away, brought back, killed.
 
-use app_core::Tool;
 use app_core::kit::HostNews;
+use app_core::{RowKind, Tool};
 use app_phone::{PhonePage, Tab};
-use app_core::RowKind;
 use ui_format::ProsePart;
 
 use crate::support::{Pocket, on_each_phone};

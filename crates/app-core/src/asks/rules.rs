@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 
 use ui_state::{InputState, Refusal, RefusalReason};
-use crate::{AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition, CardState, FormValue, ask_card, ask_draft_init, ask_reduce, ask_submit_input};
 use wire::Input;
 
 use super::view::opens_here;
 use super::{AskField, Asks, AsksAct, Entered, Keys, Questions};
-use crate::Act;
 use crate::kit::{ChatId, Cx, Effect, Field, Ms, Offer, Shared, Told, Words};
+use crate::{
+    Act, AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
+    CardState, FormValue, ask_card, ask_draft_init, ask_reduce, ask_submit_input,
+};
 
 /// How long an ask stands with no key pressed before Return or Escape
 /// answers it. Every key starts the wait again, so steady typing never

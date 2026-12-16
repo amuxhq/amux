@@ -3,10 +3,9 @@
 use app_core::card::{AgentSetting, CardAct, CardView, LiveWork, Section, Urgent};
 use app_core::feed::FeedAct;
 use app_core::kit::{Kind, Offer};
-use app_core::{Act, Why};
+use app_core::{Act, SettingChange, Why};
 use app_world::{Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
-use app_core::SettingChange;
 use wire::claude_input::Of as Asked;
 use wire::{
     AgentCapabilities, AgentSettings, BackgroundJob, BackgroundJobs, BackgroundKind, Catalogue,

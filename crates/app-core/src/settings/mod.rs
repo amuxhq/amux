@@ -5,16 +5,16 @@
 //! one setting are the later one, and only what was picked is changed. A
 //! pick that did not take goes back to what is in force, with the reason.
 
-pub mod choices;
 mod change;
+pub mod choices;
 mod view;
 
 use change::Choice;
+use sha2::{Digest, Sha256};
 pub use view::{
     AppearanceChoice, AppearanceView, ExperimentLine, NightlyQuestion, RepositoryLine,
     SettingLines, SettingProblem, SettingsPage, SwitchLine,
 };
-use sha2::{Digest, Sha256};
 use wire::{
     GetDeviceIdentityRequest, GetDeviceIdentityResponse, GetSettingsResponse, PinFolderResponse,
     UpdateSettingsResponse,

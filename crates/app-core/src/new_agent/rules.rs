@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use ui_state::AgentKey;
-use crate::{NewAgentChoices, NewAgentPick};
 use wire::{ByteKey, HostEntry};
 
 use super::folders::in_repository;
@@ -9,10 +8,10 @@ use super::starts::Start;
 use super::{
     Agent, Device, Folder, Manner, NewAgent, NewAgentAct, NewAgentNews, Page, Place, Target, WhyNot,
 };
-use crate::Why;
 use crate::body::Chat;
 use crate::kit::{ChatId, Cx, Follow, ProfileId, Told};
 use crate::message::MessageAct;
+use crate::{NewAgentChoices, NewAgentPick, Why};
 
 impl NewAgent {
     pub fn act(

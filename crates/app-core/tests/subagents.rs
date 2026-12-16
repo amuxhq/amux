@@ -7,9 +7,9 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
+use app_core::{GroupState, Row, chat_agents, group_state, opened_agent, toggle_group};
 use prost::Message;
 use ui_state::{Composer, FleetMsg, FleetState, JobStop, Key, Msg, PhaseView, SessionState};
-use app_core::{GroupState, Row, chat_agents, group_state, opened_agent, toggle_group};
 use wire::{Item, Kind, Phase, ToolState, session_event};
 
 use crate::runs::{It, event, item};

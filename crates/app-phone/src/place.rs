@@ -202,10 +202,7 @@ impl Place {
                 let showing = self.config.settings;
                 self.show(showing, SheetKind::Settings, PhonePage::Settings);
             }
-            PhonePage::Message(_)
-            | PhonePage::Tool(..)
-            | PhonePage::Settled
-            | PhonePage::Usage => {
+            PhonePage::Message(_) | PhonePage::Tool(..) | PhonePage::Settled | PhonePage::Usage => {
                 self.push(Tab::Agents, page);
             }
             PhonePage::Pro => self.push(self.tab, page),
@@ -475,14 +472,15 @@ impl Place {
         let offered = body.accounts.around(Holder::App, told);
         let offered = offered.is_some_and(|around| around.offer.is_some());
         moved |= std::mem::replace(&mut self.offered, offered) != offered;
-        let unpaired = body.accounts.current().is_some_and(|current| {
-            match told.fleet(current) {
-                Have::Have(fleet) | Have::Reconnecting(fleet) => {
-                    !fleet.hosts().any(|host| host.trusted().is_some() && !host.here())
-                }
+        let unpaired = body
+            .accounts
+            .current()
+            .is_some_and(|current| match told.fleet(current) {
+                Have::Have(fleet) | Have::Reconnecting(fleet) => !fleet
+                    .hosts()
+                    .any(|host| host.trusted().is_some() && !host.here()),
                 Have::Off | Have::Loading | Have::Failed(_) => false,
-            }
-        });
+            });
         moved |= std::mem::replace(&mut self.unpaired, unpaired) != unpaired;
         // Nothing can be done on a page of an agent deleted elsewhere: its
         // pages go wherever they are, and the person is told.

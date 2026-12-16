@@ -12,7 +12,6 @@
 pub mod onboarding;
 mod view;
 
-use crate::{CANT_FIND_AFTER, SetupOrder, SetupRun, SetupStep};
 pub use view::*;
 use wire::answer_onboarding_request::Answer;
 use wire::{
@@ -20,10 +19,10 @@ use wire::{
     UpdateSettingsResponse,
 };
 
-use crate::NotTaken;
 use crate::body::News;
 use crate::devices::code::Code;
 use crate::kit::{Asked, Cx, Failure, Field, Follow, Ms, NotSent, Outcome, ProfileId, Told, Words};
+use crate::{CANT_FIND_AFTER, NotTaken, SetupOrder, SetupRun, SetupStep};
 
 /// How long a run that could offer the phone just paired this computer's
 /// account waits for the phone to say whether it is signed in. It says so
@@ -320,8 +319,7 @@ impl Run {
                 // Signing in comes next, whether it was put off or not: it
                 // is what the person just asked for. Pairing comes after
                 // it, through the account.
-                if crate::step_open(onboarding, SetupStep::SignIn)
-                    && !signed_in(profile, cx.told())
+                if crate::step_open(onboarding, SetupStep::SignIn) && !signed_in(profile, cx.told())
                 {
                     self.enter(profile, SetupStep::SignIn, onboarding, cx);
                 }

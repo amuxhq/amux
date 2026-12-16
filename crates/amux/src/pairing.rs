@@ -7,9 +7,11 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use app_core::devices::adding::AddEnd;
+use app_core::devices::pairing::Others;
+use app_core::{AddStepState, Adding, DeviceLine, DevicePlace, PairEnd, pairing_digits};
 use client::{Admin, EventStream, Installation, RpcError};
 use futures_util::StreamExt as _;
-use app_core::{devices::adding::AddEnd, AddStepState, Adding, DeviceLine, DevicePlace, devices::pairing::Others, PairEnd, pairing_digits};
 use uuid::Uuid;
 use wire::answer_ask_request::Answer;
 use wire::ask_to_pair_request::Of;

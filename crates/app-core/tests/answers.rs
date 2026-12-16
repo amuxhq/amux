@@ -8,6 +8,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use app_core::{
+    Answer, AskBody, AskCard, CardState, QuestionResponse, SettingChange, answer_input, ask_card,
+    question_answer, reply_answer, setting_input, settings,
+};
 use interpret::acp::Acp;
 use interpret::claude::Claude;
 use interpret::codex::Codex;
@@ -15,7 +19,6 @@ use interpret::{
     Checkpoint, Committer, Effect, Event, Interpreter, decode_checkpoint, encode_checkpoint,
 };
 use ui_state::{InputOutcome, Msg, SessionState};
-use app_core::{Answer, AskBody, AskCard, CardState, QuestionResponse, SettingChange, answer_input, ask_card, question_answer, reply_answer, setting_input, settings};
 use wire::{Kind, SessionEvent, send_input_response, session_event};
 
 use crate::support;

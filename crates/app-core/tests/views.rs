@@ -6,14 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use app_core::*;
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest::test_runner::RngSeed;
 use prost::Message;
-use ui_state::{AgentKey, Attention, FleetMsg, FleetState, InputOutcome, Key, Msg, SessionState};
-use app_core::*;
 use ui_format::*;
+use ui_state::{AgentKey, Attention, FleetMsg, FleetState, InputOutcome, Key, Msg, SessionState};
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
 const KINDS: [Kind; 2] = [Kind::Claude, Kind::Codex];
@@ -1186,7 +1186,10 @@ fn unknown_renders_one_way() {
     for kind in KINDS {
         let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
         state.update(snapshot(kind, Phase::Starting, vec![], vec![]));
-        assert_eq!(overview(&state), app_core::card::overview::Overview::default());
+        assert_eq!(
+            overview(&state),
+            app_core::card::overview::Overview::default()
+        );
         assert_eq!(sign_in(&state), None);
     }
 }

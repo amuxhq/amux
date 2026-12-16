@@ -6,9 +6,14 @@
 
 use std::sync::Arc;
 
+use app_core::feed::fold::Feed;
+use app_core::{
+    AskRow, CallPhase, FeedCache, FoldState, Placement, Resolution, Row, RowKind, Splice,
+    TurnEnding, earlier_work_id, feed, feed_changes, feed_rows, feed_with, settle_fold,
+    turn_line_id,
+};
 use prost::Message as _;
 use ui_state::{Msg, SessionState, Unread};
-use app_core::{AskRow, CallPhase, feed::fold::Feed, FeedCache, FoldState, Placement, Resolution, Row, RowKind, Splice, TurnEnding, earlier_work_id, feed, feed_changes, feed_rows, feed_with, settle_fold, turn_line_id};
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
 use crate::runs::{It, event, item};

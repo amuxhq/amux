@@ -4,9 +4,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::{ReviewFileRows, ReviewPageComposer, ReviewRow};
-
 use crate::kit::{Keyed, RowsMoved, Shared, move_rows, rows_moved};
+use crate::{ReviewFileRows, ReviewPageComposer, ReviewRow};
 
 /// The rows of a review in reading order.
 #[derive(Clone, Debug, Default)]

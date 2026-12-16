@@ -7,13 +7,12 @@ use app_core::card::Overview;
 use app_core::composer::{Comments, ComposerView, Notice, UnderwayView};
 use app_core::kit::{ChatId, Cx, HostFacts, Keyboard, Kind, Offer, Told};
 use app_core::new_agent::Manner;
-use app_core::{Act, Body, Core, FieldId, News, Shape, Wanted, Why};
+use app_core::{Act, Body, Core, FieldId, News, ReviewChip, RowKind, Shape, Wanted, Why};
 use app_desk::{Desk as App, DeskConfig, DeskFrame, DeskIntent, Place};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
-use ui_state::AgentKey;
-use app_core::{ReviewChip, RowKind};
 use ui_format::{AttachmentView, ProsePart};
+use ui_state::AgentKey;
 
 /// The desktop app, told what comments wait.
 #[derive(Debug)]

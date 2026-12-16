@@ -1,8 +1,10 @@
-use crate::{AskBody, AskCard, AskEvent, AskMode, AskViewState, CardState, ChoiceOutcome, FieldProblem, FormField, FormFieldKind, FormValue, QuestionAnswerSummary, StepAdvance, ask_view_state};
-
 use super::{AnswerKey, AskField, Asks, AsksAct, Entered, Keys, Questions};
 use crate::kit::{ChatId, Given, Shared, Told};
-use crate::{Act, Offer, Why};
+use crate::{
+    Act, AskBody, AskCard, AskEvent, AskMode, AskViewState, CardState, ChoiceOutcome, FieldProblem,
+    FormField, FormFieldKind, FormValue, Offer, QuestionAnswerSummary, StepAdvance, Why,
+    ask_view_state,
+};
 
 /// What the agent asks, and every way to answer it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

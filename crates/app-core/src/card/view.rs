@@ -1,13 +1,16 @@
 use ui_state::{JobStop, Key, PhaseView, Refusal, SessionState};
-use crate::{ChildStanding, ControlsSummary, EffortChoice, FamilyHeader, FleetCard, JobRow, ModeChoice, ModelChoice, card::overview::Overview as UnderWay, PermissionChoice, ServerView, SettingChange, TasksView};
 use wire::{BackgroundKind, ChangeTotals, HostEntry};
 
 use super::rules::{offers, runs};
 use super::{AgentSetting, AskedOfAgent, Card, CardAct, Cards, Overview, Section};
+use crate::card::overview::Overview as UnderWay;
 use crate::feed::FeedAct;
 use crate::kit::{ChatId, Memo, Shared, Told};
 use crate::review::ReviewAct;
-use crate::{Act, Offer};
+use crate::{
+    Act, ChildStanding, ControlsSummary, EffortChoice, FamilyHeader, FleetCard, JobRow, ModeChoice,
+    ModelChoice, Offer, PermissionChoice, ServerView, SettingChange, TasksView,
+};
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CardView {

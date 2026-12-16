@@ -5,8 +5,8 @@
 //! the accounts it is signed in to. What agents used is asked of every
 //! device, and only while the page is open.
 
-pub mod model;
 mod activity;
+pub mod model;
 mod redeem;
 mod view;
 
@@ -15,16 +15,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use activity::Activity;
 use redeem::{Came, Redeeming};
 use ui_state::{AgentKey, FleetState, HostId};
-pub use crate::UsageView;
-use crate::{ActivityRange, Reach, UsageAccount};
 pub use view::{
     AccountLine, AccountPage, ActivityPage, AgentLine, RangeLine, RedeemQuestion, RedeemStanding,
     ResetLine, Summed, UsagePage,
 };
 use wire::ByteKey;
 
+pub use crate::UsageView;
 use crate::kit::{ChatId, Cx, Memo, Ms, ProfileId, Shared, Told};
-use crate::{News, Why};
+use crate::{ActivityRange, News, Reach, UsageAccount, Why};
 
 /// How often the limits are looked at again with nothing said: a window
 /// starts again, and one being used too fast runs out, by the clock.

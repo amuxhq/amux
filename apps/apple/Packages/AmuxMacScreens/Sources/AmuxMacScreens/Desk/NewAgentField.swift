@@ -12,6 +12,7 @@ struct NewAgentField: NSViewRepresentable {
     let placeholder: String
     let lines: ClosedRange<Int>
     let handle: DraftFieldHandle
+    var active: Bool = true
     let focused: (Bool) -> Void
     let dropping: (Bool) -> Void
 
@@ -21,13 +22,17 @@ struct NewAgentField: NSViewRepresentable {
 
     func updateNSView(_ scroll: MessageScrollView<NewAgentFieldView>, context: Context) {
         let view = scroll.field
+        view.isEditable = active
+        view.isSelectable = active
         view.focused = focused
         view.dropping = dropping
         view.placeholder = placeholder
         handle.view = view
         view.handle = handle
-        view.level()
-        handle.take()
+        if active {
+            view.level()
+            handle.take()
+        }
     }
 
     func sizeThatFits(

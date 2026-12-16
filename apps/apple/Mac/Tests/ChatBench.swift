@@ -33,7 +33,8 @@ final class ChatBench: XCTestCase {
     private var samples: [BenchSample] = []
 
     override func setUp() async throws {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        let visible = ProcessInfo.processInfo.environment["AMUX_BENCH_VISIBLE"] == "1"
+        NSApplication.shared.setActivationPolicy(visible ? .regular : .accessory)
     }
 
     func testTheChatBenchmarks() async throws {
@@ -58,16 +59,37 @@ final class ChatBench: XCTestCase {
         let (long, short, stream) = (try agent("long"), try agent("short"), try agent("stream"))
         app.doing.send(.openPage(.fleet))
         let model = Opened(app: app)
+        let visible = environment["AMUX_BENCH_VISIBLE"] == "1"
         let stage = Stage(
             DeskWindow(app: app).environment(\.desk, app.doing), size: CGSize(width: 1280, height: 860))
         defer { stage.close() }
-        stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
         stage.window.appearance = NSAppearance(named: .aqua)
-        stage.window.orderBack(nil)
+        if visible {
+            stage.window.center()
+            stage.window.makeKeyAndOrderFront(nil)
+            NSApplication.shared.activate()
+        } else {
+            stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            stage.window.orderBack(nil)
+        }
         defer { stage.window.orderOut(nil) }
         let meter = MainThreadMeter()
         try await Task.sleep(for: .milliseconds(800))
         try await quiet(meter)
+
+        // 0. Cold non-chat pages: Usage, Devices, New Agent.
+        try await openPage(
+            "open cold usage", meter: meter,
+            trigger: { app.doing.send(.openPage(.usage)) },
+            ready: { mirror.frame.rail == .usage && mirror.shared.pages.usage?.loading == false })
+        try await openPage(
+            "open cold devices", meter: meter,
+            trigger: { app.doing.send(.openPage(.devices)) },
+            ready: { mirror.frame.rail == .devices && mirror.shared.pages.devices != nil })
+        try await openPage(
+            "open cold new agent", meter: meter,
+            trigger: { app.doing.send(.openPage(.newAgent)) },
+            ready: { mirror.frame.rail == .agents && mirror.frame.chat == nil && mirror.shared.pages.newAgent != nil })
 
         // 1. Opening: each chat cold, then warm from the third chat.
         try await open(long, "open cold long", model, meter, recordFootprint: true)
@@ -83,6 +105,24 @@ final class ChatBench: XCTestCase {
         for _ in 0..<repeats {
             try await open(long, "switch short to long", model, meter, bytes: false)
             try await open(short, "switch long to short", model, meter, bytes: false)
+        }
+
+        // 2b. Clicking around across all top-level pages (warm).
+        try await visit(long, model, meter)
+        for _ in 0..<repeats {
+            try await openPage(
+                "page chat to usage", meter: meter,
+                trigger: { app.doing.send(.openPage(.usage)) },
+                ready: { mirror.frame.rail == .usage && mirror.shared.pages.usage?.loading == false })
+            try await openPage(
+                "page usage to devices", meter: meter,
+                trigger: { app.doing.send(.openPage(.devices)) },
+                ready: { mirror.frame.rail == .devices && mirror.shared.pages.devices != nil })
+            try await openPage(
+                "page devices to new agent", meter: meter,
+                trigger: { app.doing.send(.openPage(.newAgent)) },
+                ready: { mirror.frame.rail == .agents && mirror.frame.chat == nil && mirror.shared.pages.newAgent != nil })
+            try await open(long, "page new agent to chat", model, meter, bytes: false)
         }
 
         // 5. The long chat's newest folded turns, opened one at a time.
@@ -137,6 +177,30 @@ final class ChatBench: XCTestCase {
         if recordFootprint {
             add(name, "memory footprint", "MiB", Footprint.megabytes())
         }
+    }
+
+    /// Switches to a non-chat page (Usage, Devices, New Agent) and measures
+    /// time to first drawn frame with its content, longest main-thread stretch,
+    /// and settled time.
+    private func openPage(
+        _ name: String, meter: MainThreadMeter,
+        trigger: @MainActor () -> Void, ready: @escaping @MainActor () -> Bool
+    ) async throws {
+        try await quiet(meter)
+        let bytes = bytesReceived()
+        let drawn = FirstFrame(ready)
+        meter.start()
+        let began = MainThreadMeter.now
+        trigger()
+        try await until("\(name) drawn", within: 120) { drawn.at != nil }
+        try await quiet(meter)
+        let span = meter.stop()
+        drawn.stop()
+        let first = (drawn.at ?? began) - began
+        add(name, "time to drawn frame", "ms", first * 1000)
+        add(name, "longest main-thread stretch", "ms", span.longest * 1000)
+        add(name, "settled", "ms", span.settled * 1000)
+        add(name, "bytes received", "bytes", Double(bytesReceived() - bytes))
     }
 
     /// Goes to a chat without measuring, as the step before a measured one.

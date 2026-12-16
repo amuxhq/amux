@@ -15,6 +15,7 @@ import SwiftUI
 struct NewAgentPage: View {
     let page: NewAgentView
     let pages: Parts<Pages>
+    var active: Bool = true
     @Environment(\.desk) private var desk
     @Environment(\.keys) private var keys
     @State private var field = DraftFieldHandle()
@@ -68,6 +69,13 @@ struct NewAgentPage: View {
             .multilineTextAlignment(.center)
     }
 
+    private func mountField(_ target: KeysTarget) {
+        keys?.mount(target) {
+            field.focus()
+            return field.view.map { $0.window?.firstResponder === $0 } ?? false
+        }
+    }
+
     private func start(in folder: URL) -> Bool {
         guard let mac = page.devices.first(where: \.here) else { return false }
         act(.inFolder(device: mac.device, path: folder.standardizedFileURL.path, inRepository: nil))
@@ -85,8 +93,10 @@ struct NewAgentPage: View {
                 let target = KeysTarget.field(.newAgent(page.profile))
                 NewAgentField(
                     pages: pages, desk: desk, placeholder: "Ask anything", lines: 2...12, handle: field,
+                    active: active,
                     focused: { now in
                         focused(now)
+                        guard active else { return }
                         if now { keys?.took(target) } else { keys?.lost(target) }
                     },
                     dropping: dropping
@@ -95,10 +105,10 @@ struct NewAgentPage: View {
                 // The field takes the keys when the core asks, as any field
                 // that names itself to it does.
                 .onAppear {
-                    keys?.mount(target) {
-                        field.focus()
-                        return field.view.map { $0.window?.firstResponder === $0 } ?? false
-                    }
+                    if active { mountField(target) }
+                }
+                .onChange(of: active) { _, now in
+                    if now { mountField(target) } else { keys?.unmount(target) }
                 }
                 .onDisappear { keys?.unmount(target) }
             } controls: {

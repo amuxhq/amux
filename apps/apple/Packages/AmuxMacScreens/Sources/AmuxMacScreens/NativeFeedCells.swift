@@ -94,6 +94,12 @@ class MacFeedCell: NSView {
         wantsLayer = true
     }
 
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
@@ -2469,6 +2475,10 @@ final class MacGridCell: MacFeedCell {
             inlineRule?.removeFromSuperview()
             inlineRule = nil
         }
+    }
+
+    func rebind(chat: any ChatSurface) {
+        currentChat = chat
     }
 
     func configure(

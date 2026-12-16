@@ -107,7 +107,24 @@ fun ChatPage(
     /** Opens another agent's chat, as a subagent's row does. */
 ) {
     val colors = AmuxTheme.colors
-    val listState = rememberLazyListState()
+    // Start at the saved reading position or the newest row when rows are
+    // already present (warm open / switch) so Frame 1 composes the visible
+    // tail directly instead of laying out rows 0..N and jumping on Frame 2.
+    val (initialIndex, initialOffset) = remember(chat.id) {
+        val rows = chat.rows
+        if (rows.isEmpty()) {
+            0 to 0
+        } else {
+            val left = chat.feed.value.leftAt
+            val leftAt = left?.let { spot -> rows.indexOfFirst { it.id == spot.row }.takeIf { it >= 0 } }
+            if (leftAt != null) leftAt to (-left.below).coerceAtLeast(0)
+            else rows.lastIndex to 0
+        }
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialIndex,
+        initialFirstVisibleItemScrollOffset = initialOffset,
+    )
     val density = LocalDensity.current
     val reveal = rememberOverviewReveal()
     val focus = LocalFocusManager.current

@@ -10,34 +10,51 @@ import SwiftUI
 /// opens the chat each comes to.
 public struct DeskSidebar: View {
     let mirror: DeskMirror
+    let active: Bool
     @Environment(\.desk) private var desk
     @FocusState private var listFocused: Bool
     @FocusState private var searching: Bool
     @State private var height: CGFloat = 0
+    @State private var keptList: AgentListView?
+    @State private var keptSide: SidebarView?
 
-    public init(mirror: DeskMirror) {
+    public init(mirror: DeskMirror, active: Bool = true) {
         self.mirror = mirror
+        self.active = active
     }
 
     public var body: some View {
-        let side = mirror.frame.sidebar
-        if let list = mirror.shared.pages.fleet {
-            VStack(spacing: 0) {
-                bar(list, side)
-                if side.newAgent.shown {
-                    NewAgentRow(waiting: mirror.frame.waiting, selected: side.lit == nil && mirror.frame.chat == nil) {
-                        desk.press(side.newAgent)
+        let side = active ? mirror.frame.sidebar : (keptSide ?? mirror.frame.sidebar)
+        let liveList = active ? mirror.shared.pages.fleet : nil
+        let list = liveList ?? keptList
+        Group {
+            if let list {
+                VStack(spacing: 0) {
+                    bar(list, side)
+                    if side.newAgent.shown {
+                        NewAgentRow(
+                            waiting: active ? mirror.frame.waiting : nil,
+                            selected: side.lit == nil && (active ? mirror.frame.chat == nil : false)
+                        ) {
+                            desk.press(side.newAgent)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 2)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 2)
+                    agents(list, side)
+                    foot(list, side)
                 }
-                agents(list, side)
-                foot(list, side)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .modifier(SidebarKeys(back: side.showOthers, listFocused: $listFocused, active: active))
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .modifier(SidebarKeys(back: side.showOthers, listFocused: $listFocused))
-        } else {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: liveList, initial: true) { _, now in
+            if let now { keptList = now }
+        }
+        .onChange(of: side, initial: true) { _, now in
+            if active { keptSide = now }
         }
     }
 
@@ -59,7 +76,7 @@ public struct DeskSidebar: View {
                 )
                 // Mounted only while drawn, so the core's asking for the
                 // keys here brings the field up before it takes them.
-                .keysTarget(.field(.agentSearch(list.profile)), focused: $searching)
+                .keysTarget(.field(.agentSearch(list.profile)), focused: $searching, active: active)
             }
         } else {
             WindowBar(leading: 8, rule: false) {
@@ -116,7 +133,7 @@ public struct DeskSidebar: View {
                 SetupOfferCard(mirror: mirror, pictured: height >= Self.pictured)
                 if let working { atWorkRows(working, atWork, side) }
             }
-            .focusable()
+            .focusable(active)
             .focusEffectDisabled()
             .focused($listFocused)
             .onChange(of: side.lit) { _, now in
@@ -231,18 +248,19 @@ public struct DeskSidebar: View {
 private struct SidebarKeys: ViewModifier {
     let back: DeskOffer
     var listFocused: FocusState<Bool>.Binding
+    let active: Bool
     @Environment(\.desk) private var desk
 
     func body(content: Content) -> some View {
         content
-            .onKeyPress(.upArrow) { walk(.up) }
-            .onKeyPress(.downArrow) { walk(.down) }
+            .onKeyPress(.upArrow) { active ? walk(.up) : .ignored }
+            .onKeyPress(.downArrow) { active ? walk(.down) : .ignored }
             .onKeyPress(.escape) {
-                guard listFocused.wrappedValue, back.ready != nil else { return .ignored }
+                guard active, listFocused.wrappedValue, back.ready != nil else { return .ignored }
                 desk.press(back)
                 return .handled
             }
-            .keysTarget(.agents, focused: listFocused)
+            .keysTarget(.agents, focused: listFocused, active: active)
     }
 
     private func walk(_ arrow: Walk) -> KeyPress.Result {

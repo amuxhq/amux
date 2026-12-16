@@ -35,8 +35,21 @@ internal fun <T> SnapshotStateList<T>.move(
     changed: List<Pair<UInt, T>>,
 ) {
     for (at in removed) removeAt(at.toInt())
-    for ((at, row) in inserted) add(at.toInt(), row)
+    if (inserted.size > 1 && isContiguousInsert(inserted)) {
+        addAll(inserted.first().first.toInt(), inserted.map { it.second })
+    } else {
+        for ((at, row) in inserted) add(at.toInt(), row)
+    }
     for ((at, row) in changed) set(at.toInt(), row)
+}
+
+private fun <T> isContiguousInsert(inserted: List<Pair<UInt, T>>): Boolean {
+    var expected = inserted.first().first
+    for ((at, _) in inserted) {
+        if (at != expected) return false
+        expected += 1u
+    }
+    return true
 }
 
 internal fun <T> rows(): SnapshotStateList<T> = mutableStateListOf()

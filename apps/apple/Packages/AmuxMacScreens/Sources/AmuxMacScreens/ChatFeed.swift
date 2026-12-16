@@ -115,8 +115,31 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     private var jumped: Int?
     private var glide: Glide?
 
+    /// Whether this feed is the active chat in front; inactive staged feeds
+    /// stay stacked behind it so Core Animation keeps their visible cells'
+    /// backing stores warm while releasing off-viewport margin cells.
+    var isActive = true {
+        didSet {
+            guard isActive != oldValue else { return }
+            if !isActive {
+                trimOffViewport()
+            } else {
+                // Keep the switch frame focused on already-warm viewport cells;
+                // refill off-viewport margin cells right after the frame paints.
+                deferMargin = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isActive, self.deferMargin else { return }
+                    self.deferMargin = false
+                    self.place()
+                }
+            }
+        }
+    }
+    private var deferMargin = false
+
     public init() {
         super.init(frame: .zero)
+        wantsLayer = true
         drawsBackground = false
         hasVerticalScroller = true
         hasHorizontalScroller = false
@@ -153,6 +176,34 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// in the window moves.
     public nonisolated override var mouseDownCanMoveWindow: Bool { false }
 
+    public override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
+
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        isActive ? super.hitTest(point) : nil
+    }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Palette.nsContent.cgColor
+        }
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            endGlide()
+        } else {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                layer?.backgroundColor = Palette.nsContent.cgColor
+            }
+        }
+    }
+
     /// The chat it draws and what its rows read from around it. A feed
     /// draws one chat for as long as it lives, though that chat may come
     /// back to it afresh, closed and opened again.
@@ -186,18 +237,30 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     }
 
     /// The same chat opened again: a row that reads as it did keeps the
-    /// height it was measured at, so only what changed while it was closed
-    /// is laid out anew, and the rows on screen are told of the chat they
-    /// now belong to.
+    /// height it was measured at and its live cell untouched, so only what
+    /// changed while it was closed is laid out anew.
     private func again(_ chat: any ChatSurface, was: any ChatSurface) {
-        for case .row(let id) in stack.items where was.row(id) != chat.row(id) {
-            stack.forget(.row(id))
+        var changed: Set<FeedItem> = []
+        for case .row(let id) in stack.items {
+            if was.row(id) != chat.row(id)
+                || was.isExpanded(id) != chat.isExpanded(id)
+                || was.attachmentRevision(of: id) != chat.attachmentRevision(of: id)
+            {
+                stack.forget(.row(id))
+                changed.insert(.row(id))
+            }
         }
         self.chat = chat
         ruler.chat = chat
         revision = chat.revision
         jumped = chat.jump?.number
-        for item in Array(cells.keys) { reconfigureCell(for: item, chat: chat) }
+        for (item, cell) in Array(cells) {
+            if changed.contains(item) || !item.isRow {
+                reconfigureCell(for: item, chat: chat)
+            } else if let grid = cell as? MacGridCell {
+                grid.rebind(chat: chat)
+            }
+        }
         observe()
         update()
     }
@@ -535,10 +598,25 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
         settle()
     }
 
+    /// Releases cells outside the visible viewport when this feed moves behind
+    /// another chat, keeping visible cells' backing stores warm while cutting
+    /// inactive texture memory.
+    private func trimOffViewport() {
+        let visible = inStack
+        var kept = Set<FeedItem>()
+        for index in stack.indices(meeting: visible) {
+            kept.insert(stack.items[index])
+        }
+        for (item, cell) in cells where !kept.contains(item) {
+            cells[item] = nil
+            recycle(cell)
+        }
+    }
+
     /// Gives every item near the view a native cell at its frame, and puts
     /// aside those of items gone from near it.
     private func place() {
-        let near = inStack.insetBy(dx: 0, dy: -Self.margin)
+        let near = deferMargin ? inStack : inStack.insetBy(dx: 0, dy: -Self.margin)
         var shown = Set<FeedItem>()
         for index in stack.indices(meeting: near) {
             let frame = stack.frames[index]
@@ -698,7 +776,8 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
     /// the reader reaches them; a page landing holds their place, and if
     /// they are still near, the next is asked for.
     private func askOlderIfNear() {
-        guard let chat, chat.hasOlder, let first = stack.indices(meeting: inStack).first else { return }
+        guard let chat, chat.hasOlder, revision == chat.revision, let first = stack.indices(meeting: inStack).first
+        else { return }
         let near = first < FeedFollowing.nearOldest || inStack.minY < 2 * contentView.bounds.height
         let fits = document.frame.height <= contentView.bounds.height
         if FeedFollowing.asksOlder(nearOldest: near, following: chat.following, fits: fits) { chat.reachedTop() }
@@ -779,11 +858,6 @@ public final class ChatFeedView: NSScrollView, MacFileOpening {
 
     /// The glide's link keeps the feed until it ends, and gets no frames in
     /// no window.
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil { endGlide() }
-    }
-
     private func endGlide() {
         glide?.link.invalidate()
         glide = nil
@@ -996,10 +1070,22 @@ private final class FeedDocument: NSView {
     // it maps a point or draws, many times a frame; overridden on the main
     // actor, each answer would first check which thread asked.
     nonisolated override var isFlipped: Bool { true }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 }
 
 private final class FeedClip: NSClipView {
     nonisolated override var isFlipped: Bool { true }
+
+    override func makeBackingLayer() -> CALayer {
+        let layer = super.makeBackingLayer()
+        layer.contentsFormat = .RGBA8Uint
+        return layer
+    }
 }
 
 /// Where a feed's rows stand, from the feed's left edge.
@@ -1057,9 +1143,7 @@ private struct HostedFeed: NSViewRepresentable {
     @Environment(\.codeHighlighting) private var highlighting
 
     /// How many feeds stay in the window.
-    static let staged = 6
-    /// How far past the stage's edge the feeds not shown stand.
-    static let aside: CGFloat = 20_000
+    static let staged = 3
 
     final class Holder {
         /// The feed made for a chat the app keeps none for.
@@ -1070,7 +1154,11 @@ private struct HostedFeed: NSViewRepresentable {
 
     func makeCoordinator() -> Holder { Holder() }
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> NSView {
+        let stage = NSView()
+        stage.wantsLayer = true
+        return stage
+    }
 
     func updateNSView(_ stage: NSView, context: Context) {
         let feed: ChatFeedView
@@ -1092,13 +1180,21 @@ private struct HostedFeed: NSViewRepresentable {
         staged.recent.removeAll { $0 === feed || $0.superview !== stage }
         staged.recent.append(feed)
         while staged.recent.count > Self.staged { staged.recent.removeFirst().removeFromSuperview() }
-        // Native AppKit feeds keep their layout and text caches while hidden
-        // without compositing off-screen backing stores.
+        // Keep inactive staged feeds in-bounds and unhidden behind the active
+        // feed's opaque ground via `layer.zPosition` so Core Animation retains
+        // their rasterised backing stores across chat switches instead of
+        // re-rasterising every glyph on every switch back.
         for other in staged.recent where other !== feed {
-            other.isHidden = true
+            other.isActive = false
+            if other.isHidden { other.isHidden = false }
+            if other.layer?.zPosition != 0 { other.layer?.zPosition = 0 }
+            if !other.isAccessibilityHidden() { other.setAccessibilityHidden(true) }
         }
-        feed.isHidden = false
-        feed.frame = stage.bounds
+        feed.isActive = true
+        if feed.isHidden { feed.isHidden = false }
+        if feed.layer?.zPosition != 1 { feed.layer?.zPosition = 1 }
+        if feed.isAccessibilityHidden() { feed.setAccessibilityHidden(false) }
+        if feed.frame != stage.bounds { feed.frame = stage.bounds }
         feed.stand(in: column)
         feed.show(chat, context: FeedContext(host: host, highlighting: highlighting, actions: actions))
     }

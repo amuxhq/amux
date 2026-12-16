@@ -10,33 +10,28 @@ import SwiftUI
 /// row for the ones put out of sight.
 public struct DevicesSidebarPart: View {
     let mirror: DeskMirror
-    let active: Bool
     @Environment(\.desk) private var desk
     @State private var showsIgnored = false
-    @State private var kept: DevicesView?
 
-    public init(mirror: DeskMirror, active: Bool = true) {
+    public init(mirror: DeskMirror) {
         self.mirror = mirror
-        self.active = active
     }
 
     public var body: some View {
         let pages = mirror.shared.pages
-        let live = active ? pages.devices : nil
-        let devices = live ?? kept
         VStack(spacing: 0) {
             // Where the agents' bar starts its search, in its weight.
             WindowBar(leading: 14, rule: false) {
                 Text("Devices").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
-                if let devices, devices.addDevice.shown {
+                if let devices = pages.devices, devices.addDevice.shown {
                     BarButton(symbol: .plus, help: "Add a device", disabled: devices.addDevice.ready == nil) {
                         desk.press(devices.addDevice)
                     }
                     .whyNot(devices.addDevice.why)
                 }
             }
-            if let devices {
+            if let devices = pages.devices {
                 TimelineView(.everyMinute) { time in
                     VStack(spacing: 0) {
                         list(devices, around: pages.devicesAround, now: time.date)
@@ -46,9 +41,6 @@ public struct DevicesSidebarPart: View {
             } else {
                 Spacer()
             }
-        }
-        .onChange(of: live, initial: true) { _, now in
-            if let now { kept = now }
         }
     }
 
@@ -172,40 +164,29 @@ public struct DevicesSidebarPart: View {
 /// device's files over all of it while they are looked through.
 public struct DevicesPart: View {
     let mirror: DeskMirror
-    let active: Bool
     @Environment(\.desk) private var desk
-    @State private var kept: DevicesView?
 
-    public init(mirror: DeskMirror, active: Bool = true) {
+    public init(mirror: DeskMirror) {
         self.mirror = mirror
-        self.active = active
     }
 
     public var body: some View {
-        let device = active ? mirror.frame.device : nil
-        let live = active ? mirror.shared.pages.devices : nil
-        let devices = live ?? kept
-        Group {
-            if let device {
-                DeviceFilesPart(device: device, mirror: mirror)
-            } else if let devices {
-                VStack(spacing: 0) {
-                    if let problem = devices.problem { ProblemLine(problem: problem) }
-                    middle(devices)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .sheet(isPresented: desk.shown(active && devices.unpair != nil, putAway: devices.unpair?.cancel)) {
-                    if let question = devices.unpair { UnpairSheet(question: question) }
-                }
-                .sheet(isPresented: desk.shown(active && devices.choosing != nil, putAway: devices.choosing?.cancel)) {
-                    if let choices = devices.choosing { AddMachineSheet(choices: choices, profile: devices.profile) }
-                }
-            } else {
-                Color.clear
+        if let device = mirror.frame.device {
+            DeviceFilesPart(device: device, mirror: mirror)
+        } else if let devices = mirror.shared.pages.devices {
+            VStack(spacing: 0) {
+                if let problem = devices.problem { ProblemLine(problem: problem) }
+                middle(devices)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
-        .onChange(of: live, initial: true) { _, now in
-            if let now { kept = now }
+            .sheet(isPresented: desk.shown(devices.unpair != nil, putAway: devices.unpair?.cancel)) {
+                if let question = devices.unpair { UnpairSheet(question: question) }
+            }
+            .sheet(isPresented: desk.shown(devices.choosing != nil, putAway: devices.choosing?.cancel)) {
+                if let choices = devices.choosing { AddMachineSheet(choices: choices, profile: devices.profile) }
+            }
+        } else {
+            Color.clear
         }
     }
 

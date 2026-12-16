@@ -14,7 +14,6 @@ struct MessageField: NSViewRepresentable {
     let placeholder: String
     let lines: ClosedRange<Int>
     let handle: DraftFieldHandle
-    var active: Bool = true
     let focused: (Bool) -> Void
     let dropping: (Bool) -> Void
 
@@ -24,17 +23,13 @@ struct MessageField: NSViewRepresentable {
 
     func updateNSView(_ scroll: MessageScrollView<MessageFieldView>, context: Context) {
         let view = scroll.field
-        view.isEditable = active
-        view.isSelectable = active
         view.focused = focused
         view.dropping = dropping
         view.placeholder = placeholder
         handle.view = view
         view.handle = handle
-        if active {
-            view.bind(chat)
-            handle.take()
-        }
+        view.bind(chat)
+        handle.take()
     }
 
     func sizeThatFits(

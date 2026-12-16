@@ -10,14 +10,12 @@ import SwiftUI
 public struct ChatPart: View {
     let chat: ChatMirror
     let mirror: DeskMirror
-    let active: Bool
     @Environment(\.desk) private var desk
     @Environment(\.feeds) private var feeds
 
-    public init(chat: ChatMirror, mirror: DeskMirror, active: Bool = true) {
+    public init(chat: ChatMirror, mirror: DeskMirror) {
         self.chat = chat
         self.mirror = mirror
-        self.active = active
     }
 
     public var body: some View {
@@ -38,7 +36,7 @@ public struct ChatPart: View {
                         .allowsHitTesting(false)
                     }
                     .overlay(alignment: .bottom) { ToNewest(chat: kept.chat).offset(x: column.shift(in: pane.size.width)) }
-                ChatFooter(chat: chat, active: active)
+                ChatFooter(chat: chat)
                     .frame(width: column.width)
                     .padding(.leading, column.x)
                     .padding(.bottom, 18)
@@ -116,7 +114,6 @@ extension EnvironmentValues {
 /// so ask changes do not re-evaluate ChatPart's feed and geometry wrapper.
 private struct ChatFooter: View {
     let chat: ChatMirror
-    let active: Bool
     @Environment(\.desk) private var desk
 
     var body: some View {
@@ -125,7 +122,7 @@ private struct ChatFooter: View {
             if let asks = chat.parts.asks {
                 AsksPart(chat: chat, asks: asks)
             } else {
-                ChatComposer(chat, files: desk.picked, bytes: { desk.blob($0.hash) }, act: desk.act, active: active)
+                ChatComposer(chat, files: desk.picked, bytes: { desk.blob($0.hash) }, act: desk.act)
             }
         }
     }

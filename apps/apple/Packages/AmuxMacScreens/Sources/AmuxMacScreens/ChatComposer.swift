@@ -12,7 +12,6 @@ public struct ChatComposer: View {
     private let files: PickedFiles
     private let bytes: (BlobRef) -> Data?
     private let act: (Act) -> Void
-    private let active: Bool
     @State private var field = DraftFieldHandle()
     @Environment(\.keys) private var keys
 
@@ -21,14 +20,12 @@ public struct ChatComposer: View {
     ///     them.
     ///   - bytes: a file's bytes, once they are here.
     public init(
-        _ chat: ChatMirror, files: PickedFiles, bytes: @escaping (BlobRef) -> Data?, act: @escaping (Act) -> Void,
-        active: Bool = true
+        _ chat: ChatMirror, files: PickedFiles, bytes: @escaping (BlobRef) -> Data?, act: @escaping (Act) -> Void
     ) {
         self.chat = chat
         self.files = files
         self.bytes = bytes
         self.act = act
-        self.active = active
     }
 
     private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
@@ -88,10 +85,9 @@ public struct ChatComposer: View {
             let target = KeysTarget.field(.message(chat.id))
             MessageField(
                 chat: chat, files: files, bytes: bytes, act: act, placeholder: placeholder, lines: 2...12,
-                handle: field, active: active,
+                handle: field,
                 focused: { now in
                     focused(now)
-                    guard active else { return }
                     if now { keys?.took(target) } else { keys?.lost(target) }
                 },
                 dropping: dropping
@@ -99,14 +95,17 @@ public struct ChatComposer: View {
             // The field takes the keys when the core asks, as any field
             // that names itself to it does.
             .onAppear {
-                if active { mountField(target) }
-            }
-            .onChange(of: active) { _, now in
-                if now { mountField(target) } else { keys?.unmount(target) }
+                keys?.mount(target) {
+                    field.focus()
+                    return field.view.map { $0.window?.firstResponder === $0 } ?? false
+                }
             }
             .onChange(of: chat.id) { old, now in
                 keys?.unmount(.field(.message(old)))
-                if active { mountField(.field(.message(now))) }
+                keys?.mount(.field(.message(now))) {
+                    field.focus()
+                    return field.view.map { $0.window?.firstResponder === $0 } ?? false
+                }
             }
             .onDisappear { keys?.unmount(target) }
         } controls: {
@@ -115,13 +114,11 @@ public struct ChatComposer: View {
             ComposerRunsOn(chat: chat)
         } action: {
             button.background {
-                if active {
-                    OfferButton(composer.stop, act: press) { Text("Stop") }
-                        .keyboardShortcut(".", modifiers: .command)
-                        .opacity(0)
-                        .frame(width: 0, height: 0)
-                        .accessibilityHidden(true)
-                }
+                OfferButton(composer.stop, act: press) { Text("Stop") }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -134,13 +131,6 @@ public struct ChatComposer: View {
             RoundButton(face: .send, enabled: offer.ready != nil, help: "Queue (↩)") { press(offer)?() }
         case .stop(let offer):
             RoundButton(face: .stop, enabled: offer.ready != nil, help: "Stop (⌘.)") { press(offer)?() }
-        }
-    }
-
-    private func mountField(_ target: KeysTarget) {
-        keys?.mount(target) {
-            field.focus()
-            return field.view.map { $0.window?.firstResponder === $0 } ?? false
         }
     }
 

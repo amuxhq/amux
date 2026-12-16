@@ -8,24 +8,19 @@ import SwiftUI
 /// whole of what was used, then each account, those signed in to first.
 public struct UsageSidebarPart: View {
     let mirror: DeskMirror
-    let active: Bool
     @Environment(\.desk) private var desk
-    @State private var kept: AmuxAppCore.UsagePage?
 
-    public init(mirror: DeskMirror, active: Bool = true) {
+    public init(mirror: DeskMirror) {
         self.mirror = mirror
-        self.active = active
     }
 
     public var body: some View {
-        let live = active ? mirror.shared.pages.usage : nil
-        let page = live ?? kept
         VStack(spacing: 0) {
             WindowBar(leading: 14, rule: false) {
                 Text("Usage").font(.ui(.row, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
-            if let page {
+            if let page = mirror.shared.pages.usage {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         UsageRow(selected: page.open == nil, mark: overviewMark, words: overviewWords)
@@ -43,9 +38,6 @@ public struct UsageSidebarPart: View {
             } else {
                 Spacer()
             }
-        }
-        .onChange(of: live, initial: true) { _, now in
-            if let now { kept = now }
         }
     }
 
@@ -96,28 +88,20 @@ public struct UsageSidebarPart: View {
 /// What the accounts have left and what the agents used, in the middle.
 public struct UsagePart: View {
     let mirror: DeskMirror
-    let active: Bool
-    @State private var kept: AmuxAppCore.UsagePage?
 
-    public init(mirror: DeskMirror, active: Bool = true) {
+    public init(mirror: DeskMirror) {
         self.mirror = mirror
-        self.active = active
     }
 
     public var body: some View {
-        let live = active ? mirror.shared.pages.usage : nil
-        let shown = (live?.loading == false ? live : nil) ?? kept
-        Group {
-            if let shown {
-                TimelineView(.everyMinute) { time in UsagePane(page: shown, now: time.date) }
-            } else if live?.loading == true {
+        if let page = mirror.shared.pages.usage {
+            if page.loading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Color.clear
+                TimelineView(.everyMinute) { time in UsagePane(page: page, now: time.date) }
             }
-        }
-        .onChange(of: live, initial: true) { _, now in
-            if let now, !now.loading { kept = now }
+        } else {
+            Color.clear
         }
     }
 }

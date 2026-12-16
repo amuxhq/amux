@@ -124,7 +124,7 @@ pub fn search(root: &Path, words: &str, match_case: bool) -> Result<Search, GitE
 enum Grep {
     /// Git is looking, and its lines are read as it writes them.
     UnderWay {
-        child: Child,
+        child: Box<Child>,
         out: BufReader<ChildStdout>,
     },
     /// Git ran to its end before the first line is read, as it does outside
@@ -175,7 +175,7 @@ impl Grep {
         let mut child = command.spawn().map_err(GitError::Spawn)?;
         let out = child.stdout.take().expect("standard output is piped");
         Ok(Self::UnderWay {
-            child,
+            child: Box::new(child),
             out: BufReader::with_capacity(64 * 1024, out),
         })
     }

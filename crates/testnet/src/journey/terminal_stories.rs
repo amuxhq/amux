@@ -2631,13 +2631,15 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     // Another subagent, stopped from its chat once it is at its command.
     lead_with_calls_listed(journey, &pane)?;
     journey.click(&pane, MIGRATIONS)?;
-    journey.wait_terms(
+    journey.wait(
         &pane,
-        &[
-            "Read the store's migrations and list any",
-            "Dump the store's schema",
-            "ctrl+x stop",
-        ],
+        |frame| {
+            frame.contains("Read the store's migrations and list any")
+                && frame.contains("Dump the store's schema")
+                && frame.contains("ctrl+x stop")
+                && timed(frame)
+        },
+        "stop offered",
     )?;
     journey.frame(&pane, "stop-offered")?;
     journey.keys(&pane, &["C-x"])?;
